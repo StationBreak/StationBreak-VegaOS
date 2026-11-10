@@ -2,5 +2,5 @@ module.exports = {
   root: true,
   parser: '@typescript-eslint/parser',
   plugins: ['@typescript-eslint'],
-  extends: ['@typescript-eslint/recommended'],
+  extends: ['plugin:@typescript-eslint/recommended'],
 };

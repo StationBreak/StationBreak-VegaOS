@@ -9,11 +9,7 @@ test('fnv1a64 vector file should contain at least one case', () => {
   const content = fs.readFileSync(vectorPath, 'utf-8');
   const data = JSON.parse(content);
   
-  if (Array.isArray(data)) {
-    expect(data.length).toBeGreaterThan(0);
-  } else if (data.cases && Array.isArray(data.cases)) {
-    expect(data.cases.length).toBeGreaterThan(0);
-  } else {
-    fail('Vector file format is invalid');
-  }
+  // The reference file is { description, source, vectors: [...] }.
+  expect(Array.isArray(data.vectors)).toBe(true);
+  expect(data.vectors.length).toBeGreaterThan(0);
 });
