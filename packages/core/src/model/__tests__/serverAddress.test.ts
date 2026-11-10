@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import { defaultPort, type Scheme } from "../scheme";
+import {
+  acknowledgementMatches,
+  bindsTo,
+  checkServerAddress,
+  cleartextAcknowledgement,
+  cleartextAcknowledgementToString,
+  cleartextNeedsConfirmation,
+  copyServerAddress,
+  serverAddress,
+  serverAddressBaseUrl,
+  serverAddressToString,
+  type ServerAddress,
+} from "../serverAddress";
+
+function address(
+  scheme: Scheme = "Https",
+  host = "media.example.com",
+  port: number = defaultPort(scheme),
+  subpath = "",
+  viaFallback = false,
+): ServerAddress {
+  return serverAddress(scheme, host, port, subpath, viaFallback);
+}
+
+/** True when `action` throws, as a Kotlin `assertFailsWith` expects. */
+function refused(action: () => void): boolean {
+  try {
+    action();
+    return false;
+  } catch {
+    // The throw is what the test wants.
+    return true;
+  }
+}
+
+/** A stored record decoded back into an address, as `Json.decodeFromString` does: the store's rules apply again. */
+function decodeStoredAddress(value: unknown): ServerAddress {
+  if (typeof value !== "object" || value === null) {
+    throw new Error("Not a stored address");
+  }
+  const record = value as Readonly<Record<string, unknown>>;
+  const scheme = record["scheme"];
+  const host = record["host"];
+  const port = record["port"];
+  const subpath = record["subpath"];
+  const viaFallback = record["viaFallback"];
+  if (scheme !== "Http" && scheme !== "Https") throw new Error("Not a scheme");
+  if (typeof host !== "string") throw new Error("Not a host");
+  if (typeof port !== "number") throw new Error("Not a port");
+  const decoded: ServerAddress = {
+    scheme,
+    host,
+    port,
+    subpath: typeof subpath === "string" ? subpath : "",
+    viaFallback: viaFallback === true,
+  };
+  checkServerAddress(decoded);
+  return decoded;
+}
+
+test("keeps its parts", () => {
+  const kept = address("Http", "192.168.1.10", 8096, "/jellyfin");
+  expect(kept.scheme).toBe("Http");
+  expect(kept.host).toBe("192.168.1.10");
+  expect(kept.port).toBe(8096);
+  expect(kept.subpath).toBe("/jellyfin");
+});
+
+// Defence in depth for the stored record, whose text is `key=value` lines (#232 L7, #234 L6): a subpath of
+// "/x\npin=<hex>" would inject a pin, and none of these can come from a real URL.
+test("a subpath with a control character is refused", () => {
+  const bad = [
+    "/a\nb",
+    "/a\rb",
+    "/a\u0000b",
+    "/a\tb",
+    "/a\u007fb",
+    "/a\u0085b",
+    "/x\npin=00",
+  ];
+  const failures: string[] = [];
+  for (const subpath of bad) {
+    if (!refused(() => address(undefined, undefined, undefined, subpath))) {
+      failures.push(`accepted subpath ${JSON.stringify(subpath)}`);
+    }
+  }
+  expect(failures).toEqual([]);
+});
+
+test("a host with a control character or an equals sign is refused", () => {
+  const bad = [
+    "nas\nhost",
+    "nas\rhost",
+    "nas\u0000",
+    "nas\thost",
+    "nas=host",
+    "=",
+    "nas\u007f",
+  ];
+  const failures: string[] = [];
+  for (const host of bad) {
+    if (!refused(() => address(undefined, host))) {
+      failures.push(`accepted host ${JSON.stringify(host)}`);
+    }
+  }
+  expect(failures).toEqual([]);
+});
+
+// OkHttp leaves '=' unencoded in a path, so a real URL like https://nas.lan/jelly=fin reaches here. The stored
+// record splits a line on its first '=', so one in a value is harmless.
+test("an equals sign in a subpath is accepted", () => {
+  expect(address(undefined, undefined, undefined, "/a=b").subpath).toBe("/a=b");
+  expect(address(undefined, undefined, undefined, "/=").subpath).toBe("/=");
+});
+
+test("an ordinary percent encoded subpath still passes", () => {
+  expect(
+    address(undefined, undefined, undefined, "/media%20server/jelly-fin_1.0~x")
+      .subpath,
+  ).toBe("/media%20server/jelly-fin_1.0~x");
+});
+
+test("default ports come from the scheme", () => {
+  expect(defaultPort("Http")).toBe(80);
+  expect(defaultPort("Https")).toBe(443);
+});
+
+test("base url omits a default port and keeps the subpath", () => {
+  expect(serverAddressBaseUrl(address())).toBe("https://media.example.com");
+  expect(serverAddressBaseUrl(address("Http", "nas"))).toBe("http://nas");
+  expect(serverAddressBaseUrl(address("Http", "192.168.1.10", 8096))).toBe(
+    "http://192.168.1.10:8096",
+  );
+  expect(
+    serverAddressBaseUrl(address("Https", "media.example.com", 8920, "/jf")),
+  ).toBe("https://media.example.com:8920/jf");
+  // A non-default port for the other scheme is not a default.
+  expect(serverAddressBaseUrl(address("Https", "media.example.com", 80))).toBe(
+    "https://media.example.com:80",
+  );
+});
+
+test("base url brackets an ipv6 literal", () => {
+  expect(serverAddressBaseUrl(address("Http", "fd00::1", 8096))).toBe(
+    "http://[fd00::1]:8096",
+  );
+});
+
+test("cleartext needs confirmation only for http to a non private host", () => {
+  expect(cleartextNeedsConfirmation(address("Http", "media.example.com"))).toBe(
+    true,
+  );
+  expect(cleartextNeedsConfirmation(address("Http", "100.64.0.1"))).toBe(true);
+  expect(cleartextNeedsConfirmation(address("Http", "8.8.8.8", 8096))).toBe(
+    true,
+  );
+  expect(
+    cleartextNeedsConfirmation(address("Http", "192.168.1.10", 8096)),
+  ).toBe(false);
+  expect(cleartextNeedsConfirmation(address("Http", "nas.local"))).toBe(false);
+  expect(cleartextNeedsConfirmation(address("Http", "fd00::1", 8096))).toBe(
+    false,
+  );
+  expect(
+    cleartextNeedsConfirmation(address("Https", "media.example.com")),
+  ).toBe(false);
+  expect(cleartextNeedsConfirmation(address("Https", "8.8.8.8"))).toBe(false);
+});
+
+test("to string redacts the host and the subpath", () => {
+  const text = serverAddressToString(
+    address("Https", "media.example.com", 8920, "/secret-path"),
+  );
+  expect(text.includes("media.example.com")).toBe(false);
+  expect(text.includes("secret-path")).toBe(false);
+  expect(text.includes("8920")).toBe(true);
+  const ipText = serverAddressToString(address("Http", "192.168.1.10", 8096));
+  expect(ipText.includes("192.168.1.10")).toBe(false);
+});
+
+test("equality ignores nothing", () => {
+  const base = address("Http", "192.168.1.10", 8096, "/jf");
+  expect(address("Http", "192.168.1.10", 8096, "/jf")).toEqual(base);
+  expect(copyServerAddress(base, { scheme: "Https" })).not.toEqual(base);
+  expect(copyServerAddress(base, { host: "192.168.1.11" })).not.toEqual(base);
+  expect(copyServerAddress(base, { port: 8097 })).not.toEqual(base);
+  expect(copyServerAddress(base, { subpath: "" })).not.toEqual(base);
+  expect(copyServerAddress(base, { subpath: "/jf2" })).not.toEqual(base);
+});
+
+test("rejects an invalid port or subpath", () => {
+  expect(() => address(undefined, undefined, 0)).toThrow();
+  expect(() => address(undefined, undefined, 65536)).toThrow();
+  expect(() => address(undefined, undefined, undefined, "jellyfin")).toThrow();
+  expect(() => address(undefined, undefined, undefined, "/jellyfin/")).toThrow();
+  expect(() => address(undefined, "")).toThrow();
+});
+
+test("rejects a host the classifier calls invalid or not lower case", () => {
+  // An address not built by the parser (restored from storage, or a fake) is held to the same rules.
+  const bad = [
+    "0.0.0.0",
+    "127.1",
+    "2130706433",
+    "224.0.0.1",
+    "255.255.255.255",
+    "::",
+    "ff02::1",
+    "a b",
+  ];
+  const failures: string[] = [];
+  for (const host of bad) {
+    if (!refused(() => address(undefined, host))) {
+      failures.push(`accepted host ${JSON.stringify(host)}`);
+    }
+  }
+  expect(failures).toEqual([]);
+  expect(() => address(undefined, "Media.Example.com")).toThrow();
+  expect(() => address("Http", "FD00::1")).toThrow();
+});
+
+test("the error of an invalid host repeats no host", () => {
+  let message = "";
+  try {
+    address(undefined, "0x7f.1");
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  expect(message.length > 0).toBe(true);
+  expect(message.includes("0x7f")).toBe(false);
+});
+
+test("http reached by fallback always needs confirmation even for a private host", () => {
+  // Owner decision (ADR-0014): http chosen after https failed is confirmed once, even on the LAN.
+  const typed = address("Http", "192.168.1.10", 8096);
+  const fallback = copyServerAddress(typed, { viaFallback: true });
+  expect(cleartextNeedsConfirmation(typed)).toBe(false);
+  expect(cleartextNeedsConfirmation(fallback)).toBe(true);
+  expect(cleartextNeedsConfirmation(address("Http", "nas.local", 80, "", true))).toBe(
+    true,
+  );
+  expect(cleartextNeedsConfirmation(address("Http", "nas", 80, "", true))).toBe(
+    true,
+  );
+  expect(
+    cleartextNeedsConfirmation(address("Https", "media.example.com", 443, "", true)),
+  ).toBe(false);
+  expect(fallback).not.toEqual(typed);
+  expect(acknowledgementMatches(cleartextAcknowledgement(typed), fallback)).toBe(
+    false,
+  );
+  expect(
+    acknowledgementMatches(
+      cleartextAcknowledgement(fallback),
+      copyServerAddress(fallback, {}),
+    ),
+  ).toBe(true);
+});
+
+test("the fallback flag survives json and defaults to false", () => {
+  const fallback = address("Http", "192.168.1.10", 8096, "", true);
+  const json = JSON.stringify(fallback);
+  expect(decodeStoredAddress(JSON.parse(json))).toEqual(fallback);
+  const old = '{"scheme":"Http","host":"nas","port":80}';
+  expect(decodeStoredAddress(JSON.parse(old)).viaFallback).toBe(false);
+});
+
+test("round trips through json", () => {
+  const original = address("Http", "192.168.1.10", 8096, "/jf");
+  const json = JSON.stringify(original);
+  expect(decodeStoredAddress(JSON.parse(json))).toEqual(original);
+});
+
+test("an invalid stored value fails to decode", () => {
+  const json = '{"scheme":"Https","host":"h","port":0,"subpath":""}';
+  expect(() => decodeStoredAddress(JSON.parse(json))).toThrow();
+});
+
+// The cleartext acknowledgement is bound to exactly one address.
+
+test("an acknowledgement matches only its own address", () => {
+  const own = address("Http", "media.example.com", 8096, "/jf");
+  const acknowledgement = cleartextAcknowledgement(own);
+
+  expect(acknowledgementMatches(acknowledgement, copyServerAddress(own, {}))).toBe(
+    true,
+  );
+  expect(
+    acknowledgementMatches(
+      acknowledgement,
+      copyServerAddress(own, { host: "other.example.com" }),
+    ),
+  ).toBe(false);
+  expect(
+    acknowledgementMatches(acknowledgement, copyServerAddress(own, { port: 8097 })),
+  ).toBe(false);
+  expect(
+    acknowledgementMatches(
+      acknowledgement,
+      copyServerAddress(own, { scheme: "Https" }),
+    ),
+  ).toBe(false);
+  expect(
+    acknowledgementMatches(
+      acknowledgement,
+      copyServerAddress(own, { subpath: "" }),
+    ),
+  ).toBe(false);
+});
+
+test("an acknowledgement does not reveal the host", () => {
+  const text = cleartextAcknowledgementToString(
+    cleartextAcknowledgement(address("Http", "media.example.com")),
+  );
+  expect(text.includes("media.example.com")).toBe(false);
+});
