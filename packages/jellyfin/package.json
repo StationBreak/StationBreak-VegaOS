@@ -1,0 +1,9 @@
+{
+  "name": "@stationbreak/jellyfin",
+  "version": "0.0.0",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@stationbreak/core": "*"
+  }
+}
