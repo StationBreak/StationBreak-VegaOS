@@ -9,7 +9,7 @@ import type { ScheduleItem } from "../model/types";
 import { epochMs } from "../model/schedule";
 import type { SchedulerSettings } from "../model/schedule";
 import type { GroupRules } from "./groupRules";
-import { curatedRuns } from "./curated";
+import { curatedRuns } from "./curatedWalk";
 import { cappedShuffle } from "./playOrders";
 import {
   chronological,
