@@ -14,7 +14,7 @@ export class RulesTypeError extends Error {
   }
 }
 
-function require(condition: boolean, message: string): void {
+function ensure(condition: boolean, message: string): void {
   if (!condition) {
     throw new RulesTypeError(message);
   }
@@ -37,19 +37,24 @@ export const ORDERING_MODES = [
 export type OrderingMode = (typeof ORDERING_MODES)[number];
 
 /** The `wireName` of each mode. */
-export const ORDERING_MODE_WIRE_NAME: Readonly<Record<OrderingMode, string>> = Object.freeze({
-  shuffle: "shuffle",
-  chronological: "chronological",
-  randomInOrder: "randomInOrder",
-  rotation: "rotation",
-  inOrder: "inOrder",
-  curated: "curated",
-});
+export const ORDERING_MODE_WIRE_NAME: Readonly<Record<OrderingMode, string>> =
+  Object.freeze({
+    shuffle: "shuffle",
+    chronological: "chronological",
+    randomInOrder: "randomInOrder",
+    rotation: "rotation",
+    inOrder: "inOrder",
+    curated: "curated",
+  });
 
 /** The mode a wire name stands for, or null when no mode uses it. */
-export const ORDERING_MODE_FROM_WIRE_NAME: ReadonlyMap<string, OrderingMode> = new Map(
-  ORDERING_MODES.map((mode): readonly [string, OrderingMode] => [ORDERING_MODE_WIRE_NAME[mode], mode]),
-);
+export const ORDERING_MODE_FROM_WIRE_NAME: ReadonlyMap<string, OrderingMode> =
+  new Map(
+    ORDERING_MODES.map((mode): readonly [string, OrderingMode] => [
+      ORDERING_MODE_WIRE_NAME[mode],
+      mode,
+    ]),
+  );
 
 export function orderingModeFromWireName(name: string): OrderingMode | null {
   return ORDERING_MODE_FROM_WIRE_NAME.get(name) ?? null;
@@ -77,7 +82,9 @@ export const RATING_TIERS: readonly (readonly string[])[] = Object.freeze([
 /** Every name on the ladder, in its exact spelling. */
 export const RATINGS: ReadonlySet<string> = collectRatings(RATING_TIERS);
 
-function collectRatings(tiers: readonly (readonly string[])[]): ReadonlySet<string> {
+function collectRatings(
+  tiers: readonly (readonly string[])[],
+): ReadonlySet<string> {
   const names = new Set<string>();
   for (const tier of tiers) {
     for (const name of tier) {
@@ -110,7 +117,10 @@ export function codePoints(text: string): number {
   while (i < text.length) {
     const c = text.charCodeAt(i);
     const paired =
-      c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && isLowSurrogate(text.charCodeAt(i + 1));
+      c >= 0xd800 &&
+      c <= 0xdbff &&
+      i + 1 < text.length &&
+      isLowSurrogate(text.charCodeAt(i + 1));
     i += paired ? 2 : 1;
     count++;
   }
@@ -152,7 +162,10 @@ function setOf(...values: string[]): ReadonlySet<string> {
   return new Set(values);
 }
 
-function withMore(base: ReadonlySet<string>, ...more: string[]): ReadonlySet<string> {
+function withMore(
+  base: ReadonlySet<string>,
+  ...more: string[]
+): ReadonlySet<string> {
   const next = new Set(base);
   for (const value of more) {
     next.add(value);
@@ -178,13 +191,31 @@ const TOP_LEVEL_V1: ReadonlySet<string> = setOf(
 const TOP_LEVEL_V2: ReadonlySet<string> = withMore(TOP_LEVEL_V1, "filters");
 const ORDERING_V1: ReadonlySet<string> = setOf("mode");
 const ORDERING_V2: ReadonlySet<string> = withMore(ORDERING_V1, "caps");
-const ORDERING_V3: ReadonlySet<string> = withMore(ORDERING_V2, "repeatGapMinutes", "pairUpToMinutes");
+const ORDERING_V3: ReadonlySet<string> = withMore(
+  ORDERING_V2,
+  "repeatGapMinutes",
+  "pairUpToMinutes",
+);
 const CAPS: ReadonlySet<string> = setOf("series", "film");
-const FILTERS: ReadonlySet<string> = setOf("genres", "years", "runtime", "kind");
-const FILTERS_V3: ReadonlySet<string> = withMore(FILTERS, "tags", "studios", "notGenres");
+const FILTERS: ReadonlySet<string> = setOf(
+  "genres",
+  "years",
+  "runtime",
+  "kind",
+);
+const FILTERS_V3: ReadonlySet<string> = withMore(
+  FILTERS,
+  "tags",
+  "studios",
+  "notGenres",
+);
 const FILTER_YEARS: ReadonlySet<string> = setOf("from", "to");
 const FILTER_RUNTIME: ReadonlySet<string> = setOf("minMinutes", "maxMinutes");
-const FILTER_RUNTIME_V3: ReadonlySet<string> = withMore(FILTER_RUNTIME, "episode", "movie");
+const FILTER_RUNTIME_V3: ReadonlySet<string> = withMore(
+  FILTER_RUNTIME,
+  "episode",
+  "movie",
+);
 const TIMING: ReadonlySet<string> = setOf(
   "blockLength",
   "alignToGrid",
@@ -220,9 +251,12 @@ export function filterRuntime(version: number): ReadonlySet<string> {
 }
 
 /** Fails when `extras` holds a key the object already writes itself, which could change what the file means. */
-export function requireFreeExtras(extras: JsonObject, known: ReadonlySet<string>): void {
+export function requireFreeExtras(
+  extras: JsonObject,
+  known: ReadonlySet<string>,
+): void {
   for (const key of extras.keys()) {
-    require(
+    ensure(
       !known.has(key),
       `An unknown field cannot reuse the known field name '${key}'`,
     );
@@ -232,8 +266,14 @@ export function requireFreeExtras(extras: JsonObject, known: ReadonlySet<string>
 /** Fails unless `text` is 1 to `max` code points with no unpaired surrogate. */
 export function requireText(text: string, max: number, what: string): void {
   const length = codePoints(text);
-  require(length >= 1 && length <= max, `${what} must be 1 to ${max} characters`);
-  require(!hasUnpairedSurrogate(text), `${what} has a character that is not valid text`);
+  ensure(
+    length >= 1 && length <= max,
+    `${what} must be 1 to ${max} characters`,
+  );
+  ensure(
+    !hasUnpairedSurrogate(text),
+    `${what} has a character that is not valid text`,
+  );
 }
 
 export const RULES_VOCABULARY = {
