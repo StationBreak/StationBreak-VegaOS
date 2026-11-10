@@ -127,10 +127,7 @@ export function checkSource(source: Source): void {
       ) {
         throw new RulesTypeError("A year is from 1 to 9999");
       }
-      if (
-        source.to < source.from ||
-        source.to > RULES_VOCABULARY.MAX_YEAR
-      ) {
+      if (source.to < source.from || source.to > RULES_VOCABULARY.MAX_YEAR) {
         throw new RulesTypeError(
           "The last year must be from the first year to 9999",
         );
@@ -287,7 +284,10 @@ export function effectiveStart(day: BroadcastDay): string {
 /** Fails unless `day` is one the file may hold. */
 export function checkBroadcastDay(day: BroadcastDay): void {
   const offset = day.utcOffsetMinutes;
-  if (offset < RULES_VOCABULARY.MIN_OFFSET || offset > RULES_VOCABULARY.MAX_OFFSET) {
+  if (
+    offset < RULES_VOCABULARY.MIN_OFFSET ||
+    offset > RULES_VOCABULARY.MAX_OFFSET
+  ) {
     throw new RulesTypeError("The offset is out of range");
   }
   if (offset % RULES_VOCABULARY.OFFSET_STEP !== 0) {
@@ -369,10 +369,7 @@ export function checkTiming(timing: Timing): void {
     throw new RulesTypeError("The minimum runtime is 1 to 3600 seconds");
   }
   const gridMinutes = timing.gridMinutes;
-  if (
-    gridMinutes !== null &&
-    !RULES_VOCABULARY.GRID_MINUTES.has(gridMinutes)
-  ) {
+  if (gridMinutes !== null && !RULES_VOCABULARY.GRID_MINUTES.has(gridMinutes)) {
     throw new RulesTypeError("The grid is 15, 30 or 60 minutes");
   }
   if (
@@ -585,10 +582,7 @@ function checkNameList(names: readonly string[] | null, what: string): void {
   if (names === null) {
     return;
   }
-  if (
-    names.length < 1 ||
-    names.length > RULES_LIMITS.MAX_LIST_ENTRIES
-  ) {
+  if (names.length < 1 || names.length > RULES_LIMITS.MAX_LIST_ENTRIES) {
     throw new RulesTypeError("There are 1 to 256 names in a filter list");
   }
   for (const name of names) {
@@ -652,10 +646,7 @@ export function checkFilters(filters: Filters): void {
     filters.episodeMinRuntimeMinutes,
     filters.episodeMaxRuntimeMinutes,
   );
-  requireWindow(
-    filters.movieMinRuntimeMinutes,
-    filters.movieMaxRuntimeMinutes,
-  );
+  requireWindow(filters.movieMinRuntimeMinutes, filters.movieMaxRuntimeMinutes);
 
   if (filters.yearsExtras.size !== 0 && yearFrom === null) {
     throw new RulesTypeError("Unknown year fields need years");
@@ -667,9 +658,7 @@ export function checkFilters(filters: Filters): void {
     filters.episodeRuntimeExtras.size !== 0 &&
     !hasEpisodeRuntimeWindow(filters)
   ) {
-    throw new RulesTypeError(
-      "Unknown episode runtime fields need a window",
-    );
+    throw new RulesTypeError("Unknown episode runtime fields need a window");
   }
   if (
     filters.movieRuntimeExtras.size !== 0 &&
