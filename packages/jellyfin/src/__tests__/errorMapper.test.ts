@@ -101,5 +101,13 @@ test("all cases", () => {
     }
   }
 
+  const hostile = mapTransportFailure(
+    "https://media.example/x?tok=1" as unknown as TransportFailure,
+  );
+  if (JSON.stringify(hostile).includes("example")) {
+    failures.push("an unexpected failure name was copied into the error");
+  }
+  if (hostile.kind !== "Unknown") failures.push("unexpected name not Unknown");
+
   expect(failures).toEqual([]);
 });

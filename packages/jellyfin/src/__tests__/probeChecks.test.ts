@@ -170,4 +170,23 @@ test("all cases", () => {
   expectNotJellyfin(checkProbeBody("{"), "truncated JSON");
 
   expect(failures).toEqual([]);
+
+  expectNotJellyfin(
+    checkProbeBody(body({ ServerName: "x".repeat(PROBE_MAX_BODY_BYTES) })),
+    "a body over the cap",
+  );
+  const named = (name: string): string => {
+    const r = checkProbeBody(body({ ServerName: name }));
+    return r.kind === "ok" ? r.value.name : `failure:${r.error.kind}`;
+  };
+  if (named("Home\u202e\n\u0007Lab") !== "HomeLab") {
+    failures.push("control and bidi characters were kept in the name");
+  }
+  if (named("") !== "Jellyfin server") failures.push("empty name not replaced");
+  if (named("\u202e\n") !== "Jellyfin server") {
+    failures.push("all-control name not replaced");
+  }
+  if (named("n".repeat(500)).length !== 128) failures.push("name not capped");
+
+  expect(failures).toEqual([]);
 });

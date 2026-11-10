@@ -79,6 +79,21 @@ export function decideRedirect(
   endpoint: string,
   current: ServerAddress = original,
 ): RedirectDecision {
+  // A `URL` that is partly unimplemented on a device may throw from a getter: that is a reject, never a crash.
+  try {
+    return decide(original, target, endpoint, current);
+  } catch {
+    return { kind: "reject" };
+  }
+}
+
+/** `target` must be absolute: a caller resolves a relative `Location` against the request URL first. */
+function decide(
+  original: ServerAddress,
+  target: string,
+  endpoint: string,
+  current: ServerAddress,
+): RedirectDecision {
   // A raw '?' or '#' means a query or a fragment, even an empty one the URL parser would drop.
   if (target.includes("?") || target.includes("#")) return { kind: "reject" };
   let url: URL;

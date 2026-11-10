@@ -244,3 +244,23 @@ test("all cases", () => {
 
   expect(failures).toEqual([]);
 });
+
+test("a URL implementation that throws is a reject", () => {
+  const Real = globalThis.URL;
+  class Broken {
+    constructor() {
+      throw new Error("not implemented");
+    }
+  }
+  (globalThis as { URL: unknown }).URL = Broken;
+  try {
+    const d = decideRedirect(
+      serverAddress("Http", "media.example", 80),
+      "https://media.example/System/Info/Public",
+      "System/Info/Public",
+    );
+    expect(d.kind).toBe("reject");
+  } finally {
+    (globalThis as { URL: unknown }).URL = Real;
+  }
+});

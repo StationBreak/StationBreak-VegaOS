@@ -59,8 +59,24 @@ export type TransportFailure =
  * The error for a [TransportFailure]. A TLS certificate failure carries no evidence here (`certificate: null`):
  * the fetch client never sees the peer certificate.
  */
+const KNOWN_FAILURES: ReadonlySet<string> = new Set([
+  "dns",
+  "refused",
+  "unreachable",
+  "timeout",
+  "tls-untrusted",
+  "tls-hostname",
+  "tls-expired",
+  "tls-not-yet-valid",
+  "tls-handshake",
+  "not-tls",
+  "other",
+]);
+
 export function mapTransportFailure(why: TransportFailure): MediaServerError {
-  const causes: readonly string[] = [why];
+  // TypeScript erases the type: only a name from the fixed list is ever copied into an error (R11).
+  const known = KNOWN_FAILURES.has(why);
+  const causes: readonly string[] = [known ? why : "other"];
   switch (why) {
     case "dns":
       return { kind: "DnsFailure", causes };
