@@ -1,0 +1,187 @@
+/**
+ * The rating ladder and the fail-closed rating filter.
+ *
+ * Rules come from docs/rules-format.md ("Maximum rating and the rating ladder")
+ * and are pinned by docs/rules-format/vectors/rating.json.
+ *
+ * Fail closed: anything unrecognised has no rank and is blocked under any
+ * ceiling.
+ */
+
+interface LadderEntry {
+  readonly spelling: string;
+  readonly rank: number;
+}
+
+/** The ladder: rank 0 (most permissive) to rank 7 (least permissive). */
+const LADDER: ReadonlyArray<{
+  readonly rank: number;
+  readonly ratings: ReadonlyArray<string>;
+}> = [
+  { rank: 0, ratings: ["TV-Y", "TV-G", "G", "Approved"] },
+  { rank: 1, ratings: ["TV-Y7", "TV-Y7-FV"] },
+  { rank: 2, ratings: ["TV-PG", "PG"] },
+  { rank: 3, ratings: ["PG-13"] },
+  { rank: 4, ratings: ["TV-14"] },
+  { rank: 5, ratings: ["R"] },
+  { rank: 6, ratings: ["TV-MA", "NC-17"] },
+  { rank: 7, ratings: ["TV-X", "TV-AO"] },
+];
+
+/** Ladder spellings keyed by their upper-cased form. */
+const LADDER_BY_KEY: ReadonlyMap<string, LadderEntry> = (() => {
+  const map = new Map<string, LadderEntry>();
+  for (const tier of LADDER) {
+    for (const rating of tier.ratings) {
+      map.set(rating.toUpperCase(), { spelling: rating, rank: tier.rank });
+    }
+  }
+  return map;
+})();
+
+/**
+ * The bases that accept one descriptor group, and the descriptors each allows,
+ * in the order they must appear.
+ */
+const DESCRIPTOR_BASES: ReadonlyArray<{
+  readonly base: string;
+  readonly allowed: string;
+}> = [
+  { base: "TV-PG", allowed: "DLSV" },
+  { base: "TV-14", allowed: "DLSV" },
+  { base: "TV-MA", allowed: "LSV" },
+];
+
+/** Trim U+0020 from both ends only; no other whitespace is trimmed. */
+function trimSpaces(s: string): string {
+  let start = 0;
+  let end = s.length;
+  while (start < end && s.charCodeAt(start) === 0x20) start++;
+  while (end > start && s.charCodeAt(end - 1) === 0x20) end--;
+  return s.slice(start, end);
+}
+
+/** Upper-case ASCII a-z only; every other character is left alone. */
+function upperAscii(s: string): string {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    out += c >= 0x61 && c <= 0x7a ? String.fromCharCode(c - 0x20) : s[i];
+  }
+  return out;
+}
+
+/**
+ * True when `group` is a non-empty run of the characters in `allowed`, in that
+ * order, each at most once.
+ */
+function isDescriptorGroup(group: string, allowed: string): boolean {
+  if (group.length === 0) return false;
+  let last = -1;
+  for (const ch of group) {
+    const index = allowed.indexOf(ch);
+    if (index <= last) return false;
+    last = index;
+  }
+  return true;
+}
+
+/** Resolve an input to its ladder entry, or null when it has no rank. */
+function lookup(input: string): LadderEntry | null {
+  const upper = upperAscii(trimSpaces(input));
+
+  const direct = LADDER_BY_KEY.get(upper);
+  if (direct !== undefined) return direct;
+
+  for (const { base, allowed } of DESCRIPTOR_BASES) {
+    const prefix = `${base}-`;
+    if (upper.startsWith(prefix)) {
+      const group = upper.slice(prefix.length);
+      if (isDescriptorGroup(group, allowed)) {
+        const entry = LADDER_BY_KEY.get(base);
+        if (entry !== undefined) return entry;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * The ladder spelling of `input`, or null when the input has no rank.
+ *
+ * Trims U+0020 from both ends, upper-cases ASCII a-z only, then looks the
+ * result up on the ladder; failing that, a TV-PG-, TV-14- or TV-MA- rating
+ * followed by one descriptor group counts as its base rating.
+ */
+export function normaliseRating(input: string): string | null {
+  const entry = lookup(input);
+  return entry === null ? null : entry.spelling;
+}
+
+/**
+ * The rank of `input`, 0 to 7, or null when it has no rank (including a null
+ * or undefined input).
+ */
+export function ratingRank(input: string | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  const entry = lookup(input);
+  return entry === null ? null : entry.rank;
+}
+
+/**
+ * Whether a movie's rating passes a ceiling.
+ *
+ * A null ceiling admits everything. Otherwise the rating must have a rank at
+ * or below the ceiling's rank; a ceiling with no rank admits nothing.
+ */
+export function isMovieEligible(
+  rating: string | null,
+  maxRating: string | null,
+): boolean {
+  if (maxRating === null) return true;
+  const ceiling = ratingRank(maxRating);
+  if (ceiling === null) return false;
+  const rank = ratingRank(rating);
+  if (rank === null) return false;
+  return rank <= ceiling;
+}
+
+/** What is known of an episode's series. */
+export type SeriesState =
+  | { state: "known"; rating: string | null }
+  | { state: "unknown" }
+  | { state: "none" };
+
+/** Null and the empty string both mean "absent". */
+function isAbsent(rating: string | null): boolean {
+  return rating === null || rating === "";
+}
+
+/**
+ * Whether an episode passes a ceiling, per the inheritance rule.
+ *
+ * A null ceiling admits everything. A series not in the snapshot blocks. A
+ * loose episode is checked on its own rating alone. Otherwise the episode's
+ * effective rating (its own, or the series' when its own is absent) must pass,
+ * and the series' rating must pass too whenever the series has one.
+ */
+export function isEpisodeEligible(
+  own: string | null,
+  series: SeriesState,
+  maxRating: string | null,
+): boolean {
+  if (maxRating === null) return true;
+
+  if (series.state === "unknown") return false;
+  if (series.state === "none") return isMovieEligible(own, maxRating);
+
+  const seriesRating = series.rating;
+  const effective = isAbsent(own) ? seriesRating : own;
+
+  if (!isMovieEligible(effective, maxRating)) return false;
+  if (!isAbsent(seriesRating) && !isMovieEligible(seriesRating, maxRating)) {
+    return false;
+  }
+  return true;
+}
