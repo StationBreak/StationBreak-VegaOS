@@ -1,14 +1,17 @@
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from "fs";
+import * as path from "path";
 
-test('fnv1a64 vector file should contain at least one case', () => {
-  const vectorPath = path.resolve(__dirname, '../../../../../stationbreaktv/docs/rules-format/vectors/fnv1a64.json');
-  
+test("fnv1a64 vector file should contain at least one case", () => {
+  const vectorPath = path.resolve(
+    __dirname,
+    "../../../../../stationbreaktv/docs/rules-format/vectors/fnv1a64.json",
+  );
+
   expect(fs.existsSync(vectorPath)).toBe(true);
-  
-  const content = fs.readFileSync(vectorPath, 'utf-8');
+
+  const content = fs.readFileSync(vectorPath, "utf-8");
   const data = JSON.parse(content);
-  
+
   // The reference file is { description, source, vectors: [...] }.
   expect(Array.isArray(data.vectors)).toBe(true);
   expect(data.vectors.length).toBeGreaterThan(0);

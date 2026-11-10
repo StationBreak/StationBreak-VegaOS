@@ -1,16 +1,16 @@
 module.exports = {
-  extends: '../../.eslintrc.js',
+  extends: "../../.eslintrc.js",
   rules: {
-    'no-restricted-imports': [
-      'error',
+    "no-restricted-imports": [
+      "error",
       {
         patterns: [
-          'react',
-          'react-native',
-          '@amazon-devices/*',
-          '@stationbreak/jellyfin'
-        ]
-      }
-    ]
-  }
+          "react",
+          "react-native",
+          "@amazon-devices/*",
+          "@stationbreak/jellyfin",
+        ],
+      },
+    ],
+  },
 };
