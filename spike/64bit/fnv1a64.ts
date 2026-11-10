@@ -1,5 +1,5 @@
-const FNV_OFFSET_BASIS = 0xCBF29CE484222325n;
-const FNV_PRIME = 0x100000001B3n;
+const FNV_OFFSET_BASIS = 0xcbf29ce484222325n;
+const FNV_PRIME = 0x100000001b3n;
 
 export function fnv1a64(bytes: Uint8Array): bigint {
   let hash = FNV_OFFSET_BASIS;

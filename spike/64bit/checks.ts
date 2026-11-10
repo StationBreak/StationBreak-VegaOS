@@ -1,149 +1,110 @@
-interface Vector64 {
+// Pure checks: no node imports, so the same code runs under Node and on the device.
+import { fnv1a64 } from "./fnv1a64.ts";
+import { splitmix64 } from "./splitmix64.ts";
+import { splitmix64Halves } from "./splitmix64Halves.ts";
+
+interface Word {
   dec: string;
   hex: string;
   hi: string;
   lo: string;
 }
-
-interface SplitMixVector {
-  description: string;
-  source: string;
-  vectors: Array<{
-    input: Vector64;
-    output: Vector64;
-  }>;
-  chain: Array<{
-    input: Vector64;
-    output: Vector64;
-  }>;
+export interface SplitmixVectors {
+  vectors: Array<{ input: Word; output: Word }>;
+  chain: { start: Word; outputs: Word[] };
+}
+export interface FnvVectors {
+  vectors: Array<{ name: string; bytesHex: string; output: Word }>;
+}
+export interface CheckResult {
+  lines: string[];
+  failed: boolean;
 }
 
-interface FnvVector {
-  description: string;
-  source: string;
-  vectors: Array<{
-    bytesHex: string;
-    output: Vector64;
-  }>;
+const hex8 = (n: number) => n.toString(16).padStart(8, "0");
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
 }
 
 export function runChecks(
-  splitmixVectors: SplitMixVector,
-  fnvVectors: FnvVector,
-  now: () => number
-): string[] {
-  const results: string[] = [];
-  
-  // Import functions dynamically to avoid circular dependencies
-  const { splitmix64 } = require('./splitmix64');
-  const { splitmix64Halves } = require('./splitmix64Halves');
-  const { fnv1a64 } = require('./fnv1a64');
-  
-  // Test splitmix64 vectors
-  let splitmixPassed = 0;
-  let splitmixTotal = 0;
-  
-  for (const vector of splitmixVectors.vectors) {
-    splitmixTotal++;
-    const input = BigInt(vector.input.dec);
-    const expected = vector.output.dec;
-    const result = splitmix64(input).toString();
-    if (result === expected) {
-      splitmixPassed++;
-    }
+  splitmix: SplitmixVectors,
+  fnv: FnvVectors,
+  now: () => number,
+): CheckResult {
+  const lines: string[] = [];
+  let failed = false;
+  const report = (name: string, passed: number, total: number) => {
+    if (passed !== total) failed = true;
+    lines.push(
+      `${name}: ${passed}/${total} ${passed === total ? "ok" : "FAILED"}`,
+    );
+  };
+
+  // splitmix64, bigint
+  let ok = 0;
+  for (const v of splitmix.vectors) {
+    if (splitmix64(BigInt(v.input.dec)).toString() === v.output.dec) ok++;
   }
-  
-  results.push(`splitmix64 vectors: ${splitmixPassed}/${splitmixTotal} passed`);
-  
-  // Test splitmix64 chain
-  let chainPassed = 0;
-  let chainTotal = 0;
-  
-  if (splitmixVectors.chain && splitmixVectors.chain.length > 0) {
-    let chainValue = BigInt(splitmixVectors.chain[0].input.dec);
-    for (let i = 0; i < splitmixVectors.chain.length; i++) {
-      chainTotal++;
-      const expected = splitmixVectors.chain[i].output.dec;
-      const result = splitmix64(chainValue).toString();
-      if (result === expected) {
-        chainPassed++;
-        chainValue = BigInt(result);
-      } else {
-        break;
-      }
-    }
+  report("splitmix64 bigint vectors", ok, splitmix.vectors.length);
+
+  // splitmix64, halves
+  ok = 0;
+  for (const v of splitmix.vectors) {
+    const [hi, lo] = splitmix64Halves(
+      parseInt(v.input.hi, 16),
+      parseInt(v.input.lo, 16),
+    );
+    if (hex8(hi) === v.output.hi && hex8(lo) === v.output.lo) ok++;
   }
-  
-  results.push(`splitmix64 chain: ${chainPassed}/${chainTotal} passed`);
-  
-  // Test fnv1a64 vectors
-  let fnvPassed = 0;
-  let fnvTotal = 0;
-  
-  for (const vector of fnvVectors.vectors) {
-    fnvTotal++;
-    const bytes = new Uint8Array(vector.bytesHex.match(/.{1,2}/g)!.map(byte => parseInt(byte, 16)));
-    const expected = vector.output.dec;
-    const result = fnv1a64(bytes).toString();
-    if (result === expected) {
-      fnvPassed++;
-    }
+  report("splitmix64 halves vectors", ok, splitmix.vectors.length);
+
+  // splitmix64 chain: out[k+1] = splitmix64(out[k]), starting from `start`
+  ok = 0;
+  let cur = BigInt(splitmix.chain.start.dec);
+  for (const expected of splitmix.chain.outputs) {
+    cur = splitmix64(cur);
+    if (cur.toString() === expected.dec) ok++;
   }
-  
-  results.push(`fnv1a64 vectors: ${fnvPassed}/${fnvTotal} passed`);
-  
-  // Test splitmix64 halves implementation
-  let splitmixHalvesPassed = 0;
-  let splitmixHalvesTotal = 0;
-  
-  for (const vector of splitmixVectors.vectors) {
-    splitmixHalvesTotal++;
-    const inputHi = parseInt(vector.input.hi, 16);
-    const inputLo = parseInt(vector.input.lo, 16);
-    const expectedHi = parseInt(vector.output.hi, 16);
-    const expectedLo = parseInt(vector.output.lo, 16);
-    const [resultHi, resultLo] = splitmix64Halves(inputHi, inputLo);
-    if (resultHi === expectedHi && resultLo === expectedLo) {
-      splitmixHalvesPassed++;
-    }
+  report("splitmix64 chain", ok, splitmix.chain.outputs.length);
+
+  // fnv1a64
+  ok = 0;
+  for (const v of fnv.vectors) {
+    if (fnv1a64(hexToBytes(v.bytesHex)).toString() === v.output.dec) ok++;
   }
-  
-  results.push(`splitmix64 halves vectors: ${splitmixHalvesPassed}/${splitmixHalvesTotal} passed`);
-  
-  // Benchmark splitmix64
-  const startSplitmix = now();
-  let value = 0x12345678n;
-  for (let i = 0; i < 100000; i++) {
-    value = splitmix64(value);
-  }
-  const splitmixTime = now() - startSplitmix;
-  results.push(`splitmix64 100,000 calls: ${splitmixTime.toFixed(2)}ms`);
-  
-  // Benchmark splitmix64 halves
-  const startSplitmixHalves = now();
-  let hi = 0x12345678;
-  let lo = 0x9abcdef0;
-  for (let i = 0; i < 100000; i++) {
-    [hi, lo] = splitmix64Halves(hi, lo);
-  }
-  const splitmixHalvesTime = now() - startSplitmixHalves;
-  results.push(`splitmix64 halves 100,000 calls: ${splitmixHalvesTime.toFixed(2)}ms`);
-  
-  // Sort benchmark
-  const itemCount = 10000;
-  const items: bigint[] = [];
-  for (let i = 0; i < itemCount; i++) {
-    items.push(splitmix64(BigInt(i)));
-  }
-  
-  const startSort = now();
-  items.sort((a, b) => {
-    if (a < b) return -1;
-    if (a > b) return 1;
-    return 0;
-  });
-  const sortTime = now() - startSort;
-  results.push(`sort 10,000 items by 64-bit key: ${sortTime.toFixed(2)}ms`);
-  
-  return results;
+  report("fnv1a64 vectors", ok, fnv.vectors.length);
+
+  // Time 100,000 splitmix64 calls, both ways. The result is kept so the loop cannot be removed.
+  const calls = 100_000;
+  let big = 12345n;
+  let t = now();
+  for (let i = 0; i < calls; i++) big = splitmix64(big);
+  const bigMs = now() - t;
+  let hi = 0;
+  let lo = 12345;
+  t = now();
+  for (let i = 0; i < calls; i++) [hi, lo] = splitmix64Halves(hi, lo);
+  const halvesMs = now() - t;
+  lines.push(`splitmix64 x100000 bigint: ${bigMs.toFixed(1)} ms (last ${big})`);
+  lines.push(
+    `splitmix64 x100000 halves: ${halvesMs.toFixed(1)} ms (last ${hex8(hi)}${hex8(lo)})`,
+  );
+  lines.push(`bigint / halves: ${(bigMs / halvesMs).toFixed(2)}x (limit 5x)`);
+
+  // Sort 10,000 synthetic items by a 64-bit key (unsigned, ascending)
+  const items: Array<{ id: number; key: bigint }> = [];
+  for (let i = 0; i < 10_000; i++)
+    items.push({ id: i, key: splitmix64(BigInt(i)) });
+  t = now();
+  items.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  lines.push(
+    `sort 10000 items by 64-bit key: ${(now() - t).toFixed(1)} ms (flag if over ~3000 ms)`,
+  );
+
+  return { lines, failed };
 }
