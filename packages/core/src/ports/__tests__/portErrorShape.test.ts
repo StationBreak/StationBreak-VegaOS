@@ -162,7 +162,9 @@ describe("MediaServerError", () => {
       found,
       causes: [],
     };
-    expect(error.kind === "UnsupportedVersion" ? error.found : null).toBe(found);
+    expect(error.kind === "UnsupportedVersion" ? error.found : null).toBe(
+      found,
+    );
     expect(mediaServerErrorToString(error).includes("11.0.3")).toBe(true);
   });
 

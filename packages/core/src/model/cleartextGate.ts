@@ -27,12 +27,22 @@ export function checkCleartext(
   address: ServerAddress,
   acknowledgement: CleartextAcknowledgement | null,
 ): CleartextNotConfirmed | null {
+  // TypeScript erases types at runtime: a caller outside the type system can pass anything. Only an object that holds
+  // an address can be an acknowledgement; everything else counts as no acknowledgement, so the gate fails closed.
   const confirmed =
-    acknowledgement !== null &&
+    isAcknowledgementShaped(acknowledgement) &&
     acknowledgementMatches(acknowledgement, address);
   return !cleartextNeedsConfirmation(address) || confirmed
     ? null
     : new CleartextNotConfirmed();
+}
+
+function isAcknowledgementShaped(
+  value: unknown,
+): value is CleartextAcknowledgement {
+  if (typeof value !== "object" || value === null) return false;
+  const address = (value as { address?: unknown }).address;
+  return typeof address === "object" && address !== null;
 }
 
 /** The error to return before sending anything to an address, or null when the call may go ahead. */

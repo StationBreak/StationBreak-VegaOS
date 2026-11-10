@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import type { CleartextAcknowledgement, ServerAddress } from "../model/serverAddress";
+import type {
+  CleartextAcknowledgement,
+  ServerAddress,
+} from "../model/serverAddress";
 import type { SpkiPin } from "../model/certificates";
 import type {
   CollectionMemberPage,
@@ -21,7 +24,7 @@ import type {
 } from "../model/playback";
 import type { ServerInfo } from "../model/serverInfo";
 import type { Session, SignInRequest, StoredSession } from "../model/session";
-import type { MediaServerError } from "./mediaServerError";
+
 import type { QuickConnectState } from "./quickConnectState";
 import type { ServerResult } from "./serverResult";
 
@@ -229,7 +232,10 @@ export interface MediaServer {
    * with one provider id), yet still answers for it by id, so this finds a series that episodes reference and
    * `librarySeries` never returns. Only a failure to ask or to read the answer is an error.
    */
-  seriesById(session: Session, id: ItemId): Promise<ServerResult<SeriesInfo | null>>;
+  seriesById(
+    session: Session,
+    id: ItemId,
+  ): Promise<ServerResult<SeriesInfo | null>>;
 
   /**
    * One page of the collections (BoxSets) the signed-in account can see, with no library (`Recursive=true` and
@@ -307,14 +313,20 @@ export interface MediaServer {
   ): Promise<ServerResult<void>>;
 
   /** The signed-in user's resume position and played flag for `itemId` (`GET /UserItems/{itemId}/UserData`). */
-  userData(session: Session, itemId: ItemId): Promise<ServerResult<UserItemState>>;
+  userData(
+    session: Session,
+    itemId: ItemId,
+  ): Promise<ServerResult<UserItemState>>;
 
   /**
    * The overview, year, genres and runtime of `itemId` for the signed-in user (`GET /Items/{itemId}`), fetched when a
    * screen asks. The text is untrusted server input: the adapter strips markup, control and direction characters and
    * caps the lengths before it crosses the port.
    */
-  itemDetails(session: Session, itemId: ItemId): Promise<ServerResult<ItemDetails>>;
+  itemDetails(
+    session: Session,
+    itemId: ItemId,
+  ): Promise<ServerResult<ItemDetails>>;
 
   /** Marks `itemId` played for the signed-in user (`POST /UserPlayedItems/{itemId}`). */
   markPlayed(session: Session, itemId: ItemId): Promise<ServerResult<void>>;

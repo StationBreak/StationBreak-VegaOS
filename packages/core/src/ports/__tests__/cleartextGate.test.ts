@@ -13,12 +13,7 @@ import {
 
 /** Angua (Security) R7: an acknowledgement is bound to one address, and the port accepts it only in that form. */
 describe("cleartext gate", () => {
-  const publicHttp = serverAddress(
-    "Http",
-    "media.example.com",
-    8096,
-    "/jf",
-  );
+  const publicHttp = serverAddress("Http", "media.example.com", 8096, "/jf");
 
   test("cleartext to a public host needs an acknowledgement", () => {
     expect(checkCleartext(publicHttp, null)).toBeInstanceOf(
@@ -47,7 +42,9 @@ describe("cleartext gate", () => {
         cleartextAcknowledgement(other),
       );
       if (!(result instanceof CleartextNotConfirmed)) {
-        failures.push(`${other.scheme}:${other.port}:${other.host}:${other.subpath}`);
+        failures.push(
+          `${other.scheme}:${other.port}:${other.host}:${other.subpath}`,
+        );
       }
     }
     expect(failures).toEqual([]);
@@ -96,10 +93,7 @@ describe("cleartext gate", () => {
   test("an unneeded acknowledgement is harmless", () => {
     const privateAddress = serverAddress("Http", "192.168.1.10", 8096);
     expect(
-      checkCleartext(
-        privateAddress,
-        cleartextAcknowledgement(publicHttp),
-      ),
+      checkCleartext(privateAddress, cleartextAcknowledgement(publicHttp)),
     ).toBeNull();
   });
 
@@ -115,5 +109,33 @@ describe("cleartext gate", () => {
     expect(checkCleartext(publicHttp, text)).toBeInstanceOf(
       CleartextNotConfirmed,
     );
+  });
+
+  test("anything that is not an acknowledgement-shaped object fails closed, never throws", () => {
+    const bad: unknown[] = [
+      undefined,
+      null,
+      true,
+      false,
+      0,
+      "confirmed",
+      {},
+      { address: null },
+      { address: "https://x" },
+      [],
+    ];
+    const failures: string[] = [];
+    for (const value of bad) {
+      let result: unknown;
+      try {
+        result = checkCleartext(publicHttp, value as CleartextAcknowledgement);
+      } catch (e) {
+        failures.push(`${String(value)}: threw ${String(e)}`);
+        continue;
+      }
+      if (!(result instanceof CleartextNotConfirmed))
+        failures.push(`${String(value)}: let cleartext through`);
+    }
+    expect(failures).toEqual([]);
   });
 });

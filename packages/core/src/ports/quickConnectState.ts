@@ -38,9 +38,4 @@ export interface Failed {
 
 /** The state of a Quick Connect sign-in. */
 export type QuickConnectState =
-  | CodeIssued
-  | Waiting
-  | SignedIn
-  | Expired
-  | Denied
-  | Failed;
+  CodeIssued | Waiting | SignedIn | Expired | Denied | Failed;

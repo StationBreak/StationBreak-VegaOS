@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import {
-  isSecretStoreSuccess,
-  type SecretStore,
-} from "./secretStore";
+import { isSecretStoreSuccess, type SecretStore } from "./secretStore";
 
 /** Where the adapter gets the Jellyfin device ID (R13). A port, so Phase 5's per-profile policy changes this. */
 export interface DeviceIdProvider {
@@ -46,14 +43,11 @@ export class StoredDeviceIdProvider implements DeviceIdProvider {
 
   private readonly newId: () => string;
 
-  private readonly lock: Promise<unknown>;
+  private lock: Promise<unknown>;
 
   private cached: string | null;
 
-  constructor(
-    store: SecretStore,
-    newId: () => string = randomUuid,
-  ) {
+  constructor(store: SecretStore, newId: () => string = randomUuid) {
     this.store = store;
     this.newId = newId;
     this.lock = Promise.resolve();

@@ -14,18 +14,26 @@ describe("StoredDeviceIdProvider", () => {
   test("the first call generates and stores it under its own key", async () => {
     const store = new InMemorySecretStore();
     let counter = 0;
-    const provider = new StoredDeviceIdProvider(store, () => `generated-${++counter}`);
+    const provider = new StoredDeviceIdProvider(
+      store,
+      () => `generated-${++counter}`,
+    );
 
     const id = await provider.deviceId();
     expect(id).toBe("generated-1");
-    expect(await store.load(StoredDeviceIdProvider.KEY)).toEqual(secretStoreSuccess(id));
+    expect(await store.load(StoredDeviceIdProvider.KEY)).toEqual(
+      secretStoreSuccess(id),
+    );
     expect(StoredDeviceIdProvider.KEY).not.toBe(SESSION_KEY);
   });
 
   test("later calls return the same value, even from another provider", async () => {
     const store = new InMemorySecretStore();
     let counter = 0;
-    const provider = new StoredDeviceIdProvider(store, () => `generated-${++counter}`);
+    const provider = new StoredDeviceIdProvider(
+      store,
+      () => `generated-${++counter}`,
+    );
 
     const first = await provider.deviceId();
     expect(await provider.deviceId()).toBe(first);
@@ -48,7 +56,10 @@ describe("StoredDeviceIdProvider", () => {
   test("a failed load generates one in memory and tries to save without crashing", async () => {
     const store = new InMemorySecretStore();
     let counter = 0;
-    const provider = new StoredDeviceIdProvider(store, () => `generated-${++counter}`);
+    const provider = new StoredDeviceIdProvider(
+      store,
+      () => `generated-${++counter}`,
+    );
     store.failLoad = true;
     store.failSave = true;
 
@@ -61,7 +72,10 @@ describe("StoredDeviceIdProvider", () => {
   test("a failed save alone keeps the ID for the provider and stores nothing", async () => {
     const store = new InMemorySecretStore();
     let counter = 0;
-    const provider = new StoredDeviceIdProvider(store, () => `generated-${++counter}`);
+    const provider = new StoredDeviceIdProvider(
+      store,
+      () => `generated-${++counter}`,
+    );
     store.failSave = true;
 
     const id = await provider.deviceId();
@@ -77,7 +91,10 @@ describe("StoredDeviceIdProvider", () => {
   test("a failed load never overwrites the stored ID", async () => {
     const store = new InMemorySecretStore();
     let counter = 0;
-    const provider = new StoredDeviceIdProvider(store, () => `generated-${++counter}`);
+    const provider = new StoredDeviceIdProvider(
+      store,
+      () => `generated-${++counter}`,
+    );
 
     const stored = await provider.deviceId();
     store.failLoad = true;
@@ -95,7 +112,9 @@ describe("StoredDeviceIdProvider", () => {
   });
 
   test("the default generator is a random UUID, not a hardware identifier", async () => {
-    const id = await new StoredDeviceIdProvider(new InMemorySecretStore()).deviceId();
+    const id = await new StoredDeviceIdProvider(
+      new InMemorySecretStore(),
+    ).deviceId();
     const pattern =
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     expect(pattern.test(id)).toBe(true);

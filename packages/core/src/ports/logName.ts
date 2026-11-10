@@ -11,6 +11,10 @@
 export function logName(value: unknown): string {
   const constructor = Object(value).constructor;
   const name = typeof constructor === "function" ? constructor.name : "";
-  const last = name.substring(name.lastIndexOf(".") + 1).split("$").pop() ?? "";
+  const last =
+    name
+      .substring(name.lastIndexOf(".") + 1)
+      .split("$")
+      .pop() ?? "";
   return last.length > 0 && /^[0-9]/.test(last) ? "" : last;
 }
