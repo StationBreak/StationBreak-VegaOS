@@ -7,7 +7,7 @@
   "scripts": {
     "lint": "eslint . --ext .ts",
     "build": "tsc -b packages/core packages/jellyfin",
-    "test": "npm test --workspaces --if-present --workspace=packages/core",
+    "test": "npm test --workspaces --if-present --workspace=packages/core --workspace=packages/jellyfin",
     "spike:64bit": "node spike/64bit/run.ts"
   },
   "devDependencies": {

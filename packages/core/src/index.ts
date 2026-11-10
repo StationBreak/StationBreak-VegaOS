@@ -18,3 +18,22 @@ export { readRulesBytes, readRulesText } from "./rules/reader";
 export type { RulesResult } from "./rules/reader";
 export { parseStrictJson, parseStrictJsonBytes } from "./rules/strictJson";
 export type { ChannelRules } from "./rules/types";
+
+// Server-client surface (model and ports) for packages/jellyfin.
+export * from "./model/serverAddress";
+export * from "./model/scheme";
+export * from "./model/secrets";
+export * from "./model/session";
+export * from "./model/serverInfo";
+export * from "./model/clientIdentity";
+export {
+  checkCleartext,
+  CleartextGate,
+  CleartextNotConfirmed as CleartextGateError,
+} from "./model/cleartextGate";
+export * from "./model/certificates";
+export * from "./ports/mediaServer";
+export * from "./ports/mediaServerError";
+export * from "./ports/serverResult";
+export * from "./ports/deviceId";
+export * from "./model/ids";
