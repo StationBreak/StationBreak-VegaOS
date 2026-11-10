@@ -38,6 +38,7 @@ export type RulesResult =
   | { kind: "unsupported"; reason: string; rules: ChannelRules | null }
   | { kind: "invalid"; reason: string };
 
+const UNREADABLE = "The file could not be read";
 const BAD_TEXT = "The file has a character that is not valid text";
 const BELOW_ONE = "formatVersion must be 1 or more";
 const NOT_WHOLE = "formatVersion must be a whole number of 1 or more";
@@ -62,10 +63,11 @@ function isJsonNumber(value: JsonValue): value is JsonNumber {
   );
 }
 
-/** A `RulesJsonError` from the strict JSON reader is a bad file; anything else is a bug and is not swallowed. */
+/** A `RulesJsonError` from the strict JSON reader is a bad file. Anything else is a bug in the reader, but a bug must
+ * not crash the app over an untrusted file: it is a plain "could not be read", with nothing of the file in it. */
 function failed(error: unknown): RulesResult {
   if (error instanceof RulesJsonError) return invalid(error.message);
-  throw error;
+  return invalid(UNREADABLE);
 }
 
 /**
@@ -83,7 +85,7 @@ export function readRulesBytes(bytes: Uint8Array): RulesResult {
   } catch (error) {
     return failed(error);
   }
-  return readJson(root);
+  return readJsonSafely(root);
 }
 
 export function readRulesText(text: string): RulesResult {
@@ -93,7 +95,16 @@ export function readRulesText(text: string): RulesResult {
   } catch (error) {
     return failed(error);
   }
-  return readJson(root);
+  return readJsonSafely(root);
+}
+
+/** `readJson`, with nothing allowed to escape: an untrusted file must never crash the caller. */
+function readJsonSafely(root: JsonValue): RulesResult {
+  try {
+    return readJson(root);
+  } catch (error) {
+    return failed(error);
+  }
 }
 
 function readJson(root: JsonValue): RulesResult {
@@ -159,7 +170,7 @@ function decode(root: JsonObject, version: number): RulesResult {
         ? { kind: "unsupported", reason: unsupported, rules: null }
         : invalid(error.message);
     }
-    throw error;
+    return invalid(UNREADABLE);
   }
   const unsupported = decoder.unsupported.reason;
   if (unsupported !== null) {

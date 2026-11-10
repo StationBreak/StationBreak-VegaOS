@@ -11,8 +11,12 @@ export function epochSeed(seed: bigint, n: bigint): bigint {
 }
 
 export function parseSeed(s: string): bigint | null {
+  // 18446744073709551615 has 20 digits: refuse anything longer before converting, so a huge digit string costs nothing.
+  if (s.length > 20) {
+    return null;
+  }
   // Check for valid format: only digits 0-9, no whitespace
-  if (!/^\d+$/.test(s)) {
+  if (!/^[0-9]+$/.test(s)) {
     return null;
   }
 
