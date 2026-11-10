@@ -114,11 +114,7 @@ export function asObject(element: JsonValue): JsonObject | null {
   return element instanceof Map ? element : null;
 }
 
-export function required(
-  obj: JsonObject,
-  key: string,
-  path = "",
-): JsonValue {
+export function required(obj: JsonObject, key: string, path = ""): JsonValue {
   const value = obj.get(key);
   if (value === undefined) {
     invalid(`${path.length === 0 ? key : `${path}.${key}`} is missing`);
@@ -165,11 +161,7 @@ export function ranged(
 }
 
 /** Text of 1 to `max` Unicode code points. */
-export function name(
-  element: JsonValue,
-  path: string,
-  max: number,
-): string {
+export function name(element: JsonValue, path: string, max: number): string {
   const text = string(element, path);
   const length = codePoints(text);
   if (length < 1 || length > max) {
@@ -225,11 +217,7 @@ const MAX_LIST = RULES_LIMITS.MAX_LIST_ENTRIES;
 
 const SOURCE_ID_FIELDS: ReadonlySet<string> = new Set(["type", "id"]);
 const SOURCE_NAME_FIELDS: ReadonlySet<string> = new Set(["type", "name"]);
-const SOURCE_YEAR_FIELDS: ReadonlySet<string> = new Set([
-  "type",
-  "from",
-  "to",
-]);
+const SOURCE_YEAR_FIELDS: ReadonlySet<string> = new Set(["type", "from", "to"]);
 
 /** A source, with the check its Kotlin `init` block runs. Its arguments are read before the check, as in Kotlin. */
 function sourceChecked<T extends Source>(source: T): T {
@@ -383,10 +371,7 @@ export function timingOf(element: JsonValue): Timing {
   const epochElement = obj.get("epochHours");
   const epochHours =
     epochElement === undefined ? null : int(epochElement, "timing.epochHours");
-  if (
-    epochHours !== null &&
-    !RULES_VOCABULARY.EPOCH_HOURS.has(epochHours)
-  ) {
+  if (epochHours !== null && !RULES_VOCABULARY.EPOCH_HOURS.has(epochHours)) {
     invalid("timing.epochHours must be on the list");
   }
 
@@ -397,9 +382,7 @@ export function timingOf(element: JsonValue): Timing {
     invalid("timing.gridMinutes must be 15, 30 or 60");
   }
 
-  const broadcastDay = broadcastDayOf(
-    required(obj, "broadcastDay", "timing"),
-  );
+  const broadcastDay = broadcastDayOf(required(obj, "broadcastDay", "timing"));
   if (
     grid === RULES_VOCABULARY.HOURLY_GRID &&
     !effectiveStart(broadcastDay).endsWith(":00")
@@ -477,9 +460,7 @@ function broadcastDayOf(element: JsonValue): BroadcastDay {
   }
   const startElement = obj.get("start");
   const start =
-    startElement === undefined
-      ? null
-      : string(startElement, `${path}.start`);
+    startElement === undefined ? null : string(startElement, `${path}.start`);
   const validStart = start === null || RULES_VOCABULARY.START_TIME.test(start);
   if (!validStart) invalid(`${path}.start must be HH:MM on a half hour`);
   const day: BroadcastDay = {
@@ -737,11 +718,7 @@ function yearsOf(element: JsonValue): Years {
 
 const V2_MODES: ReadonlySet<OrderingMode> = new Set(["rotation", "inOrder"]);
 const V3_MODES: ReadonlySet<OrderingMode> = new Set(["curated"]);
-const FILLER_FIELDS: ReadonlySet<string> = new Set([
-  "mode",
-  "every",
-  "source",
-]);
+const FILLER_FIELDS: ReadonlySet<string> = new Set(["mode", "every", "source"]);
 
 /**
  * Builds `ChannelRules` from the JSON of a file of format `version`; a feature of version 2 or 3 is read only when the
@@ -787,15 +764,11 @@ export class RulesDecoder {
 
     const maxRatingElement = root.get("maxRating");
     const maxRating =
-      maxRatingElement === undefined
-        ? null
-        : this.maxRating(maxRatingElement);
+      maxRatingElement === undefined ? null : this.maxRating(maxRatingElement);
 
     const orderingElement = root.get("ordering");
     const ordering =
-      orderingElement === undefined
-        ? null
-        : this.ordering(orderingElement);
+      orderingElement === undefined ? null : this.ordering(orderingElement);
 
     const timing = timingOf(required(root, "timing"));
 
@@ -951,12 +924,7 @@ export class RulesDecoder {
     const every =
       everyElement === undefined
         ? null
-        : ranged(
-            everyElement,
-            "filler.every",
-            1,
-            RULES_VOCABULARY.MAX_EVERY,
-          );
+        : ranged(everyElement, "filler.every", 1, RULES_VOCABULARY.MAX_EVERY);
     const sourceElement = obj.get("source");
     const source =
       sourceElement === undefined

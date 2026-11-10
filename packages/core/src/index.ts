@@ -14,3 +14,7 @@ export {
   isEpisodeEligible,
 } from "./rules/rating";
 export type { SeriesState } from "./rules/rating";
+export { readRulesBytes, readRulesText } from "./rules/reader";
+export type { RulesResult } from "./rules/reader";
+export { parseStrictJson, parseStrictJsonBytes } from "./rules/strictJson";
+export type { ChannelRules } from "./rules/types";

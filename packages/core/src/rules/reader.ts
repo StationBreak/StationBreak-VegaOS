@@ -41,7 +41,6 @@ export type RulesResult =
 const BAD_TEXT = "The file has a character that is not valid text";
 const BELOW_ONE = "formatVersion must be 1 or more";
 const NOT_WHOLE = "formatVersion must be a whole number of 1 or more";
-const NOT_JSON = "The file is not valid JSON";
 const NOT_OBJECT = "The file is not a JSON object";
 
 const WHOLE_NUMBER = /^-?(0|[1-9][0-9]*)$/;
@@ -123,7 +122,8 @@ type VersionGate =
 
 function versionGate(root: JsonObject): VersionGate {
   const element = root.get("formatVersion");
-  const number = element !== undefined && isJsonNumber(element) ? element : null;
+  const number =
+    element !== undefined && isJsonNumber(element) ? element : null;
   const digits =
     number !== null && WHOLE_NUMBER.test(number.text) ? number.text : null;
   if (digits === null) return { kind: "invalid", reason: NOT_WHOLE };
@@ -163,7 +163,7 @@ function decode(root: JsonObject, version: number): RulesResult {
   }
   const unsupported = decoder.unsupported.reason;
   if (unsupported !== null) {
-    return { kind: "unsupported", reason: unsupported, rules };
+    return { kind: "unsupported", reason: unsupported, rules: null };
   }
   const mode = fillerMode(rules);
   if (mode !== "none") {
