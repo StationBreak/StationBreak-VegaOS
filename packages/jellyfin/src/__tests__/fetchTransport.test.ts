@@ -164,3 +164,114 @@ test("a failure with no code carries nothing of the request", async () => {
   expect(result).toEqual({ kind: "failure", why: "other" });
   expect(JSON.stringify(result)).not.toContain("secret");
 });
+
+describe("review hardening (fake fetch)", () => {
+  const URL_ASKED = "https://media.example/System/Info/Public";
+  const request = {
+    method: "GET" as const,
+    url: URL_ASKED,
+    headers: { Accept: "application/json" },
+    body: null,
+    timeoutMs: 1000,
+    maxBodyBytes: 1024,
+  };
+  const fake = (
+    r: Partial<Response> & { status: number },
+    seen?: RequestInit[],
+  ) =>
+    createFetchTransport(((_url: string, init?: RequestInit) => {
+      if (seen !== undefined && init !== undefined) seen.push(init);
+      return Promise.resolve({
+        headers: new Headers(),
+        url: "",
+        redirected: false,
+        type: "basic",
+        body: null,
+        text: () => Promise.resolve("{}"),
+        ...r,
+      } as unknown as Response);
+    }) as typeof fetch);
+
+  test("an answer from another URL is a redirect, whatever its status", async () => {
+    const result = await fake({
+      status: 200,
+      url: "https://other.example/System/Info/Public",
+    }).send(request);
+    expect(result).toEqual({
+      kind: "response",
+      status: 302,
+      location: null,
+      body: "",
+    });
+  });
+
+  test("an answer from the URL asked for is read normally", async () => {
+    const result = await fake({ status: 200, url: URL_ASKED }).send(request);
+    expect(result.kind).toBe("response");
+  });
+
+  test("redirected: true is reported as a redirect status, not as its final 200", async () => {
+    const result = await fake({ status: 200, redirected: true }).send(request);
+    expect(result).toEqual({
+      kind: "response",
+      status: 302,
+      location: null,
+      body: "",
+    });
+  });
+
+  test("redirect: manual, credentials: omit and cache: no-store are passed", async () => {
+    const seen: RequestInit[] = [];
+    await fake({ status: 200 }, seen).send(request);
+    expect(seen[0].redirect).toBe("manual");
+    expect(seen[0].credentials).toBe("omit");
+    expect(seen[0].cache).toBe("no-store");
+  });
+
+  test("with no stream, a declared or actual size over the cap is too large", async () => {
+    const declared = createFetchTransport((() =>
+      Promise.resolve({
+        status: 200,
+        url: "",
+        type: "basic",
+        redirected: false,
+        body: null,
+        headers: new Headers({ "Content-Length": "99999" }),
+        text: () => Promise.resolve("x"),
+      } as unknown as Response)) as typeof fetch);
+    expect((await declared.send(request)).kind).toBe("tooLarge");
+    const actual = fake({
+      status: 200,
+      text: () => Promise.resolve("x".repeat(2000)),
+    });
+    expect((await actual.send(request)).kind).toBe("tooLarge");
+  });
+
+  test("EPROTO and other TLS alerts are a handshake failure, never a fallback; a mixed aggregate is other", async () => {
+    const failing = (error: unknown) =>
+      createFetchTransport((() => Promise.reject(error)) as typeof fetch);
+    const why = async (error: unknown) => {
+      const r = await failing(error).send(request);
+      return r.kind === "failure" ? r.why : "not-a-failure";
+    };
+    expect(
+      await why(
+        Object.assign(new TypeError("x"), { cause: { code: "EPROTO" } }),
+      ),
+    ).toBe("tls-handshake");
+    expect(await why({ code: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" })).toBe(
+      "tls-handshake",
+    );
+    expect(await why({ code: "ERR_SSL_WRONG_VERSION_NUMBER" })).toBe("not-tls");
+    expect(
+      await why({
+        cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ETIMEDOUT" }] },
+      }),
+    ).toBe("other");
+    expect(
+      await why({
+        cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ECONNREFUSED" }] },
+      }),
+    ).toBe("refused");
+  });
+});

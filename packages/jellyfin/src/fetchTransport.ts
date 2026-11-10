@@ -31,8 +31,10 @@ const CODE_FAILURES: ReadonlyMap<string, TransportFailure> = new Map<
   ["ERR_TLS_CERT_ALTNAME_INVALID", "tls-hostname"],
   ["CERT_HAS_EXPIRED", "tls-expired"],
   ["CERT_NOT_YET_VALID", "tls-not-yet-valid"],
+  // Only a wrong-version alert is read as "this port speaks http". `EPROTO` and the other TLS alerts are a failed
+  // handshake, which is final: the reference only falls back when a plaintext marker is present.
   ["ERR_SSL_WRONG_VERSION_NUMBER", "not-tls"],
-  ["EPROTO", "not-tls"],
+  ["EPROTO", "tls-handshake"],
 ]);
 
 /** A string property of a thrown value, or null. Only ever called for `code` and `name`, never for a message. */
@@ -59,12 +61,16 @@ function codeOf(error: unknown): string | null {
   if (ofCause !== null) return ofCause;
   const nested = propertyOf(cause, "errors");
   if (!Array.isArray(nested)) return null;
+  // Several addresses failed: the code stands only if every one of them failed the same way, so that a mix of
+  // "refused" and "timed out" can't read as a plain refusal and allow the http fallback.
   const list: readonly unknown[] = nested;
+  let common: string | null = null;
   for (const item of list) {
     const ofItem = stringProperty(item, "code");
-    if (ofItem !== null) return ofItem;
+    if (ofItem === null || (common !== null && ofItem !== common)) return null;
+    common = ofItem;
   }
-  return null;
+  return common;
 }
 
 /**
@@ -74,8 +80,10 @@ function codeOf(error: unknown): string | null {
 function whyOf(error: unknown): TransportFailure {
   if (stringProperty(error, "name") === "AbortError") return "timeout";
   const code = codeOf(error);
-  const named = code === null ? undefined : CODE_FAILURES.get(code);
-  return named ?? "other";
+  if (code === null) return "other";
+  const named = CODE_FAILURES.get(code);
+  if (named !== undefined) return named;
+  return code.startsWith("ERR_SSL_") ? "tls-handshake" : "other";
 }
 
 /** A response's body read whole, stopping as soon as it passes `maxBytes`. */
@@ -111,7 +119,11 @@ async function readWhole(
   };
 }
 
-/** The fallback for a response with no readable stream: the declared length, then the text. */
+/**
+ * The fallback for a response with no readable stream (React Native's fetch has none): the declared length, then the
+ * text. LIMIT: a chunked or compressed answer with no usable `Content-Length` is read whole before the length check, so
+ * on such a platform the cap bounds what is parsed, not what is buffered. Closing that needs a native read.
+ */
 async function readByText(
   response: Response,
   maxBytes: number,
@@ -144,19 +156,37 @@ function isRedirect(response: Response): boolean {
   );
 }
 
+/**
+ * A platform whose `fetch` ignores `redirect: "manual"` (React Native's XHR-based one follows redirects natively and
+ * never says so) still reports the URL it ended at. An answer from anywhere but the URL that was asked for is treated as
+ * a redirect, so the probe returns `Redirected` and nothing from the other place is ever trusted.
+ */
+function endedElsewhere(response: Response, requested: string): boolean {
+  const ended: unknown = response.url;
+  return typeof ended === "string" && ended !== "" && ended !== requested;
+}
+
 async function interpret(
   response: Response,
-  maxBytes: number,
+  request: RawRequest,
 ): Promise<RawResponse> {
-  if (isRedirect(response)) {
+  const status = response.status;
+  const viaStatus = status >= REDIRECT_MIN && status <= REDIRECT_MAX;
+  if (
+    viaStatus ||
+    isRedirect(response) ||
+    endedElsewhere(response, request.url)
+  ) {
+    // A redirect's body is never read; let the connection go.
+    void response.body?.cancel().catch(() => undefined);
     return {
       kind: "response",
-      status: response.status === 0 ? OPAQUE_REDIRECT_STATUS : response.status,
-      location: response.headers.get("Location"),
+      status: viaStatus ? status : OPAQUE_REDIRECT_STATUS,
+      location: viaStatus ? response.headers.get("Location") : null,
       body: "",
     };
   }
-  return readWhole(response, maxBytes);
+  return readWhole(response, request.maxBodyBytes);
 }
 
 /**
@@ -178,9 +208,12 @@ export function createFetchTransport(
           headers: { ...request.headers },
           body: request.body,
           redirect: "manual",
+          // No cookie jar and no cache: a probe carries no credential of any kind (R9).
+          credentials: "omit",
+          cache: "no-store",
           signal: controller.signal,
         });
-        return await interpret(response, request.maxBodyBytes);
+        return await interpret(response, request);
       } catch (error) {
         return { kind: "failure", why: whyOf(error) };
       } finally {
