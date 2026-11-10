@@ -15,19 +15,19 @@ export function parseSeed(s: string): bigint | null {
   if (!/^\d+$/.test(s)) {
     return null;
   }
-  
+
   // Check for leading zeros (except for "0")
-  if (s.length > 1 && s[0] === '0') {
+  if (s.length > 1 && s[0] === "0") {
     return null;
   }
-  
+
   try {
     const value = BigInt(s);
     // Check range: 0 to 18446744073709551615
     if (value < 0n || value > 18446744073709551615n) {
       return null;
     }
-    
+
     return value;
   } catch {
     return null;
@@ -36,17 +36,21 @@ export function parseSeed(s: string): bigint | null {
 
 export type SeedKind = "library" | "genre" | "collection" | "recipe";
 
-export function autoSeed(serverId: string, kind: string, key: string): bigint | null {
+export function autoSeed(
+  serverId: string,
+  kind: string,
+  key: string,
+): bigint | null {
   // Validate kind
   if (!["library", "genre", "collection", "recipe"].includes(kind)) {
     return null;
   }
-  
+
   // Validate serverId
   if (strictId(serverId) === null) {
     return null;
   }
-  
+
   // Validate key based on kind
   if (kind === "library" || kind === "collection") {
     if (strictId(key) === null) {
@@ -61,23 +65,23 @@ export function autoSeed(serverId: string, kind: string, key: string): bigint | 
       return null;
     }
   }
-  
+
   // Build bytes
   const encoder = new TextEncoder();
   const parts: Uint8Array[] = [];
-  
+
   // Server ID as ASCII bytes
   parts.push(encoder.encode(serverId));
-  
+
   // Separator
   parts.push(new Uint8Array([0x00]));
-  
+
   // Kind as ASCII bytes
   parts.push(encoder.encode(kind));
-  
+
   // Separator
   parts.push(new Uint8Array([0x00]));
-  
+
   // Key as bytes
   if (kind === "library" || kind === "collection") {
     parts.push(encoder.encode(key));
@@ -85,7 +89,7 @@ export function autoSeed(serverId: string, kind: string, key: string): bigint | 
     // For genre and recipe, use UTF-8 bytes directly
     parts.push(encoder.encode(key));
   }
-  
+
   // Concatenate all parts
   const totalLength = parts.reduce((sum, part) => sum + part.length, 0);
   const bytes = new Uint8Array(totalLength);
@@ -94,7 +98,7 @@ export function autoSeed(serverId: string, kind: string, key: string): bigint | 
     bytes.set(part, offset);
     offset += part.length;
   }
-  
+
   // Calculate hash
   return splitmix64(fnv1a64(bytes));
 }
