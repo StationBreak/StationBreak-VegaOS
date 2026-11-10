@@ -2,6 +2,7 @@
 
 import {
   classifyHost,
+  concealObject,
   defaultPort,
   failure,
   ok,
@@ -22,6 +23,8 @@ export interface AddressCandidate {
   readonly subpath: string;
 }
 
+const MAX_INPUT_CHARS = 2048;
+const MAX_HOST_CHARS = 253;
 const MIN_PORT = 1;
 const MAX_PORT = 65_535;
 const PORT_TEXT_LIMIT = 15;
@@ -70,6 +73,10 @@ const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
  * would take the Unicode spelling and punycode it.
  */
 export function parseAddress(input: string): ServerResult<AddressCandidate> {
+  // Untyped callers (a bridge, JSON) can pass anything; and no real address is this long.
+  if (typeof input !== "string" || input.length > MAX_INPUT_CHARS) {
+    return invalidAddress();
+  }
   const candidate = candidateOf(input.trim());
   return candidate === null ? invalidAddress() : ok(candidate);
 }
@@ -116,6 +123,7 @@ function candidateOf(text: string): AddressCandidate | null {
   if (!isUsableHost(host)) return null;
   const subpath = subpathOf(path);
   if (subpath === null) return null;
+  if (host.length > MAX_HOST_CHARS) return null;
   const candidate: AddressCandidate = {
     scheme: split.scheme,
     host,
@@ -123,7 +131,13 @@ function candidateOf(text: string): AddressCandidate | null {
     subpath,
   };
   // The core address is the last word: it also refuses a host or a subpath the classifier alone would let through.
-  return buildsCleanly(candidate) ? candidate : null;
+  if (!buildsCleanly(candidate)) return null;
+  // The host is sensitive in diagnostics, so the candidate hides it from JSON, console and inspect like an address.
+  return concealObject(
+    candidate,
+    () =>
+      `AddressCandidate(scheme=${candidate.scheme ?? "none"}, host=<redacted>)`,
+  );
 }
 
 function hasForbiddenCharacter(text: string): boolean {
@@ -185,6 +199,8 @@ function splitHostAndPort(authority: string): SplitHostAndPort | null {
     const close = authority.indexOf(CLOSE_BRACKET);
     if (close < 0) return null;
     const host = authority.slice(OPEN_BRACKET.length, close);
+    // Brackets are for IPv6 literals only: `[nas.local]` is not a host.
+    if (!host.includes(COLON)) return null;
     const after = authority.slice(close + CLOSE_BRACKET.length);
     if (after.length === 0) return { host, port: null };
     if (!after.startsWith(COLON)) return null;
@@ -287,6 +303,13 @@ function hasWellFormedEscapes(text: string): boolean {
     if (text.charCodeAt(index) !== PERCENT_CODE) continue;
     const pair = text.slice(index + 1, index + 3);
     if (!HEX_PAIR.test(pair)) return false;
+    // An escape that would decode to a control character or a delimiter comes back after the raw check if anything
+    // ever decodes the path, so it is refused here.
+    const code = parseInt(pair, 16);
+    if (code < 0x20 || code === 0x7f) return false;
+    if (code === 0x2f || code === 0x5c || code === 0x3f || code === 0x23) {
+      return false;
+    }
     index += 2;
   }
   return true;

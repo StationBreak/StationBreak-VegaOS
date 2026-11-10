@@ -3,8 +3,6 @@
 import {
   classifyHost,
   defaultPort,
-  failure,
-  ok,
   type ServerAddress,
   type Scheme,
 } from "@stationbreak/core";
@@ -35,23 +33,32 @@ function partsOf(address: ServerAddress): AddressParts {
   };
 }
 
+function candidateParts(
+  parsed: ReturnType<typeof parseAddress>,
+): AddressCandidate | string {
+  if (parsed.kind !== "ok") return parsed.error.kind;
+  const c = parsed.value;
+  // The fields are not enumerable (they are concealed), so copy them by name.
+  return { scheme: c.scheme, host: c.host, port: c.port, subpath: c.subpath };
+}
+
 function expectCandidate(
   inputs: readonly string[],
   expected: AddressCandidate,
 ): void {
   for (const input of inputs) {
-    expect({ input, parsed: parseAddress(input) }).toEqual({
+    expect({ input, parsed: candidateParts(parseAddress(input)) }).toEqual({
       input,
-      parsed: ok(expected),
+      parsed: expected,
     });
   }
 }
 
 function expectInvalid(inputs: readonly string[]): void {
   for (const input of inputs) {
-    expect({ input, parsed: parseAddress(input) }).toEqual({
+    expect({ input, parsed: candidateParts(parseAddress(input)) }).toEqual({
       input,
-      parsed: failure({ kind: "InvalidAddress", causes: [] }),
+      parsed: "InvalidAddress",
     });
   }
 }
@@ -627,9 +634,9 @@ describe("parseAddress", () => {
           port: candidate.port ?? defaultPort(scheme),
           subpath: candidate.subpath,
         };
-        expect({ text, parsed: parseAddress(text) }).toEqual({
+        expect({ text, parsed: candidateParts(parseAddress(text)) }).toEqual({
           text,
-          parsed: ok(expected),
+          parsed: expected,
         });
       }
     });
@@ -648,5 +655,43 @@ describe("parseAddress", () => {
         expect(parseAddress(text)).toEqual(parsed);
       }
     });
+  });
+});
+
+describe("review hardening", () => {
+  test("brackets are for IPv6 only", () => {
+    expectInvalid(["[nas.local]:8096", "[127.0.0.1]", "http://[ai.]"]);
+  });
+  test("lengths are capped", () => {
+    expectInvalid([`${"a".repeat(64)}.${"b".repeat(200)}.example`]);
+    expectInvalid(["nas.example/" + "a/".repeat(1100)]);
+  });
+  test("escapes that decode to control characters or delimiters are refused", () => {
+    expectInvalid([
+      "http://nas:8096/a%00",
+      "http://nas:8096/a%0a",
+      "http://nas:8096/a%2f",
+      "http://nas:8096/a%5C",
+      "http://nas:8096/a%3f",
+      "http://nas:8096/a%23",
+      "http://nas:8096/a%7f",
+    ]);
+    expectCandidate(["http://nas:8096/a%20b"], {
+      scheme: "Http",
+      host: "nas",
+      port: 8096,
+      subpath: "/a%20b",
+    });
+  });
+  test("fullwidth dots and non-strings are refused", () => {
+    expectInvalid(["nas\uff0eexample", "nas\u3002example"]);
+    expect(parseAddress(undefined as unknown as string).kind).toBe("failure");
+  });
+  test("a candidate does not show its host", () => {
+    const parsed = parseAddress("http://nas.example:8096");
+    expect(JSON.stringify(parsed)).not.toContain("nas.example");
+    expect(String(parsed.kind === "ok" ? parsed.value : "")).not.toContain(
+      "nas.example",
+    );
   });
 });
