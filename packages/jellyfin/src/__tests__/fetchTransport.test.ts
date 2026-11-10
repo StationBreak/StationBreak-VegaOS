@@ -183,7 +183,7 @@ describe("review hardening (fake fetch)", () => {
       if (seen !== undefined && init !== undefined) seen.push(init);
       return Promise.resolve({
         headers: new Headers(),
-        url: "",
+        url: URL_ASKED,
         redirected: false,
         type: "basic",
         body: null,
@@ -203,6 +203,28 @@ describe("review hardening (fake fetch)", () => {
       location: null,
       body: "",
     });
+  });
+
+  test("an answer with no URL, or an X-Request-URL header, is never trusted", async () => {
+    const redirectLike = {
+      kind: "response",
+      status: 302,
+      location: null,
+      body: "",
+    };
+    for (const url of ["", undefined, null]) {
+      const r = await fake({
+        status: 200,
+        url: url as unknown as string,
+      }).send(request);
+      expect(r).toEqual(redirectLike);
+    }
+    const spoofed = await fake({
+      status: 200,
+      url: URL_ASKED,
+      headers: new Headers({ "X-Request-URL": URL_ASKED }),
+    }).send(request);
+    expect(spoofed).toEqual(redirectLike);
   });
 
   test("an answer from the URL asked for is read normally", async () => {
@@ -232,7 +254,7 @@ describe("review hardening (fake fetch)", () => {
     const declared = createFetchTransport((() =>
       Promise.resolve({
         status: 200,
-        url: "",
+        url: URL_ASKED,
         type: "basic",
         redirected: false,
         body: null,

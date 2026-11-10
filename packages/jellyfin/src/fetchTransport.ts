@@ -158,12 +158,17 @@ function isRedirect(response: Response): boolean {
 
 /**
  * A platform whose `fetch` ignores `redirect: "manual"` (React Native's XHR-based one follows redirects natively and
- * never says so) still reports the URL it ended at. An answer from anywhere but the URL that was asked for is treated as
- * a redirect, so the probe returns `Redirected` and nothing from the other place is ever trusted.
+ * never says so) can only be caught out by the URL the answer says it came from, so the check fails CLOSED: an answer
+ * with no URL, or from anywhere but the URL that was asked for, is treated as a redirect and the probe returns
+ * `Redirected`. An `X-Request-URL` header is how whatwg-fetch fills in a missing URL, and a server controls it, so an
+ * answer that carries one is never trusted either. (Consequence: where the platform reports no final URL at all, every
+ * probe reads as `Redirected`; that is the safe failure, and it needs a native transport to fix, not a looser check.)
  */
 function endedElsewhere(response: Response, requested: string): boolean {
   const ended: unknown = response.url;
-  return typeof ended === "string" && ended !== "" && ended !== requested;
+  if (typeof ended !== "string" || ended === "") return true;
+  if (response.headers?.get("X-Request-URL") != null) return true;
+  return ended !== requested && ended.toLowerCase() !== requested.toLowerCase();
 }
 
 async function interpret(
@@ -190,6 +195,13 @@ async function interpret(
 }
 
 /**
+ * SAFE ONLY WHERE `response.url` is the final URL the platform reports, and not for token-bearing calls until a device
+ * has shown that redirects can be refused before they are sent: on a platform that follows redirects natively the
+ * redirected request has already gone out, with whatever headers it carried, by the time this notices. Cookie and
+ * cache isolation (`credentials`, `cache`) are likewise only as good as the platform's honouring of them. Fetch errors
+ * on such a platform carry no code, so every failure reads as "other" and `discover` never falls back to http; do not
+ * "fix" that by reading an error message.
+ *
  * The one implementation of [RawTransport]: `fetch` with redirects left alone, a whole-call timeout, and a cap on how
  * much of a body is read. Whatever it throws, only a code (never a message) becomes the failure's kind.
  */
