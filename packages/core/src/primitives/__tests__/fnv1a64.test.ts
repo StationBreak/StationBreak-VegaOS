@@ -1,26 +1,28 @@
-import { fnv1a64 } from '../fnv1a64';
-import { loadVectorFile } from '../../testing/vectors';
+import { fnv1a64 } from "../fnv1a64";
+import { loadVectorFile } from "../../testing/vectors";
 
-describe('fnv1a64', () => {
-  const vectors = loadVectorFile('fnv1a64.json');
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
 
-  test('passes all vector cases', () => {
-    const vectorCases = vectors.vectors;
-    for (let i = 0; i < vectorCases.length; i++) {
-      const testCase = vectorCases[i];
-      
-      // Convert hex string to Uint8Array
-      const bytesHex = testCase.bytesHex;
-      const byteLength = bytesHex.length / 2;
-      const bytes = new Uint8Array(byteLength);
-      for (let j = 0; j < byteLength; j++) {
-        bytes[j] = parseInt(bytesHex.substr(j * 2, 2), 16);
+describe("fnv1a64", () => {
+  test("every vector case", () => {
+    const file = loadVectorFile<{
+      vectors: { name: string; bytesHex: string; output: { dec: string } }[];
+    }>("fnv1a64.json");
+    const failures: string[] = [];
+    file.vectors.forEach((c, i) => {
+      const actual = fnv1a64(hexToBytes(c.bytesHex)).toString();
+      if (actual !== c.output.dec) {
+        failures.push(
+          `case ${i} (${c.name}): bytes ${c.bytesHex}, expected ${c.output.dec}, got ${actual}`,
+        );
       }
-      
-      const expected = testCase.output.dec;
-      const actual = fnv1a64(bytes).toString();
-      
-      expect(actual).toBe(expected, `Vector case ${i} failed: input ${bytesHex}`);
-    }
+    });
+    expect(failures).toEqual([]);
   });
 });

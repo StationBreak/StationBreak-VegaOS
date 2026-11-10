@@ -1,31 +1,41 @@
-import { splitmix64 } from '../splitmix64';
-import { loadVectorFile } from '../../testing/vectors';
+import { splitmix64 } from "../splitmix64";
+import { loadVectorFile } from "../../testing/vectors";
 
-describe('splitmix64', () => {
-  const vectors = loadVectorFile('splitmix64.json');
+interface Word {
+  dec: string;
+}
+const file = loadVectorFile<{
+  vectors: { input: Word; output: Word }[];
+  chain: { start: Word; outputs: Word[] };
+}>("splitmix64.json");
 
-  test('passes all vector cases', () => {
-    // Test individual vectors
-    const vectorCases = vectors.vectors;
-    for (let i = 0; i < vectorCases.length; i++) {
-      const testCase = vectorCases[i];
-      const input = BigInt(testCase.input.dec);
-      const expected = testCase.output.dec;
-      const actual = splitmix64(input).toString();
-      
-      expect(actual).toBe(expected, `Vector case ${i} failed: input ${testCase.input.dec}`);
-    }
+describe("splitmix64", () => {
+  test("every vector case", () => {
+    const failures: string[] = [];
+    file.vectors.forEach((c, i) => {
+      const actual = splitmix64(BigInt(c.input.dec)).toString();
+      if (actual !== c.output.dec) {
+        failures.push(
+          `case ${i}: input ${c.input.dec}, expected ${c.output.dec}, got ${actual}`,
+        );
+      }
+    });
+    expect(failures).toEqual([]);
+  });
 
-    // Test chain
-    const chain = vectors.chain;
-    let current = BigInt(chain.start.dec);
-    
-    for (let i = 0; i < chain.outputs.length; i++) {
-      const expected = chain.outputs[i].dec;
+  test("the chain: out[k+1] = splitmix64(out[k])", () => {
+    const failures: string[] = [];
+    let current = BigInt(file.chain.start.dec);
+    file.chain.outputs.forEach((o, k) => {
+      const input = current;
       current = splitmix64(current);
-      const actual = current.toString();
-      
-      expect(actual).toBe(expected, `Chain case ${i} failed: input ${chain.outputs[i > 0 ? i - 1 : 0].dec}`);
-    }
+      if (current.toString() !== o.dec) {
+        failures.push(
+          `step ${k}: input ${input}, expected ${o.dec}, got ${current}`,
+        );
+      }
+      current = BigInt(o.dec); // keep later steps independent of an earlier failure
+    });
+    expect(failures).toEqual([]);
   });
 });

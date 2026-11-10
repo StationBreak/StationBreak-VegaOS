@@ -1,22 +1,38 @@
-import { normaliseId, strictId } from '../canonicalId';
-import { loadVectorFile } from '../../testing/vectors';
+import { normaliseId, strictId } from "../canonicalId";
+import { loadVectorFile } from "../../testing/vectors";
 
-describe('canonicalId functions', () => {
-  const vectors = loadVectorFile('canonical-id.json');
+interface Case {
+  input: string;
+  normalised: string | null;
+  strict: string | null;
+}
 
-  test('passes all vector cases', () => {
-    const vectorCases = vectors.vectors;
-    for (let i = 0; i < vectorCases.length; i++) {
-      const testCase = vectorCases[i];
-      const input = testCase.input;
-      const expectedNormalised = testCase.normalised === null ? null : testCase.normalised;
-      const expectedStrict = testCase.strict === null ? null : testCase.strict;
-      
-      const actualNormalised = normaliseId(input);
-      const actualStrict = strictId(input);
-      
-      expect(actualNormalised).toBe(expectedNormalised, `Normalise case ${i} failed: input ${input}`);
-      expect(actualStrict).toBe(expectedStrict, `Strict case ${i} failed: input ${input}`);
-    }
+const cases = loadVectorFile<{ vectors: Case[] }>("canonical-id.json").vectors;
+
+describe("canonical item IDs", () => {
+  test("normalised: what a client does with a server ID", () => {
+    const failures: string[] = [];
+    cases.forEach((c, i) => {
+      const actual = normaliseId(c.input);
+      if (actual !== c.normalised) {
+        failures.push(
+          `case ${i}: input ${JSON.stringify(c.input)}, expected ${JSON.stringify(c.normalised)}, got ${JSON.stringify(actual)}`,
+        );
+      }
+    });
+    expect(failures).toEqual([]);
+  });
+
+  test("strict: what a rules-file reader accepts", () => {
+    const failures: string[] = [];
+    cases.forEach((c, i) => {
+      const actual = strictId(c.input);
+      if (actual !== c.strict) {
+        failures.push(
+          `case ${i}: input ${JSON.stringify(c.input)}, expected ${JSON.stringify(c.strict)}, got ${JSON.stringify(actual)}`,
+        );
+      }
+    });
+    expect(failures).toEqual([]);
   });
 });
