@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import {
+  createServer,
+  type IncomingMessage,
+  type Server as HttpServer,
+  type ServerResponse,
+} from "node:http";
+
+import { createFetchTransport } from "../fetchTransport";
+import type { RawRequest } from "../rawTransport";
+
+const MAX_BODY_BYTES = 64;
+
+let server: HttpServer;
+let port = 0;
+let base = "";
+let paths: string[] = [];
+
+function handle(request: IncomingMessage, response: ServerResponse): void {
+  const path = request.url ?? "";
+  paths.push(path);
+  switch (path) {
+    case "/ok":
+      response.writeHead(200, { "Content-Type": "text/plain" });
+      response.end("hello");
+      return;
+    case "/large":
+      response.writeHead(200, { "Content-Type": "text/plain" });
+      response.end("x".repeat(5000));
+      return;
+    case "/redirect":
+      response.writeHead(302, { Location: `${base}/ok` });
+      response.end();
+      return;
+    case "/slow":
+      // Never answers: the client's own timeout has to end the call.
+      return;
+    default:
+      response.writeHead(404);
+      response.end();
+  }
+}
+
+beforeAll(async () => {
+  server = createServer(handle);
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolve();
+    });
+  });
+  const listening = server.address();
+  port =
+    typeof listening === "object" && listening !== null ? listening.port : 0;
+  base = `http://127.0.0.1:${port}`;
+});
+
+beforeEach(() => {
+  paths = [];
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+});
+
+function request(path: string, timeoutMs = 5_000): RawRequest {
+  return {
+    method: "GET",
+    url: `${base}${path}`,
+    headers: { Accept: "text/plain" },
+    body: null,
+    timeoutMs,
+    maxBodyBytes: MAX_BODY_BYTES,
+  };
+}
+
+/** A port on loopback that nothing listens on any more. */
+async function closedPort(): Promise<number> {
+  const closed = createServer();
+  await new Promise<void>((resolve) => {
+    closed.listen(0, "127.0.0.1", () => {
+      resolve();
+    });
+  });
+  const listening = closed.address();
+  const found =
+    typeof listening === "object" && listening !== null ? listening.port : 0;
+  await new Promise<void>((resolve, reject) => {
+    closed.close((error) => {
+      if (error === undefined) resolve();
+      else reject(error);
+    });
+  });
+  return found;
+}
+
+test("a 200 answer is read in full", async () => {
+  const result = await createFetchTransport().send(request("/ok"));
+
+  expect(result).toEqual({
+    kind: "response",
+    status: 200,
+    location: null,
+    body: "hello",
+  });
+  expect(paths).toEqual(["/ok"]);
+});
+
+test("a body past its cap is not read to the end", async () => {
+  const result = await createFetchTransport().send(request("/large"));
+
+  expect(result).toEqual({ kind: "tooLarge", status: 200 });
+});
+
+test("a 302 is handed back and its target is never requested", async () => {
+  const result = await createFetchTransport().send(request("/redirect"));
+
+  expect(result).toEqual({
+    kind: "response",
+    status: 302,
+    location: `${base}/ok`,
+    body: "",
+  });
+  expect(paths).toEqual(["/redirect"]);
+});
+
+test("a refused connection is a refused failure", async () => {
+  const nowhere = await closedPort();
+  const result = await createFetchTransport().send({
+    ...request("/"),
+    url: `http://127.0.0.1:${nowhere}/`,
+  });
+
+  expect(result).toEqual({ kind: "failure", why: "refused" });
+});
+
+test("a server that never answers is a timeout", async () => {
+  const result = await createFetchTransport().send(request("/slow", 200));
+
+  expect(result).toEqual({ kind: "failure", why: "timeout" });
+});
+
+test("a failure with no code carries nothing of the request", async () => {
+  const failing = (): Promise<Response> =>
+    Promise.reject(
+      new Error("request to https://secret.example/?tok=1 failed"),
+    );
+  const transport = createFetchTransport(failing as unknown as typeof fetch);
+
+  const result = await transport.send({
+    method: "GET",
+    url: `${base}/ok`,
+    headers: {},
+    body: null,
+    timeoutMs: 1_000,
+    maxBodyBytes: MAX_BODY_BYTES,
+  });
+
+  expect(result).toEqual({ kind: "failure", why: "other" });
+  expect(JSON.stringify(result)).not.toContain("secret");
+});
+
+describe("review hardening (fake fetch)", () => {
+  const URL_ASKED = "https://media.example/System/Info/Public";
+  const request = {
+    method: "GET" as const,
+    url: URL_ASKED,
+    headers: { Accept: "application/json" },
+    body: null,
+    timeoutMs: 1000,
+    maxBodyBytes: 1024,
+  };
+  const fake = (
+    r: Partial<Response> & { status: number },
+    seen?: RequestInit[],
+  ) =>
+    createFetchTransport(((_url: string, init?: RequestInit) => {
+      if (seen !== undefined && init !== undefined) seen.push(init);
+      return Promise.resolve({
+        headers: new Headers(),
+        url: URL_ASKED,
+        redirected: false,
+        type: "basic",
+        body: null,
+        text: () => Promise.resolve("{}"),
+        ...r,
+      } as unknown as Response);
+    }) as typeof fetch);
+
+  test("an answer from another URL is a redirect, whatever its status", async () => {
+    const result = await fake({
+      status: 200,
+      url: "https://other.example/System/Info/Public",
+    }).send(request);
+    expect(result).toEqual({
+      kind: "response",
+      status: 302,
+      location: null,
+      body: "",
+    });
+  });
+
+  test("an answer with no URL, or an X-Request-URL header, is never trusted", async () => {
+    const redirectLike = {
+      kind: "response",
+      status: 302,
+      location: null,
+      body: "",
+    };
+    for (const url of ["", undefined, null]) {
+      const r = await fake({
+        status: 200,
+        url: url as unknown as string,
+      }).send(request);
+      expect(r).toEqual(redirectLike);
+    }
+    const spoofed = await fake({
+      status: 200,
+      url: URL_ASKED,
+      headers: new Headers({ "X-Request-URL": URL_ASKED }),
+    }).send(request);
+    expect(spoofed).toEqual(redirectLike);
+  });
+
+  test("an answer from the URL asked for is read normally", async () => {
+    const result = await fake({ status: 200, url: URL_ASKED }).send(request);
+    expect(result).toEqual({
+      kind: "response",
+      status: 200,
+      location: null,
+      body: "{}",
+    });
+    // Host case may differ; path case may not.
+    const hostCase = await fake({
+      status: 200,
+      url: "https://MEDIA.example/System/Info/Public",
+    }).send(request);
+    expect(hostCase).toMatchObject({ status: 200, body: "{}" });
+    const pathCase = await fake({
+      status: 200,
+      url: "https://media.example/system/info/public",
+    }).send(request);
+    expect(pathCase).toMatchObject({ status: 302, body: "" });
+  });
+
+  test("redirected: true is reported as a redirect status, not as its final 200", async () => {
+    const result = await fake({ status: 200, redirected: true }).send(request);
+    expect(result).toEqual({
+      kind: "response",
+      status: 302,
+      location: null,
+      body: "",
+    });
+  });
+
+  test("redirect: manual, credentials: omit and cache: no-store are passed", async () => {
+    const seen: RequestInit[] = [];
+    await fake({ status: 200 }, seen).send(request);
+    expect(seen[0].redirect).toBe("manual");
+    expect(seen[0].credentials).toBe("omit");
+    expect(seen[0].cache).toBe("no-store");
+  });
+
+  test("with no stream, a declared or actual size over the cap is too large", async () => {
+    const declared = createFetchTransport((() =>
+      Promise.resolve({
+        status: 200,
+        url: URL_ASKED,
+        type: "basic",
+        redirected: false,
+        body: null,
+        headers: new Headers({ "Content-Length": "99999" }),
+        text: () => Promise.resolve("x"),
+      } as unknown as Response)) as typeof fetch);
+    expect((await declared.send(request)).kind).toBe("tooLarge");
+    const actual = fake({
+      status: 200,
+      text: () => Promise.resolve("x".repeat(2000)),
+    });
+    expect((await actual.send(request)).kind).toBe("tooLarge");
+  });
+
+  test("EPROTO and other TLS alerts are a handshake failure, never a fallback; a mixed aggregate is other", async () => {
+    const failing = (error: unknown) =>
+      createFetchTransport((() => Promise.reject(error)) as typeof fetch);
+    const why = async (error: unknown) => {
+      const r = await failing(error).send(request);
+      return r.kind === "failure" ? r.why : "not-a-failure";
+    };
+    expect(
+      await why(
+        Object.assign(new TypeError("x"), { cause: { code: "EPROTO" } }),
+      ),
+    ).toBe("tls-handshake");
+    expect(await why({ code: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" })).toBe(
+      "tls-handshake",
+    );
+    expect(await why({ code: "ERR_SSL_WRONG_VERSION_NUMBER" })).toBe("not-tls");
+    expect(
+      await why({
+        cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ETIMEDOUT" }] },
+      }),
+    ).toBe("other");
+    expect(
+      await why({
+        cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ECONNREFUSED" }] },
+      }),
+    ).toBe("refused");
+  });
+});

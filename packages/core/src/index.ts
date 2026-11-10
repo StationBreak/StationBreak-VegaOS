@@ -37,3 +37,5 @@ export * from "./ports/mediaServerError";
 export * from "./ports/serverResult";
 export * from "./ports/deviceId";
 export * from "./model/ids";
+export { classifyHost, type HostClass } from "./model/hostClassifier";
+export { concealObject } from "./model/concealed";
