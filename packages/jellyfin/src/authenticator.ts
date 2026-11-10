@@ -129,7 +129,7 @@ export class Authenticator {
     return map(answer, () => undefined);
   }
 
-  private sessionFrom(
+  sessionFrom(
     text: string,
     resolved: ResolvedServer,
     acknowledgement: CleartextAcknowledgement | null,

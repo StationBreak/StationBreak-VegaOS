@@ -2,6 +2,7 @@
 
 import {
   AccessToken,
+  QuickConnectSecret,
   failure,
   ok,
   serverId,
@@ -135,4 +136,41 @@ export function decodeUserMe(
   const id = user === null ? undefined : user["Id"];
   if (user === null || typeof id !== "string") return failure(malformed());
   return ok({ id, isAdministrator: isAdministrator(user) });
+}
+
+/** A Quick Connect request as the server issues it: the secret that spends it and the code the user types elsewhere. */
+export interface Initiated {
+  readonly secret: QuickConnectSecret;
+  readonly code: string;
+}
+
+/** A displayed code is short and plain: digits only, so the server can't put words in front of the user. */
+const CODE_SHAPE = /^[0-9]{4,10}$/;
+
+/** `POST QuickConnect/Initiate`'s answer. */
+export function decodeInitiated(text: string): ServerResult<Initiated> {
+  const root = parseObject(text);
+  const secret = root === null ? undefined : root["Secret"];
+  const code = root === null ? undefined : root["Code"];
+  if (typeof secret !== "string" || typeof code !== "string") {
+    return failure(malformed());
+  }
+  if (!CODE_SHAPE.test(code)) return failure(malformed());
+  try {
+    return ok({ secret: new QuickConnectSecret(secret), code });
+  } catch {
+    return failure(malformed());
+  }
+}
+
+/** `GET QuickConnect/Connect`'s answer: whether the user has approved the request. */
+export function decodePoll(text: string): ServerResult<boolean> {
+  const root = parseObject(text);
+  if (root === null) return failure(malformed());
+  return ok(root["Authenticated"] === true);
+}
+
+/** The body that spends a Quick Connect secret. */
+export function quickConnectBody(secret: QuickConnectSecret): string {
+  return `{"Secret":${jsonQuote(secret.reveal())}}`;
 }
