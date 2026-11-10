@@ -132,15 +132,7 @@ export function buildDay(
   keeps: TitleKeeps = TITLE_KEEPS_NONE,
   onCompare: (() => void) | null = null,
 ): Day {
-  return buildDayCounting(
-    settings,
-    items,
-    n,
-    films,
-    weights,
-    keeps,
-    onCompare,
-  );
+  return buildDayCounting(settings, items, n, films, weights, keeps, onCompare);
 }
 
 /** [buildDay] with a comparison counter injected into the day. A test seam, used by WhatsOnStepsTest. */
@@ -160,32 +152,28 @@ export function buildDayCounting(
   }
   const start = epochStart(settings, n);
   const end = start + epochMs(settings);
-  if (
-    !(
-      start >= -MAX_TIME_MS &&
-      start <= MAX_TIME_MS &&
-      end >= -MAX_TIME_MS &&
-      end <= MAX_TIME_MS
-    )
-  ) {
+  if (!(
+    start >= -MAX_TIME_MS &&
+    start <= MAX_TIME_MS &&
+    end >= -MAX_TIME_MS &&
+    end <= MAX_TIME_MS
+  )) {
     throw new RangeError(
       `Day ${n} is outside the valid times (-2^52 to 2^52 ms)`,
     );
   }
   for (const item of items) {
-    if (!(item.createdAtMs >= -MAX_TIME_MS && item.createdAtMs <= MAX_TIME_MS)) {
-      throw new RangeError(
-        `Item ${item.id}: createdAt is out of range`,
-      );
+    if (!(
+      item.createdAtMs >= -MAX_TIME_MS && item.createdAtMs <= MAX_TIME_MS
+    )) {
+      throw new RangeError(`Item ${item.id}: createdAt is out of range`);
     }
     const deleted = item.deletedAtMs;
     if (
       deleted !== null &&
       !(deleted >= -MAX_TIME_MS && deleted <= MAX_TIME_MS)
     ) {
-      throw new RangeError(
-        `Item ${item.id}: deletedAt is out of range`,
-      );
+      throw new RangeError(`Item ${item.id}: deletedAt is out of range`);
     }
   }
   const pool = dayPool(buildEpochPool(settings, items, n), n, keeps);

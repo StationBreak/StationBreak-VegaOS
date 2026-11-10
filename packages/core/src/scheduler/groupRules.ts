@@ -3,7 +3,11 @@
  * The Kotlin `GroupRules.kt`: which group an item belongs to in the version 2 orders (docs/rules-format.md, "Groups").
  */
 
-import type { CanonicalId, FilmCollections, ScheduleItem } from "../model/types";
+import type {
+  CanonicalId,
+  FilmCollections,
+  ScheduleItem,
+} from "../model/types";
 import type { Caps, TitleWeights } from "../model/schedule";
 
 /** What kind of group an item belongs to in the version 2 orders. */

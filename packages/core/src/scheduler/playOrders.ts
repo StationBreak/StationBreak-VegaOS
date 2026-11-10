@@ -206,7 +206,9 @@ class PacedWalk {
   }
 
   private countKey(group: number): bigint {
-    return (BigInt(this.size - this.count[group]) << GROUP_BITS) | BigInt(group);
+    return (
+      (BigInt(this.size - this.count[group]) << GROUP_BITS) | BigInt(group)
+    );
   }
 }
 

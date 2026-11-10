@@ -80,10 +80,7 @@ export function startRun(
 }
 
 /** The first grid mark at or after [t] when aligned, else [t]. */
-export function startAtOrAfter(
-  settings: SchedulerSettings,
-  t: bigint,
-): bigint {
+export function startAtOrAfter(settings: SchedulerSettings, t: bigint): bigint {
   return settings.alignToGrid
     ? t + floorMod(-(t + offsetMs(settings)), gridMs(settings))
     : t;
@@ -125,8 +122,7 @@ export function layout(
   if (unstarted >= 0) {
     const filled = fillEnd(settings, cycle, unstarted, cursor, dayEnd, groups);
     blocks.push(...filled);
-    cursor =
-      filled.length > 0 ? filled[filled.length - 1].endMs : cursor;
+    cursor = filled.length > 0 ? filled[filled.length - 1].endMs : cursor;
   }
   if (cursor < dayEnd) blocks.push(slate(cursor, dayEnd));
   return { blocks, runsStarted: started };
@@ -156,8 +152,7 @@ function fillEnd(
     firstItem += cycle[index].items.length;
   }
   const wraps =
-    settings.orderingMode === "shuffle" ||
-    settings.orderingMode === "curated";
+    settings.orderingMode === "shuffle" || settings.orderingMode === "curated";
   const visits = wraps ? items.length : items.length - firstItem;
   const rotation = settings.orderingMode === "rotation";
   const passedOver = new Set<CanonicalId>();

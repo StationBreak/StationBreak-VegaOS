@@ -7,7 +7,11 @@
  * so comparing them as strings is comparing their bytes, unsigned.
  */
 
-import { FilmCollections, ModelError, scheduleItemGroupId } from "../model/types";
+import {
+  FilmCollections,
+  ModelError,
+  scheduleItemGroupId,
+} from "../model/types";
 import type { CanonicalId, ScheduleItem } from "../model/types";
 import { TITLE_WEIGHTS_NONE } from "../model/schedule";
 import type { Caps } from "../model/schedule";

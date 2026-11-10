@@ -212,8 +212,7 @@ class WalkState {
   take(index: number, pairUpToMs: bigint): Run {
     const group = this.groups[index];
     const first = group.queue[this.next[index]];
-    const canPair =
-      group.pairs && this.next[index] + 1 < group.queue.length;
+    const canPair = group.pairs && this.next[index] + 1 < group.queue.length;
     if (canPair) {
       const second = group.queue[this.next[index] + 1];
       if (first.runtimeMs <= pairUpToMs && second.runtimeMs <= pairUpToMs) {
