@@ -16,10 +16,10 @@ jobs:
         
     steps:
     - name: Checkout
-      uses: actions/checkout@8ade6d5c9a7c733226f94170992665d649a3d9d5
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@b39b52d15134493c35273d78966445c928607048
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
