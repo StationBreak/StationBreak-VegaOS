@@ -7,3 +7,10 @@ export { floorDiv, floorMod, epochOf } from "./primitives/epochs";
 export type { BroadcastDay } from "./primitives/epochs";
 export { GAMMA, epochSeed, parseSeed, autoSeed } from "./primitives/seeds";
 export type { SeedKind } from "./primitives/seeds";
+export {
+  normaliseRating,
+  ratingRank,
+  isMovieEligible,
+  isEpisodeEligible,
+} from "./rules/rating";
+export type { SeriesState } from "./rules/rating";
