@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import {
+  AccessToken,
+  failure,
+  ok,
+  serverId,
+  userId,
+  type MediaServerError,
+  type ServerId,
+  type ServerResult,
+  type UserId,
+} from "@stationbreak/core";
+
+/**
+ * The shapes read from, and the one body written to, the Jellyfin API on the sign-in path. A read answer is untrusted
+ * input: it is parsed in a `try`, checked field by field, and a bad one is `NotJellyfin`. The text of an answer is
+ * never kept in an error.
+ */
+
+const HEX = "0123456789abcdef";
+
+/** [text] as a JSON string literal: quote, backslash and control characters escaped, a lone surrogate escaped too. */
+export function jsonQuote(text: string): string {
+  let out = '"';
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code === 0x22) out += '\\"';
+    else if (code === 0x5c) out += "\\\\";
+    else if (code < 0x20 || code === 0x7f) out += unicodeEscape(code);
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += text.charAt(index) + text.charAt(index + 1);
+        index++;
+      } else out += unicodeEscape(code);
+    } else if (code >= 0xdc00 && code <= 0xdfff) out += unicodeEscape(code);
+    else out += text.charAt(index);
+  }
+  return `${out}"`;
+}
+
+function unicodeEscape(code: number): string {
+  return `\\u${HEX[(code >> 12) & 15]}${HEX[(code >> 8) & 15]}${HEX[(code >> 4) & 15]}${HEX[code & 15]}`;
+}
+
+/**
+ * The `AuthenticateByName` body, or null when the password is not well-formed UTF-8. The password's bytes are decoded
+ * and written into the one string the transport needs; a JavaScript string can't be wiped, so that copy lives until it
+ * is collected. The caller zero-fills its own byte array.
+ */
+export function passwordBody(
+  username: string,
+  password: Uint8Array,
+): string | null {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      password,
+    );
+  } catch {
+    return null;
+  }
+  return `{"Username":${jsonQuote(username)},"Pw":${jsonQuote(text)}}`;
+}
+
+function malformed(): MediaServerError {
+  return { kind: "NotJellyfin", causes: [] };
+}
+
+type Fields = Readonly<Record<string, unknown>>;
+
+function asObject(value: unknown): Fields | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Fields)
+    : null;
+}
+
+function parseObject(text: string): Fields | null {
+  try {
+    return asObject(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** `Policy.IsAdministrator`, false when there is no policy or it says anything but `true`. */
+function isAdministrator(user: Fields): boolean {
+  const policy = asObject(user["Policy"]);
+  return policy !== null && policy["IsAdministrator"] === true;
+}
+
+/** What a successful `AuthenticateByName` carries. */
+export interface AuthResult {
+  readonly accessToken: AccessToken;
+  readonly userId: UserId;
+  readonly serverId: ServerId;
+  readonly isAdministrator: boolean;
+}
+
+/** An `AuthenticationResult`: the token, the user and the server that issued it. */
+export function decodeAuthResult(text: string): ServerResult<AuthResult> {
+  const root = parseObject(text);
+  if (root === null) return failure(malformed());
+  const user = asObject(root["User"]);
+  const token = root["AccessToken"];
+  const server = root["ServerId"];
+  const id = user === null ? undefined : user["Id"];
+  if (
+    user === null ||
+    typeof token !== "string" ||
+    typeof server !== "string" ||
+    typeof id !== "string"
+  ) {
+    return failure(malformed());
+  }
+  try {
+    return ok({
+      accessToken: new AccessToken(token),
+      userId: userId(id),
+      serverId: serverId(server),
+      isAdministrator: isAdministrator(user),
+    });
+  } catch {
+    // A model check refused a value: its message could echo it, so it isn't kept.
+    return failure(malformed());
+  }
+}
+
+/** `GET /Users/Me`: who the token belongs to and whether that user is an administrator. */
+export function decodeUserMe(
+  text: string,
+): ServerResult<{ readonly id: string; readonly isAdministrator: boolean }> {
+  const user = parseObject(text);
+  const id = user === null ? undefined : user["Id"];
+  if (user === null || typeof id !== "string") return failure(malformed());
+  return ok({ id, isAdministrator: isAdministrator(user) });
+}
