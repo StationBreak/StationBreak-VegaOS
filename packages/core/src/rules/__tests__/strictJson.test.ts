@@ -12,8 +12,14 @@ describe("strict JSON parser", () => {
     expect(parseStrictJson("{}")).toEqual(new Map());
     expect(parseStrictJson("[]")).toEqual([]);
     expect(parseStrictJson("0")).toEqual({ kind: "number", text: "0" });
-    expect(parseStrictJson("-1.25E-3")).toEqual({ kind: "number", text: "-1.25E-3" });
-    expect(parseStrictJson("123456789012345678901234567890")).toEqual({ kind: "number", text: "123456789012345678901234567890" });
+    expect(parseStrictJson("-1.25E-3")).toEqual({
+      kind: "number",
+      text: "-1.25E-3",
+    });
+    expect(parseStrictJson("123456789012345678901234567890")).toEqual({
+      kind: "number",
+      text: "123456789012345678901234567890",
+    });
     expect(parseStrictJson("1e2")).toEqual({ kind: "number", text: "1e2" });
     expect(parseStrictJson("1.5")).toEqual({ kind: "number", text: "1.5" });
 
@@ -52,7 +58,16 @@ describe("strict JSON parser", () => {
   });
 
   test("rejects empty input and malformed JSON", () => {
-    const invalid = ["", "{", "[1,]", '{"a":1,}', "{'a':1}", "nul", "tru", '{"a":1}x'];
+    const invalid = [
+      "",
+      "{",
+      "[1,]",
+      '{"a":1,}',
+      "{'a':1}",
+      "nul",
+      "tru",
+      '{"a":1}x',
+    ];
 
     const failures: string[] = [];
     invalid.forEach((input) => {
@@ -78,7 +93,7 @@ describe("strict JSON parser", () => {
       if (!(e instanceof RulesJsonError)) {
         throw e;
       }
-      expect(e.message).toContain("256 KiB");
+      expect(e.message).toContain("byte-order mark");
     }
 
     // Invalid UTF-8 inside a string: 0xC3 0x28
@@ -185,7 +200,9 @@ describe("strict JSON parser", () => {
   });
 
   test("duplicate names in different objects are allowed", () => {
-    const result = parseStrictJson('{"a":{"x":1},"b":{"x":2},"c":[{"x":1},{"x":1}]}');
+    const result = parseStrictJson(
+      '{"a":{"x":1},"b":{"x":2},"c":[{"x":1},{"x":1}]}',
+    );
     expect(result).toBeInstanceOf(Map);
   });
 
@@ -197,17 +214,17 @@ describe("strict JSON parser", () => {
   });
 
   test("depth limit", () => {
-    // Build 16 nested arrays (accepted)
+    // MAX_DEPTH nested arrays are accepted ("[]" is already one level)
     let arr16 = "[]";
-    for (let i = 0; i < 16; i++) {
+    for (let i = 1; i < MAX_DEPTH; i++) {
       arr16 = "[" + arr16 + "]";
     }
     const result16 = parseStrictJson(arr16);
     expect(result16).toBeDefined();
 
-    // Build 17 nested arrays (rejected)
+    // One more level is rejected
     let arr17 = "[]";
-    for (let i = 0; i < 17; i++) {
+    for (let i = 0; i < MAX_DEPTH; i++) {
       arr17 = "[" + arr17 + "]";
     }
     try {
@@ -234,9 +251,7 @@ describe("strict JSON parser", () => {
     }
 
     // A file of exactly MAX_BYTES valid bytes is accepted (pad a string value with spaces)
-    const validBytes = new Uint8Array(MAX_BYTES);
-    // Build a valid JSON string of exactly MAX_BYTES
-    // {"s":"<spaces>"} where spaces count to MAX_BYTES
+    // {"s":"<spaces>"} sized to exactly MAX_BYTES
     const prefix = '{"s":"';
     const suffix = '"}';
     const spaceCount = MAX_BYTES - prefix.length - suffix.length;
