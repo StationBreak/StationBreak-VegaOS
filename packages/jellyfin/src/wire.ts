@@ -127,8 +127,12 @@ export function decodeAuthResult(text: string): ServerResult<AuthResult> {
   }
 }
 
-/** `GET /Users/Me`: whether the signed-in user is an administrator. */
-export function decodeAdministrator(text: string): ServerResult<boolean> {
+/** `GET /Users/Me`: who the token belongs to and whether that user is an administrator. */
+export function decodeUserMe(
+  text: string,
+): ServerResult<{ readonly id: string; readonly isAdministrator: boolean }> {
   const user = parseObject(text);
-  return user === null ? failure(malformed()) : ok(isAdministrator(user));
+  const id = user === null ? undefined : user["Id"];
+  if (user === null || typeof id !== "string") return failure(malformed());
+  return ok({ id, isAdministrator: isAdministrator(user) });
 }

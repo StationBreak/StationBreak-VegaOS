@@ -12,7 +12,7 @@ import {
   type StoredSession,
 } from "@stationbreak/core";
 
-import { ApiClient } from "../apiClient";
+import { ApiClient, getEndpoint } from "../apiClient";
 import { Authenticator } from "../authenticator";
 import { createFetchTransport } from "../fetchTransport";
 import { createProbe, PROBE_ENDPOINT } from "../probe";
@@ -330,6 +330,14 @@ describe("resume and revoke", () => {
     ).toBe(false);
   });
 
+  test("a token that belongs to another user is ServerMismatch", async () => {
+    const t = new Scripted();
+    t.on(PROBE_URL, reply(200, publicInfo()));
+    t.on(ME_URL, reply(200, JSON.stringify({ Id: "someoneelse" })));
+    const { auth } = build(t);
+    expect(kindOf(await auth.resume(stored(secure())))).toBe("ServerMismatch");
+  });
+
   test("a revoked token is SessionExpired", async () => {
     const t = new Scripted();
     t.on(PROBE_URL, reply(200, publicInfo()));
@@ -372,6 +380,54 @@ describe("resume and revoke", () => {
     expect(kindOf(await auth.revoke(signed.value))).toBe("ok");
     expect(t.to(LOGOUT_URL)[0].headers["Authorization"]).toContain("Token=");
     expect(api.isCleared(signed.value)).toBe(false);
+  });
+});
+
+describe("the call path", () => {
+  test("dot and empty path segments never reach the transport", async () => {
+    const t = new Scripted();
+    t.on(PROBE_URL, reply(200, publicInfo()));
+    t.on(AUTH_URL, reply(200, authResult()));
+    const { auth, api } = build(t);
+    const signed = await auth.signIn(request(secure()));
+    if (signed.kind !== "ok") throw new Error("sign-in failed");
+    const before = t.requests.length;
+    const bad = [
+      "../Admin",
+      "Items/../x",
+      "Items/./x",
+      "Items//x",
+      "",
+      "/x",
+      "..",
+    ];
+    const kinds: string[] = [];
+    for (const path of bad) {
+      kinds.push(
+        kindOf(await api.sendAuthorized(signed.value, getEndpoint(path))),
+      );
+    }
+    expect(kinds.every((k) => k === "InvalidAddress")).toBe(true);
+    expect(t.requests.length).toBe(before);
+  });
+
+  test("a transport or device-id provider that throws is Unknown, with no message kept", async () => {
+    const t = new Scripted();
+    t.on(PROBE_URL, reply(200, publicInfo()));
+    const probe = createProbe(t, 1000);
+    const api = new ApiClient(
+      t,
+      probe,
+      {
+        deviceId: () =>
+          Promise.reject(new Error("https://secret.example/token")),
+      },
+      clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
+      1000,
+    );
+    const result = await api.sendUnbound(secure(), getEndpoint("Users/Me"));
+    expect(kindOf(result)).toBe("Unknown");
+    expect(JSON.stringify(result)).not.toContain("secret");
   });
 });
 

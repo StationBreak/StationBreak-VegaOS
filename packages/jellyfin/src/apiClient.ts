@@ -19,7 +19,7 @@ import {
 import { buildAuthHeader } from "./authHeader";
 import { fromStatus, mapTransportFailure } from "./errorMapper";
 import type { Probe } from "./probe";
-import type { RawTransport } from "./rawTransport";
+import type { RawResponse, RawTransport } from "./rawTransport";
 
 /** The most of an answer that is read (1 MiB): more is a server error, never a memory problem. */
 export const MAX_BODY_BYTES = 1 << 20;
@@ -62,11 +62,11 @@ function failed<T>(error: MediaServerError): ServerResult<T> {
   return failure(error);
 }
 
-function urlFor(address: ServerAddress, endpoint: Endpoint): string {
-  const path = endpoint.path
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
+/** The URL for `endpoint`, or null when a path segment is empty, `.` or `..`: those climb out of the subpath. */
+function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
+  const segments = endpoint.path.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) return null;
+  const path = segments.map((segment) => encodeURIComponent(segment)).join("/");
   const query = (endpoint.query ?? [])
     .map(
       ([name, value]) =>
@@ -193,25 +193,34 @@ export class ApiClient {
     endpoint: Endpoint,
     token: AccessToken | null,
   ): Promise<ServerResult<string>> {
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      Authorization: buildAuthHeader(
-        this.identity,
-        await this.deviceIds.deviceId(),
-        token,
-      ),
-    };
-    const body = endpoint.method === "GET" ? null : (endpoint.body ?? "");
-    if (body !== null)
-      headers["Content-Type"] = "application/json; charset=utf-8";
-    const answer = await this.transport.send({
-      method: endpoint.method,
-      url: urlFor(address, endpoint),
-      headers,
-      body,
-      timeoutMs: this.timeoutMs,
-      maxBodyBytes: MAX_BODY_BYTES,
-    });
+    const url = urlFor(address, endpoint);
+    if (url === null) return failed({ kind: "InvalidAddress", causes: [] });
+    let answer: RawResponse;
+    try {
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+        Authorization: buildAuthHeader(
+          this.identity,
+          await this.deviceIds.deviceId(),
+          token,
+        ),
+      };
+      const body = endpoint.method === "GET" ? null : (endpoint.body ?? "");
+      if (body !== null) {
+        headers["Content-Type"] = "application/json; charset=utf-8";
+      }
+      answer = await this.transport.send({
+        method: endpoint.method,
+        url,
+        headers,
+        body,
+        timeoutMs: this.timeoutMs,
+        maxBodyBytes: MAX_BODY_BYTES,
+      });
+    } catch {
+      // A provider or transport that throws: its message could hold a URL or a value, so none is kept.
+      return failed({ kind: "Unknown", causes: [] });
+    }
     switch (answer.kind) {
       case "failure":
         return failed(mapTransportFailure(answer.why));

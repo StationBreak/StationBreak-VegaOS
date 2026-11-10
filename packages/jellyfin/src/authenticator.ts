@@ -20,7 +20,7 @@ import {
 
 import { getEndpoint, postEndpoint, type ApiClient } from "./apiClient";
 import type { Probe } from "./probe";
-import { decodeAdministrator, decodeAuthResult, passwordBody } from "./wire";
+import { decodeUserMe, decodeAuthResult, passwordBody } from "./wire";
 
 /**
  * Password sign-in, resuming a stored session and signing out, a port of `Authenticator.kt`. Credentials go only to the
@@ -56,6 +56,10 @@ export class Authenticator {
       );
       if (reached.kind === "failure") return reached;
       const resolved = reached.value;
+      // The probe may have adopted a redirect: the password goes only where the gate also allows.
+      if (checkCleartext(resolved.address, request.acknowledgement) !== null) {
+        return failure({ kind: "CleartextNotConfirmed", causes: [] });
+      }
       const answer = await this.api.sendUnbound(
         resolved.address,
         postEndpoint("Users/AuthenticateByName", body),
@@ -96,10 +100,14 @@ export class Authenticator {
       unchecked,
       getEndpoint("Users/Me"),
     );
-    const admin = flatMap(answer, decodeAdministrator);
+    const me = flatMap(answer, decodeUserMe);
+    if (me.kind === "ok" && me.value.id !== stored.userId.value) {
+      this.api.forget(unchecked);
+      return failure({ kind: "ServerMismatch", causes: [] });
+    }
     return map(
-      admin,
-      (isAdministrator) =>
+      me,
+      ({ isAdministrator }) =>
         new SessionClass(
           stored.userId,
           stored.token,

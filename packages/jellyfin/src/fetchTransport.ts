@@ -239,7 +239,7 @@ export function createFetchTransport(
   fetchImpl: typeof fetch = globalThis.fetch,
   options: FetchTransportOptions = {},
 ): RawTransport {
-  return {
+  return Object.freeze({
     // Only the app's wiring may set this, after the on-device redirect smoke test; see [RawTransport.refusesRedirects].
     refusesRedirects: options.redirectsRefusedOnDevice === true,
     async send(request: RawRequest): Promise<RawResponse> {
@@ -265,5 +265,5 @@ export function createFetchTransport(
         clearTimeout(timer);
       }
     },
-  };
+  });
 }
