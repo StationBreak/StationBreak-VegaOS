@@ -2,6 +2,7 @@
 
 import {
   acknowledgementMatches,
+  checkServerAddress,
   cleartextNeedsConfirmation,
   type CleartextAcknowledgement,
   type ServerAddress,
@@ -27,6 +28,13 @@ export function checkCleartext(
   address: ServerAddress,
   acknowledgement: CleartextAcknowledgement | null,
 ): CleartextNotConfirmed | null {
+  // An address that is not one the parser could have built (a wrong scheme, a fallback flag that is not a boolean) is
+  // never let through: fail closed.
+  try {
+    checkServerAddress(address);
+  } catch {
+    return new CleartextNotConfirmed();
+  }
   // TypeScript erases types at runtime: a caller outside the type system can pass anything. Only an object that holds
   // an address can be an acknowledgement; everything else counts as no acknowledgement, so the gate fails closed.
   const confirmed =

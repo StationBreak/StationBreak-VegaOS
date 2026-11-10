@@ -66,3 +66,46 @@ describe("ServerAddress", () => {
     ).toBe(false);
   });
 });
+
+describe("credentials are header-safe", () => {
+  test("a token or secret holding a quote, comma, backslash, space or control character is refused", () => {
+    const bad = [
+      'ab"cd',
+      "ab,cd",
+      "ab\\cd",
+      "ab cd",
+      "ab\ncd",
+      "ab\rcd",
+      "ab\u0000cd",
+      "ab\u007fcd",
+      "ab\u00e9cd",
+    ];
+    const failures: string[] = [];
+    for (const text of bad) {
+      for (const make of [
+        () => new AccessToken(text),
+        () => new QuickConnectSecret(text),
+      ]) {
+        try {
+          make();
+          failures.push(JSON.stringify(text));
+        } catch {
+          // refused
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  test("a normal token still works and compares by value", () => {
+    expect(
+      new AccessToken("0123456789abcdef0123456789abcdef").equals(
+        new AccessToken("0123456789abcdef0123456789abcdef"),
+      ),
+    ).toBe(true);
+    expect(new AccessToken("aaaa").equals(new AccessToken("aaab"))).toBe(false);
+    expect(new AccessToken("aaaa").equals(new AccessToken("aaaaa"))).toBe(
+      false,
+    );
+  });
+});

@@ -8,7 +8,10 @@ import {
   cleartextAcknowledgementToString,
   cleartextNeedsConfirmation,
   copyServerAddress,
+  decodeStoredAddress,
+  encodeStoredAddress,
   serverAddress,
+  serverAddressesEqual,
   serverAddressBaseUrl,
   serverAddressToString,
   type ServerAddress,
@@ -33,31 +36,6 @@ function refused(action: () => void): boolean {
     // The throw is what the test wants.
     return true;
   }
-}
-
-/** A stored record decoded back into an address, as `Json.decodeFromString` does: the store's rules apply again. */
-function decodeStoredAddress(value: unknown): ServerAddress {
-  if (typeof value !== "object" || value === null) {
-    throw new Error("Not a stored address");
-  }
-  const record = value as Readonly<Record<string, unknown>>;
-  const scheme = record["scheme"];
-  const host = record["host"];
-  const port = record["port"];
-  const subpath = record["subpath"];
-  const viaFallback = record["viaFallback"];
-  if (scheme !== "Http" && scheme !== "Https") throw new Error("Not a scheme");
-  if (typeof host !== "string") throw new Error("Not a host");
-  if (typeof port !== "number") throw new Error("Not a port");
-  const decoded: ServerAddress = {
-    scheme,
-    host,
-    port,
-    subpath: typeof subpath === "string" ? subpath : "",
-    viaFallback: viaFallback === true,
-  };
-  checkServerAddress(decoded);
-  return decoded;
 }
 
 test("keeps its parts", () => {
@@ -182,12 +160,27 @@ test("to string redacts the host and the subpath", () => {
 
 test("equality ignores nothing", () => {
   const base = address("Http", "192.168.1.10", 8096, "/jf");
-  expect(address("Http", "192.168.1.10", 8096, "/jf")).toEqual(base);
-  expect(copyServerAddress(base, { scheme: "Https" })).not.toEqual(base);
-  expect(copyServerAddress(base, { host: "192.168.1.11" })).not.toEqual(base);
-  expect(copyServerAddress(base, { port: 8097 })).not.toEqual(base);
-  expect(copyServerAddress(base, { subpath: "" })).not.toEqual(base);
-  expect(copyServerAddress(base, { subpath: "/jf2" })).not.toEqual(base);
+  expect(
+    serverAddressesEqual(address("Http", "192.168.1.10", 8096, "/jf"), base),
+  ).toBe(true);
+  expect(
+    serverAddressesEqual(copyServerAddress(base, { scheme: "Https" }), base),
+  ).toBe(false);
+  expect(
+    serverAddressesEqual(
+      copyServerAddress(base, { host: "192.168.1.11" }),
+      base,
+    ),
+  ).toBe(false);
+  expect(
+    serverAddressesEqual(copyServerAddress(base, { port: 8097 }), base),
+  ).toBe(false);
+  expect(
+    serverAddressesEqual(copyServerAddress(base, { subpath: "" }), base),
+  ).toBe(false);
+  expect(
+    serverAddressesEqual(copyServerAddress(base, { subpath: "/jf2" }), base),
+  ).toBe(false);
 });
 
 test("rejects an invalid port or subpath", () => {
@@ -251,7 +244,7 @@ test("http reached by fallback always needs confirmation even for a private host
       address("Https", "media.example.com", 443, "", true),
     ),
   ).toBe(false);
-  expect(fallback).not.toEqual(typed);
+  expect(serverAddressesEqual(fallback, typed)).toBe(false);
   expect(
     acknowledgementMatches(cleartextAcknowledgement(typed), fallback),
   ).toBe(false);
@@ -265,16 +258,20 @@ test("http reached by fallback always needs confirmation even for a private host
 
 test("the fallback flag survives json and defaults to false", () => {
   const fallback = address("Http", "192.168.1.10", 8096, "", true);
-  const json = JSON.stringify(fallback);
-  expect(decodeStoredAddress(JSON.parse(json))).toEqual(fallback);
+  const json = JSON.stringify(encodeStoredAddress(fallback));
+  expect(
+    serverAddressesEqual(decodeStoredAddress(JSON.parse(json)), fallback),
+  ).toBe(true);
   const old = '{"scheme":"Http","host":"nas","port":80}';
   expect(decodeStoredAddress(JSON.parse(old)).viaFallback).toBe(false);
 });
 
 test("round trips through json", () => {
   const original = address("Http", "192.168.1.10", 8096, "/jf");
-  const json = JSON.stringify(original);
-  expect(decodeStoredAddress(JSON.parse(json))).toEqual(original);
+  const json = JSON.stringify(encodeStoredAddress(original));
+  expect(
+    serverAddressesEqual(decodeStoredAddress(JSON.parse(json)), original),
+  ).toBe(true);
 });
 
 test("an invalid stored value fails to decode", () => {
@@ -322,4 +319,101 @@ test("an acknowledgement does not reveal the host", () => {
     cleartextAcknowledgement(address("Http", "media.example.com")),
   );
   expect(text.includes("media.example.com")).toBe(false);
+});
+
+// The guardian's findings: an address must not show its host to JSON, console or inspect, and a restored address is
+// held to the same shape rules as a typed one.
+
+import { inspect } from "util";
+
+test("an address and its acknowledgement keep the host out of json, inspect and spread", () => {
+  const secret = address(
+    "Http",
+    "nas.private-example.test",
+    8096,
+    "/hidden-path",
+    true,
+  );
+  const ack = cleartextAcknowledgement(secret);
+  const shown: string[] = [
+    JSON.stringify(secret),
+    JSON.stringify(ack),
+    JSON.stringify({ nested: secret, list: [ack] }),
+    inspect(secret, { depth: 6 }),
+    inspect(ack, { depth: 6 }),
+    String(secret),
+    `${JSON.stringify({ ...secret })}`,
+    JSON.stringify(Object.entries(secret)),
+  ];
+  const leaks = shown.filter(
+    (text) => text.includes("private-example") || text.includes("hidden-path"),
+  );
+  expect(leaks).toEqual([]);
+  // The fields are still readable by name, and the explicit encoder is the one way to read them out for storage.
+  expect(secret.host).toBe("nas.private-example.test");
+  expect(encodeStoredAddress(secret).host).toBe("nas.private-example.test");
+});
+
+test("a restored address with a wrong scheme spelling, fallback flag or port is refused", () => {
+  const bad: Record<string, unknown>[] = [
+    { scheme: "http", host: "nas", port: 80, subpath: "", viaFallback: false },
+    { scheme: "HTTP", host: "nas", port: 80, subpath: "", viaFallback: false },
+    { scheme: "Ftp", host: "nas", port: 80, subpath: "", viaFallback: false },
+    {
+      scheme: "Http",
+      host: "nas",
+      port: 8096.5,
+      subpath: "",
+      viaFallback: false,
+    },
+    {
+      scheme: "Http",
+      host: "nas",
+      port: "8096",
+      subpath: "",
+      viaFallback: false,
+    },
+  ];
+  const failures: string[] = [];
+  for (const record of bad) {
+    try {
+      decodeStoredAddress(record);
+      failures.push(JSON.stringify(record));
+    } catch {
+      // refused, as wanted
+    }
+  }
+  // checkServerAddress itself, called on a hand-built object, refuses the same shapes (the cleartext gate relies on it).
+  const forged = {
+    scheme: "http",
+    host: "nas",
+    port: 80,
+    subpath: "",
+    viaFallback: undefined,
+  } as unknown as ReturnType<typeof address>;
+  expect(() => checkServerAddress(forged)).toThrow();
+  expect(failures).toEqual([]);
+});
+
+test("a subpath may not carry a query, fragment, backslash, line separator or dot segment", () => {
+  const bad = [
+    "/a?b=1",
+    "/a#frag",
+    "/a\\b",
+    "/a\u2028b",
+    "/a\u2029b",
+    "/a/../b",
+    "/./a",
+    "/..",
+  ];
+  const failures: string[] = [];
+  for (const subpath of bad) {
+    try {
+      address("Https", "media.example.com", 443, subpath);
+      failures.push(JSON.stringify(subpath));
+    } catch {
+      // refused
+    }
+  }
+  expect(failures).toEqual([]);
 });

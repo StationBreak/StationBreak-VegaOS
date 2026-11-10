@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { inspect } from "util";
 import { serverId, userId } from "../ids";
 import { AccessToken } from "../secrets";
 import { cleartextAcknowledgement, serverAddress } from "../serverAddress";
@@ -117,5 +118,45 @@ describe("SecretTypesTest", () => {
     expect(text).not.toContain(password);
     expect(text).not.toContain("jellyfin.example");
     expect(text).not.toContain("alice");
+  });
+});
+
+// The guardian's findings: a session, a stored session and a sign-in request keep their fields out of console and
+// inspect output, and a user ID or server ID cannot carry path characters.
+
+describe("concealed credentials", () => {
+  test("a sign-in request does not show its username, password or host to json or inspect", () => {
+    const request = signInRequest(
+      serverAddress("Https", "nas.private-example.test", 443),
+      "private-user-name",
+      new TextEncoder().encode("private-password-value"),
+      null,
+    );
+    const shown = [
+      JSON.stringify(request),
+      inspect(request, { depth: 6 }),
+      String(request),
+      JSON.stringify({ ...request }),
+    ];
+    const leaks = shown.filter((t) =>
+      /private-example|private-user-name|private-password|112,114/.test(t),
+    );
+    expect(leaks).toEqual([]);
+  });
+
+  test("a user id or server id with a path character is refused", () => {
+    const bad = ["a/b", "a..b/c", "a?b", "a#b", "a b", "a%2fb", "../x"];
+    const failures: string[] = [];
+    for (const text of bad) {
+      for (const make of [() => userId(text), () => serverId(text)]) {
+        try {
+          make();
+          failures.push(JSON.stringify(text));
+        } catch {
+          // refused
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 });

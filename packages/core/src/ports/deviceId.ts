@@ -8,10 +8,25 @@ export interface DeviceIdProvider {
 }
 
 /** One random UUID v4, with no hardware identifier and no Node-only API. */
+/** A device ID goes into the `Authorization` header and into Jellyfin's per-device token records: plain characters only. */
+function isValidDeviceId(text: string): boolean {
+  return /^[A-Za-z0-9._-]{1,64}$/.test(text);
+}
+
 function randomUuid(): string {
   const bytes = new Uint8Array(16);
-  for (let index = 0; index < bytes.length; index++) {
-    bytes[index] = Math.floor(Math.random() * 256);
+  const secure = (
+    globalThis as {
+      crypto?: { getRandomValues?: (a: Uint8Array) => Uint8Array };
+    }
+  ).crypto;
+  if (secure !== undefined && typeof secure.getRandomValues === "function") {
+    secure.getRandomValues(bytes);
+  } else {
+    // No cryptographic source on this runtime: not a credential, but it names this device to the server.
+    for (let index = 0; index < bytes.length; index++) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
   }
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -61,7 +76,7 @@ export class StoredDeviceIdProvider implements DeviceIdProvider {
       const loaded = await this.store.load(StoredDeviceIdProvider.KEY);
       let id: string;
       if (isSecretStoreSuccess(loaded)) {
-        if (loaded.value !== null) {
+        if (loaded.value !== null && isValidDeviceId(loaded.value)) {
           id = loaded.value;
         } else {
           id = this.newId();

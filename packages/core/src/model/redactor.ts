@@ -26,8 +26,9 @@ const AUTH = "x-emby-authorization|authorization";
 const NAMES = `${AUTH}|x-emby-token|accesstoken|api(?:_|%5F)key|apikey|password|secret|token|pw`;
 
 const END = "$";
-const PLAIN = String.raw`"(?:[^"\\]+|\\.)*(?:"|${END})`;
-const ESCAPED = String.raw`\\"(?:[^"\\]+|\\(?!\"))*(?:\\"|${END})`;
+// Single-character alternatives only: `(?:[^"\\]+|...)*` would be exponential on an unterminated value.
+const PLAIN = String.raw`"(?:[^"\\]|\\[^])*(?:"|${END})`;
+const ESCAPED = String.raw`\\"(?:[^"\\]|\\(?!"))*(?:\\"|${END})`;
 const SINGLE = String.raw`'[^']*(?:'|${END})`;
 const BARE = String.raw`[^,}\]\s"\\][^,}\]\s]*`;
 
@@ -36,7 +37,7 @@ const SEP = String.raw`(?:=|%3D)`;
 const NOT_QUOTE = String.raw`(?!["'\\\s])`;
 
 const JSON_PAIR = new RegExp(
-  String.raw`(\\?\"[^\"\\]*(?:${NAMES})[^\"\\]*\\?\"\s*:\s*)(?:(${PLAIN})|(${ESCAPED})|(${BARE}))`,
+  String.raw`(\\?\"[^\"\\]{0,128}(?:${NAMES})[^\"\\]{0,128}\\?\"\s*:\s*)(?:(${PLAIN})|(${ESCAPED})|(${BARE}))`,
   "gi",
 );
 
@@ -52,6 +53,18 @@ const AUTHORIZATION_PAIR = new RegExp(
 
 const QUERY = new RegExp(
   String.raw`((?:${NAMES})${SEP})${NOT_QUOTE}[^&\s\"',;#}\\]+`,
+  "gi",
+);
+
+// `token = abc123` and `password= hunter2`: a bare value after a name and an `=` with spaces around it.
+const SPACED = new RegExp(
+  String.raw`((?:${NAMES})[ \t]*=[ \t]*)(?!["'\\])[^\s,}&"']+`,
+  "gi",
+);
+
+// URL userinfo (`https://user:pass@host`): a bounded length, so it stays linear.
+const USERINFO = new RegExp(
+  String.raw`(\b[a-z][a-z0-9+.-]{0,20}://)[^\s/@?#]{1,200}@`,
   "gi",
 );
 
@@ -133,6 +146,12 @@ export function redact(text: string): string {
     (_match: string, prefix: string | undefined): string =>
       (prefix ?? "") + MASK,
   );
+  out = out.replace(
+    SPACED,
+    (_match: string, prefix: string | undefined): string =>
+      (prefix ?? "") + MASK,
+  );
+  out = out.replace(USERINFO, `$1${MASK}@`);
   out = out.replace(
     HEADER_LINE,
     (_match: string, prefix: string | undefined): string =>

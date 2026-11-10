@@ -49,6 +49,32 @@ function stringHash(text: string): number {
   return hash;
 }
 
+/** A per-process salt, so a secret's hash is not a stable fingerprint that could leak through a log. */
+const HASH_SALT = Math.floor(Math.random() * 0x7fffffff);
+
+/** Compares two strings in time that depends only on their lengths, not on where they first differ. */
+function constantTimeEquals(a: string, b: string): boolean {
+  let difference = a.length ^ b.length;
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index++) {
+    difference |= (a.charCodeAt(index) || 0) ^ (b.charCodeAt(index) || 0);
+  }
+  return difference === 0;
+}
+
+/**
+ * A credential goes into an `Authorization` header as `Token="..."`, so it may hold only printable ASCII without a
+ * space, a quote, a comma or a backslash. Anything else could add a header parameter or a header line.
+ */
+function isHeaderSafeCredential(text: string): boolean {
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code < 0x21 || code > 0x7e) return false;
+    if (code === 0x22 || code === 0x2c || code === 0x5c) return false;
+  }
+  return text.length > 0;
+}
+
 const TOKEN_VALUES = new WeakMap<AccessToken, string>();
 const SECRET_VALUES = new WeakMap<QuickConnectSecret, string>();
 
@@ -56,6 +82,9 @@ const SECRET_VALUES = new WeakMap<QuickConnectSecret, string>();
 export class AccessToken {
   constructor(reveal: string) {
     if (isBlank(reveal)) throw new ModelError("A token can't be blank");
+    if (!isHeaderSafeCredential(reveal)) {
+      throw new ModelError("A token holds a character that is not allowed");
+    }
     TOKEN_VALUES.set(this, reveal);
   }
 
@@ -69,13 +98,16 @@ export class AccessToken {
   equals(other: unknown): boolean {
     return (
       other instanceof AccessToken &&
-      TOKEN_VALUES.get(other) === TOKEN_VALUES.get(this)
+      constantTimeEquals(
+        TOKEN_VALUES.get(other) ?? "",
+        TOKEN_VALUES.get(this) ?? "",
+      )
     );
   }
 
   hashCode(): number {
     const held = TOKEN_VALUES.get(this);
-    return stringHash(held === undefined ? "" : held);
+    return stringHash(held === undefined ? "" : held) ^ HASH_SALT;
   }
 
   toString(): string {
@@ -91,6 +123,9 @@ export class AccessToken {
 export class QuickConnectSecret {
   constructor(reveal: string) {
     if (isBlank(reveal)) throw new ModelError("A secret can't be blank");
+    if (!isHeaderSafeCredential(reveal)) {
+      throw new ModelError("A secret holds a character that is not allowed");
+    }
     SECRET_VALUES.set(this, reveal);
   }
 
@@ -105,13 +140,16 @@ export class QuickConnectSecret {
   equals(other: unknown): boolean {
     return (
       other instanceof QuickConnectSecret &&
-      SECRET_VALUES.get(other) === SECRET_VALUES.get(this)
+      constantTimeEquals(
+        SECRET_VALUES.get(other) ?? "",
+        SECRET_VALUES.get(this) ?? "",
+      )
     );
   }
 
   hashCode(): number {
     const held = SECRET_VALUES.get(this);
-    return stringHash(held === undefined ? "" : held);
+    return stringHash(held === undefined ? "" : held) ^ HASH_SALT;
   }
 
   toString(): string {

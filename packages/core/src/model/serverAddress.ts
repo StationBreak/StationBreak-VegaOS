@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { concealObject } from "./concealed";
 import { classifyHost } from "./hostClassifier";
-import { defaultPort, schemeText, type Scheme } from "./scheme";
+import { defaultPort, SCHEMES, schemeText, type Scheme } from "./scheme";
 import { ModelError } from "./types";
 
 const MIN_PORT = 1;
@@ -45,7 +46,21 @@ export interface ServerAddress {
  * reaches a request.
  */
 export function checkServerAddress(address: ServerAddress): void {
-  const { host, port, subpath } = address;
+  const { scheme, host, port, subpath, viaFallback } = address;
+  // TypeScript erases types at runtime and an address can be restored from storage: check the shapes too, so a
+  // scheme spelled "http" or a fallback flag of `undefined` can never slip past the cleartext gate.
+  if (!(SCHEMES as readonly string[]).includes(scheme)) {
+    throw new ModelError("Not a scheme");
+  }
+  if (typeof host !== "string" || typeof subpath !== "string") {
+    throw new ModelError("Not a usable host");
+  }
+  if (typeof viaFallback !== "boolean") {
+    throw new ModelError("Not a fallback flag");
+  }
+  if (typeof port !== "number" || !Number.isInteger(port)) {
+    throw new ModelError("Port out of range");
+  }
   if (!(host.length > 0 && host === host.toLowerCase())) {
     throw new ModelError("An address needs a lower-case host");
   }
@@ -59,6 +74,12 @@ export function checkServerAddress(address: ServerAddress): void {
   if (hasForbiddenCharacter(host)) throw new ModelError("Not a usable host");
   if (host.includes("=")) throw new ModelError("Not a usable host");
   if (hasForbiddenCharacter(subpath)) throw new ModelError("Malformed subpath");
+  // A subpath is a path prefix only: a query or fragment, a backslash, a line separator or a dot segment would change
+  // which endpoint a request reaches.
+  if (/[?#\\\u2028\u2029]/.test(subpath))
+    throw new ModelError("Malformed subpath");
+  if (subpath.split("/").some((part) => part === "." || part === ".."))
+    throw new ModelError("Malformed subpath");
   if (!(
     subpath === "" ||
     (subpath.startsWith("/") && !subpath.endsWith("/"))
@@ -77,7 +98,48 @@ export function serverAddress(
 ): ServerAddress {
   const address: ServerAddress = { scheme, host, port, subpath, viaFallback };
   checkServerAddress(address);
-  return address;
+  // The host is sensitive: hide it from JSON, console and inspect. `encodeStoredAddress` is the one way out.
+  return concealObject(address, () => serverAddressToString(address));
+}
+
+/** An address as a plain record, for the secure store only. The host is readable here: never log or send it. */
+export interface StoredAddress {
+  readonly scheme: Scheme;
+  readonly host: string;
+  readonly port: number;
+  readonly subpath: string;
+  readonly viaFallback: boolean;
+}
+
+export function encodeStoredAddress(address: ServerAddress): StoredAddress {
+  return {
+    scheme: address.scheme,
+    host: address.host,
+    port: address.port,
+    subpath: address.subpath,
+    viaFallback: address.viaFallback,
+  };
+}
+
+/** A stored record decoded back into an address: the same rules as a typed one, so a tampered record is refused. */
+export function decodeStoredAddress(value: unknown): ServerAddress {
+  if (typeof value !== "object" || value === null) {
+    throw new ModelError("Not a stored address");
+  }
+  const record = value as Readonly<Record<string, unknown>>;
+  const { scheme, host, port, subpath, viaFallback } = record;
+  if (scheme !== "Http" && scheme !== "Https") {
+    throw new ModelError("Not a scheme");
+  }
+  if (typeof host !== "string") throw new ModelError("Not a usable host");
+  if (typeof port !== "number") throw new ModelError("Port out of range");
+  return serverAddress(
+    scheme,
+    host,
+    port,
+    typeof subpath === "string" ? subpath : "",
+    viaFallback === true,
+  );
 }
 
 /** A checked copy with some parts replaced, as the Kotlin `data class`'s `copy` (which runs the `init` too). */
@@ -168,7 +230,10 @@ export interface CleartextAcknowledgement {
 export function cleartextAcknowledgement(
   address: ServerAddress,
 ): CleartextAcknowledgement {
-  return { address };
+  const acknowledgement: CleartextAcknowledgement = { address };
+  return concealObject(acknowledgement, () =>
+    cleartextAcknowledgementToString(acknowledgement),
+  );
 }
 
 export function acknowledgementMatches(

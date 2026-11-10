@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { concealClass, concealFields } from "./concealed";
 import type { ServerId, UserId } from "./ids";
 import type { AccessToken } from "./secrets";
 import {
@@ -36,6 +37,7 @@ export class Session {
     this.address = address;
     this.acknowledgement = acknowledgement;
     this.isAdministrator = isAdministrator;
+    concealFields(this);
   }
 
   /** What survives a restart: the token and the server it is bound to, without the server's name and the user's name. */
@@ -105,6 +107,7 @@ export class StoredSession {
     this.serverId = serverId;
     this.address = address;
     this.acknowledgement = acknowledgement;
+    concealFields(this);
   }
 
   toString(): string {
@@ -151,6 +154,7 @@ export class SignInRequest {
     this.username = username;
     this.password = password;
     this.acknowledgement = acknowledgement;
+    concealFields(this);
   }
 
   toString(): string {
@@ -171,3 +175,8 @@ export function signInRequest(
 ): SignInRequest {
   return new SignInRequest(address, username, password, acknowledgement);
 }
+
+// The fields are not enumerable (see concealed.ts); this makes util.inspect print the redacted text as well.
+concealClass(Session.prototype);
+concealClass(StoredSession.prototype);
+concealClass(SignInRequest.prototype);

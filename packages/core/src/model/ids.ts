@@ -50,6 +50,9 @@ export interface ServerId {
 /** Throws [ModelError] with the Kotlin `init`'s reason when a server ID is blank. */
 export function checkServerId(id: ServerId): void {
   if (isBlank(id.value)) throw new ModelError("A server ID can't be blank");
+  if (!isValidItemId(id.value)) {
+    throw new ModelError("A server ID holds a character that is not allowed");
+  }
 }
 
 /** A checked [ServerId] from its text. */
@@ -68,6 +71,11 @@ export interface UserId {
 /** Throws [ModelError] with the Kotlin `init`'s reason when a user ID is blank. */
 export function checkUserId(id: UserId): void {
   if (isBlank(id.value)) throw new ModelError("A user ID can't be blank");
+  // A user ID goes into request paths (`/Users/{id}/...`): only the characters of an item ID, so it cannot hold a `/`,
+  // `..`, `?` or `#`.
+  if (!isValidItemId(id.value)) {
+    throw new ModelError("A user ID holds a character that is not allowed");
+  }
 }
 
 /** A checked [UserId] from its text. */

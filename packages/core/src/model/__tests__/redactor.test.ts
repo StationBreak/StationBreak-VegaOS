@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { Redactor } from "../redactor";
+import { Redactor, redact } from "../redactor";
 
 // F0.4 / S0.4.1: no secret survives Redactor.redact, in any of the four forms, in any case. Dummy values only.
 
@@ -290,4 +290,64 @@ test("a huge input with no closing quote finishes quickly", () => {
   for (const input of inputs) Redactor.redact(input);
   // Linear in the input: a backtracking blow-up would take minutes.
   expect(Date.now() - start).toBeLessThan(30_000);
+});
+
+// The guardian's findings: no input may make the redactor slow, a bare value after `name = ` is masked, and URL
+// userinfo is masked.
+
+describe("redactor under hostile input", () => {
+  const SLOW_MS = 400;
+  const hostile: [string, string][] = [
+    [
+      "a lone backslash after a long value",
+      'Token="' + "a".repeat(5000) + "\\",
+    ],
+    ["a backslash then a newline", 'Token="' + "a".repeat(5000) + "\\\n"],
+    [
+      "an escaped quote with a trailing x",
+      'Token=\\"' + "a".repeat(5000) + '"x',
+    ],
+    ["a long key with no closing quote", '"' + "pw".repeat(50000)],
+    ["many backslashes", 'password="' + "\\".repeat(20000)],
+    ["many escaped quotes", 'secret=\\"' + '\\"'.repeat(20000)],
+  ];
+
+  test("each hostile input finishes quickly", () => {
+    const failures: string[] = [];
+    for (const [label, text] of hostile) {
+      const started = Date.now();
+      redact(text);
+      const elapsed = Date.now() - started;
+      if (elapsed > SLOW_MS) failures.push(`${label}: ${elapsed} ms`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  test("a bare value after a name and an equals sign with spaces is masked", () => {
+    const failures: string[] = [];
+    for (const text of [
+      "token = abc123",
+      "password= hunter2",
+      "Secret =xyz",
+      "apikey\t=\tvalue99",
+    ]) {
+      const out = redact(text);
+      if (/abc123|hunter2|xyz|value99/.test(out))
+        failures.push(`${text} -> ${out}`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  test("url userinfo is masked", () => {
+    const out = redact(
+      "failed to reach http://alice:s3cret@host.example:8096/x",
+    );
+    expect(out).not.toContain("alice");
+    expect(out).not.toContain("s3cret");
+  });
+
+  test("redacting twice gives the same text", () => {
+    const text = 'token = abc123 and http://u:p@h/x and password="q"';
+    expect(redact(redact(text))).toBe(redact(text));
+  });
 });
