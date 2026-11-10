@@ -32,7 +32,9 @@ describe("ServerAddressTest", () => {
   test("parsesAServerVersionAndOrdersIt", () => {
     expect(parseServerVersion("12.2.1")).toEqual(serverVersion(12, 2, 1));
     expect(parseServerVersion("12.0")).toEqual(serverVersion(12, 0, 0));
-    expect(parseServerVersion("10.11.0-rc.1")).toEqual(serverVersion(10, 11, 0));
+    expect(parseServerVersion("10.11.0-rc.1")).toEqual(
+      serverVersion(10, 11, 0),
+    );
     expect(parseServerVersion("12.0.0.0")).toEqual(serverVersion(12, 0, 0));
     expect(parseServerVersion("")).toBeNull();
     expect(parseServerVersion("twelve")).toBeNull();

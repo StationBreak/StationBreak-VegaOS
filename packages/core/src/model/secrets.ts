@@ -61,7 +61,8 @@ export class AccessToken {
 
   reveal(): string {
     const held = TOKEN_VALUES.get(this);
-    if (held === undefined) throw new ModelError("An AccessToken always holds its value");
+    if (held === undefined)
+      throw new ModelError("An AccessToken always holds its value");
     return held;
   }
 

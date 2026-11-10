@@ -49,7 +49,8 @@ export function checkServerAddress(address: ServerAddress): void {
   if (!(host.length > 0 && host === host.toLowerCase())) {
     throw new ModelError("An address needs a lower-case host");
   }
-  if (classifyHost(host) === "Invalid") throw new ModelError("Not a usable host");
+  if (classifyHost(host) === "Invalid")
+    throw new ModelError("Not a usable host");
   if (!(port >= MIN_PORT && port <= MAX_PORT)) {
     throw new ModelError("Port out of range");
   }
@@ -58,7 +59,10 @@ export function checkServerAddress(address: ServerAddress): void {
   if (hasForbiddenCharacter(host)) throw new ModelError("Not a usable host");
   if (host.includes("=")) throw new ModelError("Not a usable host");
   if (hasForbiddenCharacter(subpath)) throw new ModelError("Malformed subpath");
-  if (!(subpath === "" || (subpath.startsWith("/") && !subpath.endsWith("/")))) {
+  if (!(
+    subpath === "" ||
+    (subpath.startsWith("/") && !subpath.endsWith("/"))
+  )) {
     throw new ModelError("Malformed subpath");
   }
 }
@@ -110,7 +114,8 @@ export function serverAddressesEqual(
  * stored token follows an adopted redirect this way and nothing else (token binding, R1).
  */
 export function bindsTo(address: ServerAddress, other: ServerAddress): boolean {
-  const samePlace = address.host === other.host && address.subpath === other.subpath;
+  const samePlace =
+    address.host === other.host && address.subpath === other.subpath;
   const unchanged =
     address.scheme === other.scheme && address.port === other.port;
   const upgraded =

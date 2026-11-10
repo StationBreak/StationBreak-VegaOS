@@ -69,7 +69,12 @@ const AUDIO: ReadonlySet<string> = new Set([
 ]);
 
 /** What an HDMI sink can be handed as it is. */
-const PASSTHROUGH_AUDIO: ReadonlySet<string> = new Set([AC3, EAC3, DTS, TRUEHD]);
+const PASSTHROUGH_AUDIO: ReadonlySet<string> = new Set([
+  AC3,
+  EAC3,
+  DTS,
+  TRUEHD,
+]);
 
 const CONTAINERS: ReadonlySet<string> = new Set([
   MP4,

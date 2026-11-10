@@ -23,9 +23,9 @@ describe("AccessToken", () => {
     expect(new AccessToken(raw).hashCode()).toBe(
       new AccessToken(raw).hashCode(),
     );
-    expect(new AccessToken(raw).equals(new AccessToken("another-fake-token"))).toBe(
-      false,
-    );
+    expect(
+      new AccessToken(raw).equals(new AccessToken("another-fake-token")),
+    ).toBe(false);
   });
 
   test("never blank", () => {
@@ -45,12 +45,12 @@ describe("ServerAddress", () => {
   test("an address binds to its own host port and subpath and to its https upgrade", () => {
     const http = serverAddress("Http", "jellyfin.example", 8096, "/jf");
     expect(bindsTo(http, http)).toBe(true);
-    expect(bindsTo(serverAddress("Https", "jellyfin.example", 443, "/jf"), http)).toBe(
-      true,
-    );
-    expect(bindsTo(serverAddress("Https", "jellyfin.example", 8096, "/jf"), http)).toBe(
-      true,
-    );
+    expect(
+      bindsTo(serverAddress("Https", "jellyfin.example", 443, "/jf"), http),
+    ).toBe(true);
+    expect(
+      bindsTo(serverAddress("Https", "jellyfin.example", 8096, "/jf"), http),
+    ).toBe(true);
     expect(
       bindsTo(serverAddress("Https", "other.example", 443, "/jf"), http),
     ).toBe(false);

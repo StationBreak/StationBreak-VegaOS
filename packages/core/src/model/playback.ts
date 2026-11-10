@@ -20,7 +20,11 @@ export const SUBTITLE_DELIVERIES = [
 export type SubtitleDelivery = (typeof SUBTITLE_DELIVERIES)[number];
 
 /** How the server is delivering the stream, as the dashboard shows it. */
-export const PLAY_METHODS = ["DirectPlay", "DirectStream", "Transcode"] as const;
+export const PLAY_METHODS = [
+  "DirectPlay",
+  "DirectStream",
+  "Transcode",
+] as const;
 
 export type PlayMethod = (typeof PLAY_METHODS)[number];
 
@@ -289,6 +293,9 @@ export interface UserItemState {
 }
 
 /** A [UserItemState] from its two parts (the Kotlin constructor, which has no `require`). */
-export function userItemState(position: bigint, played: boolean): UserItemState {
+export function userItemState(
+  position: bigint,
+  played: boolean,
+): UserItemState {
   return { position, played };
 }

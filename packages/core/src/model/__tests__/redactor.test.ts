@@ -50,7 +50,8 @@ test("header lines are masked in every case", () => {
   const failures: string[] = [];
   for (const name of names.flatMap(mixed)) {
     const plain = Redactor.redact(`${name}: ${dummy}`);
-    if (plain !== `${name}: <redacted>`) failures.push(`header ${name}: ${plain}`);
+    if (plain !== `${name}: <redacted>`)
+      failures.push(`header ${name}: ${plain}`);
     const spaced = Redactor.redact(`${name} : ${dummy}`);
     if (spaced !== `${name} : <redacted>`) {
       failures.push(`spaced header ${name}: ${spaced}`);

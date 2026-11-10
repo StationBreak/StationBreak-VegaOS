@@ -152,7 +152,7 @@ function pairsOf(octets: readonly number[]): readonly number[] {
 /** The IPv4 bytes of an IPv4 address or of an IPv4-mapped IPv6 one (`::ffff:a.b.c.d`), else null. */
 function ipv4OfBytes(bytes: readonly number[]): readonly number[] | null {
   if (bytes.length === IPV4_BYTES) return bytes;
-  if (isMapped(bytes)) return bytes.slice(MAPPED_ZERO_BYTES);
+  if (isMapped(bytes)) return bytes.slice(-IPV4_BYTES);
   return null;
 }
 

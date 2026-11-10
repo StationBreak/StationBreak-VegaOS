@@ -6,7 +6,8 @@ function assertClass(expected: HostClass, ...hosts: readonly string[]): void {
   const failures: string[] = [];
   for (const host of hosts) {
     const actual = HostClassifier.classify(host);
-    if (actual !== expected) failures.push(`host '${host}': ${actual} != ${expected}`);
+    if (actual !== expected)
+      failures.push(`host '${host}': ${actual} != ${expected}`);
   }
   expect(failures).toEqual([]);
 }
@@ -94,7 +95,13 @@ test("ipv4 mapped ipv6 is classified by its ipv4 part", () => {
 });
 
 test("hostnames ending in local or home arpa are private", () => {
-  assertClass("Private", "nas.local", "a.b.local", "nas.home.arpa", "x.y.home.arpa");
+  assertClass(
+    "Private",
+    "nas.local",
+    "a.b.local",
+    "nas.home.arpa",
+    "x.y.home.arpa",
+  );
   assertClass(
     "Public",
     "local.example.com",

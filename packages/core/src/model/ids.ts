@@ -159,7 +159,8 @@ export class PlaySessionId {
 
 /** Throws [ModelError] with the Kotlin `init`'s reason when a play session ID is blank. */
 export function checkPlaySessionId(id: PlaySessionId): void {
-  if (isBlank(id.value)) throw new ModelError("A play session ID can't be blank");
+  if (isBlank(id.value))
+    throw new ModelError("A play session ID can't be blank");
 }
 
 /** A checked [PlaySessionId] from its text. */

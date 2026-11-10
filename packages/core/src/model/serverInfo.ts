@@ -3,9 +3,6 @@
 import type { ServerId } from "./ids";
 import { ModelError } from "./types";
 
-const HEX_DIGITS = "0123456789";
-const MAX_PART_DIGITS = 9;
-
 /**
  * A server's `major.minor.patch`. Anything after the third number (a build suffix) is dropped. It prints as
  * `major.minor.patch`, so that a version reads the way the server's dashboard writes it, and it has no negative part.

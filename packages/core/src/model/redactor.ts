@@ -63,7 +63,10 @@ const HEADER_LINE = new RegExp(
 const BEARER = new RegExp(String.raw`\bBearer\s+\S+`, "gi");
 
 // Fixed repeat counts only, so each is linear in the input.
-const SHA256_PIN = new RegExp(String.raw`\bsha256/[A-Za-z0-9+/_-]+={0,2}`, "gi");
+const SHA256_PIN = new RegExp(
+  String.raw`\bsha256/[A-Za-z0-9+/_-]+={0,2}`,
+  "gi",
+);
 const HEX_FINGERPRINT = new RegExp(String.raw`\b[0-9A-Fa-f]{64}\b`, "g");
 const GROUPED_FINGERPRINT = new RegExp(
   String.raw`\b(?:[0-9A-Fa-f]{4}[ :-]){15}[0-9A-Fa-f]{4}\b|\b(?:[0-9A-Fa-f]{2}[ :-]){31}[0-9A-Fa-f]{2}\b`,
@@ -122,15 +125,18 @@ export function redact(text: string): string {
   );
   out = out.replace(
     AUTHORIZATION_PAIR,
-    (_match: string, prefix: string | undefined): string => (prefix ?? "") + MASK,
+    (_match: string, prefix: string | undefined): string =>
+      (prefix ?? "") + MASK,
   );
   out = out.replace(
     QUERY,
-    (_match: string, prefix: string | undefined): string => (prefix ?? "") + MASK,
+    (_match: string, prefix: string | undefined): string =>
+      (prefix ?? "") + MASK,
   );
   out = out.replace(
     HEADER_LINE,
-    (_match: string, prefix: string | undefined): string => (prefix ?? "") + MASK,
+    (_match: string, prefix: string | undefined): string =>
+      (prefix ?? "") + MASK,
   );
   out = out.replace(BEARER, `Bearer ${MASK}`);
   out = out.replace(SHA256_PIN, `sha256/${MASK}`);

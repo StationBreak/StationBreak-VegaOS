@@ -28,7 +28,8 @@ export function checkCleartext(
   acknowledgement: CleartextAcknowledgement | null,
 ): CleartextNotConfirmed | null {
   const confirmed =
-    acknowledgement !== null && acknowledgementMatches(acknowledgement, address);
+    acknowledgement !== null &&
+    acknowledgementMatches(acknowledgement, address);
   return !cleartextNeedsConfirmation(address) || confirmed
     ? null
     : new CleartextNotConfirmed();

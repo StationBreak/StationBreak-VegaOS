@@ -3,7 +3,6 @@
 import { defaultPort, type Scheme } from "../scheme";
 import {
   acknowledgementMatches,
-  bindsTo,
   checkServerAddress,
   cleartextAcknowledgement,
   cleartextAcknowledgementToString,
@@ -195,7 +194,9 @@ test("rejects an invalid port or subpath", () => {
   expect(() => address(undefined, undefined, 0)).toThrow();
   expect(() => address(undefined, undefined, 65536)).toThrow();
   expect(() => address(undefined, undefined, undefined, "jellyfin")).toThrow();
-  expect(() => address(undefined, undefined, undefined, "/jellyfin/")).toThrow();
+  expect(() =>
+    address(undefined, undefined, undefined, "/jellyfin/"),
+  ).toThrow();
   expect(() => address(undefined, "")).toThrow();
 });
 
@@ -239,19 +240,21 @@ test("http reached by fallback always needs confirmation even for a private host
   const fallback = copyServerAddress(typed, { viaFallback: true });
   expect(cleartextNeedsConfirmation(typed)).toBe(false);
   expect(cleartextNeedsConfirmation(fallback)).toBe(true);
-  expect(cleartextNeedsConfirmation(address("Http", "nas.local", 80, "", true))).toBe(
-    true,
-  );
+  expect(
+    cleartextNeedsConfirmation(address("Http", "nas.local", 80, "", true)),
+  ).toBe(true);
   expect(cleartextNeedsConfirmation(address("Http", "nas", 80, "", true))).toBe(
     true,
   );
   expect(
-    cleartextNeedsConfirmation(address("Https", "media.example.com", 443, "", true)),
+    cleartextNeedsConfirmation(
+      address("Https", "media.example.com", 443, "", true),
+    ),
   ).toBe(false);
   expect(fallback).not.toEqual(typed);
-  expect(acknowledgementMatches(cleartextAcknowledgement(typed), fallback)).toBe(
-    false,
-  );
+  expect(
+    acknowledgementMatches(cleartextAcknowledgement(typed), fallback),
+  ).toBe(false);
   expect(
     acknowledgementMatches(
       cleartextAcknowledgement(fallback),
@@ -285,9 +288,9 @@ test("an acknowledgement matches only its own address", () => {
   const own = address("Http", "media.example.com", 8096, "/jf");
   const acknowledgement = cleartextAcknowledgement(own);
 
-  expect(acknowledgementMatches(acknowledgement, copyServerAddress(own, {}))).toBe(
-    true,
-  );
+  expect(
+    acknowledgementMatches(acknowledgement, copyServerAddress(own, {})),
+  ).toBe(true);
   expect(
     acknowledgementMatches(
       acknowledgement,
@@ -295,7 +298,10 @@ test("an acknowledgement matches only its own address", () => {
     ),
   ).toBe(false);
   expect(
-    acknowledgementMatches(acknowledgement, copyServerAddress(own, { port: 8097 })),
+    acknowledgementMatches(
+      acknowledgement,
+      copyServerAddress(own, { port: 8097 }),
+    ),
   ).toBe(false);
   expect(
     acknowledgementMatches(

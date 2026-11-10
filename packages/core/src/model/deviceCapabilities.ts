@@ -72,7 +72,11 @@ export interface DeviceCapabilities {
 export function checkDeviceCapabilities(caps: DeviceCapabilities): void {
   requireKnown("container", caps.containers, Codecs.CONTAINERS);
   requireKnown("audio decoder", caps.audioDecoders, Codecs.AUDIO);
-  requireKnown("passthrough codec", caps.audioPassthrough, Codecs.PASSTHROUGH_AUDIO);
+  requireKnown(
+    "passthrough codec",
+    caps.audioPassthrough,
+    Codecs.PASSTHROUGH_AUDIO,
+  );
 }
 
 /** A checked [DeviceCapabilities] from its six parts; the bitrate defaults as the Kotlin constructor's does. */
