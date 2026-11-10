@@ -113,10 +113,23 @@ test("an exception message carrying a url is masked", () => {
     `?static=true&ApiKey=${dummy}`;
   const out = Redactor.redact(message);
   expect(out.includes(dummy)).toBe(false);
-  const expected =
-    `Unable to resolve http://jf.example.test:8096/Videos/abc/stream` +
-    `?static=true&ApiKey=<redacted>`;
-  expect(out).toBe(expected);
+  // The server's address and the playback path are gone, not just the key.
+  expect(out).toBe("Unable to resolve <url>");
+  expect(out.includes("jf.example")).toBe(false);
+  expect(out.includes("Videos")).toBe(false);
+});
+
+test("a host named in an error message is masked", () => {
+  const out = Redactor.redact(
+    'Unable to resolve host "jf.example.test": No address associated with hostname',
+  );
+  expect(out.includes("jf.example")).toBe(false);
+});
+
+test("text over the cap is cut and never leaks past it", () => {
+  const out = Redactor.redact("x".repeat(20000) + " token=abc123");
+  expect(out.length).toBeLessThan(17000);
+  expect(out.endsWith("<truncated>")).toBe(true);
 });
 
 test("several secrets in one string are all masked", () => {

@@ -68,6 +68,18 @@ const USERINFO = new RegExp(
   "gi",
 );
 
+// A URL names a server and a playback path: mask the whole thing, bounded so it stays linear.
+const URL_TEXT = new RegExp(
+  String.raw`\b[a-z][a-z0-9+.-]{0,20}://[^\s"'<>]{0,2048}`,
+  "gi",
+);
+
+// `Unable to resolve host "jf.example"`: a host named after the word "host".
+const HOST_NAME = new RegExp(String.raw`(\bhost[ \t]+")[^"\r\n]{0,255}"`, "gi");
+
+// The longest text the redactor works on: it runs over server-supplied text, so it caps its own work.
+const MAX_REDACT_CHARS = 16_384;
+
 const HEADER_LINE = new RegExp(
   String.raw`((?:${NAMES})[ \t]*:[ \t]*)[^\r\n]*`,
   "gi",
@@ -115,7 +127,15 @@ function maskPair(
 
 export function redact(text: string): string {
   if (text.length === 0) return text;
-  let out = text;
+  // URLs go first, whole: they carry the server's address and any playback path, and a masked URL leaves nothing for
+  // the other patterns to find inside it.
+  let out =
+    text.length > MAX_REDACT_CHARS
+      ? `${text.slice(0, MAX_REDACT_CHARS)}<truncated>`
+      : text;
+  out = out.replace(USERINFO, `$1${MASK}@`);
+  out = out.replace(URL_TEXT, "<url>");
+  out = out.replace(HOST_NAME, `$1${MASK}"`);
   out = out.replace(
     JSON_PAIR,
     (

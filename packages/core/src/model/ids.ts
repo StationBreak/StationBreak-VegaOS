@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { concealClass, concealFields } from "./concealed";
 import { ModelError } from "./types";
 
 /** Kotlin's `Char.isWhitespace`, spelled as `secrets.ts` spells it: "blank" means what it means to Kotlin, never what
@@ -135,6 +136,12 @@ export function checkMediaSourceId(id: MediaSourceId): void {
   if (isBlank(id.value)) {
     throw new ModelError("A media source ID can't be blank");
   }
+  // It travels in a query string: the item-ID characters only, so a missed encode cannot inject a parameter.
+  if (!isValidItemId(id.value)) {
+    throw new ModelError(
+      "A media source ID holds a character that is not allowed",
+    );
+  }
 }
 
 /** A checked [MediaSourceId] from its text. */
@@ -154,6 +161,7 @@ export class PlaySessionId {
   constructor(value: string) {
     this.value = value;
     checkPlaySessionId(this);
+    concealFields(this);
   }
 
   toString(): string {
@@ -167,6 +175,11 @@ export class PlaySessionId {
 
 /** Throws [ModelError] with the Kotlin `init`'s reason when a play session ID is blank. */
 export function checkPlaySessionId(id: PlaySessionId): void {
+  if (!isBlank(id.value) && !isValidItemId(id.value)) {
+    throw new ModelError(
+      "A play session ID holds a character that is not allowed",
+    );
+  }
   if (isBlank(id.value))
     throw new ModelError("A play session ID can't be blank");
 }
@@ -175,3 +188,5 @@ export function checkPlaySessionId(id: PlaySessionId): void {
 export function playSessionId(value: string): PlaySessionId {
   return new PlaySessionId(value);
 }
+
+concealClass(PlaySessionId.prototype);

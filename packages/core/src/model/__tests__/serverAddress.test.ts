@@ -256,14 +256,15 @@ test("http reached by fallback always needs confirmation even for a private host
   ).toBe(true);
 });
 
-test("the fallback flag survives json and defaults to false", () => {
+test("the fallback flag survives json and a record without it is refused", () => {
   const fallback = address("Http", "192.168.1.10", 8096, "", true);
   const json = JSON.stringify(encodeStoredAddress(fallback));
   expect(
     serverAddressesEqual(decodeStoredAddress(JSON.parse(json)), fallback),
   ).toBe(true);
+  // A stored record must say whether the address was reached by fallback: a missing flag is refused, not read as false.
   const old = '{"scheme":"Http","host":"nas","port":80}';
-  expect(decodeStoredAddress(JSON.parse(old)).viaFallback).toBe(false);
+  expect(() => decodeStoredAddress(JSON.parse(old))).toThrow();
 });
 
 test("round trips through json", () => {

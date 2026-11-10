@@ -79,15 +79,23 @@ export class StoredDeviceIdProvider implements DeviceIdProvider {
         if (loaded.value !== null && isValidDeviceId(loaded.value)) {
           id = loaded.value;
         } else {
-          id = this.newId();
+          id = this.freshId();
           await this.store.save(StoredDeviceIdProvider.KEY, id);
         }
       } else {
-        id = this.newId();
+        id = this.freshId();
       }
       this.cached = id;
       return id;
     });
+  }
+
+  /** A new ID, checked: a generator that hands back something unsafe for a header is a bug, not a device ID. */
+  private freshId(): string {
+    const id = this.newId();
+    if (!isValidDeviceId(id))
+      throw new Error("The device ID generator gave an unusable ID");
+    return id;
   }
 
   private runExclusive<T>(action: () => Promise<T>): Promise<T> {

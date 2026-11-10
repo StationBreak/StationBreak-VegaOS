@@ -9,6 +9,10 @@ const BYTE_MASK = 0xff;
 const HEX_PER_BYTE = 2;
 const PIN_SIZE = 32;
 
+import { concealClass, concealFields } from "./concealed";
+
+const HASH_SALT = Math.floor(Math.random() * 0x7fffffff);
+
 /**
  * The SHA-256 of a certificate's SubjectPublicKeyInfo (its "SPKI"): what a user trusts and what is stored (spec 05,
  * Unit 3). It is not the hash a browser shows, which covers the whole certificate. The hashing happens in the adapter;
@@ -23,6 +27,7 @@ export class SpkiPin {
   constructor(bytes: Uint8Array) {
     checkSpkiPin(bytes);
     this.bytes = Array.from(bytes);
+    concealFields(this);
   }
 
   /** The 64 upper-case hex digits, which is how a pin is stored and, grouped, how it is shown. */
@@ -59,7 +64,8 @@ export class SpkiPin {
     for (const byte of this.bytes) {
       hash = (Math.imul(31, hash) + byte) | 0;
     }
-    return hash;
+    // Salted per process, so it is not a stable fingerprint of the pin if it is ever logged.
+    return hash ^ HASH_SALT;
   }
 
   toString(): string {
@@ -119,6 +125,18 @@ export class CertificateEvidence {
     this.selfSigned = selfSigned;
     this.notBeforeMillis = notBeforeMillis;
     this.notAfterMillis = notAfterMillis;
+    concealFields(this);
+  }
+
+  /** True when `other` is evidence with the same pin, self-signed flag and validity dates. */
+  equals(other: unknown): boolean {
+    return (
+      other instanceof CertificateEvidence &&
+      this.spki.equals(other.spki) &&
+      this.selfSigned === other.selfSigned &&
+      this.notBeforeMillis === other.notBeforeMillis &&
+      this.notAfterMillis === other.notAfterMillis
+    );
   }
 
   toString(): string {
@@ -144,3 +162,6 @@ export function certificateEvidence(
     notAfterMillis,
   );
 }
+
+concealClass(SpkiPin.prototype);
+concealClass(CertificateEvidence.prototype);

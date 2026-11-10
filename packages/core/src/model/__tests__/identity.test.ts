@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { inspect } from "util";
-import { serverId, userId } from "../ids";
+import { PlaySessionId, serverId, userId } from "../ids";
+import { certificateEvidence, spkiPin, SpkiPin } from "../certificates";
 import { AccessToken } from "../secrets";
-import { cleartextAcknowledgement, serverAddress } from "../serverAddress";
+import {
+  acknowledgementMatches,
+  cleartextAcknowledgement,
+  serverAddress,
+  serverAddressesEqual,
+} from "../serverAddress";
 import {
   compareServerVersion,
   parseServerVersion,
@@ -105,10 +111,22 @@ describe("SecretTypesTest", () => {
       acknowledgement,
       false,
     );
-    expect(signedIn.address).toEqual(http);
-    expect(signedIn.acknowledgement).toEqual(acknowledgement);
-    expect(signedIn.toStored().address).toEqual(http);
-    expect(signedIn.toStored().acknowledgement).toEqual(acknowledgement);
+    // Concealed values have no enumerable fields, so toEqual would call any two of them equal: compare for real.
+    expect(serverAddressesEqual(signedIn.address, http)).toBe(true);
+    expect(signedIn.acknowledgement).not.toBeNull();
+    expect(
+      serverAddressesEqual(
+        (signedIn.acknowledgement as typeof acknowledgement).address,
+        acknowledgement.address,
+      ),
+    ).toBe(true);
+    expect(serverAddressesEqual(signedIn.toStored().address, http)).toBe(true);
+    expect(
+      acknowledgementMatches(
+        signedIn.toStored().acknowledgement as typeof acknowledgement,
+        http,
+      ),
+    ).toBe(true);
     expect(signedIn.toStored().serverId).toEqual(server.id);
   });
 
@@ -155,6 +173,39 @@ describe("concealed credentials", () => {
         } catch {
           // refused
         }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+});
+
+describe("more concealed values", () => {
+  test("a play session id and a tls pin keep their content out of inspect, spread and entries", () => {
+    const play = new PlaySessionId("abcdef0123456789abcdef0123456789");
+    const pin = spkiPin(new Uint8Array(SpkiPin.SIZE).fill(0xab));
+    const shown = [
+      inspect(play, { depth: 5 }),
+      JSON.stringify({ ...play }),
+      JSON.stringify(Object.entries(play)),
+      inspect(pin, { depth: 5 }),
+      JSON.stringify({ ...pin }),
+      JSON.stringify(Object.entries(pin)),
+      JSON.stringify(Object.keys(certificateEvidence(pin, true, 1n, 2n))),
+    ];
+    const leaks = shown.filter((t) => /abcdef0123|171,171|ABAB/i.test(t));
+    expect(leaks).toEqual([]);
+    expect(play.value).toBe("abcdef0123456789abcdef0123456789");
+  });
+
+  test("a subpath with a percent-encoded dot segment is refused", () => {
+    const bad = ["/%2e%2e/x", "/%2E%2E", "/.%2e", "/%2e./x", "/a/%2e/b"];
+    const failures: string[] = [];
+    for (const subpath of bad) {
+      try {
+        serverAddress("Https", "media.example.com", 443, subpath);
+        failures.push(subpath);
+      } catch {
+        // refused
       }
     }
     expect(failures).toEqual([]);

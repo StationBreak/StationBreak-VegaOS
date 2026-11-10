@@ -25,9 +25,11 @@ describe("SpkiPinTest", () => {
   });
 
   test("comparesByContent", () => {
-    expect(spkiPin(bytes)).toEqual(spkiPin(bytes.slice()));
+    expect(spkiPin(bytes).equals(spkiPin(bytes.slice()))).toBe(true);
     expect(spkiPin(bytes).hashCode()).toBe(spkiPin(bytes.slice()).hashCode());
-    expect(spkiPin(bytes)).not.toEqual(spkiPin(new Uint8Array(SpkiPin.SIZE)));
+    expect(spkiPin(bytes).equals(spkiPin(new Uint8Array(SpkiPin.SIZE)))).toBe(
+      false,
+    );
     expect(spkiPin(bytes).matches(spkiPin(bytes.slice()))).toBe(true);
     expect(spkiPin(bytes).matches(spkiPin(new Uint8Array(SpkiPin.SIZE)))).toBe(
       false,
@@ -38,9 +40,9 @@ describe("SpkiPinTest", () => {
     const mine = bytes.slice();
     const pin = spkiPin(mine);
     mine[0] = 99;
-    expect(pin).toEqual(spkiPin(bytes));
+    expect(pin.equals(spkiPin(bytes))).toBe(true);
     pin.toByteArray()[1] = 99;
-    expect(pin).toEqual(spkiPin(bytes));
+    expect(pin.equals(spkiPin(bytes))).toBe(true);
   });
 
   test("hexIsSixtyFourUpperCaseDigitsAndRoundTrips", () => {
@@ -79,14 +81,16 @@ describe("CertificateEvidenceTest", () => {
 
   test("comparesByValue", () => {
     const a = certificateEvidence(pin, true, 1n, 2n);
-    expect(a).toEqual(
-      certificateEvidence(
-        spkiPin(new Uint8Array(SpkiPin.SIZE).fill(7)),
-        true,
-        1n,
-        2n,
+    expect(
+      a.equals(
+        certificateEvidence(
+          spkiPin(new Uint8Array(SpkiPin.SIZE).fill(7)),
+          true,
+          1n,
+          2n,
+        ),
       ),
-    );
-    expect(a).not.toEqual(certificateEvidence(pin, false, 1n, 2n));
+    ).toBe(true);
+    expect(a.equals(certificateEvidence(pin, false, 1n, 2n))).toBe(false);
   });
 });

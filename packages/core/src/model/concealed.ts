@@ -5,6 +5,11 @@
  * `util.inspect`, Jest's diffs, object spread and React Native's LogBox. A field stays readable by name (`value.host`),
  * but is not enumerable, so none of those tools sees it. `toString`, `toJSON` and `util.inspect` print the redacted text.
  * Only the explicit encode functions of a type (for storing it) read its fields out.
+ *
+ * LIMITS. Non-enumerable is a convention, not a boundary: `Object.getOwnPropertyNames`, `showHidden` inspection and a
+ * debugger's object preview still show the fields, so a release build must keep `console` quiet. And because a
+ * concealed value has no enumerable keys, DEEP EQUALITY IS MEANINGLESS on it: `toEqual`, lodash `isEqual` and shallow
+ * compares call any two of them equal. Compare with `serverAddressesEqual`, `acknowledgementMatches` or `.equals`.
  */
 export const INSPECT = Symbol.for("nodejs.util.inspect.custom");
 

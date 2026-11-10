@@ -78,7 +78,11 @@ export function checkServerAddress(address: ServerAddress): void {
   // which endpoint a request reaches.
   if (/[?#\\\u2028\u2029]/.test(subpath))
     throw new ModelError("Malformed subpath");
-  if (subpath.split("/").some((part) => part === "." || part === ".."))
+  if (
+    subpath
+      .split("/")
+      .some((part) => /^(?:\.|%2e){1,2}$/i.test(part) && part.length > 0)
+  )
     throw new ModelError("Malformed subpath");
   if (!(
     subpath === "" ||
@@ -121,6 +125,11 @@ export function encodeStoredAddress(address: ServerAddress): StoredAddress {
   };
 }
 
+function viaFallbackOf(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new ModelError("Not a fallback flag");
+  return value;
+}
+
 /** A stored record decoded back into an address: the same rules as a typed one, so a tampered record is refused. */
 export function decodeStoredAddress(value: unknown): ServerAddress {
   if (typeof value !== "object" || value === null) {
@@ -138,7 +147,8 @@ export function decodeStoredAddress(value: unknown): ServerAddress {
     host,
     port,
     typeof subpath === "string" ? subpath : "",
-    viaFallback === true,
+    // A stored record must say whether the address was reached by fallback: a missing flag is not read as "typed".
+    viaFallbackOf(viaFallback),
   );
 }
 
