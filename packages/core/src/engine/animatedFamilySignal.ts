@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { RuleItem, RuleSeries } from "../model/types";
-import {
-  ruleItemFoldedGenres,
-  ruleSeriesFoldedGenres,
-} from "../model/types";
+import { ruleItemFoldedGenres, ruleSeriesFoldedGenres } from "../model/types";
 import { normaliseRating } from "../rules/rating";
 
 /** The distance from an ASCII capital to its small letter, `'a' - 'A'`. */
@@ -51,8 +48,10 @@ export function animatedFamilyHolds(
 
 /** The signal on `series` alone. */
 export function animatedFamilyHoldsForSeries(series: RuleSeries): boolean {
-  return genresHold(ruleSeriesFoldedGenres(series), null) &&
-    ratingPasses(series.officialRating);
+  return (
+    genresHold(ruleSeriesFoldedGenres(series), null) &&
+    ratingPasses(series.officialRating)
+  );
 }
 
 function genresHold(

@@ -271,8 +271,7 @@ export function passesKidCeiling(
   }
   if (series === null) return false;
   const own = entry.officialRating;
-  const effective =
-    own === null || own === "" ? series.officialRating : own;
+  const effective = own === null || own === "" ? series.officialRating : own;
   const seriesRating = series.officialRating;
   return (
     within(effective, ceiling) &&

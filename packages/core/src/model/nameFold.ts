@@ -56,7 +56,9 @@ export function foldNameAscii(text: string): string {
   for (let i = 0; i < first; i++) out.push(text[i]);
   for (let i = first; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    out.push(isUpperAscii(code) ? String.fromCharCode(code + CASE_GAP) : text[i]);
+    out.push(
+      isUpperAscii(code) ? String.fromCharCode(code + CASE_GAP) : text[i],
+    );
   }
   return out.join("");
 }
@@ -136,7 +138,10 @@ export function cleanStudioName(text: string): string {
     const code = text.charCodeAt(i);
     const next = i + 1 < text.length ? text.charCodeAt(i + 1) : -1;
     if (isHighSurrogate(code) && next >= 0 && isLowSurrogate(next)) {
-      const point = FIRST_SUPPLEMENTARY + ((code - HIGH_BASE) << SURROGATE_BITS) + (next - LOW_BASE);
+      const point =
+        FIRST_SUPPLEMENTARY +
+        ((code - HIGH_BASE) << SURROGATE_BITS) +
+        (next - LOW_BASE);
       if (!isStripped(point)) out.push(text[i], text[i + 1]);
       i += 2;
       continue;
@@ -155,14 +160,20 @@ export function cleanStudioName(text: string): string {
 
 function isSpaced(code: number): boolean {
   return (
-    code === 0x09 || code === 0x0d || code === 0x0a || code === LINE_SEPARATOR || code === PARAGRAPH_SEPARATOR
+    code === 0x09 ||
+    code === 0x0d ||
+    code === 0x0a ||
+    code === LINE_SEPARATOR ||
+    code === PARAGRAPH_SEPARATOR
   );
 }
 
 // The ASCII printable range is never stripped, so most characters skip the table.
 function isStripped(point: number): boolean {
   if (point >= 0x20 && point <= LAST_ASCII_PRINTABLE) return false;
-  return STRIPPED_CODE_POINTS.some(([low, high]) => point >= low && point <= high);
+  return STRIPPED_CODE_POINTS.some(
+    ([low, high]) => point >= low && point <= high,
+  );
 }
 
 function isTrimmed(code: number): boolean {
@@ -225,7 +236,8 @@ export class NameFolds {
   ofStudios(list: readonly string[]): readonly string[] {
     const key = listKey(list);
     const held = this.studioLists.get(key);
-    const cleaned = held === undefined ? this.intern(foldStudioNames(list)) : held;
+    const cleaned =
+      held === undefined ? this.intern(foldStudioNames(list)) : held;
     this.studioLists.set(key, cleaned);
     return cleaned;
   }

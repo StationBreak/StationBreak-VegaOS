@@ -88,8 +88,7 @@ function isNumberedEpisode(entry: RuleItem): boolean {
 
 function runtimeOrNameReason(entry: RuleItem): ExtrasReason | null {
   const runtime = entry.item.runtimeMs;
-  const limit =
-    entry.item.kind === "Movie" ? FILM_LIMIT_MS : EPISODE_LIMIT_MS;
+  const limit = entry.item.kind === "Movie" ? FILM_LIMIT_MS : EPISODE_LIMIT_MS;
   if (runtime < MIN_RUNTIME_MS) return "RuntimeUnderAMinute";
   if (runtime > limit) return "RuntimeOverLimit";
   if (runtime <= NAME_RULE_UP_TO_MS && isNamedExtra(entry.name)) {

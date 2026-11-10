@@ -159,7 +159,8 @@ class Pass {
     const item = entry.item;
     this.requireNew(item.id);
     const seriesId = item.seriesId;
-    const series = seriesId === null ? null : (this.snapshot.series.get(seriesId) ?? null);
+    const series =
+      seriesId === null ? null : (this.snapshot.series.get(seriesId) ?? null);
     if (!this.sourceMatcher.tally(entry, series, this.matched)) return;
     if (this.excludeAll || this.exclusionMatcher.matches(entry, series)) {
       this.excluded++;

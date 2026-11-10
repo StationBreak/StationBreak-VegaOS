@@ -35,7 +35,8 @@ export function canonicalIdOrNull(text: string): CanonicalId | null {
 /** [text] as a canonical item ID; throws [ModelError] when `strictId` does not accept it. */
 export function canonicalId(text: string): CanonicalId {
   const id = canonicalIdOrNull(text);
-  if (id === null) throw new ModelError("An item ID is 32 lower-case hexadecimal characters");
+  if (id === null)
+    throw new ModelError("An item ID is 32 lower-case hexadecimal characters");
   return id;
 }
 
@@ -147,7 +148,13 @@ export interface SeriesPage {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** The kinds of library StationBreak can build channels from: the video-capable ones. */
-export const LIBRARY_KINDS = ["Movies", "TvShows", "Mixed", "HomeVideos", "MusicVideos"] as const;
+export const LIBRARY_KINDS = [
+  "Movies",
+  "TvShows",
+  "Mixed",
+  "HomeVideos",
+  "MusicVideos",
+] as const;
 
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
@@ -280,7 +287,9 @@ export class FilmCollections {
 
   /** The (film, collection) pairs ascending by film ID, whatever order the map was built in. */
   get entries(): readonly (readonly [CanonicalId, CanonicalId])[] {
-    const pairs = [...this.byFilm.entries()].sort((a, b) => compareIds(a[0], b[0]));
+    const pairs = [...this.byFilm.entries()].sort((a, b) =>
+      compareIds(a[0], b[0]),
+    );
     return pairs.map(([film, collection]) => [film, collection] as const);
   }
 }
@@ -306,8 +315,11 @@ export const SCHEDULE_ITEM_PROBLEMS = [
 export type ScheduleItemProblem = (typeof SCHEDULE_ITEM_PROBLEMS)[number];
 
 /** The reason a [ScheduleItemProblem] carries, as the Kotlin enum spells it. */
-export const SCHEDULE_ITEM_PROBLEM_MESSAGES: Readonly<Record<ScheduleItemProblem, string>> = {
-  PremiereDateMalformed: "A premiere date is YYYY-MM-DD, with a year from 0001 to 9999",
+export const SCHEDULE_ITEM_PROBLEM_MESSAGES: Readonly<
+  Record<ScheduleItemProblem, string>
+> = {
+  PremiereDateMalformed:
+    "A premiere date is YYYY-MM-DD, with a year from 0001 to 9999",
   ProductionYearOutOfRange: "A production year is 1 to 9999",
   SeasonNegative: "A season number is not negative",
   EpisodeNegative: "An episode number is not negative",
@@ -359,13 +371,20 @@ export function scheduleItemProblem(
   seasonNumber: number | null,
   episodeNumber: number | null,
 ): ScheduleItemProblem | null {
-  if (premiereDate !== null && !validDate(premiereDate)) return "PremiereDateMalformed";
-  if (productionYear !== null && (productionYear < 1 || productionYear > MAX_YEAR)) {
+  if (premiereDate !== null && !validDate(premiereDate))
+    return "PremiereDateMalformed";
+  if (
+    productionYear !== null &&
+    (productionYear < 1 || productionYear > MAX_YEAR)
+  ) {
     return "ProductionYearOutOfRange";
   }
   if (isNegative(seasonNumber)) return "SeasonNegative";
   if (isNegative(episodeNumber)) return "EpisodeNegative";
-  if (kind === "Movie" && (seriesId !== null || seasonNumber !== null || episodeNumber !== null)) {
+  if (
+    kind === "Movie" &&
+    (seriesId !== null || seasonNumber !== null || episodeNumber !== null)
+  ) {
     return "MovieHasSeriesData";
   }
   return null;
@@ -381,7 +400,8 @@ export function checkScheduleItem(item: ScheduleItem): void {
     item.seasonNumber,
     item.episodeNumber,
   );
-  if (found !== null) throw new ModelError(SCHEDULE_ITEM_PROBLEM_MESSAGES[found]);
+  if (found !== null)
+    throw new ModelError(SCHEDULE_ITEM_PROBLEM_MESSAGES[found]);
 }
 
 /**
@@ -429,8 +449,10 @@ export function checkRuntimeFilter(filter: RuntimeFilter): void {
 }
 
 function requireWindow(min: bigint | null, max: bigint | null): void {
-  if (min !== null && min < 1n) throw new ModelError("The minimum runtime is at least 1 ms");
-  if (max !== null && max < 1n) throw new ModelError("The maximum runtime is at least 1 ms");
+  if (min !== null && min < 1n)
+    throw new ModelError("The minimum runtime is at least 1 ms");
+  if (max !== null && max < 1n)
+    throw new ModelError("The maximum runtime is at least 1 ms");
   if (min !== null && max !== null && min > max) {
     throw new ModelError("The minimum runtime is not above the maximum");
   }
@@ -449,8 +471,14 @@ export function runtimeFilterAdmits(
   return within(runtimeMs, filter.minMs, filter.maxMs) && ofKind;
 }
 
-function within(runtimeMs: bigint, min: bigint | null, max: bigint | null): boolean {
-  return (min === null || runtimeMs >= min) && (max === null || runtimeMs <= max);
+function within(
+  runtimeMs: bigint,
+  min: bigint | null,
+  max: bigint | null,
+): boolean {
+  return (
+    (min === null || runtimeMs >= min) && (max === null || runtimeMs <= max)
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -597,7 +625,10 @@ export function ruleSeriesFoldedStudios(series: RuleSeries): readonly string[] {
 }
 
 /** Sets the series' folded genres, tags and studios from `folds`, shared with the rest of the snapshot. */
-export function primeRuleSeriesFolds(series: RuleSeries, folds: NameFolds): void {
+export function primeRuleSeriesFolds(
+  series: RuleSeries,
+  folds: NameFolds,
+): void {
   seriesFoldedGenres.set(series, folds.of(series.genres));
   seriesFoldedTags.set(series, folds.of(series.tags));
   seriesFoldedStudios.set(series, folds.ofStudios(series.studios));

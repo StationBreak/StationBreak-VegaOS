@@ -127,11 +127,14 @@ export class SourceMatcher {
           // A collection that is not in the snapshot selects nothing. A source ID that is not a canonical ID names no
           // collection, because the snapshot's collections are keyed by canonical ID.
           const id = canonicalIdOrNull(source.id);
-          const members = id === null ? undefined : snapshot.collections.get(id);
+          const members =
+            id === null ? undefined : snapshot.collections.get(id);
           if (members !== undefined) {
             for (const film of members.movies) movies.add(film, index);
-            for (const episode of members.episodes) episodes.add(episode, index);
-            for (const member of members.series) seriesOfCollection.add(member, index);
+            for (const episode of members.episodes)
+              episodes.add(episode, index);
+            for (const member of members.series)
+              seriesOfCollection.add(member, index);
             for (const season of members.seasons) seasons.add(season, index);
           }
           break;
@@ -313,8 +316,12 @@ export class SourceMatcher {
   }
 
   // True if `indices` holds any source. With `hits` it also counts each of them once for the current item.
-  private mark(indices: Int32Array | null, hits: Int32Array | null): boolean {
-    if (indices === null) return false;
+  private mark(
+    indices: Int32Array | null | undefined,
+    hits: Int32Array | null,
+  ): boolean {
+    // A missing key is "no source matches", whether the lookup says null or undefined.
+    if (indices === null || indices === undefined) return false;
     if (hits !== null) {
       for (let i = 0; i < indices.length; i++) this.count(indices[i], hits);
     }
@@ -344,7 +351,7 @@ class Index {
   }
 
   freeze(): ReadonlyMap<string, Int32Array> {
-    const frozen = new Map<string, Int32Array>(this.building.size * 2);
+    const frozen = new Map<string, Int32Array>();
     for (const [key, indices] of this.building) {
       frozen.set(key, Int32Array.from(indices));
     }
