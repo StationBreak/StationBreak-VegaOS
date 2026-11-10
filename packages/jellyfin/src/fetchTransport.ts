@@ -168,7 +168,27 @@ function endedElsewhere(response: Response, requested: string): boolean {
   const ended: unknown = response.url;
   if (typeof ended !== "string" || ended === "") return true;
   if (response.headers?.get("X-Request-URL") != null) return true;
-  return ended !== requested && ended.toLowerCase() !== requested.toLowerCase();
+  return !sameUrl(ended, requested);
+}
+
+/** Scheme and host compare without case; the path and everything after it compare exactly. */
+function sameUrl(a: string, b: string): boolean {
+  const split = (url: string): readonly [string, string] | null => {
+    const start = url.indexOf("://");
+    if (start < 0) return null;
+    const slash = url.indexOf("/", start + 3);
+    return slash < 0
+      ? [url.toLowerCase(), ""]
+      : [url.slice(0, slash).toLowerCase(), url.slice(slash)];
+  };
+  const left = split(a);
+  const right = split(b);
+  return (
+    left !== null &&
+    right !== null &&
+    left[0] === right[0] &&
+    left[1] === right[1]
+  );
 }
 
 async function interpret(
@@ -187,7 +207,11 @@ async function interpret(
     return {
       kind: "response",
       status: viaStatus ? status : OPAQUE_REDIRECT_STATUS,
-      location: viaStatus ? response.headers.get("Location") : null,
+      // A `Location` from an answer that came from another URL belongs to that other server: never passed on.
+      location:
+        viaStatus && !endedElsewhere(response, request.url)
+          ? response.headers.get("Location")
+          : null,
       body: "",
     };
   }
@@ -220,7 +244,7 @@ export function createFetchTransport(
           headers: { ...request.headers },
           body: request.body,
           redirect: "manual",
-          // No cookie jar and no cache: a probe carries no credential of any kind (R9).
+          // Asks the platform for no cookie jar and no cache (R9); whether it complies is the platform's, see the note above.
           credentials: "omit",
           cache: "no-store",
           signal: controller.signal,

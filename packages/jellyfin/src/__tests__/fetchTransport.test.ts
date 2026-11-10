@@ -229,7 +229,23 @@ describe("review hardening (fake fetch)", () => {
 
   test("an answer from the URL asked for is read normally", async () => {
     const result = await fake({ status: 200, url: URL_ASKED }).send(request);
-    expect(result.kind).toBe("response");
+    expect(result).toEqual({
+      kind: "response",
+      status: 200,
+      location: null,
+      body: "{}",
+    });
+    // Host case may differ; path case may not.
+    const hostCase = await fake({
+      status: 200,
+      url: "https://MEDIA.example/System/Info/Public",
+    }).send(request);
+    expect(hostCase).toMatchObject({ status: 200, body: "{}" });
+    const pathCase = await fake({
+      status: 200,
+      url: "https://media.example/system/info/public",
+    }).send(request);
+    expect(pathCase).toMatchObject({ status: 302, body: "" });
   });
 
   test("redirected: true is reported as a redirect status, not as its final 200", async () => {
