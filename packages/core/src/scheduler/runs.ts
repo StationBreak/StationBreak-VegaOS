@@ -10,8 +10,8 @@ import { epochMs } from "../model/schedule";
 import type { SchedulerSettings } from "../model/schedule";
 import type { GroupRules } from "./groupRules";
 import { curatedRuns } from "./curated";
+import { cappedShuffle } from "./playOrders";
 import {
-  cappedShuffle,
   chronological,
   inOrder,
   randomInOrderTurns,
@@ -87,11 +87,9 @@ export function cycle(
     }
 
     case "randomInOrder": {
-      return randomInOrderTurns(
-        pool,
-        settings.seed,
-        settings.blockLength,
-      ).map((items) => run(items));
+      return randomInOrderTurns(pool, settings.seed, settings.blockLength).map(
+        (items) => run(items),
+      );
     }
 
     case "rotation": {
