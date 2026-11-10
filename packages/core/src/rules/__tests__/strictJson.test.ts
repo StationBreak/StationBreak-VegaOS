@@ -2,6 +2,7 @@ import {
   parseStrictJson,
   parseStrictJsonBytes,
   isWholeNumber,
+  isValidUtf8,
   RulesJsonError,
   MAX_BYTES,
   MAX_DEPTH,
@@ -272,5 +273,82 @@ describe("strict JSON parser", () => {
     const obj = result as Map<string, unknown>;
     expect(obj.has("__proto__")).toBe(true);
     expect(obj.get("__proto__")).toEqual({ kind: "number", text: "1" });
+  });
+});
+
+// From the crew:security review of the rules reader.
+
+describe("hardening", () => {
+  test("a text over the size limit is refused by the text entry point too", () => {
+    const failures: string[] = [];
+    const big = `"${"a".repeat(MAX_BYTES)}"`;
+    try {
+      parseStrictJson(big);
+      failures.push("accepted a text over the limit");
+    } catch (e) {
+      if (!(e instanceof RulesJsonError)) failures.push("wrong error");
+    }
+    expect(failures).toEqual([]);
+  });
+
+  test("noncharacters are refused, escaped or raw", () => {
+    const bad = [
+      '"\\uFFFF"',
+      '"\\uFFFE"',
+      '"\\uFDD0"',
+      '"\\uFDEF"',
+      '"\\ud83f\\udffe"',
+      '"￿"',
+      '"﷕"',
+    ];
+    const failures: string[] = [];
+    for (const text of bad) {
+      try {
+        parseStrictJson(text);
+        failures.push(text);
+      } catch {
+        // refused
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(parseStrictJson('"\\ud83d\\ude00"')).toBe("😀");
+  });
+
+  test("malformed UTF-8 is refused by our own validator", () => {
+    const bad: number[][] = [
+      [0xc0, 0x80],
+      [0xc1, 0xbf],
+      [0xe0, 0x80, 0x80],
+      [0xed, 0xa0, 0x80],
+      [0xf0, 0x80, 0x80, 0x80],
+      [0xf4, 0x90, 0x80, 0x80],
+      [0xf5, 0x80, 0x80, 0x80],
+      [0xc3],
+      [0xe2, 0x82],
+      [0x80],
+      [0xff],
+    ];
+    const good: number[][] = [
+      [0x41],
+      [0xc3, 0xa9],
+      [0xe2, 0x82, 0xac],
+      [0xf0, 0x9f, 0x98, 0x80],
+      [0xf4, 0x8f, 0xbf, 0xbf],
+    ];
+    const failures: string[] = [];
+    for (const b of bad)
+      if (isValidUtf8(new Uint8Array(b)))
+        failures.push(`accepted ${b.join(",")}`);
+    for (const g of good)
+      if (!isValidUtf8(new Uint8Array(g)))
+        failures.push(`refused ${g.join(",")}`);
+    expect(failures).toEqual([]);
+  });
+
+  test("a long string of escapes still parses in a sane time", () => {
+    const started = Date.now();
+    const text = `"${"\\n".repeat(100000)}"`;
+    expect(parseStrictJson(text)).toBe("\n".repeat(100000));
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });

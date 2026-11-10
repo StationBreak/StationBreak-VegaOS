@@ -85,7 +85,8 @@ export class UnsupportedKinds {
 }
 
 const MAX_SHOWN = 32;
-const PLAIN_CHARACTER = /^[\p{L}\p{N}_-]$/u;
+// ASCII only: a letter from another script could show a look-alike or a right-to-left name in the interface.
+const PLAIN_CHARACTER = /^[A-Za-z0-9_-]$/;
 
 /** A kind name from the file is shown only when it is short and plain, so the reason holds no file content. */
 function shown(value: string): string {

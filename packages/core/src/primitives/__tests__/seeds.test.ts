@@ -169,3 +169,13 @@ describe("seeds", () => {
     expect(failures).toEqual([]);
   });
 });
+
+describe("parseSeed bounds its work", () => {
+  test("a huge digit string is refused at once", () => {
+    const started = Date.now();
+    expect(parseSeed("9".repeat(262000))).toBeNull();
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(parseSeed("18446744073709551615")).toBe(18446744073709551615n);
+    expect(parseSeed("18446744073709551616")).toBeNull();
+  });
+});
