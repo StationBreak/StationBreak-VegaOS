@@ -7,7 +7,8 @@
   "scripts": {
     "lint": "eslint . --ext .ts",
     "build": "tsc -b packages/core packages/jellyfin",
-    "test": "npm test --workspaces --if-present --workspace=packages/core"
+    "test": "npm test --workspaces --if-present --workspace=packages/core",
+    "spike:64bit": "node spike/64bit/run.ts"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",
