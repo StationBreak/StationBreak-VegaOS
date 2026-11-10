@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+/**
+ * The Kotlin `Timeline` object of `Day.kt`: the day's layout, step by step. Pure functions of their inputs.
+ */
+
+import type { CanonicalId, ScheduleItem } from "../model/types";
+import { scheduleItemGroupId } from "../model/types";
+import {
+  epochMs,
+  gridMs,
+  offsetMs,
+  programContent,
+  SLATE,
+} from "../model/schedule";
+import type { ScheduleBlock, SchedulerSettings } from "../model/schedule";
+import { floorDiv, floorMod } from "../primitives/epochs";
+import type { GroupRules } from "./groupRules";
+import { groupId } from "./groupRules";
+import { cycle as runsCycle } from "./runs";
+import type { Run } from "./runs";
+
+/** The blocks of a day's layout, and the number of regular runs it started. */
+export interface Layout {
+  readonly blocks: readonly ScheduleBlock[];
+  readonly runsStarted: number;
+}
+
+/** A run's slot: its runtime, rounded up to a whole number of grid slots when aligned. */
+export function slotMs(settings: SchedulerSettings, run: Run): bigint {
+  return settings.alignToGrid
+    ? floorDiv(run.runtimeMs + gridMs(settings) - 1n, gridMs(settings)) *
+        gridMs(settings)
+    : run.runtimeMs;
+}
+
+/** One cycle of the pool's runs, without the runs whose slot is longer than the epoch. */
+export function cycle(
+  settings: SchedulerSettings,
+  pool: readonly ScheduleItem[],
+  seedN: bigint,
+  groups: GroupRules,
+): readonly Run[] {
+  return runsCycle(settings, pool, seedN, groups).filter(
+    (run) => slotMs(settings, run) <= epochMs(settings),
+  );
+}
+
+/**
+ * The run a day starts at. `shuffle` and `curated` start at run 0, because each day has its own seed. The other modes
+ * start at the run of the channel's continuous playout (the cycle repeated forever, each run taking its slot, from the
+ * origin `-offsetMs`) that contains [dayStart]: with the prefix sums `Q[0] = 0 < ... < Q[B] = C` of the slots and
+ * `pos = floorMod(dayStart + offsetMs, C)`, the largest `j` with `Q[j] <= pos`, found by binary search.
+ */
+export function startRun(
+  settings: SchedulerSettings,
+  cycle: readonly Run[],
+  dayStart: bigint,
+): number {
+  if (
+    settings.orderingMode === "shuffle" ||
+    settings.orderingMode === "curated"
+  ) {
+    return 0;
+  }
+  const prefix = new Array<bigint>(cycle.length + 1);
+  prefix[0] = 0n;
+  for (let i = 0; i < cycle.length; i++) {
+    prefix[i + 1] = prefix[i] + slotMs(settings, cycle[i]);
+  }
+  const pos = floorMod(dayStart + offsetMs(settings), prefix[cycle.length]);
+  // The largest j in [0, B - 1] with prefix[j] <= pos. prefix[0] = 0 <= pos always holds.
+  let low = 0;
+  let high = cycle.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (prefix[mid] <= pos) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+/** The first grid mark at or after [t] when aligned, else [t]. */
+export function startAtOrAfter(settings: SchedulerSettings, t: bigint): bigint {
+  return settings.alignToGrid
+    ? t + floorMod(-(t + offsetMs(settings)), gridMs(settings))
+    : t;
+}
+
+/**
+ * Lays the day out: runs from [startRun] at [dayStart], each at the first grid mark at or after the previous run's
+ * end when aligned, and the end of the day planned by [fillEnd] when the next run would end after [dayEnd].
+ */
+export function layout(
+  settings: SchedulerSettings,
+  cycle: readonly Run[],
+  startRun: number,
+  dayStart: bigint,
+  dayEnd: bigint,
+  groups: GroupRules,
+): Layout {
+  const blocks: ScheduleBlock[] = [];
+  let cursor = dayStart;
+  let index = startRun;
+  let started = 0;
+  let unstarted = -1;
+  while (cursor < dayEnd) {
+    const run = cycle[index];
+    const runStart = startAtOrAfter(settings, cursor);
+    if (runStart + run.runtimeMs > dayEnd) {
+      unstarted = index;
+      break;
+    }
+    if (runStart > cursor) blocks.push(slate(cursor, runStart));
+    cursor = runStart;
+    for (const item of run.items) {
+      blocks.push(program(cursor, cursor + item.runtimeMs, item.id));
+      cursor += item.runtimeMs;
+    }
+    started++;
+    index = (index + 1) % cycle.length;
+  }
+  if (unstarted >= 0) {
+    const filled = fillEnd(settings, cycle, unstarted, cursor, dayEnd, groups);
+    blocks.push(...filled);
+    cursor = filled.length > 0 ? filled[filled.length - 1].endMs : cursor;
+  }
+  if (cursor < dayEnd) blocks.push(slate(cursor, dayEnd));
+  return { blocks, runsStarted: started };
+}
+
+/**
+ * The planned end of the day (single pass). Starting at the first item of the run that would not fit ([unstarted]),
+ * visits at most N items of the cycle. `shuffle` and `curated` wrap; the other modes stop at the cycle's end, so an
+ * earlier episode is never replayed after a later one. Each item starts at the end of the previous block, moved to
+ * the next grid mark when aligned, and is placed when its start plus its runtime is no later than [dayEnd]. For the
+ * other modes, once an item of a group has been passed over no later item of that group is eligible.
+ */
+function fillEnd(
+  settings: SchedulerSettings,
+  cycle: readonly Run[],
+  unstarted: number,
+  from: bigint,
+  dayEnd: bigint,
+  groups: GroupRules,
+): readonly ScheduleBlock[] {
+  const items: ScheduleItem[] = [];
+  for (const run of cycle) {
+    for (const item of run.items) items.push(item);
+  }
+  let firstItem = 0;
+  for (let index = 0; index < unstarted; index++) {
+    firstItem += cycle[index].items.length;
+  }
+  const wraps =
+    settings.orderingMode === "shuffle" || settings.orderingMode === "curated";
+  const visits = wraps ? items.length : items.length - firstItem;
+  const rotation = settings.orderingMode === "rotation";
+  const passedOver = new Set<CanonicalId>();
+  const blocks: ScheduleBlock[] = [];
+  let cursor = from;
+  for (let visit = 0; visit < visits; visit++) {
+    const item = items[(firstItem + visit) % items.length];
+    const group = rotation ? groupId(groups, item) : scheduleItemGroupId(item);
+    if (!wraps && passedOver.has(group)) continue;
+    const start = startAtOrAfter(settings, cursor);
+    if (start + item.runtimeMs <= dayEnd) {
+      if (start > cursor) blocks.push(slate(cursor, start));
+      blocks.push(program(start, start + item.runtimeMs, item.id));
+      cursor = start + item.runtimeMs;
+    } else if (!wraps) {
+      passedOver.add(group);
+    }
+  }
+  return blocks;
+}
+
+function slate(startMs: bigint, endMs: bigint): ScheduleBlock {
+  return { startMs, endMs, content: SLATE };
+}
+
+function program(
+  startMs: bigint,
+  endMs: bigint,
+  itemId: CanonicalId,
+): ScheduleBlock {
+  return { startMs, endMs, content: programContent(itemId) };
+}
