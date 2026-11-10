@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    strategy:
+      matrix:
+        node-version: [18.x]
+        
+    steps:
+    - name: Checkout
+      uses: actions/checkout@8ade6d5c9a7c733226f94170992665d649a3d9d5
+      
+    - name: Use Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@b39b52d15134493c35273d78966445c928607048
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: npm ci
+      
+    - name: Setup reference
+      run: ./scripts/reference.sh
+      
+    - name: Lint
+      run: npm run lint
+      
+    - name: Build
+      run: npm run build
+      
+    - name: Test
+      run: npm run test
