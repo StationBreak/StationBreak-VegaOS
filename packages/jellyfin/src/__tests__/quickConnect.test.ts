@@ -228,7 +228,7 @@ describe("quick connect", () => {
     expect(t.requests).toEqual([]);
   });
 
-  test("a code that is not plain letters and digits is refused", async () => {
+  test("a code that is not plain digits is refused", async () => {
     const t = new Scripted();
     t.on(PROBE_URL, reply(200, INFO));
     t.on(ENABLED, reply(200, "true"));
@@ -380,7 +380,7 @@ describe("quick connect", () => {
     await it.return?.();
     release();
     await tick();
-    await next;
+    expect((await next).done).toBe(true);
     const logout = t.requests.find((r) => r.url === `${BASE}/Sessions/Logout`);
     expect(logout).toBeDefined();
   });
@@ -416,5 +416,73 @@ describe("quick connect", () => {
       expect(kinds(out).at(-1)).toBe("Expired");
       expect(clock.sleeps).toBeLessThanOrEqual(60);
     }
+  });
+
+  test("stopping during the probe sends neither Enabled nor Initiate", async () => {
+    const t = new Scripted();
+    ready(t);
+    const release = t.hold(PROBE_URL);
+    const { auth, api } = setup(t);
+    const it = runQuickConnect(
+      auth,
+      api,
+      serverAddress("Https", "media.example", 443),
+      null,
+      LIMITS,
+      new FakeClock(),
+    )[Symbol.asyncIterator]();
+    const next = it.next();
+    await tick();
+    await it.return?.();
+    release();
+    await tick();
+    expect((await next).done).toBe(true);
+    expect(
+      t.requests.some((r) => r.url === ENABLED || r.url === INITIATE),
+    ).toBe(false);
+  });
+
+  test("stopping during Enabled does not send Initiate", async () => {
+    const t = new Scripted();
+    ready(t);
+    const release = t.hold(ENABLED);
+    const { auth, api } = setup(t);
+    const it = runQuickConnect(
+      auth,
+      api,
+      serverAddress("Https", "media.example", 443),
+      null,
+      LIMITS,
+      new FakeClock(),
+    )[Symbol.asyncIterator]();
+    const next = it.next();
+    await tick();
+    await it.return?.();
+    release();
+    await tick();
+    expect((await next).done).toBe(true);
+    expect(t.requests.some((r) => r.url === INITIATE)).toBe(false);
+  });
+
+  test("stopping during Initiate emits nothing and polls nothing", async () => {
+    const t = new Scripted();
+    ready(t);
+    const release = t.hold(INITIATE);
+    const { auth, api } = setup(t);
+    const it = runQuickConnect(
+      auth,
+      api,
+      serverAddress("Https", "media.example", 443),
+      null,
+      LIMITS,
+      new FakeClock(),
+    )[Symbol.asyncIterator]();
+    const next = it.next();
+    await tick();
+    await it.return?.();
+    release();
+    await tick();
+    expect((await next).done).toBe(true);
+    expect(t.requests.some((r) => r.url === POLL)).toBe(false);
   });
 });

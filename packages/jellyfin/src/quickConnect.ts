@@ -76,6 +76,11 @@ function sane(limits: QuickConnectLimits): QuickConnectLimits {
   };
 }
 
+/** What a stopped flow returns from a step; the caller sees the abort and ends without emitting it. */
+function cancelled<T>(): ServerResult<T> {
+  return { kind: "failure", error: { kind: "Unknown", causes: [] } };
+}
+
 function isRefusal(error: MediaServerError): boolean {
   return error.kind === "HttpUnauthorized" || error.kind === "HttpForbidden";
 }
@@ -103,6 +108,7 @@ async function* flow(
 ): AsyncGenerator<QuickConnectState, void, undefined> {
   const limits = sane(rawLimits);
   const reached = await authenticator.reach(address, acknowledgement);
+  if (signal.aborted) return;
   if (reached.kind === "failure") {
     yield failed(reached.error);
     return;
@@ -114,7 +120,8 @@ async function* flow(
     return;
   }
 
-  const issued = await issue(api, resolved);
+  const issued = await issue(api, resolved, signal);
+  if (signal.aborted) return;
   if (issued.kind === "failure") {
     yield failed(issued.error);
     return;
@@ -135,7 +142,15 @@ async function* flow(
       issued.value.secret,
       signal,
     );
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      // Cancelled while the sign-in was in flight, and the session exists: nobody is waiting for it, so it must not
+      // outlive the cancel. This is the only place that revokes; it is best effort (a failed logout leaves the server
+      // session until the device signs in again, as with `revoke`).
+      if (step !== null && step.kind === "SignedIn") {
+        await authenticator.revoke(step.session);
+      }
+      return;
+    }
     if (step !== null) {
       yield step;
       return;
@@ -151,12 +166,15 @@ async function* flow(
 async function issue(
   api: ApiClient,
   resolved: ResolvedServer,
+  signal: AbortSignal,
 ): Promise<ServerResult<{ secret: QuickConnectSecret; code: string }>> {
   const enabled = await api.sendUnbound(
     resolved.address,
     getEndpoint("QuickConnect/Enabled"),
   );
   if (enabled.kind === "failure") return enabled;
+  // Cancelled during the check: no request is made on the user's behalf after that.
+  if (signal.aborted) return cancelled();
   if (enabled.value.trim() !== "true") {
     return {
       kind: "failure",
@@ -215,12 +233,6 @@ async function pollOnce(
     acknowledgement,
   );
   if (session.kind !== "ok") return failed(session.error);
-  if (signal.aborted) {
-    // Cancelled while the sign-in was in flight: nobody is waiting for this session, so it must not outlive the
-    // cancel. Ask the server to forget it; the client forgets it either way.
-    await authenticator.revoke(session.value);
-    return null;
-  }
   return { kind: "SignedIn", session: session.value };
 }
 
@@ -255,8 +267,17 @@ export function runQuickConnect(
         value: undefined,
       };
       return {
-        next: () =>
-          controller.signal.aborted ? Promise.resolve(finished) : inner.next(),
+        // A value that arrives after a stop is dropped; a session in it is revoked. A `SignedIn` handed over before the
+        // stop belongs to the consumer, who now holds it.
+        next: async () => {
+          if (controller.signal.aborted) return finished;
+          const result = await inner.next();
+          if (!controller.signal.aborted) return result;
+          if (!result.done && result.value.kind === "SignedIn") {
+            await authenticator.revoke(result.value.session);
+          }
+          return finished;
+        },
         return: () => {
           controller.abort();
           // The generator ends by itself at its next check; nothing waits for it.
