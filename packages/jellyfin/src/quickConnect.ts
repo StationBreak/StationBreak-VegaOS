@@ -26,16 +26,55 @@ export const DEFAULT_QUICK_CONNECT_LIMITS: QuickConnectLimits = {
   totalMs: 300_000,
 };
 
-/** The clock and the wait, so a test can run five minutes in no time. */
+/** The clock and the wait, so a test can run five minutes in no time. `sleep` ends early when `signal` aborts. */
 export interface QuickConnectClock {
   now(): number;
-  sleep(ms: number): Promise<void>;
+  sleep(ms: number, signal: AbortSignal): Promise<void>;
+}
+
+/** Monotonic where the platform has it: a TV that corrects its clock must not stretch or cut the deadline. */
+function monotonicNow(): number {
+  const perf = (globalThis as { performance?: { now?: () => number } })
+    .performance;
+  return perf !== undefined && typeof perf.now === "function"
+    ? perf.now()
+    : Date.now();
 }
 
 const REAL_CLOCK: QuickConnectClock = {
-  now: () => Date.now(),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: monotonicNow,
+  sleep: (ms, signal) =>
+    new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve();
+        return;
+      }
+      const done = (): void => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      signal.addEventListener("abort", done);
+    }),
 };
+
+const MIN_INTERVAL_MS = 1;
+const MAX_TOTAL_MS = 600_000;
+
+/** Limits that are finite and positive, with the total capped; anything else is the default. */
+function sane(limits: QuickConnectLimits): QuickConnectLimits {
+  const ok =
+    Number.isFinite(limits.intervalMs) &&
+    Number.isFinite(limits.totalMs) &&
+    limits.intervalMs >= MIN_INTERVAL_MS &&
+    limits.totalMs >= limits.intervalMs;
+  if (!ok) return DEFAULT_QUICK_CONNECT_LIMITS;
+  return {
+    intervalMs: limits.intervalMs,
+    totalMs: Math.min(limits.totalMs, MAX_TOTAL_MS),
+  };
+}
 
 function isRefusal(error: MediaServerError): boolean {
   return error.kind === "HttpUnauthorized" || error.kind === "HttpForbidden";
@@ -51,16 +90,18 @@ function failed(error: MediaServerError): QuickConnectState {
  * lives in this function's locals: it is in no emitted state, error or log. The one place it travels in a URL is the
  * poll's `secret` query, as the Jellyfin API requires; it is single-use and short-lived.
  *
- * Stopping the iteration stops the flow and sends nothing more.
+ * Stopping the iteration stops the flow at once, even in the middle of a wait: see [runQuickConnect].
  */
-export async function* runQuickConnect(
+async function* flow(
   authenticator: Authenticator,
   api: ApiClient,
   address: ServerAddress,
   acknowledgement: CleartextAcknowledgement | null,
-  limits: QuickConnectLimits = DEFAULT_QUICK_CONNECT_LIMITS,
-  clock: QuickConnectClock = REAL_CLOCK,
+  rawLimits: QuickConnectLimits,
+  clock: QuickConnectClock,
+  signal: AbortSignal,
 ): AsyncGenerator<QuickConnectState, void, undefined> {
+  const limits = sane(rawLimits);
   const reached = await authenticator.reach(address, acknowledgement);
   if (reached.kind === "failure") {
     yield failed(reached.error);
@@ -84,14 +125,17 @@ export async function* runQuickConnect(
   const deadline = clock.now() + limits.totalMs;
   let waiting = false;
   for (let left = polls; left > 0 && clock.now() < deadline; left--) {
-    await clock.sleep(limits.intervalMs);
+    await clock.sleep(limits.intervalMs, signal);
+    if (signal.aborted) return;
     const step = await pollOnce(
       authenticator,
       api,
       resolved,
       acknowledgement,
       issued.value.secret,
+      signal,
     );
+    if (signal.aborted) return;
     if (step !== null) {
       yield step;
       return;
@@ -139,6 +183,7 @@ async function pollOnce(
   resolved: ResolvedServer,
   acknowledgement: CleartextAcknowledgement | null,
   secret: QuickConnectSecret,
+  signal: AbortSignal,
 ): Promise<QuickConnectState | null> {
   const answer = await api.sendUnbound(
     resolved.address,
@@ -152,7 +197,10 @@ async function pollOnce(
   const state = decodePoll(answer.value);
   if (state.kind === "failure") return failed(state.error);
   if (!state.value) return null;
+  // Cancelled while the poll was in flight: the secret is not spent.
+  if (signal.aborted) return null;
 
+  // The body is a JavaScript string, which can't be wiped (the reference zero-fills its byte array).
   const finished = await api.sendUnbound(
     resolved.address,
     postEndpoint(
@@ -166,7 +214,56 @@ async function pollOnce(
     resolved,
     acknowledgement,
   );
-  return session.kind === "ok"
-    ? { kind: "SignedIn", session: session.value }
-    : failed(session.error);
+  if (session.kind !== "ok") return failed(session.error);
+  if (signal.aborted) {
+    // Cancelled while the sign-in was in flight: nobody is waiting for this session, so it must not outlive the
+    // cancel. Ask the server to forget it; the client forgets it either way.
+    await authenticator.revoke(session.value);
+    return null;
+  }
+  return { kind: "SignedIn", session: session.value };
+}
+
+/**
+ * The Quick Connect flow as something a screen can stop. Stopping (`break`, `return()`) takes effect at once, whatever
+ * the flow is doing: an async generator alone would only notice at its next `yield`, which for a long wait is minutes
+ * away, and the secret would keep being sent and a late approval would still create a session. Here the stop aborts the
+ * wait, no poll or sign-in is sent after it, and a sign-in that was already in flight is revoked.
+ */
+export function runQuickConnect(
+  authenticator: Authenticator,
+  api: ApiClient,
+  address: ServerAddress,
+  acknowledgement: CleartextAcknowledgement | null,
+  limits: QuickConnectLimits = DEFAULT_QUICK_CONNECT_LIMITS,
+  clock: QuickConnectClock = REAL_CLOCK,
+): AsyncIterable<QuickConnectState> {
+  return {
+    [Symbol.asyncIterator](): AsyncIterator<QuickConnectState> {
+      const controller = new AbortController();
+      const inner = flow(
+        authenticator,
+        api,
+        address,
+        acknowledgement,
+        limits,
+        clock,
+        controller.signal,
+      );
+      const finished: IteratorResult<QuickConnectState> = {
+        done: true,
+        value: undefined,
+      };
+      return {
+        next: () =>
+          controller.signal.aborted ? Promise.resolve(finished) : inner.next(),
+        return: () => {
+          controller.abort();
+          // The generator ends by itself at its next check; nothing waits for it.
+          void inner.return(undefined).catch(() => undefined);
+          return Promise.resolve(finished);
+        },
+      };
+    },
+  };
 }

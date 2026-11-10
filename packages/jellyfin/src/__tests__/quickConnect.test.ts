@@ -52,12 +52,43 @@ class Scripted implements RawTransport {
     this.queues.set(url, [...(this.queues.get(url) ?? []), ...responses]);
   }
 
-  send(request: RawRequest): Promise<RawResponse> {
+  private readonly gates = new Map<string, Promise<void>>();
+
+  /** Holds every answer for `url` until the returned function is called. */
+  hold(url: string): () => void {
+    let release: () => void = () => undefined;
+    this.gates.set(url, new Promise<void>((resolve) => (release = resolve)));
+    return release;
+  }
+
+  async send(request: RawRequest): Promise<RawResponse> {
     this.requests.push(request);
     const next = this.queues.get(request.url)?.shift();
-    return Promise.resolve(next ?? { kind: "failure", why: "other" });
+    await this.gates.get(request.url);
+    return next ?? { kind: "failure", why: "other" };
   }
 }
+
+/** A clock whose waits stay pending until the test lets them finish; they still end early on abort. */
+class HeldClock implements QuickConnectClock {
+  time = 0;
+  waiting: (() => void) | null = null;
+  now(): number {
+    return this.time;
+  }
+  sleep(_ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      this.waiting = resolve;
+      signal.addEventListener("abort", () => resolve());
+    });
+  }
+  elapse(ms: number): void {
+    this.time += ms;
+    this.waiting?.();
+  }
+}
+
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
 
 class FakeClock implements QuickConnectClock {
   time = 0;
@@ -254,5 +285,136 @@ describe("quick connect", () => {
     }
     expect(t.requests.some((r) => r.url === POLL)).toBe(false);
     expect(t.requests.some((r) => r.url === FINISH)).toBe(false);
+  });
+
+  test("stopping during a wait, after Waiting, sends no poll and no sign-in", async () => {
+    const t = new Scripted();
+    ready(t);
+    t.on(
+      POLL,
+      reply(200, '{"Authenticated":false}'),
+      reply(200, '{"Authenticated":true}'),
+    );
+    t.on(FINISH, reply(200, AUTHED));
+    const { auth, api } = setup(t);
+    const clock = new HeldClock();
+    const it = runQuickConnect(
+      auth,
+      api,
+      serverAddress("Https", "media.example", 443),
+      null,
+      LIMITS,
+      clock,
+    )[Symbol.asyncIterator]();
+    expect((await it.next()).value).toEqual({
+      kind: "CodeIssued",
+      code: "123456",
+    });
+    const waiting = it.next();
+    await tick();
+    clock.elapse(10);
+    expect((await waiting).value).toEqual({ kind: "Waiting" });
+    const next = it.next(); // the flow is now waiting for the next poll
+    await tick();
+    const polls = t.requests.filter((r) => r.url === POLL).length;
+    await it.return?.();
+    clock.elapse(10);
+    await tick();
+    expect((await next).done).toBe(true);
+    expect(t.requests.filter((r) => r.url === POLL).length).toBe(polls);
+    expect(t.requests.some((r) => r.url === FINISH)).toBe(false);
+  });
+
+  test("stopping while a poll is in flight does not spend the secret, even if it was approved", async () => {
+    const t = new Scripted();
+    ready(t);
+    t.on(POLL, reply(200, '{"Authenticated":true}'));
+    t.on(FINISH, reply(200, AUTHED));
+    const release = t.hold(POLL);
+    const { auth, api } = setup(t);
+    const clock = new HeldClock();
+    const it = runQuickConnect(
+      auth,
+      api,
+      serverAddress("Https", "media.example", 443),
+      null,
+      LIMITS,
+      clock,
+    )[Symbol.asyncIterator]();
+    await it.next();
+    const next = it.next();
+    await tick();
+    clock.elapse(10);
+    await tick();
+    expect(t.requests.some((r) => r.url === POLL)).toBe(true);
+    await it.return?.();
+    release();
+    await tick();
+    expect((await next).done).toBe(true);
+    expect(t.requests.some((r) => r.url === FINISH)).toBe(false);
+  });
+
+  test("stopping while the sign-in is in flight revokes the session it creates", async () => {
+    const t = new Scripted();
+    ready(t);
+    t.on(POLL, reply(200, '{"Authenticated":true}'));
+    t.on(FINISH, reply(200, AUTHED));
+    t.on(`${BASE}/Sessions/Logout`, reply(204));
+    const release = t.hold(FINISH);
+    const { auth, api } = setup(t);
+    const clock = new HeldClock();
+    const it = runQuickConnect(
+      auth,
+      api,
+      serverAddress("Https", "media.example", 443),
+      null,
+      LIMITS,
+      clock,
+    )[Symbol.asyncIterator]();
+    await it.next();
+    const next = it.next();
+    await tick();
+    clock.elapse(10);
+    await tick();
+    expect(t.requests.some((r) => r.url === FINISH)).toBe(true);
+    await it.return?.();
+    release();
+    await tick();
+    await next;
+    const logout = t.requests.find((r) => r.url === `${BASE}/Sessions/Logout`);
+    expect(logout).toBeDefined();
+  });
+
+  test("limits that are not finite and positive fall back to the defaults, never a tight loop", async () => {
+    const bad: QuickConnectLimits[] = [
+      { intervalMs: 0, totalMs: 30 },
+      { intervalMs: 10, totalMs: Infinity },
+      { intervalMs: NaN, totalMs: 30 },
+      { intervalMs: -5, totalMs: 30 },
+    ];
+    for (const limits of bad) {
+      const t = new Scripted();
+      ready(t);
+      t.on(
+        POLL,
+        ...Array.from({ length: 1000 }, () =>
+          reply(200, '{"Authenticated":false}'),
+        ),
+      );
+      const { auth, api } = setup(t);
+      const clock = new FakeClock();
+      const out: QuickConnectState[] = [];
+      for await (const x of runQuickConnect(
+        auth,
+        api,
+        serverAddress("Https", "media.example", 443),
+        null,
+        limits,
+        clock,
+      ))
+        out.push(x);
+      expect(kinds(out).at(-1)).toBe("Expired");
+      expect(clock.sleeps).toBeLessThanOrEqual(60);
+    }
   });
 });

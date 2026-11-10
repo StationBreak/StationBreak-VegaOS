@@ -144,8 +144,8 @@ export interface Initiated {
   readonly code: string;
 }
 
-/** A displayed code is short and plain: letters and digits only, so the server can't put text in front of the user. */
-const CODE_SHAPE = /^[A-Za-z0-9]{1,16}$/;
+/** A displayed code is short and plain: digits only, so the server can't put words in front of the user. */
+const CODE_SHAPE = /^[0-9]{4,10}$/;
 
 /** `POST QuickConnect/Initiate`'s answer. */
 export function decodeInitiated(text: string): ServerResult<Initiated> {
