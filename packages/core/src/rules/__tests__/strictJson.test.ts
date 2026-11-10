@@ -1,0 +1,261 @@
+import {
+  parseStrictJson,
+  parseStrictJsonBytes,
+  isWholeNumber,
+  RulesJsonError,
+  MAX_BYTES,
+  MAX_DEPTH,
+} from "../strictJson";
+
+describe("strict JSON parser", () => {
+  test("accepts basic values", () => {
+    expect(parseStrictJson("{}")).toEqual(new Map());
+    expect(parseStrictJson("[]")).toEqual([]);
+    expect(parseStrictJson("0")).toEqual({ kind: "number", text: "0" });
+    expect(parseStrictJson("-1.25E-3")).toEqual({ kind: "number", text: "-1.25E-3" });
+    expect(parseStrictJson("123456789012345678901234567890")).toEqual({ kind: "number", text: "123456789012345678901234567890" });
+    expect(parseStrictJson("1e2")).toEqual({ kind: "number", text: "1e2" });
+    expect(parseStrictJson("1.5")).toEqual({ kind: "number", text: "1.5" });
+
+    const nested = parseStrictJson('{"a":{"b":1}}');
+    expect(nested).toBeInstanceOf(Map);
+    const outer = nested as Map<string, unknown>;
+    const inner = outer.get("a") as Map<string, unknown>;
+    expect(inner.get("b")).toEqual({ kind: "number", text: "1" });
+  });
+
+  test("rejects invalid numbers", () => {
+    const invalidNumbers = [
+      "01",
+      "00",
+      "+5",
+      "1.",
+      ".5",
+      "0x1",
+      "NaN",
+      "Infinity",
+      "-Infinity",
+    ];
+
+    const failures: string[] = [];
+    invalidNumbers.forEach((input) => {
+      try {
+        parseStrictJson(input);
+        failures.push(input);
+      } catch (e) {
+        if (!(e instanceof RulesJsonError)) {
+          failures.push(input);
+        }
+      }
+    });
+    expect(failures).toEqual([]);
+  });
+
+  test("rejects empty input and malformed JSON", () => {
+    const invalid = ["", "{", "[1,]", '{"a":1,}', "{'a':1}", "nul", "tru", '{"a":1}x'];
+
+    const failures: string[] = [];
+    invalid.forEach((input) => {
+      try {
+        parseStrictJson(input);
+        failures.push(input);
+      } catch (e) {
+        if (!(e instanceof RulesJsonError)) {
+          failures.push(input);
+        }
+      }
+    });
+    expect(failures).toEqual([]);
+  });
+
+  test("rejects BOM and invalid UTF-8", () => {
+    // BOM followed by "{}"
+    const bomBytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]);
+    try {
+      parseStrictJsonBytes(bomBytes);
+      expect(true).toBe(false);
+    } catch (e) {
+      if (!(e instanceof RulesJsonError)) {
+        throw e;
+      }
+      expect(e.message).toContain("256 KiB");
+    }
+
+    // Invalid UTF-8 inside a string: 0xC3 0x28
+    const invalidUtf8 = new Uint8Array([
+      0x22, // "
+      0xc3,
+      0x28,
+      0x22, // "
+    ]);
+    try {
+      parseStrictJsonBytes(invalidUtf8);
+      expect(true).toBe(false);
+    } catch (e) {
+      if (!(e instanceof RulesJsonError)) {
+        throw e;
+      }
+    }
+
+    // Encoded surrogate: 0xED 0xA0 0x80
+    const surrogateBytes = new Uint8Array([
+      0x22, // "
+      0xed,
+      0xa0,
+      0x80,
+      0x22, // "
+    ]);
+    try {
+      parseStrictJsonBytes(surrogateBytes);
+      expect(true).toBe(false);
+    } catch (e) {
+      if (!(e instanceof RulesJsonError)) {
+        throw e;
+      }
+    }
+  });
+
+  test("rejects raw control characters in strings", () => {
+    const tabString = '"\t"';
+    try {
+      parseStrictJson(tabString);
+      expect(true).toBe(false);
+    } catch (e) {
+      if (!(e instanceof RulesJsonError)) {
+        throw e;
+      }
+    }
+  });
+
+  test("rejects invalid escapes", () => {
+    const invalidEscapes = ['"\\x"', '"\\u12"', '"\\ud800"', '"\\udc00"'];
+
+    const failures: string[] = [];
+    invalidEscapes.forEach((input) => {
+      try {
+        parseStrictJson(input);
+        failures.push(input);
+      } catch (e) {
+        if (!(e instanceof RulesJsonError)) {
+          failures.push(input);
+        }
+      }
+    });
+    expect(failures).toEqual([]);
+  });
+
+  test("accepts valid surrogate pair", () => {
+    const result = parseStrictJson('"\\ud83d\\ude00"');
+    expect(result).toBe("😀");
+  });
+
+  test("isWholeNumber", () => {
+    expect(isWholeNumber({ kind: "number", text: "0" })).toBe(true);
+    expect(isWholeNumber({ kind: "number", text: "-300" })).toBe(true);
+    expect(isWholeNumber({ kind: "number", text: "42" })).toBe(true);
+    expect(isWholeNumber({ kind: "number", text: "1.0" })).toBe(false);
+    expect(isWholeNumber({ kind: "number", text: "1e2" })).toBe(false);
+    expect(isWholeNumber({ kind: "number", text: "-0" })).toBe(false);
+    expect(isWholeNumber({ kind: "number", text: "0.0" })).toBe(false);
+    expect(isWholeNumber({ kind: "number", text: "1E2" })).toBe(false);
+  });
+
+  test("duplicate names are rejected", () => {
+    const duplicates = [
+      '{"a":1,"a":2}',
+      '{"a":{"b":1,"b":2}}',
+      '[{"a":1,"a":1}]',
+      '{"note":1,"\\u006eote":2}',
+      '{"a\\/b":1,"a/b":2}',
+      '{"a\\\\":1,"a\\\\":2}',
+    ];
+
+    const failures: string[] = [];
+    duplicates.forEach((input) => {
+      try {
+        parseStrictJson(input);
+        failures.push(input);
+      } catch (e) {
+        if (!(e instanceof RulesJsonError)) {
+          failures.push(input);
+        }
+      }
+    });
+    expect(failures).toEqual([]);
+  });
+
+  test("duplicate names in different objects are allowed", () => {
+    const result = parseStrictJson('{"a":{"x":1},"b":{"x":2},"c":[{"x":1},{"x":1}]}');
+    expect(result).toBeInstanceOf(Map);
+  });
+
+  test("escaped backslash and quote names are distinct", () => {
+    const result = parseStrictJson('{"a\\\\":1,"a\\"":2,"a":3}');
+    expect(result).toBeInstanceOf(Map);
+    const obj = result as Map<string, unknown>;
+    expect(obj.size).toBe(3);
+  });
+
+  test("depth limit", () => {
+    // Build 16 nested arrays (accepted)
+    let arr16 = "[]";
+    for (let i = 0; i < 16; i++) {
+      arr16 = "[" + arr16 + "]";
+    }
+    const result16 = parseStrictJson(arr16);
+    expect(result16).toBeDefined();
+
+    // Build 17 nested arrays (rejected)
+    let arr17 = "[]";
+    for (let i = 0; i < 17; i++) {
+      arr17 = "[" + arr17 + "]";
+    }
+    try {
+      parseStrictJson(arr17);
+      expect(true).toBe(false);
+    } catch (e) {
+      if (!(e instanceof RulesJsonError)) {
+        throw e;
+      }
+    }
+  });
+
+  test("bytes size limit", () => {
+    // MAX_BYTES + 1 bytes of 0xFF rejected with a message containing "256 KiB"
+    const tooBig = new Uint8Array(MAX_BYTES + 1).fill(0xff);
+    try {
+      parseStrictJsonBytes(tooBig);
+      expect(true).toBe(false);
+    } catch (e) {
+      if (!(e instanceof RulesJsonError)) {
+        throw e;
+      }
+      expect(e.message).toContain("256 KiB");
+    }
+
+    // A file of exactly MAX_BYTES valid bytes is accepted (pad a string value with spaces)
+    const validBytes = new Uint8Array(MAX_BYTES);
+    // Build a valid JSON string of exactly MAX_BYTES
+    // {"s":"<spaces>"} where spaces count to MAX_BYTES
+    const prefix = '{"s":"';
+    const suffix = '"}';
+    const spaceCount = MAX_BYTES - prefix.length - suffix.length;
+    const spaces = " ".repeat(spaceCount);
+    const json = prefix + spaces + suffix;
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode(json);
+    expect(bytes.length).toBe(MAX_BYTES);
+    const result = parseStrictJsonBytes(bytes);
+    expect(result).toBeInstanceOf(Map);
+    const obj = result as Map<string, unknown>;
+    expect(obj.get("s")).toBe(spaces);
+  });
+
+  test("__proto__ is kept as a normal key", () => {
+    const result = parseStrictJson('{"__proto__":1}');
+    expect(result).toBeInstanceOf(Map);
+    const obj = result as Map<string, unknown>;
+    expect(obj.has("__proto__")).toBe(true);
+    expect(obj.get("__proto__")).toEqual({ kind: "number", text: "1" });
+  });
+});
