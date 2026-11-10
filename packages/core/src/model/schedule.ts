@@ -13,7 +13,7 @@
  */
 
 import type { OrderingMode } from "../rules/vocabulary";
-import { ModelError } from "./types";
+import { ModelError, runtimeFilterAdmits } from "./types";
 import type { CanonicalId, RuntimeFilter, ScheduleItemKind } from "./types";
 
 const MS_PER_MINUTE = 60_000n;
@@ -64,7 +64,10 @@ export interface Caps {
 
 /** Throws [ModelError] with the reason the Kotlin `init` would give when a cap is outside 1 to 10. */
 export function checkCaps(caps: Caps): void {
-  ensure(caps.series >= MIN_CAP && caps.series <= MAX_CAP, "A series cap is 1 to 10");
+  ensure(
+    caps.series >= MIN_CAP && caps.series <= MAX_CAP,
+    "A series cap is 1 to 10",
+  );
   ensure(caps.film >= MIN_CAP && caps.film <= MAX_CAP, "A film cap is 1 to 10");
 }
 
@@ -140,27 +143,43 @@ export interface SchedulerSettings {
 /** Throws [ModelError] with the reason the Kotlin `init` would give, when a field is not one settings may hold. */
 export function checkSchedulerSettings(settings: SchedulerSettings): void {
   ensure(
-    settings.blockLength >= MIN_BLOCK_LENGTH && settings.blockLength <= MAX_BLOCK_LENGTH,
+    settings.blockLength >= MIN_BLOCK_LENGTH &&
+      settings.blockLength <= MAX_BLOCK_LENGTH,
     "A run is 1 to 100 items",
   );
-  ensure(GRID_MINUTES.has(settings.gridMinutes), "The grid is 15, 30 or 60 minutes");
-  ensure(EPOCH_HOURS.has(settings.epochHours), "An epoch length must divide 24");
   ensure(
-    settings.utcOffsetMinutes >= MIN_OFFSET && settings.utcOffsetMinutes <= MAX_OFFSET,
+    GRID_MINUTES.has(settings.gridMinutes),
+    "The grid is 15, 30 or 60 minutes",
+  );
+  ensure(
+    EPOCH_HOURS.has(settings.epochHours),
+    "An epoch length must divide 24",
+  );
+  ensure(
+    settings.utcOffsetMinutes >= MIN_OFFSET &&
+      settings.utcOffsetMinutes <= MAX_OFFSET,
     "The offset is -720 to 840 minutes",
   );
-  ensure(settings.utcOffsetMinutes % OFFSET_STEP === 0, "The offset is a multiple of 15 minutes");
   ensure(
-    settings.startMinuteOfDay >= 0 && settings.startMinuteOfDay < MINUTES_PER_DAY,
+    settings.utcOffsetMinutes % OFFSET_STEP === 0,
+    "The offset is a multiple of 15 minutes",
+  );
+  ensure(
+    settings.startMinuteOfDay >= 0 &&
+      settings.startMinuteOfDay < MINUTES_PER_DAY,
     "The start is inside the day",
   );
-  ensure(settings.startMinuteOfDay % settings.gridMinutes === 0, "The start must be on the grid");
+  ensure(
+    settings.startMinuteOfDay % settings.gridMinutes === 0,
+    "The start must be on the grid",
+  );
   ensure(
     settings.graceHours >= 0 && settings.graceHours <= MAX_GRACE_HOURS,
     "Grace is 0 to 48 hours",
   );
   ensure(
-    settings.minRuntimeMs >= MIN_RUNTIME_MS && settings.minRuntimeMs <= MAX_RUNTIME_MS,
+    settings.minRuntimeMs >= MIN_RUNTIME_MS &&
+      settings.minRuntimeMs <= MAX_RUNTIME_MS,
     "The minimum runtime is 1 second to 1 hour",
   );
   ensure(
@@ -216,7 +235,9 @@ export function isAirable(
     settings.runtimeFilter === null ||
     runtimeFilterAdmits(settings.runtimeFilter, runtimeMs, kind);
   return (
-    runtimeMs >= settings.minRuntimeMs && runtimeMs <= epochMs(settings) && inFilter
+    runtimeMs >= settings.minRuntimeMs &&
+    runtimeMs <= epochMs(settings) &&
+    inFilter
   );
 }
 
@@ -279,7 +300,10 @@ export function scheduleBlockLengthMs(block: ScheduleBlock): bigint {
 }
 
 /** True when `t` is in `[startMs, endMs)`. */
-export function scheduleBlockContains(block: ScheduleBlock, t: bigint): boolean {
+export function scheduleBlockContains(
+  block: ScheduleBlock,
+  t: bigint,
+): boolean {
   return t >= block.startMs && t < block.endMs;
 }
 
@@ -308,7 +332,9 @@ export interface TitleKeeps {
 export const TITLE_KEEPS_NONE: TitleKeeps = { byTitle: new Map() };
 
 /** Throws [ModelError] naming the title when a cap is below 1. */
-export function titleKeepsOf(map: ReadonlyMap<CanonicalId, bigint>): TitleKeeps {
+export function titleKeepsOf(
+  map: ReadonlyMap<CanonicalId, bigint>,
+): TitleKeeps {
   for (const [title, cap] of map) {
     ensure(cap >= 1n, `The cap of ${title} is 1 ms or more, got ${cap}`);
   }
@@ -316,7 +342,10 @@ export function titleKeepsOf(map: ReadonlyMap<CanonicalId, bigint>): TitleKeeps 
 }
 
 /** The cap of `title` in milliseconds, or null when the title is kept whole. */
-export function titleCapOf(keeps: TitleKeeps, title: CanonicalId): bigint | null {
+export function titleCapOf(
+  keeps: TitleKeeps,
+  title: CanonicalId,
+): bigint | null {
   const cap = keeps.byTitle.get(title);
   return cap === undefined ? null : cap;
 }
@@ -330,7 +359,9 @@ export function titleKeepsIsEmpty(keeps: TitleKeeps): boolean {
 export function titleKeepsEntries(
   keeps: TitleKeeps,
 ): readonly (readonly [CanonicalId, bigint])[] {
-  const pairs = [...keeps.byTitle.entries()].sort((a, b) => compareIds(a[0], b[0]));
+  const pairs = [...keeps.byTitle.entries()].sort((a, b) =>
+    compareIds(a[0], b[0]),
+  );
   return pairs.map(([title, cap]) => [title, cap] as const);
 }
 
@@ -357,7 +388,9 @@ export interface TitleWeights {
 export const TITLE_WEIGHTS_NONE: TitleWeights = { byTitle: new Map() };
 
 /** Throws [ModelError] naming the title when a weight is outside 1 to 3. */
-export function titleWeightsOf(map: ReadonlyMap<CanonicalId, number>): TitleWeights {
+export function titleWeightsOf(
+  map: ReadonlyMap<CanonicalId, number>,
+): TitleWeights {
   for (const [title, weight] of map) {
     ensure(
       weight >= MIN_WEIGHT && weight <= MAX_WEIGHT,
@@ -370,7 +403,10 @@ export function titleWeightsOf(map: ReadonlyMap<CanonicalId, number>): TitleWeig
 /**
  * The weight of `title` (a series ID, or the ID of a film or a series-less episode): 1 when it is absent.
  */
-export function titleWeightOf(weights: TitleWeights, title: CanonicalId): number {
+export function titleWeightOf(
+  weights: TitleWeights,
+  title: CanonicalId,
+): number {
   const weight = weights.byTitle.get(title);
   return weight === undefined ? 1 : weight;
 }
@@ -384,6 +420,8 @@ export function titleWeightsIsEmpty(weights: TitleWeights): boolean {
 export function titleWeightsEntries(
   weights: TitleWeights,
 ): readonly (readonly [CanonicalId, number])[] {
-  const pairs = [...weights.byTitle.entries()].sort((a, b) => compareIds(a[0], b[0]));
+  const pairs = [...weights.byTitle.entries()].sort((a, b) =>
+    compareIds(a[0], b[0]),
+  );
   return pairs.map(([title, weight]) => [title, weight] as const);
 }

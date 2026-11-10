@@ -37,7 +37,9 @@ const MINUTES_PER_HOUR = 60;
  * (`effective…`), so the defaults are written once, in `core:rules`. The caps are the caps in force
  * (`ChannelRules.effectiveCaps`: `rotation`, or a `shuffle` that has them), and the runtime filter is in milliseconds.
  */
-export function schedulerSettingsFromRules(rules: ChannelRules): SchedulerSettings {
+export function schedulerSettingsFromRules(
+  rules: ChannelRules,
+): SchedulerSettings {
   const mode = orderingMode(rules);
   // Rules with no `ordering` object take the tunables' defaults from core:rules too (only `curated` reads them).
   const tunables: Ordering = rules.ordering ?? {
@@ -50,8 +52,10 @@ export function schedulerSettingsFromRules(rules: ChannelRules): SchedulerSettin
   const curated: CuratedTuning | null =
     mode === "curated"
       ? {
-          repeatGapMs: BigInt(effectiveRepeatGapMinutes(tunables)) * MS_PER_MINUTE,
-          pairUpToMs: BigInt(effectivePairUpToMinutes(tunables)) * MS_PER_MINUTE,
+          repeatGapMs:
+            BigInt(effectiveRepeatGapMinutes(tunables)) * MS_PER_MINUTE,
+          pairUpToMs:
+            BigInt(effectivePairUpToMinutes(tunables)) * MS_PER_MINUTE,
         }
       : null;
   const caps = effectiveCaps(rules);
