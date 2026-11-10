@@ -32,4 +32,12 @@ export type RawResponse =
 /** The seam all HTTP goes through: nothing above it knows about `fetch`, or may follow a redirect itself. */
 export interface RawTransport {
   send(request: RawRequest): Promise<RawResponse>;
+
+  /**
+   * True only for a transport that has been shown, on the device it runs on, to refuse a redirect before the redirected
+   * request goes out. A credential or a token is sent through a transport that says so and through no other: on a
+   * platform that follows redirects natively the second request has already left, with the headers, by the time a
+   * redirect is noticed. Absent means not shown, which means not safe.
+   */
+  readonly refusesRedirects?: boolean;
 }

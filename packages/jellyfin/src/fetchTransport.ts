@@ -218,6 +218,12 @@ async function interpret(
   return readWhole(response, request.maxBodyBytes);
 }
 
+/** Settings for [createFetchTransport]. */
+export interface FetchTransportOptions {
+  /** Set true only once a device has shown that a redirect is refused before it is sent. Default false: no credentials. */
+  readonly redirectsRefusedOnDevice?: boolean;
+}
+
 /**
  * SAFE ONLY WHERE `response.url` is the final URL the platform reports, and not for token-bearing calls until a device
  * has shown that redirects can be refused before they are sent: on a platform that follows redirects natively the
@@ -231,8 +237,11 @@ async function interpret(
  */
 export function createFetchTransport(
   fetchImpl: typeof fetch = globalThis.fetch,
+  options: FetchTransportOptions = {},
 ): RawTransport {
   return {
+    // Only the app's wiring may set this, after the on-device redirect smoke test; see [RawTransport.refusesRedirects].
+    refusesRedirects: options.redirectsRefusedOnDevice === true,
     async send(request: RawRequest): Promise<RawResponse> {
       const controller = new AbortController();
       const timer = setTimeout(() => {

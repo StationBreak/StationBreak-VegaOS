@@ -6,3 +6,6 @@ export * from "./addressParser";
 export * from "./rawTransport";
 export * from "./fetchTransport";
 export * from "./probe";
+export * from "./wire";
+export * from "./apiClient";
+export * from "./authenticator";
