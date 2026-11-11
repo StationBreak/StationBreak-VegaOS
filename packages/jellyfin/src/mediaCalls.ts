@@ -261,6 +261,7 @@ export class MediaCalls {
     if (answer.kind !== "ok") return failure(answer.error);
     const page = decodeSeriesPage(answer.value);
     if (page.kind !== "ok") return failure(page.error);
+    if (page.value.series.length > limit) return tooMany();
     const total = firstPageTotal(startIndex, page.value.totalCount);
     if (!total.ok) return failure({ kind: "ServerError", causes: [] });
     return ok({
@@ -286,7 +287,8 @@ export class MediaCalls {
 
   /**
    * One series by its ID as the signed-in user. A by-ID read still answers for a series the list queries collapse
-   * away. A 404, an item of another type, or an ID that is not an ID is "no such series" (null).
+   * away. A 404, an item of another type, or an ID that is not an ID is "no such series" (null). A 404 can also come
+   * from a wrong proxy path, so a caller must not drop cached data on null alone (the reference reads it the same way).
    */
   async seriesById(
     session: Session,
@@ -306,7 +308,17 @@ export class MediaCalls {
         ? ok(null)
         : failure(answer.error);
     }
-    return decodeSeries(answer.value);
+    const series = decodeSeries(answer.value);
+    // The answer must be about the series that was asked for: a server that answers for another id would make the
+    // caller refresh one series and store another.
+    if (
+      series.kind === "ok" &&
+      series.value !== null &&
+      series.value.id !== normal
+    ) {
+      return failure({ kind: "NotJellyfin", causes: [] });
+    }
+    return series;
   }
 
   /** One page of the BoxSets the account can see, in any place (a collection is under no library). */
@@ -327,6 +339,7 @@ export class MediaCalls {
     if (answer.kind !== "ok") return failure(answer.error);
     const page = decodeCollectionsPage(answer.value);
     if (page.kind !== "ok") return failure(page.error);
+    if (page.value.collections.length > limit) return tooMany();
     const total = firstPageTotal(startIndex, page.value.totalCount);
     if (!total.ok) return failure({ kind: "ServerError", causes: [] });
     return ok({
@@ -366,6 +379,7 @@ export class MediaCalls {
     if (answer.kind !== "ok") return failure(answer.error);
     const page = decodeCollectionMembersPage(answer.value);
     if (page.kind !== "ok") return failure(page.error);
+    if (page.value.members.length > limit) return tooMany();
     const total = firstPageTotal(startIndex, page.value.totalCount);
     if (!total.ok) return failure({ kind: "ServerError", causes: [] });
     return ok({
@@ -391,6 +405,11 @@ export class MediaCalls {
     if (!total.ok) return failure({ kind: "ServerError", causes: [] });
     return ok({ startIndex, totalCount: total.total, ids: page.value.ids });
   }
+}
+
+/** A page with more rows than the limit that was asked for is not a Jellyfin answer. */
+function tooMany(): ServerResult<never> {
+  return failure({ kind: "NotJellyfin", causes: [] });
 }
 
 /** `minDateLastSaved` as UTC text when a changed-since moment is given. */

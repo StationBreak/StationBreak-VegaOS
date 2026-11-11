@@ -387,3 +387,57 @@ describe("collection calls", () => {
     });
   });
 });
+
+describe("answers that don't fit the question", () => {
+  test("seriesById refuses a series with another id", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ID_1}`,
+      reply(200, JSON.stringify({ Id: ID_2, Name: "S", Type: "Series" })),
+    );
+    expect(await media.seriesById(session, itemId(ID_1))).toEqual({
+      kind: "failure",
+      error: { kind: "NotJellyfin", causes: [] },
+    });
+  });
+
+  test("seriesById accepts the same id spelled another way", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ID_1}`,
+      reply(
+        200,
+        JSON.stringify({
+          Id: "11111111-1111-1111-1111-111111111111",
+          Type: "Series",
+        }),
+      ),
+    );
+    expect(kindOf(await media.seriesById(session, itemId(ID_1)))).toBe("ok");
+  });
+
+  test("a page with more rows than the limit fails as NotJellyfin", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    const two = JSON.stringify({
+      Items: [
+        { Id: ID_1, Name: "a", Type: "Movie" },
+        { Id: ID_2, Name: "b", Type: "Movie" },
+      ],
+      TotalRecordCount: 2,
+    });
+    t.on(`${BASE}Items`, reply(200, two), reply(200, two), reply(200, two));
+    for (const r of [
+      await media.librarySeries(session, lib, 0, 1),
+      await media.collections(session, 0, 1),
+      await media.collectionMembers(session, itemId(ID_1), 0, 1),
+    ]) {
+      expect(r).toEqual({
+        kind: "failure",
+        error: { kind: "NotJellyfin", causes: [] },
+      });
+    }
+  });
+});
