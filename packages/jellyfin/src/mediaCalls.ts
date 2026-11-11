@@ -1,17 +1,63 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import {
+  MAX_PAGE_SIZE,
   failure,
   normaliseId,
   ok,
+  type Instant,
   type ItemId,
+  type ItemIdPage,
+  type ItemPage,
+  type LibraryItemsPage,
   type Library,
   type ServerResult,
   type Session,
 } from "@stationbreak/core";
 
 import { getEndpoint, type ApiClient } from "./apiClient";
+import { decodeIdsPage, decodeItemsPage } from "./itemWire";
 import { decodeItemIds, decodeLibraries } from "./wire";
+
+/** The video kinds the cache holds: never series, seasons, folders or collections. */
+const CACHED_TYPES = "Movie,Episode,Video,MusicVideo";
+
+/** The optional fields the cache needs (the ones every item sends are not asked for). */
+const ITEM_FIELDS =
+  "DateCreated,PremiereDate,Genres,Tags,Studios,ParentId,ProviderIds";
+
+type Query = readonly (readonly [string, string])[];
+
+/** A bad paging argument is a caller bug: rejected before any request. */
+function checkPaging(startIndex: number, limit: number): void {
+  if (!Number.isInteger(startIndex) || startIndex < 0) {
+    throw new RangeError("startIndex can't be negative");
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+    throw new RangeError(`limit must be 1 to ${MAX_PAGE_SIZE}`);
+  }
+}
+
+/** The moment as UTC text with millisecond precision, as fine as the server reads. */
+function utcMillis(at: Instant): string {
+  const millis = Number(at);
+  // A Date holds at most 8.64e15 ms either side of the epoch; anything else is a caller bug.
+  if (!Number.isFinite(millis) || Math.abs(millis) > 8.64e15) {
+    throw new RangeError("changedSince is out of range");
+  }
+  return new Date(millis).toISOString();
+}
+
+/** The total for a page: required on the first page, never asked for (so null) after it. */
+function firstPageTotal(
+  startIndex: number,
+  total: number | null,
+):
+  | { readonly ok: true; readonly total: number | null }
+  | { readonly ok: false } {
+  if (startIndex !== 0) return { ok: true, total: null };
+  return total === null ? { ok: false } : { ok: true, total };
+}
 
 /** How many IDs one existence question carries, so the request line stays short. */
 const IDS_PER_REQUEST = 50;
@@ -83,4 +129,110 @@ export class MediaCalls {
     }
     return ok(found);
   }
+
+  /** One page of `library`'s direct children, from `startIndex` with at most `limit` items (1 to [MAX_PAGE_SIZE]). */
+  async items(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemPage>> {
+    checkPaging(startIndex, limit);
+    const query: Query = [
+      ["parentId", library.id],
+      ["startIndex", String(startIndex)],
+      ["limit", String(limit)],
+      ["sortBy", "SortName"],
+      ["sortOrder", "Ascending"],
+      ["collapseBoxSetItems", "false"],
+    ];
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint("Items", query),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const page = decodeItemsPage(answer.value);
+    if (page.kind !== "ok") return failure(page.error);
+    return ok({
+      totalCount: page.value.totalCount ?? 0,
+      startIndex: page.value.startIndex,
+      items: page.value.items,
+    });
+  }
+
+  /** One page of every video item under `library`, at any depth, in a stable total order, for the library cache. */
+  async libraryItems(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+    changedSince: Instant | null = null,
+  ): Promise<ServerResult<LibraryItemsPage>> {
+    const query: Query = [
+      ...recursiveQuery(library, startIndex, limit, CACHED_TYPES),
+      ["fields", ITEM_FIELDS],
+      ...(changedSince === null
+        ? []
+        : ([["minDateLastSaved", utcMillis(changedSince)]] as Query)),
+    ];
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint("Items", query),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const page = decodeItemsPage(answer.value);
+    if (page.kind !== "ok") return failure(page.error);
+    const total = firstPageTotal(startIndex, page.value.totalCount);
+    if (!total.ok) return failure({ kind: "ServerError", causes: [] });
+    return ok({
+      startIndex,
+      totalCount: total.total,
+      items: page.value.items,
+    });
+  }
+
+  /** One page of the IDs of the items `libraryItems` returns, and nothing else, for finding what the server dropped. */
+  async libraryItemIds(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemIdPage>> {
+    const query: Query = [
+      ...recursiveQuery(library, startIndex, limit, CACHED_TYPES),
+      ["enableImages", "false"],
+      ["enableUserData", "false"],
+    ];
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint("Items", query),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const page = decodeIdsPage(answer.value);
+    if (page.kind !== "ok") return failure(page.error);
+    const total = firstPageTotal(startIndex, page.value.totalCount);
+    if (!total.ok) return failure({ kind: "ServerError", causes: [] });
+    return ok({ startIndex, totalCount: total.total, ids: page.value.ids });
+  }
+}
+
+/** The query every cache call shares: recursive under `library`, one set of types, then the paging. */
+function recursiveQuery(
+  library: Library,
+  startIndex: number,
+  limit: number,
+  types: string,
+): Query {
+  checkPaging(startIndex, limit);
+  return [
+    ["parentId", library.id],
+    ["recursive", "true"],
+    ["includeItemTypes", types],
+    ["collapseBoxSetItems", "false"],
+    ["sortBy", "SortName"],
+    ["sortOrder", "Ascending"],
+    ["startIndex", String(startIndex)],
+    ["limit", String(limit)],
+    ["enableTotalRecordCount", String(startIndex === 0)],
+  ];
 }
