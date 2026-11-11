@@ -8,7 +8,9 @@ import {
   ok,
   playbackInfo,
   type Instant,
+  type DeviceIdProvider,
   type ItemDetails,
+  type PlaySessionId,
   type ItemId,
   type PlaybackInfo,
   type PlaybackReport,
@@ -26,7 +28,12 @@ import {
   type Session,
 } from "@stationbreak/core";
 
-import { getEndpoint, postEndpoint, type ApiClient } from "./apiClient";
+import {
+  deleteEndpoint,
+  getEndpoint,
+  postEndpoint,
+  type ApiClient,
+} from "./apiClient";
 import { playbackInfoBody } from "./deviceProfile";
 import { HlsUrls } from "./hlsUrls";
 import { decodeIdsPage, decodeItemsPage } from "./itemWire";
@@ -107,7 +114,10 @@ const IDS_PER_REQUEST = 50;
  * server text is kept in an error.
  */
 export class MediaCalls {
-  constructor(private readonly api: ApiClient) {}
+  constructor(
+    private readonly api: ApiClient,
+    private readonly deviceIds: DeviceIdProvider | null = null,
+  ) {}
 
   /**
    * The video-capable libraries (`GET /UserViews`). `includeHidden`: a library hidden from the server's home screen is
@@ -436,6 +446,36 @@ export class MediaCalls {
         new HlsUrls(session.address, canonical, info.value.playSessionId),
       ),
     );
+  }
+
+  /**
+   * Tells the server to stop the transcode it runs for `playSession` and free its files (`DELETE
+   * Videos/ActiveEncodings`). An encode that is already gone (a 404) is what was wanted, so it is success. Needs the
+   * device id provider the media server was built with: a `MediaCalls` made without one can't call this.
+   */
+  async stopEncoding(
+    session: Session,
+    playSession: PlaySessionId,
+  ): Promise<ServerResult<void>> {
+    if (this.deviceIds === null) {
+      throw new Error("stopEncoding needs a device id provider");
+    }
+    let deviceId: string;
+    try {
+      deviceId = await this.deviceIds.deviceId();
+    } catch {
+      // The provider's message could hold the id: none is kept.
+      return failure({ kind: "Unknown", causes: [] });
+    }
+    const answer = await this.api.sendAuthorized(
+      session,
+      deleteEndpoint("Videos/ActiveEncodings", [
+        ["DeviceId", deviceId],
+        ["PlaySessionId", playSession.value],
+      ]),
+    );
+    if (answer.kind === "ok") return ok(undefined);
+    return answer.error.kind === "NotFound" ? ok(undefined) : answer;
   }
 
   /** `POST Sessions/Playing`: playback of the report's item began. */

@@ -30,7 +30,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** One call: its method, its path under the base address, and what it carries. */
 export interface Endpoint {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly path: string;
   readonly query?: readonly (readonly [string, string])[];
   readonly body?: string | null;
@@ -42,6 +42,14 @@ export function getEndpoint(
   query: readonly (readonly [string, string])[] = [],
 ): Endpoint {
   return { method: "GET", path, query, body: null };
+}
+
+/** A DELETE of `path`, with its query and no body. */
+export function deleteEndpoint(
+  path: string,
+  query: readonly (readonly [string, string])[] = [],
+): Endpoint {
+  return { method: "DELETE", path, query, body: null };
 }
 
 /** A POST of `path` with a JSON `body`. */
@@ -205,7 +213,8 @@ export class ApiClient {
           token,
         ),
       };
-      const body = endpoint.method === "GET" ? null : (endpoint.body ?? "");
+      // Only a POST carries a body (and so a content type); a GET and a DELETE send none.
+      const body = endpoint.method === "POST" ? (endpoint.body ?? "") : null;
       if (body !== null) {
         headers["Content-Type"] = "application/json; charset=utf-8";
       }
