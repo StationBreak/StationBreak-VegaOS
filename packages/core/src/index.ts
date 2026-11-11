@@ -46,4 +46,15 @@ export { cleanStudioName } from "./model/nameFold";
 export type { ItemKind, MediaItem } from "./model/types";
 export { MAX_PAGE_SIZE } from "./ports/mediaServer";
 export type { Instant } from "./ports/mediaServer";
-export type { ItemPage, LibraryItemsPage, ItemIdPage } from "./model/types";
+export type {
+  ItemPage,
+  LibraryItemsPage,
+  ItemIdPage,
+  SeriesInfo,
+  SeriesPage,
+  CollectionInfo,
+  CollectionPage,
+  CollectionMember,
+  CollectionMemberKind,
+  CollectionMemberPage,
+} from "./model/types";

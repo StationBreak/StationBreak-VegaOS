@@ -8,15 +8,25 @@ import {
   type Instant,
   type ItemId,
   type ItemIdPage,
+  type CollectionMemberPage,
+  type CollectionPage,
   type ItemPage,
   type LibraryItemsPage,
   type Library,
+  type SeriesInfo,
+  type SeriesPage,
   type ServerResult,
   type Session,
 } from "@stationbreak/core";
 
 import { getEndpoint, type ApiClient } from "./apiClient";
 import { decodeIdsPage, decodeItemsPage } from "./itemWire";
+import {
+  decodeCollectionMembersPage,
+  decodeCollectionsPage,
+  decodeSeries,
+  decodeSeriesPage,
+} from "./seriesWire";
 import { decodeItemIds, decodeLibraries } from "./wire";
 
 /** The video kinds the cache holds: never series, seasons, folders or collections. */
@@ -25,6 +35,22 @@ const CACHED_TYPES = "Movie,Episode,Video,MusicVideo";
 /** The optional fields the cache needs (the ones every item sends are not asked for). */
 const ITEM_FIELDS =
   "DateCreated,PremiereDate,Genres,Tags,Studios,ParentId,ProviderIds";
+
+/** The series calls: only Series, never an episode, and the fields a rule matches on (the rating and name come anyway). */
+const SERIES_TYPE = "Series";
+const SERIES_FIELDS = "Genres,Tags,Studios,ProviderIds";
+
+/** The collection calls: BoxSets, read for their ID, name and type only (no images, no user data, no fields). */
+const BOX_SET_TYPE = "BoxSet";
+
+/** What the ID listings leave out: images and user data are most of an item's bytes and are never read. */
+const ID_ONLY: Query = [
+  ["enableImages", "false"],
+  ["enableUserData", "false"],
+];
+
+/** The collection calls also send the item calls' flag, so "group movies into collections" can't hide a member. */
+const NO_EXTRAS: Query = [...ID_ONLY, ["collapseBoxSetItems", "false"]];
 
 type Query = readonly (readonly [string, string])[];
 
@@ -214,6 +240,205 @@ export class MediaCalls {
     if (!total.ok) return failure({ kind: "ServerError", causes: [] });
     return ok({ startIndex, totalCount: total.total, ids: page.value.ids });
   }
+
+  /** One page of a library's series for the cache (only Series, with the fields a rule matches on). */
+  async librarySeries(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+    changedSince: Instant | null = null,
+  ): Promise<ServerResult<SeriesPage>> {
+    const query: Query = [
+      ...recursiveQuery(library, startIndex, limit, SERIES_TYPE),
+      ["fields", SERIES_FIELDS],
+      ...changedSinceQuery(changedSince),
+    ];
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint("Items", query),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const page = decodeSeriesPage(answer.value);
+    if (page.kind !== "ok") return failure(page.error);
+    if (page.value.series.length > limit) return tooMany();
+    const total = firstPageTotal(startIndex, page.value.totalCount);
+    if (!total.ok) return failure({ kind: "ServerError", causes: [] });
+    return ok({
+      startIndex,
+      totalCount: total.total,
+      series: page.value.series,
+    });
+  }
+
+  /** One page of the IDs of the series `librarySeries` returns, and nothing else. */
+  async librarySeriesIds(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemIdPage>> {
+    return this.idPage(
+      session,
+      [...recursiveQuery(library, startIndex, limit, SERIES_TYPE), ...ID_ONLY],
+      startIndex,
+    );
+  }
+
+  /**
+   * One series by its ID as the signed-in user. A by-ID read still answers for a series the list queries collapse
+   * away. A 404, an item of another type, or an ID that is not an ID is "no such series" (null). A 404 can also come
+   * from a wrong proxy path, so a caller must not drop cached data on null alone (the reference reads it the same way).
+   */
+  async seriesById(
+    session: Session,
+    id: ItemId,
+  ): Promise<ServerResult<SeriesInfo | null>> {
+    const normal = normaliseId(id.value);
+    if (normal === null) return ok(null);
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint(`Items/${normal}`, [
+        ["userId", session.userId.value],
+        ["fields", SERIES_FIELDS],
+      ]),
+    );
+    if (answer.kind !== "ok") {
+      return answer.error.kind === "NotFound"
+        ? ok(null)
+        : failure(answer.error);
+    }
+    const series = decodeSeries(answer.value);
+    // The answer must be about the series that was asked for: a server that answers for another id would make the
+    // caller refresh one series and store another.
+    if (
+      series.kind === "ok" &&
+      series.value !== null &&
+      series.value.id !== normal
+    ) {
+      return failure({ kind: "NotJellyfin", causes: [] });
+    }
+    return series;
+  }
+
+  /** One page of the BoxSets the account can see, in any place (a collection is under no library). */
+  async collections(
+    session: Session,
+    startIndex: number,
+    limit: number,
+    changedSince: Instant | null = null,
+  ): Promise<ServerResult<CollectionPage>> {
+    const query: Query = [
+      ...boxSetQuery(startIndex, limit),
+      ...changedSinceQuery(changedSince),
+    ];
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint("Items", query),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const page = decodeCollectionsPage(answer.value);
+    if (page.kind !== "ok") return failure(page.error);
+    if (page.value.collections.length > limit) return tooMany();
+    const total = firstPageTotal(startIndex, page.value.totalCount);
+    if (!total.ok) return failure({ kind: "ServerError", causes: [] });
+    return ok({
+      startIndex,
+      totalCount: total.total,
+      collections: page.value.collections,
+    });
+  }
+
+  /** One page of the IDs of the BoxSets `collections` returns, and nothing else. */
+  async collectionIds(
+    session: Session,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemIdPage>> {
+    return this.idPage(session, boxSetQuery(startIndex, limit), startIndex);
+  }
+
+  /** One page of a collection's direct members (not recursive: a nested BoxSet would be flattened into the list). */
+  async collectionMembers(
+    session: Session,
+    collection: ItemId,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<CollectionMemberPage>> {
+    const normal = normaliseId(collection.value);
+    if (normal === null) throw new RangeError("collection is not an id");
+    const query: Query = [
+      ["parentId", normal],
+      ...pagedQuery(startIndex, limit),
+      ...NO_EXTRAS,
+    ];
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint("Items", query),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const page = decodeCollectionMembersPage(answer.value);
+    if (page.kind !== "ok") return failure(page.error);
+    if (page.value.members.length > limit) return tooMany();
+    const total = firstPageTotal(startIndex, page.value.totalCount);
+    if (!total.ok) return failure({ kind: "ServerError", causes: [] });
+    return ok({
+      startIndex,
+      totalCount: total.total,
+      members: page.value.members,
+    });
+  }
+
+  private async idPage(
+    session: Session,
+    query: Query,
+    startIndex: number,
+  ): Promise<ServerResult<ItemIdPage>> {
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint("Items", query),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const page = decodeIdsPage(answer.value);
+    if (page.kind !== "ok") return failure(page.error);
+    const total = firstPageTotal(startIndex, page.value.totalCount);
+    if (!total.ok) return failure({ kind: "ServerError", causes: [] });
+    return ok({ startIndex, totalCount: total.total, ids: page.value.ids });
+  }
+}
+
+/** A page with more rows than the limit that was asked for is not a Jellyfin answer. */
+function tooMany(): ServerResult<never> {
+  return failure({ kind: "NotJellyfin", causes: [] });
+}
+
+/** `minDateLastSaved` as UTC text when a changed-since moment is given. */
+function changedSinceQuery(changedSince: Instant | null): Query {
+  return changedSince === null
+    ? []
+    : [["minDateLastSaved", utcMillis(changedSince)]];
+}
+
+/** The paging every call shares; the total is asked for on the first page only. */
+function pagedQuery(startIndex: number, limit: number): Query {
+  checkPaging(startIndex, limit);
+  return [
+    ["sortBy", "SortName"],
+    ["sortOrder", "Ascending"],
+    ["startIndex", String(startIndex)],
+    ["limit", String(limit)],
+    ["enableTotalRecordCount", String(startIndex === 0)],
+  ];
+}
+
+/** Every BoxSet the account can see: no `parentId`, because a collection is under no library. */
+function boxSetQuery(startIndex: number, limit: number): Query {
+  return [
+    ["recursive", "true"],
+    ["includeItemTypes", BOX_SET_TYPE],
+    ...pagedQuery(startIndex, limit),
+    ...NO_EXTRAS,
+  ];
 }
 
 /** The query every cache call shares: recursive under `library`, one set of types, then the paging. */
