@@ -188,7 +188,7 @@ const FALLBACK_LIBRARY_NAME = "Library";
 /** A library's name as untrusted text: control, bidi and format characters dropped, length capped, never empty. */
 function cleanLibraryName(name: string): string {
   const kept = Array.from(name)
-    .filter((c) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(c))
+    .filter((c) => !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u.test(c))
     .slice(0, MAX_LIBRARY_NAME_CHARS)
     .join("")
     .trim();
@@ -230,11 +230,15 @@ export function decodeLibraries(
   const items = root === null ? undefined : root["Items"];
   if (!Array.isArray(items)) return failure(malformed());
   const libraries: Library[] = [];
+  const seen = new Set<string>();
   for (const entry of items) {
     const view = asObject(entry);
     if (view === null) return failure(malformed());
     const id = canonicalOrNull(view["Id"]);
     if (id === null) return failure(malformed());
+    // A server that lists a library twice gets it once.
+    if (seen.has(id)) continue;
+    seen.add(id);
     const collectionType = view["CollectionType"];
     if (
       collectionType !== undefined &&

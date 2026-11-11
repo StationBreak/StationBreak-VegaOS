@@ -19,7 +19,8 @@ const IDS_PER_REQUEST = 50;
 /**
  * The libraries and items calls (ADR-0005, R2). Every call goes through [ApiClient.sendAuthorized], so the cleartext
  * gate, the token binding and the no-redirect rule apply as they do to sign-in. Answers are untrusted: they are read
- * leniently, and anything that is not a plain value of the domain model is dropped.
+ * leniently, and an entry whose ID is not an ID fails the whole answer as `NotJellyfin` (the safer reading for an existence check), and no
+ * server text is kept in an error.
  */
 export class MediaCalls {
   constructor(private readonly api: ApiClient) {}
@@ -45,11 +46,16 @@ export class MediaCalls {
     session: Session,
     candidates: ReadonlySet<ItemId>,
   ): Promise<ServerResult<ReadonlySet<ItemId>>> {
-    const byCanonical = new Map<string, ItemId>();
+    const byCanonical = new Map<string, ItemId[]>();
     for (const candidate of candidates) {
       const normal = normaliseId(candidate.value);
       // A candidate that is not an ID can't exist on the server, and is not sent.
-      if (normal !== null) byCanonical.set(normal, candidate);
+      if (normal !== null) {
+        byCanonical.set(normal, [
+          ...(byCanonical.get(normal) ?? []),
+          candidate,
+        ]);
+      }
     }
     const asked = [...byCanonical.keys()];
     const found = new Set<ItemId>();
@@ -70,8 +76,9 @@ export class MediaCalls {
       const ids = decodeItemIds(answer.value);
       if (ids.kind !== "ok") return failure(ids.error);
       for (const id of ids.value) {
-        const candidate = byCanonical.get(id);
-        if (candidate !== undefined && chunk.includes(id)) found.add(candidate);
+        // Every spelling of an ID that was asked about in this request counts as found.
+        if (!chunk.includes(id)) continue;
+        for (const candidate of byCanonical.get(id) ?? []) found.add(candidate);
       }
     }
     return ok(found);

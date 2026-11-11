@@ -152,6 +152,12 @@ describe("libraries", () => {
           Items: [
             { Id: LIB_A, Name: "Fi\u202Elms\u0007", CollectionType: "movies" },
             { Id: LIB_B, Name: "x".repeat(500), CollectionType: "movies" },
+            { Id: LIB_A, Name: "dup", CollectionType: "movies" },
+            {
+              Id: "99999999999999999999999999999999",
+              Name: "a\ud800b\ue000",
+              CollectionType: "movies",
+            },
             {
               Id: "cccccccccccccccccccccccccccccccc",
               Name: "\u202E ",
@@ -165,7 +171,11 @@ describe("libraries", () => {
     if (result.kind !== "ok") throw new Error("expected ok");
     expect(result.value[0].name).toBe("Films");
     expect(result.value[1].name.length).toBe(128);
-    expect(result.value[2].name).toBe("Library");
+    expect(result.value.find((l) => l.id.startsWith("cccc"))?.name).toBe(
+      "Library",
+    );
+    expect(result.value.filter((l) => l.id === LIB_A).length).toBe(1);
+    expect(result.value.find((l) => l.id.startsWith("9999"))?.name).toBe("ab");
   });
 
   test("a view with a bad ID, a wrong-typed field or a bad shape is NotJellyfin, and the text is not kept", async () => {
@@ -231,6 +241,22 @@ describe("existingLibraryIds", () => {
     const result = await media.existingLibraryIds(session, asked(LIB_A, LIB_B));
     if (result.kind !== "ok") throw new Error("expected ok");
     expect([...result.value].map((i) => i.value)).toEqual([LIB_A]);
+  });
+
+  test("two spellings of one ID are both reported when it exists", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      itemsUrl([LIB_A]),
+      reply(200, JSON.stringify({ Items: [{ Id: LIB_A }] })),
+    );
+    const braced = `${LIB_A.slice(0, 8)}-${LIB_A.slice(8, 12)}-${LIB_A.slice(12, 16)}-${LIB_A.slice(16, 20)}-${LIB_A.slice(20)}`;
+    const result = await media.existingLibraryIds(
+      session,
+      asked(LIB_A, braced),
+    );
+    if (result.kind !== "ok") throw new Error("expected ok");
+    expect(result.value.size).toBe(2);
   });
 
   test("an empty set sends nothing, and a candidate that is not an ID is never sent", async () => {
