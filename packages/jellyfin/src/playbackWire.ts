@@ -426,7 +426,8 @@ function wholeNumberField(
 
 /**
  * An `Int` field: a whole number from -2^31 to 2^31 - 1, null when absent or null, [WRONG] for any other type, a
- * fraction or a value outside 32 bits. The Kotlin reads these as `Int`, so a literal such as `2e3` is not one.
+ * fraction or a value outside 32 bits. `JSON.parse` has already read a literal such as `2e3` or `1.0` as the whole number
+ * it is, so those pass here.
  */
 function int32Field(
   source: Record<string, unknown>,

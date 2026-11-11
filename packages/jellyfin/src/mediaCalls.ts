@@ -400,7 +400,9 @@ export class MediaCalls {
    * What a player needs to start `item` for `request`: its versions (sources), the play session to report under, and
    * the stream URLs (made from ids and the address only; never the server's own URLs). The device profile and the
    * user's id go in the body; the token only in the `Authorization` header. An answer carrying an `ErrorCode` is a
-   * server error. An `item` that is not an id is a caller bug (RangeError), as for the paging arguments.
+   * server error (the Kotlin answers an ErrorCode before it checks the ids; here a bad id in the same answer is `NotJellyfin`
+   * first). An `item` that is not an id is a caller bug (RangeError), as for the paging arguments, and the returned
+   * `itemId` is the canonical (32 lower-case hex) spelling of it.
    */
   async playbackInfo(
     session: Session,
