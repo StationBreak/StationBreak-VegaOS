@@ -3,10 +3,15 @@
 import {
   AccessToken,
   QuickConnectSecret,
+  canonicalIdOrNull,
   failure,
+  normaliseId,
   ok,
   serverId,
   userId,
+  type CanonicalId,
+  type Library,
+  type LibraryKind,
   type MediaServerError,
   type ServerId,
   type ServerResult,
@@ -173,4 +178,100 @@ export function decodePoll(text: string): ServerResult<boolean> {
 /** The body that spends a Quick Connect secret. */
 export function quickConnectBody(secret: QuickConnectSecret): string {
   return `{"Secret":${jsonQuote(secret.reveal())}}`;
+}
+
+// The media surface: lenient, only the fields the port needs. An unknown field or value is ignored, never an error.
+
+const MAX_LIBRARY_NAME_CHARS = 128;
+const FALLBACK_LIBRARY_NAME = "Library";
+
+/** A library's name as untrusted text: control, bidi and format characters dropped, length capped, never empty. */
+function cleanLibraryName(name: string): string {
+  const kept = Array.from(name)
+    .filter((c) => !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u.test(c))
+    .slice(0, MAX_LIBRARY_NAME_CHARS)
+    .join("")
+    .trim();
+  return kept === "" ? FALLBACK_LIBRARY_NAME : kept;
+}
+
+/** The library kind for a `CollectionType`: absent is mixed content, an unlisted type (music, playlists...) is none. */
+function libraryKind(collectionType: unknown): LibraryKind | null {
+  if (collectionType === undefined || collectionType === null) return "Mixed";
+  switch (collectionType) {
+    case "movies":
+      return "Movies";
+    case "tvshows":
+      return "TvShows";
+    case "homevideos":
+      return "HomeVideos";
+    case "musicvideos":
+      return "MusicVideos";
+    default:
+      return null;
+  }
+}
+
+/** The ID text of an item as the canonical form, or null when it is not an ID (braces and hyphens are accepted). */
+function canonicalOrNull(text: unknown): CanonicalId | null {
+  if (typeof text !== "string") return null;
+  const normal = normaliseId(text);
+  return normal === null ? null : canonicalIdOrNull(normal);
+}
+
+/**
+ * `GET /UserViews`: the video-capable libraries. A view that is no video library is left out. A view whose ID is not an
+ * ID is a server that isn't speaking Jellyfin, so the whole answer is `NotJellyfin`.
+ */
+export function decodeLibraries(
+  text: string,
+): ServerResult<readonly Library[]> {
+  const root = parseObject(text);
+  const items = root === null ? undefined : root["Items"];
+  if (!Array.isArray(items)) return failure(malformed());
+  const libraries: Library[] = [];
+  const seen = new Set<string>();
+  for (const entry of items) {
+    const view = asObject(entry);
+    if (view === null) return failure(malformed());
+    const id = canonicalOrNull(view["Id"]);
+    if (id === null) return failure(malformed());
+    // A server that lists a library twice gets it once.
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const collectionType = view["CollectionType"];
+    if (
+      collectionType !== undefined &&
+      collectionType !== null &&
+      typeof collectionType !== "string"
+    ) {
+      return failure(malformed());
+    }
+    const kind = libraryKind(collectionType);
+    if (kind === null) continue;
+    const name = view["Name"];
+    libraries.push({
+      id,
+      name: cleanLibraryName(typeof name === "string" ? name : ""),
+      kind,
+    });
+  }
+  return ok(libraries);
+}
+
+/** `GET /Items?ids=...`: only the IDs in the answer, as canonical IDs. */
+export function decodeItemIds(
+  text: string,
+): ServerResult<readonly CanonicalId[]> {
+  const root = parseObject(text);
+  const items = root === null ? undefined : root["Items"];
+  if (!Array.isArray(items)) return failure(malformed());
+  const ids: CanonicalId[] = [];
+  for (const entry of items) {
+    const item = asObject(entry);
+    const id = item === null ? null : canonicalOrNull(item["Id"]);
+    if (id === null) return failure(malformed());
+    ids.push(id);
+  }
+  return ok(ids);
 }
