@@ -1,0 +1,239 @@
+import {
+  AccessToken,
+  clientIdentity,
+  serverAddress,
+  serverId,
+  itemId,
+  storedSession,
+  type Session,
+  userId,
+  type ServerAddress,
+  type ServerResult,
+} from "@stationbreak/core";
+
+import { ApiClient } from "../apiClient";
+import { Authenticator } from "../authenticator";
+import { MediaCalls } from "../mediaCalls";
+import { createProbe, PROBE_ENDPOINT } from "../probe";
+import type { RawRequest, RawResponse, RawTransport } from "../rawTransport";
+
+const SERVER_ID = "0123456789abcdef0123456789abcdef";
+const SYNTHETIC_TOKEN = "synthetic-token-0001";
+const PROBE_URL = `https://media.example/${PROBE_ENDPOINT}`;
+const ME_URL = "https://media.example/Users/Me";
+
+function publicInfo(id: string = SERVER_ID): string {
+  return JSON.stringify({
+    ServerName: "Synthetic",
+    Version: "12.0.0",
+    Id: id,
+    ProductName: "Jellyfin Server",
+    StartupWizardCompleted: true,
+  });
+}
+
+function reply(status: number, body = ""): RawResponse {
+  return { kind: "response", status, location: null, body };
+}
+
+class Scripted implements RawTransport {
+  refusesRedirects = true;
+  readonly requests: RawRequest[] = [];
+  private readonly queues = new Map<string, RawResponse[]>();
+
+  on(url: string, ...responses: RawResponse[]): void {
+    this.queues.set(url, [...(this.queues.get(url) ?? []), ...responses]);
+  }
+
+  send(request: RawRequest): Promise<RawResponse> {
+    this.requests.push(request);
+    // An exact URL wins; otherwise the reply registered for the path alone answers whatever query was sent.
+    const bare = request.url.split("?")[0];
+    const next = (
+      this.queues.get(request.url) ?? this.queues.get(bare)
+    )?.shift();
+    return Promise.resolve(next ?? { kind: "failure", why: "other" });
+  }
+
+  to(url: string): RawRequest[] {
+    return this.requests.filter((r) => r.url === url);
+  }
+}
+
+function secure(): ServerAddress {
+  return serverAddress("Https", "media.example", 443);
+}
+
+async function signedIn(
+  t: Scripted,
+): Promise<{ media: MediaCalls; session: Session }> {
+  const probe = createProbe(t, 1000);
+  const api = new ApiClient(
+    t,
+    probe,
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
+    1000,
+  );
+  t.on(PROBE_URL, reply(200, publicInfo()));
+  t.on(ME_URL, reply(200, JSON.stringify({ Id: "user0001", Policy: {} })));
+  const resumed = await new Authenticator(probe, api).resume(
+    storedSession(
+      userId("user0001"),
+      new AccessToken(SYNTHETIC_TOKEN),
+      serverId(SERVER_ID),
+      secure(),
+      null,
+    ),
+  );
+  if (resumed.kind !== "ok") throw new Error("setup");
+  return { media: new MediaCalls(api), session: resumed.value };
+}
+
+function kindOf(result: ServerResult<unknown>): string {
+  return result.kind === "ok" ? "ok" : result.error.kind;
+}
+
+const ITEM = "0123456789abcdef0123456789abcdef";
+const BASE = "https://media.example/";
+const NOT_JELLYFIN = {
+  kind: "failure",
+  error: { kind: "NotJellyfin", causes: [] },
+};
+
+describe("itemDetails", () => {
+  test("asks for the overview and genres as the signed-in user, and returns sanitized text", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(
+        200,
+        JSON.stringify({
+          Overview: "<p>One</p><p>Two</p>\u202e&lt;b&gt;",
+          ProductionYear: 1999,
+          Genres: ["Sci</p>Fi", "", "Drama", "<b>Bold</b>"],
+          RunTimeTicks: 36_000_000_000,
+        }),
+      ),
+    );
+    const r = await media.itemDetails(session, itemId(ITEM));
+    expect(r).toEqual({
+      kind: "ok",
+      value: {
+        overview: "One\nTwo\n<b>",
+        productionYear: 1999,
+        genres: ["Sci Fi", "Drama", "Bold"],
+        runtime: 3_600_000n,
+      },
+    });
+    const sent = new URL(t.requests.at(-1)?.url ?? BASE);
+    expect(sent.pathname).toBe(`/Items/${ITEM}`);
+    expect(sent.searchParams.get("userId")).toBe("user0001");
+    expect(sent.searchParams.get("fields")).toBe("Overview,Genres");
+    expect(t.requests.at(-1)?.method).toBe("GET");
+  });
+
+  test("absent and null fields are the empty details", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(200, "{}"),
+      reply(
+        200,
+        JSON.stringify({
+          Overview: null,
+          ProductionYear: null,
+          Genres: null,
+          RunTimeTicks: null,
+        }),
+      ),
+    );
+    const empty = {
+      kind: "ok",
+      value: {
+        overview: null,
+        productionYear: null,
+        genres: [],
+        runtime: null,
+      },
+    };
+    expect(await media.itemDetails(session, itemId(ITEM))).toEqual(empty);
+    expect(await media.itemDetails(session, itemId(ITEM))).toEqual(empty);
+  });
+
+  test("a runtime that is not positive or is past 2^53 ticks is none", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(200, '{"RunTimeTicks":0}'),
+      reply(200, '{"RunTimeTicks":-4}'),
+      reply(200, '{"RunTimeTicks":1e30}'),
+    );
+    for (let i = 0; i < 3; i++) {
+      const r = await media.itemDetails(session, itemId(ITEM));
+      if (r.kind !== "ok") throw new Error("expected ok");
+      expect(r.value.runtime).toBeNull();
+    }
+  });
+
+  test.each([
+    ["not JSON", "{"],
+    ["an array", "[]"],
+    ["a numeric Overview", '{"Overview":5}'],
+    ["a string year", '{"ProductionYear":"1999"}'],
+    ["a fractional year", '{"ProductionYear":1999.5}'],
+    ["an out-of-range year", '{"ProductionYear":3000000000}'],
+    ["Genres that is not an array", '{"Genres":"Drama"}'],
+    ["a non-string genre", '{"Genres":["Drama",5]}'],
+    ["a null genre", '{"Genres":[null]}'],
+    ["string ticks", '{"RunTimeTicks":"5"}'],
+    ["fractional ticks", '{"RunTimeTicks":1.5}'],
+  ])("%s fails as NotJellyfin", async (_name, text) => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Items/${ITEM}`, reply(200, text));
+    expect(await media.itemDetails(session, itemId(ITEM))).toEqual(
+      NOT_JELLYFIN,
+    );
+  });
+
+  test("other fields cannot fail the answer", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(200, '{"Name":5,"Studios":"x","MediaSources":3,"Overview":"ok"}'),
+    );
+    const r = await media.itemDetails(session, itemId(ITEM));
+    if (r.kind !== "ok") throw new Error("expected ok");
+    expect(r.value.overview).toBe("ok");
+  });
+
+  test("an overview of hostile text and length is bounded", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(200, JSON.stringify({ Overview: "<".repeat(900_000) })),
+    );
+    const r = await media.itemDetails(session, itemId(ITEM));
+    expect(r.kind).toBe("ok");
+  });
+
+  test("failures pass through, and an item that is not an id is refused before any request", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Items/${ITEM}`, reply(404));
+    expect(kindOf(await media.itemDetails(session, itemId(ITEM)))).toBe(
+      "NotFound",
+    );
+    const before = t.requests.length;
+    await expect(
+      media.itemDetails(session, itemId("not-an-id")),
+    ).rejects.toThrow(RangeError);
+    expect(t.requests.length).toBe(before);
+  });
+});

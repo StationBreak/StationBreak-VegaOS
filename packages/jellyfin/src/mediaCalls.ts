@@ -8,6 +8,7 @@ import {
   ok,
   playbackInfo,
   type Instant,
+  type ItemDetails,
   type ItemId,
   type PlaybackInfo,
   type PlaybackReport,
@@ -29,6 +30,7 @@ import { getEndpoint, postEndpoint, type ApiClient } from "./apiClient";
 import { playbackInfoBody } from "./deviceProfile";
 import { HlsUrls } from "./hlsUrls";
 import { decodeIdsPage, decodeItemsPage } from "./itemWire";
+import { decodeItemDetails } from "./detailsWire";
 import { decodePlaybackInfo } from "./playbackWire";
 import { decodeUserData, reportBody } from "./reportWire";
 import {
@@ -499,6 +501,26 @@ export class MediaCalls {
       postEndpoint(`UserPlayedItems/${normal}`),
     );
     return answer.kind === "ok" ? ok(undefined) : answer;
+  }
+
+  /**
+   * The overview, year, genres and runtime of `item` for the signed-in user (`GET Items/{id}?userId&fields=Overview,Genres`).
+   * The overview and genres are untrusted text and come out sanitized.
+   */
+  async itemDetails(
+    session: Session,
+    item: ItemId,
+  ): Promise<ServerResult<ItemDetails>> {
+    const normal = normaliseId(item.value);
+    if (normal === null) throw new RangeError("item is not an id");
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint(`Items/${normal}`, [
+        ["userId", session.userId.value],
+        ["fields", "Overview,Genres"],
+      ]),
+    );
+    return answer.kind === "ok" ? decodeItemDetails(answer.value) : answer;
   }
 
   private async report(
