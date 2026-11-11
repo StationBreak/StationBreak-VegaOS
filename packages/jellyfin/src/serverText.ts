@@ -17,7 +17,10 @@ import { trimEndWhitespace, trimWhitespace } from "./kotlinText";
  *
  * Weakness of the caps and no regex that can backtrack badly: every regex either cannot match '<' inside its
  * repetition, or has no repetition at all, and the text has already been cut to `max * 8` units before any of them
- * runs. Decoding comes before the strip so an entity can't smuggle a character in. Anything that is not a string is
+ * runs. The tags are removed BEFORE entities are decoded, so `&lt;script&gt;` comes out as the literal text
+ * `<script>` and never as a tag; and every decoded character then goes through the same per-character pass as the
+ * rest, so an entity can't smuggle a control or direction character in. The output is PLAIN TEXT: it must never reach
+ * an HTML, WebView or Markdown renderer. Anything that is not a string is
  * a caller bug; every string is accepted, and nothing ever throws.
  *
  * A named entity is looked up in a `Map`, never in an object indexed by server text: a name such as `__proto__` is
@@ -41,7 +44,8 @@ const INPUT_FACTOR = 8;
 
 // A line break, or the edge of a block (end of a paragraph, division or list item, or the start of a list item).
 // Nothing but whitespace or '>' can follow `<br`, and a tag never holds '<', so every scan stays linear.
-const LINE_BREAK = /<br\s*\/?>|<\/(?:p|div|li)\s*>|<li\b[^<>]*>/gi;
+const LINE_BREAK =
+  /<br[ \t\n\f\r\v]*\/?>|<\/(?:p|div|li)[ \t\n\f\r\v]*>|<li\b[^<>]*>/gi;
 
 // No '<' inside, so a run of them is matched in one pass and the scan stays linear.
 const TAG = /<[^<>]*>/g;
@@ -49,11 +53,19 @@ const ENTITY = /&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});/g;
 const CRLF = /\r\n/g;
 const BLANK_RUNS = /\n{3,}/g;
 
-/** A Unicode format character, other than the two joiners the caller lets through. */
-const FORMAT = /^\p{Cf}$/u;
+/**
+ * A Unicode format character, or one the runtime cannot vouch for: unassigned (Cn), private use (Co) or a surrogate
+ * (Cs). The Kotlin drops only Cf, by the JVM's Unicode tables; this runtime's tables may be older, so a character
+ * added since (the Unicode 15 hieroglyph format controls, say) would be unassigned here and slip through as visible.
+ * Dropping what it cannot classify fails closed, as `wire.ts` does for server names.
+ */
+const FORMAT = /^[\p{Cf}\p{Cn}\p{Co}\p{Cs}]$/u;
 
-/** A Unicode non-spacing mark; a run of these is capped. */
-const MARK = /^\p{Mn}$/u;
+/**
+ * A Unicode non-spacing or enclosing mark; a run of these is capped. (The Kotlin counts only non-spacing marks, which
+ * leaves a stack of enclosing marks such as U+0489 uncapped.)
+ */
+const MARK = /^[\p{Mn}\p{Me}]$/u;
 
 /** The named entities that are decoded. `nbsp` is a plain space, not a no-break space. */
 const NAMED: ReadonlyMap<string, string> = new Map<string, string>([

@@ -14,6 +14,7 @@ export function isWhitespace(code: number): boolean {
     case 0x0c:
     case 0x0d:
     case 0x20:
+    case 0xa0:
     case 0x1680:
     case 0x205f:
     case 0x3000:
@@ -21,8 +22,8 @@ export function isWhitespace(code: number): boolean {
     default:
       return (
         (code >= 0x1c && code <= 0x1f) ||
-        (code >= 0x2000 && code <= 0x2006) ||
-        (code >= 0x2008 && code <= 0x200a) ||
+        (code >= 0x2000 && code <= 0x200a) ||
+        code === 0x202f ||
         code === 0x2028 ||
         code === 0x2029
       );

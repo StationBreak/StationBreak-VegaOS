@@ -189,8 +189,38 @@ describe("combining marks", () => {
   });
 });
 
+describe("what the runtime cannot vouch for", () => {
+  test("unassigned, private-use and noncharacter code points are dropped (fail closed)", () => {
+    for (const code of [
+      0x0378, 0xe000, 0xf8ff, 0xfdd0, 0xffff, 0x10ffff, 0xe0fff,
+    ]) {
+      expect(overview(`a${ch(code)}b`)).toBe("ab");
+    }
+  });
+
+  test("the hieroglyph format controls added in Unicode 15 are dropped", () => {
+    expect(overview(`a${ch(0x13430)}${ch(0x1343f)}b`)).toBe("ab");
+  });
+
+  test("a run of enclosing marks is capped like a run of non-spacing marks", () => {
+    expect(overview(`a${ch(0x0489).repeat(1500)}b`)).toBe(
+      `a${ch(0x0489).repeat(MARKS_MAX)}b`,
+    );
+    const mixed = (ch(0x0301) + ch(0x0489)).repeat(20);
+    expect(overview(`a${mixed}b`)).toBe(
+      `a${(ch(0x0301) + ch(0x0489)).repeat(2)}b`,
+    );
+  });
+
+  test("a tag with a no-break space is a plain tag, not a line break, as in Java", () => {
+    expect(overview(`a<br${ch(0xa0)}>b`)).toBe("ab");
+    expect(overview("a<br >b")).toBe("a\nb");
+    expect(overview(`a</p${ch(0xa0)}>b`)).toBe("ab");
+  });
+});
+
 describe("trimming", () => {
-  test("the ends lose the whitespace of the shared Kotlin-whitespace table (kotlinText.ts)", () => {
+  test("the ends lose every Unicode whitespace, no-break spaces included (kotlinText.ts)", () => {
     const spaces = [
       0x20, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1f, 0x85, 0x1680, 0x2000,
       0x2006, 0x2008, 0x200a, 0x2028, 0x2029, 0x205f, 0x3000,
@@ -215,6 +245,10 @@ describe("trimming", () => {
     expect(overview("")).toBeNull();
     expect(overview(null)).toBeNull();
     expect(overview(`${ch(0x2003)}${ch(0x3000)}`)).toBeNull();
+    for (const code of [0xa0, 0x2007, 0x202f]) {
+      expect(overview(ch(code).repeat(5))).toBeNull();
+      expect(genres([ch(code), "A", ch(code).repeat(3)])).toEqual(["A"]);
+    }
   });
 });
 
