@@ -8,10 +8,10 @@
  * Decoding is deliberately strict about types, as `./itemWire` is: a field that is present with the wrong type fails
  * the whole answer as `NotJellyfin`, because a silent default would describe a file the server never said it has.
  * Missing, null and unknown fields are fine, except the fields that are not nullable on the Kotlin side (`Type` and the
- * three `Supports*` flags), where a present null is a wrong type. Three places are deliberately lenient and never fail
- * an answer: `TranscodeReasons` (an array, a comma-separated string, or nothing), the video facts `Level` and
- * `BitDepth` (only a whole number in 32 bits is a fact), and a `PlaySessionId` the model will not take (a blank one is
- * no session). No server text ever reaches an error: the only failure is `{ kind: "NotJellyfin", causes: [] }`.
+ * three `Supports*` flags), where a present null is a wrong type. Two places are deliberately lenient and never fail an
+ * answer: `TranscodeReasons` (an array, a comma-separated string, or nothing) and the video facts `Level` and `BitDepth`
+ * (only a whole number in 32 bits is a fact). A blank `PlaySessionId` is no session; one the model refuses fails the
+ * answer. No server text ever reaches an error: the only failure is `{ kind: "NotJellyfin", causes: [] }`.
  */
 
 import {
