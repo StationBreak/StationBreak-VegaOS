@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import {
+  failure,
+  type ClientIdentity,
+  type CleartextAcknowledgement,
+  type CollectionMemberPage,
+  type CollectionPage,
+  type DeviceIdProvider,
+  type Instant,
+  type ItemDetails,
+  type ItemId,
+  type ItemIdPage,
+  type ItemPage,
+  type Library,
+  type LibraryItemsPage,
+  type MediaServer,
+  type PlaybackInfo,
+  type PlaybackReport,
+  type PlaybackRequest,
+  type PlaySessionId,
+  type QuickConnectState,
+  type ResolvedServer,
+  type SeriesInfo,
+  type SeriesPage,
+  type ServerAddress,
+  type ServerResult,
+  type Session,
+  type SignInRequest,
+  type SpkiPin,
+  type StoredSession,
+  type UserItemState,
+} from "@stationbreak/core";
+
+import { ApiClient } from "./apiClient";
+import { Authenticator } from "./authenticator";
+import { MediaCalls } from "./mediaCalls";
+import { createProbe, type Probe } from "./probe";
+import {
+  DEFAULT_QUICK_CONNECT_LIMITS,
+  runQuickConnect,
+  type QuickConnectClock,
+  type QuickConnectLimits,
+} from "./quickConnect";
+import type { RawTransport } from "./rawTransport";
+
+/** What the wiring may set: timeouts, Quick Connect limits and clock, and how a certificate pin is honoured. */
+export interface JellyfinMediaServerOptions {
+  /** Bounds each request, in milliseconds. */
+  readonly timeoutMs?: number;
+  readonly quickConnectLimits?: QuickConnectLimits;
+  readonly quickConnectClock?: QuickConnectClock;
+  /**
+   * How `trust` pins a certificate. Pinning needs a TLS layer the platform's `fetch` does not offer, so the wiring
+   * that has one supplies it here; without it `trust` fails and nothing is ever pinned.
+   */
+  readonly trust?: (
+    input: string,
+    pin: SpkiPin,
+  ) => Promise<ServerResult<ResolvedServer>>;
+}
+
+/**
+ * The Jellyfin implementation of the `MediaServer` port: the probe, the authenticator, Quick Connect and the media
+ * calls composed over one transport, one device id provider and one client identity (a port of
+ * `JellyfinMediaServer.kt`). It holds no logic of its own; every method hands over to the piece that does it.
+ *
+ * Building one needs a transport that has been shown, on the device, to refuse redirects: `ApiClient` throws
+ * otherwise, because a token sent through any other transport could follow a redirect to another host. So this class
+ * cannot be created until the device's redirect smoke test has set that flag (and that test must cover DELETE as
+ * well as GET and POST).
+ */
+export class JellyfinMediaServer implements MediaServer {
+  private readonly probe: Probe;
+  private readonly api: ApiClient;
+  private readonly authenticator: Authenticator;
+  private readonly media: MediaCalls;
+  private readonly options: JellyfinMediaServerOptions;
+
+  constructor(
+    transport: RawTransport,
+    deviceIds: DeviceIdProvider,
+    identity: ClientIdentity,
+    options: JellyfinMediaServerOptions = {},
+  ) {
+    this.options = options;
+    this.probe = createProbe(transport, options.timeoutMs);
+    this.api = new ApiClient(
+      transport,
+      this.probe,
+      deviceIds,
+      identity,
+      options.timeoutMs,
+    );
+    this.authenticator = new Authenticator(this.probe, this.api);
+    this.media = new MediaCalls(this.api);
+  }
+
+  discover(input: string): Promise<ServerResult<ResolvedServer>> {
+    return this.probe.discover(input);
+  }
+
+  connect(
+    address: ServerAddress,
+    acknowledgement: CleartextAcknowledgement | null = null,
+  ): Promise<ServerResult<ResolvedServer>> {
+    return this.probe.connect(address, acknowledgement);
+  }
+
+  trust(input: string, pin: SpkiPin): Promise<ServerResult<ResolvedServer>> {
+    const trust = this.options.trust;
+    if (trust === undefined) {
+      // No TLS layer to pin with: nothing is trusted, and nothing is stored.
+      return Promise.resolve(failure({ kind: "Unknown", causes: [] }));
+    }
+    return trust(input, pin);
+  }
+
+  signIn(request: SignInRequest): Promise<ServerResult<Session>> {
+    return this.authenticator.signIn(request);
+  }
+
+  resume(stored: StoredSession): Promise<ServerResult<Session>> {
+    return this.authenticator.resume(stored);
+  }
+
+  quickConnect(
+    address: ServerAddress,
+    acknowledgement: CleartextAcknowledgement | null = null,
+  ): AsyncIterable<QuickConnectState> {
+    return runQuickConnect(
+      this.authenticator,
+      this.api,
+      address,
+      acknowledgement,
+      this.options.quickConnectLimits ?? DEFAULT_QUICK_CONNECT_LIMITS,
+      this.options.quickConnectClock,
+    );
+  }
+
+  revoke(session: Session): Promise<ServerResult<void>> {
+    return this.authenticator.revoke(session);
+  }
+
+  libraries(session: Session): Promise<ServerResult<readonly Library[]>> {
+    return this.media.libraries(session);
+  }
+
+  existingLibraryIds(
+    session: Session,
+    candidates: ReadonlySet<ItemId>,
+  ): Promise<ServerResult<ReadonlySet<ItemId>>> {
+    return this.media.existingLibraryIds(session, candidates);
+  }
+
+  items(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemPage>> {
+    return this.media.items(session, library, startIndex, limit);
+  }
+
+  libraryItems(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+    changedSince: Instant | null = null,
+  ): Promise<ServerResult<LibraryItemsPage>> {
+    return this.media.libraryItems(
+      session,
+      library,
+      startIndex,
+      limit,
+      changedSince,
+    );
+  }
+
+  libraryItemIds(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemIdPage>> {
+    return this.media.libraryItemIds(session, library, startIndex, limit);
+  }
+
+  librarySeries(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+    changedSince: Instant | null = null,
+  ): Promise<ServerResult<SeriesPage>> {
+    return this.media.librarySeries(
+      session,
+      library,
+      startIndex,
+      limit,
+      changedSince,
+    );
+  }
+
+  librarySeriesIds(
+    session: Session,
+    library: Library,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemIdPage>> {
+    return this.media.librarySeriesIds(session, library, startIndex, limit);
+  }
+
+  seriesById(
+    session: Session,
+    id: ItemId,
+  ): Promise<ServerResult<SeriesInfo | null>> {
+    return this.media.seriesById(session, id);
+  }
+
+  collections(
+    session: Session,
+    startIndex: number,
+    limit: number,
+    changedSince: Instant | null = null,
+  ): Promise<ServerResult<CollectionPage>> {
+    return this.media.collections(session, startIndex, limit, changedSince);
+  }
+
+  collectionIds(
+    session: Session,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<ItemIdPage>> {
+    return this.media.collectionIds(session, startIndex, limit);
+  }
+
+  collectionMembers(
+    session: Session,
+    collection: ItemId,
+    startIndex: number,
+    limit: number,
+  ): Promise<ServerResult<CollectionMemberPage>> {
+    return this.media.collectionMembers(session, collection, startIndex, limit);
+  }
+
+  playbackInfo(
+    session: Session,
+    item: ItemId,
+    request: PlaybackRequest,
+  ): Promise<ServerResult<PlaybackInfo>> {
+    return this.media.playbackInfo(session, item, request);
+  }
+
+  stopEncoding(
+    session: Session,
+    playSession: PlaySessionId,
+  ): Promise<ServerResult<void>> {
+    return this.media.stopEncoding(session, playSession);
+  }
+
+  reportStart(
+    session: Session,
+    report: PlaybackReport,
+  ): Promise<ServerResult<void>> {
+    return this.media.reportStart(session, report);
+  }
+
+  reportProgress(
+    session: Session,
+    report: PlaybackReport,
+  ): Promise<ServerResult<void>> {
+    return this.media.reportProgress(session, report);
+  }
+
+  reportStopped(
+    session: Session,
+    report: PlaybackReport,
+    failed = false,
+  ): Promise<ServerResult<void>> {
+    return this.media.reportStopped(session, report, failed);
+  }
+
+  userData(
+    session: Session,
+    itemId: ItemId,
+  ): Promise<ServerResult<UserItemState>> {
+    return this.media.userData(session, itemId);
+  }
+
+  itemDetails(
+    session: Session,
+    itemId: ItemId,
+  ): Promise<ServerResult<ItemDetails>> {
+    return this.media.itemDetails(session, itemId);
+  }
+
+  markPlayed(session: Session, itemId: ItemId): Promise<ServerResult<void>> {
+    return this.media.markPlayed(session, itemId);
+  }
+}
