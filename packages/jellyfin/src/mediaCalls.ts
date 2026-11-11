@@ -10,7 +10,9 @@ import {
   type Instant,
   type ItemId,
   type PlaybackInfo,
+  type PlaybackReport,
   type PlaybackRequest,
+  type UserItemState,
   type ItemIdPage,
   type CollectionMemberPage,
   type CollectionPage,
@@ -28,6 +30,7 @@ import { playbackInfoBody } from "./deviceProfile";
 import { HlsUrls } from "./hlsUrls";
 import { decodeIdsPage, decodeItemsPage } from "./itemWire";
 import { decodePlaybackInfo } from "./playbackWire";
+import { decodeUserData, reportBody } from "./reportWire";
 import {
   decodeCollectionMembersPage,
   decodeCollectionsPage,
@@ -431,6 +434,85 @@ export class MediaCalls {
         new HlsUrls(session.address, canonical, info.value.playSessionId),
       ),
     );
+  }
+
+  /** `POST Sessions/Playing`: playback of the report's item began. */
+  reportStart(
+    session: Session,
+    report: PlaybackReport,
+  ): Promise<ServerResult<void>> {
+    return this.report(session, "Sessions/Playing", report, true, false);
+  }
+
+  /** `POST Sessions/Playing/Progress`: how far playback has got. */
+  reportProgress(
+    session: Session,
+    report: PlaybackReport,
+  ): Promise<ServerResult<void>> {
+    return this.report(
+      session,
+      "Sessions/Playing/Progress",
+      report,
+      true,
+      false,
+    );
+  }
+
+  /** `POST Sessions/Playing/Stopped`: playback ended at the report's position, which stores the resume point. */
+  reportStopped(
+    session: Session,
+    report: PlaybackReport,
+    failed = false,
+  ): Promise<ServerResult<void>> {
+    return this.report(
+      session,
+      "Sessions/Playing/Stopped",
+      report,
+      false,
+      failed,
+    );
+  }
+
+  /** The signed-in user's resume position and played flag for `item` (`GET UserItems/{id}/UserData`). */
+  async userData(
+    session: Session,
+    item: ItemId,
+  ): Promise<ServerResult<UserItemState>> {
+    const normal = normaliseId(item.value);
+    if (normal === null) throw new RangeError("item is not an id");
+    const answer = await this.api.sendAuthorized(
+      session,
+      getEndpoint(`UserItems/${normal}/UserData`),
+    );
+    return answer.kind === "ok" ? decodeUserData(answer.value) : answer;
+  }
+
+  /** Marks `item` played for the signed-in user (`POST UserPlayedItems/{id}`). */
+  async markPlayed(
+    session: Session,
+    item: ItemId,
+  ): Promise<ServerResult<void>> {
+    const normal = normaliseId(item.value);
+    if (normal === null) throw new RangeError("item is not an id");
+    const answer = await this.api.sendAuthorized(
+      session,
+      postEndpoint(`UserPlayedItems/${normal}`),
+    );
+    return answer.kind === "ok" ? ok(undefined) : answer;
+  }
+
+  private async report(
+    session: Session,
+    path: string,
+    report: PlaybackReport,
+    withPaused: boolean,
+    failed: boolean,
+  ): Promise<ServerResult<void>> {
+    const answer = await this.api.sendAuthorized(
+      session,
+      postEndpoint(path, reportBody(report, withPaused, failed)),
+    );
+    return answer.kind === "ok" ? ok(undefined) : answer;
   }
 
   private async idPage(
