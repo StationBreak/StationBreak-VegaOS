@@ -9,6 +9,7 @@ import {
   playbackInfo,
   type Instant,
   type ItemDetails,
+  type PlaySessionId,
   type ItemId,
   type PlaybackInfo,
   type PlaybackReport,
@@ -26,7 +27,12 @@ import {
   type Session,
 } from "@stationbreak/core";
 
-import { getEndpoint, postEndpoint, type ApiClient } from "./apiClient";
+import {
+  deleteEndpoint,
+  getEndpoint,
+  postEndpoint,
+  type ApiClient,
+} from "./apiClient";
 import { playbackInfoBody } from "./deviceProfile";
 import { HlsUrls } from "./hlsUrls";
 import { decodeIdsPage, decodeItemsPage } from "./itemWire";
@@ -436,6 +442,38 @@ export class MediaCalls {
         new HlsUrls(session.address, canonical, info.value.playSessionId),
       ),
     );
+  }
+
+  /**
+   * Tells the server to stop the transcode it runs for `playSession` and free its files (`DELETE
+   * Videos/ActiveEncodings`). The device id comes from the same provider the client signs with, so it names the device
+   * the encode was started for. It travels in the query, as the Jellyfin API requires: it is an install identifier,
+   * not a credential, but it will show in proxy and server access logs, so it must not be copied into other calls.
+   *
+   * An encode that is already gone (a 404) counts as success, as in the reference. A 404 can also come from a wrong
+   * proxy path or a server without the route, so `ok` is not proof the server freed anything: a caller must not rely
+   * on it for more than "nothing more to do from here".
+   */
+  async stopEncoding(
+    session: Session,
+    playSession: PlaySessionId,
+  ): Promise<ServerResult<void>> {
+    let deviceId: string;
+    try {
+      deviceId = await this.api.deviceId();
+    } catch {
+      // The provider's message could hold the id: none is kept.
+      return failure({ kind: "Unknown", causes: [] });
+    }
+    const answer = await this.api.sendAuthorized(
+      session,
+      deleteEndpoint("Videos/ActiveEncodings", [
+        ["DeviceId", deviceId],
+        ["PlaySessionId", playSession.value],
+      ]),
+    );
+    if (answer.kind === "ok") return ok(undefined);
+    return answer.error.kind === "NotFound" ? ok(undefined) : answer;
   }
 
   /** `POST Sessions/Playing`: playback of the report's item began. */

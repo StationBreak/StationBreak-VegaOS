@@ -30,7 +30,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** One call: its method, its path under the base address, and what it carries. */
 export interface Endpoint {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly path: string;
   readonly query?: readonly (readonly [string, string])[];
   readonly body?: string | null;
@@ -42,6 +42,14 @@ export function getEndpoint(
   query: readonly (readonly [string, string])[] = [],
 ): Endpoint {
   return { method: "GET", path, query, body: null };
+}
+
+/** A DELETE of `path`, with its query and no body. */
+export function deleteEndpoint(
+  path: string,
+  query: readonly (readonly [string, string])[] = [],
+): Endpoint {
+  return { method: "DELETE", path, query, body: null };
 }
 
 /** A POST of `path` with a JSON `body`. */
@@ -101,6 +109,14 @@ export class ApiClient {
         "Credentials need a transport that has been shown to refuse redirects on the device",
       );
     }
+  }
+
+  /**
+   * The device id this client signs its calls with, from the one provider it holds. A call that must put the id
+   * somewhere else (`stopEncoding`'s query) asks here, so it can never name another device than the header does.
+   */
+  deviceId(): Promise<string> {
+    return this.deviceIds.deviceId();
   }
 
   /** Records that `session` was just issued by, or confirmed against, the server at its address. */
@@ -205,7 +221,9 @@ export class ApiClient {
           token,
         ),
       };
-      const body = endpoint.method === "GET" ? null : (endpoint.body ?? "");
+      // Only a POST carries a body (and so a content type); a GET and a DELETE send none. (The Kotlin sends an empty body
+      // with everything but a GET; `fetch` is happy with none on a DELETE, and the server reads none the same.)
+      const body = endpoint.method === "POST" ? (endpoint.body ?? "") : null;
       if (body !== null) {
         headers["Content-Type"] = "application/json; charset=utf-8";
       }

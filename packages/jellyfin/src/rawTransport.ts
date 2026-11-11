@@ -7,7 +7,7 @@ import type { TransportFailure } from "./errorMapper";
  * is ever read. No URL, header value or body from here reaches an error or a log line (Angua (Security) R11).
  */
 export interface RawRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string | null;
