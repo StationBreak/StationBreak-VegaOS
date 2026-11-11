@@ -287,3 +287,180 @@ describe("existingLibraryIds", () => {
     expect(t.requests.filter((r) => r.url.includes("/Items?")).length).toBe(2);
   });
 });
+
+describe("item paging", () => {
+  const library = {
+    id: LIB_A as never,
+    name: "Films",
+    kind: "Movies" as const,
+  };
+  const url = (pairs: [string, string][]) =>
+    "https://media.example/Items?" +
+    pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  const recursive = (
+    start: number,
+    limit: number,
+    extra: [string, string][],
+  ): [string, string][] => [
+    ["parentId", LIB_A],
+    ["recursive", "true"],
+    ["includeItemTypes", "Movie,Episode,Video,MusicVideo"],
+    ["collapseBoxSetItems", "false"],
+    ["sortBy", "SortName"],
+    ["sortOrder", "Ascending"],
+    ["startIndex", String(start)],
+    ["limit", String(limit)],
+    ["enableTotalRecordCount", String(start === 0)],
+    ...extra,
+  ];
+  const ITEMS_FIELDS =
+    "DateCreated,PremiereDate,Genres,Tags,Studios,ParentId,ProviderIds";
+  const body = (total?: number) =>
+    JSON.stringify({
+      Items: [{ Id: LIB_B, Name: "A film", Type: "Movie" }],
+      ...(total === undefined ? {} : { TotalRecordCount: total }),
+    });
+
+  test("items asks for the direct children, with the token, and reads a missing total as 0", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    const u = url([
+      ["parentId", LIB_A],
+      ["startIndex", "10"],
+      ["limit", "5"],
+      ["sortBy", "SortName"],
+      ["sortOrder", "Ascending"],
+      ["collapseBoxSetItems", "false"],
+    ]);
+    t.on(u, reply(200, body()));
+    const result = await media.items(session, library, 10, 5);
+    if (result.kind !== "ok") throw new Error("expected ok");
+    expect(result.value.totalCount).toBe(0);
+    expect(result.value.items[0].id).toBe(LIB_B);
+    expect(t.to(u)[0].headers["Authorization"]).toContain(
+      `Token="${SYNTHETIC_TOKEN}"`,
+    );
+  });
+
+  test("libraryItems: the first page needs a total, later pages never carry one, changedSince is UTC text", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      url(recursive(0, 50, [["fields", ITEMS_FIELDS]])),
+      reply(200, body(9)),
+    );
+    const first = await media.libraryItems(session, library, 0, 50);
+    if (first.kind !== "ok") throw new Error("expected ok");
+    expect(first.value.totalCount).toBe(9);
+
+    t.on(
+      url(
+        recursive(50, 50, [
+          ["fields", ITEMS_FIELDS],
+          ["minDateLastSaved", "2024-01-02T03:04:05.006Z"],
+        ]),
+      ),
+      reply(200, body(999)),
+    );
+    const later = await media.libraryItems(
+      session,
+      library,
+      50,
+      50,
+      BigInt(Date.UTC(2024, 0, 2, 3, 4, 5, 6)),
+    );
+    if (later.kind !== "ok") throw new Error("expected ok");
+    expect(later.value.totalCount).toBeNull();
+    expect(later.value.startIndex).toBe(50);
+
+    const t2 = new Scripted();
+    const second = await signedIn(t2);
+    t2.on(
+      url(recursive(0, 50, [["fields", ITEMS_FIELDS]])),
+      reply(200, body()),
+    );
+    expect(
+      kindOf(await second.media.libraryItems(second.session, library, 0, 50)),
+    ).toBe("ServerError");
+  });
+
+  test("libraryItemIds asks for no images or user data and reads only ids", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      url(
+        recursive(0, 20, [
+          ["enableImages", "false"],
+          ["enableUserData", "false"],
+        ]),
+      ),
+      reply(
+        200,
+        JSON.stringify({
+          Items: [{ Id: LIB_B, Name: 5 }],
+          TotalRecordCount: 1,
+        }),
+      ),
+    );
+    const result = await media.libraryItemIds(session, library, 0, 20);
+    if (result.kind !== "ok") throw new Error("expected ok");
+    expect(result.value.ids).toEqual([LIB_B]);
+    expect(result.value.totalCount).toBe(1);
+  });
+
+  test("bad paging arguments are rejected before any request", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    const before = t.requests.length;
+    const calls = [
+      () => media.items(session, library, -1, 10),
+      () => media.items(session, library, 0, 0),
+      () => media.items(session, library, 0, 201),
+      () => media.items(session, library, 1.5, 10),
+      () => media.libraryItems(session, library, 0, 201),
+      () => media.libraryItemIds(session, library, -1, 10),
+      () => media.libraryItemIds(session, library, 0, Number.NaN),
+    ];
+    const failures: number[] = [];
+    for (let i = 0; i < calls.length; i++) {
+      try {
+        await calls[i]();
+        failures.push(i);
+      } catch (e) {
+        if (!(e instanceof RangeError)) failures.push(i);
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(t.requests.length).toBe(before);
+  });
+
+  test("a wrong-typed item fails the page as NotJellyfin, and a 401 is SessionExpired", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      url(recursive(0, 50, [["fields", ITEMS_FIELDS]])),
+      reply(
+        200,
+        JSON.stringify({
+          Items: [{ Id: LIB_B, ProductionYear: "x" }],
+          TotalRecordCount: 1,
+        }),
+      ),
+    );
+    expect(kindOf(await media.libraryItems(session, library, 0, 50))).toBe(
+      "NotJellyfin",
+    );
+    t.on(
+      url(
+        recursive(0, 50, [
+          ["enableImages", "false"],
+          ["enableUserData", "false"],
+        ]),
+      ),
+      reply(401),
+    );
+    expect(kindOf(await media.libraryItemIds(session, library, 0, 50))).toBe(
+      "SessionExpired",
+    );
+  });
+});
