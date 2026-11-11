@@ -12,3 +12,4 @@ export * from "./authenticator";
 export * from "./quickConnect";
 export * from "./mediaCalls";
 export * from "./hlsUrls";
+export * from "./deviceProfile";
