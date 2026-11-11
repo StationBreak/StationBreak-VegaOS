@@ -11,4 +11,5 @@ export * from "./apiClient";
 export * from "./authenticator";
 export * from "./quickConnect";
 export * from "./mediaCalls";
-export * from "./hlsUrls";
+export { HlsUrls } from "./hlsUrls";
+export * from "./deviceProfile";

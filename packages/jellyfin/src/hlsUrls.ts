@@ -75,9 +75,9 @@ export function transcodeAudio(caps: DeviceCapabilities): string {
  * The profile names to send for `support`. ffprobe names an encoder's baseline-without-extras output "Constrained
  * Baseline" (x264's ultrafast does, and so do most phones), which the server compares as a name of its own, so it has
  * to be listed beside "baseline". Every baseline decoder plays it: it is the subset of baseline. They are in the set's own
- * order, as the Kotlin sends them, and carry no spaces.
+ * order, as the Kotlin sends them, with their spaces (the device profile keeps them; the HLS URL strips them).
  */
-function profileNames(
+export function profileNames(
   support: DeviceCapabilities["videoCodecs"][number],
 ): readonly string[] {
   const names: string[] = [];
@@ -88,7 +88,7 @@ function profileNames(
       names.push(name);
     }
   }
-  return names.map((name) => name.replace(/ /g, ""));
+  return names;
 }
 
 /**
@@ -160,7 +160,13 @@ export class HlsUrls implements StreamUrls {
       url.param("MaxHeight", h264.maxHeight);
       if (h264.maxLevel !== null) url.param("h264-level", h264.maxLevel);
       if (h264.profiles.size > 0) {
-        url.param("h264-profile", profileNames(h264).join(","));
+        // The server's own spelling in this URL has no space ("constrainedbaseline"); the profile body keeps it.
+        url.param(
+          "h264-profile",
+          profileNames(h264)
+            .map((name) => name.replace(/ /g, ""))
+            .join(","),
+        );
       }
       url.param("h264-videobitdepth", h264.maxBitDepth);
     }
