@@ -3,10 +3,14 @@
 import {
   MAX_PAGE_SIZE,
   failure,
+  itemId,
   normaliseId,
   ok,
+  playbackInfo,
   type Instant,
   type ItemId,
+  type PlaybackInfo,
+  type PlaybackRequest,
   type ItemIdPage,
   type CollectionMemberPage,
   type CollectionPage,
@@ -19,8 +23,11 @@ import {
   type Session,
 } from "@stationbreak/core";
 
-import { getEndpoint, type ApiClient } from "./apiClient";
+import { getEndpoint, postEndpoint, type ApiClient } from "./apiClient";
+import { playbackInfoBody } from "./deviceProfile";
+import { HlsUrls } from "./hlsUrls";
 import { decodeIdsPage, decodeItemsPage } from "./itemWire";
+import { decodePlaybackInfo } from "./playbackWire";
 import {
   decodeCollectionMembersPage,
   decodeCollectionsPage,
@@ -387,6 +394,43 @@ export class MediaCalls {
       totalCount: total.total,
       members: page.value.members,
     });
+  }
+
+  /**
+   * What a player needs to start `item` for `request`: its versions (sources), the play session to report under, and
+   * the stream URLs (made from ids and the address only; never the server's own URLs). The device profile and the
+   * user's id go in the body; the token only in the `Authorization` header. An answer carrying an `ErrorCode` is a
+   * server error (the Kotlin answers an ErrorCode before it checks the ids; here a bad id in the same answer is `NotJellyfin`
+   * first). An `item` that is not an id is a caller bug (RangeError), as for the paging arguments, and the returned
+   * `itemId` is the canonical (32 lower-case hex) spelling of it.
+   */
+  async playbackInfo(
+    session: Session,
+    item: ItemId,
+    request: PlaybackRequest,
+  ): Promise<ServerResult<PlaybackInfo>> {
+    const normal = normaliseId(item.value);
+    if (normal === null) throw new RangeError("item is not an id");
+    const body = playbackInfoBody(request, session.userId);
+    const answer = await this.api.sendAuthorized(
+      session,
+      postEndpoint(`Items/${normal}/PlaybackInfo`, body),
+    );
+    if (answer.kind !== "ok") return failure(answer.error);
+    const info = decodePlaybackInfo(answer.value);
+    if (info.kind !== "ok") return failure(info.error);
+    if (info.value.errorCode !== null) {
+      return failure({ kind: "ServerError", causes: [] });
+    }
+    const canonical = itemId(normal);
+    return ok(
+      playbackInfo(
+        canonical,
+        info.value.playSessionId,
+        info.value.sources,
+        new HlsUrls(session.address, canonical, info.value.playSessionId),
+      ),
+    );
   }
 
   private async idPage(
