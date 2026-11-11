@@ -10,7 +10,6 @@ import {
   playSessionId,
   SpkiPin,
   playbackRequest,
-  videoCodecSupport,
   storedSession,
   type Session,
   userId,
