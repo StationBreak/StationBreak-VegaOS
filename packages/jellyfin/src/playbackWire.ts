@@ -33,6 +33,7 @@ import type {
   SubtitleDelivery,
 } from "@stationbreak/core";
 import { runtimeOf } from "./itemWire";
+import { isBlank, trimWhitespace } from "./kotlinText";
 
 /** The only failure this decoder produces; the shape is the port's `NotJellyfin` with no causes. */
 const NOT_JELLYFIN: MediaServerError = { kind: "NotJellyfin", causes: [] };
@@ -462,51 +463,6 @@ function listField(
   const value = source[key];
   if (value === undefined || value === null) return [];
   return Array.isArray(value) ? value : WRONG;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Blank and whitespace
-// ---------------------------------------------------------------------------------------------------------------
-
-/** Kotlin's `Char.isWhitespace`, spelled as `ids.ts` spells it: what "blank" means to Kotlin, never what `trim` means. */
-function isWhitespace(code: number): boolean {
-  switch (code) {
-    case 0x09:
-    case 0x0a:
-    case 0x0b:
-    case 0x0c:
-    case 0x0d:
-    case 0x20:
-    case 0x1680:
-    case 0x205f:
-    case 0x3000:
-      return true;
-    default:
-      return (
-        (code >= 0x1c && code <= 0x1f) ||
-        (code >= 0x2000 && code <= 0x2006) ||
-        (code >= 0x2008 && code <= 0x200a) ||
-        code === 0x2028 ||
-        code === 0x2029
-      );
-  }
-}
-
-/** Kotlin's `CharSequence.isBlank`: true for an empty text and one of whitespace only. */
-function isBlank(text: string): boolean {
-  for (let index = 0; index < text.length; index++) {
-    if (!isWhitespace(text.charCodeAt(index))) return false;
-  }
-  return true;
-}
-
-/** The text without whitespace at either end, as Kotlin's `String.trim()` removes it. */
-function trimWhitespace(text: string): string {
-  let start = 0;
-  let end = text.length;
-  while (start < end && isWhitespace(text.charCodeAt(start))) start++;
-  while (end > start && isWhitespace(text.charCodeAt(end - 1))) end--;
-  return text.slice(start, end);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
