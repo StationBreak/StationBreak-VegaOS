@@ -77,7 +77,7 @@ export function transcodeAudio(caps: DeviceCapabilities): string {
  * to be listed beside "baseline". Every baseline decoder plays it: it is the subset of baseline. They are in the set's own
  * order, as the Kotlin sends them, and carry no spaces.
  */
-function profileNames(
+export function profileNames(
   support: DeviceCapabilities["videoCodecs"][number],
 ): readonly string[] {
   const names: string[] = [];
