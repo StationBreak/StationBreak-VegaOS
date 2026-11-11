@@ -90,6 +90,11 @@ describe("decodeItemsPage", () => {
       page([ID_A, { Id: ID_B }]),
       page([], { TotalRecordCount: "7" }),
       page([], { StartIndex: 1.5 }),
+      page([], { StartIndex: -1 }),
+      page([], { TotalRecordCount: -5 }),
+      page([], { TotalRecordCount: 1e15 }),
+      page([{ Id: ID_A, ProductionYear: 3_000_000_000 }]),
+      page([{ Id: ID_A, IndexNumber: -3_000_000_000 }]),
       JSON.stringify({ Items: {} }),
       JSON.stringify([]),
       "not json",
@@ -140,6 +145,25 @@ describe("providerIdsOf and studiosOf", () => {
     expect([...providerIdsOf({ imdb: "second", Imdb: "first" })]).toEqual([
       ["imdb", "first"],
     ]);
+  });
+
+  test("with more than eight, the lower-cased name decides the set and the order, as in the Kotlin TreeMap", () => {
+    const raw: Record<string, string> = {};
+    for (const k of [
+      "Zz",
+      "aa",
+      "Bb",
+      "cc",
+      "Dd",
+      "ee",
+      "Ff",
+      "gg",
+      "Hh",
+      "ii",
+    ])
+      raw[k] = "v";
+    const names = [...providerIdsOf(raw).keys()];
+    expect(names).toEqual(["aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh"]);
   });
 
   test("rejects values with spaces, ; or =, long values and non-text; non-objects give empty", () => {

@@ -64,9 +64,9 @@ export function decodeItemsPage(text: string): ServerResult<ItemsPage> {
   const rawItems = root["Items"];
   if (!Array.isArray(rawItems)) return pageFailure();
 
-  const totalCount = wholeNumberField(root, "TotalRecordCount");
+  const totalCount = countField(root, "TotalRecordCount");
   if (totalCount === WRONG) return pageFailure();
-  const startIndex = wholeNumberField(root, "StartIndex");
+  const startIndex = countField(root, "StartIndex");
   if (startIndex === WRONG) return pageFailure();
 
   const items: MediaItem[] = [];
@@ -97,8 +97,8 @@ export function decodeIdsPage(text: string): ServerResult<IdsPage> {
   if (!isRecord(root)) return failure(NOT_JELLYFIN);
   const rawItems = root["Items"];
   if (!Array.isArray(rawItems)) return failure(NOT_JELLYFIN);
-  const totalCount = wholeNumberField(root, "TotalRecordCount");
-  const startIndex = wholeNumberField(root, "StartIndex");
+  const totalCount = countField(root, "TotalRecordCount");
+  const startIndex = countField(root, "StartIndex");
   if (totalCount === WRONG || startIndex === WRONG) {
     return failure(NOT_JELLYFIN);
   }
@@ -168,18 +168,22 @@ export function providerIdsOf(raw: unknown): ReadonlyMap<string, string> {
     if (!usable.has(name)) usable.set(name, value);
   }
 
+  // The Kotlin keeps these in a `TreeMap` of the lower-cased names: both the fill after the preferred providers and
+  // the final order are by that name, not by the spelling the server used.
+  const names = [...usable.keys()].sort();
   const chosen = new Set<string>();
   for (const provider of PREFERRED_PROVIDERS) {
     if (usable.has(provider)) chosen.add(provider);
   }
-  for (const name of usable.keys()) {
+  for (const name of names) {
     if (chosen.size >= PROVIDER_IDS_MAX) break;
     chosen.add(name);
   }
 
   const kept = new Map<string, string>();
-  for (const [name, value] of usable) {
-    if (chosen.has(name)) kept.set(name, value);
+  for (const name of names) {
+    const value = usable.get(name);
+    if (chosen.has(name) && value !== undefined) kept.set(name, value);
   }
   return kept;
 }
@@ -517,6 +521,19 @@ function textField(
   return typeof value === "string" ? value : WRONG;
 }
 
+const INT32_MIN = -(2 ** 31);
+const INT32_MAX = 2 ** 31 - 1;
+
+/** A count or position: a whole number from 0 to 2^31 - 1, null when absent, [WRONG] otherwise (a negative one is not a count). */
+function countField(
+  source: Record<string, unknown>,
+  key: string,
+): number | null | Wrong {
+  const value = wholeNumberField(source, key);
+  if (value === WRONG || value === null) return value;
+  return value < 0 ? WRONG : value;
+}
+
 /** A whole-number field: the number, null when absent or null, [WRONG] for any other type or a fraction. */
 function wholeNumberField(
   source: Record<string, unknown>,
@@ -524,7 +541,9 @@ function wholeNumberField(
 ): number | null | Wrong {
   const value = source[key];
   if (value === undefined || value === null) return null;
+  // The Kotlin reads these as `Int`: a value outside 32 bits, a fraction or a literal such as `2e3` is not one.
   if (typeof value !== "number" || !Number.isInteger(value)) return WRONG;
+  if (value < INT32_MIN || value > INT32_MAX) return WRONG;
   return value;
 }
 
@@ -536,8 +555,10 @@ function ticksField(
   source: Record<string, unknown>,
   key: string,
 ): number | null | Wrong {
-  const value = wholeNumberField(source, key);
-  if (value === WRONG || value === null) return value;
+  const value = source[key];
+  if (value === undefined || value === null) return null;
+  // A `Long` on the Kotlin side, so no 32-bit limit: but still a whole number.
+  if (typeof value !== "number" || !Number.isInteger(value)) return WRONG;
   return value > Number.MAX_SAFE_INTEGER ? null : value;
 }
 

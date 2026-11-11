@@ -40,7 +40,12 @@ function checkPaging(startIndex: number, limit: number): void {
 
 /** The moment as UTC text with millisecond precision, as fine as the server reads. */
 function utcMillis(at: Instant): string {
-  return new Date(Number(at)).toISOString();
+  const millis = Number(at);
+  // A Date holds at most 8.64e15 ms either side of the epoch; anything else is a caller bug.
+  if (!Number.isFinite(millis) || Math.abs(millis) > 8.64e15) {
+    throw new RangeError("changedSince is out of range");
+  }
+  return new Date(millis).toISOString();
 }
 
 /** The total for a page: required on the first page, never asked for (so null) after it. */

@@ -420,6 +420,14 @@ describe("item paging", () => {
       () => media.libraryItems(session, library, 0, 201),
       () => media.libraryItemIds(session, library, -1, 10),
       () => media.libraryItemIds(session, library, 0, Number.NaN),
+      () =>
+        media.libraryItems(
+          session,
+          library,
+          0,
+          10,
+          BigInt("99999999999999999999"),
+        ),
     ];
     const failures: number[] = [];
     for (let i = 0; i < calls.length; i++) {
