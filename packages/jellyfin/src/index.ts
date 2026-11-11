@@ -10,3 +10,4 @@ export * from "./wire";
 export * from "./apiClient";
 export * from "./authenticator";
 export * from "./quickConnect";
+export * from "./mediaCalls";
