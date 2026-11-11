@@ -74,12 +74,19 @@ function body(
 }
 
 describe("playbackTicks", () => {
-  test("is 10,000 ticks a millisecond, never negative, and exact above 2^53", () => {
+  test("is 10,000 ticks a millisecond, never negative, exact above 2^53 and capped at a signed 64-bit value", () => {
     expect(playbackTicks(0n)).toBe(0n);
     expect(playbackTicks(1n)).toBe(10_000n);
     expect(playbackTicks(-1n)).toBe(0n);
     expect(playbackTicks(-(10n ** 30n))).toBe(0n);
-    expect(playbackTicks(2n ** 60n)).toBe(2n ** 60n * 10_000n);
+    expect(playbackTicks(900_000_000_000_001n)).toBe(
+      9_000_000_000_000_010_000n,
+    );
+    expect(playbackTicks(2n ** 60n)).toBe(2n ** 63n - 1n);
+    expect(playbackTicks(922_337_203_685_477n)).toBe(
+      9_223_372_036_854_770_000n,
+    );
+    expect(playbackTicks(922_337_203_685_478n)).toBe(2n ** 63n - 1n);
   });
 });
 
@@ -131,10 +138,11 @@ describe("playbackInfoBody", () => {
     expect(parsed.AllowAudioStreamCopy).toBe(true);
   });
 
-  test("a start past 2^53 ms keeps every digit, as a JSON number", () => {
-    const start = 2n ** 60n + 7n;
-    const { text } = body(start, null, null, false);
-    expect(text).toContain(`"StartTimeTicks":${start * 10_000n},`);
+  test("a start whose ticks pass 2^53 keeps every digit, as a JSON number, and never passes int64", () => {
+    const { text } = body(900_000_000_000_001n, null, null, false);
+    expect(text).toContain('"StartTimeTicks":9000000000000010000,');
+    const huge = body(2n ** 70n, null, null, false).text;
+    expect(huge).toContain(`"StartTimeTicks":${2n ** 63n - 1n},`);
   });
 
   test("a zero start is written as 0", () => {
@@ -202,13 +210,48 @@ describe("playbackInfoBody", () => {
     );
   });
 
-  test("a string that needs escaping is written as valid JSON and reads back as it was", () => {
-    const odd = { value: 'a"b\\c\n\u2028' } as UserId;
-    const text = playbackInfoBody(
-      playbackRequest(caps(), 0n, null, null, false),
-      odd,
-    );
-    expect((JSON.parse(text) as Json).UserId).toBe(odd.value);
+  test("hand-built inputs that skip the factories are refused", () => {
+    const request = playbackRequest(caps(), 0n, null, null, false);
+    const forgedUser = { value: 'a"b' } as UserId;
+    expect(() => playbackInfoBody(request, forgedUser)).toThrow();
+    const forgedCodec = {
+      ...request,
+      capabilities: {
+        ...request.capabilities,
+        containers: new Set(["mp4,mkv|x"]),
+      },
+    };
+    expect(() => playbackInfoBody(forgedCodec, USER)).toThrow();
+    const forgedStart = { ...request, start: -1n };
+    expect(() => playbackInfoBody(forgedStart, USER)).toThrow();
+  });
+
+  test("a track index or bitrate that is not a whole number is refused, not written as invalid JSON", () => {
+    const withIndex = (n: number) =>
+      playbackInfoBody(playbackRequest(caps(), 0n, n, null, false), USER);
+    for (const bad of [Number.NaN, Infinity, -Infinity, 2.5]) {
+      expect(() => withIndex(bad)).toThrow(RangeError);
+    }
+    expect(() =>
+      playbackInfoBody(
+        playbackRequest(
+          deviceCapabilities(
+            new Set(["mp4"]),
+            [h264()],
+            new Set(["aac"]),
+            new Set<string>(),
+            6,
+            Number.NaN,
+          ),
+          0n,
+          null,
+          null,
+          false,
+        ),
+        USER,
+      ),
+    ).toThrow(RangeError);
+    expect(JSON.parse(withIndex(7)).AudioStreamIndex).toBe(7);
   });
 
   test("no direct-play profile without containers or without video codecs", () => {
@@ -313,7 +356,7 @@ describe("playbackInfoBody", () => {
     ]);
   });
 
-  test("baseline also lists constrained baseline, without a space; no audio limit entry when the sink takes every decoder", () => {
+  test("baseline also lists constrained baseline, keeping its space (only the HLS URL strips it); no audio limit entry when the sink takes every decoder", () => {
     const profile = body(
       0n,
       null,
@@ -323,7 +366,7 @@ describe("playbackInfoBody", () => {
     ).parsed.DeviceProfile as Json;
     const [video, ...rest] = profile.CodecProfiles as Json[];
     expect((video.Conditions as Json[])[0].Value).toBe(
-      "baseline|constrainedbaseline",
+      "baseline|constrained baseline",
     );
     expect(
       (video.Conditions as Json[]).some((c) => c.Property === "VideoLevel"),

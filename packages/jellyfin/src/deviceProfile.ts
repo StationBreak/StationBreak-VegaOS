@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import {
+  checkDeviceCapabilities,
+  checkPlaybackRequest,
+  checkUserId,
+  checkVideoCodecSupport,
   Codecs,
   type DeviceCapabilities,
   type PlaybackRequest,
@@ -35,9 +39,18 @@ function writeJson(value: JsonValue): string {
   if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "boolean") return value ? "true" : "false";
   if (typeof value === "bigint") return value.toString();
-  if (typeof value === "number") return String(value);
+  if (typeof value === "number") {
+    // NaN, Infinity and a fraction are not what the server's integer fields read; the Kotlin's `Int` can't hold them.
+    if (!Number.isSafeInteger(value)) {
+      throw new RangeError(
+        "A number in the request body is not a whole number",
+      );
+    }
+    return String(value);
+  }
   if (value instanceof JsonObject) return writeMembers(value.entries());
-  return `[${value.map(writeJson).join(",")}]`;
+  // `Array.from` fills any hole, so a sparse array can never write `[,]`.
+  return `[${Array.from(value, writeJson).join(",")}]`;
 }
 
 function writeMembers(
@@ -69,11 +82,16 @@ function difference(
 
 /**
  * `positionMillis` in 100 ns ticks, the server's own unit for `StartTimeTicks`. A position before the item's
- * beginning is the beginning. A millisecond is 10,000 ticks and a bigint cannot overflow.
+ * beginning is the beginning, and one past the largest signed 64-bit value is that value. A millisecond is 10,000 ticks.
  */
 export function playbackTicks(positionMillis: bigint): bigint {
-  return positionMillis < 0n ? 0n : positionMillis * 10_000n;
+  if (positionMillis < 0n) return 0n;
+  const ticks = positionMillis * 10_000n;
+  return ticks > MAX_TICKS ? MAX_TICKS : ticks;
 }
+
+/** The server reads `StartTimeTicks` as a signed 64-bit integer; the Kotlin's nanosecond `Duration` caps there too. */
+const MAX_TICKS = 2n ** 63n - 1n;
 
 /**
  * The `PlaybackInfo` request body: the device profile built from what the player's probe found, plus the start and the
@@ -84,6 +102,14 @@ export function playbackInfoBody(
   request: PlaybackRequest,
   userId: UserId,
 ): string {
+  // Plain objects built by hand skip the factories' checks: run them here, so a codec name with a `,` or `|` or a
+  // bad id can't add entries to the server's split lists.
+  checkPlaybackRequest(request);
+  checkDeviceCapabilities(request.capabilities);
+  for (const support of request.capabilities.videoCodecs) {
+    checkVideoCodecSupport(support);
+  }
+  checkUserId(userId);
   const caps = request.capabilities;
   const direct = !request.forceTranscode;
   const body = new JsonObject();
