@@ -17,6 +17,7 @@ import {
 import { ApiClient } from "../apiClient";
 import { Authenticator } from "../authenticator";
 import { MediaCalls } from "../mediaCalls";
+import { reportBody } from "../reportWire";
 import { createProbe, PROBE_ENDPOINT } from "../probe";
 import type { RawRequest, RawResponse, RawTransport } from "../rawTransport";
 
@@ -260,20 +261,43 @@ describe("userData", () => {
     });
   });
 
-  test("a negative or enormous position reads as the start", async () => {
+  test("a negative position reads as the start; one past 2^53 ticks fails the answer", async () => {
     const t = new Scripted();
     const { media, session } = await signedIn(t);
     t.on(
       `${BASE}UserItems/${ITEM}/UserData`,
-      reply(200, '{"PlaybackPositionTicks":-5}'),
-      reply(200, '{"PlaybackPositionTicks":1e30}'),
+      reply(200, '{"PlaybackPositionTicks":-5,"Played":true}'),
+      reply(200, '{"PlaybackPositionTicks":1e30,"Played":true}'),
     );
-    for (let i = 0; i < 2; i++) {
-      expect(await media.userData(session, itemId(ITEM))).toEqual({
-        kind: "ok",
-        value: { position: 0n, played: false },
-      });
+    expect(await media.userData(session, itemId(ITEM))).toEqual({
+      kind: "ok",
+      value: { position: 0n, played: true },
+    });
+    expect(await media.userData(session, itemId(ITEM))).toEqual({
+      kind: "failure",
+      error: { kind: "NotJellyfin", causes: [] },
+    });
+  });
+});
+
+describe("hand-built reports", () => {
+  test("a report that skipped its factories is refused before any request", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    const before = t.requests.length;
+    const good = report();
+    const forged = [
+      { ...good, itemId: { value: 'a"b' } },
+      { ...good, sourceId: { value: "" } },
+      { ...good, playSessionId: { value: "a b" } as never },
+      { ...good, playMethod: "Teleport" as never },
+    ];
+    for (const bad of forged) {
+      expect(() => reportBody(bad as typeof good, true, false)).toThrow();
     }
+    expect(t.requests.length).toBe(before);
+    expect(media).toBeDefined();
+    expect(session).toBeDefined();
   });
 });
 

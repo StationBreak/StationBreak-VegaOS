@@ -36,6 +36,9 @@ export function writeJson(value: JsonValue): string {
     return String(value);
   }
   if (value instanceof JsonObject) return writeMembers(value.entries());
+  if (!Array.isArray(value)) {
+    throw new RangeError("A value in the request body is not JSON text");
+  }
   // `Array.from` fills any hole, so a sparse array can never write `[,]`.
   return `[${Array.from(value, writeJson).join(",")}]`;
 }
