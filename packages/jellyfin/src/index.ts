@@ -13,3 +13,4 @@ export * from "./quickConnect";
 export * from "./mediaCalls";
 export { HlsUrls } from "./hlsUrls";
 export * from "./deviceProfile";
+export * from "./jellyfinMediaServer";
