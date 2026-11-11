@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
 import {
   Codecs,
   deviceCapabilities,
@@ -286,6 +288,19 @@ describe("hls", () => {
     }
     expect(text).not.toMatch(/@/);
     expect(text.startsWith("https://media.example/")).toBe(true);
+  });
+});
+
+describe("address", () => {
+  test("an address that skipped its factory is refused before it can reach a URL", () => {
+    const forged = {
+      scheme: "Https",
+      host: "evil@x",
+      port: 443,
+      subpath: "",
+      viaFallback: false,
+    } as ServerAddress;
+    expect(() => new HlsUrls(forged, itemId(ITEM), null)).toThrow();
   });
 });
 

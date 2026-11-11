@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import {
+  checkServerAddress,
   Codecs,
   serverAddressBaseUrl,
   type DeviceCapabilities,
@@ -108,6 +109,8 @@ export class HlsUrls implements StreamUrls {
     item: ItemId,
     playSession: PlaySessionId | null,
   ) {
+    // A record that skipped `serverAddress()` must not reach the URL's authority.
+    checkServerAddress(address);
     this.address = address;
     this.item = item;
     this.playSession = playSession;
