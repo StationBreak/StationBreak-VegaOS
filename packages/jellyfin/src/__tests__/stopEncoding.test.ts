@@ -67,9 +67,16 @@ function secure(): ServerAddress {
 
 async function signedIn(
   t: Scripted,
-): Promise<{ media: MediaCalls; session: Session }> {
+): Promise<{ media: MediaCalls; session: Session; ids: { broken: boolean } }> {
   const probe = createProbe(t, 1000);
-  const ids = { deviceId: () => Promise.resolve("synthetic-device") };
+  const ids = {
+    broken: false,
+    deviceId(): Promise<string> {
+      return this.broken
+        ? Promise.reject(new Error("secret-device-id"))
+        : Promise.resolve("synthetic-device");
+    },
+  };
   const api = new ApiClient(
     t,
     probe,
@@ -89,7 +96,7 @@ async function signedIn(
     ),
   );
   if (resumed.kind !== "ok") throw new Error("setup");
-  return { media: new MediaCalls(api, ids), session: resumed.value };
+  return { media: new MediaCalls(api), session: resumed.value, ids };
 }
 
 function kindOf(result: ServerResult<unknown>): string {
@@ -149,42 +156,32 @@ describe("stopEncoding", () => {
     ).toBe("SessionExpired");
   });
 
-  test("a device id provider that throws is an unknown failure with no message kept", async () => {
+  test("the DeviceId in the query is the one the header is signed with, from the one provider", async () => {
     const t = new Scripted();
-    const { session } = await signedIn(t);
-    const failing = new MediaCalls(
-      new ApiClient(
-        t,
-        createProbe(t, 1000),
-        { deviceId: () => Promise.resolve("synthetic-device") },
-        clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
-        1000,
-      ),
-      { deviceId: () => Promise.reject(new Error("secret-device-id")) },
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Videos/ActiveEncodings`, reply(204));
+    await media.stopEncoding(session, playSessionId(SESSION));
+    const sent = t.requests.at(-1);
+    expect(new URL(sent?.url ?? BASE).searchParams.get("DeviceId")).toBe(
+      "synthetic-device",
     );
-    const r = await failing.stopEncoding(session, playSessionId(SESSION));
+    expect(JSON.stringify(sent?.headers)).toContain(
+      'DeviceId=\\"synthetic-device\\"',
+    );
+  });
+
+  test("a device id provider that throws is an unknown failure with no message kept, and nothing is sent", async () => {
+    const t = new Scripted();
+    const { media, session, ids } = await signedIn(t);
+    ids.broken = true;
+    const before = t.requests.length;
+    const r = await media.stopEncoding(session, playSessionId(SESSION));
     expect(r).toEqual({
       kind: "failure",
       error: { kind: "Unknown", causes: [] },
     });
     expect(JSON.stringify(r)).not.toContain("secret");
-  });
-
-  test("a MediaCalls built without a device id provider can't stop an encode", async () => {
-    const t = new Scripted();
-    const { session } = await signedIn(t);
-    const bare = new MediaCalls(
-      new ApiClient(
-        t,
-        createProbe(t, 1000),
-        { deviceId: () => Promise.resolve("synthetic-device") },
-        clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
-        1000,
-      ),
-    );
-    await expect(
-      bare.stopEncoding(session, playSessionId(SESSION)),
-    ).rejects.toThrow();
+    expect(t.requests.length).toBe(before);
   });
 });
 

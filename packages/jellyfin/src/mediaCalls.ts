@@ -8,7 +8,6 @@ import {
   ok,
   playbackInfo,
   type Instant,
-  type DeviceIdProvider,
   type ItemDetails,
   type PlaySessionId,
   type ItemId,
@@ -114,10 +113,7 @@ const IDS_PER_REQUEST = 50;
  * server text is kept in an error.
  */
 export class MediaCalls {
-  constructor(
-    private readonly api: ApiClient,
-    private readonly deviceIds: DeviceIdProvider | null = null,
-  ) {}
+  constructor(private readonly api: ApiClient) {}
 
   /**
    * The video-capable libraries (`GET /UserViews`). `includeHidden`: a library hidden from the server's home screen is
@@ -450,19 +446,21 @@ export class MediaCalls {
 
   /**
    * Tells the server to stop the transcode it runs for `playSession` and free its files (`DELETE
-   * Videos/ActiveEncodings`). An encode that is already gone (a 404) is what was wanted, so it is success. Needs the
-   * device id provider the media server was built with: a `MediaCalls` made without one can't call this.
+   * Videos/ActiveEncodings`). The device id comes from the same provider the client signs with, so it names the device
+   * the encode was started for. It travels in the query, as the Jellyfin API requires: it is an install identifier,
+   * not a credential, but it will show in proxy and server access logs, so it must not be copied into other calls.
+   *
+   * An encode that is already gone (a 404) counts as success, as in the reference. A 404 can also come from a wrong
+   * proxy path or a server without the route, so `ok` is not proof the server freed anything: a caller must not rely
+   * on it for more than "nothing more to do from here".
    */
   async stopEncoding(
     session: Session,
     playSession: PlaySessionId,
   ): Promise<ServerResult<void>> {
-    if (this.deviceIds === null) {
-      throw new Error("stopEncoding needs a device id provider");
-    }
     let deviceId: string;
     try {
-      deviceId = await this.deviceIds.deviceId();
+      deviceId = await this.api.deviceId();
     } catch {
       // The provider's message could hold the id: none is kept.
       return failure({ kind: "Unknown", causes: [] });

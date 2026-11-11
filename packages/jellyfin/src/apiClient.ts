@@ -111,6 +111,14 @@ export class ApiClient {
     }
   }
 
+  /**
+   * The device id this client signs its calls with, from the one provider it holds. A call that must put the id
+   * somewhere else (`stopEncoding`'s query) asks here, so it can never name another device than the header does.
+   */
+  deviceId(): Promise<string> {
+    return this.deviceIds.deviceId();
+  }
+
   /** Records that `session` was just issued by, or confirmed against, the server at its address. */
   remember(session: Session): void {
     if (!this.isBoundExactly(session)) {
@@ -213,7 +221,8 @@ export class ApiClient {
           token,
         ),
       };
-      // Only a POST carries a body (and so a content type); a GET and a DELETE send none.
+      // Only a POST carries a body (and so a content type); a GET and a DELETE send none. (The Kotlin sends an empty body
+      // with everything but a GET; `fetch` is happy with none on a DELETE, and the server reads none the same.)
       const body = endpoint.method === "POST" ? (endpoint.body ?? "") : null;
       if (body !== null) {
         headers["Content-Type"] = "application/json; charset=utf-8";
