@@ -8,25 +8,22 @@
  * ceiling.
  */
 
+import { RATING_TIERS } from "./vocabulary";
+
 interface LadderEntry {
   readonly spelling: string;
   readonly rank: number;
 }
 
-/** The ladder: rank 0 (most permissive) to rank 7 (least permissive). */
+/**
+ * The ladder: rank 0 (most permissive) to rank 7 (least permissive). Built from the one ladder in `./vocabulary`
+ * (`RATING_TIERS`, whose names are the reader's `RATINGS`), so the names a rules file may use as a ceiling and the
+ * names ranked here can never drift apart.
+ */
 const LADDER: ReadonlyArray<{
   readonly rank: number;
   readonly ratings: ReadonlyArray<string>;
-}> = [
-  { rank: 0, ratings: ["TV-Y", "TV-G", "G", "Approved"] },
-  { rank: 1, ratings: ["TV-Y7", "TV-Y7-FV"] },
-  { rank: 2, ratings: ["TV-PG", "PG"] },
-  { rank: 3, ratings: ["PG-13"] },
-  { rank: 4, ratings: ["TV-14"] },
-  { rank: 5, ratings: ["R"] },
-  { rank: 6, ratings: ["TV-MA", "NC-17"] },
-  { rank: 7, ratings: ["TV-X", "TV-AO"] },
-];
+}> = RATING_TIERS.map((ratings, rank) => ({ rank, ratings }));
 
 /** Ladder spellings keyed by their upper-cased form. */
 const LADDER_BY_KEY: ReadonlyMap<string, LadderEntry> = (() => {
