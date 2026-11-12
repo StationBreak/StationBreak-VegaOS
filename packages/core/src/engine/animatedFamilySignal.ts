@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { RuleItem, RuleSeries } from "../model/types";
 import { ruleItemFoldedGenres, ruleSeriesFoldedGenres } from "../model/types";
+import { isBlank, trimWhitespace } from "../model/kotlinText";
 import { normaliseRating } from "../rules/rating";
 
 /** The distance from an ASCII capital to its small letter, `'a' - 'A'`. */
@@ -92,43 +93,4 @@ function upperAscii(text: string): string {
         : text[i];
   }
   return out;
-}
-
-// Kotlin's `Char.isWhitespace`: the Unicode space separators except the non-breaking ones (U+00A0, U+2007, U+202F),
-// the line and paragraph separators, tab, line feed, vertical tab, form feed, carriage return and U+001C to U+001F. A
-// fixed table, not the platform's `\s`, which takes the non-breaking spaces too.
-const WHITESPACE_RANGES: readonly (readonly [number, number])[] = [
-  [0x0009, 0x000d],
-  [0x001c, 0x001f],
-  [0x0020, 0x0020],
-  [0x1680, 0x1680],
-  [0x2000, 0x2006],
-  [0x2008, 0x200a],
-  [0x2028, 0x2029],
-  [0x205f, 0x205f],
-  [0x3000, 0x3000],
-];
-
-function isWhitespace(code: number): boolean {
-  for (const [low, high] of WHITESPACE_RANGES) {
-    if (code >= low && code <= high) return true;
-  }
-  return false;
-}
-
-/** Kotlin's `String.isBlank()`: every code unit is whitespace. */
-function isBlank(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    if (!isWhitespace(text.charCodeAt(i))) return false;
-  }
-  return true;
-}
-
-/** Kotlin's `String.trim()`: both ends lose their whitespace, by the same table. */
-function trimWhitespace(text: string): string {
-  let start = 0;
-  let end = text.length;
-  while (start < end && isWhitespace(text.charCodeAt(start))) start++;
-  while (end > start && isWhitespace(text.charCodeAt(end - 1))) end--;
-  return text.slice(start, end);
 }

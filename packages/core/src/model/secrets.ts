@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { isBlank } from "./kotlinText";
 import { ModelError } from "./types";
 
 /**
@@ -7,38 +8,6 @@ import { ModelError } from "./types";
  * the instance so that printing, spreading or serialising one cannot reveal it. `reveal()` is the one way to read
  * it, and only the header builder, the session serialiser and the Quick Connect request may call it.
  */
-
-/** Kotlin's `Char.isWhitespace`, so "blank" means what it means to Kotlin and not to JavaScript's `trim`. */
-function isWhitespace(code: number): boolean {
-  switch (code) {
-    case 0x09:
-    case 0x0a:
-    case 0x0b:
-    case 0x0c:
-    case 0x0d:
-    case 0x20:
-    case 0x1680:
-    case 0x205f:
-    case 0x3000:
-      return true;
-    default:
-      return (
-        (code >= 0x1c && code <= 0x1f) ||
-        (code >= 0x2000 && code <= 0x2006) ||
-        (code >= 0x2008 && code <= 0x200a) ||
-        code === 0x2028 ||
-        code === 0x2029
-      );
-  }
-}
-
-/** Kotlin's `CharSequence.isBlank`. */
-function isBlank(text: string): boolean {
-  for (let index = 0; index < text.length; index++) {
-    if (!isWhitespace(text.charCodeAt(index))) return false;
-  }
-  return true;
-}
 
 /** Kotlin's `String.hashCode`, so an equal secret hashes equally. */
 function stringHash(text: string): number {
