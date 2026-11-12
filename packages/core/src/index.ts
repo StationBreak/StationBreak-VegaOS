@@ -37,6 +37,11 @@ export * from "./ports/mediaServerError";
 export * from "./ports/serverResult";
 export * from "./ports/deviceId";
 export * from "./model/ids";
+export {
+  isWhitespace,
+  trimEndWhitespace,
+  trimWhitespace,
+} from "./model/kotlinText";
 export { classifyHost, type HostClass } from "./model/hostClassifier";
 export { concealObject } from "./model/concealed";
 export type { QuickConnectState } from "./ports/quickConnectState";
