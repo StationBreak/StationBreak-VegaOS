@@ -15,7 +15,7 @@ values:
 - Tests: the matching files under `core/engine/src/commonTest`, and `core/testing`'s `SyntheticLibrary`.
 - ADRs: 0019 (kid hold), 0020 (grown-up hold), 0023 (lineup curation, `curation-1`).
 
-Version names (`kid-hold-2`, `curation-1`, catalog 3, …) must match the reference so a mismatch is visible.
+Version names (`kid-hold-3`, `grown-up-hold-2`, `curation-1`, catalog 3, …) must match the reference so a mismatch is visible.
 
 **Done when:** the ported engine tests pass and, for `SyntheticLibrary`, the planned lineup (channel IDs, numbers,
 recipe keys, seeds) and one day of every channel match the reference's output exactly. Generating that reference
