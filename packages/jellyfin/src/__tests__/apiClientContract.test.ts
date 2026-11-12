@@ -210,6 +210,15 @@ describe("per-call transport gating", () => {
       "Startup/User",
       "Users/0123/Password",
       "users/0123/EASYPASSWORD",
+      "Users/Password",
+      "USERS/password",
+      "jf/users/PASSWORD",
+      "Users/0123/Authenticate",
+      "users/0123/AUTHENTICATE",
+      "LiveTv/ListingProviders",
+      "livetv/LISTINGPROVIDERS",
+      "QuickConnect/Authorize",
+      "quickconnect/authorize",
     ];
     for (const path of paths) {
       expect(() => postEndpoint(path, "{}", "none")).toThrow(RangeError);
@@ -217,6 +226,52 @@ describe("per-call transport gating", () => {
       expect(() => deleteEndpoint(path)).toThrow(RangeError);
     }
     expect(() => postEndpoint("Users/Me")).not.toThrow();
+  });
+
+  test("new denylisted routes, hand-built in any case, are refused unsent on a strip-only transport", async () => {
+    const t = new Recording(undefined, true);
+    const { api } = client(t, { allowBodySecretOverHttpsOnly: true });
+    for (const path of [
+      "users/password",
+      "USERS/PASSWORD",
+      "Users/0123/authenticate",
+      "livetv/listingproviders",
+      "LiveTv/ListingProviders",
+    ]) {
+      const hand = {
+        method: "POST",
+        path,
+        query: [],
+        body: "{}",
+        secret: "authHeader",
+      } as unknown as Endpoint;
+      expect(await run(api, hand)).toBe("TransportUnsafe");
+    }
+    expect(t.requests.length).toBe(0);
+  });
+
+  test("a path segment with a non-ASCII character or a percent sign is refused", async () => {
+    for (const path of [
+      "Users/\u0130",
+      "Items/%41",
+      "caf\u00e9/x",
+      "a/%2e%2e",
+    ]) {
+      expect(() => getEndpoint(path)).toThrow(RangeError);
+      expect(() => postEndpoint(path)).toThrow(RangeError);
+      expect(() => deleteEndpoint(path)).toThrow(RangeError);
+      const t = new Recording(true);
+      const { api } = client(t);
+      const hand = {
+        method: "GET",
+        path,
+        query: [],
+        body: null,
+        secret: "authHeader",
+      } as unknown as Endpoint;
+      expect(await run(api, hand)).toBe("InvalidAddress");
+      expect(t.requests.length).toBe(0);
+    }
   });
 
   test("a mislabelled denylisted route needs refuses-redirects, even as Quick Connect with the option", async () => {
@@ -366,6 +421,25 @@ describe("what a token call sends", () => {
       expect(r.body ?? "").not.toContain(TOKEN);
     }
   });
+});
+
+test("resume on a transport with neither flag sends nothing and records no binding", async () => {
+  const t = new Recording();
+  const { auth, api } = client(t);
+  const result = await auth.resume(
+    storedSession(
+      userId("user0001"),
+      new AccessToken(TOKEN),
+      serverId(SERVER_ID),
+      SECURE,
+      null,
+    ),
+  );
+  expect(kindOf(result)).toBe("TransportUnsafe");
+  expect(t.requests.length).toBe(0);
+  // Once the transport could carry it, a binding would show as cleared: none was recorded.
+  (t as { refusesRedirects?: boolean }).refusesRedirects = true;
+  expect(api.isCleared(session())).toBe(false);
 });
 
 test("stored sessions still resume on a stripping transport", async () => {

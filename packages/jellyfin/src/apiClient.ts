@@ -70,11 +70,19 @@ function bodySecretRoute(path: string): SignInKind | "other" | null {
   const tail = (count: number): string =>
     segments.slice(Math.max(0, segments.length - count)).join("/");
   if (tail(2) === "users/authenticatebyname") return "password";
+  // The older per-user route, `Users/{id}/Authenticate`, takes a `pw` query.
+  if (segments.length >= 3) {
+    const [head, , last] = segments.slice(-3);
+    if (head === "users" && last === "authenticate") return "other";
+  }
   if (tail(2) === "users/authenticatewithquickconnect") return "quickConnect";
   if (
     tail(2) === "users/forgotpassword" ||
     tail(3) === "users/forgotpassword/pin" ||
     tail(2) === "users/new" ||
+    tail(2) === "users/password" ||
+    tail(2) === "livetv/listingproviders" ||
+    tail(2) === "quickconnect/authorize" ||
     tail(2) === "startup/user"
   ) {
     return "other";
@@ -89,7 +97,16 @@ function bodySecretRoute(path: string): SignInKind | "other" | null {
   return null;
 }
 
+/** A path segment of plain ASCII with no `%`: paths are chosen in code and ids are hex, so nothing else is ever needed. */
+function plainSegment(segment: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /^[\x00-\x7f]*$/.test(segment) && !segment.includes("%");
+}
+
 function refuseBodySecretPath(path: string): void {
+  if (!path.split("/").every(plainSegment)) {
+    throw new RangeError("A path is plain ASCII with no percent signs");
+  }
   if (bodySecretRoute(path) !== null) {
     throw new RangeError("A body-secret call needs a body-secret builder");
   }
@@ -191,6 +208,7 @@ function failed<T>(error: MediaServerError): ServerResult<T> {
 function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
   const segments = endpoint.path.split("/");
   if (segments.some((s) => s === "" || s === "." || s === "..")) return null;
+  if (!segments.every(plainSegment)) return null;
   const path = segments.map((segment) => encodeURIComponent(segment)).join("/");
   const query = (endpoint.query ?? [])
     .map(
@@ -261,6 +279,10 @@ export class ApiClient {
    * (`QuickConnect/Enabled`, `Initiate`, `Connect`, which any transport allowed to carry a token call carries). Nothing
    * is sent to find out; a yes is never followed by a refusal for transport reasons.
    */
+  /**
+   * NOTE: this checks the TYPED address. Safety also relies on `sendUnbound` checking the RESOLVED address again, and on
+   * `decideRedirect` never moving `https` to `http`. Do not drop either check.
+   */
   signInAllowed(address: ServerAddress, kind: SignInKind): boolean {
     const signIn =
       kind === "password"
@@ -296,6 +318,11 @@ export class ApiClient {
         serverId: session.server.id,
       });
     }
+  }
+
+  /** Whether a token call (`authHeader`) may go to `address` on this transport. Nothing is sent to find out. */
+  tokenCallAllowed(address: ServerAddress): boolean {
+    return this.transportAllows(address, getEndpoint("Users/Me"));
   }
 
   /** Whether `session` may carry its token right now (cleartext gate, transport contract, binding), without sending. */

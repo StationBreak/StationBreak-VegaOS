@@ -82,6 +82,10 @@ export class Authenticator {
   }
 
   async resume(stored: StoredSession): Promise<ServerResult<Session>> {
+    // Before the probe and before any binding is recorded: this transport may be unable to carry a token at all.
+    if (!this.api.tokenCallAllowed(stored.address)) {
+      return failure({ kind: "TransportUnsafe", causes: [] });
+    }
     const reached = await this.reach(stored.address, stored.acknowledgement);
     if (reached.kind === "failure") return reached;
     const resolved = reached.value;
