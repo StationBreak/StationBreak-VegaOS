@@ -4,34 +4,42 @@ import {
   NO_LIBRARY,
   NO_NAMES,
   SERVER,
+  copyRecipe,
   recipeOf,
+  testCatalog,
 } from "../../../testing/catalogFixtures";
 import {
+  DAY_MS,
+  DAY_START_MS,
+  QUALIFYING_ITEMS,
+  channelOf,
+  copyChannel,
+  libraryOf,
+  nextDayStart,
+  planOf,
+  starterOf as starterOfChannel,
+  withChannel,
+} from "../../../testing/plannerFixtures";
+import {
+  createLineup,
   starterSource,
   starterWithPrevious,
   type ChannelSourceStarter,
+  type Lineup,
+  type LineupChannel,
+  type StarterInput,
 } from "../lineup";
+import { LineupDefaults } from "../lineupDefaults";
 import { isDayStart, rulesFor, withNewRules } from "../lineupRoll";
+import type { StarterCatalogView } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 
 // Ported from BoundaryRulesTest.kt: a change to what an unedited starter airs starts at the next day boundary (spec 23,
-// D1, F2). Only the cases that call `withNewRules` and `rulesFor` directly are here. The others plan a lineup with
-// `LineupPlanner.plan` or apply a `LineupEdit`, neither of which is ported; they come with those files. The last two
-// tests are new: they pin `isDayStart` and the planner-free half of the first Kotlin test.
+// D1, F2). The cases that need only `LineupPlanner` and `withNewRules` are here. `switchOnClearsLeavesAt` and
+// `anOnSetChangeRecordsTheBasisAtTheBoundary` apply a `LineupEdit`, and come with LineupEdits. The last test is new: it
+// pins `isDayStart`.
 
-const DAY_MS = 86_400_000n;
-const DAY_START_MS = 6n * 3_600_000n;
 const noon = 12n * 3_600_000n;
-
-function floorDiv(a: bigint, b: bigint): bigint {
-  const q = a / b;
-  return a % b !== 0n && a < 0n !== b < 0n ? q - 1n : q;
-}
-
-/** The first broadcast-day start (06:00 at offset 0) after `t`. */
-function nextDayStart(t: bigint): bigint {
-  return (floorDiv(t - DAY_START_MS, DAY_MS) + 1n) * DAY_MS + DAY_START_MS;
-}
 
 const boundary = nextDayStart(noon);
 
@@ -53,10 +61,96 @@ function starterOf(rules: ChannelRules): ChannelSourceStarter {
   return starterSource({ recipeKey: "alpha", edited: false, rules });
 }
 
+const keys = ["alpha", "bravo", "charlie", "delta", "echo"];
+const base = testCatalog(keys.map((k, i) => recipeOf(k, 110 + i * 10)));
+
+function fills(catalog: StarterCatalogView): Map<string, number> {
+  return new Map(
+    catalog.recipes.map((r) => [r.key, QUALIFYING_ITEMS] as const),
+  );
+}
+
+function first(): Lineup {
+  const lineup = planOf(null, libraryOf(fills(base)), base);
+  expect(lineup.finalised).toBe(true);
+  return lineup;
+}
+
+// A newer catalog whose "alpha" recipe is about another genre: the planner resolves it again.
+function changed(genreName = "other"): StarterCatalogView {
+  return testCatalog(
+    base.recipes.map((r) =>
+      r.key === "alpha"
+        ? recipeOf("alpha", 110, {
+            sources: [{ kind: "genre", name: genreName, extras: NO_EXTRAS }],
+          })
+        : r,
+    ),
+    { version: 2 },
+  );
+}
+
+function replan(
+  lineup: Lineup,
+  catalog: StarterCatalogView,
+  nowMs: bigint = noon,
+  boundaryMs: bigint = boundary,
+): Lineup {
+  return planOf(lineup, libraryOf(fills(catalog)), catalog, {
+    nowMs,
+    boundaryMs,
+  });
+}
+
+function startersOf(lineup: Lineup): ChannelSourceStarter[] {
+  return lineup.channels.flatMap((c) =>
+    c.source.kind === "starter" ? [c.source] : [],
+  );
+}
+
+// The Kotlin `LineupChannel.copy(source = ...)` of a starter.
+function withSource(
+  channel: LineupChannel,
+  source: ChannelSourceStarter,
+): LineupChannel {
+  return copyChannel(channel, { source });
+}
+
+function copyStarter(
+  source: ChannelSourceStarter,
+  changes: Partial<StarterInput>,
+): ChannelSourceStarter {
+  return starterSource({ ...source, ...changes });
+}
+
+// Today's catalog has 97 starters.
+const VIEWER_ON = 97;
+
 describe("BoundaryRules", () => {
+  it("aRulesChangeAppliesFromTheBoundary", () => {
+    const lineup = first();
+    const old = starterOfChannel(channelOf(lineup, "alpha")).rules;
+    const next = replan(lineup, changed());
+    const starter = starterOfChannel(channelOf(next, "alpha"));
+    expect(rulesFor(starter, boundary - 1n)).toEqual(old);
+    expect(rulesFor(starter, boundary).sources).toEqual(genre("other"));
+    expect(starter.rulesFromMs).toBe(boundary);
+    expect(starter.previousRules).toEqual(old);
+  });
+
   it("aSecondChangeBeforeTheBoundaryKeepsTheFirstPrevious", () => {
-    // The planner half of the Kotlin test is not ported; this is its direct `withNewRules` tail.
-    const old = rulesOf("alpha");
+    const lineup = first();
+    const old = starterOfChannel(channelOf(lineup, "alpha")).rules;
+    const once = replan(lineup, changed("one"));
+    const twice = replan(
+      once,
+      testCatalog(changed("two").recipes, { version: 3 }),
+      noon + 1_000n,
+    );
+    const starter = starterOfChannel(channelOf(twice, "alpha"));
+    expect(starter.previousRules).toEqual(old);
+    expect(starter.rules.sources).toEqual(genre("two"));
+    expect(starter.rulesFromMs).toBe(boundary);
     // Back to the previous rules before the boundary: nothing is pending any more.
     const back = starterWithPrevious(
       starterOf({ ...old, sources: genre("one") }),
@@ -67,17 +161,16 @@ describe("BoundaryRules", () => {
     expect(reverted.previousRules).toBeNull();
     expect(reverted.rulesFromMs).toBeNull();
     // A different change while one is pending keeps the first previous rules and replaces the current ones.
-    const twice = withNewRules(
+    const direct = withNewRules(
       back,
       { ...old, sources: genre("two") },
       noon,
       boundary,
     );
-    expect(twice.previousRules).toEqual(old);
-    expect(twice.rules.sources).toEqual(genre("two"));
-    expect(twice.rulesFromMs).toBe(boundary);
+    expect(direct.previousRules).toEqual(old);
+    expect(direct.rules.sources).toEqual(genre("two"));
+    expect(direct.rulesFromMs).toBe(boundary);
   });
-
   it("aChangeAfterTheBoundaryStartsAnotherOne", () => {
     const old = rulesOf("alpha");
     const first = starterWithPrevious(
@@ -135,19 +228,243 @@ describe("BoundaryRules", () => {
     ).toBe(source);
   });
 
-  it("aRulesChangeAppliesFromTheBoundary", () => {
-    // The planner half is not ported; the days either side of the boundary read as the Kotlin test expects.
-    const old = rulesOf("alpha");
-    const starter = withNewRules(
-      starterOf(old),
-      { ...old, sources: genre("other") },
-      noon,
+  it("unchangedRulesSetNoBoundary", () => {
+    const lineup = first();
+    const next = replan(lineup, testCatalog(base.recipes, { version: 2 }));
+    for (const channel of next.channels) {
+      if (channel.source.kind !== "starter") continue;
+      expect(channel.source.previousRules).toBeNull();
+      expect(channel.source.rulesFromMs).toBeNull();
+    }
+    expect(next.curationBasis).toBeNull();
+  });
+
+  it("thePlannerUsesTheBoundaryItIsGiven", () => {
+    const given = 3n * DAY_MS + DAY_START_MS;
+    const next = replan(first(), changed(), noon, given);
+    expect(starterOfChannel(channelOf(next, "alpha")).rulesFromMs).toBe(given);
+    // A starter the selection drops leaves at the boundary given (a themed catalog; "alpha" is empty now).
+    const themed = testCatalog(
+      base.recipes.map((r) =>
+        copyRecipe(r, {
+          ordering: "curated",
+          theme: {
+            anchors: [],
+            themeStudios: [],
+            format: null,
+            animeOnly: false,
+          },
+        }),
+      ),
+      { selectsByIdentity: true },
+    );
+    const lineup = planOf(null, libraryOf(fills(themed)), themed);
+    const emptied = libraryOf(new Map([...fills(themed), ["alpha", 0]]));
+    const dropped = planOf(lineup, emptied, themed, {
+      nowMs: noon,
+      boundaryMs: given,
+    });
+    expect(channelOf(dropped, "alpha").leavesAtMs).toBe(given);
+  });
+
+  // The viewer can switch on past the cap; the file is sized for LineupDefaults.CAP previous copies. Only the first CAP
+  // switched-on starters by number (override, else default; then recipe key) keep previous rules.
+  it("withMoreThanTheCapOnOnlyTheLowestNumberedKeepPreviousRules", () => {
+    const recipes = Array.from({ length: VIEWER_ON }, (_, i) =>
+      recipeOf(`r${String(i).padStart(2, "0")}`, 101 + i),
+    );
+    const catalog = testCatalog(recipes);
+    const fillMap = new Map(
+      recipes.map((r) => [r.key, QUALIFYING_ITEMS] as const),
+    );
+    const firstPlan = planOf(null, libraryOf(fillMap), catalog);
+    // Every starter switched on by the viewer; the last one renumbered to 100, so it sorts first.
+    const lastId = `starter:${(recipes[recipes.length - 1] as { key: string }).key}`;
+    const allOn = createLineup({
+      ...firstPlan,
+      channels: firstPlan.channels.map((c) => {
+        if (c.source.kind !== "starter") return c;
+        const on = copyChannel(c, { state: "on", chosenByViewer: true });
+        return c.id.value === lastId
+          ? copyChannel(on, { numberOverride: 100 })
+          : on;
+      }),
+    });
+    const starters = allOn.channels.filter((c) => c.source.kind === "starter");
+    expect(starters.filter((c) => c.state === "on").length).toBe(VIEWER_ON);
+    const numberOf = (c: LineupChannel): number =>
+      (c.numberOverride ?? c.defaultNumber) as number;
+    const lowest = new Set(
+      [...starters]
+        .sort((a, b) => numberOf(a) - numberOf(b))
+        .slice(0, LineupDefaults.CAP)
+        .map((c) => c.id.value),
+    );
+    expect(lowest.has(lastId)).toBe(true);
+
+    // A same-day re-resolve of every starter.
+    const genreNew = genre("new");
+    const v2 = testCatalog(
+      recipes.map((r) => recipeOf(r.key, r.number, { sources: genreNew })),
+      { version: 2 },
+    );
+    const next = replan(allOn, v2);
+    const kept = next.channels.filter(
+      (c) => c.source.kind === "starter" && c.source.previousRules !== null,
+    );
+    expect(new Set(kept.map((c) => c.id.value))).toEqual(lowest);
+    // "every starter takes the new rules"
+    for (const s of startersOf(next)) expect(s.rules.sources).toEqual(genreNew);
+
+    // Every plan drops previous rules beyond the cap, even one that resolves nothing again.
+    const stale = rulesOf("r00");
+    const allStale = createLineup({
+      ...allOn,
+      channels: allOn.channels.map((c) =>
+        c.source.kind === "starter"
+          ? withSource(c, starterWithPrevious(c.source, stale, boundary))
+          : c,
+      ),
+    });
+    const quiet = planOf(
+      allStale,
+      libraryOf(fillMap, { collectionsSynced: false }),
+      catalog,
+      { nowMs: noon, boundaryMs: boundary },
+    );
+    const stillKept = quiet.channels.filter(
+      (c) => c.source.kind === "starter" && c.source.previousRules !== null,
+    );
+    expect(new Set(stillKept.map((c) => c.id.value))).toEqual(lowest);
+    // A plan with nothing to drop keeps each starter the same instance.
+    const again = planOf(
+      quiet,
+      libraryOf(fillMap, { collectionsSynced: false }),
+      catalog,
+      { nowMs: noon, boundaryMs: boundary },
+    );
+    quiet.channels.forEach((before, i) => {
+      if (before.source.kind === "starter") {
+        expect(again.channels[i]).toBe(before);
+      }
+    });
+  });
+
+  it("aShelvedStarterSwitchedOnTakesItsNewRulesAtOnce", () => {
+    const shelved = withChannel(first(), "alpha", (c) =>
+      copyChannel(c, { state: "shelf" }),
+    );
+    const catalog = changed("bravo");
+    const next = channelOf(replan(shelved, catalog), "alpha");
+    expect(next.state).toBe("on");
+    const nextStarter = starterOfChannel(next);
+    expect(nextStarter.previousRules).toBeNull();
+    expect(nextStarter.rulesFromMs).toBeNull();
+    expect(rulesFor(nextStarter, noon).sources).toEqual(genre("bravo"));
+    // A starter that stays on keeps today's rules until the boundary.
+    const stays = starterOfChannel(
+      channelOf(replan(first(), catalog), "alpha"),
+    );
+    expect(stays.rulesFromMs).toBe(boundary);
+  });
+
+  // The lineup file is sized for the keepers' previous copies (`STARTER_RULES_BUDGET_BYTES`): a re-resolve over a full
+  // shelf leaves previous rules on switched-on starters, and on hidden ones (the leftovers withhold their pools under
+  // their rules for the day, Task 23), never on a starter that waits on the shelf.
+  it("aReResolveLeavesPreviousRulesOnlyOnSwitchedOnAndWithholdingStarters", () => {
+    const firstPlan = first();
+    const stale = starterOfChannel(channelOf(firstPlan, "alpha")).rules;
+
+    // Bravo waits on the shelf with no number (so it is not switched on), charlie and delta are hidden; each still
+    // carries previous rules from earlier in the day, as a starter switched off after a re-resolve does.
+    const staleAs = (channel: LineupChannel, state: LineupChannel["state"]) =>
+      copyChannel(channel, {
+        state,
+        source: starterWithPrevious(starterOfChannel(channel), stale, boundary),
+      });
+    let lineup = withChannel(firstPlan, "bravo", (c) =>
+      copyChannel(staleAs(c, "shelf"), { defaultNumber: null }),
+    );
+    lineup = withChannel(lineup, "charlie", (c) => staleAs(c, "userHidden"));
+    lineup = withChannel(lineup, "delta", (c) => staleAs(c, "userHidden"));
+    const genreNew = genre("new");
+    const catalog = testCatalog(
+      base.recipes.map((r) => recipeOf(r.key, r.number, { sources: genreNew })),
+      { version: 2 },
+    );
+
+    const next = replan(lineup, catalog);
+
+    for (const channel of next.channels) {
+      if (channel.source.kind !== "starter") continue;
+      // `${channel.id.value} has them`
+      expect(channel.source.rules.sources).toEqual(genreNew);
+    }
+    // "a starter on the air waits for the boundary"
+    expect(starterOfChannel(channelOf(next, "alpha")).rulesFromMs).toBe(
       boundary,
     );
-    expect(rulesFor(starter, boundary - 1n)).toEqual(old);
-    expect(rulesFor(starter, boundary).sources).toEqual(genre("other"));
-    expect(starter.rulesFromMs).toBe(boundary);
-    expect(starter.previousRules).toEqual(old);
+    const bravo = starterOfChannel(channelOf(next, "bravo"));
+    // "a shelved starter airs and withholds nothing: it takes them now"
+    expect(bravo.previousRules).toBeNull();
+    expect(bravo.rulesFromMs).toBeNull();
+    for (const key of ["charlie", "delta"]) {
+      const hidden = starterOfChannel(channelOf(next, key));
+      // `${key} withholds today what it withheld before`
+      expect(rulesFor(hidden, noon)).toEqual(stale);
+      expect(hidden.rulesFromMs).toBe(boundary);
+    }
+    const notOn = next.channels.filter(
+      (c) => c.state !== "on" && c.source.kind === "starter",
+    );
+    expect(
+      new Set(notOn.map((c) => c.id.value.slice(c.id.value.indexOf(":") + 1))),
+    ).toEqual(new Set(["bravo", "charlie", "delta"]));
+    // A plan that resolves nothing again (no newer catalog; a hidden starter is not re-hinted) keeps them.
+    const quiet = replan(lineup, testCatalog(base.recipes, { version: 1 }));
+    expect(starterOfChannel(channelOf(quiet, "charlie")).previousRules).toEqual(
+      stale,
+    );
+    expect(starterOfChannel(channelOf(quiet, "delta")).previousRules).toEqual(
+      stale,
+    );
+    expect(
+      starterOfChannel(channelOf(quiet, "bravo")).previousRules,
+    ).toBeNull();
+  });
+
+  it("backToBackAndResetApplyAtOnce", () => {
+    const lineup = first();
+    const old = withChannel(lineup, "alpha", (c) => {
+      const source = starterOfChannel(c);
+      return withSource(
+        c,
+        copyStarter(source, {
+          rules: {
+            ...source.rules,
+            timing: { ...source.rules.timing, alignToGrid: null },
+          },
+        }),
+      );
+    });
+    const fixed = starterOfChannel(
+      channelOf(
+        replan(old, testCatalog(base.recipes, { version: 1 })),
+        "alpha",
+      ),
+    );
+    expect(fixed.rules.timing.alignToGrid).toBe(false);
+    expect(fixed.previousRules).toBeNull();
+    // A reset plans from nothing: no starter carries previous rules.
+    const pending = replan(lineup, changed());
+    expect(
+      starterOfChannel(channelOf(pending, "alpha")).previousRules,
+    ).not.toBeNull();
+    const reset = planOf(null, libraryOf(fills(changed())), changed(), {
+      nowMs: noon,
+      boundaryMs: boundary,
+    });
+    expect(startersOf(reset).every((s) => s.previousRules === null)).toBe(true);
   });
 
   it("aDayStartIsAWholeEpochFromTheBroadcastDayStart", () => {
