@@ -129,19 +129,34 @@ export function ratingRank(input: string | null | undefined): number | null {
   return entry === null ? null : entry.rank;
 }
 
+const LADDER_NAMES: ReadonlySet<string> = new Set(
+  LADDER.flatMap((tier) => [...tier.ratings]),
+);
+
+/**
+ * The rank of the ceiling `maxRating`, which must be a ladder name in its exact spelling: a reader has already rejected
+ * a file with anything else, so a different value here is a bug and throws `RangeError` instead of being read as "no
+ * ceiling" (the Kotlin `requireNotNull`).
+ */
+function ceilingRank(maxRating: string): number {
+  const rank = LADDER_NAMES.has(maxRating) ? ratingRank(maxRating) : null;
+  if (rank === null)
+    throw new RangeError("The rating ceiling is not on the ladder");
+  return rank;
+}
+
 /**
  * Whether a movie's rating passes a ceiling.
  *
- * A null ceiling admits everything. Otherwise the rating must have a rank at
- * or below the ceiling's rank; a ceiling with no rank admits nothing.
+ * A null ceiling admits everything. Otherwise the ceiling must be a ladder name in its exact spelling (anything else
+ * throws `RangeError`), and the rating must have a rank at or below the ceiling's rank.
  */
 export function isMovieEligible(
   rating: string | null,
   maxRating: string | null,
 ): boolean {
   if (maxRating === null) return true;
-  const ceiling = ratingRank(maxRating);
-  if (ceiling === null) return false;
+  const ceiling = ceilingRank(maxRating);
   const rank = ratingRank(rating);
   if (rank === null) return false;
   return rank <= ceiling;
@@ -172,6 +187,8 @@ export function isEpisodeEligible(
   maxRating: string | null,
 ): boolean {
   if (maxRating === null) return true;
+  // A bad ceiling throws whatever the series is.
+  ceilingRank(maxRating);
 
   if (series.state === "unknown") return false;
   if (series.state === "none") return isMovieEligible(own, maxRating);

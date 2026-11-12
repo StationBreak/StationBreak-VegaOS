@@ -99,3 +99,20 @@ export function copyRules(
   checkChannelRules(copy);
   return copy;
 }
+
+/** A number written exactly as `text` in a tree's JSON, for a spelling such as `60.0` that a JS number cannot keep. */
+export class RawNumber {
+  readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
+/** The compact JSON text of `tree`, with each `RawNumber` written as its own text. */
+export function textWithRaw(tree: Record<string, unknown>): string {
+  const marked = JSON.stringify(tree, (_key, value: unknown) =>
+    value instanceof RawNumber ? `@@raw:${value.text}@@` : value,
+  );
+  return marked.replace(/"@@raw:(.*?)@@"/g, "$1");
+}
