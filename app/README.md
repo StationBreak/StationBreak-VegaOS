@@ -11,11 +11,34 @@ Package id `tv.stationbreak.app`, manifest title "StationBreak". React Native 0.
 
 ## What it does now
 
-Sign in to a Jellyfin 12 server (address, user name, password; D-pad friendly), hold the session in memory, page the
-user's libraries into a `RuleSnapshot`, plan the lineup, build today's channel days and list the channels. "Use demo
-data" keeps the synthetic path below. Quick Connect is not in this slice (TODO #8). The token lives in memory only, for
-the life of the process, until issue #60 decides where it may be kept; sign-out drops it. On a Vega device a password
-sign-in is refused by the client (`TransportUnsafe`): Vega's `fetch` cannot refuse redirects (issues #46, #47).
+Sign in to a Jellyfin 12 server, hold the session in memory, page the user's libraries into a `RuleSnapshot`, plan the
+lineup, build today's channel days and list the channels. "Use demo data" keeps the synthetic path below. The token
+lives in memory only, for the life of the process, until issue #60 decides where it may be kept; sign-out drops it.
+
+The sign-in screen offers only what the client allows for the typed address (`SessionService.availability`, which asks
+`JellyfinMediaServer.signInAllowed`): password fields and button, a Quick Connect button, or one line saying that
+signing in is not available for that address on this device yet. In a **release build nothing can sign in**: Vega's
+`fetch` follows redirects and cannot be told not to (`docs/spikes/vega-device-checks.md`), so the client refuses a
+password sign-in (`TransportUnsafe`) and Quick Connect waits on measurements from a stick (issues #46, #47). Use "Use
+demo data".
+
+### The debug-only sign-in path (issue #46)
+
+A first demo on the Vega Virtual Device needs a session, so a **debug build only** (`__DEV__`) switches on two
+allowances, in one place, `src/session/client.ts` (`debugClientOptions`, driven by the single constant `DEBUG_BUILD`):
+
+1. Quick Connect over `https` (`allowBodySecretOverHttpsOnly`), on the strength of the virtual-device redirect
+   measurements, not of a stick: stick measurements are still owed. Type the `https://` address.
+2. Password sign-in over `http` to the host `10.0.2.2` only (`debugPasswordSignInToEmulatorHost`), any port: where the
+   virtual device reaches a throwaway test server (`tools/throwaway-server/`, synthetic media, generated throwaway
+   credentials). Type `http://10.0.2.2:<port>`. No other host, name, IPv6 address or pattern is accepted, and every
+   other credential route stays refused. The cleartext step of the sign-in still applies.
+
+The screen shows a "Debug build" line when these are on. A release build does not have them: Metro bundles Release
+with `__DEV__` false (`react-native build-vega --build-type Release` bundles with `dev: false`; the built Release
+bundle contains `DEBUG_BUILD = false`, the Debug one `__DEV__`), the options object is empty, and a test
+(`client.test.ts`) proves a release configuration cannot sign in with a password to any address and that no other
+source file can switch an allowance on. Never use a real server, account or password with a debug build.
 
 The synthetic path, as it was:
 

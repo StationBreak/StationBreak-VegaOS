@@ -6,8 +6,11 @@ export {
 export { watchSessions } from "./watchSessions";
 export {
   SessionService,
+  type QuickConnectRun,
+  type QuickConnectView,
+  type SignInAvailability,
   type SignInInput,
   type SignInOutcome,
 } from "./sessionService";
-export { createMediaServer } from "./client";
+export { createMediaServer, DEBUG_BUILD } from "./client";
 export { errorText } from "./errorText";

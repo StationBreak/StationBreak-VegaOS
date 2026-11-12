@@ -7,6 +7,7 @@ import { InMemorySecretStore } from "@stationbreak/core/src/ports/secretStore";
 import {
   createFetchTransport,
   JellyfinMediaServer,
+  type JellyfinMediaServerOptions,
   type RawTransport,
 } from "@stationbreak/jellyfin";
 
@@ -21,12 +22,43 @@ export const CLIENT_IDENTITY = clientIdentity(
 );
 
 /**
+ * The ONE build-time switch for the debug-only sign-in allowances (issue #46). It is the bundler's `__DEV__`, which
+ * Metro sets from the build type: `react-native build-vega --build-type Debug` bundles with `dev: true` and Release
+ * with `dev: false` (the Vega CLI platform's `common/bundle.js`), so in a release bundle this is the literal `false`.
+ * Nothing else in the app turns an allowance on; `client.test.ts` fails if another source file names one.
+ */
+export const DEBUG_BUILD: boolean = __DEV__;
+
+/**
+ * What the debug build adds to the client, and what a release build does not (an empty object: not a `false`, nothing
+ * set). Both are justified by the Vega Virtual Device measurements in `docs/spikes/vega-device-checks.md`, NOT by a
+ * Fire TV stick: stick measurements are still owed (issue #46).
+ *
+ * - `allowBodySecretOverHttpsOnly`: Quick Connect sign-in over `https` through the platform's `fetch`, which follows
+ *   redirects, on the strength of the virtual device dropping `Authorization` on every cross-origin hop. A
+ *   followed redirect could still carry the body; that residual is accepted for debug builds only.
+ * - `debugPasswordSignInToEmulatorHost`: password sign-in over `http` to the literal host `10.0.2.2` only, where the
+ *   virtual device reaches a throwaway test server (synthetic media, generated throwaway credentials).
+ */
+export function debugClientOptions(
+  debugBuild: boolean,
+): JellyfinMediaServerOptions {
+  return debugBuild
+    ? {
+        allowBodySecretOverHttpsOnly: true,
+        debugPasswordSignInToEmulatorHost: true,
+      }
+    : {};
+}
+
+/**
  * The transport over the platform's `fetch`, with the two redirect flags the package asks the wiring to set after a
  * device test.
  *
  * - `redirectsRefusedOnDevice` stays FALSE. Vega's `fetch` follows redirects and ignores `redirect: "manual"`
  *   (docs/spikes/vega-device-checks.md), so a password sign-in is refused by the client (`TransportUnsafe`) until a
- *   transport that can refuse a redirect exists (issues #46, #47). Do not set it to get past that.
+ *   transport that can refuse a redirect exists (issues #46, #47). Do not set it to get past that. A debug build gets
+ *   password sign-in to `10.0.2.2` through `debugClientOptions`, not through this flag.
  * - `redirectsStripAuthorizationOnDevice` is true on the strength of that spike: on the Vega Virtual Device (SDK
  *   2.0.13986, x86_64) every cross-origin redirect dropped the standard `Authorization` header, and `response.url`
  *   was the final URL. That is the emulator, not a Fire TV stick: repeat the redirect checks on a stick before a
@@ -53,6 +85,12 @@ export function memoryDeviceIds(): DeviceIdProvider {
 export function createMediaServer(
   transport: RawTransport = createAppTransport(),
   deviceIds: DeviceIdProvider = memoryDeviceIds(),
+  debugBuild: boolean = DEBUG_BUILD,
 ): JellyfinMediaServer {
-  return new JellyfinMediaServer(transport, deviceIds, CLIENT_IDENTITY);
+  return new JellyfinMediaServer(
+    transport,
+    deviceIds,
+    CLIENT_IDENTITY,
+    debugClientOptions(debugBuild),
+  );
 }

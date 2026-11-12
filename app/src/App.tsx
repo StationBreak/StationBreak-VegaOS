@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { errorText } from "./session/errorText";
 import {
   createMediaServer,
+  DEBUG_BUILD,
   SessionHolder,
   SessionService,
   watchSessions,
@@ -169,6 +170,14 @@ export const App = () => {
     return outcome;
   };
 
+  // Quick Connect also yields a session through the holder, so it must be wanted while it runs.
+  const quickConnect = (
+    ...args: Parameters<SessionService["quickConnect"]>
+  ) => {
+    awaitingSignIn.current = true;
+    return service.quickConnect(...args);
+  };
+
   const leave = (run: LineupResult | null) => {
     awaitingSignIn.current = false;
     if (run !== null && run.source === "server") {
@@ -183,6 +192,9 @@ export const App = () => {
     return (
       <SignInScreen
         onSignIn={signIn}
+        availability={(typed) => service.availability(typed)}
+        onQuickConnect={quickConnect}
+        debugBuild={DEBUG_BUILD}
         onDemo={() => {
           // A sign-in still in flight is ignored when it answers.
           awaitingSignIn.current = false;

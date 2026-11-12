@@ -32,7 +32,7 @@ import {
   type UserItemState,
 } from "@stationbreak/core";
 
-import { ApiClient } from "./apiClient";
+import { ApiClient, type SignInKind } from "./apiClient";
 import { Authenticator } from "./authenticator";
 import { MediaCalls } from "./mediaCalls";
 import { createProbe, type Probe } from "./probe";
@@ -57,6 +57,12 @@ export interface JellyfinMediaServerOptions {
    */
   readonly allowBodySecretOverHttpsOnly?: boolean;
   /**
+   * DEBUG BUILDS ONLY (issue #46), default false: lets password sign-in go over `http` to the literal host `10.0.2.2`
+   * (the Vega Virtual Device's address for the development host, any port) and to no other address, through a transport
+   * that follows redirects. See `ApiClientOptions.debugPasswordSignInToEmulatorHost`. A release build never sets it.
+   */
+  readonly debugPasswordSignInToEmulatorHost?: boolean;
+  /**
    * How `trust` pins a certificate. Pinning needs a TLS layer the platform's `fetch` does not offer, so the wiring
    * that has one supplies it here; without it `trust` fails and nothing is ever pinned.
    */
@@ -74,7 +80,8 @@ export interface JellyfinMediaServerOptions {
  * What a call may be sent through is decided per call by `ApiClient`, from the transport's flags and where the call's
  * secret lives; a call the transport can't carry fails with `TransportUnsafe` before anything is sent. Token calls (the
  * token in `Authorization`) need a transport that refuses redirects or one that is shown to strip `Authorization` on
- * a cross-origin redirect and to report it. Password sign-in needs a transport that refuses redirects. Quick Connect
+ * a cross-origin redirect and to report it. Password sign-in needs a transport that refuses redirects (the debug-only
+ * `debugPasswordSignInToEmulatorHost` excepted: `http` to `10.0.2.2` only). Quick Connect
  * sign-in needs that too, or `allowBodySecretOverHttpsOnly`, an `https` address and a strip-and-report transport. Any redirect is `Redirected`, and a
  * redirected token call makes the client verify the server again.
  */
@@ -99,7 +106,11 @@ export class JellyfinMediaServer implements MediaServer {
       deviceIds,
       identity,
       options.timeoutMs,
-      { allowBodySecretOverHttpsOnly: options.allowBodySecretOverHttpsOnly },
+      {
+        allowBodySecretOverHttpsOnly: options.allowBodySecretOverHttpsOnly,
+        debugPasswordSignInToEmulatorHost:
+          options.debugPasswordSignInToEmulatorHost,
+      },
     );
     this.authenticator = new Authenticator(this.probe, this.api);
     this.media = new MediaCalls(this.api);
@@ -123,6 +134,14 @@ export class JellyfinMediaServer implements MediaServer {
       return Promise.resolve(failure({ kind: "Unknown", causes: [] }));
     }
     return trust(input, pin);
+  }
+
+  /**
+   * Whether sign-in of `kind` may be sent to `address` at all, decided from the transport's flags and the options, with
+   * nothing sent. A screen asks this before it offers a sign-in; `signIn` and `quickConnect` ask it again.
+   */
+  signInAllowed(address: ServerAddress, kind: SignInKind): boolean {
+    return this.api.signInAllowed(address, kind);
   }
 
   signIn(request: SignInRequest): Promise<ServerResult<Session>> {

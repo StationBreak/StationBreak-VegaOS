@@ -4,7 +4,13 @@ import {
   signInRequest,
   type MediaServer,
   type MediaServerErrorKind,
+  type ServerAddress,
 } from "@stationbreak/core";
+import {
+  candidateAt,
+  parseAddress,
+  type SignInKind,
+} from "@stationbreak/jellyfin";
 import { errorText } from "./errorText";
 import type { SessionHolder } from "./sessionHolder";
 
@@ -43,20 +49,169 @@ function failed(
   };
 }
 
+/** What the client can say about a sign-in before it is tried: the Jellyfin package's `signInAllowed`. */
+export interface SignInPolicy {
+  signInAllowed(address: ServerAddress, kind: SignInKind): boolean;
+}
+
+/** What the sign-in screen may offer for the address typed so far. */
+export interface SignInAvailability {
+  readonly password: boolean;
+  readonly quickConnect: boolean;
+  /** One plain line for when neither is available, else null. Fixed text: it never repeats the typed address. */
+  readonly unavailableReason: string | null;
+}
+
+/** What the screen shows of a Quick Connect attempt. The secret and the token are in none of these. */
+export type QuickConnectView =
+  | { readonly kind: "Code"; readonly code: string }
+  | { readonly kind: "SignedIn" }
+  | {
+      readonly kind: "Ended";
+      readonly message: string;
+      readonly needsCleartextConfirmation: boolean;
+    };
+
+/** A running Quick Connect attempt: `cancel` stops it at once; `finished` settles when it has ended. */
+export interface QuickConnectRun {
+  cancel(): void;
+  readonly finished: Promise<void>;
+}
+
+const ENTER_ADDRESS = "Enter the server address.";
+const ENTER_ADDRESS_FIRST =
+  "Enter the server address to see how you can sign in.";
+const NONE_AVAILABLE =
+  "Signing in is not available for this address on this device yet.";
+
 /**
  * Sign-in and sign-out over the package's `MediaServer`, holding the result in a `SessionHolder` (in memory only, see
- * there and issue #60).
- *
- * TODO(#8): Quick Connect. The package has `MediaServer.quickConnect(address)` (an async iterable of code, waiting and
- * signed-in states); it is left out of this slice because the sign-in screen has no code display yet, and because on
- * Vega its body-secret call is refused until `allowBodySecretOverHttpsOnly` is turned on for a transport shown to
- * strip `Authorization` on a stick (issue #46).
+ * there and issue #60). Quick Connect runs through the package's `quickConnect` flow; whether a sign-in is allowed at
+ * all is the client's answer (`signInAllowed`), so the screen offers only what the client will carry.
  */
 export class SessionService {
   constructor(
-    readonly server: MediaServer,
+    readonly server: MediaServer & SignInPolicy,
     readonly holder: SessionHolder,
   ) {}
+
+  /**
+   * Which sign-ins the client allows for what was typed, asked of the client and nothing sent. An address with no
+   * scheme could end at `https` or at `http`, so a sign-in counts only if the client allows it at both.
+   */
+  availability(typed: string): SignInAvailability {
+    const parsed = parseAddress(typed);
+    if (parsed.kind !== "ok") {
+      return {
+        password: false,
+        quickConnect: false,
+        unavailableReason: ENTER_ADDRESS_FIRST,
+      };
+    }
+    const candidate = parsed.value;
+    const addresses = (
+      candidate.scheme === null
+        ? (["Https", "Http"] as const)
+        : ([candidate.scheme] as const)
+    ).map((scheme) => candidateAt(candidate, scheme));
+    const allowed = (kind: SignInKind) =>
+      addresses.every((address) => this.server.signInAllowed(address, kind));
+    const password = allowed("password");
+    const quickConnect = allowed("quickConnect");
+    return {
+      password,
+      quickConnect,
+      unavailableReason: password || quickConnect ? null : NONE_AVAILABLE,
+    };
+  }
+
+  /**
+   * Starts a Quick Connect sign-in: reaches the server, then shows the code, waits for approval and holds the session.
+   * `onView` is called in order and never after `cancel`; a sign-in that lands after a cancel is revoked by the package.
+   */
+  quickConnect(
+    input: { readonly address: string; readonly confirmCleartext?: boolean },
+    onView: (view: QuickConnectView) => void,
+  ): QuickConnectRun {
+    let cancelled = false;
+    let iterator: AsyncIterator<unknown> | null = null;
+    const emit = (view: QuickConnectView) => {
+      if (!cancelled) onView(view);
+    };
+    const ended = (
+      message: string,
+      needsCleartextConfirmation = false,
+    ): QuickConnectView => ({
+      kind: "Ended",
+      message,
+      needsCleartextConfirmation,
+    });
+    const run = async (): Promise<void> => {
+      // Never call `onView` before the caller has the run in hand.
+      await Promise.resolve();
+      if (cancelled) return;
+      if (input.address.trim() === "") {
+        emit(ended(ENTER_ADDRESS));
+        return;
+      }
+      const reached = await this.server.discover(input.address);
+      if (cancelled) return;
+      if (reached.kind === "failure") {
+        emit(ended(errorText(reached.error)));
+        return;
+      }
+      const { address } = reached.value;
+      const states = this.server.quickConnect(
+        address,
+        input.confirmCleartext === true
+          ? cleartextAcknowledgement(address)
+          : null,
+      );
+      const flow = states[Symbol.asyncIterator]();
+      iterator = flow;
+      for (;;) {
+        const step = await flow.next();
+        if (cancelled || step.done === true) return;
+        const state = step.value;
+        switch (state.kind) {
+          case "CodeIssued":
+            emit({ kind: "Code", code: state.code });
+            break;
+          case "Waiting":
+            break;
+          case "SignedIn":
+            this.holder.set(state.session);
+            emit({ kind: "SignedIn" });
+            return;
+          case "Expired":
+            emit(ended("That code expired. Start Quick Connect again."));
+            return;
+          case "Denied":
+            emit(ended("The server did not approve that code."));
+            return;
+          case "Failed":
+            emit(
+              ended(
+                errorText(state.error),
+                state.error.kind === "CleartextNotConfirmed",
+              ),
+            );
+            return;
+        }
+      }
+    };
+    const finished = run().catch(() => {
+      // No detail: a thrown value could hold something that must not be shown.
+      emit(ended(errorText({ kind: "Unknown", causes: [] })));
+    });
+    return {
+      cancel: () => {
+        cancelled = true;
+        Promise.resolve(iterator?.return?.(undefined)).catch(() => undefined);
+      },
+      finished,
+    };
+  }
 
   async signIn(input: SignInInput): Promise<SignInOutcome> {
     if (input.address.trim() === "" || input.username.trim() === "") {

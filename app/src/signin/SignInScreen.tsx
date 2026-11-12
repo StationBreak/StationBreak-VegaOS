@@ -1,25 +1,76 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import type { SignInInput, SignInOutcome } from "../session";
+import type {
+  QuickConnectRun,
+  QuickConnectView,
+  SignInAvailability,
+  SignInInput,
+  SignInOutcome,
+} from "../session";
 
 // The sign-in screen: server address, user name, password, a Sign in button, an error line and a "Use demo data" button.
 // Made for a D-pad remote: every control takes focus and shows it with a white border; Select on a field opens the
 // on-screen keyboard. Plain TV styling, as in App.tsx. Nothing here is stored: the typed password lives in this
 // component's state until the attempt ends, and the token is not seen here at all.
+//
+// What it offers follows what the client allows for the typed address (`availability`): the password fields and button
+// only where password sign-in is allowed, Quick Connect only where that is, and otherwise one line saying why not. In a
+// debug build a marker says the debug-only allowances are on (issue #46).
 
 export interface SignInScreenProps {
   readonly onSignIn: (input: SignInInput) => Promise<SignInOutcome>;
   /** Keeps the synthetic path alive: no server, no sign-in. */
   readonly onDemo: () => void;
+  /** Which sign-ins the client allows for the address typed so far. */
+  readonly availability: (address: string) => SignInAvailability;
+  /** Starts Quick Connect: shows the code through `onView`, signs in on approval. */
+  readonly onQuickConnect: (
+    input: { readonly address: string },
+    onView: (view: QuickConnectView) => void,
+  ) => QuickConnectRun;
+  /** True when the debug-only allowances are on: the screen says so. */
+  readonly debugBuild: boolean;
 }
 
-export const SignInScreen = ({ onSignIn, onDemo }: SignInScreenProps) => {
+export const SignInScreen = ({
+  onSignIn,
+  onDemo,
+  availability,
+  onQuickConnect,
+  debugBuild,
+}: SignInScreenProps) => {
   const [address, setAddress] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmCleartext, setConfirmCleartext] = useState(false);
+  const [quick, setQuick] = useState<QuickConnectView | null>(null);
+  const quickRun = useRef<QuickConnectRun | null>(null);
+  const available = availability(address);
+
+  const stopQuickConnect = () => {
+    quickRun.current?.cancel();
+    quickRun.current = null;
+    setQuick(null);
+  };
+  // Leaving the screen stops a Quick Connect that is still waiting: nothing is sent on after that.
+  useEffect(() => () => quickRun.current?.cancel(), []);
+
+  const startQuickConnect = () => {
+    if (quickRun.current !== null) return;
+    setError(null);
+    const run = onQuickConnect({ address }, (view) => {
+      if (quickRun.current !== run) return;
+      setQuick(view);
+      if (view.kind === "Ended") {
+        quickRun.current = null;
+        setError(view.message);
+      }
+    });
+    quickRun.current = run;
+    setQuick({ kind: "Code", code: "" });
+  };
 
   const submit = async () => {
     if (busy) return;
@@ -46,6 +97,7 @@ export const SignInScreen = ({ onSignIn, onDemo }: SignInScreenProps) => {
   };
 
   const changeAddress = (text: string) => {
+    stopQuickConnect();
     setAddress(text);
     setConfirmCleartext(false);
   };
@@ -54,6 +106,13 @@ export const SignInScreen = ({ onSignIn, onDemo }: SignInScreenProps) => {
     <View style={styles.screen}>
       <Text style={styles.title}>StationBreak</Text>
       <Text style={styles.text}>Sign in to your Jellyfin server</Text>
+      {debugBuild && (
+        <Text style={styles.debug}>
+          Debug build: Quick Connect over https, and password sign-in over http
+          to 10.0.2.2 (the virtual device's host), are switched on. Not in
+          release builds.
+        </Text>
+      )}
       <Field
         label="Server address"
         value={address}
@@ -62,36 +121,66 @@ export const SignInScreen = ({ onSignIn, onDemo }: SignInScreenProps) => {
         preferred
         keyboardType="url"
       />
-      <Field
-        label="User name"
-        value={username}
-        onChangeText={setUsername}
-        placeholder="User name"
-      />
-      <Field
-        label="Password"
-        value={password}
-        onChangeText={setPassword}
-        placeholder="Password"
-        secure
-      />
+      {available.password && (
+        <>
+          <Field
+            label="User name"
+            value={username}
+            onChangeText={setUsername}
+            placeholder="User name"
+          />
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Password"
+            secure
+          />
+        </>
+      )}
+      {available.unavailableReason !== null && (
+        <Text style={styles.text}>{available.unavailableReason}</Text>
+      )}
+      {quick !== null && quick.kind === "Code" && (
+        <Text style={styles.text} aria-live="polite">
+          {quick.code === ""
+            ? "Contacting the server..."
+            : `Your code is ${quick.code}. On a signed-in device, open Quick Connect in Jellyfin and enter it.`}
+        </Text>
+      )}
       <Text style={styles.error} aria-live="polite">
         {error ?? " "}
       </Text>
       <View style={styles.buttons}>
-        <Button
-          label={
-            busy
-              ? "Signing in..."
-              : confirmCleartext
-                ? "Sign in without encryption"
-                : "Sign in"
-          }
-          hint="Signs in to the server"
-          onPress={() => {
-            submit().catch(() => undefined);
-          }}
-        />
+        {available.password && (
+          <Button
+            label={
+              busy
+                ? "Signing in..."
+                : confirmCleartext
+                  ? "Sign in without encryption"
+                  : "Sign in"
+            }
+            hint="Signs in to the server"
+            onPress={() => {
+              submit().catch(() => undefined);
+            }}
+          />
+        )}
+        {available.quickConnect &&
+          (quick === null ? (
+            <Button
+              label="Quick Connect"
+              hint="Shows a code to approve from a device that is signed in"
+              onPress={startQuickConnect}
+            />
+          ) : (
+            <Button
+              label="Cancel Quick Connect"
+              hint="Stops waiting for approval"
+              onPress={stopQuickConnect}
+            />
+          ))}
         <Button
           label="Use demo data"
           hint="Shows a made-up library, with no server"
@@ -173,6 +262,7 @@ const styles = StyleSheet.create({
     borderColor: "transparent",
   },
   focused: { borderColor: "#ffffff", backgroundColor: "#243040" },
+  debug: { color: "#ffcc33", fontSize: 22, marginBottom: 12, maxWidth: 900 },
   error: { color: "#ff8080", fontSize: 24, marginVertical: 12, maxWidth: 900 },
   buttons: { flexDirection: "row" },
   button: {
