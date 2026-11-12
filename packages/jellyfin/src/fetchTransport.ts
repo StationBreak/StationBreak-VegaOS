@@ -352,7 +352,15 @@ export function createFetchTransport(
           method: request.method,
           // A standard HTTP cache must not store a response to a request that says no-store; unlike the `cache` option
           // this leaves the URL alone (see below).
-          headers: { ...request.headers, "Cache-Control": "no-store" },
+          headers: {
+            ...request.headers,
+            "Cache-Control": "no-store",
+            // A byte answer's size can only be capped from its Content-Length (see readBytes), and a compressed or
+            // chunked answer has none: ask for the bytes as they are. Whether the device honours this is TO BE MEASURED.
+            ...(request.as === "bytes"
+              ? { "Accept-Encoding": "identity" }
+              : {}),
+          },
           body: request.body,
           redirect: "manual",
           // Asks the platform for no cookie jar (R9); whether it complies is the platform's, see the note above.

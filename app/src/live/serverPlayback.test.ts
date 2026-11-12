@@ -26,6 +26,7 @@ import {
 import { createAppTransport, createMediaServer } from "../session/client";
 import { runFeeder } from "./player/hlsFeeder";
 import {
+  MAX_INIT_SEGMENT_BYTES,
   ServerPlaybackSource,
   type ServerMedia,
   type ServerPlaybackOptions,
@@ -403,6 +404,23 @@ describe("the feeder's fetch", () => {
     expect(await playlist.text()).toBe("#EXTM3U\n");
     await fetchIt(`${ORIGIN}/Videos/x/hls1/0.mp4?a=1`, { headers: {} });
     expect(caps).toEqual([MAX_BODY_BYTES, undefined]);
+  });
+
+  it("caps the init segment small: the feeder says which request it is", async () => {
+    const caps: (number | undefined)[] = [];
+    const { media } = stubMedia({
+      authorizedBytes: (_s, _u, o) => {
+        caps.push(o.maxBytes);
+        return Promise.resolve(ok(BINARY));
+      },
+    });
+    const fetchIt = await fetcherOf(media, () => SESSION);
+    await fetchIt(`${ORIGIN}/Videos/x/hls1/main/-1.mp4`, {
+      headers: {},
+      initSegment: true,
+    });
+    expect(caps).toEqual([MAX_INIT_SEGMENT_BYTES]);
+    expect(MAX_INIT_SEGMENT_BYTES).toBeLessThanOrEqual(1024 * 1024);
   });
 
   it("reports a 404 and a 401 by status, and every other failure as a throw with no detail", async () => {

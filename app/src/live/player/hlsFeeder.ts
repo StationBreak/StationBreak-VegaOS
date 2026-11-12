@@ -49,7 +49,11 @@ export interface FeederResponse {
 /** The platform's `fetch`, as far as the feeder uses it. */
 export type FeederFetch = (
   url: string,
-  init: { readonly headers: Readonly<Record<string, string>> },
+  init: {
+    readonly headers: Readonly<Record<string, string>>;
+    /** True for the init segment (`EXT-X-MAP`): the one fetch that is small by nature, so it may be capped small. */
+    readonly initSegment?: boolean;
+  },
 ) => Promise<FeederResponse>;
 
 export interface FeederSink {
@@ -265,10 +269,11 @@ async function get(
   url: string,
   headers: Readonly<Record<string, string>>,
   failure: "playlist" | "segment",
+  initSegment = false,
 ): Promise<FeederResponse> {
   let response: FeederResponse;
   try {
-    response = await fetchFn(url, { headers });
+    response = await fetchFn(url, { headers, initSegment });
   } catch {
     // The platform's message could hold the URL.
     throw new FeederError("network");
@@ -320,7 +325,13 @@ export async function runFeeder(
   }
 
   if (playlist.initUrl !== null) {
-    const response = await get(fetchFn, playlist.initUrl, headers, "segment");
+    const response = await get(
+      fetchFn,
+      playlist.initUrl,
+      headers,
+      "segment",
+      true,
+    );
     const data = await body(() => response.arrayBuffer());
     if (isCancelled()) return "cancelled";
     await append(sink, data);

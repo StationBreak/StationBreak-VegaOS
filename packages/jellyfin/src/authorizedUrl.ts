@@ -14,8 +14,8 @@ import {
  * - The text up to and including the subpath must be the address's base URL, character for character, and the next
  *   character must be `/`. That fixes the scheme (no downgrade or upgrade), the host and the port, and leaves no room
  *   for userinfo (`https://host:443@other`) or a longer host (`host.evil`).
- * - Printable ASCII only, no backslash, no fragment, no empty or dot segment in the path (also percent-encoded), and no
- *   encoded slash or backslash: nothing that a server or a platform could read as another path.
+ * - Printable ASCII only, no backslash, no fragment, no empty or dot segment in the path (also percent-encoded), no `;`
+ *   (a path parameter some proxies drop), and no encoded slash or backslash: nothing that a server or a platform could read as another path.
  */
 export function isUrlOnSessionOrigin(
   address: ServerAddress,
@@ -27,7 +27,8 @@ export function isUrlOnSessionOrigin(
   if (!url.startsWith(`${base}/`)) return false;
   const rest = url.slice(base.length + 1);
   const path = rest.split("?")[0];
-  if (/%2e|%2f|%5c/i.test(path)) return false;
+  // `;` starts a path parameter some reverse proxies drop (`..;/`), so a path with one is not the path it looks like.
+  if (/%2e|%2f|%5c|;|%3b/i.test(path)) return false;
   return path
     .split("/")
     .every((segment) => segment !== "." && segment !== "..");

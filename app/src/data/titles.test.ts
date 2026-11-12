@@ -23,6 +23,14 @@ describe("displayText", () => {
     );
   });
 
+  it("takes out the soft hyphen, joiner, Mongolian separator, tag and variation selector characters", () => {
+    expect(
+      displayText(
+        "a\u00adb\u034fc\u180ed\u{e0041}e\u{e007f}f\ufe0fg\u{e0100}h\u{e01ef}i\ufe00j",
+      ),
+    ).toBe("a b c d e f g h i j");
+  });
+
   it("is null for nothing visible", () => {
     expect(displayText("")).toBeNull();
     expect(displayText(" \n\t​ ")).toBeNull();

@@ -188,10 +188,17 @@ describe("startSegmentIndex", () => {
 function fakeNetwork(
   routes: Record<string, { status?: number; body?: string }>,
 ) {
-  const calls: { url: string; headers: Readonly<Record<string, string>> }[] =
-    [];
+  const calls: {
+    url: string;
+    headers: Readonly<Record<string, string>>;
+    initSegment?: boolean;
+  }[] = [];
   const fetchFn: FeederFetch = (url, init) => {
-    calls.push({ url, headers: init.headers });
+    calls.push({
+      url,
+      headers: init.headers,
+      initSegment: init.initSegment,
+    });
     const route = routes[url];
     const status = route === undefined ? 404 : (route.status ?? 200);
     const body = route?.body ?? "";
@@ -260,6 +267,12 @@ describe("runFeeder", () => {
       "seg003.m4s",
     ]);
     expect(out.appended).toEqual(["INIT", "S0", "S1", "S2", "S3"]);
+    // Only the init segment's fetch says so, so that the caller may cap it small.
+    expect(
+      net.calls
+        .filter((c) => c.initSegment === true)
+        .map((c) => c.url.split("/").pop()),
+    ).toEqual(["init.mp4"]);
     expect(out.ended()).toBe(1);
   });
 

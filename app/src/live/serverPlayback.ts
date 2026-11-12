@@ -45,6 +45,9 @@ export interface ServerPlaybackOptions {
   readonly onSessionExpired?: () => void;
 }
 
+/** The most bytes an init segment may be: measured ones are 857 to about 1,400 bytes; 1 MiB is plenty. */
+export const MAX_INIT_SEGMENT_BYTES = 1024 * 1024;
+
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
   ["SessionExpired", 401],
@@ -184,7 +187,7 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   private fetchFor(bound: Session, item: ItemId): FeederFetch {
-    return async (url): Promise<FeederResponse> => {
+    return async (url, init): Promise<FeederResponse> => {
       // Only the session this stream was described for: not a later one, and none after a sign-out.
       if (this.currentSession() !== bound) throw new NoAnswer();
       const playlist = isPlaylist(url);
@@ -192,7 +195,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       try {
         answer = await this.media.authorizedBytes(bound, url, {
           item,
-          maxBytes: playlist ? MAX_BODY_BYTES : undefined,
+          maxBytes: playlist
+            ? MAX_BODY_BYTES
+            : init.initSegment === true
+              ? MAX_INIT_SEGMENT_BYTES
+              : undefined,
         });
       } catch {
         throw new NoAnswer();

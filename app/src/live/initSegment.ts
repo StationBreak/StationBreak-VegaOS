@@ -30,7 +30,7 @@ const CONTAINERS: ReadonlySet<string> = new Set([
 
 /** The deepest nesting followed (moov/trak/mdia/minf/stbl is 5). */
 const MAX_DEPTH = 8;
-/** The most boxes looked at in one segment: an init segment is a few dozen. */
+/** The most boxes listed in one segment, over all walks: an init segment is a few dozen. */
 const MAX_BOXES = 2000;
 
 interface Box {
@@ -49,11 +49,25 @@ function fourcc(view: DataView, at: number): string {
   );
 }
 
-/** The boxes laid end to end in `[from, to)`. Throws on a box that does not fit. */
-function boxesIn(view: DataView, from: number, to: number): Box[] {
+/** How many more boxes may be listed in one segment, shared by every walk over it. */
+interface Budget {
+  left: number;
+}
+
+/**
+ * The boxes laid end to end in `[from, to)`. Throws on a box that does not fit, and when the shared budget is spent:
+ * it is taken BEFORE each box is listed, so a segment of millions of tiny boxes costs at most MAX_BOXES.
+ */
+function boxesIn(
+  view: DataView,
+  from: number,
+  to: number,
+  budget: Budget,
+): Box[] {
   const out: Box[] = [];
   let at = from;
   while (at < to) {
+    if (--budget.left < 0) throw new InitSegmentError();
     if (to - at < 8) throw new InitSegmentError();
     let size = view.getUint32(at);
     const type = fourcc(view, at + 4);
@@ -87,24 +101,22 @@ export function readInitSegment(data: ArrayBuffer): InitSegmentTracks {
   const view = new DataView(data);
   let videoCodec: string | null = null;
   let hasAudio = false;
-  let looked = 0;
+  const budget: Budget = { left: MAX_BOXES };
 
   const walk = (from: number, to: number, depth: number): void => {
     if (depth > MAX_DEPTH) throw new InitSegmentError();
-    for (const box of boxesIn(view, from, to)) {
-      if (++looked > MAX_BOXES) throw new InitSegmentError();
+    for (const box of boxesIn(view, from, to, budget)) {
       if (CONTAINERS.has(box.type)) {
         walk(box.payload, box.end, depth + 1);
       } else if (box.type === "stsd") {
         // Version and flags (4), then the entry count (4), then the sample entries as boxes.
         if (box.end - box.payload < 8) throw new InitSegmentError();
-        for (const entry of boxesIn(view, box.payload + 8, box.end)) {
-          if (++looked > MAX_BOXES) throw new InitSegmentError();
+        for (const entry of boxesIn(view, box.payload + 8, box.end, budget)) {
           if (entry.type === "avc1" || entry.type === "avc3") {
             if (videoCodec !== null) continue;
             const inner = entry.payload + VISUAL_ENTRY_FIELDS;
             if (inner > entry.end) throw new InitSegmentError();
-            const avcC = boxesIn(view, inner, entry.end).find(
+            const avcC = boxesIn(view, inner, entry.end, budget).find(
               (child) => child.type === "avcC",
             );
             // configurationVersion, then profile, compatibility and level: the three bytes the codec string spells.

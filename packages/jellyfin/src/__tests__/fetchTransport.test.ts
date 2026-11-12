@@ -427,6 +427,36 @@ describe("as bytes on a platform with no body stream", () => {
       as: "bytes",
     });
 
+  test("a bytes request asks for identity encoding; a text request does not", async () => {
+    const seen: RequestInit[] = [];
+    const record = ((_url: string, init: RequestInit) => {
+      seen.push(init);
+      return Promise.resolve({
+        status: 200,
+        url: URL_ASKED,
+        type: "default",
+        redirected: false,
+        headers: new Headers({ "Content-Length": "4" }),
+        body: null,
+        arrayBuffer: () => Promise.resolve(PAYLOAD.buffer),
+        text: () => Promise.resolve(""),
+      });
+    }) as unknown as typeof fetch;
+    await ask(record);
+    await createFetchTransport(record).send({
+      method: "GET",
+      url: URL_ASKED,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: 100,
+    });
+    const encoding = (i: RequestInit) =>
+      (i.headers as Record<string, string>)["Accept-Encoding"];
+    expect(encoding(seen[0])).toBe("identity");
+    expect(encoding(seen[1])).toBeUndefined();
+  });
+
   test("an answer with no Content-Length is refused by default", async () => {
     expect(await ask(streamless({}))).toEqual({
       kind: "tooLarge",

@@ -156,6 +156,8 @@ describe("sendAuthorizedBytes", () => {
     ["a path-less origin", BASE],
     ["a dot segment", `${VIDEOS}/../../Users/x`],
     ["an encoded dot segment", `${VIDEOS}/%2e%2e/%2e%2e/Users/x`],
+    ["a path parameter", `${VIDEOS}/..;/..;/Users/x`],
+    ["a path parameter, encoded", `${VIDEOS}/a%3Bb/x.mp4`],
     ["an encoded slash", `${BASE}/Videos%2f..%2fadmin`],
     ["a backslash", `${VIDEOS}\\..\\admin`],
     ["a fragment", `${BASE}${PATH}#x`],

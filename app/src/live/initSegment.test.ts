@@ -103,6 +103,26 @@ describe("readInitSegment", () => {
     }
   });
 
+  it("stops at the box budget before listing millions of tiny boxes", () => {
+    const count = 500_000;
+    const bytes = new Uint8Array(8 + count * 8);
+    new DataView(bytes.buffer).setUint32(0, bytes.length);
+    bytes.set([109, 111, 111, 118], 4); // moov
+    for (let i = 0; i < count; i++) {
+      bytes.set([0, 0, 0, 8, 102, 114, 101, 101], 8 + i * 8); // free
+    }
+    expect(() => readInitSegment(bytes.buffer)).toThrow(InitSegmentError);
+  });
+
+  it("counts the boxes inside a sample entry against the same budget", () => {
+    const tiny = box("free", zeros(0));
+    const filler = Array.from({ length: 2500 }, () => tiny).flat();
+    const entry = box("avc1", zeros(78), filler, box("avcC", [1, 100, 0, 41]));
+    expect(() => readInitSegment(segment(track(entry)))).toThrow(
+      InitSegmentError,
+    );
+  });
+
   it("does not run away on a box nested past the depth it follows", () => {
     let nested = box("stbl", zeros(0));
     for (let i = 0; i < 50; i++) nested = box("trak", nested);
