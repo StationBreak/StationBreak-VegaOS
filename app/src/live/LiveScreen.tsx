@@ -14,6 +14,7 @@ import {
 import { Guide } from "../guide/Guide";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
+import { backFromLive } from "./liveBack";
 import { pictureKeyOf } from "./liveKeys";
 import {
   BANNER_MS,
@@ -47,8 +48,8 @@ import { w3cPlatform } from "./player/w3cPlatform";
 export interface LiveScreenProps {
   readonly run: LineupResult;
   readonly playback: PlaybackSource;
-  /** Leaves live TV (the App signs out or goes back, as its Back does). */
-  readonly onLeave: () => void;
+  /** Leaves live TV: exits the app. It must not sign out; the session is only ended by an explicit sign-out or an expiry. */
+  readonly onExit: () => void;
   /** Debug builds: the timings screen. */
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
@@ -90,7 +91,7 @@ const realTimers = {
 };
 
 export function LiveScreen(props: LiveScreenProps) {
-  const { run, playback, onLeave, onDebugResults, testStream } = props;
+  const { run, playback, onExit, onDebugResults, testStream } = props;
   const { describe } = run;
   // Today's days, replaced by the days for the moment once the planned day is over (`refreshDays`).
   const [days, setDays] = useState(run.days);
@@ -312,6 +313,7 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (guideOpen) return undefined;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (backFromLive({ guideOpen: false }).kind !== "openGuide") return false;
       setBanner(null);
       setGuideOpen(true);
       return true;
@@ -335,11 +337,11 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 
   const onGuideClose = useCallback(() => {
-    // Back in the guide leaves live TV (spec 17, P1). The player is released first, then the App does what its Back does.
+    // Back in the guide leaves live TV (spec 17, P1), which is not a sign-out. The player is released first.
     settler.current?.cancel();
     controller.current?.stop();
-    onLeave();
-  }, [onLeave]);
+    onExit();
+  }, [onExit]);
 
   return (
     <View style={styles.screen}>
