@@ -10,8 +10,21 @@ import {
 } from "../engine/lineup/recipe";
 import { inRange } from "../engine/lineup/lineupDefaults";
 import { NO_EXTRAS, type Source } from "../rules/types";
+import { LibraryNames } from "../engine/lineup/libraryNames";
+import { CollectionNames, type CanonicalId } from "../model/types";
+import { idOf, snapshot } from "./snapshots";
 
 // The catalog-only part of TestCatalog.kt (a test file in the reference): a small catalog, a plain recipe, and `copy`.
+
+export const SERVER: CanonicalId = idOf(0x5e);
+export const USER: CanonicalId = idOf(0x5f);
+export const NO_NAMES: CollectionNames = new CollectionNames(new Map());
+
+/** A library that holds no names: what a recipe without a theme resolves against. */
+export const NO_LIBRARY: LibraryNames = new LibraryNames(
+  snapshot({}),
+  NO_NAMES,
+);
 
 /** The fields of `testCatalog` that are given; the rest default as in the Kotlin `TestCatalog`. */
 export interface TestCatalogOptions {
@@ -104,6 +117,7 @@ export function copyRecipe(
       | "ordering"
       | "filters"
       | "theme"
+      | "key"
       | "number"
       | "maxRating"
     >
