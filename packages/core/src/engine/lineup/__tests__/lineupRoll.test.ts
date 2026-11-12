@@ -5,13 +5,12 @@ import {
   NO_EXTRAS,
   type ChannelRules,
 } from "../../../rules/types";
+import { recipeOf, testCatalog } from "../../../testing/catalogFixtures";
 import {
-  NO_LIBRARY,
-  NO_NAMES,
-  SERVER,
-  USER,
-  recipeOf,
-} from "../../../testing/catalogFixtures";
+  QUALIFYING_ITEMS,
+  libraryOf,
+  planOf,
+} from "../../../testing/plannerFixtures";
 import {
   createLineup,
   createLineupChannel,
@@ -23,46 +22,21 @@ import {
   type LineupChannel,
 } from "../lineup";
 import { householdFor, rolled, withBasisFor } from "../lineupRoll";
-import { RecipeResolver } from "../recipeResolver";
 
 // Ported from LineupRollTest.kt: what is past at a moment is taken off the lineup, once and the same way every time
-// (`Lineup.rolled`). The Kotlin `lineup` is the planner's first plan of five qualifying recipes (`planOf`), and the
-// planner is not ported yet: here it is built by hand, five switched-on starters with their resolved rules. The test
-// reads nothing else of what the planner made. `householdFor` has no test of its own in Kotlin (LineupEditsTest reads
-// it through an edit); the last test here reads it directly.
+// (`Lineup.rolled`). The lineup is the planner's first plan of five qualifying recipes (`planOf`), as in the Kotlin.
+// `householdFor` has no test of its own in Kotlin (LineupEditsTest reads it through an edit); the last test here reads
+// it directly.
 
 const keys = ["alpha", "bravo", "charlie", "delta", "echo"];
-
-function starterChannel(key: string, i: number): LineupChannel {
-  return createLineupChannel({
-    id: LineupIds.starter(key),
-    defaultNumber: 110 + i * 10,
-    numberOverride: null,
-    nameOverride: null,
-    state: "on",
-    source: starterSource({
-      recipeKey: key,
-      edited: false,
-      rules: RecipeResolver.resolve(
-        recipeOf(key, 110 + i * 10),
-        SERVER,
-        0,
-        NO_NAMES,
-        NO_LIBRARY,
-      ),
-    }),
-    onSinceMs: 1_000n,
-  });
-}
-
-const lineup: Lineup = createLineup({
-  serverId: SERVER,
-  userId: USER,
-  catalogVersion: 1,
-  utcOffsetMinutes: 0,
-  finalised: true,
-  channels: keys.map(starterChannel),
-});
+const base = testCatalog(keys.map((k, i) => recipeOf(k, 110 + i * 10)));
+const lineup: Lineup = planOf(
+  null,
+  libraryOf(
+    new Map(base.recipes.map((r) => [r.key, QUALIFYING_ITEMS] as const)),
+  ),
+  base,
+);
 const alpha = LineupIds.starter("alpha");
 
 function channelOf(l: Lineup, key: string): LineupChannel {
