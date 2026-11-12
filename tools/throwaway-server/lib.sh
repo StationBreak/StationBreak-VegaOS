@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Shared settings and helpers for the throwaway-server scripts. Sourced, not run.
-# Everything this tool creates is named sb-throwaway-* and labelled sb-throwaway=1;
-# nothing else is ever touched.
+# Everything this tool creates is named sb-throwaway-* and labelled sb-throwaway=1 plus
+# sb-throwaway.nonce=<run nonce>; nothing else is ever touched.
+umask 077
 
 SB_CONTAINER="sb-throwaway-jellyfin"
 SB_NETWORK="sb-throwaway-net"
 SB_MARKER=".sb-throwaway-marker"
-SB_MARKER_TAG="sb-throwaway-v2"
+SB_MARKER_TAG="sb-throwaway-v3"
+SB_SENTINEL=".configured"
 SB_DEFAULT_IMAGE="jellyfin/jellyfin:12.4.20261026-211555"
 SB_STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/sb-throwaway"
 SB_POINTER="${SB_STATE_DIR}/current"
 SB_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SB_CLIENT='MediaBrowser Client="sb-throwaway", Device="script", DeviceId="sb-throwaway-script", Version="1.0"'
 
 die() {
   echo "error: $*" >&2
@@ -50,27 +53,40 @@ assert_outside_repo() {
   fi
 }
 
+# Docker Engine older than 28 may expose loopback-published ports to the LAN.
+check_docker_version() {
+  local major
+  major="$(docker version --format '{{.Server.Version}}' 2>/dev/null | cut -d. -f1)"
+  if [[ ! "${major}" =~ ^[0-9]+$ ]] || ((major < 28)); then
+    [[ "${SB_ALLOW_OLD_DOCKER:-0}" == "1" ]] ||
+      die "Docker Engine ${major:-unknown} is older than 28: ports published on 127.0.0.1 may be reachable from other hosts on the LAN, which would expose the unconfigured server. Upgrade, or set SB_ALLOW_OLD_DOCKER=1 to accept that risk."
+    echo "warning: old Docker Engine (${major:-unknown}); proceeding because SB_ALLOW_OLD_DOCKER=1" >&2
+  fi
+}
+
 # ---- working directory, marker, pointer ----
 
-# Marker: line 1 tag, line 2 container name, line 3 nonce=<hex>.
+# Marker: line 1 tag, line 2 container name, line 3 nonce=<32 hex>.
 marker_nonce() { sed -n 's/^nonce=//p' "$1/${SB_MARKER}" | head -n 1; }
 
-# Validate a directory as ours. Sets SB_REAL to its resolved path.
-# Checks: plain directory, marker tag + container name, owned by this uid, outside the repo, not / or $HOME.
+# Validate a directory as ours. Sets SB_REAL (resolved path) and SB_NONCE (the marker's nonce).
 check_dir() {
-  local d="$1"
+  local d="$1" home_real
   [[ -d "${d}" && ! -L "${d}" ]] || die "${d} is not a plain directory"
   [[ -f "${d}/${SB_MARKER}" && "$(head -n 1 "${d}/${SB_MARKER}")" == "${SB_MARKER_TAG}" ]] ||
     die "${d} has no valid ${SB_MARKER} written by up.sh"
   [[ "$(sed -n '2p' "${d}/${SB_MARKER}")" == "container=${SB_CONTAINER}" ]] || die "${d}: marker names a different container"
+  SB_NONCE="$(marker_nonce "${d}")"
+  [[ "${SB_NONCE}" =~ ^[0-9a-f]{32}$ ]] || die "${d}: marker has no valid nonce"
   [[ "$(stat -c %u "${d}")" == "$(id -u)" ]] || die "${d} is not owned by the current user"
   SB_REAL="$(cd "${d}" && pwd -P)"
-  [[ "${SB_REAL}" != "/" && "${SB_REAL}" != "${HOME}" ]] || die "refusing to use ${SB_REAL}"
+  home_real="$(cd "${HOME}" && pwd -P)"
+  [[ "${SB_REAL}" != "/" && "${SB_REAL}" != "${home_real}" ]] || die "refusing to use ${SB_REAL}"
   assert_outside_repo "${SB_REAL}"
 }
 
 # Resolve the working directory: SB_THROWAWAY_DIR, else the pointer file (path + nonce).
-# Sets SB_THROWAWAY_DIR (resolved) and exports it.
+# Sets SB_THROWAWAY_DIR (resolved), SB_NONCE, and SB_POINTER_MATCHES (1 when the pointer names this directory).
 resolve_dir() {
   local from_pointer=0 ptr_path="" ptr_nonce=""
   if [[ -r "${SB_POINTER}" ]]; then
@@ -84,10 +100,10 @@ resolve_dir() {
   fi
   [[ "${SB_THROWAWAY_DIR}" == /* ]] || die "SB_THROWAWAY_DIR must be an absolute path"
   check_dir "${SB_THROWAWAY_DIR}"
-  # The pointer's nonce must match whenever the pointer names this directory (always, if it came from there).
+  SB_POINTER_MATCHES=0
   if [[ "${from_pointer}" == 1 || "${SB_REAL}" == "${ptr_path}" ]]; then
-    [[ -n "${ptr_nonce}" && "${ptr_nonce}" == "$(marker_nonce "${SB_REAL}")" ]] ||
-      die "nonce in ${SB_POINTER} does not match the marker in ${SB_REAL}"
+    [[ "${ptr_nonce}" == "${SB_NONCE}" ]] || die "nonce in ${SB_POINTER} does not match the marker in ${SB_REAL}"
+    SB_POINTER_MATCHES=1
   fi
   SB_THROWAWAY_DIR="${SB_REAL}"
   export SB_THROWAWAY_DIR
@@ -133,13 +149,28 @@ sb_url() {
   echo "http://${host}:${SB_PORT}"
 }
 
-# ---- docker helpers (only ever our own, labelled objects) ----
-
-container_labelled() {
-  [[ "$(docker container inspect --format '{{index .Config.Labels "sb-throwaway"}}' "${SB_CONTAINER}" 2>/dev/null)" == "1" ]]
+# Read the admin account from credentials.env (whitelisted keys, never sourced) into
+# SB_ADMIN_USER_V / SB_ADMIN_PW_V (not exported).
+load_admin_credentials() {
+  local file="$1/credentials.env" k v
+  [[ -f "${file}" ]] || die "${file} is missing"
+  SB_ADMIN_USER_V="" SB_ADMIN_PW_V=""
+  while IFS='=' read -r k v; do
+    case "${k}" in
+      SB_ADMIN_USER) SB_ADMIN_USER_V="${v}" ;;
+      SB_ADMIN_PASSWORD) SB_ADMIN_PW_V="${v}" ;;
+    esac
+  done <"${file}"
+  [[ -n "${SB_ADMIN_USER_V}" && -n "${SB_ADMIN_PW_V}" ]] || die "${file}: admin credentials missing"
 }
-network_labelled() {
-  [[ "$(docker network inspect --format '{{index .Labels "sb-throwaway"}}' "${SB_NETWORK}" 2>/dev/null)" == "1" ]]
+
+# ---- docker helpers (only ever our own, nonce-labelled objects) ----
+
+container_owned() { # nonce
+  [[ "$(docker container inspect --format '{{index .Config.Labels "sb-throwaway"}}|{{index .Config.Labels "sb-throwaway.nonce"}}' "${SB_CONTAINER}" 2>/dev/null)" == "1|$1" ]]
+}
+network_owned() { # nonce
+  [[ "$(docker network inspect --format '{{index .Labels "sb-throwaway"}}|{{index .Labels "sb-throwaway.nonce"}}' "${SB_NETWORK}" 2>/dev/null)" == "1|$1" ]]
 }
 
 # Resolve SB_IMAGE_TAG / SB_IMAGE_ID_NEW from SB_JELLYFIN_IMAGE. Never pulls unless SB_PULL=1.
@@ -161,16 +192,17 @@ resolve_image() {
   SB_IMAGE_ID_NEW="$(docker image inspect --format '{{.Id}}' "${image}")"
 }
 
-# Start the container published on $1:$2. Uses the image id from SB_IMAGE_ID_NEW or server.env.
-# Software transcoding only; no --gpus, no devices. Watchtower is told to leave it alone.
-run_container() { # dir bind port image_id
-  local dir="$1" bind="$2" port="$3" image_id="$4"
+# Start the container published on bind:port. Software transcoding only; no --gpus, no devices.
+# Watchtower is told to leave it alone.
+run_container() { # dir bind port image_id nonce
+  local dir="$1" bind="$2" port="$3" image_id="$4" nonce="$5"
   docker run -d \
     --pull=never \
     --name "${SB_CONTAINER}" \
     --network "${SB_NETWORK}" \
     --label "com.centurylinklabs.watchtower.enable=false" \
     --label "sb-throwaway=1" \
+    --label "sb-throwaway.nonce=${nonce}" \
     --user "$(id -u):$(id -g)" \
     --cap-drop ALL \
     --security-opt no-new-privileges:true \
@@ -202,4 +234,28 @@ verify_identity() { # dir url
   public_id="$(curl -fsS --max-time 5 "$2/System/Info/Public" | jq -r '.Id // empty')"
   [[ -n "${local_id}" && "${local_id}" == "${public_id}" ]] ||
     die "the server answering at $2 is not the one using ${1}/config; refusing to continue"
+}
+
+# ---- API helpers: headers live in a mode-600 file so no token or password is ever in argv ----
+
+# api_init dir url: unauthenticated client header. Callers should `trap 'rm -f "${SB_HDR}"' EXIT`.
+api_init() {
+  SB_HDR="$1/.auth-header"
+  SB_API_URL="$2"
+  printf 'Authorization: %s\n' "${SB_CLIENT}" >"${SB_HDR}"
+}
+api_nobody() { curl -fsS --max-time 60 -X "$1" -H "@${SB_HDR}" "${SB_API_URL}$2"; }
+api() { curl -fsS --max-time 60 -X "$1" -H "@${SB_HDR}" -H 'Content-Type: application/json' --data-binary @- "${SB_API_URL}$2"; }
+
+# Sign in as the admin from credentials.env (body on stdin) and switch the header file to the token.
+# Sets SB_ADMIN_ID.
+admin_signin() { # dir
+  local resp token
+  load_admin_credentials "$1"
+  resp="$(U="${SB_ADMIN_USER_V}" P="${SB_ADMIN_PW_V}" jq -n '{Username: env.U, Pw: env.P}' | api POST /Users/AuthenticateByName)" ||
+    die "admin sign-in failed"
+  token="$(jq -r '.AccessToken // empty' <<<"${resp}")"
+  SB_ADMIN_ID="$(jq -r '.User.Id // empty' <<<"${resp}")"
+  [[ -n "${token}" && -n "${SB_ADMIN_ID}" ]] || die "admin sign-in failed"
+  printf 'Authorization: %s, Token="%s"\n' "${SB_CLIENT}" "${token}" >"${SB_HDR}"
 }

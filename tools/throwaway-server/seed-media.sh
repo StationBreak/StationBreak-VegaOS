@@ -19,7 +19,9 @@ mkdir -p "${shows}" "${movies}"
 
 font="${SB_FONT:-$(fc-match -f '%{file}' monospace 2>/dev/null || true)}"
 # The path is spliced into an ffmpeg filter string: reject characters that would break out of it.
-[[ "${font}" != *"'"* && "${font}" != *:* && "${font}" != *\\* ]] || die "font path must not contain ', : or backslash"
+for bad in "'" '\' ':' ',' ';' '[' ']'; do
+  [[ "${font}" != *"${bad}"* ]] || die "font path must not contain ' \ : , ; [ or ]"
+done
 fontopt=""
 [[ -n "${font}" && -f "${font}" ]] && fontopt="fontfile=${font}:"
 

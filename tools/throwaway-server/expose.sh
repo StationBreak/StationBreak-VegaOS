@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: expose.sh <ipv4>
 # Recreate the container (same /config, /cache, /media) published on a LAN address.
-# Only allowed after configure.sh: the server must be fully set up before it leaves loopback.
+# Only a server this run configured is exposed: .configured must hold the run nonce, the admin from
+# credentials.env must sign in, and it must be the only administrator.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -20,15 +21,22 @@ fi
 resolve_dir
 dir="${SB_THROWAWAY_DIR}"
 load_server_env "${dir}"
-[[ -f "${dir}/credentials.env" ]] || die "no credentials.env: run configure.sh before expose.sh"
-container_labelled || die "container ${SB_CONTAINER} is missing or lacks the sb-throwaway=1 label"
-network_labelled || die "network ${SB_NETWORK} is missing or lacks the sb-throwaway=1 label"
+[[ -f "${dir}/${SB_SENTINEL}" && "$(<"${dir}/${SB_SENTINEL}")" == "${SB_NONCE}" ]] ||
+  die "${SB_SENTINEL} is missing or has the wrong nonce: run configure.sh to completion first"
+container_owned "${SB_NONCE}" || die "container ${SB_CONTAINER} is missing or does not belong to this run"
+network_owned "${SB_NONCE}" || die "network ${SB_NETWORK} is missing or does not belong to this run"
 
 old_bind="${SB_BIND}"
 url="$(sb_url)"
 verify_identity "${dir}" "${url}"
-[[ "$(curl -fsS "${url}/System/Info/Public" | jq -r .StartupWizardCompleted)" == "true" ]] ||
-  die "first-run wizard is not complete; run configure.sh first"
+api_init "${dir}" "${url}"
+trap 'rm -f "${SB_HDR}"' EXIT
+[[ "$(api_nobody GET /System/Info/Public | jq -r .StartupWizardCompleted)" == "true" ]] ||
+  die "first-run wizard is not complete"
+admin_signin "${dir}"
+admins="$(api_nobody GET /Users | jq -c '[.[] | select(.Policy.IsAdministrator == true) | .Id]')"
+[[ "${admins}" == "[\"${SB_ADMIN_ID}\"]" ]] ||
+  die "the account from credentials.env must be the server's only administrator; refusing to publish"
 [[ "${new_bind}" != "${old_bind}" ]] || die "already published on ${old_bind}"
 port_in_use "${new_bind}" "${SB_PORT}" && die "something already listens on ${new_bind}:${SB_PORT}"
 
@@ -37,10 +45,10 @@ if [[ "${new_bind}" != 127.* ]]; then
 fi
 
 docker rm -f "${SB_CONTAINER}" >/dev/null
-if ! run_container "${dir}" "${new_bind}" "${SB_PORT}" "${SB_IMAGE_ID}"; then
+if ! run_container "${dir}" "${new_bind}" "${SB_PORT}" "${SB_IMAGE_ID}" "${SB_NONCE}"; then
   docker rm -f "${SB_CONTAINER}" >/dev/null 2>&1 || true
   echo "could not publish on ${new_bind}; restoring ${old_bind}" >&2
-  run_container "${dir}" "${old_bind}" "${SB_PORT}" "${SB_IMAGE_ID}" || true
+  run_container "${dir}" "${old_bind}" "${SB_PORT}" "${SB_IMAGE_ID}" "${SB_NONCE}" || true
   die "expose failed"
 fi
 write_server_env "${dir}" "${new_bind}" "${SB_PORT}" "${SB_IMAGE}" "${SB_IMAGE_ID}"
