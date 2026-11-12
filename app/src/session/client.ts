@@ -59,18 +59,21 @@ export function debugClientOptions(
  *   (docs/spikes/vega-device-checks.md), so a password sign-in is refused by the client (`TransportUnsafe`) until a
  *   transport that can refuse a redirect exists (issues #46, #47). Do not set it to get past that. A debug build gets
  *   password sign-in to `10.0.2.2` through `debugClientOptions`, not through this flag.
- * - `redirectsStripAuthorizationOnDevice` is true on the strength of that spike: on the Vega Virtual Device (SDK
- *   2.0.13986, x86_64) every cross-origin redirect dropped the standard `Authorization` header, and `response.url`
- *   was the final URL. That is the emulator, not a Fire TV stick: repeat the redirect checks on a stick before a
- *   release, and set this to false if they differ. It only lets token calls (libraries, items) go; it never lets a
- *   password or Quick Connect secret in a body go.
+ * - `redirectsStripAuthorizationOnDevice` is true ONLY in a debug build (`debugBuild`, default `DEBUG_BUILD`), on the
+ *   strength of the virtual-device spike: on the Vega Virtual Device (SDK 2.0.13986, x86_64) every cross-origin
+ *   redirect dropped the standard `Authorization` header, and `response.url` was the final URL. That is the emulator,
+ *   not a Fire TV stick. RELEASE BLOCKER: a release build keeps it false, so it cannot make token calls (nothing can
+ *   sign in there anyway), until the stick measurements listed in issue #46 exist. Do not set it for a release build
+ *   before then. It only lets token calls (libraries, items) go; it never lets a password or Quick Connect secret in a
+ *   body go.
  */
 export function createAppTransport(
   fetchImpl: typeof fetch = globalThis.fetch,
+  debugBuild: boolean = DEBUG_BUILD,
 ): RawTransport {
   return createFetchTransport(fetchImpl, {
     redirectsRefusedOnDevice: false,
-    redirectsStripAuthorizationOnDevice: true,
+    redirectsStripAuthorizationOnDevice: debugBuild,
   });
 }
 
@@ -83,12 +86,12 @@ export function memoryDeviceIds(): DeviceIdProvider {
 }
 
 export function createMediaServer(
-  transport: RawTransport = createAppTransport(),
+  transport?: RawTransport,
   deviceIds: DeviceIdProvider = memoryDeviceIds(),
   debugBuild: boolean = DEBUG_BUILD,
 ): JellyfinMediaServer {
   return new JellyfinMediaServer(
-    transport,
+    transport ?? createAppTransport(undefined, debugBuild),
     deviceIds,
     CLIENT_IDENTITY,
     debugClientOptions(debugBuild),

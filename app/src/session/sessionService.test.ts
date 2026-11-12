@@ -116,8 +116,79 @@ describe("sign-in", () => {
     });
     expect(passwordSent(fake)).toBe(false);
     expect(holder.current()).toBeNull();
-    const second = await service.signIn({ ...http, confirmCleartext: true });
+    if (first.ok) throw new Error("setup");
+    const second = await service.signIn({
+      ...http,
+      cleartextConfirmation: first.cleartext,
+    });
     expect(second).toEqual({ ok: true });
+  });
+
+  it("names the scheme and host:port the yes would be for, and keeps that address", async () => {
+    const { service } = setup();
+    const first = await service.signIn({
+      ...good,
+      address: "http://media.example:8096",
+    });
+    if (first.ok) throw new Error("setup");
+    expect(first.cleartext?.label).toBe("http://media.example:8096");
+    expect(first.message).not.toContain("media.example");
+  });
+
+  it("a yes given for one address is not taken for another: nothing is sent and the user is asked again", async () => {
+    const { fake, holder, service } = setup();
+    const asked = await service.signIn({
+      ...good,
+      address: "http://media.example:8096",
+    });
+    if (asked.ok) throw new Error("setup");
+    const other = await service.signIn({
+      ...good,
+      address: "http://other.example:8096",
+      cleartextConfirmation: asked.cleartext,
+    });
+    expect(other).toMatchObject({
+      ok: false,
+      kind: "CleartextNotConfirmed",
+      needsCleartextConfirmation: true,
+      cleartext: { label: "http://other.example:8096" },
+    });
+    expect(passwordSent(fake)).toBe(false);
+    expect(holder.current()).toBeNull();
+    // A different port is a different address too.
+    const port = await service.signIn({
+      ...good,
+      address: "http://media.example:9000",
+      cleartextConfirmation: asked.cleartext,
+    });
+    expect(port).toMatchObject({ ok: false, kind: "CleartextNotConfirmed" });
+    expect(passwordSent(fake)).toBe(false);
+  });
+
+  it("a yes for an address that now resolves to https is not needed and does no harm", async () => {
+    const { service } = setup();
+    const asked = await service.signIn({
+      ...good,
+      address: "http://media.example:8096",
+    });
+    if (asked.ok) throw new Error("setup");
+    const outcome = await service.signIn({
+      ...good,
+      cleartextConfirmation: asked.cleartext,
+    });
+    expect(outcome).toEqual({ ok: true });
+  });
+
+  it("a session that cannot be held is revoked on the server and not kept", async () => {
+    const { fake, holder, service } = setup();
+    holder.set = () => {
+      throw new Error("could not hold it");
+    };
+    const outcome = await service.signIn(good);
+    expect(outcome).toMatchObject({ ok: false, kind: "Unknown" });
+    expect(holder.current()).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.paths).toContain("/Sessions/Logout");
   });
 
   it("wants an address and a user name before it sends anything", async () => {

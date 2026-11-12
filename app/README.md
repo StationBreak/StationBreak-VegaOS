@@ -34,7 +34,7 @@ allowances, in one place, `src/session/client.ts` (`debugClientOptions`, driven 
    credentials). Type `http://10.0.2.2:<port>`. No other host, name, IPv6 address or pattern is accepted, and every
    other credential route stays refused. The cleartext step of the sign-in still applies.
 
-The screen shows a "Debug build" line when these are on. A release build does not have them: Metro bundles Release
+The screen shows a "Debug build" line when these are on. The transport's strip-`Authorization` flag is debug-only too, so a release build cannot make token calls at all until the stick measurements in #46 exist (a release blocker). A release build does not have them: Metro bundles Release
 with `__DEV__` false (`react-native build-vega --build-type Release` bundles with `dev: false`; the built Release
 bundle contains `DEBUG_BUILD = false`, the Debug one `__DEV__`), the options object is empty, and a test
 (`client.test.ts`) proves a release configuration cannot sign in with a password to any address and that no other

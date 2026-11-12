@@ -7,11 +7,14 @@ import type {
   SignInInput,
   SignInOutcome,
 } from "../session";
+import { confirmationToSend, settle, type PendingYes } from "./attempt";
 
 // The sign-in screen: server address, user name, password, a Sign in button, an error line and a "Use demo data" button.
 // Made for a D-pad remote: every control takes focus and shows it with a white border; Select on a field opens the
 // on-screen keyboard. Plain TV styling, as in App.tsx. Nothing here is stored: the typed password lives in this
-// component's state until the attempt ends, and the token is not seen here at all.
+// component's state until the attempt ends (a JS string cannot be zeroed, so it is dropped, not wiped), and the token is not
+// seen here at all. A plain-http yes is bound to the address text it was asked about (`attempt.ts`); fields cannot be
+// edited while an attempt runs; a result that arrives after the screen is gone is ignored.
 //
 // What it offers follows what the client allows for the typed address (`availability`): the password fields and button
 // only where password sign-in is allowed, Quick Connect only where that is, and otherwise one line saying why not. In a
@@ -44,10 +47,20 @@ export const SignInScreen = ({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmCleartext, setConfirmCleartext] = useState(false);
+  const [pending, setPending] = useState<PendingYes | null>(null);
+  const addressNow = useRef(address);
+  addressNow.current = address;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [quick, setQuick] = useState<QuickConnectView | null>(null);
   const quickRun = useRef<QuickConnectRun | null>(null);
   const available = availability(address);
+  const yes = confirmationToSend(address, pending);
 
   const stopQuickConnect = () => {
     quickRun.current?.cancel();
@@ -76,30 +89,34 @@ export const SignInScreen = ({
     if (busy) return;
     setBusy(true);
     setError(null);
+    const typed = address;
+    let outcome: SignInOutcome | null = null;
     try {
-      const outcome = await onSignIn({
-        address,
+      outcome = await onSignIn({
+        address: typed,
         username,
         password,
-        confirmCleartext,
+        cleartextConfirmation: confirmationToSend(typed, pending),
       });
-      if (outcome.ok) {
-        // The screen goes away; do not keep the password a moment longer.
-        setPassword("");
-        return;
-      }
-      setError(outcome.message);
-      // The next press is the user's yes to an unencrypted connection, for this address only.
-      setConfirmCleartext(outcome.needsCleartextConfirmation);
-    } finally {
-      setBusy(false);
+    } catch {
+      // No detail: a thrown value could hold something that must not be shown.
+      outcome = null;
     }
+    // The screen may be gone (signed in, Back): nothing to update, and nothing of it is kept.
+    if (!mounted.current) return;
+    const settled = settle(typed, addressNow.current, outcome);
+    setError(settled.error === "" ? null : settled.error);
+    // The next press is the user's yes to an unencrypted connection, for the address shown, and for it only.
+    setPending(settled.pending);
+    if (settled.clearPassword) setPassword("");
+    setBusy(false);
   };
 
   const changeAddress = (text: string) => {
     stopQuickConnect();
     setAddress(text);
-    setConfirmCleartext(false);
+    setPending(null);
+    setPassword("");
   };
 
   return (
@@ -117,9 +134,10 @@ export const SignInScreen = ({
         label="Server address"
         value={address}
         onChangeText={changeAddress}
-        placeholder="https://jellyfin.example or 192.168.1.20:8096"
+        placeholder="https://jellyfin.example or 192.0.2.20:8096"
         preferred
         keyboardType="url"
+        editable={!busy}
       />
       {available.password && (
         <>
@@ -128,6 +146,7 @@ export const SignInScreen = ({
             value={username}
             onChangeText={setUsername}
             placeholder="User name"
+            editable={!busy}
           />
           <Field
             label="Password"
@@ -135,6 +154,7 @@ export const SignInScreen = ({
             onChangeText={setPassword}
             placeholder="Password"
             secure
+            editable={!busy}
           />
         </>
       )}
@@ -148,6 +168,11 @@ export const SignInScreen = ({
             : `Your code is ${quick.code}. On a signed-in device, open Quick Connect in Jellyfin and enter it.`}
         </Text>
       )}
+      {yes !== undefined && (
+        <Text style={styles.text} aria-live="polite">
+          Not encrypted: your password would travel unprotected to {yes.label}.
+        </Text>
+      )}
       <Text style={styles.error} aria-live="polite">
         {error ?? " "}
       </Text>
@@ -157,7 +182,7 @@ export const SignInScreen = ({
             label={
               busy
                 ? "Signing in..."
-                : confirmCleartext
+                : yes !== undefined
                   ? "Sign in without encryption"
                   : "Sign in"
             }
@@ -199,6 +224,7 @@ const Field = (props: {
   secure?: boolean;
   preferred?: boolean;
   keyboardType?: "url" | "default";
+  editable: boolean;
 }) => {
   const [focused, setFocused] = useState(false);
   return (
@@ -211,6 +237,7 @@ const Field = (props: {
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
         placeholderTextColor="#7b8794"
+        editable={props.editable}
         secureTextEntry={props.secure === true}
         keyboardType={props.keyboardType ?? "default"}
         autoCapitalize="none"

@@ -69,6 +69,16 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     expect(DEBUG_BUILD).toBe(__DEV__);
   });
 
+  it("the strip flag is true only in a debug build; the refuse flag is false in both", () => {
+    const fetchImpl = jest.fn() as unknown as typeof fetch;
+    const debug = createAppTransport(fetchImpl, true);
+    const release = createAppTransport(fetchImpl, false);
+    expect(debug.refusesRedirects).toBe(false);
+    expect(debug.redirectsStripAuthorizationAndAreReported).toBe(true);
+    expect(release.refusesRedirects).toBe(false);
+    expect(release.redirectsStripAuthorizationAndAreReported).toBe(false);
+  });
+
   it("with the constant false neither allowance is set", () => {
     const options = debugClientOptions(false);
     expect(options.allowBodySecretOverHttpsOnly).not.toBe(true);
@@ -83,17 +93,24 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     });
   });
 
+  /** Signs in, saying yes once if the outcome asks for one, as the screen would. */
+  async function signInSayingYes(service: SessionService, address: string) {
+    const input = {
+      address,
+      username: SYNTHETIC_USER,
+      password: SYNTHETIC_PASSWORD,
+    };
+    const first = await service.signIn(input);
+    if (first.ok || first.cleartext === undefined) return first;
+    return service.signIn({ ...input, cleartextConfirmation: first.cleartext });
+  }
+
   it("a release configuration cannot sign in with a password to any address, and sends no password", async () => {
     for (const address of ADDRESSES) {
       const fake = vega();
       const server = createMediaServer(fake, memoryDeviceIds(), false);
       const service = new SessionService(server, new SessionHolder());
-      const outcome = await service.signIn({
-        address,
-        username: SYNTHETIC_USER,
-        password: SYNTHETIC_PASSWORD,
-        confirmCleartext: true,
-      });
+      const outcome = await signInSayingYes(service, address);
       expect(outcome.ok).toBe(false);
       expect(passwordSent(fake)).toBe(false);
       expect(service.availability(address).password).toBe(false);
@@ -107,12 +124,7 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
       const server = createMediaServer(fake, memoryDeviceIds(), true);
       const holder = new SessionHolder();
       const service = new SessionService(server, holder);
-      const outcome = await service.signIn({
-        address,
-        username: SYNTHETIC_USER,
-        password: SYNTHETIC_PASSWORD,
-        confirmCleartext: true,
-      });
+      const outcome = await signInSayingYes(service, address);
       const allowed = address.startsWith("http://10.0.2.2");
       expect(outcome.ok).toBe(allowed);
       expect(passwordSent(fake)).toBe(allowed);

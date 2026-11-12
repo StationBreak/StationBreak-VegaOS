@@ -1,10 +1,14 @@
 /* global TextEncoder */
 import {
+  checkCleartext,
   cleartextAcknowledgement,
+  serverAddressBaseUrl,
+  serverAddressesEqual,
   signInRequest,
   type MediaServer,
   type MediaServerErrorKind,
   type ServerAddress,
+  type Session,
 } from "@stationbreak/core";
 import {
   candidateAt,
@@ -20,10 +24,25 @@ export interface SignInInput {
   readonly username: string;
   readonly password: string;
   /**
-   * The user has been told the server is reached without encryption and chose to go on. It applies to the one address
-   * this attempt resolves to, and is never remembered.
+   * The user's yes to a plain-http connection, as the outcome of an earlier attempt handed it over (`cleartext`). It is
+   * for that address only: if this attempt resolves to a different one that also needs a yes, nothing is sent and the
+   * user is asked again, about the new address. Never remembered.
    */
-  readonly confirmCleartext?: boolean;
+  readonly cleartextConfirmation?: CleartextPending;
+}
+
+/**
+ * The address an attempt stopped at because it is plain http, kept so the user's yes can only ever apply to it. `label`
+ * is the scheme and host:port (and path) to show next to the question: the user's own input, for the screen only. It
+ * is never logged.
+ */
+export interface CleartextPending {
+  readonly address: ServerAddress;
+  readonly label: string;
+}
+
+function pendingFor(address: ServerAddress): CleartextPending {
+  return { address, label: serverAddressBaseUrl(address) };
 }
 
 export type SignInOutcome =
@@ -33,19 +52,27 @@ export type SignInOutcome =
       /** Fixed text for the screen: never server text, an address or a secret. */
       readonly message: string;
       readonly kind: MediaServerErrorKind | "MissingInput";
-      /** True when going on needs the user's yes to an unencrypted connection (`confirmCleartext`). */
+      /** True when going on needs the user's yes to an unencrypted connection (`cleartext`). */
       readonly needsCleartextConfirmation: boolean;
+      /** Present when `needsCleartextConfirmation`: what the yes would be for. Hand it back in `cleartextConfirmation`. */
+      readonly cleartext?: CleartextPending;
     };
 
 function failed(
   kind: MediaServerErrorKind | "MissingInput",
   message: string,
+  cleartextAddress?: ServerAddress,
 ): SignInOutcome {
+  const pending =
+    kind === "CleartextNotConfirmed" && cleartextAddress !== undefined
+      ? pendingFor(cleartextAddress)
+      : undefined;
   return {
     ok: false,
     kind,
     message,
-    needsCleartextConfirmation: kind === "CleartextNotConfirmed",
+    needsCleartextConfirmation: pending !== undefined,
+    ...(pending === undefined ? {} : { cleartext: pending }),
   };
 }
 
@@ -130,7 +157,7 @@ export class SessionService {
    * `onView` is called in order and never after `cancel`; a sign-in that lands after a cancel is revoked by the package.
    */
   quickConnect(
-    input: { readonly address: string; readonly confirmCleartext?: boolean },
+    input: { readonly address: string },
     onView: (view: QuickConnectView) => void,
   ): QuickConnectRun {
     let cancelled = false;
@@ -161,12 +188,8 @@ export class SessionService {
         return;
       }
       const { address } = reached.value;
-      const states = this.server.quickConnect(
-        address,
-        input.confirmCleartext === true
-          ? cleartextAcknowledgement(address)
-          : null,
-      );
+      // Quick Connect never asks for a plain-http yes: the client allows it over https only.
+      const states = this.server.quickConnect(address, null);
       const flow = states[Symbol.asyncIterator]();
       iterator = flow;
       for (;;) {
@@ -180,7 +203,10 @@ export class SessionService {
           case "Waiting":
             break;
           case "SignedIn":
-            this.holder.set(state.session);
+            if (!this.store(state.session)) {
+              emit(ended(errorText({ kind: "Unknown", causes: [] })));
+              return;
+            }
             emit({ kind: "SignedIn" });
             return;
           case "Expired":
@@ -228,26 +254,56 @@ export class SessionService {
         return failed(reached.error.kind, errorText(reached.error));
       }
       const { address } = reached.value;
+      // The yes counts only for the address it was given for. A different address that needs a yes is asked about anew.
+      const given = input.cleartextConfirmation;
+      const needsYes = checkCleartext(address, null) !== null;
+      if (
+        needsYes &&
+        given !== undefined &&
+        !serverAddressesEqual(given.address, address)
+      ) {
+        return failed(
+          "CleartextNotConfirmed",
+          errorText({ kind: "CleartextNotConfirmed", causes: [] }),
+          address,
+        );
+      }
       const signedIn = await this.server.signIn(
         signInRequest(
           address,
           input.username,
           password,
-          input.confirmCleartext === true
-            ? cleartextAcknowledgement(address)
+          needsYes && given !== undefined
+            ? cleartextAcknowledgement(given.address)
             : null,
         ),
       );
       if (signedIn.kind === "failure") {
-        return failed(signedIn.error.kind, errorText(signedIn.error));
+        return failed(signedIn.error.kind, errorText(signedIn.error), address);
       }
-      this.holder.set(signedIn.value);
+      if (!this.store(signedIn.value)) {
+        return failed("Unknown", errorText({ kind: "Unknown", causes: [] }));
+      }
       return { ok: true };
     } catch {
       // The package does not throw for server problems; if something does, say nothing about it.
       return failed("Unknown", errorText({ kind: "Unknown", causes: [] }));
     } finally {
       password.fill(0);
+    }
+  }
+
+  /**
+   * Holds `session`. If it cannot be held (any failure of the holder), the token just issued is revoked on the server,
+   * once and without waiting, and dropped: nothing may be left signed in that the app does not hold.
+   */
+  private store(session: Session): boolean {
+    try {
+      this.holder.set(session);
+      return true;
+    } catch {
+      this.server.revoke(session).catch(() => undefined);
+      return false;
     }
   }
 

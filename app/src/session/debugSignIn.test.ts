@@ -179,15 +179,9 @@ class QuickConnectFake implements RawTransport {
   }
 }
 
-async function runQuickConnect(
-  service: SessionService,
-  address: string,
-  confirmCleartext = false,
-) {
+async function runQuickConnect(service: SessionService, address: string) {
   const views: QuickConnectView[] = [];
-  const run = service.quickConnect({ address, confirmCleartext }, (v) =>
-    views.push(v),
-  );
+  const run = service.quickConnect({ address }, (v) => views.push(v));
   await run.finished;
   return views;
 }
@@ -276,6 +270,21 @@ describe("Quick Connect from the screen", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(views.length).toBe(shown);
     expect(fake.requests.length).toBeLessThanOrEqual(sent + 1);
+    expect(holder.current()).toBeNull();
+  });
+
+  it("a session that cannot be held is revoked on the server, and no session is held", async () => {
+    const fake = new QuickConnectFake();
+    const { holder, service } = serviceFor(fake, { debug: true });
+    holder.set = () => {
+      throw new Error("could not hold it");
+    };
+    const views = await runQuickConnect(service, "https://media.example");
+    expect(views[views.length - 1]).toMatchObject({ kind: "Ended" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.requests.map((r) => new URL(r.url).pathname)).toContain(
+      "/Sessions/Logout",
+    );
     expect(holder.current()).toBeNull();
   });
 
