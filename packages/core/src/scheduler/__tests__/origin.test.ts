@@ -9,7 +9,6 @@ import {
   SCHEDULED_MODES,
   describeDay,
   episode,
-  idOf,
   movie,
   noFilms,
   noKeeps,
