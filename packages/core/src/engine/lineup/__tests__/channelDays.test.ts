@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import type { Pool, PoolCounts } from "../../pool";
+import type { ChannelRules } from "../../../rules/types";
+import { NO_EXTRAS } from "../../../rules/types";
+import type { RuleItem, RuleSnapshot } from "../../../model/types";
+import { idOf, movie, snapshot } from "../../../testing/snapshots";
+import {
+  channelDays,
+  Ceilings,
+  displayName,
+  hiddenReason,
+  lineupChannelOrder,
+  type ChannelDay,
+} from "../channelDays";
+import {
+  createLineup,
+  createLineupChannel,
+  customSource,
+  leftoversSource,
+  LineupIds,
+  type ChannelState,
+  type Lineup,
+  type LineupChannel,
+} from "../lineup";
+import { StarterCatalog } from "../starterCatalog";
+
+// The pure day build of the reference's `core:domain` (`LineupDays`, `BuiltInScheduleSource.channelDays`). The reference
+// has no unit test of these on their own that this port can take over (its tests run over a database and a clock), so
+// these are written for this port with the same synthetic inputs the engine tests use; the whole path is proven against
+// the reference's own days by the agreement test.
+
+const SERVER = idOf(0x5e);
+const USER = idOf(0x5f);
+const HOUR = 3_600_000n;
+const DAY = 24n * HOUR;
+// A moment at noon UTC: the broadcast day is 06:00 to 06:00, so the day's start is six hours before.
+const AT = 1_792_411_200_000n;
+const DAY_START = AT - 6n * HOUR;
+
+function rules(genre: string, maxRating: string | null = null): ChannelRules {
+  return {
+    formatVersion: 1,
+    name: null,
+    seed: 7n,
+    sources: [{ kind: "genre", name: genre, extras: NO_EXTRAS }],
+    exclusions: null,
+    maxRating,
+    ordering: null,
+    timing: {
+      blockLength: null,
+      alignToGrid: null,
+      epochHours: null,
+      graceHours: null,
+      gridMinutes: null,
+      minRuntimeSeconds: null,
+      broadcastDay: { utcOffsetMinutes: 0, start: null, extras: NO_EXTRAS },
+      extras: NO_EXTRAS,
+    },
+    filler: null,
+    filters: null,
+    extras: NO_EXTRAS,
+  };
+}
+
+interface ChannelOptions {
+  readonly state?: ChannelState;
+  readonly onSinceMs?: bigint;
+  readonly name?: string | null;
+}
+
+function custom(
+  id: string,
+  number: number,
+  forRules: ChannelRules,
+  o: ChannelOptions = {},
+): LineupChannel {
+  return createLineupChannel({
+    id: { idKind: "ChannelId", value: id },
+    defaultNumber: number,
+    numberOverride: null,
+    nameOverride: o.name ?? null,
+    state: o.state ?? "on",
+    source: customSource(forRules),
+    onSinceMs: o.onSinceMs ?? 0n,
+  });
+}
+
+function leftovers(key: string, number: number): LineupChannel {
+  return createLineupChannel({
+    id: LineupIds.leftovers(key),
+    defaultNumber: number,
+    numberOverride: null,
+    nameOverride: null,
+    state: "on",
+    source: leftoversSource({ recipeKey: key, maxRating: null }),
+    onSinceMs: 0n,
+  });
+}
+
+function lineupOf(...channels: LineupChannel[]): Lineup {
+  return createLineup({
+    serverId: SERVER,
+    userId: USER,
+    catalogVersion: StarterCatalog.VERSION,
+    utcOffsetMinutes: 0,
+    finalised: true,
+    channels,
+  });
+}
+
+// Comedies 1 to 3 and dramas 4 to 6, each 30 minutes, rated G, in canonical-ID order.
+function library(extra: readonly RuleItem[] = []): RuleSnapshot {
+  const items = [1, 2, 3].map((n) =>
+    movie(idOf(n), { genres: ["Comedy"], rating: "G" }),
+  );
+  items.push(
+    ...[4, 5, 6].map((n) => movie(idOf(n), { genres: ["Drama"], rating: "G" })),
+  );
+  return snapshot({
+    items: [...items, ...extra].sort((a, b) =>
+      a.item.id < b.item.id ? -1 : 1,
+    ),
+  });
+}
+
+function daysOf(
+  lineup: Lineup,
+  base: RuleSnapshot,
+  extrasFromMs: bigint | null = null,
+  at = AT,
+): readonly ChannelDay[] {
+  return channelDays(lineup, at, (cutoffMs) => ({ ...base, cutoffMs }), {
+    extrasFromMs,
+  });
+}
+
+function idsOf(day: ChannelDay): string[] {
+  return day.pool.map((item) => item.id).sort();
+}
+
+describe("channelDays", () => {
+  it("giveEachSwitchedOnChannelItsDayInNumberOrder", () => {
+    const lineup = lineupOf(
+      custom("custom:b", 120, rules("Drama")),
+      custom("custom:a", 110, rules("Comedy")),
+      custom("custom:off", 105, rules("Comedy"), { state: "shelf" }),
+    );
+    const days = daysOf(lineup, library());
+    expect(days.map((d) => d.channel.id.value)).toEqual([
+      "custom:a",
+      "custom:b",
+    ]);
+    for (const day of days) {
+      expect(day.epochStartMs).toBe(DAY_START);
+      expect(day.epochEndMs).toBe(DAY_START + DAY);
+      expect(day.n).toBe(DAY_START / DAY);
+      // The blocks tile the day, half-open.
+      expect(day.day.blocks[0].startMs).toBe(day.epochStartMs);
+      expect(day.day.blocks[day.day.blocks.length - 1].endMs).toBe(
+        day.epochEndMs,
+      );
+      day.day.blocks.slice(1).forEach((block, i) => {
+        expect(block.startMs).toBe(day.day.blocks[i].endMs);
+      });
+    }
+    expect(days[0].hidden).toBeNull();
+    expect(idsOf(days[0])).toEqual([idOf(1), idOf(2), idOf(3)]);
+  });
+
+  it("aLeftoversChannelAirsWhatNoOtherChannelClaims", () => {
+    const lineup = lineupOf(
+      custom("custom:a", 110, rules("Comedy")),
+      leftovers("odds-and-ends", 199),
+    );
+    const days = daysOf(lineup, library());
+    expect(idsOf(days[1])).toEqual([idOf(4), idOf(5), idOf(6)]);
+    expect(days[1].settings.orderingMode).toBe("shuffle");
+  });
+
+  it("aHiddenChannelsPoolIsWithheldFromTheLeftovers", () => {
+    const lineup = lineupOf(
+      custom("custom:a", 110, rules("Comedy")),
+      custom("custom:h", 130, rules("Drama"), { state: "userHidden" }),
+      leftovers("odds-and-ends", 199),
+    );
+    const days = daysOf(lineup, library());
+    // The hidden channel has no day, and what it would air stays off the leftovers: nothing is left.
+    expect(days.map((d) => d.channel.id.value)).toEqual([
+      "custom:a",
+      "leftovers:odds-and-ends",
+    ]);
+    expect(days[1].pool).toEqual([]);
+    expect(days[1].hidden).toBe("NoMatches");
+    expect(days[1].day.blocks.map((b) => b.content.kind)).toEqual(["Slate"]);
+  });
+
+  it("aChannelStartingOnALaterDayIsEmptyAndClaimsNothing", () => {
+    const lineup = lineupOf(
+      custom("custom:a", 110, rules("Comedy"), { onSinceMs: DAY_START + DAY }),
+      leftovers("odds-and-ends", 199),
+    );
+    const days = daysOf(lineup, library());
+    expect(days[0].hidden).toBe("EmptyToday");
+    expect(days[0].pool).toEqual([]);
+    // Nothing is claimed by it, so the leftovers air everything.
+    expect(days[1].pool).toHaveLength(6);
+  });
+
+  it("aGenreNothingMatchesIsHiddenAsNoMatches", () => {
+    const days = daysOf(
+      lineupOf(custom("custom:a", 110, rules("Western"))),
+      library(),
+    );
+    expect(days[0].hidden).toBe("NoMatches");
+    expect(days[0].day.blocks).toHaveLength(1);
+    expect(days[0].day.blocks[0].content.kind).toBe("Slate");
+  });
+
+  it("aCeilingBlocksWhatIsAboveItAndSaysSo", () => {
+    const strict = snapshot({
+      items: [movie(idOf(1), { genres: ["Comedy"], rating: "R" })],
+    });
+    const days = daysOf(
+      lineupOf(custom("custom:a", 120, rules("Comedy", "PG"))),
+      strict,
+    );
+    expect(days[0].hidden).toBe("AllBlockedByCeiling");
+    expect(days[0].ceilingRank).toBe(2);
+  });
+
+  it("theExtrasFilterAppliesFromItsBoundaryOn", () => {
+    const trailer: RuleItem = {
+      ...movie(idOf(7), {
+        genres: ["Comedy"],
+        rating: "G",
+        runtimeMs: 300_000n,
+      }),
+      name: "Official Trailer",
+    };
+    const lineup = lineupOf(custom("custom:a", 110, rules("Comedy")));
+    const base = library([trailer]);
+    // Before the filter's boundary the trailer airs; from it it does not.
+    expect(idsOf(daysOf(lineup, base, null)[0])).toContain(idOf(7));
+    expect(idsOf(daysOf(lineup, base, DAY_START + 1n)[0])).toContain(idOf(7));
+    expect(idsOf(daysOf(lineup, base, DAY_START)[0])).not.toContain(idOf(7));
+    expect(idsOf(daysOf(lineup, base, -(1n << 63n))[0])).not.toContain(idOf(7));
+  });
+
+  it("buildsTheDayThatHoldsTheMomentAskedAbout", () => {
+    const lineup = lineupOf(custom("custom:a", 110, rules("Comedy")));
+    const next = daysOf(lineup, library(), null, AT + DAY)[0];
+    expect(next.n).toBe(DAY_START / DAY + 1n);
+    expect(next.epochStartMs).toBe(DAY_START + DAY);
+  });
+});
+
+describe("Ceilings", () => {
+  const ceilings = new Ceilings(StarterCatalog);
+
+  it("holdsAChannelInTheKidsBandToPg", () => {
+    expect(ceilings.of(custom("custom:k", 50, rules("Comedy")))).toBe("PG");
+    expect(ceilings.of(custom("custom:k", 50, rules("Comedy", "R")))).toBe(
+      "PG",
+    );
+    expect(ceilings.of(custom("custom:k", 50, rules("Comedy", "G")))).toBe("G");
+    expect(ceilings.of(custom("custom:g", 150, rules("Comedy")))).toBeNull();
+  });
+
+  it("takesALeftoversChannelsCeilingFromTheCatalog", () => {
+    expect(ceilings.of(leftovers("kids-odds-and-ends", 99))).toBe("PG");
+    expect(ceilings.of(leftovers("odds-and-ends", 199))).toBeNull();
+  });
+});
+
+describe("hiddenReason", () => {
+  const none: PoolCounts = {
+    matchedBySource: [],
+    excluded: 0,
+    blockedByCeiling: 0,
+    episodesWithUnknownSeries: 0,
+    unresolvedSources: [],
+    unresolvedExclusions: [],
+    collectionsSynced: true,
+    heldOut: 0,
+    madeForKidsOut: 0,
+    filteredOut: 0,
+  };
+  const pool = (counts: Partial<PoolCounts>, items = 0): Pool => ({
+    items: new Array(items).fill(null).map((_, i) => ({
+      ...movie(idOf(i + 1)).item,
+    })),
+    counts: { ...none, ...counts },
+  });
+
+  it("isNullWhenTheDayHasSomething", () => {
+    const withItem = pool({}, 1);
+    expect(hiddenReason(withItem, withItem.items)).toBeNull();
+  });
+
+  it("followsTheReferencesPrecedence", () => {
+    expect(
+      hiddenReason(
+        pool({ collectionsSynced: false, unresolvedSources: [0] }),
+        [],
+        true,
+      ),
+    ).toBe("CollectionsNotSynced");
+    expect(hiddenReason(pool({}), [], true)).toBe("LibraryNotChosen");
+    expect(hiddenReason(pool({}), [])).toBe("NoMatches");
+    expect(hiddenReason(pool({ blockedByCeiling: 1, heldOut: 1 }), [])).toBe(
+      "AllBlockedByCeiling",
+    );
+    expect(hiddenReason(pool({ heldOut: 1, madeForKidsOut: 1 }), [])).toBe(
+      "NothingMadeForKids",
+    );
+    expect(hiddenReason(pool({ madeForKidsOut: 1, filteredOut: 1 }), [])).toBe(
+      "ChildrensRatingsOnly",
+    );
+    expect(hiddenReason(pool({ filteredOut: 1, excluded: 1 }), [])).toBe(
+      "AllFilteredOut",
+    );
+    expect(hiddenReason(pool({ excluded: 1 }), [])).toBe("AllExcluded");
+    // Items in the pool, none of them airable that day.
+    expect(hiddenReason(pool({}, 2), [])).toBe("EmptyToday");
+  });
+});
+
+describe("displayName and the channel order", () => {
+  it("namesAChannelByTheUsersThenTheRulesThenTheCatalogThenTheKey", () => {
+    expect(
+      displayName(
+        custom("custom:a", 10, rules("Comedy"), { name: "Mine" }),
+        StarterCatalog,
+      ),
+    ).toBe("Mine");
+    expect(
+      displayName(custom("custom:a", 10, rules("Comedy")), StarterCatalog),
+    ).toBe("custom:a");
+    expect(displayName(leftovers("odds-and-ends", 199), StarterCatalog)).toBe(
+      StarterCatalog.leftovers.find((l) => l.key === "odds-and-ends")?.name,
+    );
+    expect(displayName(leftovers("retired-key", 199), StarterCatalog)).toBe(
+      "retired-key",
+    );
+  });
+
+  it("ordersByNumberThenIdWithTheUnnumberedLast", () => {
+    const unnumbered = createLineupChannel({
+      ...custom("custom:z", 1, rules("Comedy"), { state: "shelf" }),
+      defaultNumber: null,
+    });
+    const sorted = [
+      unnumbered,
+      custom("custom:b", 10, rules("Comedy")),
+      custom("custom:a", 10, rules("Drama")),
+      custom("custom:c", 5, rules("Comedy")),
+    ].sort(lineupChannelOrder);
+    expect(sorted.map((c) => c.id.value)).toEqual([
+      "custom:c",
+      "custom:a",
+      "custom:b",
+      "custom:z",
+    ]);
+  });
+});
