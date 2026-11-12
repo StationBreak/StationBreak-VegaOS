@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
+import {
+  NO_EXTRAS,
+  checkChannelRules,
+  type ChannelRules,
+} from "../../../rules/types";
 import {
   NO_LIBRARY,
   NO_NAMES,
@@ -22,6 +26,7 @@ import {
 } from "../../../testing/plannerFixtures";
 import {
   createLineup,
+  LineupIds,
   starterSource,
   starterWithPrevious,
   type ChannelSourceStarter,
@@ -30,14 +35,13 @@ import {
   type StarterInput,
 } from "../lineup";
 import { LineupDefaults } from "../lineupDefaults";
+import { LineupEdits, switchOffEdit, switchOnEdit } from "../lineupEdits";
 import { isDayStart, rulesFor, withNewRules } from "../lineupRoll";
 import type { StarterCatalogView } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 
 // Ported from BoundaryRulesTest.kt: a change to what an unedited starter airs starts at the next day boundary (spec 23,
-// D1, F2). The cases that need only `LineupPlanner` and `withNewRules` are here. `switchOnClearsLeavesAt` and
-// `anOnSetChangeRecordsTheBasisAtTheBoundary` apply a `LineupEdit`, and come with LineupEdits. The last test is new: it
-// pins `isDayStart`.
+// D1, F2). The last test is new: it pins `isDayStart`.
 
 const noon = 12n * 3_600_000n;
 
@@ -465,6 +469,69 @@ describe("BoundaryRules", () => {
       boundaryMs: boundary,
     });
     expect(startersOf(reset).every((s) => s.previousRules === null)).toBe(true);
+  });
+
+  it("switchOnClearsLeavesAt", () => {
+    const lineup = withChannel(first(), "alpha", (c) =>
+      copyChannel(c, { leavesAtMs: boundary, shelfReason: "belowCap" }),
+    );
+    const outcome = LineupEdits.apply(
+      lineup,
+      switchOnEdit(LineupIds.starter("alpha")),
+      noon,
+      boundary,
+      base,
+    );
+    expect(outcome.kind).toBe("applied");
+    const alpha = channelOf((outcome as { lineup: Lineup }).lineup, "alpha");
+    expect(alpha.leavesAtMs).toBeNull();
+    expect(alpha.shelfReason).toBeNull();
+    expect(alpha.state).toBe("on");
+    expect(alpha.chosenByViewer).toBe(true);
+  });
+
+  it("anOnSetChangeRecordsTheBasisAtTheBoundary", () => {
+    const curated: ChannelRules["ordering"] = {
+      mode: "curated",
+      caps: null,
+      repeatGapMinutes: null,
+      pairUpToMinutes: null,
+      extras: NO_EXTRAS,
+    };
+    const lineup = withChannel(first(), "alpha", (c) => {
+      const starter = starterOfChannel(c);
+      const rules: ChannelRules = {
+        ...starter.rules,
+        formatVersion: 3,
+        ordering: curated,
+      };
+      checkChannelRules(rules);
+      return withSource(c, copyStarter(starter, { rules }));
+    });
+    const off = LineupEdits.apply(
+      lineup,
+      switchOffEdit(LineupIds.starter("alpha")),
+      noon,
+      boundary,
+      base,
+    );
+    expect(off.kind).toBe("applied");
+    const basis = (off as { lineup: Lineup }).lineup.curationBasis;
+    expect(basis).toEqual({
+      fromMs: boundary,
+      on: new Set([LineupIds.starter("alpha")]),
+      household: true,
+    });
+    // A switch that leaves the on-set alone records nothing.
+    const plain = LineupEdits.apply(
+      first(),
+      switchOffEdit(LineupIds.starter("bravo")),
+      noon,
+      boundary,
+      base,
+    );
+    expect(plain.kind).toBe("applied");
+    expect((plain as { lineup: Lineup }).lineup.curationBasis).toBeNull();
   });
 
   it("aDayStartIsAWholeEpochFromTheBroadcastDayStart", () => {
