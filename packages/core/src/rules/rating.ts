@@ -8,25 +8,22 @@
  * ceiling.
  */
 
+import { RATING_TIERS } from "./vocabulary";
+
 interface LadderEntry {
   readonly spelling: string;
   readonly rank: number;
 }
 
-/** The ladder: rank 0 (most permissive) to rank 7 (least permissive). */
+/**
+ * The ladder: rank 0 (most permissive) to rank 7 (least permissive). Built from the one ladder in `./vocabulary`
+ * (`RATING_TIERS`, whose names are the reader's `RATINGS`), so the names a rules file may use as a ceiling and the
+ * names ranked here can never drift apart.
+ */
 const LADDER: ReadonlyArray<{
   readonly rank: number;
   readonly ratings: ReadonlyArray<string>;
-}> = [
-  { rank: 0, ratings: ["TV-Y", "TV-G", "G", "Approved"] },
-  { rank: 1, ratings: ["TV-Y7", "TV-Y7-FV"] },
-  { rank: 2, ratings: ["TV-PG", "PG"] },
-  { rank: 3, ratings: ["PG-13"] },
-  { rank: 4, ratings: ["TV-14"] },
-  { rank: 5, ratings: ["R"] },
-  { rank: 6, ratings: ["TV-MA", "NC-17"] },
-  { rank: 7, ratings: ["TV-X", "TV-AO"] },
-];
+}> = RATING_TIERS.map((ratings, rank) => ({ rank, ratings }));
 
 /** Ladder spellings keyed by their upper-cased form. */
 const LADDER_BY_KEY: ReadonlyMap<string, LadderEntry> = (() => {
@@ -129,19 +126,34 @@ export function ratingRank(input: string | null | undefined): number | null {
   return entry === null ? null : entry.rank;
 }
 
+const LADDER_NAMES: ReadonlySet<string> = new Set(
+  LADDER.flatMap((tier) => [...tier.ratings]),
+);
+
+/**
+ * The rank of the ceiling `maxRating`, which must be a ladder name in its exact spelling: a reader has already rejected
+ * a file with anything else, so a different value here is a bug and throws `RangeError` instead of being read as "no
+ * ceiling" (the Kotlin `requireNotNull`).
+ */
+function ceilingRank(maxRating: string): number {
+  const rank = LADDER_NAMES.has(maxRating) ? ratingRank(maxRating) : null;
+  if (rank === null)
+    throw new RangeError("The rating ceiling is not on the ladder");
+  return rank;
+}
+
 /**
  * Whether a movie's rating passes a ceiling.
  *
- * A null ceiling admits everything. Otherwise the rating must have a rank at
- * or below the ceiling's rank; a ceiling with no rank admits nothing.
+ * A null ceiling admits everything. Otherwise the ceiling must be a ladder name in its exact spelling (anything else
+ * throws `RangeError`), and the rating must have a rank at or below the ceiling's rank.
  */
 export function isMovieEligible(
   rating: string | null,
   maxRating: string | null,
 ): boolean {
   if (maxRating === null) return true;
-  const ceiling = ratingRank(maxRating);
-  if (ceiling === null) return false;
+  const ceiling = ceilingRank(maxRating);
   const rank = ratingRank(rating);
   if (rank === null) return false;
   return rank <= ceiling;
@@ -172,6 +184,8 @@ export function isEpisodeEligible(
   maxRating: string | null,
 ): boolean {
   if (maxRating === null) return true;
+  // A bad ceiling throws whatever the series is.
+  ceilingRank(maxRating);
 
   if (series.state === "unknown") return false;
   if (series.state === "none") return isMovieEligible(own, maxRating);

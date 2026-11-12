@@ -4,7 +4,8 @@ import * as path from "path";
 
 // The Kotlin `ExampleFiles` holds copies of `docs/rules-format/examples/` that `ExampleFilesInSyncTest` keeps equal to
 // the files. Here the files themselves are read, so there is nothing to drift. Each map is file name to text, in name
-// order; `valid` is the top folder, `validV2` and `validV3` the `v2` and `v3` folders (their `invalid` folders aside).
+// order; `valid` is the top folder, `invalid` the `invalid` folder, `validV2` and `invalidV2` the `v2` folder and its `invalid` folder, and `validV3` the `v3`
+// folder.
 
 const EXAMPLES = path.resolve(
   __dirname,
@@ -27,6 +28,8 @@ function textsIn(sub: string): ReadonlyMap<string, string> {
 
 export const ExampleFiles = {
   valid: textsIn(""),
+  invalid: textsIn("invalid"),
   validV2: textsIn("v2"),
+  invalidV2: textsIn("v2/invalid"),
   validV3: textsIn("v3"),
 } as const;

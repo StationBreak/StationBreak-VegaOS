@@ -88,9 +88,11 @@ describe("rating ladder", () => {
     expect(ratingRank(undefined)).toBeNull();
   });
 
-  test("a ceiling with no rank admits nothing", () => {
-    expect(isMovieEligible("G", "NR")).toBe(false);
-    expect(isEpisodeEligible("G", { state: "none" }, "NR")).toBe(false);
+  test("a ceiling that is not a ladder name is a programming error", () => {
+    expect(() => isMovieEligible("G", "NR")).toThrow(RangeError);
+    expect(() => isEpisodeEligible("G", { state: "none" }, "NR")).toThrow(
+      RangeError,
+    );
   });
 
   test("no ceiling admits everything, even an unknown series", () => {
