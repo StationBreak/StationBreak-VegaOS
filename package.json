@@ -1,8 +1,7 @@
 {
   "private": true,
   "workspaces": [
-    "packages/*",
-    "app"
+    "packages/*"
   ],
   "scripts": {
     "lint": "eslint . --ext .ts",
