@@ -36,24 +36,68 @@ interface Page<T> {
   readonly rows: readonly T[];
 }
 
+// A server is not trusted to stop. Every walk is capped, so a hostile or broken one cannot keep the app paging, or
+// hold memory, for ever. A real library is far under every one of these.
+/** Pages in one walk: a full page is 200 rows, so this is well over MAX_ROWS_PER_WALK / 200. */
+export const MAX_PAGES_PER_WALK = 300;
+/** Rows in one walk (one library's items, one library's series, the collections, one collection's members). */
+export const MAX_ROWS_PER_WALK = 50_000;
+/** Items over all libraries together. */
+export const MAX_ITEMS_TOTAL = 200_000;
+/** Libraries the user can see. */
+export const MAX_LIBRARIES = 100;
+/** Collections read. More than this and the collections are left out (`collectionsSynced` false). */
+export const MAX_COLLECTIONS = 5_000;
+/** Collection members over all collections together. */
+export const MAX_COLLECTION_MEMBERS_TOTAL = 200_000;
+
+// Fixed errors: nothing the server sent goes into either.
+const TOO_BIG = failure({ kind: "ServerError", causes: [] } as const);
+const CANCELLED = failure({ kind: "Unknown", causes: [] } as const);
+
 /**
- * Every row of a paged call. The total comes with the first page only; a page with no rows ends the walk, so a server
- * that lies about its total cannot keep it going.
+ * Every row of a paged call. The total comes with the first page only. The walk ends on a page with no rows, on a page
+ * that adds no id it has not seen, or when the total is reached, so a server that lies about its total cannot keep it
+ * going. A walk past a cap (pages, rows, or a declared total over the row cap) fails as `ServerError`. `live` is asked
+ * before every request and after every answer: false stops the walk with nothing sent.
  */
 async function pageAll<T>(
   fetchPage: (startIndex: number) => Promise<ServerResult<Page<T>>>,
+  idOf: (row: T) => string,
   onRows: (total: number) => void,
+  live: () => boolean,
+  maxRows: number = MAX_ROWS_PER_WALK,
 ): Promise<ServerResult<readonly T[]>> {
   const all: T[] = [];
+  const seen = new Set<string>();
   let total: number | null = null;
-  for (let start = 0; ;) {
+  let start = 0;
+  for (let pages = 0; ; pages++) {
+    if (!live()) return CANCELLED;
+    if (pages >= MAX_PAGES_PER_WALK) return TOO_BIG;
     const page = await fetchPage(start);
+    if (!live()) return CANCELLED;
     if (page.kind === "failure") return page;
-    if (start === 0) total = page.value.totalCount;
-    all.push(...page.value.rows);
+    if (start === 0) {
+      total = page.value.totalCount;
+      if (total !== null && total > maxRows) return TOO_BIG;
+    }
+    let added = 0;
+    for (const row of page.value.rows) {
+      const id = idOf(row);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      all.push(row);
+      added++;
+    }
+    if (all.length > maxRows) return TOO_BIG;
     onRows(all.length);
     start += page.value.rows.length;
-    if (page.value.rows.length === 0 || (total !== null && start >= total)) {
+    if (
+      page.value.rows.length === 0 ||
+      added === 0 ||
+      (total !== null && start >= total)
+    ) {
       return ok(all);
     }
   }
@@ -66,13 +110,30 @@ const paint = (): Promise<void> =>
 export class ServerLineupSource implements LineupSource {
   readonly kind = "server";
 
+  // Dropped when a load is cancelled: a cancelled source holds no token and sends nothing more.
+  private session: Session | null;
+
   constructor(
     private readonly server: MediaServer,
-    private readonly session: Session,
-  ) {}
+    session: Session,
+  ) {
+    this.session = session;
+  }
 
   async load(args: LoadArgs): Promise<ServerResult<LineupResult>> {
+    const result = await this.run(args);
+    if (args.isCurrent?.() === false) this.session = null;
+    return result;
+  }
+
+  private async run(args: LoadArgs): Promise<ServerResult<LineupResult>> {
     const { server, session } = this;
+    const live = (): boolean =>
+      this.session !== null && (args.isCurrent?.() ?? true);
+    if (session === null || !live()) {
+      this.session = null;
+      return CANCELLED;
+    }
     const progress = { libraries: 0, items: 0, series: 0, collections: 0 };
     const report = (phase: LoadProgress["phase"]): void =>
       args.onProgress?.({ phase, ...progress });
@@ -80,13 +141,16 @@ export class ServerLineupSource implements LineupSource {
 
     report("libraries");
     const libraries = await server.libraries(session);
+    if (!live()) return CANCELLED;
     if (libraries.kind === "failure") return libraries;
+    if (libraries.value.length > MAX_LIBRARIES) return TOO_BIG;
     progress.libraries = libraries.value.length;
 
     const content: LibraryContent[] = [];
     let itemsBefore = 0;
     let seriesBefore = 0;
     for (const library of libraries.value) {
+      if (!live()) return CANCELLED;
       report("items");
       const items = await pageAll<MediaItem>(
         async (start) => {
@@ -100,10 +164,13 @@ export class ServerLineupSource implements LineupSource {
             ? ok({ totalCount: page.value.totalCount, rows: page.value.items })
             : page;
         },
+        (m) => m.id,
         (n) => {
           progress.items = itemsBefore + n;
           report("items");
         },
+        live,
+        Math.min(MAX_ROWS_PER_WALK, MAX_ITEMS_TOTAL - itemsBefore),
       );
       if (items.kind === "failure") return items;
       itemsBefore = progress.items;
@@ -121,10 +188,12 @@ export class ServerLineupSource implements LineupSource {
             ? ok({ totalCount: page.value.totalCount, rows: page.value.series })
             : page;
         },
+        (x) => x.id,
         (n) => {
           progress.series = seriesBefore + n;
           report("series");
         },
+        live,
       );
       if (series.kind === "failure") return series;
       seriesBefore = progress.series;
@@ -134,7 +203,8 @@ export class ServerLineupSource implements LineupSource {
     // Collections are soft: a server that cannot list them still gives a lineup, with the engine told it never saw
     // them (`collectionsSynced` false). A token that has gone bad would have failed the item calls above already.
     report("collections");
-    const collections = await this.collections(progress, report);
+    const collections = await this.collections(progress, report, live);
+    if (!live()) return CANCELLED;
 
     const built = buildSnapshot({
       libraries: content,
@@ -148,8 +218,10 @@ export class ServerLineupSource implements LineupSource {
     if (serverId === null || userId === null) {
       return failure({ kind: "Unknown", causes: [] });
     }
+    if (!live()) return CANCELLED;
     report("planning");
     await paint();
+    if (!live()) return CANCELLED;
     const planned = planAndBuild(built.snapshot, built.names, {
       server: serverId,
       user: userId,
@@ -191,8 +263,10 @@ export class ServerLineupSource implements LineupSource {
   private async collections(
     progress: { collections: number },
     report: (phase: LoadProgress["phase"]) => void,
+    live: () => boolean,
   ): Promise<readonly CollectionContent[] | null> {
     const { server, session } = this;
+    if (session === null) return null;
     const infos = await pageAll<CollectionInfo>(
       async (start) => {
         const page = await server.collections(session, start, MAX_PAGE_SIZE);
@@ -203,11 +277,17 @@ export class ServerLineupSource implements LineupSource {
             })
           : page;
       },
+      (c) => c.id,
       () => undefined,
+      live,
+      MAX_COLLECTIONS,
     );
+    // Too many (or a failed call) leaves the collections out, not the lineup.
     if (infos.kind === "failure") return null;
     const result: CollectionContent[] = [];
+    let memberRows = 0;
     for (const info of infos.value) {
+      if (!live()) return null;
       const members = await pageAll<CollectionMember>(
         async (start) => {
           const page = await server.collectionMembers(
@@ -223,9 +303,13 @@ export class ServerLineupSource implements LineupSource {
               })
             : page;
         },
+        (m) => m.id,
         () => undefined,
+        live,
+        Math.min(MAX_ROWS_PER_WALK, MAX_COLLECTION_MEMBERS_TOTAL - memberRows),
       );
       if (members.kind === "failure") return null;
+      memberRows += members.value.length;
       result.push({ info, members: members.value });
       progress.collections = result.length;
       report("collections");

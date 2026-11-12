@@ -1,4 +1,9 @@
-export { SessionHolder, type SessionListener } from "./sessionHolder";
+export {
+  SessionAlreadyHeld,
+  SessionHolder,
+  type SessionListener,
+} from "./sessionHolder";
+export { watchSessions } from "./watchSessions";
 export {
   SessionService,
   type SignInInput,

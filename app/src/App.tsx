@@ -5,6 +5,7 @@ import {
   createMediaServer,
   SessionHolder,
   SessionService,
+  watchSessions,
   type SignInInput,
   type SignInOutcome,
 } from "./session";
@@ -44,6 +45,7 @@ function standardOffsetMinutes(now: Date): number {
 async function loadFrom(
   source: LineupSource,
   onProgress?: (progress: LoadProgress) => void,
+  isCurrent?: () => boolean,
 ) {
   const now = new Date();
   return source.load({
@@ -51,6 +53,7 @@ async function loadFrom(
     offsetMinutes: standardOffsetMinutes(now),
     clock,
     onProgress,
+    isCurrent,
   });
 }
 
@@ -94,10 +97,15 @@ export const App = () => {
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
   const mounted = useRef(true);
+  // True only while the user is waiting on a sign-in. A sign-in that answers after they left (Back, demo data) or after
+  // unmount is signed straight out by `watchSessions` instead of starting a load.
+  const awaitingSignIn = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      awaitingSignIn.current = false;
+      // A load still running sees `current()` turn false (it checks `mounted`) and sends nothing more.
     };
   }, []);
 
@@ -108,9 +116,13 @@ export const App = () => {
     // Let "Loading..." paint first: the engine blocks the JS thread while it runs.
     setTimeout(async () => {
       try {
-        const result = await loadFrom(source, (progress) => {
-          if (current()) setScreen({ kind: "loading", progress });
-        });
+        const result = await loadFrom(
+          source,
+          (progress) => {
+            if (current()) setScreen({ kind: "loading", progress });
+          },
+          current,
+        );
         if (!current()) return;
         if (result.kind === "failure") {
           if (result.error.kind === "SessionExpired") service.signOut();
@@ -118,7 +130,7 @@ export const App = () => {
           return;
         }
         setScreen({ kind: "channels", run: result.value });
-        await reportRuns(result.value);
+        if (current()) await reportRuns(result.value);
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
         if (current()) {
@@ -134,22 +146,31 @@ export const App = () => {
   // A session appearing starts the server load; sign-out (or an expired token) returns to the sign-in screen.
   useEffect(
     () =>
-      holder.subscribe((session) => {
-        if (session === null) {
+      watchSessions(holder, service, {
+        wanted: () => mounted.current && awaitingSignIn.current,
+        onSession: (session) => {
+          awaitingSignIn.current = false;
+          load(new ServerLineupSource(service.server, session));
+        },
+        onCleared: () => {
+          // Stops a running load: it asks `current()` before its next request.
           loadId.current++;
           setScreen({ kind: "signin" });
-        } else {
-          load(new ServerLineupSource(service.server, session));
-        }
+        },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [holder, service],
   );
 
-  const signIn = (input: SignInInput): Promise<SignInOutcome> =>
-    service.signIn(input);
+  const signIn = async (input: SignInInput): Promise<SignInOutcome> => {
+    awaitingSignIn.current = true;
+    const outcome = await service.signIn(input);
+    // A failed sign-in leaves the screen waiting; the user may try again.
+    return outcome;
+  };
 
   const leave = (run: LineupResult | null) => {
+    awaitingSignIn.current = false;
     if (run !== null && run.source === "server") {
       service.signOut();
     } else {
@@ -162,7 +183,11 @@ export const App = () => {
     return (
       <SignInScreen
         onSignIn={signIn}
-        onDemo={() => load(new SyntheticLineupSource(LIBRARY_SIZE))}
+        onDemo={() => {
+          // A sign-in still in flight is ignored when it answers.
+          awaitingSignIn.current = false;
+          load(new SyntheticLineupSource(LIBRARY_SIZE));
+        }}
       />
     );
   }

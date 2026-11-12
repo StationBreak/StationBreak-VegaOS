@@ -12,6 +12,14 @@ import type { Session } from "@stationbreak/core";
 
 export type SessionListener = (session: Session | null) => void;
 
+/** Thrown by `SessionHolder.set` when a session is already held. A fixed message: it never names a token. */
+export class SessionAlreadyHeld extends Error {
+  constructor() {
+    super("A session is already held.");
+    this.name = "SessionAlreadyHeld";
+  }
+}
+
 export class SessionHolder {
   private held: Session | null = null;
   private readonly listeners = new Set<SessionListener>();
@@ -21,8 +29,12 @@ export class SessionHolder {
     return this.held;
   }
 
-  /** Holds `session`, replacing any earlier one, and tells the subscribers. */
+  /**
+   * Holds `session` and tells the subscribers. Refuses (throws `SessionAlreadyHeld`, the held session untouched) when
+   * one is already held: a second sign-in must not silently take the place of the first. Sign out first.
+   */
   set(session: Session): void {
+    if (this.held !== null) throw new SessionAlreadyHeld();
     this.held = session;
     this.notify();
   }

@@ -36,6 +36,12 @@ export interface LoadArgs {
   /** A monotonic clock in milliseconds (`performance.now`); injected so tests can fake it. */
   readonly clock: () => number;
   readonly onProgress?: (progress: LoadProgress) => void;
+  /**
+   * Asked before every request a source sends and after every answer. False means the load was walked away from
+   * (sign-out, Back, unmount): the source sends nothing more, drops the session it holds and fails. Omitted means
+   * always current.
+   */
+  readonly isCurrent?: () => boolean;
 }
 
 /**
