@@ -38,6 +38,16 @@ export function parseSeed(s: string): bigint | null {
   }
 }
 
+/** The most characters of a recipe key (`AutoSeed.MAX_RECIPE_KEY`). */
+const MAX_RECIPE_KEY = 64;
+
+/** True for a recipe key: 1 to 64 characters of `a-z`, `0-9` and `-`. The one rule for the seed and the catalog. */
+export function isValidRecipeKey(key: string): boolean {
+  return (
+    key.length >= 1 && key.length <= MAX_RECIPE_KEY && /^[a-z0-9-]*$/.test(key)
+  );
+}
+
 export type SeedKind = "library" | "genre" | "collection" | "recipe";
 
 export function autoSeed(
@@ -65,7 +75,7 @@ export function autoSeed(
       return null;
     }
   } else if (kind === "recipe") {
-    if (!/^[a-z0-9-]{1,64}$/.test(key)) {
+    if (!isValidRecipeKey(key)) {
       return null;
     }
   }

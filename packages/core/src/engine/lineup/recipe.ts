@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { isValidRecipeKey } from "../../primitives/seeds";
+import { ratingRank } from "../../rules/rating";
+import type { Filters, Source } from "../../rules/types";
+import { RATINGS, type OrderingMode } from "../../rules/vocabulary";
+import { inRange, type IntRange } from "./lineupDefaults";
+import type { Theme } from "./theme";
+
+/** The cable-style number bands, in order. Shipped default numbers stay inside their band and are never reused. */
+export const BANDS = [
+  "kids",
+  "general",
+  "drama",
+  "genre",
+  "world",
+  "premium",
+] as const;
+
+export type Band = (typeof BANDS)[number];
+
+/** The numbers of each band (`Band.numbers`). */
+export const BAND_NUMBERS: Readonly<Record<Band, IntRange>> = {
+  kids: { first: 1, last: 99 },
+  general: { first: 100, last: 199 },
+  drama: { first: 200, last: 299 },
+  genre: { first: 300, last: 399 },
+  world: { first: 400, last: 499 },
+  premium: { first: 500, last: 599 },
+};
+
+/** The band `number` is in, or null when it is in none (the custom, seasonal and any other range). */
+export function bandOf(number: number): Band | null {
+  return BANDS.find((band) => inRange(BAND_NUMBERS[band], number)) ?? null;
+}
+
+/**
+ * A themed channel the catalog can fill from a library. `sources` and `exclusions` are portable (genre, tag, year
+ * range); `collectionHints` are collection names turned into collection sources by ID, from the collections the server
+ * has now. A kid-safe recipe (the Kids band) carries a `maxRating`, a rating-ladder name no higher than PG; a grown-up
+ * recipe carries none. Build one with `createRecipe`, which holds the Kotlin `init` checks.
+ */
+export interface Recipe {
+  readonly key: string;
+  readonly name: string;
+  readonly personality: string;
+  readonly band: Band;
+  readonly number: number;
+  readonly optIn: boolean;
+  readonly sources: readonly Source[];
+  readonly exclusions: readonly Source[];
+  readonly maxRating: string | null;
+  readonly ordering: OrderingMode | null;
+  readonly collectionHints: readonly string[];
+  readonly filters: Filters | null;
+  readonly theme: Theme | null;
+  /** True for the Kids band. */
+  readonly kidSafe: boolean;
+  /** True when the channel is programmed: its order is curated. */
+  readonly curated: boolean;
+  /** True for a guest-only channel: one of its sources is a year range (a decade). */
+  readonly guestOnly: boolean;
+  /** The genres the recipe is about: its genre sources, then the genres of its filters, once each, in order. */
+  readonly themeGenres: readonly string[];
+  /** The tags the recipe is about: its tag sources, then the tags of its filters, once each, in order. */
+  readonly themeTags: readonly string[];
+}
+
+/** The fields of a `Recipe` that are given; `filters` and `theme` default to null. */
+export type RecipeInput = Omit<
+  Recipe,
+  | "filters"
+  | "theme"
+  | "kidSafe"
+  | "curated"
+  | "guestOnly"
+  | "themeGenres"
+  | "themeTags"
+> & {
+  readonly filters?: Filters | null;
+  readonly theme?: Theme | null;
+};
+
+function distinct(values: readonly string[]): readonly string[] {
+  return [...new Set(values)];
+}
+
+/**
+ * The recipe of `input`. Throws `RangeError` where the Kotlin `init` block's `require` fails, in the same order and
+ * with the same messages.
+ */
+export function createRecipe(input: RecipeInput): Recipe {
+  const filters = input.filters ?? null;
+  const theme = input.theme ?? null;
+  const kidSafe = input.band === "kids";
+  if (!isValidRecipeKey(input.key)) {
+    throw new RangeError("The recipe key is not valid");
+  }
+  if (!inRange(BAND_NUMBERS[input.band], input.number)) {
+    throw new RangeError("The number is outside the band");
+  }
+  if (kidSafe !== (input.maxRating !== null)) {
+    throw new RangeError(
+      "A recipe is kid-safe exactly when it has a rating ceiling",
+    );
+  }
+  if (input.maxRating !== null && !RATINGS.has(input.maxRating)) {
+    throw new RangeError("The rating ceiling is not on the ladder");
+  }
+  if (kidSafe && !atMostPg(input.maxRating)) {
+    throw new RangeError("A kid-safe recipe has a ceiling of PG or lower");
+  }
+  if (input.sources.length === 0) {
+    throw new RangeError("A recipe needs a source");
+  }
+  if (![...input.sources, ...input.exclusions].every(isPortable)) {
+    throw new RangeError("A recipe uses genre, tag, studio, year range");
+  }
+  if (theme !== null) {
+    if (input.ordering !== "curated") {
+      throw new RangeError("A themed recipe is programmed (curated)");
+    }
+    if (input.collectionHints.length !== 0) {
+      throw new RangeError("A themed recipe has no collection hints");
+    }
+  }
+  const themeGenres = distinct([
+    ...input.sources.flatMap((s) => (s.kind === "genre" ? [s.name] : [])),
+    ...(filters?.genres ?? []),
+  ]);
+  const themeTags = distinct([
+    ...input.sources.flatMap((s) => (s.kind === "tag" ? [s.name] : [])),
+    ...(filters?.tags ?? []),
+  ]);
+  return {
+    key: input.key,
+    name: input.name,
+    personality: input.personality,
+    band: input.band,
+    number: input.number,
+    optIn: input.optIn,
+    sources: input.sources,
+    exclusions: input.exclusions,
+    maxRating: input.maxRating,
+    ordering: input.ordering,
+    collectionHints: input.collectionHints,
+    filters,
+    theme,
+    kidSafe,
+    curated: input.ordering === "curated",
+    guestOnly: input.sources.some((s) => s.kind === "yearRange"),
+    themeGenres,
+    themeTags,
+  };
+}
+
+function atMostPg(rating: string | null): boolean {
+  const rank = ratingRank(rating);
+  const pg = ratingRank("PG");
+  if (pg === null) throw new Error("Required value was null.");
+  return rank !== null && rank <= pg;
+}
+
+function isPortable(source: Source): boolean {
+  switch (source.kind) {
+    case "genre":
+    case "tag":
+    case "yearRange":
+    case "studio":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** A channel that airs what no other switched-on channel does. Its pool is computed by the engine, not by rules. */
+export interface LeftoversRecipe {
+  readonly key: string;
+  readonly name: string;
+  readonly personality: string;
+  readonly number: number;
+  readonly maxRating: string | null;
+}
+
+/** The leftovers recipe of `input`. Throws `RangeError` where the Kotlin `init` block's `require` fails. */
+export function createLeftoversRecipe(input: LeftoversRecipe): LeftoversRecipe {
+  if (!isValidRecipeKey(input.key)) {
+    throw new RangeError("The recipe key is not valid");
+  }
+  const kids = inRange(BAND_NUMBERS.kids, input.number);
+  if (!(kids || inRange(BAND_NUMBERS.general, input.number))) {
+    throw new RangeError("The number is outside the Kids and General bands");
+  }
+  if (input.maxRating !== null && !RATINGS.has(input.maxRating)) {
+    throw new RangeError("The rating ceiling is not on the ladder");
+  }
+  if (kids) {
+    if (!atMostPg(input.maxRating)) {
+      throw new RangeError("Kids' leftovers need a ceiling of PG or lower");
+    }
+  } else if (input.maxRating !== null) {
+    throw new RangeError("Grown-up leftovers have no rating ceiling");
+  }
+  return { ...input };
+}
+
+/** What the lineup builder reads from a catalog. Tests pass small ones. */
+export interface StarterCatalogView {
+  readonly version: number;
+  readonly recipes: readonly Recipe[];
+  readonly leftovers: readonly LeftoversRecipe[];
+  /** Numbers that shipped once and are never used again. */
+  readonly retiredNumbers: ReadonlySet<number>;
+  /** Keys that shipped once and are never used again. */
+  readonly retiredKeys: ReadonlySet<string>;
+  /**
+   * True when the planner chooses this catalog's starters by identity (`Selection.select`, spec 23) rather than by
+   * ranking: catalog version 3 on (`StarterCatalog.SELECTS_BY_IDENTITY_FROM`). Every recipe of such a catalog is
+   * themed (a test holds the shipped catalog to it).
+   */
+  readonly selectsByIdentity: boolean;
+}
