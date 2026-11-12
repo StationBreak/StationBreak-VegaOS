@@ -15,7 +15,7 @@ import { containsMatcher } from "../theme";
 // Ported from the Recipe-only tests of StarterCatalogTest.kt (aRecipeNeedsAValidKeyANumberInItsBandAndAPortableSource,
 // aRecipeIsKidSafeExactlyWhenItHasACeiling, aKidRecipeCeilingIsOnTheLadderAndNoHigherThanPg,
 // aNonPortableExclusionIsRejected, leftoversAreStrictAboutNumberAndCeiling) and RecipeResolverThemeTest.kt
-// (aThemedRecipeMustBeCuratedAndHaveNoHints, themeGenresAndTagsComeFromSourcesThenFilters). Skipped: every other test
+// (aThemedRecipeMustBeCuratedAndHaveNoHints, themeGenresAndTagsComeFromSourcesThenFilters). Skipped here: every other test
 // in those files needs the catalog, the resolver or the planner. Band.of and the band ranges are not tested in Kotlin
 // directly; the cases at the end are new and pin the Band table.
 

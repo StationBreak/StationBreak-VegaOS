@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { channelId } from "../../../model/channelId";
-import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
-import { recipeOf } from "../../../testing/catalogFixtures";
-import { idOf } from "../../../testing/snapshots";
+import type { ChannelRules } from "../../../rules/types";
+import {
+  NO_LIBRARY,
+  NO_NAMES,
+  SERVER,
+  USER,
+  recipeOf,
+} from "../../../testing/catalogFixtures";
 import { POOL_GROWN_UP, POOL_KIDS_ONLY, POOL_OPEN } from "../../poolPolicy";
 import {
   createLineup,
@@ -16,14 +21,11 @@ import {
 } from "../lineup";
 import { createLineupDay, lineupDayStartingAt } from "../lineupDay";
 import { basePolicyOf, policyOfChannel, policyOfRecipe } from "../kidStatus";
+import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
 
-// Ported from KidStatusTest.kt: which pool policy a recipe or channel gets (ADR-0019, ADR-0020). The Kotlin `rulesOf`
-// resolves a recipe with RecipeResolver, which is not ported yet; no test here reads the rules, which only fill a
-// source, so `rulesOf` is a plain one-genre ChannelRules of the key (as in lineupDay.test.ts).
+// Ported from KidStatusTest.kt: which pool policy a recipe or channel gets (ADR-0019, ADR-0020).
 
-const SERVER = idOf(0x5e);
-const USER = idOf(0x5f);
 const kidKey = [...StarterCatalog.EVER_KID_SAFE_KEYS][0];
 
 function channel(number: number | null, source: ChannelSource): LineupChannel {
@@ -46,28 +48,13 @@ function starter(key: string, number: number, edited = false): LineupChannel {
 }
 
 function rulesOf(key: string): ChannelRules {
-  return {
-    formatVersion: 1,
-    name: null,
-    seed: 0n,
-    sources: [{ kind: "genre", name: key, extras: NO_EXTRAS }],
-    exclusions: null,
-    maxRating: null,
-    ordering: null,
-    timing: {
-      blockLength: null,
-      alignToGrid: null,
-      epochHours: null,
-      graceHours: null,
-      gridMinutes: null,
-      minRuntimeSeconds: null,
-      broadcastDay: { utcOffsetMinutes: 0, start: null, extras: NO_EXTRAS },
-      extras: NO_EXTRAS,
-    },
-    filler: null,
-    filters: null,
-    extras: NO_EXTRAS,
-  };
+  return RecipeResolver.resolve(
+    recipeOf(key, 110),
+    SERVER,
+    0,
+    NO_NAMES,
+    NO_LIBRARY,
+  );
 }
 
 function lineupOf(...channels: LineupChannel[]) {
