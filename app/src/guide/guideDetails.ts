@@ -1,0 +1,126 @@
+import type { GuideCell, GuideRow } from "./guideModel";
+import type { GuideKey } from "./guideNav";
+
+// Pure text for the guide: the details of the focused cell and the key mapping. The reference's details panel
+// (feature/guide/.../ui/GuidePanel.kt, spec 17 decision 6) shows: title (S/E for an episode), channel number and
+// name, air time with "Now" or "Starts in N min". Its overview comes from the server on a dwell; there is none here.
+
+const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+
+/** "8:30 PM" in the device's local time. */
+export function formatClock(ms: number): string {
+  const d = new Date(ms);
+  const h = d.getHours();
+  return `${h % 12 === 0 ? 12 : h % 12}:${pad(d.getMinutes())} ${h < 12 ? "AM" : "PM"}`;
+}
+
+export function formatRange(startMs: number, endMs: number): string {
+  return `${formatClock(startMs)} - ${formatClock(endMs)}`;
+}
+
+function minutes(ms: number): number {
+  return Math.max(1, Math.round(ms / 60_000));
+}
+
+/** "Now", "Starts in 25 min" (or "1 h 5 min"), or "Ended". */
+export function statusOf(cell: GuideCell, nowMs: number): string {
+  if (cell.startMs <= nowMs && nowMs < cell.endMs) {
+    return "Now";
+  }
+  if (cell.startMs > nowMs) {
+    const m = minutes(cell.startMs - nowMs);
+    return m < 60
+      ? `Starts in ${m} min`
+      : `Starts in ${Math.floor(m / 60)} h ${m % 60} min`;
+  }
+  return "Ended";
+}
+
+export interface CellDetails {
+  readonly title: string;
+  /** "S1 E2  ·  Episode title" for an episode; null otherwise. */
+  readonly episode: string | null;
+  readonly channel: string;
+  readonly time: string;
+  readonly status: string;
+  /** Year and runtime, when known. */
+  readonly meta: string | null;
+  readonly onAir: boolean;
+}
+
+export function detailsOf(
+  row: GuideRow,
+  cell: GuideCell,
+  nowMs: number,
+): CellDetails {
+  const channel = `${row.channelNumber}  ${row.channelName}`;
+  const time = formatRange(cell.startMs, cell.endMs);
+  const status = statusOf(cell, nowMs);
+  const onAir = status === "Now";
+  if (cell.kind === "slate") {
+    return {
+      title: `Off air until ${formatClock(cell.endMs)}`,
+      episode: null,
+      channel,
+      time,
+      status,
+      meta: null,
+      onAir,
+    };
+  }
+  const info = cell.info;
+  if (info === null) {
+    return {
+      title: "Unavailable",
+      episode: null,
+      channel,
+      time,
+      status,
+      meta: null,
+      onAir,
+    };
+  }
+  const title = cell.title ?? info.title;
+  const number =
+    info.kind === "Episode" && info.episodeNumber !== null
+      ? `${info.seasonNumber === null ? "" : `S${info.seasonNumber} `}E${info.episodeNumber}`
+      : null;
+  // An episode's cell is titled by its series; the panel adds the episode's own title after the number.
+  const own =
+    info.kind === "Episode" && info.title !== title ? info.title : null;
+  const episode =
+    number === null && own === null
+      ? null
+      : [number, own].filter((x) => x !== null).join("  ·  ");
+  const parts: string[] = [];
+  if (info.productionYear !== null) {
+    parts.push(String(info.productionYear));
+  }
+  if (info.runtimeMs !== null && info.runtimeMs > 0) {
+    parts.push(`${minutes(info.runtimeMs)} min`);
+  }
+  return {
+    title,
+    episode,
+    channel,
+    time,
+    status,
+    meta: parts.length === 0 ? null : parts.join("  ·  "),
+    onAir,
+  };
+}
+
+/** A remote event (`HWEvent.eventType`) as a guide key; null for keys the guide ignores. */
+export function keyOf(eventType: string): GuideKey | null {
+  switch (eventType) {
+    case "up":
+    case "down":
+    case "left":
+    case "right":
+    case "select":
+    case "back":
+      return eventType;
+    default:
+      return null;
+  }
+}
