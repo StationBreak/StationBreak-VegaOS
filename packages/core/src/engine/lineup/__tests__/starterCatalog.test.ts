@@ -5,17 +5,22 @@ import { isValidRecipeKey } from "../../../primitives/seeds";
 import { ratingRank } from "../../../rules/rating";
 import { RULES_LIMITS } from "../../../rules/vocabulary";
 import { CATALOG_V2_RECIPES } from "../../../testing/catalogV2Recipes";
-import { TEST_LEFTOVERS, testCatalog } from "../../../testing/catalogFixtures";
+import {
+  NO_LIBRARY,
+  NO_NAMES,
+  SERVER,
+  TEST_LEFTOVERS,
+  testCatalog,
+} from "../../../testing/catalogFixtures";
 import { BANDS, BAND_NUMBERS, type StarterCatalogView } from "../recipe";
 import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
+import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
 
 // Ported from StarterCatalogTest.kt. Already in recipe.test.ts (they only build a Recipe or a LeftoversRecipe):
 // aRecipeNeedsAValidKeyANumberInItsBandAndAPortableSource, aRecipeIsKidSafeExactlyWhenItHasACeiling,
 // aKidRecipeCeilingIsOnTheLadderAndNoHigherThanPg, aNonPortableExclusionIsRejected and
 // leftoversAreStrictAboutNumberAndCeiling; lineupDefaultsAreTheDecidedValues is in lineupLeaves.test.ts.
-// everyRecipeResolvesWithinTheRulesListLimits keeps its exclusions check only: its RecipeResolver.resolve call needs
-// the resolver, which is not ported yet.
 
 const recipes = StarterCatalog.recipes;
 const leftovers = StarterCatalog.leftovers;
@@ -155,12 +160,16 @@ describe("StarterCatalog", () => {
     }
   });
 
-  it("everyRecipeKeepsItsExclusionsWithinTheRulesListLimits", () => {
+  it("everyRecipeResolvesWithinTheRulesListLimits", () => {
     for (const r of recipes) {
       expect({
         key: r.key,
         ok: r.exclusions.length <= RULES_LIMITS.MAX_LIST_ENTRIES,
       }).toEqual({ key: r.key, ok: true });
+      // Building the rules checks the limits again, collection hints included.
+      expect(() =>
+        RecipeResolver.resolve(r, SERVER, 0, NO_NAMES, NO_LIBRARY),
+      ).not.toThrow();
     }
   });
 

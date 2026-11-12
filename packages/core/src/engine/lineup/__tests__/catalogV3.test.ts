@@ -1,19 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { isDeepStrictEqual } from "node:util";
+import type {
+  CanonicalId,
+  RuleCollection,
+  RuleItem,
+} from "../../../model/types";
+import { CollectionNames } from "../../../model/types";
+import { evaluatePool } from "../../poolEvaluator";
+import { SERVER } from "../../../testing/catalogFixtures";
+import { collection, idOf, movie, snapshot } from "../../../testing/snapshots";
 import { fnv1a64 } from "../../../primitives/fnv1a64";
 import { KIDS_GENRES } from "../../kidHold";
 import { NO_EXTRAS, type Source } from "../../../rules/types";
 import { CATALOG_V2_RECIPES } from "../../../testing/catalogV2Recipes";
 import { CATALOG_MANIFEST_V2 } from "../../../testing/catalogManifestV2";
 import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
+import { policyOfRecipe } from "../kidStatus";
+import { LibraryNames } from "../libraryNames";
+import { RecipeResolver } from "../recipeResolver";
 import type { Recipe } from "../recipe";
 import { exactMatcher, type NameMatcher } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
 
-// Ported from CatalogV3Test.kt. Skipped: the second half of everyKidRecipeStaysKidSafe (assertAnchorsPassTheKidHold:
-// it builds a library, resolves the recipe with RecipeResolver and evaluates its pool under KidStatus.policyOf, none of
-// which is ported yet). The first half of that test (ceiling, no theme studios, no new genre) is ported.
+// Ported from CatalogV3Test.kt, every test.
 
 const v3: readonly Recipe[] = CATALOG_V3_RECIPES;
 
@@ -49,6 +59,62 @@ function hasEqual<T>(list: readonly T[], value: T): boolean {
 function themeOf(r: Recipe): NonNullable<Recipe["theme"]> {
   if (r.theme === null) throw new Error(`${r.key} has no theme`);
   return r.theme;
+}
+
+// A neutral library: for every collection or title anchor, a matching collection or title that holds three films. Only
+// the anchors can reach them. The R film is above every kid ceiling, so it proves the ceiling still applies. The G
+// drama is inside the ceiling but not made for kids, so it proves the made-for-kids gate still applies. The TV-Y film
+// passes both, and being kept proves the anchor reaches the pool.
+function assertAnchorsPassTheKidHold(r: Recipe): void {
+  const anchors = themeOf(r).anchors.filter((a) => a.kind !== "studio");
+  if (anchors.length === 0) return;
+  const items: RuleItem[] = [];
+  const collections: RuleCollection[] = [];
+  const collectionNames = new Map<CanonicalId, string>();
+  const grownUp = new Set<CanonicalId>();
+  const kids = new Set<CanonicalId>();
+  anchors.forEach((anchor, i) => {
+    const name = anchor.match.folded;
+    const adult = movie(idOf(0x100 + 3 * i), {
+      rating: "R",
+      genres: ["Drama"],
+    });
+    const plain = movie(idOf(0x102 + 3 * i), {
+      rating: "G",
+      genres: ["Drama"],
+    });
+    const kid = movie(idOf(0x101 + 3 * i), { rating: "TV-Y" });
+    grownUp.add(adult.item.id);
+    grownUp.add(plain.item.id);
+    kids.add(kid.item.id);
+    if (anchor.kind === "collection") {
+      const id = idOf(0x1000 + i);
+      collections.push(
+        collection(id, { movies: [adult.item.id, kid.item.id, plain.item.id] }),
+      );
+      collectionNames.set(id, name);
+      items.push(adult, kid, plain);
+    } else {
+      items.push({ ...adult, name }, { ...kid, name }, { ...plain, name });
+    }
+  });
+  const names = new CollectionNames(collectionNames);
+  const library = snapshot({ items, collections });
+  const rules = RecipeResolver.resolve(
+    r,
+    SERVER,
+    0,
+    names,
+    new LibraryNames(library, names),
+  );
+  const pool = evaluatePool(rules, library, policyOfRecipe(r));
+  const kept = new Set(pool.items.map((item) => item.id));
+  // The kid films are kept and the grown-up ones held out.
+  expect({ key: r.key, kept }).toEqual({ key: r.key, kept: kids });
+  expect({
+    key: r.key,
+    leaked: [...kept].filter((id) => grownUp.has(id)),
+  }).toEqual({ key: r.key, leaked: [] });
 }
 
 function kindLetter(kind: "collection" | "title" | "studio"): string {
@@ -412,6 +478,7 @@ describe("CatalogV3", () => {
           known: hasEqual(oldGenres, g),
         }).toEqual({ key: now.key, genre: g, known: true });
       }
+      assertAnchorsPassTheKidHold(now);
     }
   });
 
