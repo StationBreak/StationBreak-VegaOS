@@ -2,7 +2,7 @@
 
 import { canonicalIdOrNull, type RuleSnapshot } from "../../model/types";
 import type { ChannelRules, Source } from "../../rules/types";
-import { foldAscii } from "../nameMatch";
+import { foldMatcherName } from "./theme";
 
 /**
  * "Household" collections are the ones a person made, as against the ones a server makes: a server's end in
@@ -11,11 +11,15 @@ import { foldAscii } from "../nameMatch";
  */
 const SERVER_SUFFIX = " collection";
 
-/** True when `collectionName` (null: this TV holds none) does not end in " Collection" once folded. */
+/**
+ * True when `collectionName` (null: this TV holds none) does not end in " Collection" once folded the way the reference
+ * folds it: `NameMatcher.fold`, the studio clean then the ASCII fold (`foldMatcherName`), so trailing whitespace or
+ * invisible characters after " Collection" do not make a server's collection household-only.
+ */
 export function isHouseholdOnly(collectionName: string | null): boolean {
   return (
     collectionName === null ||
-    !foldAscii(collectionName).endsWith(SERVER_SUFFIX)
+    !foldMatcherName(collectionName).endsWith(SERVER_SUFFIX)
   );
 }
 
