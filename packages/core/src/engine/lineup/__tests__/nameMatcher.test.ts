@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { CollectionNames } from "../../../model/types";
+import { idOf, movie, snapshot } from "../../../testing/snapshots";
+import { CurationTables } from "../curationTables";
+import { LibraryNames } from "../libraryNames";
 import {
   containsMatcher,
   exactMatcher,
@@ -9,9 +13,8 @@ import {
   wordMatcher,
 } from "../theme";
 
-// Ported from NameMatcherTest.kt. Skipped there: aNullNameMatchesNoTitleAnchor (needs LibraryNames),
-// everyAnimeTableWordMatchesWholeWordsOnlyAndEveryContainsMatchesInside and theCurationTablesVersionIsPinned
-// (need CurationTables); none of those is ported yet.
+// Ported from NameMatcherTest.kt, all of it: aNullNameMatchesNoTitleAnchor, everyAnimeTableWord... and
+// theCurationTablesVersionIsPinned need LibraryNames and CurationTables.
 const fold = foldMatcherName;
 
 describe("NameMatcher", () => {
@@ -44,6 +47,15 @@ describe("NameMatcher", () => {
     );
   });
 
+  it("aNullNameMatchesNoTitleAnchor", () => {
+    const unnamed = movie(idOf(1));
+    const names = new LibraryNames(
+      snapshot({ items: [unnamed] }),
+      new CollectionNames(new Map()),
+    );
+    expect(names.titles(containsMatcher("a"))).toEqual([]);
+  });
+
   it("aWordMatcherStartsAndEndsWithALetterOrDigit", () => {
     expect(matcherMatches(wordMatcher("ab-c"), fold("an ab-c show"))).toBe(
       true,
@@ -51,5 +63,40 @@ describe("NameMatcher", () => {
     const message = "A word starts and ends with a letter or digit";
     expect(() => wordMatcher("-ab")).toThrow(new RangeError(message));
     expect(() => wordMatcher("ab.")).toThrow(new RangeError(message));
+  });
+
+  it("everyAnimeTableWordMatchesWholeWordsOnlyAndEveryContainsMatchesInside", () => {
+    for (const m of CurationTables.ANIME_STUDIOS) {
+      switch (m.kind) {
+        case "word":
+          expect([
+            m.folded,
+            matcherMatches(m, fold(`studio ${m.folded} inc`)),
+          ]).toEqual([m.folded, true]);
+          expect([m.folded, matcherMatches(m, fold(`x${m.folded}y`))]).toEqual([
+            m.folded,
+            false,
+          ]);
+          break;
+        case "contains":
+          expect([
+            m.folded,
+            matcherMatches(m, fold(`x ${m.folded} y`)),
+          ]).toEqual([m.folded, true]);
+          break;
+        default:
+          throw new Error("The table holds only Word and Contains");
+      }
+    }
+    expect(CurationTables.ANIME_STUDIOS.some((m) => m.kind === "word")).toBe(
+      true,
+    );
+    expect(
+      CurationTables.ANIME_STUDIOS.some((m) => m.kind === "contains"),
+    ).toBe(true);
+  });
+
+  it("theCurationTablesVersionIsPinned", () => {
+    expect(CurationTables.VERSION_NAME).toBe("curation-1");
   });
 });
