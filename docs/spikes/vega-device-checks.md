@@ -74,3 +74,32 @@ astral characters included. `BigInt` exists, as the 64-bit spike assumed.
 
 On a stick, change `BASE` in `App.tsx` to the desktop's LAN address, and change the server's `listen` host and
 `Location` to that address too.
+
+## Second round: host change, round trips, same-origin paths, cookies, caching
+
+Same setup, with `spike/device-checks/redirect-server2.js`. The app sent `credentials: "omit"` throughout. The first
+run also passed `cache: "no-store"`; the cache run below did not. Hosts as the virtual device sees them: `10.0.2.2`
+(the desktop's loopback) and `172.18.0.1` (a local bridge, not the LAN). The app variant for the cache run is
+`App-cache.tsx`.
+
+| Case | What reached the server |
+|------|-------------------------|
+| 302 to another host, same port (GET) | followed; `Authorization` stripped |
+| 307 to another host (POST) | followed as POST; `Authorization` stripped; **body forwarded** |
+| A to B to A (302, 302) | `Authorization` stripped at B, then **sent again at A**; the POST became a GET at the first hop |
+| same-origin 302 to another path | `Authorization` kept (the Fetch rule) |
+| `Set-Cookie` on a same-origin 302 | the cookie was **stored and sent** on the next hop and on later requests to that host, despite `credentials: "omit"`. Cookies ignore ports, so another port on the same host received it too |
+| 301 fetched twice, no `cache` option | both requests reached the server (no redirect cache) |
+| `Cache-Control: public, max-age=600` 200 fetched twice, no `cache` option | both requests reached the server (no response cache) |
+
+`response.url` was the final URL in every case, and `redirected` was `undefined`. When the chain ended on another path
+of the first origin, `response.url` showed that path, so the transport's after-the-fact check catches it. A chain that
+ends on exactly the URL asked for would not be caught.
+
+**React Native's fetch rewrites URLs for `cache: "no-store"`.** The whatwg-fetch polyfill appends `_=<time>` to a
+GET's query when `cache` is `no-store` or `no-cache`. `response.url` then never equals the URL asked for, so the
+transport read every GET as Redirected. The transport no longer passes a `cache` option. The run above showed no
+caching without it.
+
+**Cookies are not isolated.** Jellyfin sign-in does not use cookies, and the client never reads or sets one, so a
+stored cookie carries no credential of ours. It does let a server tag the device across requests.

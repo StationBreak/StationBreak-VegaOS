@@ -234,8 +234,10 @@ export interface FetchTransportOptions {
 /**
  * SAFE ONLY WHERE `response.url` is the final URL the platform reports, and not for token-bearing calls until a device
  * has shown that redirects can be refused before they are sent: on a platform that follows redirects natively the
- * redirected request has already gone out, with whatever headers it carried, by the time this notices. Cookie and
- * cache isolation (`credentials`, `cache`) are likewise only as good as the platform's honouring of them. Fetch errors
+ * redirected request has already gone out, with whatever headers it carried, by the time this notices. Cookie isolation
+ * (`credentials`) is likewise only as good as the platform's honouring of it: on the Vega Virtual Device a `Set-Cookie`
+ * was stored and sent again despite `credentials: "omit"` (Jellyfin sign-in does not use cookies). No `cache` option is
+ * passed: see the note at the call. Fetch errors
  * on such a platform carry no code, so every failure reads as "other" and `discover` never falls back to http; do not
  * "fix" that by reading an error message.
  *
@@ -267,9 +269,12 @@ export function createFetchTransport(
           headers: { ...request.headers },
           body: request.body,
           redirect: "manual",
-          // Asks the platform for no cookie jar and no cache (R9); whether it complies is the platform's, see the note above.
+          // Asks the platform for no cookie jar (R9); whether it complies is the platform's, see the note above.
           credentials: "omit",
-          cache: "no-store",
+          // No `cache` option: React Native's fetch (whatwg-fetch) turns `no-store`/`no-cache` on a GET into a `_=<time>`
+          // query parameter, so `response.url` never equals the URL asked for and every GET would read as Redirected.
+          // Measured on the Vega Virtual Device (docs/spikes/vega-device-checks.md): with no `cache` option, neither a
+          // `max-age` 200 nor a 301 was served from a cache.
           signal: controller.signal,
         });
         return await interpret(response, request);
