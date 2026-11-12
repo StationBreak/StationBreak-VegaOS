@@ -1,0 +1,190 @@
+import {
+  FeederError,
+  runFeeder,
+  type FeederFetch,
+  type FeederSink,
+} from "./hlsFeeder";
+import type { PlaybackTarget } from "../playbackSource";
+
+// Owns one player at a time: creates it, points it at a stream through a media source fed by `runFeeder`, and releases
+// it on `stop` or when the next `start` replaces it. No React or Vega imports: the platform's player is passed in (see
+// `w3cPlatform.ts`), so the ordering that matters (listener before `src`, nothing requested after a stop, a player always
+// released) is tested with fakes. Nothing here logs, and no error it reports carries a URL or platform text.
+
+export interface SourceBufferLike {
+  appendBuffer(data: ArrayBuffer): void;
+  addEventListener(type: "updateend", listener: () => void): void;
+  removeEventListener?(type: "updateend", listener: () => void): void;
+}
+
+export interface MediaSourceLike {
+  readonly readyState: string;
+  addEventListener(type: "sourceopen", listener: () => void): void;
+  addSourceBuffer(type: string): SourceBufferLike;
+  endOfStream(): void;
+}
+
+export interface PlayerLike {
+  initialize(): Promise<void>;
+  deinitialize(): Promise<void>;
+  src: string;
+  currentTime: number;
+  readonly buffered: {
+    readonly length: number;
+    end(index: number): number;
+  };
+  play(): unknown;
+  pause(): void;
+  addEventListener(type: "error" | "playing", listener: () => void): void;
+}
+
+export interface PlayerPlatform<P extends PlayerLike> {
+  createPlayer(): P;
+  createMediaSource(): MediaSourceLike;
+  /** The `blob:` style URL that attaches a media source to a player. */
+  createObjectUrl(source: MediaSourceLike): string;
+}
+
+/** `stream`: the feed failed (network, a missing part, a stream the app cannot play). `player`: the player itself did. */
+export type PlayerErrorKind = "stream" | "player";
+
+export interface PlayerControllerDeps<P extends PlayerLike> {
+  readonly platform: PlayerPlatform<P>;
+  readonly fetch: FeederFetch;
+  readonly sleep: (ms: number) => Promise<void>;
+  /** The player to draw, or null when there is none. Called on the JS thread, in order. */
+  readonly onPlayer: (player: P | null) => void;
+  readonly onError: (kind: PlayerErrorKind) => void;
+  readonly onPlaying?: () => void;
+  /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
+  readonly attachDelayMs: number;
+}
+
+type HlsTarget = Extract<PlaybackTarget, { kind: "hlsMse" }>;
+
+export class PlayerController<P extends PlayerLike> {
+  private generation = 0;
+
+  private current: P | null = null;
+
+  // Starts and stops run one after another, so a player is released before the next one is made.
+  private job: Promise<void> = Promise.resolve();
+
+  constructor(private readonly deps: PlayerControllerDeps<P>) {}
+
+  /** Plays `target`, replacing whatever plays now. */
+  start(target: HlsTarget): void {
+    const run = ++this.generation;
+    this.job = this.job
+      .then(() => this.release())
+      .then(() => this.play(run, target));
+  }
+
+  /** Stops the feed and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
+  stop(): Promise<void> {
+    this.generation++;
+    this.job = this.job.then(() => this.release());
+    return this.job;
+  }
+
+  private async release(): Promise<void> {
+    const player = this.current;
+    if (player === null) return;
+    this.current = null;
+    this.deps.onPlayer(null);
+    try {
+      player.pause();
+    } catch {
+      // Already gone: nothing to do.
+    }
+    try {
+      await player.deinitialize();
+    } catch {
+      // The player is being dropped either way; the platform's message is not kept.
+    }
+  }
+
+  private async play(run: number, target: HlsTarget): Promise<void> {
+    const stale = (): boolean => this.generation !== run;
+    if (stale()) return;
+    const { platform } = this.deps;
+    const player = platform.createPlayer();
+    this.current = player;
+    try {
+      await player.initialize();
+    } catch {
+      if (!stale()) this.deps.onError("player");
+      return;
+    }
+    if (stale()) return;
+    this.deps.onPlayer(player);
+    await this.deps.sleep(this.deps.attachDelayMs);
+    if (stale()) return;
+
+    player.addEventListener("error", () => {
+      if (!stale()) this.deps.onError("player");
+    });
+    player.addEventListener("playing", () => {
+      if (!stale()) this.deps.onPlaying?.();
+    });
+
+    const mediaSource = platform.createMediaSource();
+    // The event can fire inside the `src` setter (spike), so the listener goes first.
+    const opened = new Promise<void>((resolve) => {
+      mediaSource.addEventListener("sourceopen", () => resolve());
+    });
+    player.src = platform.createObjectUrl(mediaSource);
+    try {
+      player.play();
+    } catch {
+      if (!stale()) this.deps.onError("player");
+      return;
+    }
+
+    let buffer: SourceBufferLike | null = null;
+    const sink: FeederSink = {
+      append: async (data) => {
+        if (buffer === null) {
+          if (mediaSource.readyState !== "open") await opened;
+          buffer = mediaSource.addSourceBuffer(target.sourceBufferType);
+        }
+        const ready = buffer;
+        await new Promise<void>((resolve, reject) => {
+          ready.addEventListener("updateend", () => resolve());
+          try {
+            ready.appendBuffer(data);
+          } catch (e) {
+            reject(e);
+          }
+        });
+      },
+      endOfStream: () => mediaSource.endOfStream(),
+    };
+
+    try {
+      await runFeeder({
+        fetch: this.deps.fetch,
+        sink,
+        playlistUrl: target.playlistUrl,
+        headers: target.headers,
+        startOffsetMs: target.startOffsetMs,
+        isCancelled: stale,
+        sleep: this.deps.sleep,
+        bufferedAheadMs: () =>
+          player.buffered.length === 0
+            ? 0
+            : (player.buffered.end(player.buffered.length - 1) -
+                player.currentTime) *
+              1000,
+        // The segments carry the media's own timestamps, so the picture starts at the offset by seeking there.
+        onFirstSegment: () => {
+          player.currentTime = target.startOffsetMs / 1000;
+        },
+      });
+    } catch (e) {
+      if (!stale()) {
+        this.deps.onError(e instanceof FeederError ? "stream" : "player");
+      }
+    }
+  }
+}

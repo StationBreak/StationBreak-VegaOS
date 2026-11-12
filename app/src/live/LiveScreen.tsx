@@ -1,0 +1,408 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, StyleSheet, Text, View } from "react-native";
+import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import {
+  KeplerVideoView,
+  type VideoPlayer,
+} from "@amazon-devices/react-native-w3cmedia";
+import { Guide } from "../guide/Guide";
+import type { ProgramInfo } from "../guide/guideModel";
+import type { LineupResult } from "../data";
+import { FlipSettler } from "./flipSettler";
+import { pictureKeyOf } from "./liveKeys";
+import {
+  BANNER_MS,
+  CLOCK_TICK_MS,
+  SETTLE_MS,
+  SURFACE_ATTACH_MS,
+} from "./liveTimings";
+import {
+  afterBlock,
+  firstChannel,
+  msUntilBlockEnd,
+  onAirAt,
+  type OnAir,
+} from "./onAir";
+import type { PlaybackSource } from "./playbackSource";
+import {
+  PlayerController,
+  type PlayerErrorKind,
+} from "./player/playerController";
+import { w3cPlatform } from "./player/w3cPlatform";
+
+// The live screen (issue #9): the current channel's programme full screen, the channel banner for 4 s after a tune, and
+// the guide over the picture. Keys (spec 17, decision P1): Back from the picture opens the guide; Back in the guide
+// leaves live TV (the guide's own first Back returns to the playing channel). Up/Down and Channel Up/Down flip, with a
+// 400 ms settle before the player is retuned. Select in the guide on a programme airing now tunes it and closes the
+// guide.
+//
+// Player errors show fixed text on a neutral card: never a URL or text the server or the platform said. The player is
+// stopped and released when the screen unmounts (sign-out, leaving, Fast Refresh), whatever it was doing.
+
+export interface LiveScreenProps {
+  readonly run: LineupResult;
+  readonly playback: PlaybackSource;
+  /** Item id to what the guide and banner show; null for an item it does not know. */
+  readonly describe: (itemId: string) => ProgramInfo | null;
+  /** Leaves live TV (the App signs out or goes back, as its Back does). */
+  readonly onLeave: () => void;
+  /** Debug builds: the timings screen. */
+  readonly onDebugResults?: () => void;
+  /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
+  readonly testStream?: boolean;
+}
+
+type Status =
+  | { readonly kind: "loading" }
+  | { readonly kind: "playing" }
+  | { readonly kind: "card"; readonly text: string };
+
+const CARD_TEXT = {
+  none: "Playback isn't available for this channel yet.",
+  stream: "This channel can't be played right now.",
+  player: "The player stopped. Try another channel.",
+  offAir: "Off air.",
+  slate: "Station break. Back soon.",
+} as const;
+
+function cardFor(kind: PlayerErrorKind): Status {
+  return { kind: "card", text: CARD_TEXT[kind] };
+}
+
+interface Banner {
+  readonly channel: number;
+  readonly name: string;
+  readonly title: string | null;
+}
+
+const realTimers = {
+  set: (callback: () => void, ms: number): unknown => setTimeout(callback, ms),
+  clear: (handle: unknown): void =>
+    clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+const fetchForFeeder = (
+  url: string,
+  init: { readonly headers: Readonly<Record<string, string>> },
+) => fetch(url, { headers: { ...init.headers } });
+
+export function LiveScreen(props: LiveScreenProps) {
+  const { run, playback, describe, onLeave, onDebugResults, testStream } =
+    props;
+  const days = run.days;
+  const debugBuild = onDebugResults !== undefined;
+
+  const [channel, setChannel] = useState<number | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [player, setPlayer] = useState<{
+    readonly id: number;
+    readonly player: VideoPlayer;
+  } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // What the callbacks below read, so they stay the same functions across renders.
+  const latest = useRef({ days, playback, describe, channel });
+  latest.current = { days, playback, describe, channel };
+  const tuneToken = useRef(0);
+  const playerIds = useRef(0);
+  const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
+
+  const controller = useRef<PlayerController<VideoPlayer> | null>(null);
+  if (controller.current === null) {
+    controller.current = new PlayerController<VideoPlayer>({
+      platform: w3cPlatform,
+      fetch: fetchForFeeder,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      onPlayer: (p) =>
+        setPlayer(p === null ? null : { id: ++playerIds.current, player: p }),
+      onError: (kind) => {
+        // Tuning the same channel again is a retry.
+        airing.current = null;
+        setStatus(cardFor(kind));
+      },
+      onPlaying: () => setStatus({ kind: "playing" }),
+      attachDelayMs: SURFACE_ATTACH_MS,
+    });
+  }
+
+  const showBanner = useCallback((air: OnAir) => {
+    const title =
+      air.kind === "program"
+        ? (latest.current.describe(air.itemId)?.title ?? null)
+        : null;
+    setBanner({ channel: air.channel, name: air.name, title });
+    if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+    bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
+  }, []);
+
+  // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the
+  // banner, and leaves the picture alone when that block is already on.
+  const playAirRef = useRef<(air: OnAir, quiet: boolean) => void>(
+    () => undefined,
+  );
+  const playAir = useCallback(
+    (air: OnAir, quiet: boolean) => {
+      const { playback: source } = latest.current;
+      const nowTune = Date.now();
+      const number = air.channel;
+      const same =
+        air.kind !== "offAir" &&
+        airing.current?.channel === number &&
+        airing.current.blockStartMs === air.blockStartMs;
+      if (same) {
+        // Already playing this block (a guide Select on the channel that is on): nothing to restart.
+        if (!quiet) showBanner(air);
+        return;
+      }
+      if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+      blockTimer.current = null;
+      const token = ++tuneToken.current;
+      setChannel(number);
+      if (!quiet) showBanner(air);
+
+      if (air.kind === "offAir" || air.kind === "slate") {
+        airing.current = null;
+        controller.current?.stop();
+        setStatus({
+          kind: "card",
+          text: air.kind === "slate" ? CARD_TEXT.slate : CARD_TEXT.offAir,
+        });
+      } else {
+        airing.current = { channel: number, blockStartMs: air.blockStartMs };
+        setStatus({ kind: "loading" });
+        source.describe(air.itemId, air.offsetMs).then(
+          (target) => {
+            if (tuneToken.current !== token) return;
+            if (target.kind === "none") {
+              airing.current = null;
+              controller.current?.stop();
+              setStatus({ kind: "card", text: CARD_TEXT.none });
+            } else {
+              controller.current?.start(target);
+            }
+          },
+          () => {
+            if (tuneToken.current !== token) return;
+            airing.current = null;
+            setStatus(cardFor("stream"));
+          },
+        );
+      }
+
+      const wait = msUntilBlockEnd(air, nowTune);
+      if (wait !== null) {
+        blockTimer.current = setTimeout(() => {
+          // The next block of this channel: a quiet retune, on the same path as a tune.
+          const next = afterBlock(latest.current.days, air, Date.now());
+          if (next !== null) playAirRef.current(next, true);
+        }, wait);
+      }
+    },
+    [showBanner],
+  );
+  playAirRef.current = playAir;
+
+  // Plays what is on `number` now.
+  const tune = useCallback(
+    (number: number) => {
+      const air = onAirAt(latest.current.days, number, Date.now());
+      if (air !== null) playAir(air, false);
+    },
+    [playAir],
+  );
+
+  const settler = useRef<FlipSettler | null>(null);
+  if (settler.current === null) {
+    settler.current = new FlipSettler(realTimers, SETTLE_MS, (number) =>
+      tune(number),
+    );
+  }
+
+  // Tune the first channel when the screen opens.
+  useEffect(() => {
+    const first = firstChannel(latest.current.days);
+    if (first !== null) {
+      tune(first);
+    } else {
+      setStatus({ kind: "card", text: CARD_TEXT.offAir });
+    }
+  }, [tune]);
+
+  // Everything is released when the screen goes: timers, a flip that has not settled, the player and its feed.
+  useEffect(() => {
+    const ctl = controller.current;
+    const flip = settler.current;
+    const token = tuneToken;
+    return () => {
+      token.current++;
+      if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+      if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+      flip?.cancel();
+      ctl?.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Flip, banner and the debug screen, from the picture only: the guide takes its own keys.
+  useTVEventHandler((event) => {
+    if (guideOpen || event.eventKeyAction === 1) return;
+    const key = pictureKeyOf(event.eventType, debugBuild);
+    const { days: current, channel: tuned } = latest.current;
+    if (key === "flipUp" || key === "flipDown") {
+      if (tuned === null) return;
+      const shown = settler.current?.press(
+        current,
+        tuned,
+        key === "flipUp" ? "up" : "down",
+      );
+      if (shown !== null && shown !== undefined) {
+        const air = onAirAt(current, shown, Date.now());
+        if (air !== null) showBanner(air);
+      }
+    } else if (key === "banner" && tuned !== null) {
+      const air = onAirAt(current, tuned, Date.now());
+      if (air !== null) showBanner(air);
+    } else if (key === "results") {
+      onDebugResults?.();
+    }
+  });
+
+  // Back from the picture opens the guide. While the guide is open it registers its own, later and so first.
+  useEffect(() => {
+    if (guideOpen) return undefined;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setBanner(null);
+      setGuideOpen(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, [guideOpen]);
+
+  const onGuideTune = useCallback(
+    (number: number) => {
+      settler.current?.cancel();
+      setGuideOpen(false);
+      tune(number);
+    },
+    [tune],
+  );
+
+  const onGuideClose = useCallback(() => {
+    // Back in the guide leaves live TV (spec 17, P1). The player is released first, then the App does what its Back does.
+    settler.current?.cancel();
+    controller.current?.stop();
+    onLeave();
+  }, [onLeave]);
+
+  return (
+    <View style={styles.screen}>
+      {player !== null && (
+        <KeplerVideoView
+          key={player.id}
+          style={styles.video}
+          videoPlayer={player.player}
+          showControls={false}
+          showCaptions={false}
+          scalingmode="fit"
+        />
+      )}
+      {status.kind === "loading" && !guideOpen && (
+        <View style={styles.center} pointerEvents="none">
+          <Text style={styles.loading}>Tuning...</Text>
+        </View>
+      )}
+      {status.kind === "card" && !guideOpen && (
+        <View style={styles.center} pointerEvents="none">
+          <View style={styles.card} role="alert">
+            <Text style={styles.cardText}>{status.text}</Text>
+          </View>
+        </View>
+      )}
+      {banner !== null && !guideOpen && (
+        <View style={styles.banner} pointerEvents="none">
+          <Text style={styles.bannerNumber}>{banner.channel}</Text>
+          <View style={styles.bannerText}>
+            <Text style={styles.bannerName} numberOfLines={1}>
+              {banner.name}
+            </Text>
+            {banner.title !== null && (
+              <Text style={styles.bannerTitle} numberOfLines={1}>
+                {banner.title}
+              </Text>
+            )}
+          </View>
+        </View>
+      )}
+      {testStream === true && !guideOpen && (
+        <Text style={styles.testLabel}>Test stream (debug build)</Text>
+      )}
+      {guideOpen && (
+        <View style={StyleSheet.absoluteFill}>
+          <Guide
+            days={days}
+            nowMs={nowMs}
+            describe={describe}
+            currentChannel={channel}
+            onTune={onGuideTune}
+            onClose={onGuideClose}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#000000" },
+  video: { ...StyleSheet.absoluteFillObject },
+  center: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loading: { color: "#ffffff", fontSize: 32 },
+  card: {
+    backgroundColor: "#1c2128",
+    borderRadius: 12,
+    paddingVertical: 28,
+    paddingHorizontal: 40,
+    maxWidth: 900,
+  },
+  cardText: { color: "#ffffff", fontSize: 32, textAlign: "center" },
+  banner: {
+    position: "absolute",
+    left: 60,
+    right: 60,
+    bottom: 60,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(8, 10, 18, 0.85)",
+    borderRadius: 12,
+    paddingVertical: 20,
+    paddingHorizontal: 28,
+  },
+  bannerNumber: {
+    color: "#ff9f1c",
+    fontSize: 56,
+    fontWeight: "bold",
+    minWidth: 110,
+  },
+  bannerText: { flex: 1 },
+  bannerName: { color: "#ffffff", fontSize: 32 },
+  bannerTitle: { color: "#c9cdd6", fontSize: 28, marginTop: 4 },
+  testLabel: {
+    position: "absolute",
+    right: 24,
+    top: 16,
+    color: "#c9cdd6",
+    fontSize: 20,
+  },
+});

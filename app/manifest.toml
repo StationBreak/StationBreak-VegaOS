@@ -16,6 +16,17 @@ target = "2.0"
 [[wants.module]]
 id = "/com.amazon.kepler.net.net_manager@INetManager"
 
+# Media playback (react-native-w3cmedia). The same four entries the player spike built and ran with; which of them are
+# strictly required was not tested (docs/spikes/vega-player.md, section 1).
+[[wants.service]]
+id = "com.amazon.mediabuffer.service"
+[[wants.service]]
+id = "com.amazon.mediatransform.service"
+[[wants.service]]
+id = "com.amazon.mediametrics.service"
+[[wants.service]]
+id = "com.amazon.gipc.uuid.*"
+
 [components]
 [[components.interactive]]
 id = "tv.stationbreak.app.main"

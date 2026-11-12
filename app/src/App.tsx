@@ -18,6 +18,14 @@ import {
 } from "./data";
 import { leavingSignsOut, type LineupKind } from "./leave";
 import { conditions, postFocus, postReport } from "./report";
+import {
+  LiveScreen,
+  noDescribe,
+  ServerPlaybackSource,
+  SyntheticPlaybackSource,
+  syntheticDescribe,
+  type PlaybackSource,
+} from "./live";
 
 // A plain, TV-safe shell: sign in (or take the demo data), load the lineup, list the channels. Not the guide design.
 // The session lives in memory only (issue #60 decides where a token may be kept); sign-out drops it.
@@ -57,12 +65,55 @@ async function loadFrom(
   });
 }
 
+// The live screen with what it plays and how it names programmes, made once per lineup (the demo library's title
+// lookup is built from the whole library).
+const LiveRoute = (props: {
+  run: LineupResult;
+  onLeave: () => void;
+  onDebugResults?: () => void;
+}) => {
+  const { run } = props;
+  const playback = useMemo(() => playbackFor(run), [run]);
+  const describe = useMemo(() => describeFor(run), [run]);
+  return (
+    <LiveScreen
+      run={run}
+      playback={playback}
+      describe={describe}
+      testStream={DEBUG_BUILD}
+      onLeave={props.onLeave}
+      onDebugResults={props.onDebugResults}
+    />
+  );
+};
+
+// What plays for a lineup. A debug build plays the local test stream for any lineup (the same clip for every item, said
+// on screen); a release build plays from the server, which is not built yet (`ServerPlaybackSource`).
+function playbackFor(run: LineupResult): PlaybackSource {
+  if (DEBUG_BUILD) return new SyntheticPlaybackSource(true);
+  return run.source === "server"
+    ? new ServerPlaybackSource()
+    : new SyntheticPlaybackSource(false);
+}
+
+// Titles for the guide and banner: the demo library has them; a server lineup does not carry them yet.
+function describeFor(run: LineupResult) {
+  return run.source === "synthetic"
+    ? syntheticDescribe(run.librarySize)
+    : noDescribe;
+}
+
 const ms = (value: number) => `${value.toFixed(1)} ms`;
 
 type Screen =
   | { readonly kind: "signin" }
   | { readonly kind: "loading"; readonly progress: LoadProgress | null }
-  | { readonly kind: "channels"; readonly run: LineupResult }
+  // `results` is the timings screen, reachable in debug builds only; otherwise a loaded lineup shows the live screen.
+  | {
+      readonly kind: "channels";
+      readonly run: LineupResult;
+      readonly view: "live" | "results";
+    }
   // `source` is what failed, so Back knows whether a session is still held.
   | {
       readonly kind: "failed";
@@ -138,7 +189,7 @@ export const App = () => {
           });
           return;
         }
-        setScreen({ kind: "channels", run: result.value });
+        setScreen({ kind: "channels", run: result.value, view: "live" });
         if (current()) await reportRuns(result.value);
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
@@ -200,6 +251,21 @@ export const App = () => {
     );
   }
 
+  if (screen.kind === "channels" && screen.view === "live") {
+    const run = screen.run;
+    return (
+      <LiveRoute
+        run={run}
+        onLeave={() => leave(run.source)}
+        onDebugResults={
+          DEBUG_BUILD
+            ? () => setScreen({ kind: "channels", run, view: "results" })
+            : undefined
+        }
+      />
+    );
+  }
+
   return (
     <View style={styles.screen}>
       <Text style={styles.title}>StationBreak</Text>
@@ -227,6 +293,18 @@ export const App = () => {
             episodes). Plan {ms(screen.run.timings.planMs)}, build today{" "}
             {ms(screen.run.timings.daysMs)} ({clockName}).
           </Text>
+          <Action
+            label="Live"
+            hint="Returns to the live screen"
+            onPress={() =>
+              setScreen({
+                kind: "channels",
+                run: screen.run,
+                view: "live",
+              })
+            }
+            preferred
+          />
           <Action
             label={screen.run.source === "server" ? "Sign out" : "Back"}
             hint="Returns to sign-in"
