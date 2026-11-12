@@ -1,10 +1,15 @@
 {
   "extends": "@react-native/typescript-config",
   "compilerOptions": {
+    // The DOM lib types the platform `fetch` (Response.body, RequestInit.redirect) and `URL` that packages/jellyfin is
+    // written against; React Native's own typings declare less of them. Types only: what Hermes really has is in
+    // src/globals.d.ts and in docs/spikes/vega-device-checks.md.
+    "lib": ["es2022", "dom"],
     "types": ["jest", "@amazon-devices/react-native-kepler"],
     "paths": {
       "@stationbreak/core": ["../packages/core/src/index.ts"],
-      "@stationbreak/core/*": ["../packages/core/*"]
+      "@stationbreak/core/*": ["../packages/core/*"],
+      "@stationbreak/jellyfin": ["../packages/jellyfin/src/index.ts"]
     }
   },
   "include": ["src", "index.js"]

@@ -1,9 +1,25 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { runEngine, type EngineRun } from "./runEngine";
+import { errorText } from "./session/errorText";
+import {
+  createMediaServer,
+  SessionHolder,
+  SessionService,
+  type SignInInput,
+  type SignInOutcome,
+} from "./session";
+import { SignInScreen } from "./signin";
+import {
+  ServerLineupSource,
+  SyntheticLineupSource,
+  type LineupResult,
+  type LineupSource,
+  type LoadProgress,
+} from "./data";
 import { conditions, postFocus, postReport } from "./report";
 
-// A plain, TV-safe first screen: it proves the engine runs on the device. Not the guide design.
+// A plain, TV-safe shell: sign in (or take the demo data), load the lineup, list the channels. Not the guide design.
+// The session lives in memory only (issue #60 decides where a token may be kept); sign-out drops it.
 
 const LIBRARY_SIZE = 5000;
 // Sizes the debug report also times; 15000 is the core size test's library.
@@ -25,63 +41,166 @@ function standardOffsetMinutes(now: Date): number {
   return -Math.max(jan, jul);
 }
 
-function runAt(librarySize: number): EngineRun {
+async function loadFrom(
+  source: LineupSource,
+  onProgress?: (progress: LoadProgress) => void,
+) {
   const now = new Date();
-  return runEngine({
-    librarySize,
+  return source.load({
     nowMs: BigInt(now.getTime()),
     offsetMinutes: standardOffsetMinutes(now),
     clock,
+    onProgress,
   });
 }
 
 const ms = (value: number) => `${value.toFixed(1)} ms`;
 
-export const App = () => {
-  const [run, setRun] = useState<EngineRun | null>(null);
-  const [error, setError] = useState<string | null>(null);
+type Screen =
+  | { readonly kind: "signin" }
+  | { readonly kind: "loading"; readonly progress: LoadProgress | null }
+  | { readonly kind: "channels"; readonly run: LineupResult }
+  | { readonly kind: "failed"; readonly message: string };
 
+// The debug report: one run of the server path, or the synthetic path's cold, warm and size runs. Counts and timings
+// only, whichever source: `postReport` sends no titles, names, ids or URLs.
+async function reportRuns(first: LineupResult): Promise<void> {
+  if (!__DEV__) return;
+  const runs = [
+    { label: first.source === "server" ? "server" : "cold", run: first },
+  ];
+  if (first.source === "synthetic") {
+    for (let i = 0; i < WARM_RUNS; i++) {
+      const warm = await loadFrom(new SyntheticLineupSource(LIBRARY_SIZE));
+      if (warm.kind === "ok")
+        runs.push({ label: `warm${i + 1}`, run: warm.value });
+    }
+    for (const size of REPORT_SIZES) {
+      const sized = await loadFrom(new SyntheticLineupSource(size));
+      if (sized.kind === "ok")
+        runs.push({ label: `size${size}`, run: sized.value });
+    }
+  }
+  await postReport(conditions(clockName), runs);
+}
+
+export const App = () => {
+  const holder = useMemo(() => new SessionHolder(), []);
+  const service = useMemo(
+    () => new SessionService(createMediaServer(), holder),
+    [holder],
+  );
+  const [screen, setScreen] = useState<Screen>({ kind: "signin" });
+  // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
+  const loadId = useRef(0);
+  const mounted = useRef(true);
   useEffect(() => {
-    // Let "Planning..." paint first: the engine blocks the JS thread while it runs.
-    const timer = setTimeout(async () => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const load = (source: LineupSource) => {
+    const mine = ++loadId.current;
+    const current = () => mounted.current && loadId.current === mine;
+    setScreen({ kind: "loading", progress: null });
+    // Let "Loading..." paint first: the engine blocks the JS thread while it runs.
+    setTimeout(async () => {
       try {
-        const first = runAt(LIBRARY_SIZE);
-        setRun(first);
-        if (__DEV__) {
-          const runs = [{ label: "cold", run: first }];
-          for (let i = 0; i < WARM_RUNS; i++) {
-            runs.push({ label: `warm${i + 1}`, run: runAt(LIBRARY_SIZE) });
-          }
-          for (const size of REPORT_SIZES) {
-            runs.push({ label: `size${size}`, run: runAt(size) });
-          }
-          await postReport(conditions(clockName), runs);
+        const result = await loadFrom(source, (progress) => {
+          if (current()) setScreen({ kind: "loading", progress });
+        });
+        if (!current()) return;
+        if (result.kind === "failure") {
+          if (result.error.kind === "SessionExpired") service.signOut();
+          setScreen({ kind: "failed", message: errorText(result.error) });
+          return;
         }
-      } catch (e) {
-        setError(String(e));
+        setScreen({ kind: "channels", run: result.value });
+        await reportRuns(result.value);
+      } catch {
+        // No detail: a thrown value could hold something that must not be shown.
+        if (current()) {
+          setScreen({
+            kind: "failed",
+            message: errorText({ kind: "Unknown", causes: [] }),
+          });
+        }
       }
     }, 100);
-    return () => clearTimeout(timer);
-  }, []);
+  };
+
+  // A session appearing starts the server load; sign-out (or an expired token) returns to the sign-in screen.
+  useEffect(
+    () =>
+      holder.subscribe((session) => {
+        if (session === null) {
+          loadId.current++;
+          setScreen({ kind: "signin" });
+        } else {
+          load(new ServerLineupSource(service.server, session));
+        }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [holder, service],
+  );
+
+  const signIn = (input: SignInInput): Promise<SignInOutcome> =>
+    service.signIn(input);
+
+  const leave = (run: LineupResult | null) => {
+    if (run !== null && run.source === "server") {
+      service.signOut();
+    } else {
+      loadId.current++;
+      setScreen({ kind: "signin" });
+    }
+  };
+
+  if (screen.kind === "signin") {
+    return (
+      <SignInScreen
+        onSignIn={signIn}
+        onDemo={() => load(new SyntheticLineupSource(LIBRARY_SIZE))}
+      />
+    );
+  }
 
   return (
     <View style={styles.screen}>
       <Text style={styles.title}>StationBreak</Text>
-      {error !== null && (
-        <Text style={styles.error}>Engine failed: {error}</Text>
+      {screen.kind === "loading" && (
+        <Text style={styles.text}>{loadingText(screen.progress)}</Text>
       )}
-      {run === null && error === null && (
-        <Text style={styles.text}>Planning...</Text>
+      {screen.kind === "failed" && (
+        <>
+          <Text style={styles.error}>{screen.message}</Text>
+          <Action
+            label="Back"
+            hint="Returns to sign-in"
+            onPress={() => leave(null)}
+            preferred
+          />
+        </>
       )}
-      {run !== null && (
+      {screen.kind === "channels" && (
         <>
           <Text style={styles.text}>
-            Synthetic library of {run.librarySize} items ({run.itemCount} movies
-            and episodes). Plan {ms(run.timings.planMs)}, build today{" "}
-            {ms(run.timings.daysMs)} ({clockName}).
+            {screen.run.source === "server"
+              ? "Your library"
+              : "Synthetic library"}{" "}
+            of {screen.run.librarySize} items ({screen.run.itemCount} movies and
+            episodes). Plan {ms(screen.run.timings.planMs)}, build today{" "}
+            {ms(screen.run.timings.daysMs)} ({clockName}).
           </Text>
+          <Action
+            label={screen.run.source === "server" ? "Sign out" : "Back"}
+            hint="Returns to sign-in"
+            onPress={() => leave(screen.run)}
+          />
           <FlatList
-            data={run.channels}
+            data={screen.run.channels}
             initialNumToRender={12}
             windowSize={5}
             maxToRenderPerBatch={12}
@@ -100,6 +219,37 @@ export const App = () => {
         </>
       )}
     </View>
+  );
+};
+
+// Counts only, never a title or a name.
+function loadingText(p: LoadProgress | null): string {
+  if (p === null) return "Loading...";
+  if (p.phase === "planning") {
+    return `Planning channels from ${p.items} items...`;
+  }
+  return `Loading your library: ${p.libraries} libraries, ${p.items} items, ${p.series} series, ${p.collections} collections...`;
+}
+
+const Action = (props: {
+  label: string;
+  hint: string;
+  onPress: () => void;
+  preferred?: boolean;
+}) => {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      role="button"
+      accessibilityHint={props.hint}
+      onPress={props.onPress}
+      hasTVPreferredFocus={props.preferred === true}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.action, focused && styles.rowFocused]}
+    >
+      <Text style={styles.name}>{props.label}</Text>
+    </Pressable>
   );
 };
 
@@ -145,6 +295,14 @@ const styles = StyleSheet.create({
     borderColor: "transparent",
   },
   rowFocused: { borderColor: "#ffffff", backgroundColor: "#243040" },
+  action: {
+    alignSelf: "flex-start",
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    marginBottom: 12,
+    borderWidth: 3,
+    borderColor: "transparent",
+  },
   number: { color: "#ffcc33", fontSize: 28, width: 90 },
   name: { color: "#ffffff", fontSize: 28, flex: 1 },
   playing: { color: "#c8d0d8", fontSize: 26, width: 360 },

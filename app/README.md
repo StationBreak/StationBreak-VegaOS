@@ -11,6 +11,14 @@ Package id `tv.stationbreak.app`, manifest title "StationBreak". React Native 0.
 
 ## What it does now
 
+Sign in to a Jellyfin 12 server (address, user name, password; D-pad friendly), hold the session in memory, page the
+user's libraries into a `RuleSnapshot`, plan the lineup, build today's channel days and list the channels. "Use demo
+data" keeps the synthetic path below. Quick Connect is not in this slice (TODO #8). The token lives in memory only, for
+the life of the process, until issue #60 decides where it may be kept; sign-out drops it. On a Vega device a password
+sign-in is refused by the client (`TransportUnsafe`): Vega's `fetch` cannot refuse redirects (issues #46, #47).
+
+The synthetic path, as it was:
+
 A first proof that the engine runs on Vega's Hermes. On launch it builds a synthetic library in memory
 (`packages/core/src/testing/syntheticLibrary.ts`), plans a lineup with `LineupPlanner.plan`, builds today with
 `channelDays`, and shows the on-air channels (number, name, what is on now) with the time the plan and the day took.
@@ -30,8 +38,8 @@ and test as they were, with no Vega or React Native packages.
 
 The app reads `@stationbreak/core` from its TypeScript source, with no build or copy in between:
 
-- Metro (`metro.config.js`): `watchFolders` has `packages/core`; `resolver.extraNodeModules` maps `@stationbreak/core`
-  to it; `nodeModulesPaths` lets the engine's files find babel helpers in the app's `node_modules`.
+- Metro (`metro.config.js`): `watchFolders` has `packages/core` and `packages/jellyfin`; `resolver.extraNodeModules` maps
+  `@stationbreak/core` and `@stationbreak/jellyfin` to them; `nodeModulesPaths` lets the engine's files find babel helpers in the app's `node_modules`.
 - TypeScript (`tsconfig.json`) and Jest (`jest.config.js`): the same mapping.
 - `packages/core` still imports nothing from React, React Native or `@amazon-devices`. The app imports deep paths
   (`@stationbreak/core/src/engine/...`) because the package's `index.ts` exports only the lower layers.
@@ -55,6 +63,11 @@ Without the SDK, these work and are what CI runs (job `app`): `npm ci`, `npm run
 
 ## Layout
 
+- `src/session/`: the in-memory session holder, sign-in and sign-out (`SessionService`), the client wiring, the
+  user-facing error text. `src/signin/`: the sign-in screen.
+- `src/data/`: the `LineupSource` seam. `SyntheticLineupSource` (wraps `runEngine`) and `ServerLineupSource` (pages the
+  library, `snapshotBuilder.ts`, then `plan.ts`) return the same `LineupResult`: `lineup`, `days` (today's channel
+  days), `channels` (list rows) and counts. `data/testing/fakeJellyfin.ts` is the synthetic server the tests use.
 - `src/runEngine.ts`: the engine run (no React or Vega imports; unit-tested under Jest).
 - `src/App.tsx`: the screen. `src/report.ts`: the debug timing report. `src/globals.d.ts`: globals Hermes has that the
   type libraries lack (`TextEncoder`, `TextDecoder`, `performance`).
