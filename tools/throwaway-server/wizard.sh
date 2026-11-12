@@ -26,7 +26,6 @@ trap 'rm -f "${SB_HDR}"' EXIT
 
 admin_user="sb-admin"
 admin_pw="$(openssl rand -hex 16)"
-export admin_user admin_pw
 
 # Credentials first (mode 600) so a partial run can still be cleaned up with down.sh.
 {
@@ -39,7 +38,7 @@ chmod 600 "${dir}/credentials.env"
 echo "running first-run wizard ..."
 echo '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}' | api POST /Startup/Configuration >/dev/null
 api_nobody GET /Startup/User >/dev/null # the server creates its default user lazily
-jq -n '{Name: env.admin_user, Password: env.admin_pw}' | api POST /Startup/User >/dev/null
+U="${admin_user}" P="${admin_pw}" jq -n '{Name: env.U, Password: env.P}' | api POST /Startup/User >/dev/null
 echo '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}' | api POST /Startup/RemoteAccess >/dev/null
 api_nobody POST /Startup/Complete >/dev/null
 admin_signin "${dir}" # proves the credentials we wrote are the ones the server accepts

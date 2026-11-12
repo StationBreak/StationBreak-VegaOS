@@ -12,6 +12,7 @@ resolve_dir
 
 SB_SEED="${SB_SEED:-1}"
 SB_JOBS="${SB_JOBS:-8}"
+[[ "${SB_JOBS}" =~ ^[1-9][0-9]?$ ]] || die "SB_JOBS must be a number from 1 to 99"
 media="${SB_THROWAWAY_DIR}/media"
 shows="${media}/shows"
 movies="${media}/movies"

@@ -31,10 +31,11 @@ Needs `docker`, `ffmpeg` (with libx264 and drawtext), `curl`, `jq` and `openssl`
 is healthy, so the open first-run wizard exists only for seconds and never off loopback. It refuses to run on Docker
 Engine older than 28 unless `SB_ALLOW_OLD_DOCKER=1` (see the caveats below). It writes `server.env` (bind, port, container name, image tag
 and id) into the working directory; `configure.sh`, `expose.sh` and `down.sh` read it from there, not from the
-environment. Before `configure.sh` runs the wizard it checks that the server answering on that port reports the
-same server id as the `config/` directory of this run, so it cannot configure someone else's server. The working
-directory is recorded, with a random nonce also stored in its marker file, in
-`~/.local/state/sb-throwaway/current`. The default `mktemp -d` location may be a RAM-backed `/tmp`; set
+environment. Before the wizard (`wizard.sh`, run by `up.sh`) and `configure.sh` do anything, they check that the server answering on that port reports the
+same server id as the `config/` directory of this run, so they cannot configure someone else's server. The working
+directory is recorded in `~/.local/state/sb-throwaway/current` (with a random nonce that is also in the marker) and in
+`~/.local/state/sb-throwaway/runs/<nonce>` (mode 700 directory); `up.sh` creates the directory itself with
+`mkdir -m 700` (it must not already exist, symlinks are never followed). The default `mktemp -d` location may be a RAM-backed `/tmp`; set
 `SB_THROWAWAY_DIR` for disk.
 
 The image is never pulled unless you set `SB_PULL=1`. On a machine without the image, run
@@ -79,9 +80,20 @@ The image is never pulled unless you set `SB_PULL=1`. On a machine without the i
   commits or logs.
 - Everything created is named `sb-throwaway-*` (container, network) and labelled `sb-throwaway=1`; the container and network also carry
   `sb-throwaway.nonce=<run nonce>`, and `down.sh` and `expose.sh` act on them only when it matches the marker's nonce. No existing container, network or volume is
-  stopped, restarted, removed, inspected, exec'd into or reconfigured. No existing media or config directory is read
+  stopped, restarted, removed, exec'd into or reconfigured, and none is inspected; the scripts inspect only
+  objects named `sb-throwaway-*`, plus the Jellyfin image's metadata. No existing media or config directory is read
   or mounted.
 - No `--gpus`, no devices: software transcoding only. The container runs as the invoking user with
   `--cap-drop ALL`, `no-new-privileges` and `--pids-limit 512`, and is labelled so Watchtower skips it.
-- `down.sh` deletes a directory only if it holds the marker written by `up.sh`, the marker holds a valid nonce, it matches the
-  pointer file when the pointer names that directory, the directory is owned by the current user, and it is not inside the repository, `/` or `$HOME`.
+- `down.sh` deletes a directory only if it has a run record in `~/.local/state/sb-throwaway/runs/` naming that exact
+  path (a marker file alone proves nothing, anyone can write one), the marker nonce matches, the directory is owned
+  by the current user, it is not inside the repository, `/` or `$HOME`, and it holds nothing but the files this tool
+  creates. It uses `rm -rf --one-file-system --`.
+
+## Residual risk
+
+Between the container starting and `wizard.sh` finishing (seconds, on loopback), another local process could reach
+the unauthenticated wizard endpoints and alter startup settings. The scripts cannot prevent that, so before
+publishing `expose.sh` requires that the admin from `credentials.env` signs in and is the only administrator, that
+no API keys exist, and that the server holds exactly the accounts `sb-admin` and `sb-viewer`. Anything else, for
+example a changed server setting or a plugin, is not checked. On a shared machine, treat the server as untrusted.

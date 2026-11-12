@@ -10,6 +10,13 @@ need docker
 resolve_dir # marker + non-empty nonce, ownership, not in repo, not / or $HOME, pointer nonce if it names this dir
 real="${SB_THROWAWAY_DIR}"
 
+# Refuse to delete a directory holding anything this tool did not put there.
+while IFS= read -r entry; do
+  case "${entry}" in
+    config | cache | media | server.env | server.env.tmp | credentials.env | "${SB_MARKER}" | "${SB_SENTINEL}" | .auth-header.*) ;;
+    *) die "refusing to delete ${real}: unexpected entry '${entry}'" ;;
+  esac
+done < <(find "${real}" -mindepth 1 -maxdepth 1 -printf '%f\n')
 if docker container inspect "${SB_CONTAINER}" >/dev/null 2>&1; then
   if container_owned "${SB_NONCE}"; then
     docker rm -f "${SB_CONTAINER}" >/dev/null
@@ -26,8 +33,9 @@ if docker network inspect "${SB_NETWORK}" >/dev/null 2>&1; then
     echo "leaving network ${SB_NETWORK}: it does not belong to this directory's run"
   fi
 fi
-rm -rf -- "${real}"
+rm -rf --one-file-system -- "${real}"
 echo "removed ${real}"
+rm -f -- "${SB_RUNS_DIR}/${SB_NONCE}"
 if [[ "${SB_POINTER_MATCHES}" == 1 ]]; then
   rm -f -- "${SB_POINTER}"
 fi

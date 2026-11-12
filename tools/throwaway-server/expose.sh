@@ -37,6 +37,11 @@ admin_signin "${dir}"
 admins="$(api_nobody GET /Users | jq -c '[.[] | select(.Policy.IsAdministrator == true) | .Id]')"
 [[ "${admins}" == "[\"${SB_ADMIN_ID}\"]" ]] ||
   die "the account from credentials.env must be the server's only administrator; refusing to publish"
+# Nothing may have been added behind the wizard's back: no API keys, exactly the two accounts we created.
+[[ "$(api_nobody GET /Auth/Keys | jq '.Items | length')" == "0" ]] ||
+  die "the server has API keys we did not create; refusing to publish"
+[[ "$(api_nobody GET /Users | jq -c '[.[].Name] | sort')" == '["sb-admin","sb-viewer"]' ]] ||
+  die "the server must hold exactly the accounts sb-admin and sb-viewer; refusing to publish"
 [[ "${new_bind}" != "${old_bind}" ]] || die "already published on ${old_bind}"
 port_in_use "${new_bind}" "${SB_PORT}" && die "something already listens on ${new_bind}:${SB_PORT}"
 

@@ -49,8 +49,7 @@ done
 echo "creating non-admin user ..."
 viewer_user="sb-viewer"
 viewer_pw="$(openssl rand -hex 16)"
-export viewer_user viewer_pw
-uid="$(jq -n '{Name: env.viewer_user, Password: env.viewer_pw}' | api POST /Users/New | jq -r .Id)"
+uid="$(U="${viewer_user}" P="${viewer_pw}" jq -n '{Name: env.U, Password: env.P}' | api POST /Users/New | jq -r .Id)"
 {
   echo "SB_USER=${viewer_user}"
   echo "SB_USER_PASSWORD=${viewer_pw}"

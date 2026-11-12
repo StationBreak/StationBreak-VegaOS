@@ -12,6 +12,7 @@ SB_SENTINEL=".configured"
 SB_DEFAULT_IMAGE="jellyfin/jellyfin:12.4.20261026-211555"
 SB_STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/sb-throwaway"
 SB_POINTER="${SB_STATE_DIR}/current"
+SB_RUNS_DIR="${SB_STATE_DIR}/runs"
 SB_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SB_CLIENT='MediaBrowser Client="sb-throwaway", Device="script", DeviceId="sb-throwaway-script", Version="1.0"'
 
@@ -47,7 +48,11 @@ port_in_use() {
 # Path must not be inside the repository this tool lives in.
 assert_outside_repo() {
   local p="$1" root
-  root="$(git -C "${SB_LIB_DIR}" rev-parse --show-toplevel 2>/dev/null || true)"
+  if command -v git >/dev/null 2>&1; then
+    root="$(git -C "${SB_LIB_DIR}" rev-parse --show-toplevel 2>/dev/null || true)"
+  else
+    root="$(cd "${SB_LIB_DIR}/../.." && pwd -P)" # no git: this script lives at <repo>/tools/throwaway-server
+  fi
   if [[ -n "${root}" && ( "${p}" == "${root}" || "${p}" == "${root}"/* ) ]]; then
     die "${p} is inside the repository"
   fi
@@ -83,6 +88,16 @@ check_dir() {
   home_real="$(cd "${HOME}" && pwd -P)"
   [[ "${SB_REAL}" != "/" && "${SB_REAL}" != "${home_real}" ]] || die "refusing to use ${SB_REAL}"
   assert_outside_repo "${SB_REAL}"
+  # Anyone can write a marker; only up.sh records the run (state dir is mode 700) with the path it created.
+  [[ -f "${SB_RUNS_DIR}/${SB_NONCE}" && "$(<"${SB_RUNS_DIR}/${SB_NONCE}")" == "${SB_REAL}" ]] ||
+    die "${SB_REAL} has no run record in ${SB_RUNS_DIR} naming it; not treating it as this tool's directory"
+}
+
+# State directory (mode 700) and run record for a new run.
+record_run() { # dir nonce
+  mkdir -p -m 700 "${SB_STATE_DIR}" "${SB_RUNS_DIR}"
+  chmod 700 "${SB_STATE_DIR}" "${SB_RUNS_DIR}"
+  printf '%s' "$1" >"${SB_RUNS_DIR}/$2"
 }
 
 # Resolve the working directory: SB_THROWAWAY_DIR, else the pointer file (path + nonce).
@@ -240,7 +255,7 @@ verify_identity() { # dir url
 
 # api_init dir url: unauthenticated client header. Callers should `trap 'rm -f "${SB_HDR}"' EXIT`.
 api_init() {
-  SB_HDR="$1/.auth-header"
+  SB_HDR="$(mktemp -p "$1" .auth-header.XXXXXX)"
   SB_API_URL="$2"
   printf 'Authorization: %s\n' "${SB_CLIENT}" >"${SB_HDR}"
 }

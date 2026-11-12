@@ -24,37 +24,42 @@ docker network inspect "${SB_NETWORK}" >/dev/null 2>&1 && die "network ${SB_NETW
 port_in_use "${bind}" "${port}" && die "something already listens on ${bind}:${port}; set SB_PORT to a free port"
 
 # Working directory: resolve where it will be and check it is outside the repository before creating anything.
+# The leaf is always created here (mkdir without -p fails if anything, including a symlink, is already there).
 if [[ -n "${SB_THROWAWAY_DIR:-}" ]]; then
   [[ "${SB_THROWAWAY_DIR}" == /* ]] || die "SB_THROWAWAY_DIR must be an absolute path"
-  if [[ -e "${SB_THROWAWAY_DIR}" ]]; then
-    [[ -d "${SB_THROWAWAY_DIR}" && ! -L "${SB_THROWAWAY_DIR}" ]] || die "${SB_THROWAWAY_DIR} is not a plain directory"
-    [[ -z "$(ls -A "${SB_THROWAWAY_DIR}")" ]] || die "${SB_THROWAWAY_DIR} exists and is not empty"
-    want="$(cd "${SB_THROWAWAY_DIR}" && pwd -P)"
-  else
-    parent="$(dirname "${SB_THROWAWAY_DIR}")"
-    [[ -d "${parent}" ]] || die "parent directory ${parent} does not exist"
-    want="$(cd "${parent}" && pwd -P)/$(basename "${SB_THROWAWAY_DIR}")"
-  fi
+  leaf="$(basename "${SB_THROWAWAY_DIR}")"
+  [[ "${leaf}" != "." && "${leaf}" != ".." && "${leaf}" != "/" ]] || die "bad SB_THROWAWAY_DIR"
+  parent="$(dirname "${SB_THROWAWAY_DIR}")"
+  [[ -d "${parent}" ]] || die "parent directory ${parent} does not exist"
+  want="$(cd "${parent}" && pwd -P)/${leaf}"
 else
   tmp_base="${TMPDIR:-/tmp}"
   [[ -d "${tmp_base}" ]] || die "temp directory ${tmp_base} does not exist"
-  want="$(cd "${tmp_base}" && pwd -P)/sb-throwaway"
+  parent="${tmp_base}"
+  want=""
 fi
-assert_outside_repo "${want}"
+parent_real="$(cd "${parent}" && pwd -P)"
+assert_outside_repo "${parent_real}/"
 home_real="$(cd "${HOME}" && pwd -P)"
-[[ "${want}" != "/" && "${want}" != "${home_real}" ]] || die "refusing to use ${want}"
-if [[ -n "${SB_THROWAWAY_DIR:-}" ]]; then
-  mkdir -p "${want}"
+[[ "${parent_real}" != "${home_real}" || -n "${want}" ]] || die "refusing to use ${home_real}"
+if [[ -n "${want}" ]]; then
+  assert_outside_repo "${want}"
+  [[ "${want}" != "/" && "${want}" != "${home_real}" ]] || die "refusing to use ${want}"
+  mkdir -m 700 -- "${want}" || die "cannot create ${want} (it must not already exist)"
   dir="${want}"
 else
-  dir="$(mktemp -d -p "$(dirname "${want}")" sb-throwaway.XXXXXXXX)"
+  dir="$(mktemp -d -p "${parent_real}" sb-throwaway.XXXXXXXX)"
+  want="${dir}"
 fi
-chmod 700 "${dir}"
-mkdir -p "${dir}"/{config,cache,media}
+# Re-check what we got: a real directory, ours, at the path we intended.
+[[ -d "${dir}" && ! -L "${dir}" ]] || die "${dir} is not a plain directory"
+[[ "$(stat -c %u "${dir}")" == "$(id -u)" ]] || die "${dir} is not owned by the current user"
+[[ "$(cd "${dir}" && pwd -P)" == "${want}" ]] || die "${dir} does not resolve to the intended path"
+mkdir -m 700 -- "${dir}/config" "${dir}/cache" "${dir}/media"
 
 nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s\ncontainer=%s\nnonce=%s\n' "${SB_MARKER_TAG}" "${SB_CONTAINER}" "${nonce}" >"${dir}/${SB_MARKER}"
-mkdir -p "${SB_STATE_DIR}"
+record_run "${dir}" "${nonce}"
 printf '%s\n%s\n' "${dir}" "${nonce}" >"${SB_POINTER}"
 write_server_env "${dir}" "${bind}" "${port}" "${SB_IMAGE_TAG}" "${SB_IMAGE_ID_NEW}"
 echo "image: ${SB_IMAGE_TAG} (${SB_IMAGE_ID_NEW})"
