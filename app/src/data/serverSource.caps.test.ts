@@ -1,0 +1,384 @@
+import {
+  AccessToken,
+  clientIdentity,
+  ok,
+  serverAddress,
+  serverId,
+  storedSession,
+  userId,
+  type MediaServer,
+  type Session,
+} from "@stationbreak/core";
+import type {
+  CanonicalId,
+  Library,
+  MediaItem,
+  SeriesInfo,
+} from "@stationbreak/core/src/model/types";
+import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import {
+  MAX_COLLECTIONS,
+  MAX_LIBRARIES,
+  MAX_LOAD_MS,
+  MAX_PAGES_PER_WALK,
+  MAX_REQUESTS_PER_LOAD,
+  MAX_ROWS_PER_WALK,
+  MAX_SERIES_TOTAL,
+  ServerLineupSource,
+} from "./serverSource";
+import {
+  FakeJellyfin,
+  SERVER_ID,
+  SYNTHETIC_TOKEN,
+  USER_ID,
+  hex,
+} from "./testing/fakeJellyfin";
+
+// 2026-11-11T20:00:00Z.
+const NOW_MS = 1_794_427_200_000n;
+const ticks = () => {
+  let t = 0;
+  return () => (t += 5);
+};
+const args = (extra: { isCurrent?: () => boolean } = {}) => ({
+  nowMs: NOW_MS,
+  offsetMinutes: 0,
+  clock: ticks(),
+  ...extra,
+});
+
+async function session(): Promise<Session> {
+  const real = new JellyfinMediaServer(
+    new FakeJellyfin(),
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    clientIdentity("StationBreak", "Synthetic TV", "0.0.1"),
+    { timeoutMs: 1000 },
+  );
+  const resumed = await real.resume(
+    storedSession(
+      userId(USER_ID),
+      new AccessToken(SYNTHETIC_TOKEN),
+      serverId(SERVER_ID),
+      serverAddress("Https", "media.example", 443),
+      null,
+    ),
+  );
+  if (resumed.kind !== "ok") throw new Error("setup");
+  return resumed.value;
+}
+
+const id = (n: number): CanonicalId => hex(n) as CanonicalId;
+const movie = (n: number): MediaItem => ({
+  id: id(n),
+  name: "Synthetic",
+  kind: "Movie",
+  runtime: 6_000_000_000n,
+  parentId: null,
+  dateCreated: 1_700_000_000_000n,
+  premiereDate: null,
+  productionYear: 2000,
+  officialRating: null,
+  genres: [],
+  tags: [],
+  seriesId: null,
+  seasonId: null,
+  seasonNumber: null,
+  episodeNumber: null,
+  studios: [],
+  providerIds: new Map(),
+});
+const library = (n: number): Library => ({
+  id: id(n),
+  name: "Synthetic",
+  kind: "Movies",
+});
+
+interface Script {
+  libraries: readonly Library[];
+  /** Rows for an item page, from the start index. */
+  items: (start: number, limit: number) => readonly MediaItem[];
+  total: number | null;
+  collections: (start: number) => readonly CanonicalId[];
+  collectionTotal: number | null;
+  /** Rows for a series page, from the start index. Default none. */
+  series: (start: number, limit: number) => readonly SeriesInfo[];
+  seriesTotal: number | null;
+}
+
+// A MediaServer that answers from a script and counts the calls. Only the calls the source makes are present.
+function scripted(script: Partial<Script>) {
+  const calls = { items: 0, series: 0, collections: 0, members: 0, all: 0 };
+  const s: Script = {
+    libraries: [library(1)],
+    items: (start, limit) =>
+      Array.from({ length: limit }, (_, i) => movie(start + i + 1)),
+    total: 10,
+    collections: () => [],
+    collectionTotal: 0,
+    series: () => [],
+    seriesTotal: 0,
+    ...script,
+  };
+  const server = {
+    libraries: () => {
+      calls.all++;
+      return Promise.resolve(ok(s.libraries));
+    },
+    libraryItems: (_s: Session, _l: Library, start: number, limit: number) => {
+      calls.items++;
+      calls.all++;
+      return Promise.resolve(
+        ok({
+          startIndex: start,
+          totalCount: start === 0 ? s.total : null,
+          items: s.items(start, limit),
+        }),
+      );
+    },
+    librarySeries: (_s: Session, _l: Library, start: number, limit: number) => {
+      calls.series++;
+      calls.all++;
+      return Promise.resolve(
+        ok({
+          startIndex: start,
+          totalCount: start === 0 ? s.seriesTotal : null,
+          series: s.series(start, limit),
+        }),
+      );
+    },
+    collections: (_s: Session, start: number) => {
+      calls.collections++;
+      calls.all++;
+      return Promise.resolve(
+        ok({
+          startIndex: start,
+          totalCount: start === 0 ? s.collectionTotal : null,
+          collections: s.collections(start).map((cid) => ({
+            id: cid,
+            name: "Synthetic",
+          })),
+        }),
+      );
+    },
+    collectionMembers: (_s: Session, _c: unknown, start: number) => {
+      calls.members++;
+      calls.all++;
+      return Promise.resolve(
+        ok({ startIndex: start, totalCount: 0, members: [] }),
+      );
+    },
+  } as unknown as MediaServer;
+  return { server, calls };
+}
+
+describe("the library walk is capped", () => {
+  it("fails with a fixed error on endless full pages, and stops asking", async () => {
+    // Every page is full of new ids and the total says there is more, for ever.
+    const { server, calls } = scripted({ total: null });
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "ServerError", causes: [] },
+    });
+    // Over the row cap, by rows or by pages, whichever comes first: never an unbounded number of calls.
+    expect(calls.items).toBeLessThanOrEqual(MAX_PAGES_PER_WALK);
+    expect(calls.items).toBe(Math.floor(MAX_ROWS_PER_WALK / 200) + 1);
+  });
+
+  it("fails at once on an enormous total, after one page", async () => {
+    const { server, calls } = scripted({ total: 2_000_000_000 });
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    expect(result).toMatchObject({
+      kind: "failure",
+      error: { kind: "ServerError" },
+    });
+    expect(calls.items).toBe(1);
+  });
+
+  it("walks to the end when the total is absent and a page comes back empty", async () => {
+    const { server, calls } = scripted({
+      total: null,
+      items: (start, limit) =>
+        start >= 250
+          ? []
+          : Array.from({ length: Math.min(limit, 250 - start) }, (_, i) =>
+              movie(start + i + 1),
+            ),
+    });
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.fetched).toBe(250);
+    // 200 rows, 50 rows, then the empty page that ends it.
+    expect(calls.items).toBe(3);
+  });
+
+  it("stops when a page adds no new id, and keeps each item once", async () => {
+    // The same 200 ids on every page, with a total that promises the most the cap allows.
+    const { server, calls } = scripted({
+      total: MAX_ROWS_PER_WALK,
+      items: (_start, limit) =>
+        Array.from({ length: limit }, (_, i) => movie(i + 1)),
+    });
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(calls.items).toBe(2);
+    expect(result.value.counts.fetched).toBe(200);
+  });
+
+  it("fails on more libraries than the cap, before reading any", async () => {
+    const { server, calls } = scripted({
+      libraries: Array.from({ length: MAX_LIBRARIES + 1 }, (_, i) =>
+        library(i + 1),
+      ),
+    });
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    expect(result).toMatchObject({
+      kind: "failure",
+      error: { kind: "ServerError" },
+    });
+    expect(calls.all).toBe(1);
+  });
+
+  it("leaves the collections out, but still plans, when there are too many", async () => {
+    const { server, calls } = scripted({
+      collectionTotal: null,
+      collections: (start) =>
+        Array.from({ length: 200 }, (_, i) => id(start + i + 1_000_000)),
+    });
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.collectionsSynced).toBe(false);
+    expect(result.value.counts.collections).toBe(0);
+    // Stopped at the cap, not after walking every page, and read no member list.
+    expect(calls.collections).toBeLessThanOrEqual(
+      Math.floor(MAX_COLLECTIONS / 200) + 1,
+    );
+    expect(calls.members).toBe(0);
+  });
+});
+
+const oneSeries = (n: number): SeriesInfo => ({
+  id: id(n),
+  name: "Synthetic",
+  officialRating: null,
+  genres: [],
+  tags: [],
+  studios: [],
+  providerIds: new Map(),
+});
+
+describe("the whole load is budgeted, not just each walk", () => {
+  it("fails when the series of all libraries together pass the total cap", async () => {
+    // Each library is under the per-walk cap (49,000 of 50,000); five of them are over the total.
+    const per = 49_000;
+    const { server, calls } = scripted({
+      libraries: Array.from({ length: 5 }, (_, i) => library(i + 1)),
+      seriesTotal: per,
+      series: (start, limit) =>
+        Array.from({ length: Math.min(limit, per - start) }, (_, i) =>
+          oneSeries(start + i + 1),
+        ),
+    });
+    expect(5 * per).toBeGreaterThan(MAX_SERIES_TOTAL);
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "ServerError", causes: [] },
+    });
+    // The fifth library's walk fails on its declared total, after one page.
+    expect(calls.series).toBe(4 * Math.ceil(per / 200) + 1);
+  });
+
+  // One row a page, 299 pages a library: each walk is under the page cap and ends well, so only the load's own budget
+  // stops a server that does this for every one of 100 libraries (about 60,000 requests).
+  const slow = (extra: Parameters<typeof scripted>[0] = {}) =>
+    scripted({
+      libraries: Array.from({ length: MAX_LIBRARIES }, (_, i) =>
+        library(i + 1),
+      ),
+      total: 299,
+      items: (start) => [movie(start + 1)],
+      ...extra,
+    });
+
+  it("fails after the request budget, however well each walk ends", async () => {
+    const { server, calls } = slow();
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "ServerError", causes: [] },
+    });
+    // The libraries call is counted too.
+    expect(calls.all).toBe(MAX_REQUESTS_PER_LOAD);
+  });
+
+  it("fails once the load has run past its time, with the clock the caller gave", async () => {
+    const { server, calls } = slow();
+    let now = 0;
+    const result = await new ServerLineupSource(server, await session()).load({
+      ...args(),
+      // Each look at the clock is a minute later.
+      clock: () => (now += 60_000),
+    });
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "ServerError", causes: [] },
+    });
+    expect(calls.items).toBeLessThanOrEqual(
+      Math.ceil(MAX_LOAD_MS / 60_000) + 1,
+    );
+  });
+});
+
+describe("a load that is walked away from", () => {
+  it("sends nothing more, drops the session and gives no result", async () => {
+    let current = true;
+    const { server, calls } = scripted({
+      total: 1000,
+      items: (start, limit) =>
+        Array.from({ length: limit }, (_, i) => movie(start + i + 1)),
+    });
+    // Sign-out arrives while the first page is in flight.
+    const original = server.libraryItems.bind(server);
+    (server as { libraryItems: typeof server.libraryItems }).libraryItems = (
+      ...a
+    ) => {
+      current = false;
+      return original(...a);
+    };
+    const source = new ServerLineupSource(server, await session());
+    const result = await source.load(args({ isCurrent: () => current }));
+    expect(result.kind).toBe("failure");
+    expect(calls.items).toBe(1);
+    const asked = calls.all;
+    // The source no longer holds a token: a second load sends nothing.
+    const again = await source.load(args());
+    expect(again.kind).toBe("failure");
+    expect(calls.all).toBe(asked);
+  });
+
+  it("sends nothing at all when already cancelled", async () => {
+    const { server, calls } = scripted({});
+    const result = await new ServerLineupSource(server, await session()).load(
+      args({ isCurrent: () => false }),
+    );
+    expect(result.kind).toBe("failure");
+    expect(calls.all).toBe(0);
+  });
+});

@@ -1,0 +1,323 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import type {
+  QuickConnectRun,
+  QuickConnectView,
+  SignInAvailability,
+  SignInInput,
+  SignInOutcome,
+} from "../session";
+import {
+  confirmationToSend,
+  needsPasswordAgain,
+  PASSWORD_AGAIN,
+  settle,
+  type PendingYes,
+} from "./attempt";
+
+// The sign-in screen: server address, user name, password, a Sign in button, an error line and a "Use demo data" button.
+// Made for a D-pad remote: every control takes focus and shows it with a white border; Select on a field opens the
+// on-screen keyboard. Plain TV styling, as in App.tsx. Nothing here is stored: the typed password lives in this
+// component's state until the attempt ends (a pending plain-http yes included: it is typed again with the yes) (a JS string cannot be zeroed, so it is dropped, not wiped), and the token is not
+// seen here at all. A plain-http yes is bound to the address text it was asked about (`attempt.ts`); fields cannot be
+// edited while an attempt runs; a result that arrives after the screen is gone is ignored.
+//
+// What it offers follows what the client allows for the typed address (`availability`): the password fields and button
+// only where password sign-in is allowed, Quick Connect only where that is, and otherwise one line saying why not. In a
+// debug build a marker says the debug-only allowances are on (issue #46).
+
+export interface SignInScreenProps {
+  readonly onSignIn: (input: SignInInput) => Promise<SignInOutcome>;
+  /** Keeps the synthetic path alive: no server, no sign-in. */
+  readonly onDemo: () => void;
+  /** Which sign-ins the client allows for the address typed so far. */
+  readonly availability: (address: string) => SignInAvailability;
+  /** Starts Quick Connect: shows the code through `onView`, signs in on approval. */
+  readonly onQuickConnect: (
+    input: { readonly address: string },
+    onView: (view: QuickConnectView) => void,
+  ) => QuickConnectRun;
+  /** True when the debug-only allowances are on: the screen says so. */
+  readonly debugBuild: boolean;
+}
+
+export const SignInScreen = ({
+  onSignIn,
+  onDemo,
+  availability,
+  onQuickConnect,
+  debugBuild,
+}: SignInScreenProps) => {
+  const [address, setAddress] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingYes | null>(null);
+  const addressNow = useRef(address);
+  addressNow.current = address;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [quick, setQuick] = useState<QuickConnectView | null>(null);
+  const quickRun = useRef<QuickConnectRun | null>(null);
+  const available = availability(address);
+  const yes = confirmationToSend(address, pending);
+
+  const stopQuickConnect = () => {
+    quickRun.current?.cancel();
+    quickRun.current = null;
+    setQuick(null);
+  };
+  // Leaving the screen stops a Quick Connect that is still waiting: nothing is sent on after that.
+  useEffect(() => () => quickRun.current?.cancel(), []);
+
+  const startQuickConnect = () => {
+    if (quickRun.current !== null) return;
+    setError(null);
+    // And no password confirmation stays armed beside it.
+    setPending(null);
+    setPassword("");
+    const run = onQuickConnect({ address }, (view) => {
+      if (quickRun.current !== run) return;
+      setQuick(view);
+      if (view.kind === "Ended") {
+        quickRun.current = null;
+        setError(view.message);
+      }
+    });
+    quickRun.current = run;
+    setQuick({ kind: "Code", code: "" });
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    // One sign-in path at a time: a Quick Connect still waiting is stopped, not left polling.
+    stopQuickConnect();
+    // The password was dropped when the yes was asked for; it is typed again with the yes.
+    if (needsPasswordAgain(yes, password)) {
+      setError(PASSWORD_AGAIN);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const typed = address;
+    let outcome: SignInOutcome | null = null;
+    try {
+      outcome = await onSignIn({
+        address: typed,
+        username,
+        password,
+        cleartextConfirmation: confirmationToSend(typed, pending),
+      });
+    } catch {
+      // No detail: a thrown value could hold something that must not be shown.
+      outcome = null;
+    }
+    // The screen may be gone (signed in, Back): nothing to update, and nothing of it is kept.
+    if (!mounted.current) return;
+    const settled = settle(typed, addressNow.current, outcome);
+    setError(settled.error === "" ? null : settled.error);
+    // The next press is the user's yes to an unencrypted connection, for the address shown, and for it only.
+    setPending(settled.pending);
+    // Dropped on every outcome, a pending yes included: it is typed again with the yes.
+    setPassword("");
+    setBusy(false);
+  };
+
+  const changeAddress = (text: string) => {
+    stopQuickConnect();
+    setAddress(text);
+    setPending(null);
+    setPassword("");
+  };
+
+  return (
+    <View style={styles.screen}>
+      <Text style={styles.title}>StationBreak</Text>
+      <Text style={styles.text}>Sign in to your Jellyfin server</Text>
+      {debugBuild && (
+        <Text style={styles.debug}>
+          Debug build: Quick Connect over https, and password sign-in over http
+          to 10.0.2.2 (the virtual device's host), are switched on. Not in
+          release builds.
+        </Text>
+      )}
+      <Field
+        label="Server address"
+        value={address}
+        onChangeText={changeAddress}
+        placeholder="https://jellyfin.example or 192.0.2.20:8096"
+        preferred
+        keyboardType="url"
+        editable={!busy}
+      />
+      {available.password && (
+        <>
+          <Field
+            label="User name"
+            value={username}
+            onChangeText={setUsername}
+            placeholder="User name"
+            editable={!busy}
+          />
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Password"
+            secure
+            editable={!busy}
+          />
+        </>
+      )}
+      {available.unavailableReason !== null && (
+        <Text style={styles.text}>{available.unavailableReason}</Text>
+      )}
+      {quick !== null && quick.kind === "Code" && (
+        <Text style={styles.text} aria-live="polite">
+          {quick.code === ""
+            ? "Contacting the server..."
+            : `Your code is ${quick.code}. On a signed-in device, open Quick Connect in Jellyfin and enter it.`}
+        </Text>
+      )}
+      {yes !== undefined && (
+        <Text style={styles.text} aria-live="polite">
+          Not encrypted: your password would travel unprotected to {yes.label}.
+          To go on, type your password again and choose Sign in without
+          encryption.
+        </Text>
+      )}
+      <Text style={styles.error} aria-live="polite">
+        {error ?? " "}
+      </Text>
+      <View style={styles.buttons}>
+        {available.password && (
+          <Button
+            label={
+              busy
+                ? "Signing in..."
+                : yes !== undefined
+                  ? "Sign in without encryption"
+                  : "Sign in"
+            }
+            hint="Signs in to the server"
+            onPress={() => {
+              submit().catch(() => undefined);
+            }}
+          />
+        )}
+        {available.quickConnect &&
+          (quick === null ? (
+            <Button
+              label="Quick Connect"
+              hint="Shows a code to approve from a device that is signed in"
+              onPress={startQuickConnect}
+            />
+          ) : (
+            <Button
+              label="Cancel Quick Connect"
+              hint="Stops waiting for approval"
+              onPress={stopQuickConnect}
+            />
+          ))}
+        <Button
+          label="Use demo data"
+          hint="Shows a made-up library, with no server"
+          onPress={onDemo}
+        />
+      </View>
+    </View>
+  );
+};
+
+const Field = (props: {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder: string;
+  secure?: boolean;
+  preferred?: boolean;
+  keyboardType?: "url" | "default";
+  editable: boolean;
+}) => {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{props.label}</Text>
+      <TextInput
+        aria-label={props.label}
+        accessibilityHint="Select to type with the on-screen keyboard"
+        value={props.value}
+        onChangeText={props.onChangeText}
+        placeholder={props.placeholder}
+        placeholderTextColor="#7b8794"
+        editable={props.editable}
+        secureTextEntry={props.secure === true}
+        keyboardType={props.keyboardType ?? "default"}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
+        hasTVPreferredFocus={props.preferred === true}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={[styles.input, focused && styles.focused]}
+      />
+    </View>
+  );
+};
+
+const Button = (props: {
+  label: string;
+  hint: string;
+  onPress: () => void;
+}) => {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      role="button"
+      aria-label={props.label}
+      accessibilityHint={props.hint}
+      onPress={props.onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.button, focused && styles.focused]}
+    >
+      <Text style={styles.buttonText}>{props.label}</Text>
+    </Pressable>
+  );
+};
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#101418", padding: 48 },
+  title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
+  text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
+  field: { marginBottom: 12, maxWidth: 900 },
+  label: { color: "#c8d0d8", fontSize: 22, marginBottom: 4 },
+  input: {
+    color: "#ffffff",
+    fontSize: 26,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    backgroundColor: "#1b232c",
+    borderWidth: 3,
+    borderColor: "transparent",
+  },
+  focused: { borderColor: "#ffffff", backgroundColor: "#243040" },
+  debug: { color: "#ffcc33", fontSize: 22, marginBottom: 12, maxWidth: 900 },
+  error: { color: "#ff8080", fontSize: 24, marginVertical: 12, maxWidth: 900 },
+  buttons: { flexDirection: "row" },
+  button: {
+    paddingVertical: 12,
+    paddingHorizontal: 28,
+    marginRight: 24,
+    backgroundColor: "#1b232c",
+    borderWidth: 3,
+    borderColor: "transparent",
+  },
+  buttonText: { color: "#ffffff", fontSize: 26 },
+});

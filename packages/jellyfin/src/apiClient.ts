@@ -57,6 +57,13 @@ export interface BodySecretEndpoint extends EndpointBase {
 export type Endpoint = PlainEndpoint | BodySecretEndpoint;
 
 const PASSWORD_SIGN_IN_PATH = "Users/AuthenticateByName";
+
+/**
+ * The Vega Virtual Device's address for the development host: where a throwaway test server is reached from the
+ * virtual device. The one host [ApiClientOptions.debugPasswordSignInToEmulatorHost] names. A literal, compared for exact
+ * equality with the parsed address's `host`: never a pattern, a range, a hostname or a setting.
+ */
+const EMULATOR_HOST = "10.0.2.2";
 const QUICK_CONNECT_SIGN_IN_PATH = "Users/AuthenticateWithQuickConnect";
 
 /**
@@ -180,6 +187,19 @@ export interface ApiClientOptions {
    * transport that refuses redirects, full stop.
    */
   readonly allowBodySecretOverHttpsOnly?: boolean;
+  /**
+   * DEBUG BUILDS ONLY, never a production setting (issue #46). Default false. Lets the ONE password sign-in call
+   * (`Users/AuthenticateByName`, the exact call [passwordSignInEndpoint] builds) go over plain `http` to the literal host
+   * `10.0.2.2` (any port), the Vega Virtual Device's address for the development host, through a transport that
+   * follows redirects. ACCEPTED RESIDUAL, NOT TESTED AND NOT FIXED: this does not make the call safe. A server at that
+   * address that answers the POST with a 307 or 308 makes the transport send the same body, password included, to
+   * wherever the redirect points, and nothing here stops it. That is accepted for debug builds on the virtual device
+   * only, because the server there is a throwaway one with synthetic media and generated throwaway credentials. Never
+   * point such a build at a real server or use a real password with it. It is checked on the typed address and again on the resolved one, like every other sign-in rule. It
+   * allows no other host (no name, no other IPv4 address, no IPv6, no pattern), no other scheme, and no other route on
+   * the body-secret denylist. The cleartext acknowledgement step still applies.
+   */
+  readonly debugPasswordSignInToEmulatorHost?: boolean;
 }
 
 interface Binding {
@@ -198,6 +218,20 @@ function signInOf(endpoint: Endpoint): SignInKind | null {
       : "password";
   }
   return "password";
+}
+
+/**
+ * Whether `endpoint` is exactly the call [passwordSignInEndpoint] builds: its path as written, its secret in the body,
+ * labelled password. A route spelled another way (other case, under a prefix) or labelled otherwise is not, however the
+ * denylist sees it.
+ */
+function isPasswordSignIn(endpoint: Endpoint): boolean {
+  return (
+    endpoint.secret === "body" &&
+    endpoint.signIn === "password" &&
+    endpoint.path === PASSWORD_SIGN_IN_PATH &&
+    endpoint.method === "POST"
+  );
 }
 
 function failed<T>(error: MediaServerError): ServerResult<T> {
@@ -231,7 +265,10 @@ function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
  * - `none`, `authHeader`, `query`: the transport must refuse redirects ([RawTransport.refusesRedirects]) or have been
  *   shown to strip the `Authorization` header on every cross-origin hop and report redirects
  *   ([RawTransport.redirectsStripAuthorizationAndAreReported]).
- * - `body`, password sign-in: only a transport that refuses redirects. Nothing else makes it safe.
+ * - `body`, password sign-in: only a transport that refuses redirects. Nothing else makes it safe. The one exception is
+ *   the DEBUG-ONLY `debugPasswordSignInToEmulatorHost` option: the exact `Users/AuthenticateByName` call, over `http`, to
+ *   the literal host `10.0.2.2` (any port), checked on the typed and the resolved address. Off by default; a release
+ *   build never sets it (issue #46).
  * - `body`, Quick Connect sign-in: a transport that refuses redirects, or the `allowBodySecretOverHttpsOnly` option, an
  *   `https` address and a transport that is shown to strip `Authorization` and report redirects. (A following transport
  *   may forward a POST body to the redirect target, which `https` does not prevent past the first hop.)
@@ -262,7 +299,15 @@ export class ApiClient {
     const strips =
       this.transport.redirectsStripAuthorizationAndAreReported === true;
     const signIn = signInOf(endpoint);
-    if (signIn === "password") return refuses;
+    if (signIn === "password") {
+      return (
+        refuses ||
+        (this.options.debugPasswordSignInToEmulatorHost === true &&
+          isPasswordSignIn(endpoint) &&
+          address.scheme === "Http" &&
+          address.host === EMULATOR_HOST)
+      );
+    }
     if (signIn === "quickConnect") {
       return (
         refuses ||

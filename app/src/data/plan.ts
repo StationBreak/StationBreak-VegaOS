@@ -1,0 +1,126 @@
+import {
+  canonicalId,
+  CollectionNames,
+  type CanonicalId,
+  type RuleSnapshot,
+} from "@stationbreak/core/src/model/types";
+import {
+  channelNumber,
+  type Lineup,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
+import {
+  channelDays,
+  type ChannelDay,
+} from "@stationbreak/core/src/engine/lineup/channelDays";
+import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
+import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import {
+  epochNumber,
+  epochStart,
+} from "@stationbreak/core/src/scheduler/epochs";
+
+// The step both sources share: from a rule snapshot to a planned lineup and today's channel days. No React or Vega
+// imports, so it runs under Jest as well as on the device. The same calls, in the same order, as the core size test.
+
+export interface ChannelRow {
+  readonly number: number;
+  readonly name: string;
+  /** The title on air at `nowMs`, or null in a slate (nothing scheduled) or an empty day. For the screen only. */
+  readonly nowPlaying: string | null;
+}
+
+export interface PlanTimings {
+  /** `LineupPlanner.plan`, from nothing (a first setup). */
+  readonly planMs: number;
+  /** `channelDays` for the moment, every switched-on channel's day built. */
+  readonly daysMs: number;
+}
+
+export interface Planned {
+  readonly lineup: Lineup;
+  readonly days: readonly ChannelDay[];
+  readonly channels: readonly ChannelRow[];
+  readonly timings: PlanTimings;
+}
+
+export interface PlanArgs {
+  readonly server: CanonicalId;
+  readonly user: CanonicalId;
+  readonly nowMs: bigint;
+  /** The device's standard (not daylight-saving) offset from UTC, in minutes. */
+  readonly offsetMinutes: number;
+  readonly collectionNames: CollectionNames;
+  /**
+   * Plan without waiting for a full collection pass, because the caller could not get one. Without this a snapshot with
+   * `collectionsSynced` false gives a first lineup with no channels in it.
+   */
+  readonly withoutCollections?: boolean;
+  /** A monotonic clock in milliseconds; injected so tests can fake it. */
+  readonly clock: () => number;
+}
+
+// The next broadcast-day start after `nowMs` for a first setup: the default day at the device's standard offset, by
+// the same epoch arithmetic the days use (as the agreement test does).
+function nextBoundary(nowMs: bigint, offsetMinutes: number): bigint {
+  const settings = RecipeResolver.leftoversSettings(
+    StarterCatalog.leftovers[0],
+    canonicalId("0".repeat(32)),
+    offsetMinutes,
+  );
+  return epochStart(settings, epochNumber(settings, nowMs) + 1n);
+}
+
+function nowPlayingOf(
+  day: ChannelDay,
+  nowMs: bigint,
+  names: ReadonlyMap<string, string>,
+): string | null {
+  if (nowMs < day.day.startMs || nowMs >= day.day.endMs) {
+    return null;
+  }
+  const { block } = day.day.whatsOn(nowMs, 0);
+  return block.content.kind === "Program"
+    ? (names.get(block.content.itemId) ?? null)
+    : null;
+}
+
+/** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
+export function planAndBuild(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+): Planned {
+  const { nowMs, offsetMinutes, clock } = args;
+  const t1 = clock();
+  const lineup: Lineup = LineupPlanner.plan(
+    null,
+    args.server,
+    args.user,
+    offsetMinutes,
+    snapshot,
+    args.collectionNames,
+    nowMs,
+    nextBoundary(nowMs, offsetMinutes),
+    { withoutCollections: args.withoutCollections === true },
+  );
+  const t2 = clock();
+  const days = channelDays(
+    lineup,
+    nowMs,
+    (cutoffMs) => ({ ...snapshot, cutoffMs }),
+    { extrasFromMs: null },
+  );
+  const t3 = clock();
+  const channels = days.map((day) => ({
+    number: channelNumber(day.channel) ?? 0,
+    name: day.name,
+    nowPlaying: nowPlayingOf(day, nowMs, names),
+  }));
+  return {
+    lineup,
+    days,
+    channels,
+    timings: { planMs: t2 - t1, daysMs: t3 - t2 },
+  };
+}

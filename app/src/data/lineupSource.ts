@@ -1,0 +1,63 @@
+import type { ServerResult } from "@stationbreak/core";
+import type { EngineRun } from "../runEngine";
+
+// The one seam between where a library comes from and what the screens show. A source loads a library, plans the lineup
+// and builds today's channel days, and gives back the same result whichever source it is. No React or Vega imports.
+
+export type SourceKind = "synthetic" | "server";
+
+/** How far a load is, as counts only: never a title, a name or an id. */
+export interface LoadProgress {
+  readonly phase: "libraries" | "items" | "series" | "collections" | "planning";
+  readonly libraries: number;
+  readonly items: number;
+  readonly series: number;
+  readonly collections: number;
+}
+
+/** What a load found, as counts only. Safe to show and to report. */
+export interface LoadCounts {
+  readonly libraries: number;
+  /** Items the server sent (movies, episodes and any other video kind). */
+  readonly fetched: number;
+  /** Items the snapshot holds: movies and episodes with a runtime and a creation time. */
+  readonly items: number;
+  readonly series: number;
+  readonly collections: number;
+  readonly collectionsSynced: boolean;
+  /** Items left out, by reason. Reason names are fixed words. */
+  readonly dropped: Readonly<Record<string, number>>;
+}
+
+export interface LoadArgs {
+  readonly nowMs: bigint;
+  /** The device's standard (not daylight-saving) offset from UTC, in minutes. */
+  readonly offsetMinutes: number;
+  /** A monotonic clock in milliseconds (`performance.now`); injected so tests can fake it. */
+  readonly clock: () => number;
+  readonly onProgress?: (progress: LoadProgress) => void;
+  /**
+   * Asked before every request a source sends and after every answer. False means the load was walked away from
+   * (sign-out, Back, unmount): the source sends nothing more, drops the session it holds and fails. Omitted means
+   * always current.
+   */
+  readonly isCurrent?: () => boolean;
+}
+
+/**
+ * What the guide and live screens consume: `lineup` and `days` (the planned lineup and today's channel days),
+ * `channels` (the rows of the channel list), and the counts and timings. It is an `EngineRun`, so the debug report
+ * takes it as it is.
+ */
+export interface LineupResult extends EngineRun {
+  readonly source: SourceKind;
+  /** The moment the days were built for, in milliseconds since the Unix epoch. */
+  readonly nowMs: bigint;
+  readonly counts: LoadCounts;
+}
+
+export interface LineupSource {
+  readonly kind: SourceKind;
+  /** A failure is a typed server error with no address, header or token in it; the synthetic source never fails. */
+  load(args: LoadArgs): Promise<ServerResult<LineupResult>>;
+}

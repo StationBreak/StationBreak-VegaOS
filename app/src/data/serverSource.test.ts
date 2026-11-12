@@ -1,0 +1,177 @@
+import {
+  AccessToken,
+  serverAddress,
+  serverId,
+  userId,
+} from "@stationbreak/core";
+import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import { clientIdentity, storedSession } from "@stationbreak/core";
+import { ServerLineupSource } from "./serverSource";
+import type { LoadProgress } from "./lineupSource";
+import {
+  FakeJellyfin,
+  SERVER_ID,
+  SYNTHETIC_TOKEN,
+  USER_ID,
+  hex,
+  syntheticContent,
+} from "./testing/fakeJellyfin";
+
+// 2026-11-11T20:00:00Z, a Wednesday evening.
+const NOW_MS = 1_794_427_200_000n;
+const ticks = () => {
+  let t = 0;
+  return () => (t += 5);
+};
+
+async function signedIn(fake: FakeJellyfin) {
+  const server = new JellyfinMediaServer(
+    fake,
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    clientIdentity("StationBreak", "Synthetic TV", "0.0.1"),
+    { timeoutMs: 1000 },
+  );
+  const resumed = await server.resume(
+    storedSession(
+      userId(USER_ID),
+      new AccessToken(SYNTHETIC_TOKEN),
+      serverId(SERVER_ID),
+      serverAddress("Https", "media.example", 443),
+      null,
+    ),
+  );
+  if (resumed.kind !== "ok") throw new Error("setup");
+  return new ServerLineupSource(server, resumed.value);
+}
+
+describe("ServerLineupSource", () => {
+  it("pages every library into a snapshot, plans and builds today", async () => {
+    const fake = new FakeJellyfin();
+    const source = await signedIn(fake);
+    const progress: LoadProgress[] = [];
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+      onProgress: (p) => progress.push(p),
+    });
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    const run = result.value;
+    expect(run.source).toBe("server");
+    // 230 movies + 240 episodes are usable; the zero-runtime movie and the Video are left out.
+    expect(run.counts).toMatchObject({
+      libraries: 2,
+      fetched: 472,
+      items: 470,
+      series: 4,
+      collections: 1,
+      collectionsSynced: true,
+      dropped: { RuntimeMissing: 1, KindNotMovieOrEpisode: 1 },
+    });
+    expect(run.channels.length).toBeGreaterThan(0);
+    expect(run.days.length).toBe(run.channels.length);
+    expect(run.lineup.finalised).toBeDefined();
+    // Paged by the client's limit of 200: the 232-row movie library needed a second page.
+    const itemCalls = fake.requests.filter(
+      (r) =>
+        new URL(r.url).pathname === "/Items" &&
+        new URL(r.url).searchParams.get("includeItemTypes")?.includes("Movie"),
+    );
+    const starts = itemCalls.map((r) =>
+      new URL(r.url).searchParams.get("startIndex"),
+    );
+    expect(starts).toEqual(["0", "200", "0", "200"]);
+    // Progress is counts only.
+    for (const p of progress) {
+      expect(Object.keys(p).sort()).toEqual([
+        "collections",
+        "items",
+        "libraries",
+        "phase",
+        "series",
+      ]);
+    }
+    expect(progress.at(-1)?.phase).toBe("planning");
+    expect(progress.at(-1)?.items).toBe(472);
+  });
+
+  it("gives the same lineup for the same library and moment", async () => {
+    const a = await (
+      await signedIn(new FakeJellyfin())
+    ).load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    const b = await (
+      await signedIn(new FakeJellyfin())
+    ).load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    if (a.kind !== "ok" || b.kind !== "ok") throw new Error("load");
+    expect(a.value.channels).toEqual(b.value.channels);
+  });
+
+  it("still plans when the collections cannot be read, and says they were not synced", async () => {
+    const source = await signedIn(new FakeJellyfin({ collectionsFail: true }));
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.collectionsSynced).toBe(false);
+    expect(result.value.counts.collections).toBe(0);
+    expect(result.value.channels.length).toBeGreaterThan(0);
+  });
+
+  it("fails with a typed error, no data, when a call is refused", async () => {
+    const source = await signedIn(new FakeJellyfin({ seriesFail: true }));
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "SessionExpired", causes: [] },
+    });
+  });
+
+  it("reads an empty library as no channels with items, not an error", async () => {
+    const source = await signedIn(
+      new FakeJellyfin({
+        content: {
+          libraries: [
+            {
+              id: hex(1),
+              name: "Synthetic Empty",
+              collectionType: "movies",
+              items: [],
+              series: [],
+            },
+          ],
+          collections: [],
+        },
+      }),
+    );
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.items).toBe(0);
+    expect(result.value.channels.every((c) => c.nowPlaying === null)).toBe(
+      true,
+    );
+  });
+});
+
+describe("the synthetic content helper", () => {
+  it("is big enough to need two pages", () => {
+    expect(syntheticContent().libraries[0].items.length).toBeGreaterThan(200);
+  });
+});

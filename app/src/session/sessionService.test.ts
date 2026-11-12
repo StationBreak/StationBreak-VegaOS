@@ -1,0 +1,238 @@
+import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import { CLIENT_IDENTITY } from "./client";
+import { SessionHolder } from "./sessionHolder";
+import { SessionService, type SignInInput } from "./sessionService";
+import {
+  FakeJellyfin,
+  SYNTHETIC_PASSWORD,
+  SYNTHETIC_TOKEN,
+  SYNTHETIC_USER,
+  type FakeOptions,
+} from "../data/testing/fakeJellyfin";
+
+function setup(options: FakeOptions = {}) {
+  const fake = new FakeJellyfin(options);
+  const server = new JellyfinMediaServer(
+    fake,
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    CLIENT_IDENTITY,
+    { timeoutMs: 1000 },
+  );
+  const holder = new SessionHolder();
+  return { fake, holder, service: new SessionService(server, holder) };
+}
+
+const good: SignInInput = {
+  address: "https://media.example",
+  username: SYNTHETIC_USER,
+  password: SYNTHETIC_PASSWORD,
+};
+
+const passwordSent = (fake: FakeJellyfin) =>
+  fake.requests.some((r) => (r.body ?? "").includes(SYNTHETIC_PASSWORD));
+
+describe("sign-in", () => {
+  it("signs in, holds the session, and tells the subscribers", async () => {
+    const { holder, service } = setup();
+    const seen: (boolean | null)[] = [];
+    holder.subscribe((s) => seen.push(s === null ? null : true));
+    const outcome = await service.signIn(good);
+    expect(outcome).toEqual({ ok: true });
+    expect(holder.current()).not.toBeNull();
+    expect(seen).toEqual([true]);
+    // Nothing a screen or a log could print holds the token or the password.
+    const shown = JSON.stringify([
+      outcome,
+      holder.current(),
+      `${holder.current()}`,
+    ]);
+    expect(shown).not.toContain(SYNTHETIC_TOKEN);
+    expect(shown).not.toContain(SYNTHETIC_PASSWORD);
+  });
+
+  it("a wrong password gives the fixed text and no session", async () => {
+    const { holder, service } = setup();
+    const outcome = await service.signIn({ ...good, password: "wrong" });
+    expect(outcome).toEqual({
+      ok: false,
+      kind: "HttpUnauthorized",
+      message: "The user name or password was not accepted.",
+      needsCleartextConfirmation: false,
+    });
+    expect(holder.current()).toBeNull();
+  });
+
+  it("an unreachable server gives the fixed text and no session", async () => {
+    const { holder, service } = setup({ mode: "unreachable" });
+    const outcome = await service.signIn(good);
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.kind).not.toBe("HttpUnauthorized");
+    expect(outcome.message).toMatch(/^[A-Z]/);
+    expect(outcome.message).not.toContain("media.example");
+    expect(holder.current()).toBeNull();
+  });
+
+  it("refuses to send a password through a transport that follows redirects (Vega's fetch)", async () => {
+    const { fake, holder, service } = setup({
+      refusesRedirects: false,
+      stripsAuthorization: true,
+    });
+    const outcome = await service.signIn(good);
+    expect(outcome).toMatchObject({ ok: false, kind: "TransportUnsafe" });
+    expect(passwordSent(fake)).toBe(false);
+    // Only the credential-free probe went out: no body, and no Authorization header at all.
+    expect(fake.paths).toEqual(["/System/Info/Public"]);
+    expect(fake.requests.every((r) => r.body === null)).toBe(true);
+    expect(fake.requests.every((r) => !("Authorization" in r.headers))).toBe(
+      true,
+    );
+    expect(holder.current()).toBeNull();
+  });
+
+  it("a server that redirects the sign-in is refused, and the session stays empty", async () => {
+    const { holder, service } = setup({ mode: "redirect-sign-in" });
+    const outcome = await service.signIn(good);
+    expect(outcome).toMatchObject({ ok: false, kind: "Redirected" });
+    expect(holder.current()).toBeNull();
+  });
+
+  it("a server that redirects everything is refused", async () => {
+    const { fake, holder, service } = setup({ mode: "redirect" });
+    const outcome = await service.signIn(good);
+    expect(outcome.ok).toBe(false);
+    expect(passwordSent(fake)).toBe(false);
+    expect(holder.current()).toBeNull();
+  });
+
+  it("asks before sending a password over unencrypted http to a public host", async () => {
+    const { fake, holder, service } = setup();
+    const http = { ...good, address: "http://media.example:8096" };
+    const first = await service.signIn(http);
+    expect(first).toMatchObject({
+      ok: false,
+      kind: "CleartextNotConfirmed",
+      needsCleartextConfirmation: true,
+    });
+    expect(passwordSent(fake)).toBe(false);
+    expect(holder.current()).toBeNull();
+    if (first.ok) throw new Error("setup");
+    const second = await service.signIn({
+      ...http,
+      cleartextConfirmation: first.cleartext,
+    });
+    expect(second).toEqual({ ok: true });
+  });
+
+  it("names the scheme and host:port the yes would be for, and keeps that address", async () => {
+    const { service } = setup();
+    const first = await service.signIn({
+      ...good,
+      address: "http://media.example:8096",
+    });
+    if (first.ok) throw new Error("setup");
+    expect(first.cleartext?.label).toBe("http://media.example:8096");
+    expect(first.message).not.toContain("media.example");
+  });
+
+  it("a yes given for one address is not taken for another: nothing is sent and the user is asked again", async () => {
+    const { fake, holder, service } = setup();
+    const asked = await service.signIn({
+      ...good,
+      address: "http://media.example:8096",
+    });
+    if (asked.ok) throw new Error("setup");
+    const other = await service.signIn({
+      ...good,
+      address: "http://other.example:8096",
+      cleartextConfirmation: asked.cleartext,
+    });
+    expect(other).toMatchObject({
+      ok: false,
+      kind: "CleartextNotConfirmed",
+      needsCleartextConfirmation: true,
+      cleartext: { label: "http://other.example:8096" },
+    });
+    expect(passwordSent(fake)).toBe(false);
+    expect(holder.current()).toBeNull();
+    // A different port is a different address too.
+    const port = await service.signIn({
+      ...good,
+      address: "http://media.example:9000",
+      cleartextConfirmation: asked.cleartext,
+    });
+    expect(port).toMatchObject({ ok: false, kind: "CleartextNotConfirmed" });
+    expect(passwordSent(fake)).toBe(false);
+  });
+
+  it("a yes for an address that now resolves to https is not needed and does no harm", async () => {
+    const { service } = setup();
+    const asked = await service.signIn({
+      ...good,
+      address: "http://media.example:8096",
+    });
+    if (asked.ok) throw new Error("setup");
+    const outcome = await service.signIn({
+      ...good,
+      cleartextConfirmation: asked.cleartext,
+    });
+    expect(outcome).toEqual({ ok: true });
+  });
+
+  it("a session that cannot be held is revoked on the server and not kept", async () => {
+    const { fake, holder, service } = setup();
+    holder.set = () => {
+      throw new Error("could not hold it");
+    };
+    const outcome = await service.signIn(good);
+    expect(outcome).toMatchObject({ ok: false, kind: "Unknown" });
+    expect(holder.current()).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.paths).toContain("/Sessions/Logout");
+  });
+
+  it("wants an address and a user name before it sends anything", async () => {
+    const { fake, service } = setup();
+    expect(await service.signIn({ ...good, address: " " })).toMatchObject({
+      ok: false,
+      kind: "MissingInput",
+    });
+    expect(await service.signIn({ ...good, username: "" })).toMatchObject({
+      ok: false,
+      kind: "MissingInput",
+    });
+    expect(fake.requests).toEqual([]);
+  });
+});
+
+describe("sign-out", () => {
+  it("drops the session at once, tells the subscribers, and asks the server to forget the token", async () => {
+    const { fake, holder, service } = setup();
+    await service.signIn(good);
+    const seen: (boolean | null)[] = [];
+    holder.subscribe((s) => seen.push(s === null ? null : true));
+    service.signOut();
+    expect(holder.current()).toBeNull();
+    expect(seen).toEqual([null]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.paths).toContain("/Sessions/Logout");
+  });
+
+  it("is harmless when nobody is signed in", () => {
+    const { fake, holder, service } = setup();
+    service.signOut();
+    expect(holder.current()).toBeNull();
+    expect(fake.requests).toEqual([]);
+  });
+});
+
+describe("SessionHolder", () => {
+  it("stops telling a subscriber that unsubscribed", async () => {
+    const { holder, service } = setup();
+    const seen: unknown[] = [];
+    const stop = holder.subscribe((s) => seen.push(s));
+    stop();
+    await service.signIn(good);
+    expect(seen).toEqual([]);
+  });
+});

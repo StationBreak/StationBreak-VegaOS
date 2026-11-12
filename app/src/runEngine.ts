@@ -6,21 +6,9 @@ import {
   type RuleSeries,
   type RuleSnapshot,
 } from "@stationbreak/core/src/model/types";
-import {
-  channelNumber,
-  type Lineup,
-} from "@stationbreak/core/src/engine/lineup/lineup";
-import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
-import {
-  channelDays,
-  type ChannelDay,
-} from "@stationbreak/core/src/engine/lineup/channelDays";
-import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
-import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
-import {
-  epochNumber,
-  epochStart,
-} from "@stationbreak/core/src/scheduler/epochs";
+import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
+import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+import { planAndBuild, type ChannelRow } from "./data/plan";
 import {
   SyntheticLibrary,
   type SyntheticItem,
@@ -43,12 +31,7 @@ export interface EngineTimings {
   readonly daysMs: number;
 }
 
-export interface ChannelRow {
-  readonly number: number;
-  readonly name: string;
-  /** The synthetic title on air at `nowMs`, or null in a slate (nothing scheduled) or an empty day. */
-  readonly nowPlaying: string | null;
-}
+export type { ChannelRow };
 
 export interface EngineRun {
   readonly librarySize: number;
@@ -56,6 +39,9 @@ export interface EngineRun {
   readonly finalised: boolean;
   readonly channels: readonly ChannelRow[];
   readonly timings: EngineTimings;
+  /** What the guide and live screens read: the planned lineup and today's channel days. */
+  readonly lineup: Lineup;
+  readonly days: readonly ChannelDay[];
 }
 
 export interface EngineArgs {
@@ -131,66 +117,31 @@ function snapshotOf(library: SyntheticLibrary): {
   };
 }
 
-// The next broadcast-day start after `nowMs` for a first setup: the default day at the device's standard offset, by
-// the same epoch arithmetic the days use (as the agreement test does).
-function nextBoundary(nowMs: bigint, offsetMinutes: number): bigint {
-  const settings = RecipeResolver.leftoversSettings(
-    StarterCatalog.leftovers[0],
-    canonicalId("0".repeat(32)),
-    offsetMinutes,
-  );
-  return epochStart(settings, epochNumber(settings, nowMs) + 1n);
-}
-
-function nowPlayingOf(
-  day: ChannelDay,
-  nowMs: bigint,
-  names: ReadonlyMap<string, string>,
-): string | null {
-  if (nowMs < day.day.startMs || nowMs >= day.day.endMs) {
-    return null;
-  }
-  const { block } = day.day.whatsOn(nowMs, 0);
-  return block.content.kind === "Program"
-    ? (names.get(block.content.itemId) ?? null)
-    : null;
-}
-
 export function runEngine(args: EngineArgs): EngineRun {
   const { librarySize, nowMs, offsetMinutes, clock } = args;
 
   const t0 = clock();
   const { snapshot, names } = snapshotOf(new SyntheticLibrary(librarySize));
   const t1 = clock();
-  const lineup: Lineup = LineupPlanner.plan(
-    null,
-    SERVER,
-    USER,
+  const planned = planAndBuild(snapshot, names, {
+    server: SERVER,
+    user: USER,
+    nowMs,
     offsetMinutes,
-    snapshot,
-    new CollectionNames(new Map()),
-    nowMs,
-    nextBoundary(nowMs, offsetMinutes),
-  );
-  const t2 = clock();
-  const days = channelDays(
-    lineup,
-    nowMs,
-    (cutoffMs) => ({ ...snapshot, cutoffMs }),
-    { extrasFromMs: null },
-  );
-  const t3 = clock();
-
-  const channels = days.map((day) => ({
-    number: channelNumber(day.channel) ?? 0,
-    name: day.name,
-    nowPlaying: nowPlayingOf(day, nowMs, names),
-  }));
+    collectionNames: new CollectionNames(new Map()),
+    clock,
+  });
   return {
     librarySize,
     itemCount: snapshot.items.length,
-    finalised: lineup.finalised,
-    channels,
-    timings: { snapshotMs: t1 - t0, planMs: t2 - t1, daysMs: t3 - t2 },
+    finalised: planned.lineup.finalised,
+    channels: planned.channels,
+    timings: {
+      snapshotMs: t1 - t0,
+      planMs: planned.timings.planMs,
+      daysMs: planned.timings.daysMs,
+    },
+    lineup: planned.lineup,
+    days: planned.days,
   };
 }
