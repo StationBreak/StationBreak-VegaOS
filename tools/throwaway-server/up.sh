@@ -1,25 +1,34 @@
 #!/usr/bin/env bash
 # Start a throwaway Jellyfin 12 container with empty config/cache/media directories.
+# Always published on 127.0.0.1 during setup; use expose.sh afterwards to publish on a LAN address.
 set -euo pipefail
+umask 077
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "${here}/lib.sh"
 
 need docker
 need curl
+need jq
 
-# Never use an image that is not already local: no pulls, ever.
-docker image inspect "${SB_IMAGE}" >/dev/null 2>&1 ||
-  die "image ${SB_IMAGE} is not present locally (this tool never pulls); set SB_JELLYFIN_IMAGE to a local Jellyfin 12 tag"
+bind="${SB_BIND:-127.0.0.1}"
+port="${SB_PORT:-18096}"
+valid_ipv4 "${bind}" || die "SB_BIND must be a dotted IPv4 address"
+[[ "${bind}" == "127.0.0.1" ]] ||
+  die "up.sh only publishes on 127.0.0.1 (an unconfigured server must not be reachable from the network); run expose.sh <ip> after configure.sh"
+valid_port "${port}" || die "SB_PORT must be a number from 1 to 65535"
 
-docker container inspect "${SB_CONTAINER}" >/dev/null 2>&1 &&
-  die "container ${SB_CONTAINER} already exists; run down.sh first"
-if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${SB_PORT}/" 2>/dev/null; then
-  die "something already answers on port ${SB_PORT}; set SB_PORT to a free port"
+resolve_image
+docker container inspect "${SB_CONTAINER}" >/dev/null 2>&1 && die "container ${SB_CONTAINER} already exists; run down.sh first"
+docker network inspect "${SB_NETWORK}" >/dev/null 2>&1 && die "network ${SB_NETWORK} already exists; run down.sh first"
+port_in_use "${bind}" "${port}" && die "something already listens on ${bind}:${port}; set SB_PORT to a free port"
+
+server_major="$(docker version --format '{{.Server.Version}}' 2>/dev/null | cut -d. -f1)"
+if [[ ! "${server_major}" =~ ^[0-9]+$ ]] || ((server_major < 28)); then
+  echo "warning: Docker Engine ${server_major:-unknown} is older than 28; loopback-published ports may be reachable from the LAN. See README." >&2
 fi
 
-# Pick the working directory. It must never be inside the repository.
-repo_root="$(git -C "${here}" rev-parse --show-toplevel 2>/dev/null || true)"
+# Working directory: never inside the repository.
 if [[ -n "${SB_THROWAWAY_DIR:-}" ]]; then
   [[ "${SB_THROWAWAY_DIR}" == /* ]] || die "SB_THROWAWAY_DIR must be an absolute path"
   if [[ -e "${SB_THROWAWAY_DIR}" ]]; then
@@ -31,48 +40,43 @@ if [[ -n "${SB_THROWAWAY_DIR:-}" ]]; then
 else
   SB_THROWAWAY_DIR="$(mktemp -d -t sb-throwaway.XXXXXXXX)"
 fi
-SB_THROWAWAY_DIR="$(cd "${SB_THROWAWAY_DIR}" && pwd -P)"
-if [[ -n "${repo_root}" && ( "${SB_THROWAWAY_DIR}" == "${repo_root}" || "${SB_THROWAWAY_DIR}" == "${repo_root}"/* ) ]]; then
-  die "working directory must not be inside the repository"
-fi
-chmod 700 "${SB_THROWAWAY_DIR}"
-mkdir -p "${SB_THROWAWAY_DIR}"/{config,cache,media}
-printf '%s\ncontainer=%s\n' "${SB_MARKER_TAG}" "${SB_CONTAINER}" >"${SB_THROWAWAY_DIR}/${SB_MARKER}"
+dir="$(cd "${SB_THROWAWAY_DIR}" && pwd -P)"
+assert_outside_repo "${dir}"
+[[ "${dir}" != "/" && "${dir}" != "${HOME}" ]] || die "refusing to use ${dir}"
+chmod 700 "${dir}"
+mkdir -p "${dir}"/{config,cache,media}
 
+nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+printf '%s\ncontainer=%s\nnonce=%s\n' "${SB_MARKER_TAG}" "${SB_CONTAINER}" "${nonce}" >"${dir}/${SB_MARKER}"
 mkdir -p "${SB_STATE_DIR}"
-printf '%s' "${SB_THROWAWAY_DIR}" >"${SB_POINTER}"
+printf '%s\n%s\n' "${dir}" "${nonce}" >"${SB_POINTER}"
+write_server_env "${dir}" "${bind}" "${port}" "${SB_IMAGE_TAG}" "${SB_IMAGE_ID_NEW}"
+echo "image: ${SB_IMAGE_TAG} (${SB_IMAGE_ID_NEW})"
 
-if [[ "${SB_BIND}" != "127.0.0.1" ]]; then
-  echo "warning: publishing on ${SB_BIND}:${SB_PORT}, reachable beyond this machine. Synthetic data only; stop it with down.sh when done." >&2
-fi
-
-docker network create "${SB_NETWORK}" >/dev/null
-# Software transcoding only: no --gpus, no --device. Watchtower is told to leave it alone.
-docker run -d \
-  --pull=never \
-  --name "${SB_CONTAINER}" \
-  --network "${SB_NETWORK}" \
-  --label "com.centurylinklabs.watchtower.enable=false" \
-  --label "sb-throwaway=1" \
-  --user "$(id -u):$(id -g)" \
-  --restart no \
-  --memory 3g \
-  --cpus 4 \
-  -p "${SB_BIND}:${SB_PORT}:8096" \
-  -v "${SB_THROWAWAY_DIR}/config:/config" \
-  -v "${SB_THROWAWAY_DIR}/cache:/cache" \
-  -v "${SB_THROWAWAY_DIR}/media:/media:ro" \
-  "${SB_IMAGE}" >/dev/null
-
-url="$(sb_url)"
-echo "waiting for ${url}/health ..."
-for _ in $(seq 1 90); do
-  if [[ "$(curl -fsS --max-time 3 "${url}/health" 2>/dev/null || true)" == "Healthy" ]]; then
-    echo "up: ${SB_CONTAINER} (${SB_IMAGE}) at ${url}"
-    echo "SB_THROWAWAY_DIR=${SB_THROWAWAY_DIR}"
-    exit 0
+# Remove what we created if anything below fails (including a failed health wait).
+created_container=0
+created_network=0
+cleanup() {
+  local rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    if [[ "${created_container}" == 1 ]] && container_labelled; then docker rm -f "${SB_CONTAINER}" >/dev/null 2>&1 || true; fi
+    if [[ "${created_network}" == 1 ]] && network_labelled; then docker network rm "${SB_NETWORK}" >/dev/null 2>&1 || true; fi
+    echo "up.sh failed; container and network removed. Working directory ${dir} remains; run down.sh to delete it." >&2
   fi
-  sleep 2
-done
-docker logs --tail 30 "${SB_CONTAINER}" >&2 || true
-die "server did not become healthy within 180 s"
+}
+trap cleanup EXIT
+
+docker network create --label sb-throwaway=1 "${SB_NETWORK}" >/dev/null
+created_network=1
+created_container=1
+run_container "${dir}" "${bind}" "${port}" "${SB_IMAGE_ID_NEW}"
+
+url="http://${bind}:${port}"
+echo "waiting for ${url}/health ..."
+if ! wait_healthy "${url}"; then
+  docker logs --tail 30 "${SB_CONTAINER}" >&2 || true
+  die "server did not become healthy within 180 s"
+fi
+verify_identity "${dir}" "${url}"
+echo "up: ${SB_CONTAINER} at ${url}"
+echo "SB_THROWAWAY_DIR=${dir}"

@@ -9,22 +9,34 @@ It is meant to be thrown away: `down.sh` deletes everything it made.
 Needs `docker`, `ffmpeg` (with libx264 and drawtext), `curl`, `jq` and `openssl`. Run from this directory, in order:
 
 ```sh
-./up.sh           # container sb-throwaway-jellyfin, empty config/cache/media in a fresh directory
+./up.sh           # container sb-throwaway-jellyfin on 127.0.0.1 only, empty config/cache/media
 ./seed-media.sh   # 8 series x 2 seasons x 4 episodes and 30 films, with .nfo metadata (about 450 MB)
 ./configure.sh    # first-run wizard, two libraries, scan, one non-admin user
+./expose.sh <ip>  # optional: republish on a LAN address (see below)
 ./down.sh         # remove the container, its network and the working directory
 ```
 
-| Variable             | Default                                  | Meaning                                         |
-| -------------------- | ---------------------------------------- | ----------------------------------------------- |
-| `SB_THROWAWAY_DIR`   | `mktemp -d` (never inside the repo)      | Working directory. Later scripts find it again. |
-| `SB_BIND`            | `127.0.0.1`                              | Host address the web port is published on.      |
-| `SB_PORT`            | `18096`                                  | Host port.                                      |
-| `SB_JELLYFIN_IMAGE`  | `jellyfin/jellyfin:12.4.20261026-211555` | A Jellyfin 12 image that is already local.      |
-| `SB_SEED`, `SB_JOBS` | `1`, `8`                                 | Seed for durations/tones; parallel ffmpeg jobs. |
+| Variable                   | Default                                  | Meaning                                                   |
+| -------------------------- | ---------------------------------------- | --------------------------------------------------------- |
+| `SB_THROWAWAY_DIR`         | `mktemp -d` (never inside the repo)      | Working directory. Later scripts find it again.          |
+| `SB_PORT`                  | `18096`                                  | Host port (`up.sh` only; later scripts read `server.env`). |
+| `SB_JELLYFIN_IMAGE`        | `jellyfin/jellyfin:12.4.20261026-211555` | `jellyfin/jellyfin:12.x` tag. Refused otherwise.          |
+| `SB_PULL`                  | unset                                    | `1` pulls exactly that tag if it is not local.            |
+| `SB_JELLYFIN_IMAGE_FORCE`  | unset                                    | `1` allows any image name.                                |
+| `SB_SEED`, `SB_JOBS`       | `1`, `8`                                 | Seed for durations and tones; parallel ffmpeg jobs.       |
+| `SB_ALLOW_ANY_ADDRESS`     | unset                                    | `1` lets `expose.sh` publish on `0.0.0.0`.                |
 
-`up.sh` records the working directory in `~/.local/state/sb-throwaway/current` so the other scripts need no
-arguments. The default `mktemp -d` location may be a RAM-backed `/tmp`; set `SB_THROWAWAY_DIR` for disk.
+`up.sh` always binds `127.0.0.1` and refuses anything else, so a server that has not been configured (no admin
+password yet) is never reachable from the network. It writes `server.env` (bind, port, container name, image tag
+and id) into the working directory; `configure.sh`, `expose.sh` and `down.sh` read it from there, not from the
+environment. Before `configure.sh` runs the wizard it checks that the server answering on that port reports the
+same server id as the `config/` directory of this run, so it cannot configure someone else's server. The working
+directory is recorded, with a random nonce also stored in its marker file, in
+`~/.local/state/sb-throwaway/current`. The default `mktemp -d` location may be a RAM-backed `/tmp`; set
+`SB_THROWAWAY_DIR` for disk.
+
+The image is never pulled unless you set `SB_PULL=1`. On a machine without the image, run
+`SB_PULL=1 ./up.sh`. The resolved image id is printed and recorded in `server.env`.
 
 ## What is in it
 
@@ -42,17 +54,31 @@ arguments. The default `mktemp -d` location may be a RAM-backed `/tmp`; set `SB_
 
 - Same machine: `http://127.0.0.1:18096`.
 - Vega Virtual Device: the host is `10.0.2.2`, so use `http://10.0.2.2:18096`. Loopback publishing is enough.
-- A device on the LAN: whoever runs this must set `SB_BIND` to a host address (for example the LAN address, or
-  `0.0.0.0`) before `up.sh`, and accepts that the server is then reachable on the network. It holds only
-  synthetic data, but `sb-admin` is a real admin, so do not leave it up. The scripts never choose this for you.
+- A device on the LAN (for example a Roku): on the machine running the server, in order,
+  `./up.sh`, `./seed-media.sh`, `./configure.sh`, then `./expose.sh <the machine's LAN IPv4>`. `expose.sh`
+  requires `credentials.env` and a completed wizard, then recreates the container on the same `config/`,
+  `cache/` and `media/` published on that address, and updates `SB_URL` in `credentials.env`. Use a specific
+  address; `0.0.0.0` needs `SB_ALLOW_ANY_ADDRESS=1`. Run `./down.sh` when the test is over.
+
+## Network exposure caveats
+
+- Ports published by Docker bypass host firewalls such as ufw and firewalld (Docker adds its own iptables/nftables
+  rules ahead of them). Do not rely on them to restrict who can reach an exposed server.
+- Loopback publishing is only safe on a recent engine. To my knowledge Docker Engine 28.0.0 is the first release
+  that stops other hosts on the same network segment from reaching ports published on `127.0.0.1`; `up.sh` warns
+  on older engines. Check the Docker release notes for your version.
+- The container's outbound traffic is not restricted. Internet metadata providers are disabled in the libraries,
+  but the server itself can still reach the network (plugin and update checks, for example).
 
 ## Safety rules
 
 - Synthetic data only. No real server address, token, user, password, library name or media title in code,
   commits or logs.
-- Everything created is named `sb-throwaway-*` (container, network). No existing container, network or volume is
+- Everything created is named `sb-throwaway-*` (container, network) and labelled `sb-throwaway=1`; `down.sh` and
+  `expose.sh` check the label on both before removing anything. No existing container, network or volume is
   stopped, restarted, removed, inspected, exec'd into or reconfigured. No existing media or config directory is read
   or mounted.
-- No `--gpus`, no devices: software transcoding only. The container is labelled so Watchtower skips it.
-- Images are never pulled (`--pull=never`); `up.sh` fails if the image is not already local.
-- `down.sh` refuses to delete a directory that lacks the marker file `.sb-throwaway-marker` written by `up.sh`.
+- No `--gpus`, no devices: software transcoding only. The container runs as the invoking user with
+  `--cap-drop ALL`, `no-new-privileges` and `--pids-limit 512`, and is labelled so Watchtower skips it.
+- `down.sh` deletes a directory only if it holds the marker written by `up.sh`, the marker's nonce matches the
+  pointer file, the directory is owned by the current user, and it is not inside the repository, `/` or `$HOME`.

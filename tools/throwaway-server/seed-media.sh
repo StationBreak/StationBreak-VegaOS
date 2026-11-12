@@ -9,7 +9,6 @@ source "${here}/lib.sh"
 need ffmpeg
 need cksum
 resolve_dir
-has_marker "${SB_THROWAWAY_DIR}" || die "${SB_THROWAWAY_DIR} has no ${SB_MARKER}; run up.sh first"
 
 SB_SEED="${SB_SEED:-1}"
 SB_JOBS="${SB_JOBS:-8}"
@@ -19,6 +18,8 @@ movies="${media}/movies"
 mkdir -p "${shows}" "${movies}"
 
 font="${SB_FONT:-$(fc-match -f '%{file}' monospace 2>/dev/null || true)}"
+# The path is spliced into an ffmpeg filter string: reject characters that would break out of it.
+[[ "${font}" != *"'"* && "${font}" != *:* && "${font}" != *\\* ]] || die "font path must not contain ', : or backslash"
 fontopt=""
 [[ -n "${font}" && -f "${font}" ]] && fontopt="fontfile=${font}:"
 

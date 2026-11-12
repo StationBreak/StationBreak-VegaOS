@@ -9,9 +9,10 @@ source "${here}/lib.sh"
 need curl
 need jq
 need openssl
+need docker
 resolve_dir
 dir="${SB_THROWAWAY_DIR}"
-has_marker "${dir}" || die "${dir} has no ${SB_MARKER}; run up.sh first"
+load_server_env "${dir}"
 [[ ! -e "${dir}/credentials.env" ]] || die "already configured (${dir}/credentials.env exists)"
 
 url="$(sb_url)"
@@ -33,6 +34,8 @@ api() {
 api_nobody() { curl -fsS --max-time 60 -X "$1" -H "@${hdr}" "${url}$2"; }
 
 [[ "$(curl -fsS "${url}/health")" == "Healthy" ]] || die "server is not healthy at ${url}"
+container_labelled || die "container ${SB_CONTAINER} is missing or lacks the sb-throwaway=1 label"
+verify_identity "${dir}" "${url}" # the answering server must be this run's container, not something else on the port
 [[ "$(api_nobody GET /System/Info/Public | jq -r .StartupWizardCompleted)" == "false" ]] ||
   die "first-run wizard already completed on this server"
 
