@@ -51,8 +51,9 @@ export interface JellyfinMediaServerOptions {
   readonly quickConnectLimits?: QuickConnectLimits;
   readonly quickConnectClock?: QuickConnectClock;
   /**
-   * Lets Quick Connect sign-in go through a transport that follows redirects, over an `https` address only. Default
-   * false. Password sign-in is never affected: it needs a transport that refuses redirects.
+   * Lets Quick Connect sign-in go through a transport that follows redirects, over an `https` address only and only
+   * when the transport is shown to strip `Authorization` and report redirects. `https` covers only the first hop: a
+   * following transport can 307 the body to an `http` target (accepted residual, issue #46). Default false. Password sign-in is never affected: it needs a transport that refuses redirects.
    */
   readonly allowBodySecretOverHttpsOnly?: boolean;
   /**
@@ -74,7 +75,7 @@ export interface JellyfinMediaServerOptions {
  * secret lives; a call the transport can't carry fails with `TransportUnsafe` before anything is sent. Token calls (the
  * token in `Authorization`) need a transport that refuses redirects or one that is shown to strip `Authorization` on
  * a cross-origin redirect and to report it. Password sign-in needs a transport that refuses redirects. Quick Connect
- * sign-in needs that too, or `allowBodySecretOverHttpsOnly` and an `https` address. Any redirect is `Redirected`, and a
+ * sign-in needs that too, or `allowBodySecretOverHttpsOnly`, an `https` address and a strip-and-report transport. Any redirect is `Redirected`, and a
  * redirected token call makes the client verify the server again.
  */
 export class JellyfinMediaServer implements MediaServer {

@@ -59,12 +59,49 @@ export type Endpoint = PlainEndpoint | BodySecretEndpoint;
 const PASSWORD_SIGN_IN_PATH = "Users/AuthenticateByName";
 const QUICK_CONNECT_SIGN_IN_PATH = "Users/AuthenticateWithQuickConnect";
 
+/**
+ * The kind of body-secret route `path` is, or null. Jellyfin's routing ignores case and a server may sit under a
+ * subpath, so the last segments are compared, lower-cased. This is a denylist of known routes whose request body holds
+ * a secret: such a call may only be built by a body-secret builder, and is held to the strictest rule whatever it is
+ * labelled.
+ */
+function bodySecretRoute(path: string): SignInKind | "other" | null {
+  const segments = path.toLowerCase().split("/");
+  const tail = (count: number): string =>
+    segments.slice(Math.max(0, segments.length - count)).join("/");
+  if (tail(2) === "users/authenticatebyname") return "password";
+  if (tail(2) === "users/authenticatewithquickconnect") return "quickConnect";
+  if (
+    tail(2) === "users/forgotpassword" ||
+    tail(3) === "users/forgotpassword/pin" ||
+    tail(2) === "users/new" ||
+    tail(2) === "startup/user"
+  ) {
+    return "other";
+  }
+  // Users/{id}/Password and Users/{id}/EasyPassword
+  if (segments.length >= 3) {
+    const [head, , last] = segments.slice(-3);
+    if (head === "users" && (last === "password" || last === "easypassword")) {
+      return "other";
+    }
+  }
+  return null;
+}
+
+function refuseBodySecretPath(path: string): void {
+  if (bodySecretRoute(path) !== null) {
+    throw new RangeError("A body-secret call needs a body-secret builder");
+  }
+}
+
 /** A GET of `path`. `secret` is `authHeader` (the token call) unless the call says otherwise. */
 export function getEndpoint(
   path: string,
   query: readonly (readonly [string, string])[] = [],
   secret: "none" | "authHeader" | "query" = "authHeader",
 ): Endpoint {
+  refuseBodySecretPath(path);
   return { method: "GET", path, query, body: null, secret };
 }
 
@@ -74,15 +111,21 @@ export function deleteEndpoint(
   query: readonly (readonly [string, string])[] = [],
   secret: "none" | "authHeader" | "query" = "authHeader",
 ): Endpoint {
+  refuseBodySecretPath(path);
   return { method: "DELETE", path, query, body: null, secret };
 }
 
-/** A POST of `path` with a JSON `body` that holds no secret. A sign-in is never built here; see below. */
+/**
+ * A POST of `path` with a JSON `body` that holds NO secret. A POST whose body holds a secret must use a body-secret
+ * builder ([passwordSignInEndpoint], [quickConnectSignInEndpoint]); a path on the body-secret denylist (any case, any
+ * subpath) throws a `RangeError` here, as it does in [getEndpoint] and [deleteEndpoint].
+ */
 export function postEndpoint(
   path: string,
   body: string | null = null,
   secret: "none" | "authHeader" = "authHeader",
 ): Endpoint {
+  refuseBodySecretPath(path);
   return { method: "POST", path, query: [], body, secret };
 }
 
@@ -114,8 +157,10 @@ export function quickConnectSignInEndpoint(body: string): Endpoint {
 export interface ApiClientOptions {
   /**
    * Lets the Quick Connect sign-in (`Users/AuthenticateWithQuickConnect`, secret in the body) go through a transport
-   * that follows redirects, when the server's address is `https`. Default false. It never applies to password sign-in,
-   * which needs a transport that refuses redirects, full stop.
+   * that follows redirects, when the server's address is `https` and the transport is shown to strip `Authorization`
+   * and report redirects. Default false. `https` covers only the first hop: a following transport can 307 the body to
+   * an `http` target, which is an accepted residual of issue #46. It never applies to password sign-in, which needs a
+   * transport that refuses redirects, full stop.
    */
   readonly allowBodySecretOverHttpsOnly?: boolean;
 }
@@ -126,16 +171,14 @@ interface Binding {
   readonly serverId: ServerId;
 }
 
-function isSignInPath(path: string): boolean {
-  return path === PASSWORD_SIGN_IN_PATH || path === QUICK_CONNECT_SIGN_IN_PATH;
-}
-
-/** The sign-in an endpoint is, from its marker and its path together; a path that disagrees with its marker is password. */
+/** The sign-in rule an endpoint is held to, or null for an ordinary call. A mislabelled or hand-built one is strict. */
 function signInOf(endpoint: Endpoint): SignInKind | null {
-  if (endpoint.secret !== "body") return null;
-  if (endpoint.path === PASSWORD_SIGN_IN_PATH) return "password";
-  if (endpoint.path === QUICK_CONNECT_SIGN_IN_PATH) {
-    return endpoint.signIn === "quickConnect" ? "quickConnect" : "password";
+  const route = bodySecretRoute(endpoint.path);
+  if (route === null) return endpoint.secret === "body" ? "password" : null;
+  if (route === "quickConnect") {
+    return endpoint.secret === "body" && endpoint.signIn === "quickConnect"
+      ? "quickConnect"
+      : "password";
   }
   return "password";
 }
@@ -171,8 +214,12 @@ function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
  *   shown to strip the `Authorization` header on every cross-origin hop and report redirects
  *   ([RawTransport.redirectsStripAuthorizationAndAreReported]).
  * - `body`, password sign-in: only a transport that refuses redirects. Nothing else makes it safe.
- * - `body`, Quick Connect sign-in: a transport that refuses redirects, or the `allowBodySecretOverHttpsOnly` option and
- *   an `https` address. (A following transport may forward a POST body to the redirect target.)
+ * - `body`, Quick Connect sign-in: a transport that refuses redirects, or the `allowBodySecretOverHttpsOnly` option, an
+ *   `https` address and a transport that is shown to strip `Authorization` and report redirects. (A following transport
+ *   may forward a POST body to the redirect target, which `https` does not prevent past the first hop.)
+ * - Any route on the body-secret denylist (sign-ins, password changes, `Users/New`, `Startup/User`, ...) is held to the
+ *   password rule whatever its label says; the endpoint builders refuse to build one except through the body-secret
+ *   builders.
  * Neither flag can be derived by the client: only a device test can establish them.
  *
  * A 3xx on a token call is `Redirected`, and the token's binding is forgotten, so the next call must verify the server
@@ -194,32 +241,41 @@ export class ApiClient {
   /** Whether the transport lets `endpoint` go to `address`, decided from the flags and the call alone. */
   private transportAllows(address: ServerAddress, endpoint: Endpoint): boolean {
     const refuses = this.transport.refusesRedirects === true;
+    const strips =
+      this.transport.redirectsStripAuthorizationAndAreReported === true;
     const signIn = signInOf(endpoint);
     if (signIn === "password") return refuses;
     if (signIn === "quickConnect") {
       return (
         refuses ||
         (this.options.allowBodySecretOverHttpsOnly === true &&
-          address.scheme === "Https")
+          address.scheme === "Https" &&
+          strips)
       );
     }
-    // A sign-in path that does not carry the sign-in marker is built by hand: it is held to the strictest rule.
-    if (isSignInPath(endpoint.path) || endpoint.secret === "body") {
-      return refuses;
-    }
-    return (
-      refuses ||
-      this.transport.redirectsStripAuthorizationAndAreReported === true
-    );
+    return refuses || strips;
   }
 
-  /** Whether sign-in of `kind` may be sent to `address` on this transport. Nothing is sent to find out. */
+  /**
+   * Whether sign-in of `kind` may be sent to `address` on this transport, and so may the calls of its flow
+   * (`QuickConnect/Enabled`, `Initiate`, `Connect`, which any transport allowed to carry a token call carries). Nothing
+   * is sent to find out; a yes is never followed by a refusal for transport reasons.
+   */
   signInAllowed(address: ServerAddress, kind: SignInKind): boolean {
-    return this.transportAllows(
-      address,
+    const signIn =
       kind === "password"
         ? passwordSignInEndpoint("")
-        : quickConnectSignInEndpoint(""),
+        : quickConnectSignInEndpoint("");
+    return (
+      this.transportAllows(address, signIn) &&
+      this.transportAllows(
+        address,
+        getEndpoint("QuickConnect/Enabled", [], "none"),
+      ) &&
+      this.transportAllows(
+        address,
+        getEndpoint("QuickConnect/Connect", [], "query"),
+      )
     );
   }
 
@@ -242,10 +298,11 @@ export class ApiClient {
     }
   }
 
-  /** Whether `session` may carry its token right now, decided without sending anything. */
+  /** Whether `session` may carry its token right now (cleartext gate, transport contract, binding), without sending. */
   isCleared(session: Session): boolean {
     return (
       checkCleartext(session.address, session.acknowledgement) === null &&
+      this.transportAllows(session.address, getEndpoint("Users/Me")) &&
       this.isBoundExactly(session)
     );
   }

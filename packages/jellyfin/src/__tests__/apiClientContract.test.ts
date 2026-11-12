@@ -157,7 +157,8 @@ describe("per-call transport gating", () => {
             address,
           );
           const allowed =
-            refuses === true || (option && address.scheme === "Https");
+            refuses === true ||
+            (option && address.scheme === "Https" && strips === true);
           expect(kind === "TransportUnsafe").toBe(!allowed);
           expect(t.requests.length).toBe(allowed ? 1 : 0);
         }
@@ -173,23 +174,89 @@ describe("per-call transport gating", () => {
     );
   });
 
-  test("a sign-in path built by hand without the body marker is held to the strictest rule", async () => {
+  test("a sign-in path built by hand, in any case or under a prefix, is held to the strictest rule", async () => {
     const t = new Recording(undefined, true);
     const { api } = client(t, { allowBodySecretOverHttpsOnly: true });
-    for (const path of [
+    const paths = [
       "Users/AuthenticateByName",
-      "Users/AuthenticateWithQuickConnect",
-    ]) {
-      expect(await run(api, postEndpoint(path, "{}", "none"))).toBe(
-        "TransportUnsafe",
-      );
-      const forged = {
-        ...postEndpoint(path, "{}"),
-        secret: "body",
-      } as Endpoint;
-      expect(await run(api, forged)).toBe("TransportUnsafe");
+      "users/authenticatebyname",
+      "USERS/AUTHENTICATEWITHQUICKCONNECT",
+      "jf/Users/authenticateByName",
+    ];
+    for (const path of paths) {
+      for (const secret of ["none", "authHeader", "query", "body"] as const) {
+        const forged = {
+          method: "POST",
+          path,
+          query: [],
+          body: "{}",
+          secret,
+        } as unknown as Endpoint;
+        expect(await run(api, forged)).toBe("TransportUnsafe");
+      }
     }
     expect(t.requests.length).toBe(0);
+  });
+
+  test("the builders throw a RangeError for body-secret routes, in any case", () => {
+    const paths = [
+      "Users/AuthenticateByName",
+      "users/authenticatebyname",
+      "Users/AuthenticateWithQuickConnect",
+      "sub/USERS/AuthenticateWithQuickConnect",
+      "Users/ForgotPassword",
+      "users/forgotpassword/pin",
+      "Users/New",
+      "Startup/User",
+      "Users/0123/Password",
+      "users/0123/EASYPASSWORD",
+    ];
+    for (const path of paths) {
+      expect(() => postEndpoint(path, "{}", "none")).toThrow(RangeError);
+      expect(() => getEndpoint(path)).toThrow(RangeError);
+      expect(() => deleteEndpoint(path)).toThrow(RangeError);
+    }
+    expect(() => postEndpoint("Users/Me")).not.toThrow();
+  });
+
+  test("a mislabelled denylisted route needs refuses-redirects, even as Quick Connect with the option", async () => {
+    const t = new Recording(undefined, true);
+    const { api } = client(t, { allowBodySecretOverHttpsOnly: true });
+    const hand = {
+      method: "POST",
+      path: "users/0123/password",
+      query: [],
+      body: "{}",
+      secret: "authHeader",
+    } as unknown as Endpoint;
+    expect(await run(api, hand)).toBe("TransportUnsafe");
+    const refusing = new Recording(true);
+    expect(await run(client(refusing).api, hand)).toBe("ok");
+  });
+
+  test("Quick Connect's option path also needs the strip flag, and signInAllowed agrees with the flow", () => {
+    const neither = client(new Recording(), {
+      allowBodySecretOverHttpsOnly: true,
+    });
+    expect(neither.api.signInAllowed(SECURE, "quickConnect")).toBe(false);
+    const strips = client(new Recording(undefined, true), {
+      allowBodySecretOverHttpsOnly: true,
+    });
+    expect(strips.api.signInAllowed(SECURE, "quickConnect")).toBe(true);
+    expect(strips.api.signInAllowed(PLAIN, "quickConnect")).toBe(false);
+    expect(strips.api.signInAllowed(SECURE, "password")).toBe(false);
+    const refuses = client(new Recording(true));
+    expect(refuses.api.signInAllowed(PLAIN, "password")).toBe(true);
+  });
+
+  test("isCleared also needs the transport contract", () => {
+    const s = session();
+    const none = client(new Recording());
+    none.api.remember(s);
+    expect(none.api.isCleared(s)).toBe(false);
+    const strips = client(new Recording(undefined, true));
+    strips.api.remember(s);
+    expect(strips.api.isCleared(s)).toBe(true);
   });
 
   test("a token call on a transport that is neither is refused before the probe or the call", async () => {
@@ -315,4 +382,8 @@ test("stored sessions still resume on a stripping transport", async () => {
     ),
   );
   expect(kindOf(result)).toBe("ok");
+  expect(t.requests.map((r) => new URL(r.url).pathname)).toEqual([
+    `/${PROBE_ENDPOINT}`,
+    "/Users/Me",
+  ]);
 });

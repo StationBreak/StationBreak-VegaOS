@@ -46,8 +46,12 @@ export interface RawTransport {
    * wiring that sets it), to drop the standard `Authorization` header on every cross-origin hop of every redirect it
    * follows and never restore it, and to report the final URL truthfully, so that a followed redirect always reaches
    * the caller as a redirect. It says nothing about request bodies: a following transport may forward a POST body
-   * (307/308) to the redirect target, so a secret in a body or a query is not covered by this flag. Absent means not
-   * shown.
+   * (307/308) to the redirect target, so a secret in a body is not covered by this flag.
+   *
+   * A secret in a query (the Quick Connect poll) is allowed through such a transport as an ACCEPTED RESIDUAL under issue
+   * #46, relying on exactly this: a redirect target receives only the URL the redirecting server chose; the poll's secret
+   * was already sent to the first server; and the platform does not copy the query onto a new target by itself.
+   * Absent means not shown.
    */
   readonly redirectsStripAuthorizationAndAreReported?: boolean;
 }
