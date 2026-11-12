@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import type { CanonicalId } from "../../../model/types";
+import {
+  ruleItemFoldedGenres,
+  ruleItemFoldedStudios,
+  ruleItemFoldedTags,
+  ruleSeriesFoldedGenres,
+  ruleSeriesFoldedStudios,
+  ruleSeriesFoldedTags,
+  scheduleItemGroupId,
+  type RuleItem,
+  type RuleSeries,
+  type RuleSnapshot,
+  type ScheduleItem,
+} from "../../../model/types";
+import { ratingRank } from "../../../rules/rating";
+import { isMadeForKids, isSeriesMadeForKids } from "../../kidHold";
+import { CurationTables } from "../curationTables";
+import { matcherMatches, type NameMatcher } from "../theme";
+
+/** How a title is made: live action, animation, or anime. The order is the Kotlin enum's ordinal order. */
+export const TITLE_FORMATS = ["live", "animation", "anime"] as const;
+
+export type TitleFormat = (typeof TITLE_FORMATS)[number];
+
+/**
+ * One title the curation homes: a series (all its episodes together) or a film or series-less episode. Names are the
+ * stored ones, genres and tags and studios as the server gave them (series first, then episodes, distinct). Build one
+ * with `createTitle`.
+ */
+export interface Title {
+  readonly id: CanonicalId;
+  readonly isSeries: boolean;
+  readonly genres: readonly string[];
+  readonly tags: readonly string[];
+  readonly studios: readonly string[];
+  readonly rating: string | null;
+  readonly format: TitleFormat;
+  readonly madeForKids: boolean;
+  readonly adultAnimation: boolean;
+}
+
+/** The `Title` of `input`: a plain carrier, with no checks. */
+export function createTitle(input: Title): Title {
+  return { ...input };
+}
+
+const ADULT_RANK = 4;
+const UNKNOWN_RANK = -1;
+
+/** The titles of a snapshot. */
+export const Titles = {
+  /**
+   * The titles of `items`, by ID, in the order each is first met in the snapshot. A series' ID is its title's ID; a
+   * film and an episode with no series are their own. An episode whose series the snapshot lacks is grouped by its
+   * series ID and judged on its own names. A title's facts come from the snapshot, not from `items`: a series takes
+   * its own fields and those of every one of its episodes in the snapshot, in snapshot order, so which items are
+   * passed, and in what order, changes no fact. One pass over the snapshot groups the wanted titles' entries.
+   */
+  of(
+    snapshot: RuleSnapshot,
+    items: Iterable<ScheduleItem>,
+  ): Map<CanonicalId, Title> {
+    const wanted = new Set<CanonicalId>();
+    for (const item of items) wanted.add(scheduleItemGroupId(item));
+    const groups = new Map<CanonicalId, RuleItem[]>();
+    for (const entry of snapshot.items) {
+      const group = scheduleItemGroupId(entry.item);
+      if (!wanted.has(group)) continue;
+      const held = groups.get(group);
+      if (held === undefined) {
+        groups.set(group, [entry]);
+      } else {
+        held.push(entry);
+      }
+    }
+    const titles = new Map<CanonicalId, Title>();
+    for (const [id, entries] of groups) {
+      const first = entries[0];
+      const isSeries = first.item.seriesId !== null;
+      const series = isSeries ? (snapshot.series.get(id) ?? null) : null;
+      titles.set(id, build(id, isSeries, series, entries));
+    }
+    return titles;
+  },
+};
+
+function build(
+  id: CanonicalId,
+  isSeries: boolean,
+  series: RuleSeries | null,
+  entries: readonly RuleItem[],
+): Title {
+  const genres = new Set<string>();
+  const tags = new Set<string>();
+  const studios = new Set<string>();
+  if (series !== null) {
+    for (const g of series.genres) genres.add(g);
+    for (const t of series.tags) tags.add(t);
+    for (const s of series.studios) studios.add(s);
+  }
+  for (const entry of entries) {
+    for (const g of entry.genres) genres.add(g);
+    for (const t of entry.tags) tags.add(t);
+    for (const s of entry.studios) studios.add(s);
+  }
+  // `series?.officialRating ?: highestRating(entries)`: a series' own rating, even an empty one, wins.
+  const rating: string | null =
+    series?.officialRating ?? highestRating(entries);
+  const folded = foldedOf(entries, series);
+  const format = formatOf(folded);
+  const rank = ratingRank(rating) ?? UNKNOWN_RANK;
+  const adult =
+    format === "animation" &&
+    (rank >= ADULT_RANK ||
+      matchesAny(CurationTables.ADULT_ANIMATION_NETWORKS, folded.studios));
+  return {
+    id,
+    isSeries,
+    genres: [...genres],
+    tags: [...tags],
+    studios: [...studios],
+    rating,
+    format,
+    madeForKids: madeForKids(series, entries),
+    adultAnimation: adult,
+  };
+}
+
+// The highest-ranked episode rating, ties (and ratings off the ladder) by the smaller string, so neither the order
+// nor the subset of episodes decides it. Null when no episode has one. Strings compare by UTF-16 code unit, as in
+// Kotlin.
+function highestRating(entries: readonly RuleItem[]): string | null {
+  let best: string | null = null;
+  let bestRank = UNKNOWN_RANK;
+  for (const entry of entries) {
+    const rating = entry.officialRating;
+    if (rating === null) continue;
+    const rank = ratingRank(rating) ?? UNKNOWN_RANK;
+    const better =
+      rank > bestRank || (rank === bestRank && rating < (best ?? ""));
+    if (best === null || better) {
+      best = rating;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
+function madeForKids(
+  series: RuleSeries | null,
+  entries: readonly RuleItem[],
+): boolean {
+  if (series !== null) return isSeriesMadeForKids(series);
+  let found = false;
+  for (const entry of entries) found = found || isMadeForKids(entry, null);
+  return found;
+}
+
+interface Folded {
+  readonly genres: ReadonlySet<string>;
+  readonly tags: ReadonlySet<string>;
+  readonly studios: ReadonlySet<string>;
+}
+
+function foldedOf(
+  entries: readonly RuleItem[],
+  series: RuleSeries | null,
+): Folded {
+  const genres = new Set<string>();
+  const tags = new Set<string>();
+  const studios = new Set<string>();
+  if (series !== null) {
+    for (const g of ruleSeriesFoldedGenres(series)) genres.add(g);
+    for (const t of ruleSeriesFoldedTags(series)) tags.add(t);
+    for (const s of ruleSeriesFoldedStudios(series)) studios.add(s);
+  }
+  for (const entry of entries) {
+    for (const g of ruleItemFoldedGenres(entry)) genres.add(g);
+    for (const t of ruleItemFoldedTags(entry)) tags.add(t);
+    for (const s of ruleItemFoldedStudios(entry)) studios.add(s);
+  }
+  return { genres, tags, studios };
+}
+
+function formatOf(f: Folded): TitleFormat {
+  const animation = f.genres.has("animation");
+  if (f.genres.has("anime") || f.tags.has("anime")) return "anime";
+  if (animation && matchesAny(CurationTables.ANIME_STUDIOS, f.studios)) {
+    return "anime";
+  }
+  return animation ? "animation" : "live";
+}
+
+function matchesAny(
+  matchers: readonly NameMatcher[],
+  foldedNames: Iterable<string>,
+): boolean {
+  for (const name of foldedNames) {
+    for (const matcher of matchers) {
+      if (matcherMatches(matcher, name)) return true;
+    }
+  }
+  return false;
+}
