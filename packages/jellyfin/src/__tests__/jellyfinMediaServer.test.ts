@@ -10,6 +10,7 @@ import {
   playSessionId,
   SpkiPin,
   playbackRequest,
+  signInRequest,
   storedSession,
   type Session,
   userId,
@@ -43,6 +44,7 @@ function reply(status: number, body = ""): RawResponse {
 
 class Scripted implements RawTransport {
   refusesRedirects = true;
+  redirectsStripAuthorizationAndAreReported = false;
   readonly requests: RawRequest[] = [];
   private readonly queues = new Map<string, RawResponse[]>();
 
@@ -135,10 +137,44 @@ function lastPath(t: Scripted): string {
 }
 
 describe("construction", () => {
-  test("is refused on a transport that has not been shown to refuse redirects", () => {
-    expect(
-      () => new JellyfinMediaServer(transport(false), IDS, IDENTITY),
-    ).toThrow();
+  test("is built on a transport that has not been shown to refuse redirects, but a token call then fails unsent", async () => {
+    const t = transport(false);
+    const server = new JellyfinMediaServer(t, IDS, IDENTITY);
+    t.on(PROBE_URL, reply(200, publicInfo()));
+    const resumed = await server.resume(
+      storedSession(
+        userId("user0001"),
+        new AccessToken(SYNTHETIC_TOKEN),
+        serverId(SERVER_ID),
+        secure(),
+        null,
+      ),
+    );
+    // The probe carries no secret and is not gated; the token call after it is.
+    expect(kindOf(resumed)).toBe("TransportUnsafe");
+    expect(t.requests.every((r) => r.url === PROBE_URL)).toBe(true);
+  });
+
+  test("allowBodySecretOverHttpsOnly reaches Quick Connect only, never password sign-in", async () => {
+    const t = transport(false);
+    t.redirectsStripAuthorizationAndAreReported = true;
+    const server = new JellyfinMediaServer(t, IDS, IDENTITY, {
+      allowBodySecretOverHttpsOnly: true,
+    });
+    const password = new TextEncoder().encode("synthetic-pass");
+    const signed = await server.signIn(
+      signInRequest(secure(), "synthetic-user", password, null),
+    );
+    expect(kindOf(signed)).toBe("TransportUnsafe");
+    expect(t.requests.length).toBe(0);
+    t.on(`https://media.example/QuickConnect/Enabled`, reply(200, "false"));
+    t.on(PROBE_URL, reply(200, publicInfo()));
+    const states: string[] = [];
+    for await (const state of server.quickConnect(secure())) {
+      states.push(state.kind);
+    }
+    expect(states).toEqual(["Failed"]);
+    expect(t.requests.length).toBeGreaterThan(0);
   });
 
   test("is built on one that has, and discover goes to the probe endpoint with no token", async () => {
