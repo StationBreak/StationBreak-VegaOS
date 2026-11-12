@@ -126,6 +126,12 @@ async function fetchAnswer(
   }
 }
 
+/**
+ * R9 redirect adoption needs the answer's `Location`. A transport that follows redirects itself (see
+ * `createFetchTransport`) reports `location: null` on every redirect, so there nothing is ever adopted and a redirect
+ * is `Redirected`. That fail-closed behaviour is intended: a server behind an http to https redirect fails to connect
+ * until it is reached at its https address.
+ */
 async function follow(
   transport: RawTransport,
   timeoutMs: number,

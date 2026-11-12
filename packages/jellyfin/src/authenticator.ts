@@ -18,7 +18,12 @@ import {
   Session as SessionClass,
 } from "@stationbreak/core";
 
-import { getEndpoint, postEndpoint, type ApiClient } from "./apiClient";
+import {
+  getEndpoint,
+  passwordSignInEndpoint,
+  postEndpoint,
+  type ApiClient,
+} from "./apiClient";
 import type { Probe } from "./probe";
 import { decodeUserMe, decodeAuthResult, passwordBody } from "./wire";
 
@@ -50,6 +55,10 @@ export class Authenticator {
     try {
       const body = passwordBody(request.username, request.password);
       if (body === null) return failure({ kind: "Unknown", causes: [] });
+      // Before anything is sent, not even the probe: this transport may be unable to carry a password at all.
+      if (!this.api.signInAllowed(request.address, "password")) {
+        return failure({ kind: "TransportUnsafe", causes: [] });
+      }
       const reached = await this.reach(
         request.address,
         request.acknowledgement,
@@ -62,7 +71,7 @@ export class Authenticator {
       }
       const answer = await this.api.sendUnbound(
         resolved.address,
-        postEndpoint("Users/AuthenticateByName", body),
+        passwordSignInEndpoint(body),
       );
       return flatMap(answer, (text) =>
         this.sessionFrom(text, resolved, request.acknowledgement),
@@ -73,6 +82,10 @@ export class Authenticator {
   }
 
   async resume(stored: StoredSession): Promise<ServerResult<Session>> {
+    // Before the probe and before any binding is recorded: this transport may be unable to carry a token at all.
+    if (!this.api.tokenCallAllowed(stored.address)) {
+      return failure({ kind: "TransportUnsafe", causes: [] });
+    }
     const reached = await this.reach(stored.address, stored.acknowledgement);
     if (reached.kind === "failure") return reached;
     const resolved = reached.value;

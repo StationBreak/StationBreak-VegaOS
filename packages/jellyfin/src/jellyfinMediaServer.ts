@@ -51,6 +51,12 @@ export interface JellyfinMediaServerOptions {
   readonly quickConnectLimits?: QuickConnectLimits;
   readonly quickConnectClock?: QuickConnectClock;
   /**
+   * Lets Quick Connect sign-in go through a transport that follows redirects, over an `https` address only and only
+   * when the transport is shown to strip `Authorization` and report redirects. `https` covers only the first hop: a
+   * following transport can 307 the body to an `http` target (accepted residual, issue #46). Default false. Password sign-in is never affected: it needs a transport that refuses redirects.
+   */
+  readonly allowBodySecretOverHttpsOnly?: boolean;
+  /**
    * How `trust` pins a certificate. Pinning needs a TLS layer the platform's `fetch` does not offer, so the wiring
    * that has one supplies it here; without it `trust` fails and nothing is ever pinned.
    */
@@ -65,10 +71,12 @@ export interface JellyfinMediaServerOptions {
  * calls composed over one transport, one device id provider and one client identity (a port of
  * `JellyfinMediaServer.kt`). It holds no logic of its own; every method hands over to the piece that does it.
  *
- * Building one needs a transport that has been shown, on the device, to refuse redirects: `ApiClient` throws
- * otherwise, because a token sent through any other transport could follow a redirect to another host. So this class
- * cannot be created until the device's redirect smoke test has set that flag (and that test must cover DELETE as
- * well as GET and POST).
+ * What a call may be sent through is decided per call by `ApiClient`, from the transport's flags and where the call's
+ * secret lives; a call the transport can't carry fails with `TransportUnsafe` before anything is sent. Token calls (the
+ * token in `Authorization`) need a transport that refuses redirects or one that is shown to strip `Authorization` on
+ * a cross-origin redirect and to report it. Password sign-in needs a transport that refuses redirects. Quick Connect
+ * sign-in needs that too, or `allowBodySecretOverHttpsOnly`, an `https` address and a strip-and-report transport. Any redirect is `Redirected`, and a
+ * redirected token call makes the client verify the server again.
  */
 export class JellyfinMediaServer implements MediaServer {
   private readonly probe: Probe;
@@ -91,6 +99,7 @@ export class JellyfinMediaServer implements MediaServer {
       deviceIds,
       identity,
       options.timeoutMs,
+      { allowBodySecretOverHttpsOnly: options.allowBodySecretOverHttpsOnly },
     );
     this.authenticator = new Authenticator(this.probe, this.api);
     this.media = new MediaCalls(this.api);

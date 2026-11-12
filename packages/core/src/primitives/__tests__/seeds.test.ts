@@ -172,9 +172,15 @@ describe("seeds", () => {
 
 describe("parseSeed bounds its work", () => {
   test("a huge digit string is refused at once", () => {
-    const started = Date.now();
-    expect(parseSeed("9".repeat(262000))).toBeNull();
-    expect(Date.now() - started).toBeLessThan(100);
+    // Refused on length before any conversion: BigInt is never called. (A wall-clock limit was flaky under parallel
+    // runs and could not tell the difference anyway: converting 262,000 digits takes about 14 ms on a desktop.)
+    const bigIntSpy = jest.spyOn(globalThis, "BigInt");
+    try {
+      expect(parseSeed("9".repeat(262000))).toBeNull();
+      expect(bigIntSpy).not.toHaveBeenCalled();
+    } finally {
+      bigIntSpy.mockRestore();
+    }
     expect(parseSeed("18446744073709551615")).toBe(18446744073709551615n);
     expect(parseSeed("18446744073709551616")).toBeNull();
   });

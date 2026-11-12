@@ -111,6 +111,15 @@ export interface Redirected extends WithCauses {
   readonly kind: "Redirected";
 }
 
+/**
+ * The call was refused before anything was sent: this device's HTTP transport has not been shown to keep the call's
+ * secret from a redirect (a transport that follows redirects can forward a request body, or a query, to another host).
+ * Carries no address and no secret.
+ */
+export interface TransportUnsafe extends WithCauses {
+  readonly kind: "TransportUnsafe";
+}
+
 /** Cleartext to this address needs a `CleartextAcknowledgement` for exactly it. */
 export interface CleartextNotConfirmed extends WithCauses {
   readonly kind: "CleartextNotConfirmed";
@@ -166,6 +175,7 @@ export type MediaServerError =
   | UnsupportedVersion
   | ServerNotSetUp
   | Redirected
+  | TransportUnsafe
   | CleartextNotConfirmed
   | SessionExpired
   | ServerMismatch
@@ -194,6 +204,7 @@ export const MEDIA_SERVER_ERROR_KINDS = [
   "UnsupportedVersion",
   "ServerNotSetUp",
   "Redirected",
+  "TransportUnsafe",
   "CleartextNotConfirmed",
   "SessionExpired",
   "ServerMismatch",
