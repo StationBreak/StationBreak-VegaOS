@@ -3,41 +3,12 @@
 import { concealClass, concealFields } from "./concealed";
 import { ModelError } from "./types";
 
-/** Kotlin's `Char.isWhitespace`, spelled as `secrets.ts` spells it: "blank" means what it means to Kotlin, never what
- * JavaScript's `trim` means. */
-function isWhitespace(code: number): boolean {
-  switch (code) {
-    case 0x09:
-    case 0x0a:
-    case 0x0b:
-    case 0x0c:
-    case 0x0d:
-    case 0x20:
-    case 0x1680:
-    case 0x205f:
-    case 0x3000:
-      return true;
-    default:
-      return (
-        (code >= 0x1c && code <= 0x1f) ||
-        (code >= 0x2000 && code <= 0x2006) ||
-        (code >= 0x2008 && code <= 0x200a) ||
-        code === 0x2028 ||
-        code === 0x2029
-      );
-  }
-}
-
 /**
- * Kotlin's `CharSequence.isBlank`. It lives here because the model IDs are the first thing that needs it and
- * `channelId.ts` imports it, so "blank" means one thing across the model (`secrets.ts` keeps its own private copy).
+ * Kotlin's `CharSequence.isBlank`, from `kotlinText.ts` (the one copy of Kotlin's whitespace for the whole port). Kept
+ * exported here because the model IDs are the first thing that needs it and `channelId.ts` imports it from here.
  */
-export function isBlank(text: string): boolean {
-  for (let index = 0; index < text.length; index++) {
-    if (!isWhitespace(text.charCodeAt(index))) return false;
-  }
-  return true;
-}
+export { isBlank } from "./kotlinText";
+import { isBlank } from "./kotlinText";
 
 /**
  * Identifies a media server (Jellyfin's `Id` from the public system info). Never blank. `idKind` keeps the four ID
