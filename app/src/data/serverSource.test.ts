@@ -95,6 +95,31 @@ describe("ServerLineupSource", () => {
     expect(progress.at(-1)?.items).toBe(472);
   });
 
+  it("carries titles, the next day and a way to rebuild days, from the names it already has", async () => {
+    const source = await signedIn(new FakeJellyfin());
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    const run = result.value;
+    const on = run.days
+      .filter((d) => d.hidden === null)
+      .map((d) => d.day.whatsOn(NOW_MS, 0).block.content)
+      .find((c) => c.kind === "Program");
+    if (on === undefined || on.kind !== "Program") throw new Error("setup");
+    const info = run.describe(on.itemId);
+    expect(info?.title).toMatch(/^Synthetic (Movie|Episode) \d+$/);
+    expect(run.describe("ffffffffffffffffffffffffffffffff")).toBeNull();
+    expect(run.nextDays().length).toBe(run.days.length);
+    // A day later the planned day is over; the rebuild has channels on air again.
+    const tomorrow = run.daysAt(NOW_MS + 30n * 3_600_000n);
+    expect(tomorrow.length).toBe(run.days.length);
+    // The progress and the counts carry no title.
+    expect(JSON.stringify(run.counts)).not.toContain("Synthetic Movie");
+  });
+
   it("gives the same lineup for the same library and moment", async () => {
     const a = await (
       await signedIn(new FakeJellyfin())

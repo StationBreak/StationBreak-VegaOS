@@ -277,6 +277,9 @@ export class ServerLineupSource implements LineupSource {
       },
       lineup: planned.lineup,
       days: planned.days,
+      describe: planned.describe,
+      daysAt: planned.daysAt,
+      nextDays: planned.nextDays,
       source: "server",
       nowMs: args.nowMs,
       counts: {

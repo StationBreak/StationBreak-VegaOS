@@ -1,4 +1,3 @@
-import { ServerPlaybackSource } from "./serverPlayback";
 import {
   SyntheticPlaybackSource,
   TEST_STREAM_LENGTH_MS,
@@ -37,15 +36,6 @@ describe("SyntheticPlaybackSource", () => {
     expect(await new SyntheticPlaybackSource(false).describe("i", 0)).toEqual({
       kind: "none",
       reason: "notAvailableInRelease",
-    });
-  });
-});
-
-describe("ServerPlaybackSource", () => {
-  it("says the server stream is not built yet", async () => {
-    expect(await new ServerPlaybackSource().describe()).toEqual({
-      kind: "none",
-      reason: "serverStreamNotImplemented",
     });
   });
 });

@@ -92,6 +92,29 @@ export function profileNames(
 }
 
 /**
+ * Stream requests the repo has NO evidence for. Every flag is off by default, so a default URL is exactly the one the
+ * reference sends (`SegmentContainer=ts`, audio asked for). They exist so the throwaway server can be asked, and are
+ * named "unverified" so nothing can turn one on by accident or read one as supported. Evidence needed before the
+ * names lose "unverified": an authenticated request to a Jellyfin 12 server that shows the playlist and segments come
+ * back as asked (see the report of the change that added them).
+ */
+export interface HlsUnverified {
+  /**
+   * Asks for fragmented MP4 segments (`SegmentContainer=mp4`) instead of MPEG-TS. The Vega media source was measured
+   * with fMP4 only, so the player wants this; whether the server honours the value, and whether it then puts an init
+   * segment in the media playlist (`#EXT-X-MAP`), is not documented in the repo.
+   */
+  readonly unverifiedFragmentedMp4?: boolean;
+  /**
+   * Leaves every audio parameter out of the request (`AudioCodec`, `AudioBitrate`, `MaxAudioChannels`,
+   * `TranscodingMaxAudioChannels`, `AudioStreamIndex`) and sets `AllowAudioStreamCopy=false`, in the hope of a stream
+   * with no audio track (the virtual device has no audio sink). Nothing in the repo says the server then omits the
+   * audio rather than choosing a default.
+   */
+  readonly unverifiedNoAudio?: boolean;
+}
+
+/**
  * Stream URLs made from the base address, IDs and the device's own limits, and nothing else: never the server's
  * `TranscodingUrl`, `DeliveryUrl` or file path, and no credential in the query or userinfo. `playSession` is a hint for
  * the server, not a secret. The `Authorization` header is added by the media client, which also tells the server the
@@ -135,7 +158,9 @@ export class HlsUrls implements StreamUrls {
     burnIn: number | null,
     limits: DeviceCapabilities,
     forceTranscode: boolean,
+    unverified: HlsUnverified = {},
   ): string {
+    const noAudio = unverified.unverifiedNoAudio === true;
     const h264 = limits.videoCodecs.find(
       (codec) => codec.codec === Codecs.H264,
     );
@@ -152,9 +177,11 @@ export class HlsUrls implements StreamUrls {
       url.param("PlaySessionId", this.playSession.value);
     }
     url.param("VideoCodec", Codecs.H264);
-    url.param("AudioCodec", transcodeAudio(limits));
-    url.param("MaxAudioChannels", limits.maxAudioChannels);
-    url.param("TranscodingMaxAudioChannels", limits.maxAudioChannels);
+    if (!noAudio) {
+      url.param("AudioCodec", transcodeAudio(limits));
+      url.param("MaxAudioChannels", limits.maxAudioChannels);
+      url.param("TranscodingMaxAudioChannels", limits.maxAudioChannels);
+    }
     if (h264 !== undefined) {
       url.param("MaxWidth", h264.maxWidth);
       url.param("MaxHeight", h264.maxHeight);
@@ -172,12 +199,15 @@ export class HlsUrls implements StreamUrls {
     }
     url.param("MaxStreamingBitrate", maxBitrate);
     url.param("VideoBitrate", Math.max(maxBitrate - AUDIO_RESERVE, 1));
-    url.param("AudioBitrate", AUDIO_RESERVE);
-    url.param("SegmentContainer", Codecs.TS);
+    if (!noAudio) url.param("AudioBitrate", AUDIO_RESERVE);
+    url.param(
+      "SegmentContainer",
+      unverified.unverifiedFragmentedMp4 === true ? Codecs.MP4 : Codecs.TS,
+    );
     url.param("BreakOnNonKeyFrames", "True");
     url.param("AllowVideoStreamCopy", !forceTranscode);
-    url.param("AllowAudioStreamCopy", true);
-    if (audio !== null) url.param("AudioStreamIndex", audio);
+    url.param("AllowAudioStreamCopy", !noAudio);
+    if (audio !== null && !noAudio) url.param("AudioStreamIndex", audio);
     if (burnIn !== null) {
       url.param("SubtitleStreamIndex", burnIn);
       url.param("SubtitleMethod", "Encode");

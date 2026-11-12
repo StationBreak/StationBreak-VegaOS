@@ -20,11 +20,10 @@ import { leavingSignsOut, type LineupKind } from "./leave";
 import { conditions, postFocus, postReport } from "./report";
 import {
   LiveScreen,
-  noDescribe,
   ServerPlaybackSource,
   SyntheticPlaybackSource,
-  syntheticDescribe,
   type PlaybackSource,
+  type ServerMedia,
 } from "./live";
 
 // A plain, TV-safe shell: sign in (or take the demo data), load the lineup, list the channels. Not the guide design.
@@ -65,42 +64,47 @@ async function loadFrom(
   });
 }
 
-// The live screen with what it plays and how it names programmes, made once per lineup (the demo library's title
-// lookup is built from the whole library).
+// DEBUG BUILDS ONLY, named for what it is: the Vega Virtual Device has no audio sink, so a server stream played there is
+// asked for with no audio. Off in a release build. See `HlsUnverified.unverifiedNoAudio`: not yet shown to work.
+const VIRTUAL_DEVICE_VIDEO_ONLY: boolean = DEBUG_BUILD;
+
+// The live screen with what it plays, made once per lineup.
 const LiveRoute = (props: {
   run: LineupResult;
+  media: ServerMedia;
+  holder: SessionHolder;
   onLeave: () => void;
   onDebugResults?: () => void;
 }) => {
-  const { run } = props;
-  const playback = useMemo(() => playbackFor(run), [run]);
-  const describe = useMemo(() => describeFor(run), [run]);
+  const { run, media, holder } = props;
+  const playback = useMemo(
+    () => playbackFor(run, media, holder),
+    [run, media, holder],
+  );
   return (
     <LiveScreen
       run={run}
       playback={playback}
-      describe={describe}
-      testStream={DEBUG_BUILD}
+      testStream={run.source === "synthetic" && DEBUG_BUILD}
       onLeave={props.onLeave}
       onDebugResults={props.onDebugResults}
     />
   );
 };
 
-// What plays for a lineup. A debug build plays the local test stream for any lineup (the same clip for every item, said
-// on screen); a release build plays from the server, which is not built yet (`ServerPlaybackSource`).
-function playbackFor(run: LineupResult): PlaybackSource {
-  if (DEBUG_BUILD) return new SyntheticPlaybackSource(true);
+// What plays for a lineup. The signed-in server's lineup plays from the server, through the Jellyfin client (a release
+// build's client refuses token calls until the stick measurements exist, so there it shows the "can't be played" card).
+// The demo library plays the local test stream in a debug build (the same clip for every item, said on screen), else nothing.
+function playbackFor(
+  run: LineupResult,
+  media: ServerMedia,
+  holder: SessionHolder,
+): PlaybackSource {
   return run.source === "server"
-    ? new ServerPlaybackSource()
-    : new SyntheticPlaybackSource(false);
-}
-
-// Titles for the guide and banner: the demo library has them; a server lineup does not carry them yet.
-function describeFor(run: LineupResult) {
-  return run.source === "synthetic"
-    ? syntheticDescribe(run.librarySize)
-    : noDescribe;
+    ? new ServerPlaybackSource(media, () => holder.current(), {
+        videoOnly: VIRTUAL_DEVICE_VIDEO_ONLY,
+      })
+    : new SyntheticPlaybackSource(DEBUG_BUILD);
 }
 
 const ms = (value: number) => `${value.toFixed(1)} ms`;
@@ -145,9 +149,11 @@ async function reportRuns(first: LineupResult): Promise<void> {
 
 export const App = () => {
   const holder = useMemo(() => new SessionHolder(), []);
+  // One client for sign-in, the library calls and the stream: the token is held inside it and in the holder, nowhere else.
+  const media = useMemo(() => createMediaServer(), []);
   const service = useMemo(
-    () => new SessionService(createMediaServer(), holder),
-    [holder],
+    () => new SessionService(media, holder),
+    [media, holder],
   );
   const [screen, setScreen] = useState<Screen>({ kind: "signin" });
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
@@ -256,6 +262,8 @@ export const App = () => {
     return (
       <LiveRoute
         run={run}
+        media={media}
+        holder={holder}
         onLeave={() => leave(run.source)}
         onDebugResults={
           DEBUG_BUILD

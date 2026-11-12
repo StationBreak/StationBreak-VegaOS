@@ -86,6 +86,71 @@ function whyOf(error: unknown): TransportFailure {
   return code.startsWith("ERR_SSL_") ? "tls-handshake" : "other";
 }
 
+function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * A response's body read whole as bytes, never decoded, stopping as soon as it passes `maxBytes`. Where the platform has
+ * no readable stream the declared length is checked first and the buffer after; the LIMIT of [readByText] applies: a
+ * chunked answer with no usable `Content-Length` is buffered before the check there.
+ */
+async function readBytes(
+  response: Response,
+  maxBytes: number,
+): Promise<RawResponse> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    const declared = response.headers.get("Content-Length");
+    if (declared !== null) {
+      const length = Number.parseInt(declared, 10);
+      if (Number.isFinite(length) && length > maxBytes) {
+        return { kind: "tooLarge", status: response.status };
+      }
+    }
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      return { kind: "tooLarge", status: response.status };
+    }
+    return {
+      kind: "response",
+      status: response.status,
+      location: null,
+      body: "",
+      bytes: new Uint8Array(buffer),
+    };
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const step = await reader.read();
+    if (step.done) break;
+    total += step.value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        // The cap is what matters; a stream that will not cancel is dropped with the response.
+      }
+      return { kind: "tooLarge", status: response.status };
+    }
+    chunks.push(step.value);
+  }
+  return {
+    kind: "response",
+    status: response.status,
+    location: null,
+    body: "",
+    bytes: joinChunks(chunks, total),
+  };
+}
+
 /** A response's body read whole, stopping as soon as it passes `maxBytes`. */
 async function readWhole(
   response: Response,
@@ -215,7 +280,9 @@ async function interpret(
       body: "",
     };
   }
-  return readWhole(response, request.maxBodyBytes);
+  return request.as === "bytes"
+    ? readBytes(response, request.maxBodyBytes)
+    : readWhole(response, request.maxBodyBytes);
 }
 
 /** Settings for [createFetchTransport]. */

@@ -8,7 +8,7 @@ import {
 } from "@stationbreak/core/src/model/types";
 import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import { planAndBuild, type ChannelRow } from "./data/plan";
+import { planAndBuild, type ChannelRow, type LiveData } from "./data/plan";
 import {
   SyntheticLibrary,
   type SyntheticItem,
@@ -117,7 +117,7 @@ function snapshotOf(library: SyntheticLibrary): {
   };
 }
 
-export function runEngine(args: EngineArgs): EngineRun {
+export function runEngine(args: EngineArgs): EngineRun & LiveData {
   const { librarySize, nowMs, offsetMinutes, clock } = args;
 
   const t0 = clock();
@@ -143,5 +143,8 @@ export function runEngine(args: EngineArgs): EngineRun {
     },
     lineup: planned.lineup,
     days: planned.days,
+    describe: planned.describe,
+    daysAt: planned.daysAt,
+    nextDays: planned.nextDays,
   };
 }

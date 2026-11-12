@@ -163,7 +163,7 @@ export class PlayerController<P extends PlayerLike> {
 
     try {
       await runFeeder({
-        fetch: this.deps.fetch,
+        fetch: target.fetch ?? this.deps.fetch,
         sink,
         playlistUrl: target.playlistUrl,
         headers: target.headers,

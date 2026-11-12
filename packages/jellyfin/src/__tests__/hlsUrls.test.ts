@@ -189,6 +189,68 @@ describe("hls", () => {
     expect(m.has("SubtitleStreamIndex")).toBe(false);
   });
 
+  test("the unverified options are off by default: an empty options object changes nothing", () => {
+    const plain = urls().hls(source(2), null, null, caps(), false);
+    expect(urls().hls(source(2), null, null, caps(), false, {})).toBe(plain);
+    expect(
+      urls().hls(source(2), null, null, caps(), false, {
+        unverifiedFragmentedMp4: false,
+        unverifiedNoAudio: false,
+      }),
+    ).toBe(plain);
+  });
+
+  test("unverifiedFragmentedMp4 changes only the segment container", () => {
+    const base = parts(urls().hls(source(2), null, null, caps(), false)).query;
+    const fmp4 = parts(
+      urls().hls(source(2), null, null, caps(), false, {
+        unverifiedFragmentedMp4: true,
+      }),
+    ).query;
+    expect(asMap(fmp4).get("SegmentContainer")).toBe("mp4");
+    expect(fmp4.filter(([k]) => k !== "SegmentContainer")).toEqual(
+      base.filter(([k]) => k !== "SegmentContainer"),
+    );
+  });
+
+  test("unverifiedNoAudio leaves out every audio parameter, nothing else", () => {
+    const base = parts(urls().hls(source(2), null, null, caps(), false)).query;
+    const quiet = parts(
+      urls().hls(source(2), null, null, caps(), false, {
+        unverifiedNoAudio: true,
+      }),
+    ).query;
+    const m = asMap(quiet);
+    for (const name of [
+      "AudioCodec",
+      "AudioBitrate",
+      "MaxAudioChannels",
+      "TranscodingMaxAudioChannels",
+      "AudioStreamIndex",
+    ]) {
+      expect(m.has(name)).toBe(false);
+    }
+    expect(m.get("AllowAudioStreamCopy")).toBe("false");
+    expect(m.get("VideoCodec")).toBe("h264");
+    expect(m.get("SegmentContainer")).toBe("ts");
+    // Only audio names differ.
+    const audio = /^(Audio|MaxAudio|TranscodingMaxAudio|AllowAudio)/;
+    expect(quiet.filter(([k]) => !audio.test(k))).toEqual(
+      base.filter(([k]) => !audio.test(k)),
+    );
+  });
+
+  test("both unverified options together, and no credential either way", () => {
+    const text = urls().hls(source(2), null, null, caps(), false, {
+      unverifiedFragmentedMp4: true,
+      unverifiedNoAudio: true,
+    });
+    const m = asMap(parts(text).query);
+    expect(m.get("SegmentContainer")).toBe("mp4");
+    expect(m.has("AudioCodec")).toBe(false);
+    expect(text).not.toMatch(/api_key|token|Authorization/i);
+  });
+
   test("forceTranscode stops the video being copied", () => {
     const m = asMap(
       parts(urls().hls(source(), null, null, caps(), true)).query,

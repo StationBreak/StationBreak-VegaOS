@@ -4,9 +4,8 @@ import {
 } from "@stationbreak/core/src/testing/syntheticLibrary";
 import type { ProgramInfo } from "../guide/guideModel";
 
-// What the guide and the banner show of a programme, for the made-up demo library only: item id to its (fake) title. A
-// server lineup has no such lookup yet: `LineupResult` carries today's days but not the item names (the server source
-// keeps them in `built.names` and drops them), so for a server lineup `describe` gives null. Synthetic data only.
+// A title lookup for the made-up demo library, kept for tests that check the engine's items against the library they came
+// from. The screens use `LineupResult.describe` (data/titles.ts), which works for both sources. Synthetic data only.
 
 export function syntheticDescribe(
   librarySize: number,

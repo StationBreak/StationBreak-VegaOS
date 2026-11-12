@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import {
@@ -6,8 +12,7 @@ import {
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
 import { Guide } from "../guide/Guide";
-import type { ProgramInfo } from "../guide/guideModel";
-import type { LineupResult } from "../data";
+import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
 import { pictureKeyOf } from "./liveKeys";
 import {
@@ -42,8 +47,6 @@ import { w3cPlatform } from "./player/w3cPlatform";
 export interface LiveScreenProps {
   readonly run: LineupResult;
   readonly playback: PlaybackSource;
-  /** Item id to what the guide and banner show; null for an item it does not know. */
-  readonly describe: (itemId: string) => ProgramInfo | null;
   /** Leaves live TV (the App signs out or goes back, as its Back does). */
   readonly onLeave: () => void;
   /** Debug builds: the timings screen. */
@@ -87,9 +90,10 @@ const fetchForFeeder = (
 ) => fetch(url, { headers: { ...init.headers } });
 
 export function LiveScreen(props: LiveScreenProps) {
-  const { run, playback, describe, onLeave, onDebugResults, testStream } =
-    props;
-  const days = run.days;
+  const { run, playback, onLeave, onDebugResults, testStream } = props;
+  const { describe } = run;
+  // Today's days, replaced by the days for the moment once the planned day is over (`refreshDays`).
+  const [days, setDays] = useState(run.days);
   const debugBuild = onDebugResults !== undefined;
 
   const [channel, setChannel] = useState<number | null>(null);
@@ -104,7 +108,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // What the callbacks below read, so they stay the same functions across renders.
   const latest = useRef({ days, playback, describe, channel });
-  latest.current = { days, playback, describe, channel };
+  latest.current = { ...latest.current, playback, describe, channel };
   const tuneToken = useRef(0);
   const playerIds = useRef(0);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -128,6 +132,21 @@ export function LiveScreen(props: LiveScreenProps) {
       attachDelayMs: SURFACE_ATTACH_MS,
     });
   }
+
+  // The days to read at `now`: the held ones while they hold the moment, else the rebuilt ones, so a channel never sits
+  // on "Off air" for a lineup that has content. Read through `latest`, so a caller sees the new days at once.
+  const refreshDays = useCallback(
+    (now: number) => {
+      const held = latest.current.days;
+      const fresh = currentDays(held, run.daysAt, now);
+      if (fresh !== held) {
+        latest.current.days = fresh;
+        setDays(fresh);
+      }
+      return fresh;
+    },
+    [run],
+  );
 
   const showBanner = useCallback((air: OnAir) => {
     const title =
@@ -197,22 +216,24 @@ export function LiveScreen(props: LiveScreenProps) {
       if (wait !== null) {
         blockTimer.current = setTimeout(() => {
           // The next block of this channel: a quiet retune, on the same path as a tune.
-          const next = afterBlock(latest.current.days, air, Date.now());
+          const now = Date.now();
+          const next = afterBlock(refreshDays(now), air, now);
           if (next !== null) playAirRef.current(next, true);
         }, wait);
       }
     },
-    [showBanner],
+    [showBanner, refreshDays],
   );
   playAirRef.current = playAir;
 
   // Plays what is on `number` now.
   const tune = useCallback(
     (number: number) => {
-      const air = onAirAt(latest.current.days, number, Date.now());
+      const now = Date.now();
+      const air = onAirAt(refreshDays(now), number, now);
       if (air !== null) playAir(air, false);
     },
-    [playAir],
+    [playAir, refreshDays],
   );
 
   const settler = useRef<FlipSettler | null>(null);
@@ -246,16 +267,29 @@ export function LiveScreen(props: LiveScreenProps) {
     };
   }, []);
 
+  // What the source holds elsewhere (a server transcode) is freed when the screen goes, or the source is replaced.
+  useEffect(
+    () => () => {
+      playback.release?.();
+    },
+    [playback],
+  );
+
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      refreshDays(now);
+    }, CLOCK_TICK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [refreshDays]);
 
   // Flip, banner and the debug screen, from the picture only: the guide takes its own keys.
   useTVEventHandler((event) => {
     if (guideOpen || event.eventKeyAction === 1) return;
     const key = pictureKeyOf(event.eventType, debugBuild);
-    const { days: current, channel: tuned } = latest.current;
+    const { channel: tuned } = latest.current;
+    const current = refreshDays(Date.now());
     if (key === "flipUp" || key === "flipDown") {
       if (tuned === null) return;
       const shown = settler.current?.press(
@@ -285,6 +319,12 @@ export function LiveScreen(props: LiveScreenProps) {
     });
     return () => sub.remove();
   }, [guideOpen]);
+
+  // The day after, for a guide window that crosses the boundary; built when the guide opens.
+  const nextDays = useMemo(
+    () => (guideOpen ? followingDays(days, run.daysAt) : undefined),
+    [guideOpen, days, run],
+  );
 
   const onGuideTune = useCallback(
     (number: number) => {
@@ -348,6 +388,7 @@ export function LiveScreen(props: LiveScreenProps) {
         <View style={StyleSheet.absoluteFill}>
           <Guide
             days={days}
+            nextDays={nextDays}
             nowMs={nowMs}
             describe={describe}
             currentChannel={channel}

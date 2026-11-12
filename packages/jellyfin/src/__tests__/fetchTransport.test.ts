@@ -33,6 +33,11 @@ function handle(request: IncomingMessage, response: ServerResponse): void {
       response.writeHead(302, { Location: `${base}/ok` });
       response.end();
       return;
+    case "/binary":
+      response.writeHead(200, { "Content-Type": "video/mp4" });
+      // Not valid UTF-8: any text decoding would change these bytes.
+      response.end(Buffer.from([0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0x47]));
+      return;
     case "/slow":
       // Never answers: the client's own timeout has to end the call.
       return;
@@ -348,5 +353,45 @@ describe("review hardening (fake fetch)", () => {
         cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ECONNREFUSED" }] },
       }),
     ).toBe("refused");
+  });
+});
+
+describe("as bytes", () => {
+  test("a body is handed back byte for byte, never decoded", async () => {
+    const result = await createFetchTransport().send({
+      ...request("/binary"),
+      as: "bytes",
+    });
+
+    expect(result.kind).toBe("response");
+    if (result.kind !== "response") return;
+    expect(result.body).toBe("");
+    expect(Array.from(result.bytes ?? [])).toEqual([
+      0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0x47,
+    ]);
+  });
+
+  test("a body past its cap is refused", async () => {
+    const result = await createFetchTransport().send({
+      ...request("/large"),
+      as: "bytes",
+    });
+
+    expect(result).toEqual({ kind: "tooLarge", status: 200 });
+  });
+
+  test("a redirect is handed back with no bytes and its target is never requested", async () => {
+    const result = await createFetchTransport().send({
+      ...request("/redirect"),
+      as: "bytes",
+    });
+
+    expect(result).toEqual({
+      kind: "response",
+      status: 302,
+      location: `${base}/ok`,
+      body: "",
+    });
+    expect(paths).toEqual(["/redirect"]);
   });
 });
