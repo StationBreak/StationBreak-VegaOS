@@ -1,6 +1,7 @@
 import { splitmix64 } from "./splitmix64";
 import { fnv1a64 } from "./fnv1a64";
 import { strictId } from "./canonicalId";
+import { hasUnpairedSurrogate } from "../rules/vocabulary";
 
 export const GAMMA = 0x9e3779b97f4a7c15n;
 
@@ -50,11 +51,18 @@ export function isValidRecipeKey(key: string): boolean {
 
 export type SeedKind = "library" | "genre" | "collection" | "recipe";
 
-export function autoSeed(
+/**
+ * The bytes that `autoSeed` hashes (the Kotlin `AutoSeed.bytes`): the 32 ASCII characters of the server ID, `0x00`, the
+ * kind in ASCII, `0x00`, and the key. Null for what `autoSeed` refuses: an unknown kind, a server ID that is not in
+ * canonical form, a library or collection key that is not, a recipe key that is not 1 to 64 characters of `a-z`, `0-9`
+ * and `-`, and a genre name that is empty or has an unpaired surrogate (which would be encoded as a different
+ * character, silently).
+ */
+export function autoSeedBytes(
   serverId: string,
   kind: string,
   key: string,
-): bigint | null {
+): Uint8Array | null {
   // Validate kind
   if (!["library", "genre", "collection", "recipe"].includes(kind)) {
     return null;
@@ -71,7 +79,7 @@ export function autoSeed(
       return null;
     }
   } else if (kind === "genre") {
-    if (key.length === 0) {
+    if (key.length === 0 || hasUnpairedSurrogate(key)) {
       return null;
     }
   } else if (kind === "recipe") {
@@ -80,39 +88,21 @@ export function autoSeed(
     }
   }
 
-  // Build bytes
   const encoder = new TextEncoder();
-  const parts: Uint8Array[] = [];
+  // The server ID and the kind are ASCII; the key is its UTF-8 bytes (an ID is ASCII too).
+  const head = encoder.encode(`${serverId}\u0000${kind}\u0000`);
+  const tail = encoder.encode(key);
+  const bytes = new Uint8Array(head.length + tail.length);
+  bytes.set(head, 0);
+  bytes.set(tail, head.length);
+  return bytes;
+}
 
-  // Server ID as ASCII bytes
-  parts.push(encoder.encode(serverId));
-
-  // Separator
-  parts.push(new Uint8Array([0x00]));
-
-  // Kind as ASCII bytes
-  parts.push(encoder.encode(kind));
-
-  // Separator
-  parts.push(new Uint8Array([0x00]));
-
-  // Key as bytes
-  if (kind === "library" || kind === "collection") {
-    parts.push(encoder.encode(key));
-  } else {
-    // For genre and recipe, use UTF-8 bytes directly
-    parts.push(encoder.encode(key));
-  }
-
-  // Concatenate all parts
-  const totalLength = parts.reduce((sum, part) => sum + part.length, 0);
-  const bytes = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const part of parts) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
-
-  // Calculate hash
-  return splitmix64(fnv1a64(bytes));
+export function autoSeed(
+  serverId: string,
+  kind: string,
+  key: string,
+): bigint | null {
+  const bytes = autoSeedBytes(serverId, kind, key);
+  return bytes === null ? null : splitmix64(fnv1a64(bytes));
 }

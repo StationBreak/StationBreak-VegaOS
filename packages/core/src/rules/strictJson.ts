@@ -71,10 +71,35 @@ function checkText(s: string): void {
   }
 }
 
+/** The length of `text` in UTF-8 bytes. A lone surrogate counts as three, the bytes of the replacement character. */
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (
+      c >= 0xd800 &&
+      c <= 0xdbff &&
+      i + 1 < text.length &&
+      text.charCodeAt(i + 1) >= 0xdc00 &&
+      text.charCodeAt(i + 1) <= 0xdfff
+    ) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
 export function parseStrictJson(text: string): JsonValue {
-  // Every UTF-16 unit is at least one byte, so a text longer than the byte limit is over it: checked here so that no
-  // entry point can skip the limit.
+  // The limit is on bytes, as for the byte entry point: a UTF-16 unit is at least one byte and at most three, so a text
+  // longer than the limit is over it, and one longer than a third of it is counted. Checked here so that no entry
+  // point can skip the limit.
   if (text.length > MAX_BYTES) fail("The file is over 256 KiB");
+  if (text.length * 3 > MAX_BYTES && utf8Length(text) > MAX_BYTES) {
+    fail("The file is over 256 KiB");
+  }
   if (text.charCodeAt(0) === 0xfeff)
     fail("The file starts with a byte-order mark");
   let pos = 0;
