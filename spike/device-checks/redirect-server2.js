@@ -1,10 +1,11 @@
 // Second redirect matrix: host change, A->B->A, same-origin path change, cookies.
-// Hosts as seen from the virtual device: H1 = 10.0.2.2 (desktop loopback), H2 = 172.18.0.1 (a local bridge, not the LAN).
+// Hosts as seen from the device: H1 = SB_REDIRECT_HOST (default 10.0.2.2, the virtual device's host), H2 = SB_HOST2, a second address of this workstation the device can reach (default 172.18.0.1, a local bridge). SB_LISTEN=0.0.0.0 for a stick. Synthetic data only.
 const http = require("http");
-const H1 = "10.0.2.2",
-  H2 = "172.18.0.1",
+const H1 = process.env.SB_REDIRECT_HOST || "10.0.2.2",
+  H2 = process.env.SB_HOST2 || "172.18.0.1",
   A = 18731,
   B = 18732;
+const LISTEN = process.env.SB_LISTEN || "127.0.0.1";
 const has = (req, h) => (req.headers[h] ? "YES" : "no");
 const read = (req, done) => {
   let b = "";
@@ -55,7 +56,10 @@ function handler(name) {
       res.end("target");
     });
 }
-http.createServer(handler(`A@1`)).listen(A, "127.0.0.1");
-http.createServer(handler(`B@1`)).listen(B, "127.0.0.1");
-http.createServer(handler(`A@2`)).listen(A, H2);
+http.createServer(handler(`A@1`)).listen(A, LISTEN);
+http.createServer(handler(`B@1`)).listen(B, LISTEN);
+// With SB_LISTEN=0.0.0.0 port A already answers on every address (H2 included), and a second bind would fail.
+if (LISTEN !== "0.0.0.0") {
+  http.createServer(handler(`A@2`)).listen(A, H2);
+}
 console.log("listening");
