@@ -258,12 +258,49 @@ describe("review hardening (fake fetch)", () => {
     });
   });
 
-  test("redirect: manual, credentials: omit and cache: no-store are passed", async () => {
+  test("redirect: manual and credentials: omit are passed, and no cache option", async () => {
     const seen: RequestInit[] = [];
     await fake({ status: 200 }, seen).send(request);
     expect(seen[0].redirect).toBe("manual");
     expect(seen[0].credentials).toBe("omit");
-    expect(seen[0].cache).toBe("no-store");
+    expect(seen[0].cache).toBeUndefined();
+  });
+
+  test("a GET is not Redirected on a fetch that adds a cache-buster for no-store (React Native's whatwg-fetch)", async () => {
+    // whatwg-fetch appends `_=<time>` to a GET's URL when `cache` is no-store or no-cache, and response.url is that URL.
+    const transport = createFetchTransport(((
+      url: string,
+      init: RequestInit,
+    ) => {
+      const busted =
+        init.cache === "no-store" || init.cache === "no-cache"
+          ? `${url}${url.includes("?") ? "&" : "?"}_=1`
+          : url;
+      return Promise.resolve({
+        status: 200,
+        url: busted,
+        type: "basic",
+        redirected: false,
+        body: null,
+        headers: new Headers({ "Content-Length": "2" }),
+        text: () => Promise.resolve("{}"),
+      } as unknown as Response);
+    }) as unknown as typeof fetch);
+    const answer = await transport.send(request);
+    expect(answer).toEqual({
+      kind: "response",
+      status: 200,
+      location: null,
+      body: "{}",
+    });
+  });
+
+  test("every request asks caches not to store it, in a header", async () => {
+    const seen: RequestInit[] = [];
+    await fake({ status: 200 }, seen).send(request);
+    expect((seen[0].headers as Record<string, string>)["Cache-Control"]).toBe(
+      "no-store",
+    );
   });
 
   test("with no stream, a declared or actual size over the cap is too large", async () => {
