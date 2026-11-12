@@ -28,11 +28,13 @@ import {
   createLineup,
   createLineupChannel,
   customSource,
+  LineupIds,
   type Lineup,
   type LineupChannel,
   type ShelfReason,
 } from "../lineup";
 import { LineupDefaults } from "../lineupDefaults";
+import { LineupEdits, setNumberEdit, switchOffEdit } from "../lineupEdits";
 import { LineupPlanner } from "../lineupPlanner";
 import { rolled, rulesFor } from "../lineupRoll";
 import { KeptReasonsMemo } from "../plannerSelection";
@@ -40,8 +42,7 @@ import type { Recipe, StarterCatalogView } from "../recipe";
 import { exactMatcher, type Theme } from "../theme";
 
 // Ported from LineupPlannerCurationTest.kt: with a themed catalog the planner selects by identity, and shelves
-// untouched starters at the boundary (spec 23). `anUntouchedShelvedStarterThatNowQualifiesStartsAtTheBoundary` and
-// `aRenumberedLeavingStarterStays` end in a `LineupEdits.apply`, and wait for LineupEdits to be ported.
+// untouched starters at the boundary (spec 23).
 
 const noon = 12n * 3_600_000n;
 const boundary = nextDayStart(noon);
@@ -210,6 +211,63 @@ describe("LineupPlanner curation", () => {
     const ranked = first(library, unthemed);
     expect(channelOf(ranked, "dup").state).toBe("on");
     expect(ranked.channels.every((c) => c.shelfReason === null)).toBe(true);
+  });
+
+  // A themed refresh switches nothing on in the middle of a day (D1, Task 21 fix round 2): the starter it picks is on
+  // from the boundary (`onSinceMs`), as one it leaves out leaves at it. Today's on-set goes into the basis.
+  it("anUntouchedShelvedStarterThatNowQualifiesStartsAtTheBoundary", () => {
+    const withFoxtrot = selecting([
+      ...catalog.recipes,
+      themed(recipeOf("foxtrot", 130)),
+    ]);
+    const lineup = first(libraryOf(fills()), withFoxtrot);
+    expect(channelOf(lineup, "foxtrot").state).toBe("shelf");
+    expect(channelOf(lineup, "foxtrot").shelfReason).toBe("empty");
+    const library = libraryOf(fills({ foxtrot: QUALIFYING_ITEMS }));
+
+    const next = replan(lineup, library, withFoxtrot);
+
+    const foxtrot = channelOf(next, "foxtrot");
+    // on from the boundary, not now
+    expect(startsAtTheBoundary(foxtrot)).toBe(true);
+    expect(foxtrot.shelfReason).toBeNull();
+    expect(foxtrot.leavesAtMs).toBeNull();
+    // nothing of it aired before, so its rules apply at once
+    expect(starterOf(foxtrot).previousRules).toBeNull();
+    // today's on-set is kept for today
+    const basis = next.curationBasis;
+    expect(basis).not.toBeNull();
+    expect(basis?.fromMs).toBe(boundary);
+    expect(
+      [...(basis?.on ?? [])].some(
+        (id) => id.value === LineupIds.starter("foxtrot").value,
+      ),
+    ).toBe(false);
+    // A later plan the same day keeps it starting at the boundary; one that no longer picks it shelves it.
+    expect(
+      startsAtTheBoundary(
+        channelOf(replan(next, library, withFoxtrot, noon + 1_000n), "foxtrot"),
+      ),
+    ).toBe(true);
+    const dropped = channelOf(
+      replan(next, libraryOf(fills()), withFoxtrot, noon + 2_000n),
+      "foxtrot",
+    );
+    // it never aired, so it goes back on the shelf
+    expect(dropped.state).toBe("shelf");
+    expect(dropped.leavesAtMs).toBeNull();
+    // A viewer switch-off before it starts shelves it too.
+    const off = LineupEdits.apply(
+      next,
+      switchOffEdit(LineupIds.starter("foxtrot")),
+      noon,
+      boundary,
+      withFoxtrot,
+    );
+    expect(off.kind).toBe("applied");
+    expect(channelOf((off as { lineup: Lineup }).lineup, "foxtrot").state).toBe(
+      "shelf",
+    );
   });
 
   it("anUntouchedOnStarterThatFailsLeavesAtTheNextBoundary", () => {
@@ -550,6 +608,36 @@ describe("LineupPlanner curation, household and reasons", () => {
     expect(refreshed(false, true).state).toBe("shelf");
     // On from tomorrow, though off today: it starts at the boundary, when the flag is on.
     expect(startsAtTheBoundary(refreshed(true, false))).toBe(true);
+  });
+
+  // A viewer's renumber of a starter that is leaving keeps it: the edit clears the leaving time, and the planner pins a
+  // chosen starter on the air even if a leaving time is still set.
+  it("aRenumberedLeavingStarterStays", () => {
+    const emptied = libraryOf(fills({ delta: 0 }));
+    const leaving = replan(first(), emptied);
+    expect(channelOf(leaving, "delta").leavesAtMs).toBe(boundary);
+
+    const edit = setNumberEdit(LineupIds.starter("delta"), 311);
+    const outcome = LineupEdits.apply(leaving, edit, noon, boundary, catalog);
+    expect(outcome.kind).toBe("applied");
+    const renumbered = (outcome as { lineup: Lineup }).lineup;
+    expect(channelOf(renumbered, "delta").leavesAtMs).toBeNull();
+    expect(channelOf(renumbered, "delta").shelfReason).toBeNull();
+    const next = replan(renumbered, emptied, catalog, noon + 1_000n);
+    expect(staying(next, "delta")).toBe(true);
+    expect(channelOf(next, "delta").shelfReason).toBeNull();
+
+    // Chosen but still marked as leaving (written before the edit cleared it): the planner clears it.
+    const stale = withChannel(leaving, "delta", (c) =>
+      copyChannel(c, { chosenByViewer: true }),
+    );
+    const pinned = channelOf(
+      replan(stale, emptied, catalog, noon + 1_000n),
+      "delta",
+    );
+    expect(pinned.state).toBe("on");
+    expect(pinned.leavesAtMs).toBeNull();
+    expect(pinned.shelfReason).toBeNull();
   });
 
   it("everyShelvedStarterHasACurrentReason", () => {
