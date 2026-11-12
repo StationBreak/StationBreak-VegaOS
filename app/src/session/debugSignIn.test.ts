@@ -54,6 +54,8 @@ describe("availability of each sign-in for the typed address", () => {
       expect(a.password).toBe(false);
       expect(a.quickConnect).toBe(false);
       expect(a.unavailableReason).toMatch(/^[A-Z][^\n]*\.$/);
+      expect(a.unavailableReason).toContain("stick");
+      expect(a.unavailableReason).toContain("#46");
     }
   });
 

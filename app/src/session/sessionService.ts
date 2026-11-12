@@ -109,7 +109,7 @@ const ENTER_ADDRESS = "Enter the server address.";
 const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";
 const NONE_AVAILABLE =
-  "Signing in is not available for this address on this device yet.";
+  "Signing in is not available for this address yet: it waits for measurements on a real Vega stick (issue #46).";
 
 /**
  * Sign-in and sign-out over the package's `MediaServer`, holding the result in a `SessionHolder` (in memory only, see
