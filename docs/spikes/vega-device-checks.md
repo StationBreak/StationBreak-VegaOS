@@ -1,0 +1,76 @@
+# Vega Device Checks: Redirects and Hermes Regex
+
+Run on 2026-11-11 on the **Vega Virtual Device** (Vega SDK 2.0.13986, Vega CLI 1.4.9, x86_64), using the SDK's
+`helloWorld` template (React Native 0.83, `@amazon-devices/react-native-kepler` 4.0). This is the emulator, not a Fire
+TV Stick. Its network stack and JavaScript engine are the Vega OS ones, but the run should be repeated on a stick
+before release.
+
+The app is `spike/device-checks/App.tsx` (it replaces the template's `src/App.tsx`). The server is
+`spike/device-checks/redirect-server.js`, which listens on the desktop's loopback and is reached from the virtual
+device at `10.0.2.2`. All data is synthetic.
+
+## Redirects (the "redirect smoke test")
+
+Port 18731 answers each request with the redirect code it asks for, pointing at port 18732: a different origin. Port
+18732 records which headers and body reach it. Every request sends `Authorization: MediaBrowser Token="..."`, uses
+`redirect: "manual"`, and POSTs carry a synthetic secret in the body.
+
+| Code | GET | POST | DELETE |
+|------|-----|------|--------|
+| 301 | followed, auth stripped | followed **as GET**, auth stripped, body dropped | followed, auth stripped |
+| 302 | followed, auth stripped | followed **as GET**, auth stripped, body dropped | followed, auth stripped |
+| 303 | followed, auth stripped | followed **as GET**, auth stripped, body dropped | followed, auth stripped |
+| 307 | followed, auth stripped | followed as POST, auth stripped, **body forwarded** | followed, auth stripped |
+| 308 | followed, auth stripped | followed as POST, auth stripped, **body forwarded** | followed, auth stripped |
+
+`XMLHttpRequest` behaves the same way (a 302 GET is followed and its auth is stripped).
+
+What the app sees: `status` 200 (the final response), `url` is the redirect target, and `redirected` is `undefined`.
+No 3xx status and no `opaqueredirect` ever reaches JavaScript.
+
+An earlier run sent the token in a custom `X-Emby-Authorization` header. That header was **kept** on the cross-origin
+redirect. Only the standard `Authorization` header is stripped, which is the Fetch rule for a cross-origin redirect.
+
+### What this means
+
+- **`redirect: "manual"` is ignored.** The platform follows every redirect before JavaScript sees anything, so
+  `RawTransport.refusesRedirects` must stay false for the fetch transport. `ApiClient` keeps refusing to build, as
+  designed.
+- **The token in `Authorization` does not leave the origin on a redirect** (seen for a port change; scheme and host
+  changes are cross-origin too, by the same rule, but were not run). This holds only while the token is in the
+  standard header and nowhere else: never in a custom header, a query string or a cookie.
+- **A 307/308 forwards a POST body to the other origin.** The sign-in call (`AuthenticateByName`) puts the password in
+  the body, so a server, or anything between, that answers sign-in with a 307 to another host receives the password.
+  Other POST bodies (reports, playback info) hold item ids and positions, not secrets.
+- **A same-origin redirect keeps the header** (not tested here; it is the Fetch rule). Same origin means the same
+  server, so this matches the redirect policy's intent only loosely: the policy also pins the subpath.
+
+What the transport may then rely on is a security decision, tracked in an issue. It is not settled by this spike.
+
+## Hermes: Unicode property escapes and other built-ins
+
+| Check | Result |
+|-------|--------|
+| `/^[\p{Cf}\p{Cn}\p{Co}\p{Cs}]$/u` on U+200B, U+0378, U+E000, lone U+D800 | true for all four |
+| the same on `A` | false |
+| `/^[\p{Mn}\p{Me}]$/u` on U+0301 and U+20DD | true |
+| `/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u` on U+2028; the wider class on U+0007 | true |
+| `/^[\p{Cn}]$/u` on U+E0080 (unassigned, astral) and U+1D400 (a letter) | true, false |
+| `2n ** 64n - 1n` | `18446744073709551615` |
+| `'é'.normalize('NFC') === 'é'` | true |
+| `typeof Intl.Segmenter` | `undefined` (nothing in the port uses it) |
+
+**The `\p{...}` classes in `serverText.ts`, `wire.ts` and `probeChecks.ts` work as written on Vega's Hermes**,
+astral characters included. `BigInt` exists, as the 64-bit spike assumed.
+
+## How to rerun
+
+1. `source ~/vega/env`, then `vega virtual-device start`.
+2. `vega project generate -t helloWorld -n StationBreak --packageId tv.stationbreak.app -o <empty dir>`, then copy
+   `spike/device-checks/App.tsx` over `src/App.tsx`.
+3. `node spike/device-checks/redirect-server.js` (loopback only), then in the app directory run
+   `npm install && npm run build:debug && vega run-app build/x86_64-debug/stationbreak_x86_64.vpkg`.
+4. The app posts its results back to the server, which prints them under `REPORT`.
+
+On a stick, change `BASE` in `App.tsx` to the desktop's LAN address, and change the server's `listen` host and
+`Location` to that address too.
