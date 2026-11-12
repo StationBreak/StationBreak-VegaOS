@@ -48,7 +48,7 @@ describe("availability of each sign-in for the typed address", () => {
       "https://media.example",
       "http://10.0.2.2:8096",
       "10.0.2.2",
-      "192.168.1.20:8096",
+      "192.0.2.20:8096",
     ]) {
       const a = service.availability(typed);
       expect(a.password).toBe(false);
@@ -79,7 +79,7 @@ describe("availability of each sign-in for the typed address", () => {
       "http://10.0.2.2.example:8096",
       "https://10.0.2.2:8096",
       "http://media.example:8096",
-      "http://192.168.1.20:8096",
+      "http://192.0.2.20:8096",
       "http://localhost:8096",
     ]) {
       expect(service.availability(typed).password).toBe(false);

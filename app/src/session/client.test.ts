@@ -58,7 +58,7 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     "https://10.0.2.2:8096",
     "https://media.example",
     "http://media.example:8096",
-    "http://192.168.1.20:8096",
+    "http://192.0.2.20:8096",
     "http://localhost:8096",
     "http://127.0.0.1:8096",
     "http://[::1]:8096",

@@ -34,6 +34,16 @@ allowances, in one place, `src/session/client.ts` (`debugClientOptions`, driven 
    credentials). Type `http://10.0.2.2:<port>`. No other host, name, IPv6 address or pattern is accepted, and every
    other credential route stays refused. The cleartext step of the sign-in still applies.
 
+**Accepted residual, stated plainly:** the transport follows redirects, so a server at `10.0.2.2` that answers the
+password POST with a 307 or 308 makes the transport send the same body, password included, to wherever the redirect
+points. Nothing stops that and no test covers it. It is accepted for debug builds on the virtual device only, where the
+server is the throwaway one and the credentials are generated throwaway ones; a release build cannot reach this path.
+Never use a real server, account or password with a debug build.
+
+Which sign-in may store its session: `SessionService` stores a session only from the current attempt. One that answers
+after the user left (demo data, Back, another attempt) or after the app closed (`close()`) is revoked on the server and
+never reaches the holder, the screen or a load. A failed server load's Back signs out, as a finished one's does.
+
 The screen shows a "Debug build" line when these are on. The transport's strip-`Authorization` flag is debug-only too, so a release build cannot make token calls at all until the stick measurements in #46 exist (a release blocker). A release build does not have them: Metro bundles Release
 with `__DEV__` false (`react-native build-vega --build-type Release` bundles with `dev: false`; the built Release
 bundle contains `DEBUG_BUILD = false`, the Debug one `__DEV__`), the options object is empty, and a test

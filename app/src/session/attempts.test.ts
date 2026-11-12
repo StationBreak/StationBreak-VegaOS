@@ -1,0 +1,205 @@
+import {
+  ok,
+  serverAddress,
+  type MediaServer,
+  type Session,
+} from "@stationbreak/core";
+import {
+  JellyfinMediaServer,
+  type RawRequest,
+  type RawResponse,
+  type RawTransport,
+} from "@stationbreak/jellyfin";
+import { CLIENT_IDENTITY } from "./client";
+import { SessionHolder } from "./sessionHolder";
+import { SessionService, type SignInPolicy } from "./sessionService";
+import { watchSessions } from "./watchSessions";
+import {
+  FakeJellyfin,
+  SYNTHETIC_PASSWORD,
+  SYNTHETIC_USER,
+} from "../data/testing/fakeJellyfin";
+
+// Which sign-in attempt may put a session in the holder, and what happens to one that may not: it is revoked, and the
+// holder, the screen and any load are left alone.
+
+/** The fake server, but the answer to the password sign-in is held back until `release`. */
+class Gated implements RawTransport {
+  readonly refusesRedirects = true;
+  readonly redirectsStripAuthorizationAndAreReported = false;
+  readonly inner = new FakeJellyfin();
+  private readonly held: (() => void)[] = [];
+
+  send(request: RawRequest): Promise<RawResponse> {
+    const answer = this.inner.send(request);
+    if (new URL(request.url).pathname !== "/Users/AuthenticateByName") {
+      return answer;
+    }
+    return new Promise((resolve) => {
+      this.held.push(() => {
+        answer.then(resolve, () => undefined);
+      });
+    });
+  }
+
+  /** Waits until a password sign-in is being held, then lets it answer. */
+  async release(): Promise<void> {
+    while (this.held.length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    this.held.splice(0).forEach((go) => go());
+  }
+}
+
+function setup() {
+  const transport = new Gated();
+  const server = new JellyfinMediaServer(
+    transport,
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    CLIENT_IDENTITY,
+    { timeoutMs: 1000 },
+  );
+  const holder = new SessionHolder();
+  const service = new SessionService(server, holder);
+  const events = { sessions: 0, cleared: 0 };
+  const stop = watchSessions(holder, service, {
+    wanted: () => true,
+    onSession: () => events.sessions++,
+    onCleared: () => events.cleared++,
+  });
+  return { transport, holder, service, events, stop };
+}
+
+const input = {
+  address: "https://media.example",
+  username: SYNTHETIC_USER,
+  password: SYNTHETIC_PASSWORD,
+};
+const settleRevoke = () => new Promise((resolve) => setTimeout(resolve, 0));
+const logouts = (t: Gated) =>
+  t.inner.paths.filter((p) => p === "/Sessions/Logout").length;
+
+describe("the current attempt stores its session", () => {
+  it("holds it and tells the listener once", async () => {
+    const { transport, holder, service, events } = setup();
+    const pending = service.signIn(input);
+    await transport.release();
+    expect(await pending).toEqual({ ok: true });
+    expect(holder.current()).not.toBeNull();
+    expect(events).toEqual({ sessions: 1, cleared: 0 });
+    expect(logouts(transport)).toBe(0);
+  });
+});
+
+describe("an abandoned password sign-in that answers late", () => {
+  it("during a later Quick Connect: its session is revoked, never held or loaded", async () => {
+    const { transport, holder, service, events } = setup();
+    const password = service.signIn(input);
+    // The user starts Quick Connect instead (the password answer is still on its way).
+    const run = service.quickConnect({ address: input.address }, () => {});
+    await transport.release();
+    expect(await password).toMatchObject({ ok: false, kind: "Superseded" });
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    expect(events).toEqual({ sessions: 0, cleared: 0 });
+    expect(logouts(transport)).toBe(1);
+    run.cancel();
+    await run.finished;
+  });
+
+  it("after the user chose demo data: revoked, and the demo screen is not signed out from under", async () => {
+    const { transport, holder, service, events } = setup();
+    const password = service.signIn(input);
+    // What App does for "Use demo data" and for Back.
+    service.abandonAttempts();
+    await transport.release();
+    expect(await password).toMatchObject({ ok: false, kind: "Superseded" });
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    // No session reached the listener, so nothing started a load and nothing cleared one.
+    expect(events).toEqual({ sessions: 0, cleared: 0 });
+    expect(logouts(transport)).toBe(1);
+  });
+
+  it("a sign-in begun after the abandon is the current one and is held", async () => {
+    const { transport, holder, service } = setup();
+    service.abandonAttempts();
+    const pending = service.signIn(input);
+    await transport.release();
+    expect(await pending).toEqual({ ok: true });
+    expect(holder.current()).not.toBeNull();
+  });
+});
+
+describe("close", () => {
+  it("revokes a password sign-in that answers after the app went away", async () => {
+    const { transport, holder, service, events, stop } = setup();
+    const pending = service.signIn(input);
+    // What App's cleanup does: the subscription goes, then the service closes.
+    stop();
+    service.close();
+    await transport.release();
+    const outcome = await pending;
+    expect(outcome.ok).toBe(false);
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    expect(events).toEqual({ sessions: 0, cleared: 0 });
+    expect(logouts(transport)).toBe(1);
+  });
+
+  it("holds nothing from a sign-in begun after it", async () => {
+    const { transport, holder, service } = setup();
+    service.close();
+    const pending = service.signIn(input);
+    await transport.release();
+    expect((await pending).ok).toBe(false);
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    expect(logouts(transport)).toBe(1);
+  });
+});
+
+describe("a Quick Connect that was cancelled after the package handed over a session", () => {
+  it("revokes that session instead of dropping it", async () => {
+    // A real session to hand over, from a plain sign-in on another service.
+    const donor = setup();
+    const signedIn = donor.service.signIn(input);
+    await donor.transport.release();
+    await signedIn;
+    const session = donor.holder.current() as Session;
+
+    const revoked: Session[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const stub = {
+      signInAllowed: () => true,
+      discover: () =>
+        Promise.resolve(
+          ok({
+            address: serverAddress("Https", "media.example", 443),
+          }),
+        ),
+      quickConnect: () =>
+        (async function* () {
+          await gate;
+          yield { kind: "SignedIn", session };
+        })(),
+      revoke: (s: Session) => {
+        revoked.push(s);
+        return Promise.resolve(ok(undefined));
+      },
+    } as unknown as MediaServer & SignInPolicy;
+    const holder = new SessionHolder();
+    const service = new SessionService(stub, holder);
+    const run = service.quickConnect({ address: input.address }, () => {});
+    // Let it reach the wait for the package's answer.
+    await settleRevoke();
+    await settleRevoke();
+    run.cancel();
+    release();
+    await run.finished;
+    await settleRevoke();
+    expect(revoked).toContain(session);
+    expect(holder.current()).toBeNull();
+  });
+});

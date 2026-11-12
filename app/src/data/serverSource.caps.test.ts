@@ -13,13 +13,17 @@ import type {
   CanonicalId,
   Library,
   MediaItem,
+  SeriesInfo,
 } from "@stationbreak/core/src/model/types";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import {
   MAX_COLLECTIONS,
   MAX_LIBRARIES,
+  MAX_LOAD_MS,
   MAX_PAGES_PER_WALK,
+  MAX_REQUESTS_PER_LOAD,
   MAX_ROWS_PER_WALK,
+  MAX_SERIES_TOTAL,
   ServerLineupSource,
 } from "./serverSource";
 import {
@@ -96,6 +100,9 @@ interface Script {
   total: number | null;
   collections: (start: number) => readonly CanonicalId[];
   collectionTotal: number | null;
+  /** Rows for a series page, from the start index. Default none. */
+  series: (start: number, limit: number) => readonly SeriesInfo[];
+  seriesTotal: number | null;
 }
 
 // A MediaServer that answers from a script and counts the calls. Only the calls the source makes are present.
@@ -108,6 +115,8 @@ function scripted(script: Partial<Script>) {
     total: 10,
     collections: () => [],
     collectionTotal: 0,
+    series: () => [],
+    seriesTotal: 0,
     ...script,
   };
   const server = {
@@ -126,11 +135,15 @@ function scripted(script: Partial<Script>) {
         }),
       );
     },
-    librarySeries: (_s: Session, _l: Library, start: number) => {
+    librarySeries: (_s: Session, _l: Library, start: number, limit: number) => {
       calls.series++;
       calls.all++;
       return Promise.resolve(
-        ok({ startIndex: start, totalCount: 0, series: [] }),
+        ok({
+          startIndex: start,
+          totalCount: start === 0 ? s.seriesTotal : null,
+          series: s.series(start, limit),
+        }),
       );
     },
     collections: (_s: Session, start: number) => {
@@ -253,6 +266,83 @@ describe("the library walk is capped", () => {
       Math.floor(MAX_COLLECTIONS / 200) + 1,
     );
     expect(calls.members).toBe(0);
+  });
+});
+
+const oneSeries = (n: number): SeriesInfo => ({
+  id: id(n),
+  name: "Synthetic",
+  officialRating: null,
+  genres: [],
+  tags: [],
+  studios: [],
+  providerIds: new Map(),
+});
+
+describe("the whole load is budgeted, not just each walk", () => {
+  it("fails when the series of all libraries together pass the total cap", async () => {
+    // Each library is under the per-walk cap (49,000 of 50,000); five of them are over the total.
+    const per = 49_000;
+    const { server, calls } = scripted({
+      libraries: Array.from({ length: 5 }, (_, i) => library(i + 1)),
+      seriesTotal: per,
+      series: (start, limit) =>
+        Array.from({ length: Math.min(limit, per - start) }, (_, i) =>
+          oneSeries(start + i + 1),
+        ),
+    });
+    expect(5 * per).toBeGreaterThan(MAX_SERIES_TOTAL);
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "ServerError", causes: [] },
+    });
+    // The fifth library's walk fails on its declared total, after one page.
+    expect(calls.series).toBe(4 * Math.ceil(per / 200) + 1);
+  });
+
+  // One row a page, 299 pages a library: each walk is under the page cap and ends well, so only the load's own budget
+  // stops a server that does this for every one of 100 libraries (about 60,000 requests).
+  const slow = (extra: Parameters<typeof scripted>[0] = {}) =>
+    scripted({
+      libraries: Array.from({ length: MAX_LIBRARIES }, (_, i) =>
+        library(i + 1),
+      ),
+      total: 299,
+      items: (start) => [movie(start + 1)],
+      ...extra,
+    });
+
+  it("fails after the request budget, however well each walk ends", async () => {
+    const { server, calls } = slow();
+    const result = await new ServerLineupSource(server, await session()).load(
+      args(),
+    );
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "ServerError", causes: [] },
+    });
+    // The budget counts page requests; the one libraries call is outside it.
+    expect(calls.all).toBe(MAX_REQUESTS_PER_LOAD + 1);
+  });
+
+  it("fails once the load has run past its time, with the clock the caller gave", async () => {
+    const { server, calls } = slow();
+    let now = 0;
+    const result = await new ServerLineupSource(server, await session()).load({
+      ...args(),
+      // Each look at the clock is a minute later.
+      clock: () => (now += 60_000),
+    });
+    expect(result).toEqual({
+      kind: "failure",
+      error: { kind: "ServerError", causes: [] },
+    });
+    expect(calls.items).toBeLessThanOrEqual(
+      Math.ceil(MAX_LOAD_MS / 60_000) + 1,
+    );
   });
 });
 

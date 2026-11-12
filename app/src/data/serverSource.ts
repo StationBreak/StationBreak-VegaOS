@@ -44,6 +44,12 @@ export const MAX_PAGES_PER_WALK = 300;
 export const MAX_ROWS_PER_WALK = 50_000;
 /** Items over all libraries together. */
 export const MAX_ITEMS_TOTAL = 200_000;
+/** Series over all libraries together. */
+export const MAX_SERIES_TOTAL = 200_000;
+/** Requests in one load, over every walk. A real library needs a few hundred; this stops a server that pages for ever. */
+export const MAX_REQUESTS_PER_LOAD = 5_000;
+/** Time one load may take, in the load clock's milliseconds. Checked before each request. */
+export const MAX_LOAD_MS = 300_000;
 /** Libraries the user can see. */
 export const MAX_LIBRARIES = 100;
 /** Collections read. More than this and the collections are left out (`collectionsSynced` false). */
@@ -55,10 +61,27 @@ export const MAX_COLLECTION_MEMBERS_TOTAL = 200_000;
 const TOO_BIG = failure({ kind: "ServerError", causes: [] } as const);
 const CANCELLED = failure({ kind: "Unknown", causes: [] } as const);
 
+/** What one load may still spend: a count of requests and a deadline. Shared by every walk of the load. */
+class Budget {
+  private requests = 0;
+  constructor(
+    private readonly clock: () => number,
+    private readonly deadline: number,
+  ) {}
+
+  /** Counts a request about to be sent; false (send nothing) once the load is over its requests or its time. */
+  take(): boolean {
+    if (this.requests >= MAX_REQUESTS_PER_LOAD) return false;
+    if (this.clock() > this.deadline) return false;
+    this.requests++;
+    return true;
+  }
+}
+
 /**
  * Every row of a paged call. The total comes with the first page only. The walk ends on a page with no rows, on a page
  * that adds no id it has not seen, or when the total is reached, so a server that lies about its total cannot keep it
- * going. A walk past a cap (pages, rows, or a declared total over the row cap) fails as `ServerError`. `live` is asked
+ * going. A walk past a cap (pages, rows, a declared total over the row cap, or the load's `budget`) fails as `ServerError`. `live` is asked
  * before every request and after every answer: false stops the walk with nothing sent.
  */
 async function pageAll<T>(
@@ -66,6 +89,7 @@ async function pageAll<T>(
   idOf: (row: T) => string,
   onRows: (total: number) => void,
   live: () => boolean,
+  budget: Budget,
   maxRows: number = MAX_ROWS_PER_WALK,
 ): Promise<ServerResult<readonly T[]>> {
   const all: T[] = [];
@@ -74,7 +98,7 @@ async function pageAll<T>(
   let start = 0;
   for (let pages = 0; ; pages++) {
     if (!live()) return CANCELLED;
-    if (pages >= MAX_PAGES_PER_WALK) return TOO_BIG;
+    if (pages >= MAX_PAGES_PER_WALK || !budget.take()) return TOO_BIG;
     const page = await fetchPage(start);
     if (!live()) return CANCELLED;
     if (page.kind === "failure") return page;
@@ -138,6 +162,7 @@ export class ServerLineupSource implements LineupSource {
     const report = (phase: LoadProgress["phase"]): void =>
       args.onProgress?.({ phase, ...progress });
     const t0 = args.clock();
+    const budget = new Budget(args.clock, t0 + MAX_LOAD_MS);
 
     report("libraries");
     const libraries = await server.libraries(session);
@@ -170,6 +195,7 @@ export class ServerLineupSource implements LineupSource {
           report("items");
         },
         live,
+        budget,
         Math.min(MAX_ROWS_PER_WALK, MAX_ITEMS_TOTAL - itemsBefore),
       );
       if (items.kind === "failure") return items;
@@ -194,6 +220,8 @@ export class ServerLineupSource implements LineupSource {
           report("series");
         },
         live,
+        budget,
+        Math.min(MAX_ROWS_PER_WALK, MAX_SERIES_TOTAL - seriesBefore),
       );
       if (series.kind === "failure") return series;
       seriesBefore = progress.series;
@@ -203,7 +231,7 @@ export class ServerLineupSource implements LineupSource {
     // Collections are soft: a server that cannot list them still gives a lineup, with the engine told it never saw
     // them (`collectionsSynced` false). A token that has gone bad would have failed the item calls above already.
     report("collections");
-    const collections = await this.collections(progress, report, live);
+    const collections = await this.collections(progress, report, live, budget);
     if (!live()) return CANCELLED;
 
     const built = buildSnapshot({
@@ -264,6 +292,7 @@ export class ServerLineupSource implements LineupSource {
     progress: { collections: number },
     report: (phase: LoadProgress["phase"]) => void,
     live: () => boolean,
+    budget: Budget,
   ): Promise<readonly CollectionContent[] | null> {
     const { server, session } = this;
     if (session === null) return null;
@@ -280,6 +309,7 @@ export class ServerLineupSource implements LineupSource {
       (c) => c.id,
       () => undefined,
       live,
+      budget,
       MAX_COLLECTIONS,
     );
     // Too many (or a failed call) leaves the collections out, not the lineup.
@@ -306,6 +336,7 @@ export class ServerLineupSource implements LineupSource {
         (m) => m.id,
         () => undefined,
         live,
+        budget,
         Math.min(MAX_ROWS_PER_WALK, MAX_COLLECTION_MEMBERS_TOTAL - memberRows),
       );
       if (members.kind === "failure") return null;

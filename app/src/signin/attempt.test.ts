@@ -3,7 +3,7 @@ import type {
   CleartextPending,
   SignInOutcome,
 } from "../session/sessionService";
-import { confirmationToSend, settle } from "./attempt";
+import { confirmationToSend, needsPasswordAgain, settle } from "./attempt";
 
 const PENDING: CleartextPending = {
   address: serverAddress("Http", "media.example", 8096),
@@ -52,31 +52,38 @@ describe("a plain-http yes is bound to the address text it was asked about", () 
       ASKS_YES,
     );
     expect(settled.pending).toBeNull();
-    expect(settled.clearPassword).toBe(true);
   });
 });
 
-describe("the password is dropped on every outcome but a pending yes", () => {
+describe("the password is never kept in what the screen holds after an attempt", () => {
   const typed = "http://media.example:8096";
-  it("success, refusal and a thrown call clear it", () => {
-    expect(settle(typed, typed, { ok: true }).clearPassword).toBe(true);
-    expect(settle(typed, typed, WRONG)).toMatchObject({
-      clearPassword: true,
-      pending: null,
-    });
-    const threw = settle(typed, typed, null);
-    expect(threw).toMatchObject({ clearPassword: true, pending: null });
-    expect(threw.error).toMatch(/^[A-Z].*\.$/);
+  it("no outcome carries one, so the screen has nothing to keep", () => {
+    for (const outcome of [{ ok: true } as const, WRONG, ASKS_YES, null]) {
+      expect(Object.keys(settle(typed, typed, outcome)).sort()).toEqual([
+        "error",
+        "pending",
+      ]);
+    }
   });
 
-  it("a pending yes keeps it, so the next press can send it", () => {
-    expect(settle(typed, typed, ASKS_YES)).toMatchObject({
-      clearPassword: false,
-      error: "Not encrypted.",
-    });
+  it("a pending yes is armed with the question, and the password has to be typed again", () => {
+    const settled = settle(typed, typed, ASKS_YES);
+    expect(settled).toMatchObject({ error: "Not encrypted." });
+    const yes = confirmationToSend(typed, settled.pending);
+    expect(yes).toBe(PENDING);
+    expect(needsPasswordAgain(yes, "")).toBe(true);
+    expect(needsPasswordAgain(yes, "typed again")).toBe(false);
   });
 
-  it("a refusal after the yes drops the yes as well", () => {
+  it("with no yes pending an empty password is the server's to refuse, not ours", () => {
+    expect(needsPasswordAgain(undefined, "")).toBe(false);
+  });
+
+  it("success, refusal and a thrown call arm nothing, and a refusal after the yes drops the yes", () => {
+    expect(settle(typed, typed, { ok: true }).pending).toBeNull();
     expect(settle(typed, typed, WRONG).pending).toBeNull();
+    const threw = settle(typed, typed, null);
+    expect(threw.pending).toBeNull();
+    expect(threw.error).toMatch(/^[A-Z].*\.$/);
   });
 });

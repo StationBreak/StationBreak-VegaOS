@@ -7,8 +7,6 @@ import {
   SessionHolder,
   SessionService,
   watchSessions,
-  type SignInInput,
-  type SignInOutcome,
 } from "./session";
 import { SignInScreen } from "./signin";
 import {
@@ -18,6 +16,7 @@ import {
   type LineupSource,
   type LoadProgress,
 } from "./data";
+import { leavingSignsOut, type LineupKind } from "./leave";
 import { conditions, postFocus, postReport } from "./report";
 
 // A plain, TV-safe shell: sign in (or take the demo data), load the lineup, list the channels. Not the guide design.
@@ -64,7 +63,12 @@ type Screen =
   | { readonly kind: "signin" }
   | { readonly kind: "loading"; readonly progress: LoadProgress | null }
   | { readonly kind: "channels"; readonly run: LineupResult }
-  | { readonly kind: "failed"; readonly message: string };
+  // `source` is what failed, so Back knows whether a session is still held.
+  | {
+      readonly kind: "failed";
+      readonly message: string;
+      readonly source: LineupKind;
+    };
 
 // The debug report: one run of the server path, or the synthetic path's cold, warm and size runs. Counts and timings
 // only, whichever source: `postReport` sends no titles, names, ids or URLs.
@@ -98,17 +102,15 @@ export const App = () => {
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
   const mounted = useRef(true);
-  // True only while the user is waiting on a sign-in. A sign-in that answers after they left (Back, demo data) or after
-  // unmount is signed straight out by `watchSessions` instead of starting a load.
-  const awaitingSignIn = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      awaitingSignIn.current = false;
-      // A load still running sees `current()` turn false (it checks `mounted`) and sends nothing more.
+      // A sign-in that answers after this is revoked, not held (the subscription below is gone by then). A load still
+      // running sees `current()` turn false (it checks `mounted`) and sends nothing more.
+      service.close();
     };
-  }, []);
+  }, [service]);
 
   const load = (source: LineupSource) => {
     const mine = ++loadId.current;
@@ -127,7 +129,11 @@ export const App = () => {
         if (!current()) return;
         if (result.kind === "failure") {
           if (result.error.kind === "SessionExpired") service.signOut();
-          setScreen({ kind: "failed", message: errorText(result.error) });
+          setScreen({
+            kind: "failed",
+            message: errorText(result.error),
+            source: source.kind,
+          });
           return;
         }
         setScreen({ kind: "channels", run: result.value });
@@ -138,19 +144,21 @@ export const App = () => {
           setScreen({
             kind: "failed",
             message: errorText({ kind: "Unknown", causes: [] }),
+            source: source.kind,
           });
         }
       }
     }, 100);
   };
 
-  // A session appearing starts the server load; sign-out (or an expired token) returns to the sign-in screen.
+  // A session appearing starts the server load; sign-out (or an expired token) returns to the sign-in screen. Only the
+  // current sign-in attempt can put a session in the holder (`SessionService`), so none reaches it from an attempt the
+  // user has left.
   useEffect(
     () =>
       watchSessions(holder, service, {
-        wanted: () => mounted.current && awaitingSignIn.current,
+        wanted: () => mounted.current,
         onSession: (session) => {
-          awaitingSignIn.current = false;
           load(new ServerLineupSource(service.server, session));
         },
         onCleared: () => {
@@ -163,41 +171,26 @@ export const App = () => {
     [holder, service],
   );
 
-  const signIn = async (input: SignInInput): Promise<SignInOutcome> => {
-    awaitingSignIn.current = true;
-    const outcome = await service.signIn(input);
-    // A failed sign-in leaves the screen waiting; the user may try again.
-    return outcome;
-  };
-
-  // Quick Connect also yields a session through the holder, so it must be wanted while it runs.
-  const quickConnect = (
-    ...args: Parameters<SessionService["quickConnect"]>
-  ) => {
-    awaitingSignIn.current = true;
-    return service.quickConnect(...args);
-  };
-
-  const leave = (run: LineupResult | null) => {
-    awaitingSignIn.current = false;
-    if (run !== null && run.source === "server") {
-      service.signOut();
-    } else {
-      loadId.current++;
-      setScreen({ kind: "signin" });
-    }
+  const leave = (kind: LineupKind) => {
+    // Any sign-in still in flight is no longer wanted.
+    service.abandonAttempts();
+    if (leavingSignsOut(kind)) service.signOut();
+    // After a sign-out the holder's own notice does this; with no session left to clear (an expired token already
+    // signed out, demo data) nothing else would.
+    loadId.current++;
+    setScreen({ kind: "signin" });
   };
 
   if (screen.kind === "signin") {
     return (
       <SignInScreen
-        onSignIn={signIn}
+        onSignIn={(input) => service.signIn(input)}
         availability={(typed) => service.availability(typed)}
-        onQuickConnect={quickConnect}
+        onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
         debugBuild={DEBUG_BUILD}
         onDemo={() => {
-          // A sign-in still in flight is ignored when it answers.
-          awaitingSignIn.current = false;
+          // A sign-in still in flight is revoked when it answers.
+          service.abandonAttempts();
           load(new SyntheticLineupSource(LIBRARY_SIZE));
         }}
       />
@@ -216,7 +209,7 @@ export const App = () => {
           <Action
             label="Back"
             hint="Returns to sign-in"
-            onPress={() => leave(null)}
+            onPress={() => leave(screen.source)}
             preferred
           />
         </>
@@ -234,7 +227,7 @@ export const App = () => {
           <Action
             label={screen.run.source === "server" ? "Sign out" : "Back"}
             hint="Returns to sign-in"
-            onPress={() => leave(screen.run)}
+            onPress={() => leave(screen.run.source)}
           />
           <FlatList
             data={screen.run.channels}

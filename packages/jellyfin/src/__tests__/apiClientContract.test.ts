@@ -524,7 +524,7 @@ describe("debugPasswordSignInToEmulatorHost", () => {
       serverAddress("Http", "10.0.2.2.example", 8096),
       serverAddress("Http", "10.0.0.2", 8096),
       serverAddress("Http", "127.0.0.1", 8096),
-      serverAddress("Http", "192.168.1.20", 8096),
+      serverAddress("Http", "192.0.2.20", 8096),
       serverAddress("Http", "::ffff:10.0.2.2", 8096),
       serverAddress("Http", "::1", 8096),
       typed("10.0.2.20", "Http"),

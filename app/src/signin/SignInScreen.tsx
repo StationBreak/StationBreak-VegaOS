@@ -7,12 +7,18 @@ import type {
   SignInInput,
   SignInOutcome,
 } from "../session";
-import { confirmationToSend, settle, type PendingYes } from "./attempt";
+import {
+  confirmationToSend,
+  needsPasswordAgain,
+  PASSWORD_AGAIN,
+  settle,
+  type PendingYes,
+} from "./attempt";
 
 // The sign-in screen: server address, user name, password, a Sign in button, an error line and a "Use demo data" button.
 // Made for a D-pad remote: every control takes focus and shows it with a white border; Select on a field opens the
 // on-screen keyboard. Plain TV styling, as in App.tsx. Nothing here is stored: the typed password lives in this
-// component's state until the attempt ends (a JS string cannot be zeroed, so it is dropped, not wiped), and the token is not
+// component's state until the attempt ends (a pending plain-http yes included: it is typed again with the yes) (a JS string cannot be zeroed, so it is dropped, not wiped), and the token is not
 // seen here at all. A plain-http yes is bound to the address text it was asked about (`attempt.ts`); fields cannot be
 // edited while an attempt runs; a result that arrives after the screen is gone is ignored.
 //
@@ -87,6 +93,11 @@ export const SignInScreen = ({
 
   const submit = async () => {
     if (busy) return;
+    // The password was dropped when the yes was asked for; it is typed again with the yes.
+    if (needsPasswordAgain(yes, password)) {
+      setError(PASSWORD_AGAIN);
+      return;
+    }
     setBusy(true);
     setError(null);
     const typed = address;
@@ -108,7 +119,8 @@ export const SignInScreen = ({
     setError(settled.error === "" ? null : settled.error);
     // The next press is the user's yes to an unencrypted connection, for the address shown, and for it only.
     setPending(settled.pending);
-    if (settled.clearPassword) setPassword("");
+    // Dropped on every outcome, a pending yes included: it is typed again with the yes.
+    setPassword("");
     setBusy(false);
   };
 
@@ -171,6 +183,8 @@ export const SignInScreen = ({
       {yes !== undefined && (
         <Text style={styles.text} aria-live="polite">
           Not encrypted: your password would travel unprotected to {yes.label}.
+          To go on, type your password again and choose Sign in without
+          encryption.
         </Text>
       )}
       <Text style={styles.error} aria-live="polite">

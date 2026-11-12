@@ -51,7 +51,7 @@ export type SignInOutcome =
       readonly ok: false;
       /** Fixed text for the screen: never server text, an address or a secret. */
       readonly message: string;
-      readonly kind: MediaServerErrorKind | "MissingInput";
+      readonly kind: MediaServerErrorKind | "MissingInput" | "Superseded";
       /** True when going on needs the user's yes to an unencrypted connection (`cleartext`). */
       readonly needsCleartextConfirmation: boolean;
       /** Present when `needsCleartextConfirmation`: what the yes would be for. Hand it back in `cleartextConfirmation`. */
@@ -59,7 +59,7 @@ export type SignInOutcome =
     };
 
 function failed(
-  kind: MediaServerErrorKind | "MissingInput",
+  kind: MediaServerErrorKind | "MissingInput" | "Superseded",
   message: string,
   cleartextAddress?: ServerAddress,
 ): SignInOutcome {
@@ -108,6 +108,7 @@ export interface QuickConnectRun {
 const ENTER_ADDRESS = "Enter the server address.";
 const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";
+const SUPERSEDED = "That sign-in was replaced by a newer one.";
 const NONE_AVAILABLE =
   "Signing in is not available for this address yet: it waits for measurements on a real Vega stick (issue #46).";
 
@@ -117,10 +118,33 @@ const NONE_AVAILABLE =
  * all is the client's answer (`signInAllowed`), so the screen offers only what the client will carry.
  */
 export class SessionService {
+  // Which sign-in attempt may still store its session. Starting an attempt, abandoning them or closing the service moves
+  // it on, so an attempt that answers late holds nothing: its session is revoked and the holder, and with it the screen
+  // and any load, are left alone.
+  private attempt = 0;
+  private closed = false;
+
   constructor(
     readonly server: MediaServer & SignInPolicy,
     readonly holder: SessionHolder,
   ) {}
+
+  /**
+   * Ends interest in every sign-in still in flight (the user took the demo data, or went back): one that answers
+   * afterwards has its session revoked and never reaches the holder. The next attempt starts as normal.
+   */
+  abandonAttempts(): void {
+    this.attempt++;
+  }
+
+  /**
+   * The app is going away. After this no session is held: one obtained afterwards is revoked on the server and reported
+   * as not stored. Not undone.
+   */
+  close(): void {
+    this.closed = true;
+    this.attempt++;
+  }
 
   /**
    * Which sign-ins the client allows for what was typed, asked of the client and nothing sent. An address with no
@@ -160,6 +184,7 @@ export class SessionService {
     input: { readonly address: string },
     onView: (view: QuickConnectView) => void,
   ): QuickConnectRun {
+    const attempt = ++this.attempt;
     let cancelled = false;
     let iterator: AsyncIterator<unknown> | null = null;
     const emit = (view: QuickConnectView) => {
@@ -194,8 +219,13 @@ export class SessionService {
       iterator = flow;
       for (;;) {
         const step = await flow.next();
-        if (cancelled || step.done === true) return;
+        if (step.done === true) return;
         const state = step.value;
+        if (cancelled) {
+          // The package handed a session over after the user stopped: do not drop it, sign it out.
+          if (state.kind === "SignedIn") this.revokeQuietly(state.session);
+          return;
+        }
         switch (state.kind) {
           case "CodeIssued":
             emit({ kind: "Code", code: state.code });
@@ -203,8 +233,14 @@ export class SessionService {
           case "Waiting":
             break;
           case "SignedIn":
-            if (!this.store(state.session)) {
-              emit(ended(errorText({ kind: "Unknown", causes: [] })));
+            if (!this.store(state.session, attempt)) {
+              emit(
+                ended(
+                  this.isCurrent(attempt)
+                    ? errorText({ kind: "Unknown", causes: [] })
+                    : SUPERSEDED,
+                ),
+              );
               return;
             }
             emit({ kind: "SignedIn" });
@@ -246,6 +282,7 @@ export class SessionService {
         "Enter the server address and the user name.",
       );
     }
+    const attempt = ++this.attempt;
     // The password is a byte array the client zero-fills when the call ends, whatever the outcome.
     const password = new TextEncoder().encode(input.password);
     try {
@@ -281,8 +318,10 @@ export class SessionService {
       if (signedIn.kind === "failure") {
         return failed(signedIn.error.kind, errorText(signedIn.error), address);
       }
-      if (!this.store(signedIn.value)) {
-        return failed("Unknown", errorText({ kind: "Unknown", causes: [] }));
+      if (!this.store(signedIn.value, attempt)) {
+        return this.isCurrent(attempt)
+          ? failed("Unknown", errorText({ kind: "Unknown", causes: [] }))
+          : failed("Superseded", SUPERSEDED);
       }
       return { ok: true };
     } catch {
@@ -293,16 +332,29 @@ export class SessionService {
     }
   }
 
+  private isCurrent(attempt: number): boolean {
+    return !this.closed && attempt === this.attempt;
+  }
+
+  private revokeQuietly(session: Session): void {
+    this.server.revoke(session).catch(() => undefined);
+  }
+
   /**
-   * Holds `session`. If it cannot be held (any failure of the holder), the token just issued is revoked on the server,
-   * once and without waiting, and dropped: nothing may be left signed in that the app does not hold.
+   * Holds `session` for `attempt`. If that attempt is no longer the current one (abandoned, replaced, or the service is
+   * closed), or the holder cannot hold it, the token just issued is revoked on the server, once and without waiting,
+   * and dropped, with the holder untouched: nothing may be left signed in that the app does not hold.
    */
-  private store(session: Session): boolean {
+  private store(session: Session, attempt: number): boolean {
+    if (!this.isCurrent(attempt)) {
+      this.revokeQuietly(session);
+      return false;
+    }
     try {
       this.holder.set(session);
       return true;
     } catch {
-      this.server.revoke(session).catch(() => undefined);
+      this.revokeQuietly(session);
       return false;
     }
   }
@@ -315,7 +367,7 @@ export class SessionService {
     const session = this.holder.current();
     this.holder.clear();
     if (session !== null) {
-      this.server.revoke(session).catch(() => undefined);
+      this.revokeQuietly(session);
     }
   }
 }

@@ -191,9 +191,11 @@ export interface ApiClientOptions {
    * DEBUG BUILDS ONLY, never a production setting (issue #46). Default false. Lets the ONE password sign-in call
    * (`Users/AuthenticateByName`, the exact call [passwordSignInEndpoint] builds) go over plain `http` to the literal host
    * `10.0.2.2` (any port), the Vega Virtual Device's address for the development host, through a transport that
-   * follows redirects. It does not make that safe: a server there that answers the POST with a 307 could pass the body
-   * on, which is accepted only because the server is a throwaway one with synthetic media and generated throwaway
-   * credentials. It is checked on the typed address and again on the resolved one, like every other sign-in rule. It
+   * follows redirects. ACCEPTED RESIDUAL, NOT TESTED AND NOT FIXED: this does not make the call safe. A server at that
+   * address that answers the POST with a 307 or 308 makes the transport send the same body, password included, to
+   * wherever the redirect points, and nothing here stops it. That is accepted for debug builds on the virtual device
+   * only, because the server there is a throwaway one with synthetic media and generated throwaway credentials. Never
+   * point such a build at a real server or use a real password with it. It is checked on the typed address and again on the resolved one, like every other sign-in rule. It
    * allows no other host (no name, no other IPv4 address, no IPv6, no pattern), no other scheme, and no other route on
    * the body-secret denylist. The cleartext acknowledgement step still applies.
    */

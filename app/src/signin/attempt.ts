@@ -23,20 +23,18 @@ export function confirmationToSend(
     : undefined;
 }
 
-/** What the screen holds after an attempt ends. */
+/** What the screen holds after an attempt ends. The password is never part of it: the screen drops it every time. */
 export interface Settled {
   readonly error: string;
   /** Set only when the answer asks for a yes, for the text still in the address field. */
   readonly pending: PendingYes | null;
-  /** False only while a yes is pending: the next press sends the password again. */
-  readonly clearPassword: boolean;
 }
 
 /**
  * What the screen keeps after an attempt for `typed` ended with `outcome` (`null` when the call threw), when the address
- * field now holds `current`. The password is dropped on every outcome except a pending yes; it is the JS string in
- * component state, which cannot be zeroed, so the best that can be done is to not keep it longer than needed. A reply that
- * arrives for text that was since edited arms nothing.
+ * field now holds `current`. The password is dropped on every outcome, a pending yes included: it is the JS string in
+ * component state, which cannot be zeroed, so the best that can be done is to not keep it longer than needed, and the
+ * user types it again together with the yes. A reply that arrives for text that was since edited arms nothing.
  */
 export function settle(
   typed: string,
@@ -47,17 +45,23 @@ export function settle(
     return {
       error: errorText({ kind: "Unknown", causes: [] }),
       pending: null,
-      clearPassword: true,
     };
   }
-  if (outcome.ok) return { error: "", pending: null, clearPassword: true };
+  if (outcome.ok) return { error: "", pending: null };
   const pending =
     outcome.cleartext !== undefined && typed === current
       ? { typed, cleartext: outcome.cleartext }
       : null;
-  return {
-    error: outcome.message,
-    pending,
-    clearPassword: pending === null,
-  };
+  return { error: outcome.message, pending };
+}
+
+/** Fixed text for a press of the yes button with no password typed. */
+export const PASSWORD_AGAIN = "Enter your password again to go on.";
+
+/** True when a yes is waiting and the password, which was dropped, has not been typed again: nothing is sent. */
+export function needsPasswordAgain(
+  yes: CleartextPending | undefined,
+  password: string,
+): boolean {
+  return yes !== undefined && password === "";
 }
