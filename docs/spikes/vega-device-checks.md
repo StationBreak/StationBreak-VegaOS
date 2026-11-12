@@ -77,7 +77,8 @@ On a stick, change `BASE` in `App.tsx` to the desktop's LAN address, and change 
 
 ## Second round: host change, round trips, same-origin paths, cookies, caching
 
-Same setup, with `spike/device-checks/redirect-server2.js`. The app sent `credentials: "omit"` throughout. The first
+Same setup, with `spike/device-checks/redirect-server2.js`. Unlike the first server, it also listens on the local
+bridge address, so containers on that bridge can reach it while it runs. Run it only briefly. The app sent `credentials: "omit"` throughout. The first
 run also passed `cache: "no-store"`; the cache run below did not. Hosts as the virtual device sees them: `10.0.2.2`
 (the desktop's loopback) and `172.18.0.1` (a local bridge, not the LAN). The app variant for the cache run is
 `App-cache.tsx`.
@@ -89,8 +90,8 @@ run also passed `cache: "no-store"`; the cache run below did not. Hosts as the v
 | A to B to A (302, 302) | `Authorization` stripped at B, then **sent again at A**; the POST became a GET at the first hop |
 | same-origin 302 to another path | `Authorization` kept (the Fetch rule) |
 | `Set-Cookie` on a same-origin 302 | the cookie was **stored and sent** on the next hop and on later requests to that host, despite `credentials: "omit"`. Cookies ignore ports, so another port on the same host received it too |
-| 301 fetched twice, no `cache` option | both requests reached the server (no redirect cache) |
-| `Cache-Control: public, max-age=600` 200 fetched twice, no `cache` option | both requests reached the server (no response cache) |
+| 301 fetched twice, no `cache` option | both requests reached the server |
+| `Cache-Control: public, max-age=600` 200 fetched twice, no `cache` option | both requests reached the server |
 
 `response.url` was the final URL in every case, and `redirected` was `undefined`. When the chain ended on another path
 of the first origin, `response.url` showed that path, so the transport's after-the-fact check catches it. A chain that
@@ -98,8 +99,15 @@ ends on exactly the URL asked for would not be caught.
 
 **React Native's fetch rewrites URLs for `cache: "no-store"`.** The whatwg-fetch polyfill appends `_=<time>` to a
 GET's query when `cache` is `no-store` or `no-cache`. `response.url` then never equals the URL asked for, so the
-transport read every GET as Redirected. The transport no longer passes a `cache` option. The run above showed no
-caching without it.
+transport read every GET as Redirected. The transport no longer passes a `cache` option; instead it sends the request
+header `Cache-Control: no-store`, which a standard HTTP cache must honour, and which leaves the URL alone. The run
+above saw no fresh-cache hit without the option. It does not rule out a cache that revalidates: the server did not log
+`If-None-Match` or `If-Modified-Since`. Heuristic freshness and 308 were not tried. Repeat on a stick before release,
+logging the conditional headers.
 
-**Cookies are not isolated.** Jellyfin sign-in does not use cookies, and the client never reads or sets one, so a
-stored cookie carries no credential of ours. It does let a server tag the device across requests.
+**Cookies are not isolated.** Jellyfin itself uses no cookies, and the client never reads or sets one. But a reverse
+proxy in front of Jellyfin may keep its session in a cookie (Authelia, oauth2-proxy, Cloudflare Access and similar).
+That cookie is a credential. The native jar keeps it, sends it to every port on that host, and keeps it after sign-out
+and after a change of server. A service on another port of the same host can also push a cookie into requests to
+Jellyfin. Rule: no credential of this app may ever live in a cookie; cookie-based proxy auth is not isolated on Vega.
+Clearing the jar on sign-out and on a change of server is tracked in an issue.

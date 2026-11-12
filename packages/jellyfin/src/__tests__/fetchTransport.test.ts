@@ -287,7 +287,20 @@ describe("review hardening (fake fetch)", () => {
       } as unknown as Response);
     }) as unknown as typeof fetch);
     const answer = await transport.send(request);
-    expect(answer.kind).toBe("response");
+    expect(answer).toEqual({
+      kind: "response",
+      status: 200,
+      location: null,
+      body: "{}",
+    });
+  });
+
+  test("every request asks caches not to store it, in a header", async () => {
+    const seen: RequestInit[] = [];
+    await fake({ status: 200 }, seen).send(request);
+    expect((seen[0].headers as Record<string, string>)["Cache-Control"]).toBe(
+      "no-store",
+    );
   });
 
   test("with no stream, a declared or actual size over the cap is too large", async () => {
