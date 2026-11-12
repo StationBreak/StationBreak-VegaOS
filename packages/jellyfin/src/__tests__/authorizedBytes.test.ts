@@ -1,6 +1,7 @@
 import {
   AccessToken,
   clientIdentity,
+  itemId,
   serverAddress,
   serverId,
   userId,
@@ -10,7 +11,11 @@ import {
 } from "@stationbreak/core";
 
 import { ApiClient, BYTES_TIMEOUT_MS, MAX_SEGMENT_BYTES } from "../apiClient";
-import { isUrlOnSessionOrigin } from "../authorizedUrl";
+import {
+  isUrlOnSessionOrigin,
+  isUrlUnderItemVideos,
+  withoutApiKey,
+} from "../authorizedUrl";
 import { createFetchTransport } from "../fetchTransport";
 import { createProbe, PROBE_ENDPOINT } from "../probe";
 import type { RawRequest, RawResponse, RawTransport } from "../rawTransport";
@@ -22,7 +27,11 @@ const SECURE = serverAddress("Https", "media.example", 443);
 const SUBPATH = serverAddress("Https", "media.example", 443, "/jf");
 
 const BASE = "http://10.0.2.2:18096";
-const SEGMENT = `${BASE}/videos/item/hls1/main/0.mp4?runtimeTicks=0`;
+const ITEM = itemId("0123456789abcdef0123456789abcd01");
+const OPTIONS = { item: ITEM };
+const VIDEOS = `${BASE}/Videos/${ITEM.value}`;
+const PATH = `/Videos/${ITEM.value}/a.mp4`;
+const SEGMENT = `${VIDEOS}/hls1/main/0.mp4?runtimeTicks=0`;
 
 const INFO = JSON.stringify({
   ServerName: "Synthetic",
@@ -90,7 +99,11 @@ function kindOf(result: ServerResult<unknown>): string {
 describe("sendAuthorizedBytes", () => {
   test("hands back the bytes untouched, with the token only in Authorization", async () => {
     const t = new Recording(undefined, true);
-    const result = await client(t).sendAuthorizedBytes(session(), SEGMENT);
+    const result = await client(t).sendAuthorizedBytes(
+      session(),
+      SEGMENT,
+      OPTIONS,
+    );
 
     expect(result.kind).toBe("ok");
     if (result.kind !== "ok") return;
@@ -115,8 +128,14 @@ describe("sendAuthorizedBytes", () => {
   test("a caller's lower cap is passed on, a higher one is clamped", async () => {
     const t = new Recording(undefined, true);
     const api = client(t);
-    await api.sendAuthorizedBytes(session(), SEGMENT, 1000);
-    await api.sendAuthorizedBytes(session(), SEGMENT, MAX_SEGMENT_BYTES * 10);
+    await api.sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      maxBytes: 1000,
+    });
+    await api.sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      maxBytes: MAX_SEGMENT_BYTES * 10,
+    });
 
     expect(t.sent.map((r) => r.maxBodyBytes)).toEqual([
       1000,
@@ -125,27 +144,34 @@ describe("sendAuthorizedBytes", () => {
   });
 
   test.each([
-    ["another host", "http://10.0.2.3:18096/videos/a.mp4"],
-    ["another port", "http://10.0.2.2:18097/videos/a.mp4"],
-    ["no port", "http://10.0.2.2/videos/a.mp4"],
-    ["a scheme upgrade", "https://10.0.2.2:18096/videos/a.mp4"],
-    ["a longer host", "http://10.0.2.2:180960/videos/a.mp4"],
-    ["userinfo", "http://10.0.2.2:18096@evil.example/videos/a.mp4"],
-    ["userinfo after the origin", "http://x@10.0.2.2:18096/videos/a.mp4"],
-    ["a relative reference", "/videos/a.mp4"],
-    ["a protocol-relative one", "//evil.example/videos/a.mp4"],
+    ["another host", `http://192.0.2.3:18096${PATH}`],
+    ["another port", `http://10.0.2.2:18097${PATH}`],
+    ["no port", `http://10.0.2.2${PATH}`],
+    ["a scheme upgrade", `https://10.0.2.2:18096${PATH}`],
+    ["a longer host", `http://10.0.2.2:180960${PATH}`],
+    ["userinfo", `http://10.0.2.2:18096@evil.example${PATH}`],
+    ["userinfo after the origin", `http://x@10.0.2.2:18096${PATH}`],
+    ["a relative reference", PATH],
+    ["a protocol-relative one", `//evil.example${PATH}`],
     ["a path-less origin", BASE],
-    ["a dot segment", `${BASE}/videos/../admin`],
-    ["an encoded dot segment", `${BASE}/videos/%2e%2e/admin`],
-    ["an encoded slash", `${BASE}/videos%2f..%2fadmin`],
-    ["a backslash", `${BASE}/videos\\..\\admin`],
-    ["a fragment", `${BASE}/videos/a.mp4#x`],
-    ["a space", `${BASE}/videos/a b.mp4`],
-    ["a non-ASCII character", `${BASE}/videos/é.mp4`],
+    ["a dot segment", `${VIDEOS}/../../Users/x`],
+    ["an encoded dot segment", `${VIDEOS}/%2e%2e/%2e%2e/Users/x`],
+    ["an encoded slash", `${BASE}/Videos%2f..%2fadmin`],
+    ["a backslash", `${VIDEOS}\\..\\admin`],
+    ["a fragment", `${BASE}${PATH}#x`],
+    ["a space", `${VIDEOS}/a b.mp4`],
+    ["a non-ASCII character", `${VIDEOS}/é.mp4`],
+    ["another endpoint of the same server", `${BASE}/Users/Me`],
+    [
+      "another item's folder",
+      `${BASE}/Videos/0123456789abcdef0123456789abcd02/a.mp4`,
+    ],
+    ["the item's id as a prefix only", `${BASE}/Videos/${ITEM.value}x/a.mp4`],
+    ["the videos path of no item", `${BASE}/Videos/`],
     ["an empty url", ""],
   ])("refuses %s, sending nothing", async (_name, url) => {
     const t = new Recording(undefined, true);
-    const result = await client(t).sendAuthorizedBytes(session(), url);
+    const result = await client(t).sendAuthorizedBytes(session(), url, OPTIONS);
 
     expect(kindOf(result)).toBe("InvalidAddress");
     expect(t.requests).toHaveLength(0);
@@ -155,7 +181,8 @@ describe("sendAuthorizedBytes", () => {
     const t = new Recording(undefined, true);
     const result = await client(t).sendAuthorizedBytes(
       session(SECURE),
-      "http://media.example/videos/a.mp4",
+      `http://media.example${PATH}`,
+      OPTIONS,
     );
 
     expect(kindOf(result)).toBe("InvalidAddress");
@@ -167,15 +194,18 @@ describe("sendAuthorizedBytes", () => {
     const api = client(t);
     const on = await api.sendAuthorizedBytes(
       session(SUBPATH),
-      "https://media.example/jf/videos/a.mp4",
+      `https://media.example/jf${PATH}`,
+      OPTIONS,
     );
     const off = await api.sendAuthorizedBytes(
       session(SUBPATH),
-      "https://media.example/other/videos/a.mp4",
+      `https://media.example/other${PATH}`,
+      OPTIONS,
     );
     const sibling = await api.sendAuthorizedBytes(
       session(SUBPATH),
-      "https://media.example/jfx/videos/a.mp4",
+      `https://media.example/jfx${PATH}`,
+      OPTIONS,
     );
 
     expect(kindOf(on)).toBe("ok");
@@ -192,7 +222,7 @@ describe("sendAuthorizedBytes", () => {
       location: "http://evil.example/steal",
       body: "",
     };
-    const first = await api.sendAuthorizedBytes(session(), SEGMENT);
+    const first = await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
 
     expect(kindOf(first)).toBe("Redirected");
     // One request to the server; nothing was sent to the place it pointed at.
@@ -207,7 +237,7 @@ describe("sendAuthorizedBytes", () => {
       bytes: BINARY,
     };
     const probesBefore = t.requests.length - t.sent.length;
-    await api.sendAuthorizedBytes(session(), SEGMENT);
+    await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
     const probesAfter = t.requests.length - t.sent.length;
     expect(probesAfter).toBe(probesBefore + 1);
   });
@@ -216,7 +246,7 @@ describe("sendAuthorizedBytes", () => {
     const t = new Recording(undefined, true);
     t.answer = { kind: "response", status: 302, location: null, body: "" };
     expect(
-      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT)),
+      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
     ).toBe("Redirected");
   });
 
@@ -224,7 +254,7 @@ describe("sendAuthorizedBytes", () => {
     const t = new Recording(undefined, true);
     t.answer = { kind: "tooLarge", status: 200 };
     expect(
-      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT)),
+      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
     ).toBe("ServerError");
   });
 
@@ -238,7 +268,12 @@ describe("sendAuthorizedBytes", () => {
       bytes: new Uint8Array(11),
     };
     expect(
-      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, 10)),
+      kindOf(
+        await client(t).sendAuthorizedBytes(session(), SEGMENT, {
+          ...OPTIONS,
+          maxBytes: 10,
+        }),
+      ),
     ).toBe("ServerError");
   });
 
@@ -246,7 +281,7 @@ describe("sendAuthorizedBytes", () => {
     const t = new Recording(undefined, true);
     t.answer = { kind: "response", status: 200, location: null, body: "text" };
     expect(
-      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT)),
+      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
     ).toBe("ServerError");
   });
 
@@ -254,13 +289,13 @@ describe("sendAuthorizedBytes", () => {
     const t = new Recording(undefined, true);
     const api = client(t);
     t.answer = { kind: "response", status: 404, location: null, body: "" };
-    expect(kindOf(await api.sendAuthorizedBytes(session(), SEGMENT))).toBe(
-      "NotFound",
-    );
+    expect(
+      kindOf(await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
+    ).toBe("NotFound");
     t.answer = { kind: "response", status: 401, location: null, body: "" };
-    expect(kindOf(await api.sendAuthorizedBytes(session(), SEGMENT))).toBe(
-      "SessionExpired",
-    );
+    expect(
+      kindOf(await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
+    ).toBe("SessionExpired");
   });
 
   test("a transport that throws gives a fixed error with no detail", async () => {
@@ -276,7 +311,11 @@ describe("sendAuthorizedBytes", () => {
             })
           : Promise.reject(new Error(`boom ${request.url}`)),
     };
-    const result = await client(t).sendAuthorizedBytes(session(), SEGMENT);
+    const result = await client(t).sendAuthorizedBytes(
+      session(),
+      SEGMENT,
+      OPTIONS,
+    );
 
     expect(result).toEqual({
       kind: "failure",
@@ -290,11 +329,48 @@ describe("sendAuthorizedBytes", () => {
     const unconfirmed = { ...session(open), acknowledgement: null } as Session;
     const result = await client(t).sendAuthorizedBytes(
       unconfirmed,
-      "http://media.example:8096/videos/a.mp4",
+      `http://media.example:8096${PATH}`,
+      OPTIONS,
     );
 
     expect(kindOf(result)).toBe("CleartextNotConfirmed");
     expect(t.requests).toHaveLength(0);
+  });
+});
+
+describe("a token in a URL", () => {
+  test.each([
+    ["api_key", "a=1&api_key=SECRET&b=2", "a=1&b=2"],
+    ["ApiKey", "ApiKey=SECRET&a=1", "a=1"],
+    ["API_KEY in capitals", "a=1&API_KEY=SECRET", "a=1"],
+    ["an encoded name", "api%5Fkey=SECRET&a=1", "a=1"],
+    ["a name that does not decode", "%zz=SECRET&a=1", "a=1"],
+    ["a repeated key", "api_key=A&a=1&apikey=B", "a=1"],
+    ["a key with no value", "api_key&a=1", "a=1"],
+    ["nothing else", "api_key=SECRET", ""],
+  ])("is removed before sending: %s", async (_name, query, kept) => {
+    const t = new Recording(undefined, true);
+    const result = await client(t).sendAuthorizedBytes(
+      session(),
+      `${VIDEOS}/hls1/main/0.mp4?${query}`,
+      OPTIONS,
+    );
+
+    expect(kindOf(result)).toBe("ok");
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0].url).toBe(
+      `${VIDEOS}/hls1/main/0.mp4${kept === "" ? "" : `?${kept}`}`,
+    );
+    expect(t.sent[0].url).not.toContain("SECRET");
+    expect(t.sent[0].headers.Authorization).toContain(TOKEN);
+  });
+
+  test("withoutApiKey leaves a URL with no such parameter as it was", () => {
+    expect(withoutApiKey(SEGMENT)).toBe(SEGMENT);
+    expect(withoutApiKey(`${VIDEOS}/a.mp4`)).toBe(`${VIDEOS}/a.mp4`);
+    expect(withoutApiKey(`${VIDEOS}/a.mp4?x=api_key`)).toBe(
+      `${VIDEOS}/a.mp4?x=api_key`,
+    );
   });
 });
 
@@ -310,6 +386,7 @@ describe("release-build configuration", () => {
     const result = await client(transport).sendAuthorizedBytes(
       session(),
       SEGMENT,
+      OPTIONS,
     );
 
     expect(kindOf(result)).toBe("TransportUnsafe");
@@ -319,7 +396,7 @@ describe("release-build configuration", () => {
   test("a recording transport with neither flag is refused too", async () => {
     const t = new Recording(undefined, undefined);
     expect(
-      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT)),
+      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
     ).toBe("TransportUnsafe");
     expect(t.requests).toHaveLength(0);
   });
@@ -327,7 +404,7 @@ describe("release-build configuration", () => {
   test("a transport that refuses redirects carries it", async () => {
     const t = new Recording(true, undefined);
     expect(
-      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT)),
+      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
     ).toBe("ok");
   });
 });
@@ -341,5 +418,19 @@ describe("isUrlOnSessionOrigin", () => {
     expect(isUrlOnSessionOrigin(SECURE, "https://media.example:443/a")).toBe(
       false,
     );
+  });
+});
+
+describe("isUrlUnderItemVideos", () => {
+  test("wants the item's own videos folder, in any case", () => {
+    expect(isUrlUnderItemVideos(PLAIN, SEGMENT, ITEM)).toBe(true);
+    expect(
+      isUrlUnderItemVideos(
+        PLAIN,
+        `${BASE}/videos/${ITEM.value.toUpperCase()}/main.m3u8`,
+        ITEM,
+      ),
+    ).toBe(true);
+    expect(isUrlUnderItemVideos(PLAIN, `${BASE}/Users/Me`, ITEM)).toBe(false);
   });
 });

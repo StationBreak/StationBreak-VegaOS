@@ -92,26 +92,20 @@ export function profileNames(
 }
 
 /**
- * Stream requests the repo has NO evidence for. Every flag is off by default, so a default URL is exactly the one the
- * reference sends (`SegmentContainer=ts`, audio asked for). They exist so the throwaway server can be asked, and are
- * named "unverified" so nothing can turn one on by accident or read one as supported. Evidence needed before the
- * names lose "unverified": an authenticated request to a Jellyfin 12 server that shows the playlist and segments come
- * back as asked (see the report of the change that added them).
+ * Stream request options beyond the reference's own URL. Off by default, so a default URL is exactly the one the
+ * reference sends (`SegmentContainer=ts`).
  */
-export interface HlsUnverified {
+export interface HlsOptions {
   /**
-   * Asks for fragmented MP4 segments (`SegmentContainer=mp4`) instead of MPEG-TS. The Vega media source was measured
-   * with fMP4 only, so the player wants this; whether the server honours the value, and whether it then puts an init
-   * segment in the media playlist (`#EXT-X-MAP`), is not documented in the repo.
+   * Asks for fragmented MP4 segments (`SegmentContainer=mp4`) instead of MPEG-TS. EVIDENCE: measured against a Jellyfin
+   * 12.4 server with forced transcode: the master and media playlists come back as asked (VOD, `#EXT-X-VERSION:7`, an
+   * `#EXT-X-MAP` init segment, `hls1/main/<n>.mp4` segments of 3 s, all URIs relative). The Vega media source takes
+   * fragmented MP4 only (docs/spikes/vega-player.md), so the player asks for it. Other server versions are not measured.
+   * Audio is always asked for. A source with no audio stream gives a video-only transcode whatever audio parameters are
+   * sent (measured: init segment with one H.264 track), so no special request shape is needed. The master's CODECS line
+   * is wrong (`avc1.424029` for High 4.1 video): read the codec from the init segment's avcC instead.
    */
-  readonly unverifiedFragmentedMp4?: boolean;
-  /**
-   * Leaves every audio parameter out of the request (`AudioCodec`, `AudioBitrate`, `MaxAudioChannels`,
-   * `TranscodingMaxAudioChannels`, `AudioStreamIndex`) and sets `AllowAudioStreamCopy=false`, in the hope of a stream
-   * with no audio track (the virtual device has no audio sink). Nothing in the repo says the server then omits the
-   * audio rather than choosing a default.
-   */
-  readonly unverifiedNoAudio?: boolean;
+  readonly fragmentedMp4?: boolean;
 }
 
 /**
@@ -158,9 +152,8 @@ export class HlsUrls implements StreamUrls {
     burnIn: number | null,
     limits: DeviceCapabilities,
     forceTranscode: boolean,
-    unverified: HlsUnverified = {},
+    options: HlsOptions = {},
   ): string {
-    const noAudio = unverified.unverifiedNoAudio === true;
     const h264 = limits.videoCodecs.find(
       (codec) => codec.codec === Codecs.H264,
     );
@@ -177,11 +170,9 @@ export class HlsUrls implements StreamUrls {
       url.param("PlaySessionId", this.playSession.value);
     }
     url.param("VideoCodec", Codecs.H264);
-    if (!noAudio) {
-      url.param("AudioCodec", transcodeAudio(limits));
-      url.param("MaxAudioChannels", limits.maxAudioChannels);
-      url.param("TranscodingMaxAudioChannels", limits.maxAudioChannels);
-    }
+    url.param("AudioCodec", transcodeAudio(limits));
+    url.param("MaxAudioChannels", limits.maxAudioChannels);
+    url.param("TranscodingMaxAudioChannels", limits.maxAudioChannels);
     if (h264 !== undefined) {
       url.param("MaxWidth", h264.maxWidth);
       url.param("MaxHeight", h264.maxHeight);
@@ -199,15 +190,15 @@ export class HlsUrls implements StreamUrls {
     }
     url.param("MaxStreamingBitrate", maxBitrate);
     url.param("VideoBitrate", Math.max(maxBitrate - AUDIO_RESERVE, 1));
-    if (!noAudio) url.param("AudioBitrate", AUDIO_RESERVE);
+    url.param("AudioBitrate", AUDIO_RESERVE);
     url.param(
       "SegmentContainer",
-      unverified.unverifiedFragmentedMp4 === true ? Codecs.MP4 : Codecs.TS,
+      options.fragmentedMp4 === true ? Codecs.MP4 : Codecs.TS,
     );
     url.param("BreakOnNonKeyFrames", "True");
     url.param("AllowVideoStreamCopy", !forceTranscode);
-    url.param("AllowAudioStreamCopy", !noAudio);
-    if (audio !== null && !noAudio) url.param("AudioStreamIndex", audio);
+    url.param("AllowAudioStreamCopy", true);
+    if (audio !== null) url.param("AudioStreamIndex", audio);
     if (burnIn !== null) {
       url.param("SubtitleStreamIndex", burnIn);
       url.param("SubtitleMethod", "Encode");

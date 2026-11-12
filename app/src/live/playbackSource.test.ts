@@ -12,9 +12,9 @@ describe("SyntheticPlaybackSource", () => {
     );
     expect(target).toMatchObject({
       kind: "hlsMse",
-      videoOnly: true,
       startOffsetMs: 61_000,
       headers: {},
+      sourceBufferType: expect.any(String),
     });
     if (target.kind !== "hlsMse") throw new Error("setup");
     expect(target.playlistUrl.startsWith(`${TEST_STREAM_ORIGIN}/`)).toBe(true);

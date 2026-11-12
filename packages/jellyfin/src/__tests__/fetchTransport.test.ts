@@ -395,3 +395,78 @@ describe("as bytes", () => {
     expect(paths).toEqual(["/redirect"]);
   });
 });
+
+describe("as bytes on a platform with no body stream", () => {
+  const URL_ASKED = "http://127.0.0.1:1/segment";
+  const PAYLOAD = new Uint8Array([1, 2, 3, 4]);
+
+  // React Native's fetch: no `body`, an `arrayBuffer()`, and the headers as sent.
+  function streamless(headers: Record<string, string>): typeof fetch {
+    return (() =>
+      Promise.resolve({
+        status: 200,
+        url: URL_ASKED,
+        type: "default",
+        redirected: false,
+        headers: new Headers(headers),
+        body: null,
+        arrayBuffer: () => Promise.resolve(PAYLOAD.buffer),
+      })) as unknown as typeof fetch;
+  }
+
+  const ask = (fetchImpl: typeof fetch, allow?: boolean, max = 100) =>
+    createFetchTransport(fetchImpl, {
+      allowBytesWithoutContentLength: allow,
+    }).send({
+      method: "GET",
+      url: URL_ASKED,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: max,
+      as: "bytes",
+    });
+
+  test("an answer with no Content-Length is refused by default", async () => {
+    expect(await ask(streamless({}))).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
+  });
+
+  test("an unusable Content-Length counts as none", async () => {
+    expect(await ask(streamless({ "Content-Length": "4abc" }))).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
+  });
+
+  test("with the option set, an answer with no Content-Length is read", async () => {
+    const result = await ask(streamless({}), true);
+    expect(result.kind).toBe("response");
+    if (result.kind !== "response") return;
+    expect(Array.from(result.bytes ?? [])).toEqual([1, 2, 3, 4]);
+  });
+
+  test("a Content-Length within the cap is read, whatever the option", async () => {
+    for (const allow of [undefined, false, true]) {
+      const result = await ask(streamless({ "Content-Length": "4" }), allow);
+      expect(result.kind).toBe("response");
+    }
+  });
+
+  test("a Content-Length past the cap is refused, whatever the option", async () => {
+    for (const allow of [undefined, false, true]) {
+      expect(await ask(streamless({ "Content-Length": "101" }), allow)).toEqual(
+        { kind: "tooLarge", status: 200 },
+      );
+    }
+  });
+
+  test("a body past the cap that the declared length did not show is refused after the read", async () => {
+    expect(await ask(streamless({ "Content-Length": "4" }), true, 3)).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
+  });
+});

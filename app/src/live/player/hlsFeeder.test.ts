@@ -6,6 +6,8 @@ import {
   startSegmentIndex,
   type FeederFetch,
   type FeederSink,
+  MAX_SEGMENT_DURATION_MS,
+  MAX_SEGMENTS,
 } from "./hlsFeeder";
 
 const BASE = "http://test.invalid/s/master.m3u8";
@@ -88,6 +90,36 @@ describe("parsePlaylist", () => {
       '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:4,\na.ts\n',
     ],
     ["a segment with no length", "#EXTM3U\na.ts\n"],
+    [
+      "encryption hidden behind a METHOD=NONE inside another value",
+      '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k?METHOD=NONE"\n#EXTINF:4,\na.ts\n',
+    ],
+    [
+      "a key with NONE and more attributes",
+      '#EXTM3U\n#EXT-X-KEY:METHOD=NONE,URI="k"\n#EXTINF:4,\na.ts\n',
+    ],
+    ["a key with no method", '#EXTM3U\n#EXT-X-KEY:URI="k"\n#EXTINF:4,\na.ts\n'],
+    [
+      "a key with an unterminated quote",
+      '#EXTM3U\n#EXT-X-KEY:METHOD=NONE,URI="k\n#EXTINF:4,\na.ts\n',
+    ],
+    [
+      "a map with a byte range",
+      '#EXTM3U\n#EXT-X-MAP:URI="i.mp4",BYTERANGE="10@0"\n#EXTINF:4,\na.ts\n',
+    ],
+    [
+      "a map whose URI only appears inside another attribute",
+      '#EXTM3U\n#EXT-X-MAP:XURI="i.mp4"\n#EXTINF:4,\na.ts\n',
+    ],
+    ["a segment of Infinity seconds", "#EXTM3U\n#EXTINF:Infinity,\na.ts\n"],
+    ["a segment of 1e999 seconds", "#EXTM3U\n#EXTINF:1e999,\na.ts\n"],
+    ["a negative segment length", "#EXTM3U\n#EXTINF:-4,\na.ts\n"],
+    ["a segment length with trailing text", "#EXTM3U\n#EXTINF:4abc,\na.ts\n"],
+    [
+      "a segment longer than the cap",
+      `#EXTM3U\n#EXTINF:${MAX_SEGMENT_DURATION_MS / 1000 + 1},\na.ts\n`,
+    ],
+    ["a huge segment length", `#EXTM3U\n#EXTINF:${"9".repeat(40)},\na.ts\n`],
   ])("refuses %s as a format error", (_name, text) => {
     expect(() => parsePlaylist(text, BASE)).toThrow(FeederError);
     try {
@@ -95,6 +127,34 @@ describe("parsePlaylist", () => {
     } catch (e) {
       expect((e as FeederError).kind).toBe("format");
     }
+  });
+
+  it("accepts the key tag that says no encryption, and a segment at exactly the cap", () => {
+    const text = `#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:${MAX_SEGMENT_DURATION_MS / 1000}.000000,\na.ts\n`;
+    expect(parsePlaylist(text, BASE)).toMatchObject({
+      kind: "media",
+      segments: [{ durationMs: MAX_SEGMENT_DURATION_MS }],
+    });
+  });
+
+  it("reads the map's URI and an EXTINF title", () => {
+    const text =
+      '#EXTM3U\n#EXT-X-MAP:URI="i.mp4"\n#EXTINF:3.003,a title, with a comma\na.mp4\n';
+    expect(parsePlaylist(text, BASE)).toEqual({
+      kind: "media",
+      initUrl: "http://test.invalid/s/i.mp4",
+      segments: [{ url: "http://test.invalid/s/a.mp4", durationMs: 3003 }],
+    });
+  });
+
+  it("refuses a playlist with more segments than the cap, and takes one with exactly the cap", () => {
+    const list = (n: number) =>
+      `#EXTM3U\n${Array.from({ length: n }, (_v, i) => `#EXTINF:3,\ns${i}.mp4`).join("\n")}\n`;
+    expect(() => parsePlaylist(list(MAX_SEGMENTS + 1), BASE)).toThrow(
+      FeederError,
+    );
+    const ok = parsePlaylist(list(MAX_SEGMENTS), BASE);
+    expect(ok.kind === "media" && ok.segments.length).toBe(MAX_SEGMENTS);
   });
 
   it("refuses a reference on another origin, so the headers never go there", () => {

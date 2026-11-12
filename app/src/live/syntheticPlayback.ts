@@ -1,4 +1,5 @@
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+import { platformFetch } from "./platformFetch";
 
 // DEBUG BUILDS ONLY. Plays the player spike's local test stream (vega-player-wt, `spike/player/server.js`, run with
 // `MEDIA_DIR=<dir> node server.js`; ffmpeg's `testsrc2` with a burned-in clock). 10.0.2.2 is the Vega Virtual Device's
@@ -27,9 +28,10 @@ export class SyntheticPlaybackSource implements PlaybackSource {
       kind: "hlsMse",
       playlistUrl: TEST_STREAM_PLAYLIST,
       headers: {},
+      // Loopback test server, debug builds only: the platform's own fetch, and no header at all.
+      fetch: platformFetch,
       sourceBufferType: TEST_STREAM_TYPE,
       startOffsetMs: start,
-      videoOnly: true,
     });
   }
 }

@@ -64,12 +64,17 @@ const CARD_TEXT = {
   none: "Playback isn't available for this channel yet.",
   stream: "This channel can't be played right now.",
   player: "The player stopped. Try another channel.",
+  audio: "This device can't play streams that have sound.",
+  audioDebug:
+    "This stream has sound, and the virtual device has no audio output. Use a stream with no audio track.",
   offAir: "Off air.",
   slate: "Station break. Back soon.",
 } as const;
 
-function cardFor(kind: PlayerErrorKind): Status {
-  return { kind: "card", text: CARD_TEXT[kind] };
+function cardFor(kind: PlayerErrorKind, debugBuild: boolean): Status {
+  const text =
+    kind === "audio" && debugBuild ? CARD_TEXT.audioDebug : CARD_TEXT[kind];
+  return { kind: "card", text };
 }
 
 interface Banner {
@@ -83,11 +88,6 @@ const realTimers = {
   clear: (handle: unknown): void =>
     clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
-
-const fetchForFeeder = (
-  url: string,
-  init: { readonly headers: Readonly<Record<string, string>> },
-) => fetch(url, { headers: { ...init.headers } });
 
 export function LiveScreen(props: LiveScreenProps) {
   const { run, playback, onLeave, onDebugResults, testStream } = props;
@@ -119,14 +119,13 @@ export function LiveScreen(props: LiveScreenProps) {
   if (controller.current === null) {
     controller.current = new PlayerController<VideoPlayer>({
       platform: w3cPlatform,
-      fetch: fetchForFeeder,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       onPlayer: (p) =>
         setPlayer(p === null ? null : { id: ++playerIds.current, player: p }),
       onError: (kind) => {
         // Tuning the same channel again is a retry.
         airing.current = null;
-        setStatus(cardFor(kind));
+        setStatus(cardFor(kind, debugBuild));
       },
       onPlaying: () => setStatus({ kind: "playing" }),
       attachDelayMs: SURFACE_ATTACH_MS,
@@ -207,7 +206,7 @@ export function LiveScreen(props: LiveScreenProps) {
           () => {
             if (tuneToken.current !== token) return;
             airing.current = null;
-            setStatus(cardFor("stream"));
+            setStatus(cardFor("stream", debugBuild));
           },
         );
       }
@@ -222,7 +221,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }, wait);
       }
     },
-    [showBanner, refreshDays],
+    [showBanner, refreshDays, debugBuild],
   );
   playAirRef.current = playAir;
 

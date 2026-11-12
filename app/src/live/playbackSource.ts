@@ -14,6 +14,17 @@ export type NoPlaybackReason =
   /** The server has no stream the device can play for this item. */
   | "noStream";
 
+/** The source buffer's type, and whether it takes an audio track. */
+export interface SourceBufferChoice {
+  readonly type: string;
+  readonly hasAudio: boolean;
+}
+
+/** Chooses the source buffer's type from the init segment; throws when the segment cannot be played. */
+export type SourceBufferFromInit = (
+  initSegment: ArrayBuffer,
+) => SourceBufferChoice;
+
 export type PlaybackTarget =
   | {
       readonly kind: "hlsMse";
@@ -22,17 +33,19 @@ export type PlaybackTarget =
       /** Sent by the feeder with every request. May hold a credential: never log. */
       readonly headers: Readonly<Record<string, string>>;
       /**
-       * How to fetch the playlist and the segments, when the platform's `fetch` is not it. A signed-in server stream sets
-       * this: the fetch carries the session's token inside the Jellyfin client and the app never holds it, so `headers`
-       * stays empty.
+       * How to fetch the playlist and the segments. Required, so no target can fall back to a `fetch` that would send
+       * `headers` to wherever a playlist points: a signed-in server stream's fetch carries the session's token inside the
+       * Jellyfin client and the app never holds it, so its `headers` stay empty; the debug test stream uses the
+       * platform's `fetch` (`platformFetch.ts`).
        */
-      readonly fetch?: FeederFetch;
-      /** The MIME type (with codecs) for the source buffer. */
-      readonly sourceBufferType: string;
+      readonly fetch: FeederFetch;
+      /**
+       * The MIME type (with codecs) for the source buffer: fixed for a stream whose tracks are known, or chosen from the
+       * stream's own init segment, the first thing the feeder appends, for one whose tracks are not (a server stream).
+       */
+      readonly sourceBufferType: string | SourceBufferFromInit;
       /** Where in the media to start the picture. */
       readonly startOffsetMs: number;
-      /** No audio track in the stream (the virtual device has no audio sink). */
-      readonly videoOnly: boolean;
     }
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 

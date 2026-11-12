@@ -1,10 +1,5 @@
-import {
-  FeederError,
-  runFeeder,
-  type FeederFetch,
-  type FeederSink,
-} from "./hlsFeeder";
-import type { PlaybackTarget } from "../playbackSource";
+import { FeederError, runFeeder, type FeederSink } from "./hlsFeeder";
+import type { PlaybackTarget, SourceBufferChoice } from "../playbackSource";
 
 // Owns one player at a time: creates it, points it at a stream through a media source fed by `runFeeder`, and releases
 // it on `stop` or when the next `start` replaces it. No React or Vega imports: the platform's player is passed in (see
@@ -45,12 +40,14 @@ export interface PlayerPlatform<P extends PlayerLike> {
   createObjectUrl(source: MediaSourceLike): string;
 }
 
-/** `stream`: the feed failed (network, a missing part, a stream the app cannot play). `player`: the player itself did. */
-export type PlayerErrorKind = "stream" | "player";
+/**
+ * `stream`: the feed failed (network, a missing part, a stream the app cannot play). `player`: the player itself did.
+ * `audio`: the stream carries sound and the platform refused it (the buffer for it, or the player once it had it).
+ */
+export type PlayerErrorKind = "stream" | "player" | "audio";
 
 export interface PlayerControllerDeps<P extends PlayerLike> {
   readonly platform: PlayerPlatform<P>;
-  readonly fetch: FeederFetch;
   readonly sleep: (ms: number) => Promise<void>;
   /** The player to draw, or null when there is none. Called on the JS thread, in order. */
   readonly onPlayer: (player: P | null) => void;
@@ -121,8 +118,12 @@ export class PlayerController<P extends PlayerLike> {
     await this.deps.sleep(this.deps.attachDelayMs);
     if (stale()) return;
 
+    // Whether the stream the source buffer was opened for carries audio; known once the init segment is in.
+    let carriesAudio = false;
     player.addEventListener("error", () => {
-      if (!stale()) this.deps.onError("player");
+      // UNVERIFIED: that the platform's refusal of a sound track arrives as a player error. It is the only signal there is
+      // after the buffer was accepted; an error on a stream with sound is therefore reported as the sound's.
+      if (!stale()) this.deps.onError(carriesAudio ? "audio" : "player");
     });
     player.addEventListener("playing", () => {
       if (!stale()) this.deps.onPlaying?.();
@@ -142,11 +143,23 @@ export class PlayerController<P extends PlayerLike> {
     }
 
     let buffer: SourceBufferLike | null = null;
+    let audioRefused = false;
     const sink: FeederSink = {
       append: async (data) => {
         if (buffer === null) {
+          // The first thing appended is the init segment; a server stream's buffer type is read from it.
+          const choice: SourceBufferChoice =
+            typeof target.sourceBufferType === "string"
+              ? { type: target.sourceBufferType, hasAudio: false }
+              : target.sourceBufferType(data);
+          carriesAudio = choice.hasAudio;
           if (mediaSource.readyState !== "open") await opened;
-          buffer = mediaSource.addSourceBuffer(target.sourceBufferType);
+          try {
+            buffer = mediaSource.addSourceBuffer(choice.type);
+          } catch (e) {
+            audioRefused = choice.hasAudio;
+            throw e;
+          }
         }
         const ready = buffer;
         await new Promise<void>((resolve, reject) => {
@@ -163,7 +176,7 @@ export class PlayerController<P extends PlayerLike> {
 
     try {
       await runFeeder({
-        fetch: target.fetch ?? this.deps.fetch,
+        fetch: target.fetch,
         sink,
         playlistUrl: target.playlistUrl,
         headers: target.headers,
@@ -183,7 +196,13 @@ export class PlayerController<P extends PlayerLike> {
       });
     } catch (e) {
       if (!stale()) {
-        this.deps.onError(e instanceof FeederError ? "stream" : "player");
+        this.deps.onError(
+          audioRefused
+            ? "audio"
+            : e instanceof FeederError
+              ? "stream"
+              : "player",
+        );
       }
     }
   }

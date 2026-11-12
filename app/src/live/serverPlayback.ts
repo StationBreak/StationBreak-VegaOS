@@ -11,12 +11,17 @@ import {
 import { HlsUrls, MAX_BODY_BYTES } from "@stationbreak/jellyfin";
 import type { FeederFetch, FeederResponse } from "./player/hlsFeeder";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+import { sourceBufferChoiceFor } from "./initSegment";
 import { VEGA_CAPABILITIES } from "./vegaCapabilities";
 
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the feeder a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
-// header. The client refuses any URL off the session's origin, any redirect and any answer past its size cap.
+// header. The client refuses any URL off the session's origin or off the item's own video path, strips any `api_key`
+// from a URL, and refuses any answer past its size cap.
+//
+// The session is bound when a stream is described: a fetch made after the signed-in session is no longer that exact
+// session (sign-out, a new sign-in) sends nothing, and the transcode is not asked to stop with a session that is gone.
 //
 // Privacy: nothing the server says (a URL, a title, an error text) is logged or put in an error; every failure here is a
 // fixed `none` reason or a thrown fixed error for the feeder to turn into fixed text.
@@ -28,28 +33,17 @@ export interface ServerMedia {
   authorizedBytes(
     session: Session,
     url: string,
-    maxBytes?: number,
+    options: { readonly item: ItemId; readonly maxBytes?: number },
   ): Promise<ServerResult<Uint8Array>>;
 }
 
 export interface ServerPlaybackOptions {
   /**
-   * Ask the server for a stream with no audio (the Vega Virtual Device has no audio sink, so an audio track in the
-   * media source would not play). The wiring sets it for debug builds only, as `VIRTUAL_DEVICE_VIDEO_ONLY`. UNVERIFIED:
-   * see `HlsUnverified.unverifiedNoAudio`.
+   * Called (at most once) when the server says the session has expired, while describing a stream or fetching one. The
+   * wiring signs out through the session service, as it does for an expired session during a load.
    */
-  readonly videoOnly: boolean;
+  readonly onSessionExpired?: () => void;
 }
-
-/**
- * The type the media source buffer is opened with. UNVERIFIED GUESSES: H.264 High 4.1 and (with audio) AAC-LC. The media
- * source wants the codecs of the segments the server really sends, which no fixture in the repo shows; the spike's
- * clip was Main 3.0 (`avc1.4d401e`). If the server's init segment differs and the player refuses the buffer, the card
- * "This channel can't be played right now." shows; the fix is to read the codec from the init segment's `avcC`.
- */
-export const SERVER_TYPE_VIDEO_ONLY = 'video/mp4; codecs="avc1.640029"';
-export const SERVER_TYPE_WITH_AUDIO =
-  'video/mp4; codecs="avc1.640029,mp4a.40.2"';
 
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
@@ -96,6 +90,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     readonly playSession: PlaySessionId;
   } | null = null;
 
+  private expiredSignalled = false;
+
   /**
    * `currentSession` is asked for the session at every call, so a sign-out is seen at once: a fetch after it gets nothing
    * and fails.
@@ -103,7 +99,7 @@ export class ServerPlaybackSource implements PlaybackSource {
   constructor(
     private readonly media: ServerMedia,
     private readonly currentSession: () => Session | null,
-    private readonly options: ServerPlaybackOptions,
+    private readonly options: ServerPlaybackOptions = {},
   ) {}
 
   async describe(id: string, offsetMs: number): Promise<PlaybackTarget> {
@@ -123,7 +119,14 @@ export class ServerPlaybackSource implements PlaybackSource {
       item,
       playbackRequest(VEGA_CAPABILITIES, 0n, null, null, false),
     );
-    if (info.kind !== "ok") return { kind: "none", reason: "noStream" };
+    if (info.kind !== "ok") {
+      if (info.error.kind === "SessionExpired") this.expired();
+      return { kind: "none", reason: "noStream" };
+    }
+    // The answer came back after a sign-out: nothing from it is used.
+    if (this.currentSession() !== session) {
+      return { kind: "none", reason: "noSession" };
+    }
     const { sources, playSessionId } = info.value;
     const source = sources.find((s) => s.supportsTranscoding) ?? sources[0];
     if (source === undefined) return { kind: "none", reason: "noStream" };
@@ -135,20 +138,17 @@ export class ServerPlaybackSource implements PlaybackSource {
       info.value.itemId,
       playSessionId,
     ).hls(source, null, null, VEGA_CAPABILITIES, false, {
-      // The media source takes fragmented MP4 (measured in the spike); TS in the media source is not.
-      unverifiedFragmentedMp4: true,
-      unverifiedNoAudio: this.options.videoOnly,
+      // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
+      fragmentedMp4: true,
     });
     return {
       kind: "hlsMse",
       playlistUrl,
       headers: {},
-      fetch: this.fetchFor(),
-      sourceBufferType: this.options.videoOnly
-        ? SERVER_TYPE_VIDEO_ONLY
-        : SERVER_TYPE_WITH_AUDIO,
+      fetch: this.fetchFor(session, info.value.itemId),
+      // The buffer is opened for the tracks the init segment really has (video only, or video and audio).
+      sourceBufferType: sourceBufferChoiceFor,
       startOffsetMs: Math.max(0, offsetMs),
-      videoOnly: this.options.videoOnly,
     };
   }
 
@@ -156,11 +156,24 @@ export class ServerPlaybackSource implements PlaybackSource {
     this.stopPrevious();
   }
 
-  /** Tells the server to stop the transcode of the last stream, once and without waiting. The answer is ignored. */
+  private expired(): void {
+    if (this.expiredSignalled) return;
+    this.expiredSignalled = true;
+    try {
+      this.options.onSessionExpired?.();
+    } catch {
+      // Signing out is the wiring's; a failure there changes nothing here.
+    }
+  }
+
+  /**
+   * Tells the server to stop the transcode of the last stream, once and without waiting. The answer is ignored. Skipped
+   * when the session that started it is no longer the signed-in one: its token is not ours to use any more.
+   */
   private stopPrevious(): void {
     const last = this.lastEncoding;
     this.lastEncoding = null;
-    if (last === null) return;
+    if (last === null || this.currentSession() !== last.session) return;
     try {
       this.media.stopEncoding(last.session, last.playSession).catch(() => {
         // Best effort: the server also reaps an idle transcode.
@@ -170,22 +183,22 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
-  private fetchFor(): FeederFetch {
+  private fetchFor(bound: Session, item: ItemId): FeederFetch {
     return async (url): Promise<FeederResponse> => {
-      const session = this.currentSession();
-      if (session === null) throw new NoAnswer();
+      // Only the session this stream was described for: not a later one, and none after a sign-out.
+      if (this.currentSession() !== bound) throw new NoAnswer();
       const playlist = isPlaylist(url);
       let answer: ServerResult<Uint8Array>;
       try {
-        answer = await this.media.authorizedBytes(
-          session,
-          url,
-          playlist ? MAX_BODY_BYTES : undefined,
-        );
+        answer = await this.media.authorizedBytes(bound, url, {
+          item,
+          maxBytes: playlist ? MAX_BODY_BYTES : undefined,
+        });
       } catch {
         throw new NoAnswer();
       }
       if (answer.kind === "failure") {
+        if (answer.error.kind === "SessionExpired") this.expired();
         const status = NOT_OK_STATUS.get(answer.error.kind);
         if (status === undefined) throw new NoAnswer();
         return {

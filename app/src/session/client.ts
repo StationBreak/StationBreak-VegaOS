@@ -66,6 +66,9 @@ export function debugClientOptions(
  *   sign in there anyway), until the stick measurements listed in issue #46 exist. Do not set it for a release build
  *   before then. It only lets token calls (libraries, items) go; it never lets a password or Quick Connect secret in a
  *   body go.
+ *   What it does NOT promise: the transport follows redirects and they are noticed only afterwards, so a SAME-origin
+ *   3xx re-sends `Authorization` to the same server before the call is failed as redirected. Only the cross-origin
+ *   drop was measured. That is part of the same release blocker (#46).
  */
 export function createAppTransport(
   fetchImpl: typeof fetch = globalThis.fetch,

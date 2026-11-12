@@ -66,6 +66,8 @@ class FakePlayer implements PlayerLike {
 
 class FakeMediaSource implements MediaSourceLike {
   static byUrl = new Map<string, FakeMediaSource>();
+  /** Buffer types containing this are refused, as a platform that cannot take the codec does. */
+  static refuse: string | null = null;
   readyState = "closed";
   ended = false;
   appended: string[] = [];
@@ -81,6 +83,12 @@ class FakeMediaSource implements MediaSourceLike {
   }
   addSourceBuffer(type: string) {
     this.log.push(`ms.addSourceBuffer ${type}`);
+    if (
+      FakeMediaSource.refuse !== null &&
+      type.includes(FakeMediaSource.refuse)
+    ) {
+      throw new Error("NotSupportedError http://x");
+    }
     const appended = this.appended;
     const done: (() => void)[] = [];
     return {
@@ -144,14 +152,26 @@ function setup(options: { failInit?: boolean; failDeinit?: boolean } = {}) {
   };
   const controller = new PlayerController<FakePlayer>({
     platform,
-    fetch: fetchFn,
     sleep: () => Promise.resolve(),
     onPlayer: (p) => drawn.push(p),
     onError: (k) => errors.push(k),
     attachDelayMs: 0,
   });
+  const target = (
+    startOffsetMs = 0,
+    extra: Partial<Extract<PlaybackTarget, { kind: "hlsMse" }>> = {},
+  ): Extract<PlaybackTarget, { kind: "hlsMse" }> => ({
+    kind: "hlsMse",
+    playlistUrl: URL_,
+    headers: {},
+    fetch: fetchFn,
+    sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
+    startOffsetMs,
+    ...extra,
+  });
   return {
     controller,
+    target,
     log,
     players,
     sources,
@@ -167,15 +187,8 @@ function setup(options: { failInit?: boolean; failDeinit?: boolean } = {}) {
   };
 }
 
-const target = (
-  startOffsetMs = 0,
-): Extract<PlaybackTarget, { kind: "hlsMse" }> => ({
-  kind: "hlsMse",
-  playlistUrl: URL_,
-  headers: {},
-  sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
-  startOffsetMs,
-  videoOnly: true,
+afterEach(() => {
+  FakeMediaSource.refuse = null;
 });
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
@@ -183,7 +196,7 @@ const settle = () => new Promise<void>((r) => setTimeout(r, 20));
 describe("PlayerController", () => {
   it("listens for sourceopen before it sets src, then feeds init and segments in order", async () => {
     const t = setup();
-    t.controller.start(target());
+    t.controller.start(t.target());
     await settle();
     expect(t.log.indexOf("ms.listen")).toBeGreaterThan(-1);
     expect(t.log.indexOf("ms.listen")).toBeLessThan(t.log.indexOf("p1.src"));
@@ -195,7 +208,7 @@ describe("PlayerController", () => {
 
   it("seeks to the offset once the first segment is in", async () => {
     const t = setup();
-    t.controller.start(target(5000));
+    t.controller.start(t.target(5000));
     await settle();
     expect(t.players[0].currentTime).toBe(5);
     expect(t.sources[0].appended).toEqual(["init.mp4", "seg1.m4s"]);
@@ -204,7 +217,7 @@ describe("PlayerController", () => {
   it("reports a missing segment as a stream error and stops asking", async () => {
     const t = setup();
     t.setStatus({ "seg0.m4s": 404 });
-    t.controller.start(target());
+    t.controller.start(t.target());
     await settle();
     expect(t.errors).toEqual(["stream"]);
     expect(t.requests).toEqual(["media.m3u8", "init.mp4", "seg0.m4s"]);
@@ -212,13 +225,13 @@ describe("PlayerController", () => {
 
   it("reports a player error event once, and a failed initialize as a player error", async () => {
     const t = setup();
-    t.controller.start(target());
+    t.controller.start(t.target());
     await settle();
     t.players[0].emit("error");
     expect(t.errors).toEqual(["player"]);
 
     const failing = setup({ failInit: true });
-    failing.controller.start(target());
+    failing.controller.start(failing.target());
     await settle();
     expect(failing.errors).toEqual(["player"]);
     expect(failing.drawn).toEqual([]);
@@ -227,7 +240,7 @@ describe("PlayerController", () => {
   it("stop releases the player, hides it, and sends no request after it", async () => {
     const t = setup();
     const release = t.hold();
-    t.controller.start(target());
+    t.controller.start(t.target());
     await settle();
     expect(t.requests).toEqual(["media.m3u8"]);
     const stopped = t.controller.stop();
@@ -244,9 +257,9 @@ describe("PlayerController", () => {
   it("releases the first player before it makes the second, and only the second feeds", async () => {
     const t = setup();
     const release = t.hold();
-    t.controller.start(target());
+    t.controller.start(t.target());
     await settle();
-    t.controller.start(target(4000));
+    t.controller.start(t.target(4000));
     release();
     await settle();
     expect(t.log.indexOf("p1.deinitialize")).toBeLessThan(
@@ -259,7 +272,7 @@ describe("PlayerController", () => {
 
   it("releases a player whose initialize was overtaken by a stop", async () => {
     const t = setup();
-    t.controller.start(target());
+    t.controller.start(t.target());
     await t.controller.stop();
     await settle();
     expect(t.requests).toEqual([]);
@@ -268,10 +281,87 @@ describe("PlayerController", () => {
 
   it("survives a player that fails to release, and a second stop", async () => {
     const t = setup({ failDeinit: true });
-    t.controller.start(target());
+    t.controller.start(t.target());
     await settle();
     await expect(t.controller.stop()).resolves.toBeUndefined();
     await expect(t.controller.stop()).resolves.toBeUndefined();
     expect(t.errors).toEqual([]);
+  });
+
+  describe("a source buffer type chosen from the init segment", () => {
+    const WITH_SOUND = 'video/mp4; codecs="avc1.640029,mp4a.40.2"';
+    const SILENT = 'video/mp4; codecs="avc1.640029"';
+
+    it("opens the buffer with the type chosen from the first thing appended, the init segment", async () => {
+      const t = setup();
+      const seen: string[] = [];
+      t.controller.start(
+        t.target(0, {
+          sourceBufferType: (data) => {
+            seen.push(new TextDecoder().decode(new Uint8Array(data)));
+            return { type: SILENT, hasAudio: false };
+          },
+        }),
+      );
+      await settle();
+      expect(seen).toEqual(["init.mp4"]);
+      expect(t.log).toContain(`ms.addSourceBuffer ${SILENT}`);
+      expect(t.sources[0].appended).toEqual([
+        "init.mp4",
+        "seg0.m4s",
+        "seg1.m4s",
+      ]);
+      expect(t.errors).toEqual([]);
+    });
+
+    it("a stream with sound that the platform's buffer refuses is an audio error, not a stream one", async () => {
+      const t = setup();
+      FakeMediaSource.refuse = "mp4a";
+      t.controller.start(
+        t.target(0, {
+          sourceBufferType: () => ({ type: WITH_SOUND, hasAudio: true }),
+        }),
+      );
+      await settle();
+      expect(t.errors).toEqual(["audio"]);
+    });
+
+    it("a player error after a stream with sound was accepted is reported as the sound's", async () => {
+      const t = setup();
+      t.controller.start(
+        t.target(0, {
+          sourceBufferType: () => ({ type: WITH_SOUND, hasAudio: true }),
+        }),
+      );
+      await settle();
+      t.players[0].emit("error");
+      expect(t.errors).toEqual(["audio"]);
+    });
+
+    it("a player error on a silent stream stays a player error", async () => {
+      const t = setup();
+      t.controller.start(
+        t.target(0, {
+          sourceBufferType: () => ({ type: SILENT, hasAudio: false }),
+        }),
+      );
+      await settle();
+      t.players[0].emit("error");
+      expect(t.errors).toEqual(["player"]);
+    });
+
+    it("an init segment that cannot be read is a stream error, and nothing more is fetched", async () => {
+      const t = setup();
+      t.controller.start(
+        t.target(0, {
+          sourceBufferType: () => {
+            throw new Error("unreadable http://x");
+          },
+        }),
+      );
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      expect(t.requests).toEqual(["media.m3u8", "init.mp4"]);
+    });
   });
 });

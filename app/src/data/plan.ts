@@ -17,7 +17,7 @@ import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResol
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ProgramInfo } from "../guide/guideModel";
 import { followingDays, type DaysAt } from "./liveDays";
-import { describerFor } from "./titles";
+import { describerFor, displayText } from "./titles";
 import {
   epochNumber,
   epochStart,
@@ -95,9 +95,10 @@ function nowPlayingOf(
     return null;
   }
   const { block } = day.day.whatsOn(nowMs, 0);
-  return block.content.kind === "Program"
-    ? (names.get(block.content.itemId) ?? null)
-    : null;
+  if (block.content.kind !== "Program") return null;
+  // A name is server text: shown through `displayText`, like every other title.
+  const name = names.get(block.content.itemId);
+  return name === undefined ? null : displayText(name);
 }
 
 /** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */

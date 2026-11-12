@@ -115,9 +115,45 @@ export type ParsedPlaylist =
       readonly segments: readonly Segment[];
     };
 
-function attribute(line: string, name: string): string | null {
-  const match = new RegExp(`${name}="([^"]*)"`).exec(line);
-  return match === null ? null : match[1];
+/** The longest segment the feeder will plan on (a server's target duration is a few seconds; this is generous). */
+export const MAX_SEGMENT_DURATION_MS = 60_000;
+/** The most segments in one playlist: 20 000 of 3 s is over 16 hours. A longer list is not one this app plays. */
+export const MAX_SEGMENTS = 20_000;
+
+/**
+ * The attributes of an `#EXT-X-...:` tag line, `NAME=value` pairs separated by commas, a quoted value being able to hold
+ * commas. Null when the list is malformed (a bare name, an unterminated quote, a repeated name), so that nothing is
+ * guessed from it. Names are upper-cased; a quoted value is returned without its quotes.
+ */
+function attributes(list: string): ReadonlyMap<string, string> | null {
+  const out = new Map<string, string>();
+  let at = 0;
+  while (at < list.length) {
+    const eq = list.indexOf("=", at);
+    if (eq <= at) return null;
+    const name = list.slice(at, eq);
+    if (!/^[A-Za-z0-9-]+$/.test(name)) return null;
+    let value: string;
+    if (list[eq + 1] === '"') {
+      const close = list.indexOf('"', eq + 2);
+      if (close < 0) return null;
+      value = list.slice(eq + 2, close);
+      at = close + 1;
+    } else {
+      const comma = list.indexOf(",", eq + 1);
+      const end = comma < 0 ? list.length : comma;
+      value = list.slice(eq + 1, end);
+      at = end;
+    }
+    const key = name.toUpperCase();
+    if (out.has(key)) return null;
+    out.set(key, value);
+    if (at < list.length) {
+      if (list[at] !== ",") return null;
+      at++;
+    }
+  }
+  return out;
 }
 
 /**
@@ -148,24 +184,35 @@ export function parsePlaylist(text: string, baseUrl: string): ParsedPlaylist {
   const segments: Segment[] = [];
   for (const line of lines) {
     if (line.startsWith("#EXT-X-MAP:")) {
-      if (line.includes("BYTERANGE")) throw new FeederError("format");
-      const uri = attribute(line, "URI");
-      if (uri === null) throw new FeederError("format");
+      const map = attributes(line.slice("#EXT-X-MAP:".length));
+      const uri = map?.get("URI");
+      // A byte range makes the init segment part of a file: not supported.
+      if (map === null || uri === undefined || map.has("BYTERANGE")) {
+        throw new FeederError("format");
+      }
       initUrl = local(uri);
     } else if (line.startsWith("#EXT-X-BYTERANGE")) {
       throw new FeederError("format");
-    } else if (
-      line.startsWith("#EXT-X-KEY:") &&
-      !line.includes("METHOD=NONE")
-    ) {
-      throw new FeederError("format");
-    } else if (line.startsWith("#EXTINF:")) {
-      const seconds = Number.parseFloat(line.slice("#EXTINF:".length));
-      if (!Number.isFinite(seconds) || seconds < 0)
+    } else if (line.startsWith("#EXT-X-KEY:")) {
+      // Only "no encryption" is played, and only when the tag says so by itself: a `METHOD=NONE` text inside another
+      // attribute's value is not it.
+      const key = attributes(line.slice("#EXT-X-KEY:".length));
+      if (key === null || key.size !== 1 || key.get("METHOD") !== "NONE") {
         throw new FeederError("format");
-      pending = Math.round(seconds * 1000);
+      }
+    } else if (line.startsWith("#EXTINF:")) {
+      // A decimal number of seconds, then an optional title after a comma: nothing like `1e999`, `Infinity` or a sign.
+      const match = /^#EXTINF:(\d{1,6}(?:\.\d{1,9})?)(?:,.*)?$/.exec(line);
+      if (match === null) throw new FeederError("format");
+      const ms = Math.round(Number.parseFloat(match[1]) * 1000);
+      if (!Number.isFinite(ms) || ms > MAX_SEGMENT_DURATION_MS) {
+        throw new FeederError("format");
+      }
+      pending = ms;
     } else if (line !== "" && !line.startsWith("#")) {
-      if (pending === null) throw new FeederError("format");
+      if (pending === null || segments.length >= MAX_SEGMENTS) {
+        throw new FeederError("format");
+      }
       segments.push({ url: local(line), durationMs: pending });
       pending = null;
     }

@@ -17,6 +17,12 @@ describe("displayText", () => {
     expect(text).toBe("ab cd ef gh");
   });
 
+  it("takes out the Arabic letter mark and the interlinear annotation characters", () => {
+    expect(displayText("ab\u061ccd\ufff9ef\ufffag\ufffbh")).toBe(
+      "ab cd ef g h",
+    );
+  });
+
   it("is null for nothing visible", () => {
     expect(displayText("")).toBeNull();
     expect(displayText(" \n\t​ ")).toBeNull();

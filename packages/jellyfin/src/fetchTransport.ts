@@ -97,22 +97,28 @@ function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
 }
 
 /**
- * A response's body read whole as bytes, never decoded, stopping as soon as it passes `maxBytes`. Where the platform has
- * no readable stream the declared length is checked first and the buffer after; the LIMIT of [readByText] applies: a
- * chunked answer with no usable `Content-Length` is buffered before the check there.
+ * A response's body read whole as bytes, never decoded, stopping as soon as it passes `maxBytes`.
+ *
+ * Where the platform has no readable stream (React Native's `fetch` has none) nothing can stop a read part way, so the
+ * cap can only be enforced from the declared `Content-Length`, before the body is read. An answer with no usable
+ * `Content-Length` (chunked) could be any size and would be buffered whole before a length check, so it is refused
+ * (`tooLarge`) unless `allowWithoutLength` is set. RESIDUAL even then: a `Content-Length` that understates the body,
+ * or a compressed body the platform expands, is buffered before the post-read check; a native read would close that.
  */
 async function readBytes(
   response: Response,
   maxBytes: number,
+  allowWithoutLength: boolean,
 ): Promise<RawResponse> {
   const reader = response.body?.getReader();
   if (reader === undefined) {
     const declared = response.headers.get("Content-Length");
-    if (declared !== null) {
-      const length = Number.parseInt(declared, 10);
-      if (Number.isFinite(length) && length > maxBytes) {
-        return { kind: "tooLarge", status: response.status };
-      }
+    const length =
+      declared !== null && /^\d+$/.test(declared.trim())
+        ? Number.parseInt(declared, 10)
+        : null;
+    if (length === null ? !allowWithoutLength : length > maxBytes) {
+      return { kind: "tooLarge", status: response.status };
     }
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > maxBytes) {
@@ -259,6 +265,7 @@ function sameUrl(a: string, b: string): boolean {
 async function interpret(
   response: Response,
   request: RawRequest,
+  allowBytesWithoutLength: boolean,
 ): Promise<RawResponse> {
   const status = response.status;
   const viaStatus = status >= REDIRECT_MIN && status <= REDIRECT_MAX;
@@ -281,7 +288,7 @@ async function interpret(
     };
   }
   return request.as === "bytes"
-    ? readBytes(response, request.maxBodyBytes)
+    ? readBytes(response, request.maxBodyBytes, allowBytesWithoutLength)
     : readWhole(response, request.maxBodyBytes);
 }
 
@@ -296,6 +303,14 @@ export interface FetchTransportOptions {
    * false.
    */
   readonly redirectsStripAuthorizationOnDevice?: boolean;
+  /**
+   * Whether a `bytes` answer with no usable `Content-Length` is read on a platform with no body stream. Default false:
+   * such an answer is refused (`tooLarge`), because the size cap cannot be enforced on it (see `readBytes`). Set it only
+   * once a measurement shows the server's segments come without a length, and accept the residual described there.
+   * MEASURED: Jellyfin 12.4 serves fMP4 segments with `Content-Length` (e.g. 142461 bytes, `video/mp4`), not chunked, so
+   * refusing a length-less answer is safe as the default.
+   */
+  readonly allowBytesWithoutContentLength?: boolean;
 }
 
 /**
@@ -349,7 +364,11 @@ export function createFetchTransport(
           // seen for a `max-age` 200 or a 301 (docs/spikes/vega-device-checks.md); a stick run is still owed.
           signal: controller.signal,
         });
-        return await interpret(response, request);
+        return await interpret(
+          response,
+          request,
+          options.allowBytesWithoutContentLength === true,
+        );
       } catch (error) {
         return { kind: "failure", why: whyOf(error) };
       } finally {

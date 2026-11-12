@@ -25,7 +25,11 @@ import {
 } from "@stationbreak/jellyfin";
 import { createAppTransport, createMediaServer } from "../session/client";
 import { runFeeder } from "./player/hlsFeeder";
-import { ServerPlaybackSource, type ServerMedia } from "./serverPlayback";
+import {
+  ServerPlaybackSource,
+  type ServerMedia,
+  type ServerPlaybackOptions,
+} from "./serverPlayback";
 
 const ITEM = "0123456789abcdef0123456789abcdef";
 const SERVER_ID = "fedcba9876543210fedcba9876543210";
@@ -45,6 +49,9 @@ function sessionOf(): Session {
     isAdministrator: false,
   } as unknown as Session;
 }
+
+// One session object, as the holder keeps one: the source compares sessions by identity.
+const SESSION = sessionOf();
 
 const SOURCE = mediaSource(
   mediaSourceId("src00001"),
@@ -93,6 +100,44 @@ function stubMedia(over: Partial<ServerMedia> = {}): {
   return { media, stopped, asked, urls };
 }
 
+function u32(n: number): number[] {
+  return [
+    Math.floor(n / 16_777_216) % 256,
+    Math.floor(n / 65_536) % 256,
+    Math.floor(n / 256) % 256,
+    n % 256,
+  ];
+}
+function box(type: string, ...parts: number[][]): number[] {
+  const body = parts.flat();
+  return [
+    ...u32(8 + body.length),
+    ...Array.from(type, (c) => c.charCodeAt(0)),
+    ...body,
+  ];
+}
+/** A synthetic init segment: High 4.1 video, and an AAC track when `withAudio`. */
+function initSegment(withAudio: boolean): ArrayBuffer {
+  const zeros = (n: number) => new Array<number>(n).fill(0);
+  const track = (entry: number[]) =>
+    box(
+      "trak",
+      box(
+        "mdia",
+        box("minf", box("stbl", box("stsd", zeros(4), u32(1), entry))),
+      ),
+    );
+  const video = box(
+    "avc1",
+    zeros(78),
+    box("avcC", [1, 0x64, 0x00, 0x29, 0xff, 0xe1, 0, 0]),
+  );
+  const audio = box("mp4a", zeros(28), box("esds", zeros(12)));
+  return new Uint8Array(
+    box("moov", track(video), ...(withAudio ? [track(audio)] : [])),
+  ).buffer;
+}
+
 function query(url: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const pair of url.split("?")[1].split("&")) {
@@ -105,9 +150,7 @@ function query(url: string): Map<string, string> {
 describe("ServerPlaybackSource.describe", () => {
   it("asks for the item and points the feeder at its master playlist on the session's origin, with no header", async () => {
     const { media, asked } = stubMedia();
-    const source = new ServerPlaybackSource(media, () => sessionOf(), {
-      videoOnly: false,
-    });
+    const source = new ServerPlaybackSource(media, () => SESSION);
     const target = await source.describe(ITEM, 61_000);
 
     expect(asked).toEqual([ITEM]);
@@ -119,8 +162,6 @@ describe("ServerPlaybackSource.describe", () => {
     expect(target.headers).toEqual({});
     expect(target.playlistUrl).not.toContain(TOKEN);
     expect(target.startOffsetMs).toBe(61_000);
-    expect(target.videoOnly).toBe(false);
-    expect(target.sourceBufferType).toContain("mp4a");
     const q = query(target.playlistUrl);
     expect(q.get("SegmentContainer")).toBe("mp4");
     expect(q.get("AudioCodec")).toBe("aac");
@@ -128,48 +169,54 @@ describe("ServerPlaybackSource.describe", () => {
     expect(q.has("StartTimeTicks")).toBe(false);
   });
 
-  it("video only leaves the audio out of the request and the buffer type", async () => {
+  it("opens the buffer for the tracks the init segment really has, not for a guess", async () => {
     const { media } = stubMedia();
-    const source = new ServerPlaybackSource(media, () => sessionOf(), {
-      videoOnly: true,
-    });
-    const target = await source.describe(ITEM, -5);
+    const target = await new ServerPlaybackSource(
+      media,
+      () => SESSION,
+    ).describe(ITEM, -5);
     if (target.kind !== "hlsMse") throw new Error("setup");
-    expect(target.videoOnly).toBe(true);
     expect(target.startOffsetMs).toBe(0);
-    expect(target.sourceBufferType).not.toContain("mp4a");
+    const choose = target.sourceBufferType;
+    if (typeof choose !== "function") throw new Error("not chosen from init");
+    expect(choose(initSegment(false))).toEqual({
+      type: 'video/mp4; codecs="avc1.640029"',
+      hasAudio: false,
+    });
+    expect(choose(initSegment(true))).toEqual({
+      type: 'video/mp4; codecs="avc1.640029,mp4a.40.2"',
+      hasAudio: true,
+    });
+    expect(() => choose(new ArrayBuffer(3))).toThrow();
+  });
+
+  it("asks for audio like any stream: no request variant drops it", async () => {
+    const { media } = stubMedia();
+    const target = await new ServerPlaybackSource(
+      media,
+      () => SESSION,
+    ).describe(ITEM, 0);
+    if (target.kind !== "hlsMse") throw new Error("setup");
     const q = query(target.playlistUrl);
-    expect(q.has("AudioCodec")).toBe(false);
-    expect(q.has("AudioBitrate")).toBe(false);
+    expect(q.get("AudioCodec")).toBe("aac");
+    expect(q.has("AudioBitrate")).toBe(true);
     expect(q.get("SegmentContainer")).toBe("mp4");
   });
 
   it("says nothing to play with no session, no item id, a refused request or no source", async () => {
     const { media } = stubMedia();
-    const options = { videoOnly: false };
     expect(
-      await new ServerPlaybackSource(media, () => null, options).describe(
-        ITEM,
-        0,
-      ),
+      await new ServerPlaybackSource(media, () => null).describe(ITEM, 0),
     ).toEqual({ kind: "none", reason: "noSession" });
     expect(
-      await new ServerPlaybackSource(
-        media,
-        () => sessionOf(),
-        options,
-      ).describe("", 0),
+      await new ServerPlaybackSource(media, () => SESSION).describe("", 0),
     ).toEqual({ kind: "none", reason: "noStream" });
     const refused: MediaServerError = { kind: "ServerError", causes: [] };
     const fails = stubMedia({
       playbackInfo: () => Promise.resolve(failure(refused)),
     }).media;
     expect(
-      await new ServerPlaybackSource(
-        fails,
-        () => sessionOf(),
-        options,
-      ).describe(ITEM, 0),
+      await new ServerPlaybackSource(fails, () => SESSION).describe(ITEM, 0),
     ).toEqual({ kind: "none", reason: "noStream" });
     const empty = stubMedia({
       playbackInfo: (_s, item) =>
@@ -185,11 +232,7 @@ describe("ServerPlaybackSource.describe", () => {
         ),
     }).media;
     expect(
-      await new ServerPlaybackSource(
-        empty,
-        () => sessionOf(),
-        options,
-      ).describe(ITEM, 0),
+      await new ServerPlaybackSource(empty, () => SESSION).describe(ITEM, 0),
     ).toEqual({ kind: "none", reason: "noStream" });
   });
 });
@@ -197,9 +240,7 @@ describe("ServerPlaybackSource.describe", () => {
 describe("ServerPlaybackSource transcodes", () => {
   it("stops the last stream's transcode when the next is asked for, and on release, once each", async () => {
     const { media, stopped } = stubMedia();
-    const source = new ServerPlaybackSource(media, () => sessionOf(), {
-      videoOnly: false,
-    });
+    const source = new ServerPlaybackSource(media, () => SESSION);
     await source.describe(ITEM, 0);
     expect(stopped).toEqual([]);
     await source.describe(ITEM, 0);
@@ -213,21 +254,120 @@ describe("ServerPlaybackSource transcodes", () => {
     const { media } = stubMedia({
       stopEncoding: () => Promise.reject(new Error("boom")),
     });
-    const source = new ServerPlaybackSource(media, () => sessionOf(), {
-      videoOnly: false,
-    });
+    const source = new ServerPlaybackSource(media, () => SESSION);
     await source.describe(ITEM, 0);
     expect(() => source.release()).not.toThrow();
     await Promise.resolve();
   });
 });
 
-async function fetcherOf(media: ServerMedia, session: () => Session | null) {
-  const source = new ServerPlaybackSource(media, session, {
-    videoOnly: false,
+describe("a session that is no longer the signed-in one", () => {
+  it("is not fetched with, and its transcode is not asked to stop", async () => {
+    const { media, stopped, urls } = stubMedia();
+    const first = sessionOf();
+    let held: Session | null = first;
+    const source = new ServerPlaybackSource(media, () => held);
+    const target = await source.describe(ITEM, 0);
+    if (target.kind !== "hlsMse") throw new Error("setup");
+
+    // A different sign-in (the same account, a new session object) takes the place of the first.
+    held = sessionOf();
+    await expect(
+      target.fetch(`${ORIGIN}/Videos/${ITEM}/main.m3u8`, { headers: {} }),
+    ).rejects.toThrow();
+    expect(urls).toEqual([]);
+
+    source.release();
+    expect(stopped).toEqual([]);
   });
+
+  it("is not stopped after a sign-out either", async () => {
+    const { media, stopped } = stubMedia();
+    let held: Session | null = sessionOf();
+    const source = new ServerPlaybackSource(media, () => held);
+    await source.describe(ITEM, 0);
+    held = null;
+    source.release();
+    expect(stopped).toEqual([]);
+  });
+
+  it("an answer to the stream request that arrives after a sign-out gives nothing to play", async () => {
+    let held: Session | null = sessionOf();
+    const { media } = stubMedia({
+      playbackInfo: (_s, item) => {
+        held = null;
+        return Promise.resolve(
+          ok(
+            playbackInfo(
+              item,
+              playSessionId("play-9"),
+              [SOURCE],
+              new HlsUrls(ADDRESS, item, null),
+            ),
+          ),
+        );
+      },
+    });
+    expect(
+      await new ServerPlaybackSource(media, () => held).describe(ITEM, 0),
+    ).toEqual({ kind: "none", reason: "noSession" });
+  });
+});
+
+describe("an expired session", () => {
+  const expiredAnswer = (): ServerMedia =>
+    stubMedia({
+      authorizedBytes: () =>
+        Promise.resolve(
+          failure({ kind: "SessionExpired", causes: [] } as MediaServerError),
+        ),
+    }).media;
+
+  it("seen while fetching signs out, once, however many fetches follow", async () => {
+    let signedOut = 0;
+    const fetchIt = await fetcherOf(expiredAnswer(), () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await fetchIt(`${ORIGIN}/b`, { headers: {} });
+    expect(signedOut).toBe(1);
+  });
+
+  it("seen while asking for the stream signs out and gives nothing to play", async () => {
+    let signedOut = 0;
+    const { media } = stubMedia({
+      playbackInfo: () =>
+        Promise.resolve(
+          failure({ kind: "SessionExpired", causes: [] } as MediaServerError),
+        ),
+    });
+    const target = await new ServerPlaybackSource(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    }).describe(ITEM, 0);
+    expect(target).toEqual({ kind: "none", reason: "noStream" });
+    expect(signedOut).toBe(1);
+  });
+
+  it("a sign-out that throws changes nothing", async () => {
+    const fetchIt = await fetcherOf(expiredAnswer(), () => SESSION, {
+      onSessionExpired: () => {
+        throw new Error("boom");
+      },
+    });
+    await expect(
+      fetchIt(`${ORIGIN}/a`, { headers: {} }),
+    ).resolves.toMatchObject({ status: 401 });
+  });
+});
+
+async function fetcherOf(
+  media: ServerMedia,
+  session: () => Session | null,
+  options: ServerPlaybackOptions = {},
+) {
+  const source = new ServerPlaybackSource(media, session, options);
   const target = await source.describe(ITEM, 0);
-  if (target.kind !== "hlsMse" || target.fetch === undefined) {
+  if (target.kind !== "hlsMse") {
     throw new Error("setup");
   }
   return target.fetch;
@@ -236,7 +376,7 @@ async function fetcherOf(media: ServerMedia, session: () => Session | null) {
 describe("the feeder's fetch", () => {
   it("hands a segment on as the bytes it got, and refuses to read it as text", async () => {
     const { media } = stubMedia();
-    const fetchIt = await fetcherOf(media, () => sessionOf());
+    const fetchIt = await fetcherOf(media, () => SESSION);
     const response = await fetchIt(`${ORIGIN}/Videos/${ITEM}/hls1/0.mp4`, {
       headers: {},
     });
@@ -251,12 +391,12 @@ describe("the feeder's fetch", () => {
     const caps: (number | undefined)[] = [];
     const text = new TextEncoder().encode("#EXTM3U\n");
     const { media } = stubMedia({
-      authorizedBytes: (_s, _u, max) => {
-        caps.push(max);
+      authorizedBytes: (_s, _u, o) => {
+        caps.push(o.maxBytes);
         return Promise.resolve(ok(text));
       },
     });
-    const fetchIt = await fetcherOf(media, () => sessionOf());
+    const fetchIt = await fetcherOf(media, () => SESSION);
     const playlist = await fetchIt(`${ORIGIN}/Videos/x/main.m3u8?a=1`, {
       headers: {},
     });
@@ -271,19 +411,17 @@ describe("the feeder's fetch", () => {
         authorizedBytes: () =>
           Promise.resolve(failure({ kind, causes: [] } as MediaServerError)),
       }).media;
-    const notFound = await fetcherOf(answer("NotFound"), () => sessionOf());
+    const notFound = await fetcherOf(answer("NotFound"), () => SESSION);
     expect(await notFound(`${ORIGIN}/a`, { headers: {} })).toMatchObject({
       ok: false,
       status: 404,
     });
-    const expired = await fetcherOf(answer("SessionExpired"), () =>
-      sessionOf(),
-    );
+    const expired = await fetcherOf(answer("SessionExpired"), () => SESSION);
     expect(await expired(`${ORIGIN}/a`, { headers: {} })).toMatchObject({
       ok: false,
       status: 401,
     });
-    const redirected = await fetcherOf(answer("Redirected"), () => sessionOf());
+    const redirected = await fetcherOf(answer("Redirected"), () => SESSION);
     await expect(
       redirected(`${ORIGIN}/a`, { headers: {} }),
     ).rejects.toMatchObject({ message: "No answer." });
@@ -318,6 +456,8 @@ describe("with the real client", () => {
     readonly redirectsStripAuthorizationAndAreReported = true;
     readonly seen: RawRequest[] = [];
     evilSegment = false;
+    keyed = false;
+    climbing = false;
     send(request: RawRequest): Promise<RawResponse> {
       this.seen.push(request);
       const path = request.url.slice(ORIGIN.length).split("?")[0];
@@ -348,12 +488,16 @@ describe("with the real client", () => {
             })
           : reply(MASTER);
       }
+      let media = MEDIA;
+      if (this.evilSegment) {
+        media = media.replace("hls1/main/1.mp4", "https://evil.example/1.mp4");
+      }
+      if (this.keyed) media = media.replace(/x=1/g, "x=1&api_key=SECRET");
+      if (this.climbing) {
+        media = media.replace("hls1/main/1.mp4", "../../Users/Me/1.mp4");
+      }
       const bytes = path.endsWith("main.m3u8")
-        ? new TextEncoder().encode(
-            this.evilSegment
-              ? MEDIA.replace("hls1/main/1.mp4", "https://evil.example/1.mp4")
-              : MEDIA,
-          )
+        ? new TextEncoder().encode(media)
         : new Uint8Array([
             path.endsWith("-1.mp4") ? 9 : path.endsWith("/0.mp4") ? 1 : 2,
           ]);
@@ -387,16 +531,14 @@ describe("with the real client", () => {
     const session = resumed.value;
     const media: ServerMedia = {
       ...stubMedia().media,
-      authorizedBytes: (s, u, m) => server.authorizedBytes(s, u, m),
+      authorizedBytes: (s, u, o) => server.authorizedBytes(s, u, o),
     };
-    return new ServerPlaybackSource(media, () => session, {
-      videoOnly: false,
-    });
+    return new ServerPlaybackSource(media, () => session);
   }
 
   async function feed(source: ServerPlaybackSource) {
     const target = await source.describe(ITEM, 6_500);
-    if (target.kind !== "hlsMse" || target.fetch === undefined) {
+    if (target.kind !== "hlsMse") {
       throw new Error("setup");
     }
     const appended: number[][] = [];
@@ -437,6 +579,32 @@ describe("with the real client", () => {
     }
   });
 
+  it("a playlist that puts the token in its URIs never gets it sent in a URL", async () => {
+    const transport = new Serving();
+    transport.keyed = true;
+    const { outcome } = await feed(await setup(transport));
+
+    expect(outcome).toBe("ended");
+    for (const request of transport.seen) {
+      expect(request.url).not.toMatch(/api_key/i);
+      expect(request.url).not.toContain("SECRET");
+    }
+  });
+
+  it("a playlist that climbs out of the item's folder reaches no other endpoint with the token", async () => {
+    const transport = new Serving();
+    transport.climbing = true;
+    await expect(feed(await setup(transport))).rejects.toMatchObject({
+      name: "FeederError",
+    });
+    // `/Users/Me` is the client's own binding call, not a byte fetch; no segment fetch may go there.
+    expect(
+      transport.seen.filter(
+        (r) => r.as === "bytes" && r.url.includes("/Users/"),
+      ),
+    ).toEqual([]);
+  });
+
   it("a segment on another origin is never requested, and the feed fails with fixed text", async () => {
     const transport = new Serving();
     transport.evilSegment = true;
@@ -465,13 +633,12 @@ describe("a release build", () => {
     const source = new ServerPlaybackSource(
       {
         ...stubMedia().media,
-        authorizedBytes: (s, u, m) => server.authorizedBytes(s, u, m),
+        authorizedBytes: (s, u, o) => server.authorizedBytes(s, u, o),
       },
-      () => sessionOf(),
-      { videoOnly: false },
+      () => SESSION,
     );
     const target = await source.describe(ITEM, 0);
-    if (target.kind !== "hlsMse" || target.fetch === undefined) {
+    if (target.kind !== "hlsMse") {
       throw new Error("setup");
     }
     await expect(

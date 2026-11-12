@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { errorText } from "./session/errorText";
 import {
@@ -10,6 +16,7 @@ import {
 } from "./session";
 import { SignInScreen } from "./signin";
 import {
+  displayText,
   ServerLineupSource,
   SyntheticLineupSource,
   type LineupResult,
@@ -64,22 +71,20 @@ async function loadFrom(
   });
 }
 
-// DEBUG BUILDS ONLY, named for what it is: the Vega Virtual Device has no audio sink, so a server stream played there is
-// asked for with no audio. Off in a release build. See `HlsUnverified.unverifiedNoAudio`: not yet shown to work.
-const VIRTUAL_DEVICE_VIDEO_ONLY: boolean = DEBUG_BUILD;
-
 // The live screen with what it plays, made once per lineup.
 const LiveRoute = (props: {
   run: LineupResult;
   media: ServerMedia;
   holder: SessionHolder;
+  /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
+  onSessionExpired: () => void;
   onLeave: () => void;
   onDebugResults?: () => void;
 }) => {
-  const { run, media, holder } = props;
+  const { run, media, holder, onSessionExpired } = props;
   const playback = useMemo(
-    () => playbackFor(run, media, holder),
-    [run, media, holder],
+    () => playbackFor(run, media, holder, onSessionExpired),
+    [run, media, holder, onSessionExpired],
   );
   return (
     <LiveScreen
@@ -99,10 +104,11 @@ function playbackFor(
   run: LineupResult,
   media: ServerMedia,
   holder: SessionHolder,
+  onSessionExpired: () => void,
 ): PlaybackSource {
   return run.source === "server"
     ? new ServerPlaybackSource(media, () => holder.current(), {
-        videoOnly: VIRTUAL_DEVICE_VIDEO_ONLY,
+        onSessionExpired,
       })
     : new SyntheticPlaybackSource(DEBUG_BUILD);
 }
@@ -231,6 +237,10 @@ export const App = () => {
     [holder, service],
   );
 
+  // An expired session while a stream plays signs out through the service, the same as an expiry during a load; the
+  // holder's notice then returns to the sign-in screen. Stable, so the playback source is not rebuilt.
+  const onSessionExpired = useCallback(() => service.signOut(), [service]);
+
   const leave = (kind: LineupKind) => {
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
@@ -264,6 +274,7 @@ export const App = () => {
         run={run}
         media={media}
         holder={holder}
+        onSessionExpired={onSessionExpired}
         onLeave={() => leave(run.source)}
         onDebugResults={
           DEBUG_BUILD
@@ -395,7 +406,9 @@ const Row = (props: {
     >
       <Text style={styles.number}>{props.number}</Text>
       <Text style={styles.name}>{props.name}</Text>
-      <Text style={styles.playing}>{props.nowPlaying ?? "Off air"}</Text>
+      <Text style={styles.playing}>
+        {displayText(props.nowPlaying ?? "") ?? "Off air"}
+      </Text>
     </Pressable>
   );
 };
