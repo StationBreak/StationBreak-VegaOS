@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Generate synthetic clips and .nfo metadata: 8 series x 2 seasons x 4 episodes, and 30 films.
+# Deterministic: names, ratings, genres, years and durations derive only from the index and SB_SEED.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "${here}/lib.sh"
+
+need ffmpeg
+need cksum
+resolve_dir
+has_marker "${SB_THROWAWAY_DIR}" || die "${SB_THROWAWAY_DIR} has no ${SB_MARKER}; run up.sh first"
+
+SB_SEED="${SB_SEED:-1}"
+SB_JOBS="${SB_JOBS:-8}"
+media="${SB_THROWAWAY_DIR}/media"
+shows="${media}/shows"
+movies="${media}/movies"
+mkdir -p "${shows}" "${movies}"
+
+font="${SB_FONT:-$(fc-match -f '%{file}' monospace 2>/dev/null || true)}"
+fontopt=""
+[[ -n "${font}" && -f "${font}" ]] && fontopt="fontfile=${font}:"
+
+# Seeded whole-number hash of a string.
+hash() { printf '%s:%s' "${SB_SEED}" "$1" | cksum | cut -d' ' -f1; }
+
+# One clip: out label duration_seconds. 640x360, 24 fps, H.264 + AAC, low bitrate.
+make_clip() {
+  local out="$1" label="$2" dur="$3" h freq
+  [[ -f "${out}" ]] && return 0
+  h="$(hash "${label}")"
+  freq=$((220 + h % 440))
+  ffmpeg -hide_banner -loglevel error -nostdin -y \
+    -f lavfi -i "testsrc2=size=640x360:rate=24:duration=${dur}" \
+    -f lavfi -i "sine=frequency=${freq}:sample_rate=48000:duration=${dur}" \
+    -vf "drawtext=${fontopt}text='${label}':x=(w-text_w)/2:y=40:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=6,drawtext=${fontopt}text='%{pts\\:hms}':x=(w-text_w)/2:y=h-60:fontsize=30:fontcolor=yellow:box=1:boxcolor=black@0.6:boxborderw=6" \
+    -c:v libx264 -preset veryfast -profile:v main -pix_fmt yuv420p -g 48 -keyint_min 48 -sc_threshold 0 \
+    -b:v 110k -maxrate 150k -bufsize 300k -threads 2 \
+    -c:a aac -b:a 40k -ac 2 \
+    -map_metadata -1 -fflags +bitexact -movflags +faststart -shortest \
+    "${out}.part.mp4" && mv "${out}.part.mp4" "${out}"
+}
+export -f make_clip hash
+export SB_SEED fontopt
+
+nfo_head='<?xml version="1.0" encoding="utf-8" standalone="yes"?>'
+
+# genres_xml "A,B,C" -> <genre>A</genre>...
+genres_xml() {
+  local IFS=',' g
+  for g in $1; do printf '  <genre>%s</genre>\n' "${g}"; done
+}
+
+jobs_file="$(mktemp)"
+trap 'rm -f "${jobs_file}"' EXIT
+
+# ---- Shows: letter|rating|genres|studio|year ----
+series=(
+  "A|TV-Y|Animation,Kids,Family|Synthetic Kids Network|2018"
+  "B|TV-Y7|Animation,Adventure,Kids|Synthetic Kids Network|2019"
+  "C|TV-G|Family,Comedy|Synthetic Family Channel|2016"
+  "D|TV-PG|Comedy,Animation|Synthetic Comedy Network|2014"
+  "E|TV-PG|Documentary,Family|Synthetic Nature Network|2021"
+  "F|TV-14|Drama,Mystery|Synthetic Prime Network|2020"
+  "G|TV-14|Science Fiction,Action,Adventure|Synthetic Prime Network|2017"
+  "H|TV-MA|Drama,Crime,Thriller|Synthetic Premium Network|2022"
+)
+for entry in "${series[@]}"; do
+  IFS='|' read -r letter rating genres studio year <<<"${entry}"
+  name="Synthetic Show ${letter}"
+  sdir="${shows}/${name} (${year})"
+  mkdir -p "${sdir}"
+  cat >"${sdir}/tvshow.nfo" <<NFO
+${nfo_head}
+<tvshow>
+  <title>${name}</title>
+  <plot>Synthetic test series. No real content.</plot>
+  <mpaa>${rating}</mpaa>
+  <year>${year}</year>
+  <premiered>${year}-01-15</premiered>
+  <studio>${studio}</studio>
+$(genres_xml "${genres}")
+</tvshow>
+NFO
+  for season in 1 2; do
+    sedir="${sdir}/Season $(printf '%02d' "${season}")"
+    mkdir -p "${sedir}"
+    for ep in 1 2 3 4; do
+      code="S$(printf '%02d' "${season}")E$(printf '%02d' "${ep}")"
+      base="${sedir}/${name} ${code}"
+      label="${name} - ${code}"
+      dur=$((120 + $(hash "${label}") % 241))
+      cat >"${base}.nfo" <<NFO
+${nfo_head}
+<episodedetails>
+  <title>${name} ${code}</title>
+  <showtitle>${name}</showtitle>
+  <season>${season}</season>
+  <episode>${ep}</episode>
+  <plot>Synthetic episode. No real content.</plot>
+  <mpaa>${rating}</mpaa>
+  <year>$((year + season - 1))</year>
+  <aired>$((year + season - 1))-0${ep}-10</aired>
+  <studio>${studio}</studio>
+$(genres_xml "${genres}")
+</episodedetails>
+NFO
+      printf '%s\t%s\t%s\n' "${base}.mp4" "${label}" "${dur}" >>"${jobs_file}"
+    done
+  done
+done
+
+# ---- Movies: 10 patterns rating|genres, cycled; studio and year derived from the index ----
+patterns=(
+  "G|Animation,Family"
+  "PG|Animation,Adventure,Comedy"
+  "TV-G|Family,Comedy"
+  "PG|Family,Adventure"
+  "PG-13|Action,Adventure"
+  "PG-13|Comedy,Romance"
+  "TV-14|Drama,Romance"
+  "PG-13|Science Fiction,Thriller"
+  "R|Drama,Crime"
+  "R|Horror,Thriller"
+)
+studios=("Synthetic Pictures" "Synthetic Animation Studio" "Synthetic Family Films" "Synthetic Independent" "Synthetic Entertainment" "Synthetic Classics")
+for i in $(seq 1 30); do
+  n="$(printf '%02d' "${i}")"
+  IFS='|' read -r rating genres <<<"${patterns[$(((i - 1) % 10))]}"
+  # Three overrides add TV-rated films so the whole US ladder is present.
+  case "${i}" in
+    4) rating="TV-Y7" ;;
+    13) rating="TV-PG" ;;
+    30) rating="TV-MA" ;;
+  esac
+  studio="${studios[$(((i - 1) % 6))]}"
+  year=$((1985 + (i * 7) % 40))
+  name="Synthetic Film ${n}"
+  mdir="${movies}/${name} (${year})"
+  mkdir -p "${mdir}"
+  base="${mdir}/${name} (${year})"
+  cat >"${base}.nfo" <<NFO
+${nfo_head}
+<movie>
+  <title>${name}</title>
+  <plot>Synthetic test film. No real content.</plot>
+  <mpaa>${rating}</mpaa>
+  <year>${year}</year>
+  <premiered>${year}-06-01</premiered>
+  <studio>${studio}</studio>
+$(genres_xml "${genres}")
+</movie>
+NFO
+  label="${name}"
+  dur=$((120 + $(hash "${label}") % 241))
+  printf '%s\t%s\t%s\n' "${base}.mp4" "${label}" "${dur}" >>"${jobs_file}"
+done
+
+total="$(wc -l <"${jobs_file}")"
+echo "encoding ${total} clips with ${SB_JOBS} parallel jobs ..."
+xargs -a "${jobs_file}" -d '\n' -P "${SB_JOBS}" -I{} bash -c 'IFS=$'"'"'\t'"'"' read -r o l d <<<"$1"; make_clip "$o" "$l" "$d"' _ {}
+
+find "${media}" -name '*.part.mp4' -delete
+clips="$(find "${media}" -name '*.mp4' | wc -l)"
+echo "clips: ${clips} ($(du -sh "${media}" | cut -f1) total)"
+[[ "${clips}" -eq "${total}" ]] || die "expected ${total} clips, found ${clips}"
