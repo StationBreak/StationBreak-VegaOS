@@ -432,22 +432,34 @@ describe("the call path", () => {
 });
 
 describe("the transport guard", () => {
-  test("a transport not shown to refuse redirects can't carry credentials", () => {
+  test("a transport not shown to refuse redirects can be built, but carries no call", async () => {
     const t = new Scripted();
     t.refusesRedirects = false;
-    expect(() => build(t)).toThrow();
+    const { api } = build(t);
+    const result = await api.sendUnbound(secure(), getEndpoint("Users/Me"));
+    expect(kindOf(result)).toBe("TransportUnsafe");
     const unset = createFetchTransport((() =>
       Promise.reject(new Error("unused"))) as unknown as typeof fetch);
     expect(unset.refusesRedirects).toBe(false);
-    expect(() => build(unset)).toThrow();
+    expect(unset.redirectsStripAuthorizationAndAreReported).toBe(false);
+    const { api: other } = build(unset);
+    const again = await other.sendUnbound(secure(), getEndpoint("Users/Me"));
+    expect(kindOf(again)).toBe("TransportUnsafe");
+    expect(t.requests.length).toBe(0);
   });
 
   test("the fetch transport can be marked once a device has shown it", () => {
-    const marked = createFetchTransport(
-      (() => Promise.reject(new Error("unused"))) as unknown as typeof fetch,
-      { redirectsRefusedOnDevice: true },
-    );
+    const unused = (() =>
+      Promise.reject(new Error("unused"))) as unknown as typeof fetch;
+    const marked = createFetchTransport(unused, {
+      redirectsRefusedOnDevice: true,
+    });
     expect(marked.refusesRedirects).toBe(true);
+    const stripping = createFetchTransport(unused, {
+      redirectsStripAuthorizationOnDevice: true,
+    });
+    expect(stripping.redirectsStripAuthorizationAndAreReported).toBe(true);
+    expect(stripping.refusesRedirects).toBe(false);
   });
 });
 

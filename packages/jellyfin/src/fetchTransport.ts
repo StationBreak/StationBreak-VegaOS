@@ -222,6 +222,13 @@ async function interpret(
 export interface FetchTransportOptions {
   /** Set true only once a device has shown that a redirect is refused before it is sent. Default false: no credentials. */
   readonly redirectsRefusedOnDevice?: boolean;
+  /**
+   * Set true only once a device has shown that every followed redirect loses the standard `Authorization` header on a
+   * cross-origin hop and that the final URL is reported truthfully; see
+   * [RawTransport.redirectsStripAuthorizationAndAreReported]. It never makes this transport `refusesRedirects`. Default
+   * false.
+   */
+  readonly redirectsStripAuthorizationOnDevice?: boolean;
 }
 
 /**
@@ -231,6 +238,10 @@ export interface FetchTransportOptions {
  * cache isolation (`credentials`, `cache`) are likewise only as good as the platform's honouring of them. Fetch errors
  * on such a platform carry no code, so every failure reads as "other" and `discover` never falls back to http; do not
  * "fix" that by reading an error message.
+ *
+ * On a following transport the answer's `Location` is always null (see `interpret`), so the probe's redirect adoption
+ * (R9) can never happen: a redirect is `Redirected`. That fail-closed behaviour is intended, and a server that sits
+ * behind an http to https redirect fails to connect until it is given at its https address.
  *
  * The one implementation of [RawTransport]: `fetch` with redirects left alone, a whole-call timeout, and a cap on how
  * much of a body is read. Whatever it throws, only a code (never a message) becomes the failure's kind.
@@ -242,6 +253,9 @@ export function createFetchTransport(
   return Object.freeze({
     // Only the app's wiring may set this, after the on-device redirect smoke test; see [RawTransport.refusesRedirects].
     refusesRedirects: options.redirectsRefusedOnDevice === true,
+    // Likewise set only by the wiring, naming the device class and OS build that was tested.
+    redirectsStripAuthorizationAndAreReported:
+      options.redirectsStripAuthorizationOnDevice === true,
     async send(request: RawRequest): Promise<RawResponse> {
       const controller = new AbortController();
       const timer = setTimeout(() => {

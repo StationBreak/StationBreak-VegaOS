@@ -11,7 +11,12 @@ import {
   type ServerResult,
 } from "@stationbreak/core";
 
-import { getEndpoint, postEndpoint, type ApiClient } from "./apiClient";
+import {
+  getEndpoint,
+  postEndpoint,
+  quickConnectSignInEndpoint,
+  type ApiClient,
+} from "./apiClient";
 import type { Authenticator } from "./authenticator";
 import { decodeInitiated, decodePoll, quickConnectBody } from "./wire";
 
@@ -107,6 +112,11 @@ async function* flow(
   signal: AbortSignal,
 ): AsyncGenerator<QuickConnectState, void, undefined> {
   const limits = sane(rawLimits);
+  // Before anything is sent: a transport that can't carry the final secret must not start the flow.
+  if (!api.signInAllowed(address, "quickConnect")) {
+    yield failed({ kind: "TransportUnsafe", causes: [] });
+    return;
+  }
   const reached = await authenticator.reach(address, acknowledgement);
   if (signal.aborted) return;
   if (reached.kind === "failure") {
@@ -170,7 +180,7 @@ async function issue(
 ): Promise<ServerResult<{ secret: QuickConnectSecret; code: string }>> {
   const enabled = await api.sendUnbound(
     resolved.address,
-    getEndpoint("QuickConnect/Enabled"),
+    getEndpoint("QuickConnect/Enabled", [], "none"),
   );
   if (enabled.kind === "failure") return enabled;
   // Cancelled during the check: no request is made on the user's behalf after that.
@@ -184,7 +194,7 @@ async function issue(
   // A server with Quick Connect off may refuse the request instead of answering `false` to the check.
   const answer = await api.sendUnbound(
     resolved.address,
-    postEndpoint("QuickConnect/Initiate"),
+    postEndpoint("QuickConnect/Initiate", null, "none"),
   );
   if (answer.kind === "failure") {
     return isRefusal(answer.error)
@@ -205,7 +215,7 @@ async function pollOnce(
 ): Promise<QuickConnectState | null> {
   const answer = await api.sendUnbound(
     resolved.address,
-    getEndpoint("QuickConnect/Connect", [["secret", secret.reveal()]]),
+    getEndpoint("QuickConnect/Connect", [["secret", secret.reveal()]], "query"),
   );
   if (answer.kind === "failure") {
     // The server forgetting the code is expiry; a refusal is the user (or the server) saying no.
@@ -221,10 +231,7 @@ async function pollOnce(
   // The body is a JavaScript string, which can't be wiped (the reference zero-fills its byte array).
   const finished = await api.sendUnbound(
     resolved.address,
-    postEndpoint(
-      "Users/AuthenticateWithQuickConnect",
-      quickConnectBody(secret),
-    ),
+    quickConnectSignInEndpoint(quickConnectBody(secret)),
   );
   if (finished.kind === "failure") return failed(finished.error);
   const session = authenticator.sessionFrom(
