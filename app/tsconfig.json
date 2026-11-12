@@ -1,0 +1,11 @@
+{
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    "types": ["jest", "@amazon-devices/react-native-kepler"],
+    "paths": {
+      "@stationbreak/core": ["../packages/core/src/index.ts"],
+      "@stationbreak/core/*": ["../packages/core/*"]
+    }
+  },
+  "include": ["src", "index.js"]
+}

@@ -2,3 +2,7 @@ docs/
 prompts/
 CONVENTIONS.md
 README.md
+app/build/
+app/node_modules/
+app/buildinfo.json
+app/generated/
