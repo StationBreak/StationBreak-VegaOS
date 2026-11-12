@@ -3,16 +3,13 @@ import type { ChannelId } from "../../model/channelId";
 import { orderingMode } from "../../rules/types";
 import type { Lineup, LineupChannel } from "./lineup";
 import { rulesFor } from "./lineupRoll";
+import { RecipeResolver } from "./recipeResolver";
 
 // "On the air on day d" (spec 23, D1): the one definition the planner, the edits and the day build (`core:domain`'s
 // `LineupDays`) all read, so what the planner protects, what the basis keeps and what the day build airs agree.
 
-/**
- * How long one broadcast day of a resolved starter or a leftovers channel is, in milliseconds: the timing every one of
- * them resolves to (`LineupDefaults.DAY_START`, the format's 24-hour epoch). This is `RecipeResolver.DAY_MS`, which
- * is not ported yet; the resolver's port takes this constant over.
- */
-export const RECIPE_DAY_MS = 86_400_000n;
+/** How long one broadcast day of a resolved starter or a leftovers channel is: `RecipeResolver.DAY_MS`. */
+export const RECIPE_DAY_MS: bigint = RecipeResolver.DAY_MS;
 
 /**
  * One broadcast day: from `startMs` up to `endMs`, the next day's start (milliseconds since 1970). The day-boundary
