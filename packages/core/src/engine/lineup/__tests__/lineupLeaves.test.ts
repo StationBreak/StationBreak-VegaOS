@@ -130,6 +130,17 @@ describe("household sources", () => {
     expect(isHouseholdOnly("")).toBe(true);
   });
 
+  test("the name is folded as NameMatcher.fold folds it: the studio clean first, then the ASCII fold", () => {
+    // HouseholdSources.kt folds with NameMatcher.fold (cleanStudioName, then foldNameAscii), so whitespace and invisible
+    // characters around " Collection" do not turn a server's collection into a household one.
+    const nbsp = String.fromCharCode(0x00a0);
+    const zeroWidth = String.fromCharCode(0x200b);
+    expect(isHouseholdOnly(`Box Set 1 Collection${nbsp}`)).toBe(false);
+    expect(isHouseholdOnly(`Box Set 1 Collection${zeroWidth}`)).toBe(false);
+    expect(isHouseholdOnly(`  Box Set 1 Collection  `)).toBe(false);
+    expect(isHouseholdOnly(`${nbsp}Box Set 2${nbsp}`)).toBe(true);
+  });
+
   test("with 'use my collections' off, household-only collection sources are dropped", () => {
     const all = rules([genre("A"), collectionSource(1), collectionSource(2)]);
     const kept = withoutHouseholdCollections(all, library);
