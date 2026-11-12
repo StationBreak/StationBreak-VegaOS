@@ -1,0 +1,371 @@
+import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
+
+// The guide's navigation as a pure reducer. Behaviour ported from the reference's feature/guide:
+//   GuideFocus.kt   `move` (Left/Right step cell by cell and stop at the ends; Up/Down skip rows with no cells, wrap,
+//                   and go by the time anchor, never earlier than now), `viewportStartFor` (the visible time range
+//                   moves in whole half hours, only as far as needed to show the focused cell),
+//                   `firstVisibleRowFor` (rows scroll one at a time), `initialFocus` (the cell on air now on the
+//                   playing channel, else the first row with cells).
+//   GuideViewModel.kt `back()` (the Back ladder), `select` (on air now tunes; a later programme opens its info;
+//                   a slate or unavailable cell does nothing) and the channel column (#631: Left from a row's
+//                   earliest cell reaches it, Right or Back returns).
+// Not ported: the menu row above the grid (Channels / Settings / Exit). Where the reference's ladder ends in the menu
+// row, this one closes the guide (the issue's "Back closes it"). Focus here is by (row, cell index), which is valid
+// for one model; build the model once per window and rebuild the state if the window changes.
+
+export type GuideKey = "up" | "down" | "left" | "right" | "select" | "back";
+
+type Direction = "up" | "down" | "left" | "right";
+
+export interface GuideFocus {
+  readonly row: number;
+  readonly cellIndex: number;
+  /** The time Up and Down keep. */
+  readonly anchorMs: number;
+}
+
+export interface GuideNavState {
+  /** Null when no row has a cell. */
+  readonly focus: GuideFocus | null;
+  /** The focus is on the channel column of `focus.row` rather than its cell. */
+  readonly onChannel: boolean;
+  /** The info of a later programme is open (Select on it); Back closes it first. */
+  readonly infoOpen: boolean;
+  /** Left edge of the visible time range, a whole number of half hours from the window start. */
+  readonly viewportStartMs: number;
+  readonly firstRow: number;
+}
+
+export type GuideEffect =
+  | { readonly type: "tune"; readonly channelNumber: number }
+  | { readonly type: "close" };
+
+export interface GuideNavContext {
+  readonly nowMs: number;
+  /** How much time the grid shows at once; the reference's is 90 minutes. */
+  readonly viewportSpanMs: number;
+  readonly visibleRows: number;
+  /** The channel number the picture is playing, where Back returns to; null when unknown. */
+  readonly currentChannel: number | null;
+}
+
+export interface GuideNavResult {
+  readonly state: GuideNavState;
+  readonly effect: GuideEffect | null;
+}
+
+export const DEFAULT_VIEWPORT_SPAN_MS = 90 * 60 * 1000;
+
+const onAirAt = (cell: GuideCell, ms: number): boolean =>
+  cell.startMs <= ms && ms < cell.endMs;
+
+function cellIndexAt(cells: readonly GuideCell[], ms: number): number {
+  const inside = cells.findIndex((c) => onAirAt(c, ms));
+  if (inside >= 0) {
+    return inside;
+  }
+  // Else the last cell that starts before ms, else the last cell (as the reference does).
+  let before = -1;
+  cells.forEach((c, i) => {
+    if (c.startMs <= ms) {
+      before = i;
+    }
+  });
+  return before >= 0 ? before : cells.length - 1;
+}
+
+/** The cell on air now on `channel`'s row, as a focus; null when the channel or its cell is missing. */
+function playingFocus(
+  model: GuideModel,
+  channel: number | null,
+  nowMs: number,
+): GuideFocus | null {
+  const row = model.rows.findIndex(
+    (r) => r.channelNumber === channel && r.cells.length > 0,
+  );
+  if (row < 0) {
+    return null;
+  }
+  const cells = model.rows[row].cells;
+  const cellIndex = cells.findIndex((c) => onAirAt(c, nowMs));
+  return cellIndex < 0
+    ? null
+    : { row, cellIndex, anchorMs: cells[cellIndex].startMs };
+}
+
+/** The fewest whole slots from the window start to move `start` so `timeMs` falls in `[start, start + span)`. */
+function revealing(
+  timeMs: number,
+  origin: number,
+  start: number,
+  span: number,
+): number {
+  if (timeMs < start) {
+    return origin + Math.floor((timeMs - origin) / SLOT_MS) * SLOT_MS;
+  }
+  if (timeMs >= start + span) {
+    return (
+      start + (Math.floor((timeMs - span - start) / SLOT_MS) + 1) * SLOT_MS
+    );
+  }
+  return start;
+}
+
+/** Reference `viewportStartFor`. A null direction is a (re)build: it moves the range as Left and Right do. */
+export function viewportStartFor(
+  model: GuideModel,
+  focus: GuideFocus,
+  viewportStartMs: number,
+  direction: Direction | null,
+  spanMs: number,
+): number {
+  const origin = model.startMs;
+  const start = Math.max(viewportStartMs, origin);
+  const cell = model.rows[focus.row]?.cells[focus.cellIndex];
+  if (cell === undefined) {
+    return start;
+  }
+  const cellStart = Math.max(cell.startMs, origin);
+  const cellEnd = Math.max(cell.endMs, cellStart + 1);
+  const anchor = Math.max(focus.anchorMs, origin);
+  if (cellEnd > start && cellStart < start + spanMs) {
+    return start;
+  }
+  if (direction === null || direction === "left" || direction === "right") {
+    return origin + Math.floor((cellStart - origin) / SLOT_MS) * SLOT_MS;
+  }
+  if (cellStart <= anchor && anchor < cellEnd) {
+    return revealing(anchor, origin, start, spanMs);
+  }
+  if (cellEnd <= start) {
+    return revealing(Math.max(cellEnd - 1, origin), origin, start, spanMs);
+  }
+  return revealing(cellStart, origin, start, spanMs);
+}
+
+/** Reference `firstVisibleRowFor`: the focused row stays visible, scrolling one row at a time. */
+export function firstRowFor(
+  focusRow: number,
+  firstRow: number,
+  visibleRows: number,
+  rowCount: number,
+): number {
+  const last = Math.max(0, rowCount - visibleRows);
+  let first = firstRow;
+  if (focusRow < firstRow) {
+    first = focusRow;
+  } else if (focusRow >= firstRow + visibleRows) {
+    first = focusRow - visibleRows + 1;
+  }
+  return Math.min(Math.max(first, 0), last);
+}
+
+function withFocus(
+  model: GuideModel,
+  state: GuideNavState,
+  focus: GuideFocus,
+  direction: Direction | null,
+  ctx: GuideNavContext,
+): GuideNavState {
+  return {
+    ...state,
+    focus,
+    infoOpen: false,
+    viewportStartMs: viewportStartFor(
+      model,
+      focus,
+      state.viewportStartMs,
+      direction,
+      ctx.viewportSpanMs,
+    ),
+    firstRow: firstRowFor(
+      focus.row,
+      state.firstRow,
+      ctx.visibleRows,
+      model.rows.length,
+    ),
+  };
+}
+
+// The grid as it is when it opens, or when Back returns to the playing cell: the window start at the left, the focused
+// row at the top (the reference's `showPlaying`).
+function opened(
+  model: GuideModel,
+  focus: GuideFocus,
+  ctx: GuideNavContext,
+): GuideNavState {
+  return {
+    focus,
+    onChannel: false,
+    infoOpen: false,
+    viewportStartMs: viewportStartFor(
+      model,
+      focus,
+      model.startMs,
+      null,
+      ctx.viewportSpanMs,
+    ),
+    firstRow: Math.min(
+      focus.row,
+      Math.max(0, model.rows.length - ctx.visibleRows),
+    ),
+  };
+}
+
+/** Where the guide opens: the playing channel's cell on air now, else the first row with cells. */
+export function initialState(
+  model: GuideModel,
+  ctx: GuideNavContext,
+): GuideNavState {
+  const playing = playingFocus(model, ctx.currentChannel, ctx.nowMs);
+  if (playing !== null) {
+    return opened(model, playing, ctx);
+  }
+  const row = model.rows.findIndex((r) => r.cells.length > 0);
+  if (row < 0) {
+    return {
+      focus: null,
+      onChannel: false,
+      infoOpen: false,
+      viewportStartMs: model.startMs,
+      firstRow: 0,
+    };
+  }
+  const cells = model.rows[row].cells;
+  const cellIndex = Math.max(
+    cells.findIndex((c) => onAirAt(c, ctx.nowMs)),
+    0,
+  );
+  return opened(
+    model,
+    { row, cellIndex, anchorMs: cells[cellIndex].startMs },
+    ctx,
+  );
+}
+
+// Up/Down: the next row (wrapping) that has cells, at the cell holding the anchor. The anchor is never earlier than
+// the window start or now. Stays put when no other row has cells.
+function moveVertically(
+  model: GuideModel,
+  state: GuideNavState,
+  focus: GuideFocus,
+  step: 1 | -1,
+  ctx: GuideNavContext,
+): GuideNavState {
+  const count = model.rows.length;
+  for (let i = 1; i < count; i++) {
+    const row = (((focus.row + step * i) % count) + count) % count;
+    const cells = model.rows[row].cells;
+    if (cells.length === 0) {
+      continue;
+    }
+    const anchorMs = Math.max(focus.anchorMs, model.startMs, ctx.nowMs);
+    const next = { row, cellIndex: cellIndexAt(cells, anchorMs), anchorMs };
+    return withFocus(model, state, next, step === 1 ? "down" : "up", ctx);
+  }
+  return state;
+}
+
+export function reduce(
+  model: GuideModel,
+  state: GuideNavState,
+  key: GuideKey,
+  ctx: GuideNavContext,
+): GuideNavResult {
+  const focus = state.focus;
+  const stay: GuideNavResult = { state, effect: null };
+  const cell =
+    focus === null ? undefined : model.rows[focus.row]?.cells[focus.cellIndex];
+
+  if (key === "back") {
+    // The ladder (reference `back()`): info, then the channel column, then the playing cell, then out.
+    if (state.infoOpen) {
+      return { state: { ...state, infoOpen: false }, effect: null };
+    }
+    if (state.onChannel) {
+      return { state: { ...state, onChannel: false }, effect: null };
+    }
+    const playing = playingFocus(model, ctx.currentChannel, ctx.nowMs);
+    if (
+      playing !== null &&
+      focus !== null &&
+      (focus.row !== playing.row || focus.cellIndex !== playing.cellIndex)
+    ) {
+      return { state: opened(model, playing, ctx), effect: null };
+    }
+    return { state, effect: { type: "close" } };
+  }
+
+  if (focus === null || cell === undefined || state.infoOpen) {
+    // Nothing to focus, or the info is open: only Back (above) does anything.
+    return stay;
+  }
+
+  switch (key) {
+    case "left": {
+      if (state.onChannel) {
+        return stay;
+      }
+      if (focus.cellIndex === 0) {
+        return { state: { ...state, onChannel: true }, effect: null };
+      }
+      const cellIndex = focus.cellIndex - 1;
+      const anchorMs = model.rows[focus.row].cells[cellIndex].startMs;
+      const next = { ...focus, cellIndex, anchorMs };
+      return {
+        state: withFocus(model, state, next, "left", ctx),
+        effect: null,
+      };
+    }
+    case "right": {
+      if (state.onChannel) {
+        return { state: { ...state, onChannel: false }, effect: null };
+      }
+      const cells = model.rows[focus.row].cells;
+      if (focus.cellIndex + 1 >= cells.length) {
+        return stay;
+      }
+      const cellIndex = focus.cellIndex + 1;
+      const anchorMs = cells[cellIndex].startMs;
+      const next = { ...focus, cellIndex, anchorMs };
+      return {
+        state: withFocus(model, state, next, "right", ctx),
+        effect: null,
+      };
+    }
+    case "up":
+    case "down": {
+      // On the channel column the focus stays on the column while it moves between channels.
+      const moved = moveVertically(
+        model,
+        state,
+        focus,
+        key === "down" ? 1 : -1,
+        ctx,
+      );
+      return { state: { ...moved, onChannel: state.onChannel }, effect: null };
+    }
+    default: {
+      const tune: GuideNavResult = {
+        state,
+        effect: {
+          type: "tune",
+          channelNumber: model.rows[focus.row].channelNumber,
+        },
+      };
+      if (state.onChannel) {
+        return tune;
+      }
+      if (cell.kind !== "programme") {
+        return stay;
+      }
+      if (onAirAt(cell, ctx.nowMs)) {
+        return tune;
+      }
+      if (cell.startMs > ctx.nowMs) {
+        return { state: { ...state, infoOpen: true }, effect: null };
+      }
+      return stay;
+    }
+  }
+}

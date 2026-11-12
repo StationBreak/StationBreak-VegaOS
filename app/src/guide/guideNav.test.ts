@@ -1,0 +1,270 @@
+import { buildGuideModel, SLOT_MS } from "./guideModel";
+import {
+  DEFAULT_VIEWPORT_SPAN_MS,
+  firstRowFor,
+  initialState,
+  reduce,
+  type GuideKey,
+  type GuideNavContext,
+  type GuideNavState,
+} from "./guideNav";
+import { dayOf, inputOf, MIN, T0, type Spec } from "./testFixtures";
+
+const ROW1: Spec[] = [
+  [0, 60, "a"],
+  [60, 120, "b"],
+  [120, 180, "c"],
+  [180, 240, "d"],
+  [240, 360, "e"],
+];
+const ROW2: Spec[] = [
+  [0, 45, "f"],
+  [45, 150, "g"],
+  [150, 360, "h"],
+];
+const ROW3: Spec[] = [[-120, -60, "old"]]; // nothing in the window: a row with no cells
+const ROW4: Spec[] = [
+  [0, 30, null],
+  [30, 90, "gone"],
+  [90, 360, "i"],
+];
+
+const model = buildGuideModel(
+  inputOf([dayOf(1, ROW1), dayOf(2, ROW2), dayOf(3, ROW3), dayOf(4, ROW4)]),
+);
+const ctx = (extra: Partial<GuideNavContext> = {}): GuideNavContext => ({
+  nowMs: T0 + 10 * MIN,
+  viewportSpanMs: DEFAULT_VIEWPORT_SPAN_MS,
+  visibleRows: 2,
+  currentChannel: 1,
+  ...extra,
+});
+
+function press(state: GuideNavState, ...keys: GuideKey[]) {
+  let s = state;
+  let effect = null;
+  for (const k of keys) {
+    const r = reduce(model, s, k, ctx());
+    s = r.state;
+    effect = r.effect;
+  }
+  return { s, effect };
+}
+const at = (s: GuideNavState) => [s.focus?.row, s.focus?.cellIndex];
+
+describe("initialState", () => {
+  it("focuses the cell on air now on the playing channel, window start at the left, row at the top", () => {
+    const s = initialState(model, ctx({ currentChannel: 2 }));
+    expect(at(s)).toEqual([1, 0]); // 10 minutes in: f (0-45)
+    expect(s.firstRow).toBe(1);
+    expect(s.viewportStartMs).toBe(T0);
+  });
+
+  it("falls back to the first row with cells when the channel is unknown", () => {
+    expect(at(initialState(model, ctx({ currentChannel: 99 })))).toEqual([
+      0, 0,
+    ]);
+  });
+
+  it("has no focus when no row has a cell", () => {
+    const empty = buildGuideModel(inputOf([dayOf(1, ROW3)]));
+    expect(initialState(empty, ctx()).focus).toBeNull();
+    expect(
+      reduce(empty, initialState(empty, ctx()), "down", ctx()).effect,
+    ).toBeNull();
+  });
+});
+
+describe("left / right", () => {
+  const start = initialState(model, ctx());
+
+  it("right steps cell by cell and stops at the last cell", () => {
+    expect(at(press(start, "right").s)).toEqual([0, 1]);
+    expect(at(press(start, "right", "right", "right", "right").s)).toEqual([
+      0, 4,
+    ]);
+    const end = press(start, "right", "right", "right", "right", "right");
+    expect(at(end.s)).toEqual([0, 4]);
+    expect(end.effect).toBeNull();
+  });
+
+  it("left at the first cell goes to the channel column, where it does nothing more", () => {
+    const col = press(start, "left").s;
+    expect(col.onChannel).toBe(true);
+    expect(press(col, "left").s).toEqual(col);
+  });
+
+  it("right from the channel column returns to the cell", () => {
+    const s = press(start, "left", "right").s;
+    expect(s.onChannel).toBe(false);
+    expect(at(s)).toEqual([0, 0]);
+  });
+
+  it("scrolls the visible range in whole half hours only when the focus leaves it", () => {
+    // Span 90 min: [0,90). Cell b (60-120) overlaps, so no scroll; cell c (120-180) does not.
+    expect(press(start, "right").s.viewportStartMs).toBe(T0);
+    const s = press(start, "right", "right").s;
+    expect(s.viewportStartMs).toBe(T0 + 120 * MIN);
+    expect((s.viewportStartMs - T0) % SLOT_MS).toBe(0);
+    // Back left: the range follows to the slot that holds the cell's start.
+    expect(press(s, "left").s.viewportStartMs).toBe(T0 + 60 * MIN);
+    expect(press(s, "left", "left").s.viewportStartMs).toBe(T0 + 0);
+  });
+});
+
+describe("up / down", () => {
+  it("keep the time anchor across rows with different cell boundaries", () => {
+    // Row 1 cell c (120-180); anchor 120. Row 2 holds 120 in g (45-150); row 4 holds it in i (90-360).
+    const s0 = press(initialState(model, ctx()), "right", "right").s;
+    expect(s0.focus?.anchorMs).toBe(T0 + 120 * MIN);
+    const down = press(s0, "down").s;
+    expect(at(down)).toEqual([1, 1]);
+    // Row 3 has no cells and is skipped; row 4's cell holding 120 is i.
+    const down2 = press(down, "down").s;
+    expect(at(down2)).toEqual([3, 2]);
+    // And the anchor survived: back up, row 1's cell holding 120 is c again.
+    expect(at(press(down2, "up", "up").s)).toEqual([0, 2]);
+  });
+
+  it("do not move the anchor with the cell: moving between rows keeps the original time", () => {
+    const s0 = press(initialState(model, ctx()), "right", "right", "down").s; // row 2, cell g (45-150)
+    expect(s0.focus?.anchorMs).toBe(T0 + 120 * MIN);
+    expect(at(press(s0, "up").s)).toEqual([0, 2]); // c, not b (g starts at 45, which b holds)
+  });
+
+  it("wrap at the ends of the rows", () => {
+    const s0 = initialState(model, ctx());
+    expect(at(press(s0, "up").s)).toEqual([3, 0]); // from row 1 up: wraps past row 3 (empty) to row 4
+    const last = press(s0, "up").s;
+    expect(at(press(last, "down").s)).toEqual([0, 0]);
+  });
+
+  it("skip rows with no cells and stay put when no other row has cells", () => {
+    const only = buildGuideModel(inputOf([dayOf(1, ROW1), dayOf(3, ROW3)]));
+    const s = initialState(only, ctx());
+    expect(reduce(only, s, "down", ctx()).state).toEqual(s);
+    expect(reduce(only, s, "up", ctx()).state).toEqual(s);
+  });
+
+  it("never anchor earlier than now", () => {
+    // Focus the first cell of row 1 (anchor 0); now is 10 min in; row 2's cell holding 10 is f.
+    const down = press(initialState(model, ctx()), "down").s;
+    expect(down.focus?.anchorMs).toBe(T0 + 10 * MIN);
+    expect(at(down)).toEqual([1, 0]);
+  });
+
+  it("scroll the rows one at a time and keep the focused row visible", () => {
+    const s = initialState(model, ctx()); // visible rows 2
+    expect(s.firstRow).toBe(0);
+    expect(press(s, "down").s.firstRow).toBe(0); // row 2 still visible
+    expect(press(s, "down", "down").s.firstRow).toBe(2); // row 4 (index 3) is the last of 4: first row 2
+    expect(press(s, "up").s.firstRow).toBe(2); // wraps to the last row: last possible first row
+  });
+
+  it("stay on the channel column while moving between channels", () => {
+    const col = press(initialState(model, ctx()), "left", "down").s;
+    expect(col.onChannel).toBe(true);
+    expect(at(col)).toEqual([1, 0]);
+  });
+});
+
+describe("firstRowFor", () => {
+  it("clamps and scrolls minimally", () => {
+    expect(firstRowFor(0, 0, 5, 3)).toBe(0);
+    expect(firstRowFor(7, 0, 5, 20)).toBe(3);
+    expect(firstRowFor(1, 4, 5, 20)).toBe(1);
+    expect(firstRowFor(19, 3, 5, 20)).toBe(15);
+  });
+});
+
+describe("select", () => {
+  const start = initialState(model, ctx());
+
+  it("tunes a programme on air now", () => {
+    expect(press(start, "select").effect).toEqual({
+      type: "tune",
+      channelNumber: 1,
+    });
+  });
+
+  it("opens the info of a later programme without tuning, and nothing else moves", () => {
+    const later = press(start, "right").s;
+    const r = press(later, "select");
+    expect(r.effect).toBeNull();
+    expect(r.s.infoOpen).toBe(true);
+    // Direction keys and Select do nothing while it is open.
+    for (const k of ["up", "down", "left", "right", "select"] as const) {
+      expect(press(r.s, k).s).toEqual(r.s);
+      expect(press(r.s, k).effect).toBeNull();
+    }
+  });
+
+  it("does nothing on a slate, an unavailable cell or a programme that has ended", () => {
+    const r4 = press(start, "up").s; // row 4 cell 0 is a slate, on air now
+    expect(model.rows[3].cells[0].kind).toBe("slate");
+    expect(press(r4, "select").effect).toBeNull();
+    const gone = press(r4, "right").s;
+    expect(model.rows[3].cells[1].kind).toBe("unavailable");
+    expect(press(gone, "select")).toEqual({ s: gone, effect: null });
+    const later = { ...ctx(), nowMs: T0 + 70 * MIN };
+    const ended = reduce(model, start, "select", later); // cell a (0-60) ended
+    expect(ended.effect).toBeNull();
+  });
+
+  it("tunes the row's channel from the channel column", () => {
+    expect(press(start, "down", "left", "select").effect).toEqual({
+      type: "tune",
+      channelNumber: 2,
+    });
+  });
+});
+
+describe("back ladder", () => {
+  const start = initialState(model, ctx());
+
+  it("closes info first, then returns to the playing cell, then closes", () => {
+    const info = press(start, "right", "select").s;
+    expect(info.infoOpen).toBe(true);
+    const a = press(info, "back");
+    expect(a.s.infoOpen).toBe(false);
+    expect(at(a.s)).toEqual([0, 1]);
+    expect(a.effect).toBeNull();
+    const b = press(a.s, "back");
+    expect(at(b.s)).toEqual([0, 0]);
+    expect(b.s.viewportStartMs).toBe(T0);
+    expect(b.effect).toBeNull();
+    expect(press(b.s, "back").effect).toEqual({ type: "close" });
+  });
+
+  it("leaves the channel column before anything else", () => {
+    const col = press(start, "right", "left", "left").s;
+    expect(col.onChannel).toBe(true);
+    const b = press(col, "back");
+    expect(b.s.onChannel).toBe(false);
+    expect(at(b.s)).toEqual([0, 0]);
+    expect(b.effect).toBeNull();
+  });
+
+  it("goes to the playing cell from another channel's row with that row at the top", () => {
+    const away = press(start, "down", "down").s;
+    const back = press(away, "back").s;
+    expect(at(back)).toEqual([0, 0]);
+    expect(back.firstRow).toBe(0);
+  });
+
+  it("closes at once when nothing is playing, or when focus is already on the playing cell", () => {
+    expect(
+      reduce(model, start, "back", ctx({ currentChannel: null })).effect,
+    ).toEqual({ type: "close" });
+    expect(reduce(model, start, "back", ctx()).effect).toEqual({
+      type: "close",
+    });
+  });
+
+  it("closes from an empty guide", () => {
+    const empty = buildGuideModel(inputOf([]));
+    expect(
+      reduce(empty, initialState(empty, ctx()), "back", ctx()).effect,
+    ).toEqual({ type: "close" });
+  });
+});
