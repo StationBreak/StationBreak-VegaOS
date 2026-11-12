@@ -104,10 +104,12 @@ export const App = () => {
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    // Undoes a `close` from a cleanup that was followed by a mount with this same service (Fast Refresh, StrictMode).
+    service.reopen();
     return () => {
       mounted.current = false;
-      // A sign-in that answers after this is revoked, not held (the subscription below is gone by then). A load still
-      // running sees `current()` turn false (it checks `mounted`) and sends nothing more.
+      // Signs out, and a sign-in that answers after this is revoked, not held. A load still running sees `current()`
+      // turn false (it checks `mounted`) and sends nothing more.
       service.close();
     };
   }, [service]);
@@ -162,6 +164,7 @@ export const App = () => {
           load(new ServerLineupSource(service.server, session));
         },
         onCleared: () => {
+          if (!mounted.current) return;
           // Stops a running load: it asks `current()` before its next request.
           loadId.current++;
           setScreen({ kind: "signin" });

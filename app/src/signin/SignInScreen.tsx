@@ -79,6 +79,9 @@ export const SignInScreen = ({
   const startQuickConnect = () => {
     if (quickRun.current !== null) return;
     setError(null);
+    // And no password confirmation stays armed beside it.
+    setPending(null);
+    setPassword("");
     const run = onQuickConnect({ address }, (view) => {
       if (quickRun.current !== run) return;
       setQuick(view);
@@ -93,6 +96,8 @@ export const SignInScreen = ({
 
   const submit = async () => {
     if (busy) return;
+    // One sign-in path at a time: a Quick Connect still waiting is stopped, not left polling.
+    stopQuickConnect();
     // The password was dropped when the yes was asked for; it is typed again with the yes.
     if (needsPasswordAgain(yes, password)) {
       setError(PASSWORD_AGAIN);

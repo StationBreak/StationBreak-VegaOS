@@ -159,6 +159,97 @@ describe("close", () => {
   });
 });
 
+describe("close signs out and can be undone", () => {
+  it("revokes and drops a session that is already held, once", async () => {
+    const { transport, holder, service } = setup();
+    const pending = service.signIn(input);
+    await transport.release();
+    await pending;
+    expect(holder.current()).not.toBeNull();
+    service.close();
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    expect(logouts(transport)).toBe(1);
+  });
+
+  it("after reopen takes sign-ins again (a cleanup followed by a mount)", async () => {
+    const { transport, holder, service } = setup();
+    service.close();
+    service.reopen();
+    const pending = service.signIn(input);
+    await transport.release();
+    expect(await pending).toEqual({ ok: true });
+    expect(holder.current()).not.toBeNull();
+    expect(logouts(transport)).toBe(0);
+  });
+
+  it("reopen does not revive an attempt that began before the close", async () => {
+    const { transport, holder, service } = setup();
+    const pending = service.signIn(input);
+    service.close();
+    service.reopen();
+    await transport.release();
+    expect((await pending).ok).toBe(false);
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    expect(logouts(transport)).toBe(1);
+  });
+});
+
+describe("a revoke that throws", () => {
+  it("does not escape sign-out, and is tried once", async () => {
+    const donor = setup();
+    const signedIn = donor.service.signIn(input);
+    await donor.transport.release();
+    await signedIn;
+    const session = donor.holder.current() as Session;
+    let calls = 0;
+    const stub = {
+      signInAllowed: () => true,
+      revoke: () => {
+        calls++;
+        throw new Error("synchronous failure");
+      },
+    } as unknown as MediaServer & SignInPolicy;
+    const holder = new SessionHolder();
+    const service = new SessionService(stub, holder);
+    holder.set(session);
+    expect(() => service.signOut()).not.toThrow();
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    expect(calls).toBe(1);
+  });
+
+  it("when a session cannot be held, is also tried once", async () => {
+    const donor = setup();
+    const signedIn = donor.service.signIn(input);
+    await donor.transport.release();
+    await signedIn;
+    const session = donor.holder.current() as Session;
+    let calls = 0;
+    const stub = {
+      signInAllowed: () => true,
+      discover: () =>
+        Promise.resolve(
+          ok({ address: serverAddress("Https", "media.example", 443) }),
+        ),
+      signIn: () => Promise.resolve(ok(session)),
+      revoke: () => {
+        calls++;
+        throw new Error("synchronous failure");
+      },
+    } as unknown as MediaServer & SignInPolicy;
+    const holder = new SessionHolder();
+    holder.set = () => {
+      throw new Error("cannot hold");
+    };
+    const service = new SessionService(stub, holder);
+    expect((await service.signIn(input)).ok).toBe(false);
+    await settleRevoke();
+    expect(calls).toBe(1);
+  });
+});
+
 describe("a Quick Connect that was cancelled after the package handed over a session", () => {
   it("revokes that session instead of dropping it", async () => {
     // A real session to hand over, from a plain sign-in on another service.

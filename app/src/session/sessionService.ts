@@ -138,12 +138,21 @@ export class SessionService {
   }
 
   /**
-   * The app is going away. After this no session is held: one obtained afterwards is revoked on the server and reported
-   * as not stored. Not undone.
+   * The app is going away. Signs out (the held session, if any, is dropped and revoked, once) and, until `reopen`, holds
+   * no session: one obtained afterwards is revoked on the server and reported as not stored.
    */
   close(): void {
     this.closed = true;
     this.attempt++;
+    this.signOut();
+  }
+
+  /**
+   * Takes sign-ins again after a `close` that was not the end: a component's cleanup followed by a mount (Fast Refresh,
+   * StrictMode) with the same service. Attempts that began before stay ended.
+   */
+  reopen(): void {
+    this.closed = false;
   }
 
   /**
@@ -337,7 +346,11 @@ export class SessionService {
   }
 
   private revokeQuietly(session: Session): void {
-    this.server.revoke(session).catch(() => undefined);
+    // A throw from the call itself (not only a rejected answer) is swallowed too: it must not escape a sign-out, nor
+    // lead a caller to revoke twice.
+    Promise.resolve()
+      .then(() => this.server.revoke(session))
+      .catch(() => undefined);
   }
 
   /**

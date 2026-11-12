@@ -324,8 +324,8 @@ describe("the whole load is budgeted, not just each walk", () => {
       kind: "failure",
       error: { kind: "ServerError", causes: [] },
     });
-    // The budget counts page requests; the one libraries call is outside it.
-    expect(calls.all).toBe(MAX_REQUESTS_PER_LOAD + 1);
+    // The libraries call is counted too.
+    expect(calls.all).toBe(MAX_REQUESTS_PER_LOAD);
   });
 
   it("fails once the load has run past its time, with the clock the caller gave", async () => {

@@ -48,7 +48,10 @@ export const MAX_ITEMS_TOTAL = 200_000;
 export const MAX_SERIES_TOTAL = 200_000;
 /** Requests in one load, over every walk. A real library needs a few hundred; this stops a server that pages for ever. */
 export const MAX_REQUESTS_PER_LOAD = 5_000;
-/** Time one load may take, in the load clock's milliseconds. Checked before each request. */
+/**
+ * Time one load may take, in the load clock's milliseconds. Checked between requests only: a request that never answers
+ * is the transport's own timeout to end, not this budget's.
+ */
 export const MAX_LOAD_MS = 300_000;
 /** Libraries the user can see. */
 export const MAX_LIBRARIES = 100;
@@ -165,6 +168,7 @@ export class ServerLineupSource implements LineupSource {
     const budget = new Budget(args.clock, t0 + MAX_LOAD_MS);
 
     report("libraries");
+    if (!budget.take()) return TOO_BIG;
     const libraries = await server.libraries(session);
     if (!live()) return CANCELLED;
     if (libraries.kind === "failure") return libraries;
