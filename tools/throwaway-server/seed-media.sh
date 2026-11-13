@@ -84,8 +84,25 @@ series=(
   "G|TV-14|Science Fiction,Action,Adventure|Synthetic Prime Network|2017"
   "H|TV-MA|Drama,Crime,Thriller|Synthetic Premium Network|2022"
 )
+
+seasons=2
+if [[ "${SB_LONG}" == 1 ]]; then
+  seasons=3
+  # letter|rating|genres|studio|year|tag|minutes  (mirrors the Roku app's SyntheticSnapshot.bs)
+  series=(
+    "A|TV-PG|Comedy|Synthetic Studio 2|1998|sitcom|30"
+    "B|TV-14|Drama|Synthetic Studio 3|2012|prestige|50"
+    "C|TV-14|Crime,Mystery|Synthetic Studio 1|1987|detective|45"
+    "D|TV-Y7|Animation,Comedy|Synthetic Studio 2|2004|cartoon|30"
+    "E|TV-PG|Reality|Synthetic Studio 3|2016|reality tv|42"
+    "F|TV-G|Documentary|Synthetic Studio 1|2021|history|48"
+    "G|TV-14|Science Fiction|Synthetic Studio 2|1993|space|44"
+    "H|TV-PG|Comedy,Talk|Synthetic Studio 3|1975|talk show|30"
+  )
+fi
+
 for entry in "${series[@]}"; do
-  IFS='|' read -r letter rating genres studio year <<<"${entry}"
+  IFS='|' read -r letter rating genres studio year tag minutes <<<"${entry}"
   name="Synthetic Show ${letter}"
   sdir="${shows}/${name} (${year})"
   mkdir -p "${sdir}"
@@ -99,9 +116,10 @@ ${nfo_head}
   <premiered>${year}-01-15</premiered>
   <studio>${studio}</studio>
 $(genres_xml "${genres}")
+$( [[ -n "${tag}" ]] && printf '  <tag>%s</tag>\n' "${tag}" )
 </tvshow>
 NFO
-  for season in 1 2; do
+  for season in $(seq 1 "${seasons}"); do
     sedir="${sdir}/Season $(printf '%02d' "${season}")"
     mkdir -p "${sedir}"
     for ep in 1 2 3 4; do
@@ -110,6 +128,7 @@ NFO
       label="${name} - ${code}"
       dur=$((120 + $(hash "${label}") % 241))
       full=$((1200 + $(hash "${label}") % 301))
+      [[ -n "${minutes}" ]] && full=$((minutes * 60))
       cat >"${base}.nfo" <<NFO
 ${nfo_head}
 <episodedetails>
@@ -143,18 +162,41 @@ patterns=(
   "R|Drama,Crime"
   "R|Horror,Thriller"
 )
+
+if [[ "${SB_LONG}" == 1 ]]; then
+  # rating|genres, used by number mod 10 (mirrors SyntheticFilmProfiles in the Roku app)
+  patterns=(
+    "PG-13|Comedy"
+    "R|Drama"
+    "PG-13|Action"
+    "PG-13|Science Fiction"
+    "R|Thriller"
+    "PG-13|Comedy,Romance"
+    "G|Family,Kids"
+    "G|Family,Animation,Kids"
+    "G|Family,Animation,Kids"
+    "G|Fantasy,Family,Kids"
+  )
+fi
+
 studios=("Synthetic Pictures" "Synthetic Animation Studio" "Synthetic Family Films" "Synthetic Independent" "Synthetic Entertainment" "Synthetic Classics")
 for i in $(seq 1 30); do
   n="$(printf '%02d' "${i}")"
-  IFS='|' read -r rating genres <<<"${patterns[$(((i - 1) % 10))]}"
-  # Three overrides add TV-rated films so the whole US ladder is present.
-  case "${i}" in
-    4) rating="TV-Y7" ;;
-    13) rating="TV-PG" ;;
-    30) rating="TV-MA" ;;
-  esac
-  studio="${studios[$(((i - 1) % 6))]}"
-  year=$((1985 + (i * 7) % 40))
+  if [[ "${SB_LONG}" == 1 ]]; then
+    IFS='|' read -r rating genres <<<"${patterns[$((i % 10))]}"
+    studio="Synthetic Studio $((1 + i % 3))"
+    year=$((1955 + (i * 7) % 70))
+  else
+    IFS='|' read -r rating genres <<<"${patterns[$(((i - 1) % 10))]}"
+    # Three overrides add TV-rated films so the whole US ladder is present.
+    case "${i}" in
+      4) rating="TV-Y7" ;;
+      13) rating="TV-PG" ;;
+      30) rating="TV-MA" ;;
+    esac
+    studio="${studios[$(((i - 1) % 6))]}"
+    year=$((1985 + (i * 7) % 40))
+  fi
   name="Synthetic Film ${n}"
   mdir="${movies}/${name} (${year})"
   mkdir -p "${mdir}"
@@ -174,6 +216,7 @@ NFO
   label="${name}"
   dur=$((120 + $(hash "${label}") % 241))
   full=$((4800 + $(hash "${label}") % 1201))
+  [[ "${SB_LONG}" == 1 ]] && full=$(( (80 + (i * 13) % 50) * 60 ))
   printf '%s\t%s\t%s\t%s\n' "${base}.mp4" "${label}" "${dur}" "${full}" >>"${jobs_file}"
 done
 
