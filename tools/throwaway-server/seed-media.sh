@@ -13,6 +13,13 @@ resolve_dir
 SB_SEED="${SB_SEED:-1}"
 SB_JOBS="${SB_JOBS:-8}"
 [[ "${SB_JOBS}" =~ ^[1-9][0-9]?$ ]] || die "SB_JOBS must be a number from 1 to 99"
+
+# SB_LONG=1: realistic lengths (episodes 20-25 min, films 80-100 min), so the engine can fill channels. Each clip is encoded
+# once at a short length and looped to the full length without re-encoding (fast; about 1 MB per minute of video).
+SB_LONG="${SB_LONG:-0}"
+[[ "${SB_LONG}" == 0 || "${SB_LONG}" == 1 ]] || die "SB_LONG must be 0 or 1"
+export SB_LONG
+
 media="${SB_THROWAWAY_DIR}/media"
 shows="${media}/shows"
 movies="${media}/movies"
@@ -31,7 +38,7 @@ hash() { printf '%s:%s' "${SB_SEED}" "$1" | cksum | cut -d' ' -f1; }
 
 # One clip: out label duration_seconds. 640x360, 24 fps, H.264 + AAC, low bitrate.
 make_clip() {
-  local out="$1" label="$2" dur="$3" h freq
+  local out="$1" label="$2" dur="$3" full="${4:-}" h freq
   [[ -f "${out}" ]] && return 0
   h="$(hash "${label}")"
   freq=$((220 + h % 440))
@@ -43,7 +50,14 @@ make_clip() {
     -b:v 110k -maxrate 150k -bufsize 300k -threads 2 \
     -c:a aac -b:a 40k -ac 2 \
     -map_metadata -1 -fflags +bitexact -movflags +faststart -shortest \
-    "${out}.part.mp4" && mv "${out}.part.mp4" "${out}"
+    "${out}.part.mp4" || return 1
+  if [[ "${SB_LONG}" == 1 && -n "${full}" && "${full}" -gt "${dur}" ]]; then
+    ffmpeg -hide_banner -loglevel error -nostdin -y -stream_loop -1 -i "${out}.part.mp4" -t "${full}" \
+      -c copy -map_metadata -1 -movflags +faststart "${out}.long.mp4" \
+      && mv "${out}.long.mp4" "${out}" && rm -f "${out}.part.mp4"
+  else
+    mv "${out}.part.mp4" "${out}"
+  fi
 }
 export -f make_clip hash
 export SB_SEED fontopt
@@ -95,6 +109,7 @@ NFO
       base="${sedir}/${name} ${code}"
       label="${name} - ${code}"
       dur=$((120 + $(hash "${label}") % 241))
+      full=$((1200 + $(hash "${label}") % 301))
       cat >"${base}.nfo" <<NFO
 ${nfo_head}
 <episodedetails>
@@ -110,7 +125,7 @@ ${nfo_head}
 $(genres_xml "${genres}")
 </episodedetails>
 NFO
-      printf '%s\t%s\t%s\n' "${base}.mp4" "${label}" "${dur}" >>"${jobs_file}"
+      printf '%s\t%s\t%s\t%s\n' "${base}.mp4" "${label}" "${dur}" "${full}" >>"${jobs_file}"
     done
   done
 done
@@ -158,12 +173,13 @@ $(genres_xml "${genres}")
 NFO
   label="${name}"
   dur=$((120 + $(hash "${label}") % 241))
-  printf '%s\t%s\t%s\n' "${base}.mp4" "${label}" "${dur}" >>"${jobs_file}"
+  full=$((4800 + $(hash "${label}") % 1201))
+  printf '%s\t%s\t%s\t%s\n' "${base}.mp4" "${label}" "${dur}" "${full}" >>"${jobs_file}"
 done
 
 total="$(wc -l <"${jobs_file}")"
 echo "encoding ${total} clips with ${SB_JOBS} parallel jobs ..."
-xargs -a "${jobs_file}" -d '\n' -P "${SB_JOBS}" -I{} bash -c 'IFS=$'"'"'\t'"'"' read -r o l d <<<"$1"; make_clip "$o" "$l" "$d"' _ {}
+xargs -a "${jobs_file}" -d '\n' -P "${SB_JOBS}" -I{} bash -c 'IFS=$'"'"'\t'"'"' read -r o l d f <<<"$1"; make_clip "$o" "$l" "$d" "$f"' _ {}
 
 find "${media}" -name '*.part.mp4' -delete
 clips="$(find "${media}" -name '*.mp4' | wc -l)"
