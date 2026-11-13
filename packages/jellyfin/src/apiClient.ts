@@ -77,9 +77,10 @@ const PASSWORD_SIGN_IN_PATH = "Users/AuthenticateByName";
 const EMULATOR_HOST = "10.0.2.2";
 
 /**
- * Whether `host` is a private or loopback IPv4 literal, written exactly in canonical dotted-quad form: four decimal
- * parts 0-255, no leading zeros (except "0" itself), nothing else. Ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
- * 127.0.0.0/8. Hostnames, IPv6 and any other spelling are false.
+ * Whether `host` is a private IPv4 literal, written exactly in canonical dotted-quad form: four decimal
+ * parts 0-255, no leading zeros (except "0" itself), nothing else. Ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16.
+ * Loopback (127.0.0.0/8) is deliberately excluded: on a real device it reaches other apps on the device, not a test
+ * server. Hostnames, IPv6 and any other spelling are false.
  */
 export function isPrivateIpv4Literal(host: string): boolean {
   const m =
@@ -91,7 +92,6 @@ export function isPrivateIpv4Literal(host: string): boolean {
   if (p.some((n) => n > 255)) return false;
   return (
     p[0] === 10 ||
-    p[0] === 127 ||
     (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
     (p[0] === 192 && p[1] === 168)
   );
@@ -235,7 +235,7 @@ export interface ApiClientOptions {
   readonly debugPasswordSignInToEmulatorHost?: boolean;
   /**
    * DEBUG BUILDS ONLY, never a production setting (issue #46). Default false. Like
-   * [debugPasswordSignInToEmulatorHost], but the host may be any private or loopback IPv4 literal
+   * [debugPasswordSignInToEmulatorHost], but the host may be any private IPv4 literal
    * ([isPrivateIpv4Literal]), so a debug build on a real device can sign in to a throwaway test server on the LAN.
    * Same accepted residual: a 307/308 from that server forwards the password body; synthetic media and throwaway
    * credentials only. Same rules otherwise: only the password sign-in call, only `http`, checked on the typed and
@@ -310,7 +310,8 @@ function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
  * - `body`, password sign-in: only a transport that refuses redirects. Nothing else makes it safe. The one exception is
  *   the DEBUG-ONLY `debugPasswordSignInToEmulatorHost` option: the exact `Users/AuthenticateByName` call, over `http`, to
  *   the literal host `10.0.2.2` (any port), checked on the typed and the resolved address. Off by default; a release
- *   build never sets it (issue #46).
+ *   build never sets it (issue #46). Likewise `debugPasswordSignInToPrivateIpv4`: the same call, over `http`, to a
+ *   private IPv4 literal ([isPrivateIpv4Literal]); also debug-only.
  * - `body`, Quick Connect sign-in: a transport that refuses redirects, or the `allowBodySecretOverHttpsOnly` option, an
  *   `https` address and a transport that is shown to strip `Authorization` and report redirects. (A following transport
  *   may forward a POST body to the redirect target, which `https` does not prevent past the first hop.)

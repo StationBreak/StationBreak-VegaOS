@@ -817,7 +817,6 @@ describe("debugPasswordSignInToPrivateIpv4", () => {
       "172.16.0.5",
       "172.31.255.255",
       "192.168.1.20",
-      "127.0.0.1",
     ]) {
       for (const port of [80, 8096, 65535]) {
         const t = new Recording(false, true);
@@ -866,11 +865,10 @@ describe("debugPasswordSignInToPrivateIpv4", () => {
     expect(api.tokenCallAllowed(address)).toBe(true);
   });
 
-  test("isPrivateIpv4Literal: canonical dotted-quad private and loopback literals only", () => {
+  test("isPrivateIpv4Literal: canonical dotted-quad private literals only, never loopback", () => {
     for (const host of [
       "10.0.0.0",
       "10.255.255.255",
-      "127.0.0.1",
       "172.16.0.0",
       "172.31.0.1",
       "192.168.0.1",
@@ -888,6 +886,8 @@ describe("debugPasswordSignInToPrivateIpv4", () => {
       "192.168.1.1 ",
       "+10.0.0.1",
       "172.15.255.255",
+      "127.0.0.1",
+      "127.1.2.3",
       "172.32.0.0",
       "",
     ]) {

@@ -143,8 +143,9 @@ export const SignInScreen = ({
       {debugBuild && (
         <Text style={styles.debug}>
           Debug build: Quick Connect over https, and password sign-in over http
-          to 10.0.2.2 (the virtual device's host), are switched on. Not in
-          release builds.
+          to a private network address, are switched on. Not in release builds.
+          Use a throwaway test server and throwaway credentials only: the
+          password is sent in cleartext and a redirect can forward it.
         </Text>
       )}
       <Field

@@ -121,17 +121,16 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     }
   });
 
-  it("a debug configuration signs in with a password over http to private or loopback IPv4 literals only", async () => {
+  it("a debug configuration signs in with a password over http to private IPv4 literals only", async () => {
     for (const address of ADDRESSES) {
       const fake = vega();
       const server = createMediaServer(fake, memoryDeviceIds(), true);
       const holder = new SessionHolder();
       const service = new SessionService(server, holder);
       const outcome = await signInSayingYes(service, address);
-      const allowed =
-        /^http:\/\/(10\.0\.2\.2|127\.0\.0\.1|192\.168\.1\.20)(:|$)/.test(
-          address,
-        );
+      const allowed = /^http:\/\/(10\.0\.2\.2|192\.168\.1\.20)(:|$)/.test(
+        address,
+      );
       expect(outcome.ok).toBe(allowed);
       expect(passwordSent(fake)).toBe(allowed);
     }
