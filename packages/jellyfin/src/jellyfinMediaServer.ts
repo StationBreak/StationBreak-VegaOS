@@ -62,6 +62,8 @@ export interface JellyfinMediaServerOptions {
    * that follows redirects. See `ApiClientOptions.debugPasswordSignInToEmulatorHost`. A release build never sets it.
    */
   readonly debugPasswordSignInToEmulatorHost?: boolean;
+  /** DEBUG BUILDS ONLY (issue #46), default false: see ApiClientOptions.debugPasswordSignInToPrivateIpv4. */
+  readonly debugPasswordSignInToPrivateIpv4?: boolean;
   /**
    * How `trust` pins a certificate. Pinning needs a TLS layer the platform's `fetch` does not offer, so the wiring
    * that has one supplies it here; without it `trust` fails and nothing is ever pinned.
@@ -110,6 +112,8 @@ export class JellyfinMediaServer implements MediaServer {
         allowBodySecretOverHttpsOnly: options.allowBodySecretOverHttpsOnly,
         debugPasswordSignInToEmulatorHost:
           options.debugPasswordSignInToEmulatorHost,
+        debugPasswordSignInToPrivateIpv4:
+          options.debugPasswordSignInToPrivateIpv4,
       },
     );
     this.authenticator = new Authenticator(this.probe, this.api);

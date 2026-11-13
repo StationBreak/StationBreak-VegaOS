@@ -39,6 +39,8 @@ export const DEBUG_BUILD: boolean = __DEV__;
  *   followed redirect could still carry the body; that residual is accepted for debug builds only.
  * - `debugPasswordSignInToEmulatorHost`: password sign-in over `http` to the literal host `10.0.2.2` only, where the
  *   virtual device reaches a throwaway test server (synthetic media, generated throwaway credentials).
+ * - `debugPasswordSignInToPrivateIpv4`: the same, to any private or loopback IPv4 literal, so a debug build on a real
+ *   Fire TV stick can reach a throwaway test server on the LAN. Owner go-ahead 2026-11-12, mirroring the Roku rule.
  */
 export function debugClientOptions(
   debugBuild: boolean,
@@ -47,6 +49,7 @@ export function debugClientOptions(
     ? {
         allowBodySecretOverHttpsOnly: true,
         debugPasswordSignInToEmulatorHost: true,
+        debugPasswordSignInToPrivateIpv4: true,
       }
     : {};
 }

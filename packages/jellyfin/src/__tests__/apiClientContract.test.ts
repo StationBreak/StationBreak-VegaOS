@@ -15,6 +15,7 @@ import {
   ApiClient,
   deleteEndpoint,
   getEndpoint,
+  isPrivateIpv4Literal,
   passwordSignInEndpoint,
   postEndpoint,
   quickConnectSignInEndpoint,
@@ -785,5 +786,112 @@ describe("debugPasswordSignInToEmulatorHost", () => {
       "Redirected",
     );
     expect(t.requests.length).toBe(1);
+  });
+});
+
+// The debug-only private-LAN password path (issue #46): off by default, http to a private or loopback IPv4 literal
+// only, for the one password sign-in call, on the typed AND the resolved address.
+describe("debugPasswordSignInToPrivateIpv4", () => {
+  const ON: ApiClientOptions = { debugPasswordSignInToPrivateIpv4: true };
+
+  test("off by default: http 192.168.1.20 is refused like any other host", async () => {
+    const address = serverAddress("Http", "192.168.1.20", 8096);
+    for (const options of [
+      undefined,
+      {},
+      { debugPasswordSignInToPrivateIpv4: false },
+    ]) {
+      const t = new Recording(false, true);
+      const { api } = client(t, options);
+      expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
+        "TransportUnsafe",
+      );
+      expect(api.signInAllowed(address, "password")).toBe(false);
+      expect(t.requests.length).toBe(0);
+    }
+  });
+
+  test("on: password sign-in to a private or loopback IPv4 literal, any port, is sent", async () => {
+    for (const host of [
+      "10.1.2.3",
+      "172.16.0.5",
+      "172.31.255.255",
+      "192.168.1.20",
+      "127.0.0.1",
+    ]) {
+      for (const port of [80, 8096, 65535]) {
+        const t = new Recording(false, true);
+        const { api } = client(t, ON);
+        const address = serverAddress("Http", host, port);
+        expect(api.signInAllowed(address, "password")).toBe(true);
+        expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
+          "ok",
+        );
+        expect(t.requests.length).toBe(1);
+      }
+    }
+  });
+
+  test("on: https, a public address, a hostname or IPv6 is refused", async () => {
+    const refused: ServerAddress[] = [
+      serverAddress("Https", "192.168.1.20", 443),
+      serverAddress("Http", "172.15.0.1", 8096),
+      serverAddress("Http", "172.32.0.1", 8096),
+      serverAddress("Http", "192.169.0.1", 8096),
+      serverAddress("Http", "11.0.0.1", 8096),
+      serverAddress("Http", "8.8.8.8", 8096),
+      serverAddress("Http", "192.0.2.20", 8096),
+      serverAddress("Http", "localhost", 8096),
+      serverAddress("Http", "nas.local", 8096),
+      serverAddress("Http", "::1", 8096),
+      serverAddress("Http", "::ffff:192.168.1.20", 8096),
+      serverAddress("Http", "192.168.1.20.example", 8096),
+    ];
+    for (const address of refused) {
+      const t = new Recording(false, true);
+      const { api } = client(t, ON);
+      expect(api.signInAllowed(address, "password")).toBe(false);
+      expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
+        "TransportUnsafe",
+      );
+      expect(t.requests.length).toBe(0);
+    }
+  });
+
+  test("on: Quick Connect sign-in and token calls are unaffected", () => {
+    const t = new Recording(false, true);
+    const { api } = client(t, ON);
+    const address = serverAddress("Http", "192.168.1.20", 8096);
+    expect(api.signInAllowed(address, "quickConnect")).toBe(false);
+    expect(api.tokenCallAllowed(address)).toBe(true);
+  });
+
+  test("isPrivateIpv4Literal: canonical dotted-quad private and loopback literals only", () => {
+    for (const host of [
+      "10.0.0.0",
+      "10.255.255.255",
+      "127.0.0.1",
+      "172.16.0.0",
+      "172.31.0.1",
+      "192.168.0.1",
+    ]) {
+      expect(isPrivateIpv4Literal(host)).toBe(true);
+    }
+    for (const host of [
+      "010.0.0.1",
+      "10.0.0.01",
+      "10.0.0",
+      "10.0.0.0.0",
+      "256.1.1.1",
+      "10.0.0.256",
+      "0xa.0.0.1",
+      "192.168.1.1 ",
+      "+10.0.0.1",
+      "172.15.255.255",
+      "172.32.0.0",
+      "",
+    ]) {
+      expect(isPrivateIpv4Literal(host)).toBe(false);
+    }
   });
 });

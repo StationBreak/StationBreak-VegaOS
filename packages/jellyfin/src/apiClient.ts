@@ -75,6 +75,28 @@ const PASSWORD_SIGN_IN_PATH = "Users/AuthenticateByName";
  * equality with the parsed address's `host`: never a pattern, a range, a hostname or a setting.
  */
 const EMULATOR_HOST = "10.0.2.2";
+
+/**
+ * Whether `host` is a private or loopback IPv4 literal, written exactly in canonical dotted-quad form: four decimal
+ * parts 0-255, no leading zeros (except "0" itself), nothing else. Ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
+ * 127.0.0.0/8. Hostnames, IPv6 and any other spelling are false.
+ */
+export function isPrivateIpv4Literal(host: string): boolean {
+  const m =
+    /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(
+      host,
+    );
+  if (m === null) return false;
+  const p = m.slice(1).map(Number);
+  if (p.some((n) => n > 255)) return false;
+  return (
+    p[0] === 10 ||
+    p[0] === 127 ||
+    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+    (p[0] === 192 && p[1] === 168)
+  );
+}
+
 const QUICK_CONNECT_SIGN_IN_PATH = "Users/AuthenticateWithQuickConnect";
 
 /**
@@ -211,6 +233,15 @@ export interface ApiClientOptions {
    * the body-secret denylist. The cleartext acknowledgement step still applies.
    */
   readonly debugPasswordSignInToEmulatorHost?: boolean;
+  /**
+   * DEBUG BUILDS ONLY, never a production setting (issue #46). Default false. Like
+   * [debugPasswordSignInToEmulatorHost], but the host may be any private or loopback IPv4 literal
+   * ([isPrivateIpv4Literal]), so a debug build on a real device can sign in to a throwaway test server on the LAN.
+   * Same accepted residual: a 307/308 from that server forwards the password body; synthetic media and throwaway
+   * credentials only. Same rules otherwise: only the password sign-in call, only `http`, checked on the typed and
+   * the resolved address.
+   */
+  readonly debugPasswordSignInToPrivateIpv4?: boolean;
 }
 
 interface Binding {
@@ -316,7 +347,11 @@ export class ApiClient {
         (this.options.debugPasswordSignInToEmulatorHost === true &&
           isPasswordSignIn(endpoint) &&
           address.scheme === "Http" &&
-          address.host === EMULATOR_HOST)
+          address.host === EMULATOR_HOST) ||
+        (this.options.debugPasswordSignInToPrivateIpv4 === true &&
+          isPasswordSignIn(endpoint) &&
+          address.scheme === "Http" &&
+          isPrivateIpv4Literal(address.host))
       );
     }
     if (signIn === "quickConnect") {
