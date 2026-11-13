@@ -58,8 +58,9 @@ function handler(name) {
 }
 http.createServer(handler(`A@1`)).listen(A, LISTEN);
 http.createServer(handler(`B@1`)).listen(B, LISTEN);
-// With SB_LISTEN=0.0.0.0 port A already answers on every address (H2 included), and a second bind would fail.
-if (LISTEN !== "0.0.0.0") {
+// Only the virtual-device setup (loopback) needs a separate listener for H2. On a stick, H2 is another name for the
+// address the servers already listen on, and a second bind to it would fail.
+if (LISTEN === "127.0.0.1") {
   http.createServer(handler(`A@2`)).listen(A, H2);
 }
 console.log("listening");
