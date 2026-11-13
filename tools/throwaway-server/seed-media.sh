@@ -63,6 +63,8 @@ export -f make_clip hash
 export SB_SEED fontopt
 
 nfo_head='<?xml version="1.0" encoding="utf-8" standalone="yes"?>'
+# Every item says it was added on 2020-01-01 (<dateadded>, read by Jellyfin's NFO reader as DateCreated). StationBreak schedules a day
+# only from items added before that day began, so a library seeded minutes ago would otherwise be empty until tomorrow.
 
 # genres_xml "A,B,C" -> <genre>A</genre>...
 genres_xml() {
@@ -109,6 +111,7 @@ for entry in "${series[@]}"; do
   cat >"${sdir}/tvshow.nfo" <<NFO
 ${nfo_head}
 <tvshow>
+  <dateadded>2020-01-01 00:00:00</dateadded>
   <title>${name}</title>
   <plot>Synthetic test series. No real content.</plot>
   <mpaa>${rating}</mpaa>
@@ -132,6 +135,7 @@ NFO
       cat >"${base}.nfo" <<NFO
 ${nfo_head}
 <episodedetails>
+  <dateadded>2020-01-01 00:00:00</dateadded>
   <title>${name} ${code}</title>
   <showtitle>${name}</showtitle>
   <season>${season}</season>
@@ -204,6 +208,7 @@ for i in $(seq 1 30); do
   cat >"${base}.nfo" <<NFO
 ${nfo_head}
 <movie>
+  <dateadded>2020-01-01 00:00:00</dateadded>
   <title>${name}</title>
   <plot>Synthetic test film. No real content.</plot>
   <mpaa>${rating}</mpaa>
