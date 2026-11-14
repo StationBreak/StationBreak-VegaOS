@@ -5,7 +5,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  BackHandler,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { errorText } from "./session/errorText";
 import {
   createMediaServer,
@@ -78,7 +85,7 @@ const LiveRoute = (props: {
   holder: SessionHolder;
   /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
   onSessionExpired: () => void;
-  onLeave: () => void;
+  onExit: () => void;
   onDebugResults?: () => void;
 }) => {
   const { run, media, holder, onSessionExpired } = props;
@@ -91,7 +98,7 @@ const LiveRoute = (props: {
       run={run}
       playback={playback}
       testStream={run.source === "synthetic" && DEBUG_BUILD}
-      onLeave={props.onLeave}
+      onExit={props.onExit}
       onDebugResults={props.onDebugResults}
     />
   );
@@ -275,7 +282,7 @@ export const App = () => {
         media={media}
         holder={holder}
         onSessionExpired={onSessionExpired}
-        onLeave={() => leave(run.source)}
+        onExit={() => BackHandler.exitApp()}
         onDebugResults={
           DEBUG_BUILD
             ? () => setScreen({ kind: "channels", run, view: "results" })
