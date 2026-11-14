@@ -22,7 +22,11 @@ function write(value) {
     `${header}export const DEBUG_PRESET_RAW: unknown = ${value};\n`,
     { mode: 0o600, flag: "wx" },
   );
-  fs.renameSync(tmp, out);
+  try {
+    fs.renameSync(tmp, out);
+  } finally {
+    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+  }
 }
 
 const args = process.argv.slice(2);

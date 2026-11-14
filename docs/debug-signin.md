@@ -36,3 +36,9 @@ start and build:debug) prints a reminder while it is filled.
 
 `app/src/signin/debugPreset.test.ts` checks these rules: the address rules, debug-only, the refill rule, the gitignore entry,
 the release hook, and that only `App.tsx` requires the file, under `__DEV__`.
+
+## Release checklist step
+
+The test above checks the source, not a built bundle (CI has no Vega SDK). Before a release, fill the preset with a made-up
+sentinel user, run `npx react-native build-vega --build-type Release` directly (not through npm), check that
+`grep -ac <sentinel> build/lib/rn-bundles/Release/*` finds nothing, then `node scripts/debug-preset.js --clear`.
