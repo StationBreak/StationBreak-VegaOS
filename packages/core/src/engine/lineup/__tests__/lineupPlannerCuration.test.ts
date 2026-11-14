@@ -28,6 +28,7 @@ import {
   createLineup,
   createLineupChannel,
   customSource,
+  starterSource,
   LineupIds,
   type Lineup,
   type LineupChannel,
@@ -190,6 +191,41 @@ function keyed(n: number): string[] {
 }
 
 describe("LineupPlanner curation", () => {
+  // ADR-0026, once the gate has passed: a themed refresh that picks a shelved studio starter writes it at 4, whether
+  // it was stored at 4 or at 3.
+  it("aPickedStudioStarterThatSays4StaysAt4", () => {
+    const sources: Source[] = [
+      ...genre("foxtrot"),
+      { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
+    ];
+    const foxtrot = recipeOf("foxtrot", 130, { sources });
+    const withFoxtrot = selecting([...catalog.recipes, themed(foxtrot)]);
+    for (const stored of [3, 4]) {
+      const lineup = withChannel(
+        first(libraryOf(fills()), withFoxtrot),
+        "foxtrot",
+        (c) => {
+          const source = starterOf(c);
+          return copyChannel(c, {
+            source: starterSource({
+              ...source,
+              rules: { ...source.rules, formatVersion: stored },
+            }),
+          });
+        },
+      );
+      expect(channelOf(lineup, "foxtrot").state).toBe("shelf");
+      const next = replan(
+        lineup,
+        libraryOf(fills({ foxtrot: QUALIFYING_ITEMS })),
+        withFoxtrot,
+      );
+      const picked = channelOf(next, "foxtrot");
+      expect(startsAtTheBoundary(picked)).toBe(true);
+      expect(starterOf(picked).rules.formatVersion).toBe(4);
+    }
+  });
+
   it("theFirstChoiceUsesSelection", () => {
     const library = libraryOf(fills());
     const selected = first(library);

@@ -203,6 +203,35 @@ describe("pool vectors", () => {
   test("pool-v3.json (with franchises and runtime windows)", () => {
     expect(check("pool-v3.json", 3)).toEqual([]);
   });
+  // The version 4 file (ADR-0026): the same rules give `expected` in a file that says 4 (studio fold 2) and
+  // `expectedV3` in one that says 3 (studio fold 1). Ported from PoolVectorsTest.kt.
+  test("pool-v4.json agrees with the reference under both folds", () => {
+    const cases = loadVectorFile<VectorFile>("pool-v4.json").cases;
+    expect(cases.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(cases.map((c) => str(c.name))).size).toBe(cases.length);
+    expect(
+      cases.some(
+        (c) =>
+          JSON.stringify(strings(c.expected)) !==
+          JSON.stringify(strings(c.expectedV3)),
+      ),
+    ).toBe(true);
+    const failures: string[] = [];
+    for (const c of cases) {
+      const snap = snapshotOf(c);
+      for (const [version, key] of [
+        [4, "expected"],
+        [3, "expectedV3"],
+      ] as const) {
+        const ids = evaluatePool(rulesOf(c, version, "rotation"), snap)
+          .items.map((i) => i.id as string)
+          .sort();
+        if (JSON.stringify(ids) !== JSON.stringify(strings(c[key])))
+          failures.push(`${version}: ${str(c.name)}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
   test("the files have the cases the reference ones do", () => {
     expect(loadVectorFile<VectorFile>("pool.json").cases.length).toBe(66);
     expect(loadVectorFile<VectorFile>("pool-v2.json").cases.length).toBe(28);

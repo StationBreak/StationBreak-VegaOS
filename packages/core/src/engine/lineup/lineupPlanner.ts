@@ -32,6 +32,7 @@ import {
   PlannerSelection,
   type KeptReasonsMemo,
   type Choice,
+  reResolved,
 } from "./plannerSelection";
 import type { Recipe, StarterCatalogView } from "./recipe";
 import { RecipeResolver } from "./recipeResolver";
@@ -340,10 +341,7 @@ function refreshedChannel(
           source: starterWithoutPrevious(source),
         });
       }
-      const rules = copyRules(p.resolve(recipe), {
-        seed: source.rules.seed,
-        timing: source.rules.timing,
-      });
+      const rules = reResolved(p, recipe, source);
       // Only a keeper (see `previousKeepers`) keeps today's rules until the boundary; any other takes them at once and
       // the file holds no second copy of it. A protected starter that is not a keeper exists only with more than the
       // cap protected (see the known effects).
@@ -442,8 +440,6 @@ function switchedOn(
     }
   }
   const chosenRecipes = p.ranked(candidates).slice(0, room);
-  const rules = new Map<string, ChannelRules>();
-  for (const [recipe, r] of candidates) rules.set(recipe.key, r);
   const byId = new Map<string, Recipe>();
   for (const recipe of chosenRecipes) {
     byId.set(LineupIds.starter(recipe.key).value, recipe);
@@ -452,11 +448,8 @@ function switchedOn(
     const recipe = byId.get(channel.id.value);
     if (recipe === undefined) return channel;
     const source = channel.source as ChannelSourceStarter;
-    // Seed and timing stay, as on a refresh.
-    const resolved = copyRules(mustRules(rules, recipe.key), {
-      seed: source.rules.seed,
-      timing: source.rules.timing,
-    });
+    // Seed and timing stay, and a studio starter that says 4 stays at 4, as on a refresh.
+    const resolved = reResolved(p, recipe, source);
     // Nothing of a shelved starter airs today, so there is nothing to protect: the rules apply at once.
     const next = starterWithRulesNow(source, resolved);
     return createLineupChannel({

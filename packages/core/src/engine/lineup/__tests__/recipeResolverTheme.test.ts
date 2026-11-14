@@ -201,6 +201,54 @@ describe("RecipeResolverTheme", () => {
     expect(rules.filters).toEqual(filters);
   });
 
+  // ADR-0026: a starter with a studio source is written at 3 while the gate is off, and at 4 once it has passed; one
+  // without a studio feature stays at the lowest version it needs either way.
+  it("aStudioStarterIsWrittenAt4OnlyOnceTheGateHasPassed", () => {
+    const theme = themeOf(
+      [{ kind: "studio", match: exactMatcher("Studio A") }],
+      [],
+      null,
+      false,
+    );
+    const recipe = themed(theme);
+    const names = new LibraryNames(library, collectionNames);
+    const before = RecipeResolver.resolve(
+      recipe,
+      SERVER,
+      0,
+      collectionNames,
+      names,
+      false,
+    );
+    expect(before.sources.some((source) => source.kind === "studio")).toBe(
+      true,
+    );
+    expect(before.formatVersion).toBe(3);
+    const after = RecipeResolver.resolve(
+      recipe,
+      SERVER,
+      0,
+      collectionNames,
+      names,
+      true,
+    );
+    expect(after.formatVersion).toBe(4);
+    // The app's default: the gate has passed.
+    expect(resolve(recipe)).toEqual(after);
+    // Only the version differs.
+    expect(after).toEqual({ ...before, formatVersion: 4 });
+    const plain = themed(themeOf([], [], "films", false));
+    const plainAfter = RecipeResolver.resolve(
+      plain,
+      SERVER,
+      0,
+      collectionNames,
+      names,
+      true,
+    );
+    expect(plainAfter.formatVersion).toBe(3);
+  });
+
   it("aRecipeThatResolvesToMoreSourcesThanTheBudgetKeepsTheFirstOnesThatFit", () => {
     const theme = themeOf([boxSets], [], null, false);
     const rules = resolve(themed(theme), manyCollections);

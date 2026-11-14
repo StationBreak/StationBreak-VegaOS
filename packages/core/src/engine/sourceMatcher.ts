@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { cleanStudioName } from "../model/nameFold";
+import { studioKey2 } from "../model/studioFold2";
 import type { RuleItem, RuleSeries, RuleSnapshot } from "../model/types";
 import {
   canonicalIdOrNull,
   ruleItemFoldedGenres,
   ruleItemFoldedStudios,
+  ruleItemFoldedStudios2,
+  ruleItemHasEmptyStudioKey2,
   ruleItemFoldedTags,
   ruleSeriesFoldedGenres,
   ruleSeriesFoldedStudios,
+  ruleSeriesFoldedStudios2,
+  ruleSeriesHasEmptyStudioKey2,
   ruleSeriesFoldedTags,
 } from "../model/types";
 import type { Source } from "../rules/types";
@@ -25,11 +30,20 @@ import { NameSet } from "./nameMatch";
  * `tag` entry also matches an episode whose series ID is set but whose series is not in the snapshot, whatever its own
  * names are. Sources leave it off and use the episode's own names alone.
  *
+ * With `studioFold2` (a file that says `formatVersion` 4: docs/adr/0026-studio-fold-2.md), a `studio` entry matches by
+ * studio fold 2 keys (`studioKey2`, `ruleItemFoldedStudios2`); without it, by studio fold 1, as in versions 1 to 3.
+ * Under fold 2 an entry whose key is empty matches nothing, unless `emptyStudioKeyMatches` (used for exclusions, the
+ * empty-key rule of ADR-0026): then it matches every item that has, or whose series has, a studio whose key is empty.
+ *
  * It is not thread-safe: `tally` keeps a scratch stamp so that one source is counted once per item. The per-item
  * methods use plain loops and allocate nothing (no lambdas in the per-item path: ART 7.1 crash, #264).
  */
 export class SourceMatcher {
   private readonly missingSeriesMatchesNames: boolean;
+
+  private readonly studioFold2: boolean;
+
+  private readonly emptyStudioKeySources: Int32Array | null;
 
   private readonly byLibrary: ReadonlyMap<string, Int32Array>;
 
@@ -71,8 +85,12 @@ export class SourceMatcher {
     sources: readonly Source[],
     snapshot: RuleSnapshot,
     missingSeriesMatchesNames = false,
+    studioFold2 = false,
+    emptyStudioKeyMatches = false,
   ) {
     this.missingSeriesMatchesNames = missingSeriesMatchesNames;
+    this.studioFold2 = studioFold2;
+    const emptyStudioKeys: number[] = [];
     const library = new Index();
     const items = new Index();
     const series = new Index();
@@ -102,11 +120,16 @@ export class SourceMatcher {
           items.add(source.id, index);
           break;
         case "studio": {
-          // The studio fold cleans, then folds; a name that cleans to nothing matches nothing.
-          const cleaned = cleanStudioName(source.name);
-          if (cleaned.length > 0) {
-            studioNames.push(cleaned);
+          // Fold 1 cleans, then folds; fold 2 gives the key. A name that comes to nothing matches nothing, except a
+          // fold 2 exclusion (the empty-key rule).
+          const key = studioFold2
+            ? studioKey2(source.name)
+            : cleanStudioName(source.name);
+          if (key.length > 0) {
+            studioNames.push(key);
             studioSources.push(index);
+          } else if (studioFold2 && emptyStudioKeyMatches) {
+            emptyStudioKeys.push(index);
           }
           break;
         }
@@ -151,6 +174,8 @@ export class SourceMatcher {
     this.genres = new NameSet(genreNames, Int32Array.from(genreSources));
     this.tags = new NameSet(tagNames, Int32Array.from(tagSources));
     this.studios = new NameSet(studioNames, Int32Array.from(studioSources));
+    this.emptyStudioKeySources =
+      emptyStudioKeys.length === 0 ? null : Int32Array.from(emptyStudioKeys);
     this.allGenreSources =
       genreSources.length === 0 ? null : Int32Array.from(genreSources);
     this.allTagSources =
@@ -245,14 +270,7 @@ export class SourceMatcher {
       if (hits === null) return true;
       any = true;
     }
-    if (
-      this.markNames(
-        this.studios,
-        ruleItemFoldedStudios(entry),
-        inherited === null ? null : ruleSeriesFoldedStudios(inherited),
-        hits,
-      )
-    ) {
+    if (this.markStudios(entry, inherited, hits)) {
       if (hits === null) return true;
       any = true;
     }
@@ -281,6 +299,31 @@ export class SourceMatcher {
       }
     }
     return any;
+  }
+
+  // The studio entries `entry` matches (with its series' studios in `inherited`): by the fold 1 or the fold 2 keys,
+  // and under fold 2 the empty-key entries when the item or its series has a studio whose key is empty.
+  private markStudios(
+    entry: RuleItem,
+    inherited: RuleSeries | null,
+    hits: Int32Array | null,
+  ): boolean {
+    const own = this.studioFold2
+      ? ruleItemFoldedStudios2(entry)
+      : ruleItemFoldedStudios(entry);
+    const ofSeries =
+      inherited === null
+        ? null
+        : this.studioFold2
+          ? ruleSeriesFoldedStudios2(inherited)
+          : ruleSeriesFoldedStudios(inherited);
+    const named = this.markNames(this.studios, own, ofSeries, hits);
+    const blankKeys = this.emptyStudioKeySources;
+    if ((named && hits === null) || blankKeys === null) return named;
+    const emptyKey =
+      ruleItemHasEmptyStudioKey2(entry) ||
+      (inherited !== null && ruleSeriesHasEmptyStudioKey2(inherited));
+    return (emptyKey && this.mark(blankKeys, hits)) || named;
   }
 
   // `own` and `inherited` are folded names (`ruleItemFoldedGenres`, ...): folded once, not on every pass.

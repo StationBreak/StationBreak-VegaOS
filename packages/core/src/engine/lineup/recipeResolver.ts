@@ -6,12 +6,13 @@ import {
   NO_EXTRAS,
   checkChannelRules,
   effectiveEpochHours,
-  requiredVersion,
+  writeVersion,
   type ChannelRules,
   type Source,
   type Timing,
 } from "../../rules/types";
-import type { OrderingMode } from "../../rules/vocabulary";
+import { STUDIO_FOLD_2_GATE } from "../../rules/studioFold2Gate";
+import { RULES_LIMITS, type OrderingMode } from "../../rules/vocabulary";
 import { sourceEntry, SOURCE_SEPARATOR, writeRules } from "../../rules/writer";
 import { foldAscii } from "../nameMatch";
 import type { SchedulerSettings } from "../../model/schedule";
@@ -21,7 +22,8 @@ import type { LibraryNames } from "./libraryNames";
 import type { LeftoversRecipe, Recipe } from "./recipe";
 import { foldMatcherName, type Theme } from "./theme";
 
-const LATEST_FORMAT = 3;
+// The newest version this app reads: the rules are built at it and then written at their write version.
+const LATEST_FORMAT = RULES_LIMITS.SUPPORTED_FORMAT_VERSION;
 
 // The two quotes around a JSON string.
 const QUOTES = 2;
@@ -187,7 +189,8 @@ function withinBudget(
  * studio matches. Anchors come before theme studios so the cap never cuts an anchor first. A source already present
  * is dropped (studio sources by folded name), and the first ones that fit `MAX_STARTER_SOURCES` and
  * `STARTER_RULES_BUDGET_BYTES` are kept (so theme studios are cut first). Its ordering is curated. The format version
- * is the lowest the rules need.
+ * is the rules' write version (`writeVersion`, ADR-0026): the lowest the rules need, or 4 for a starter with a studio
+ * source or exclusion once the gate (`gatePassed`) has passed.
  */
 function resolve(
   recipe: Recipe,
@@ -195,6 +198,7 @@ function resolve(
   utcOffsetMinutes: number,
   collections: CollectionNames,
   names: LibraryNames,
+  gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
 ): ChannelRules {
   const theme = recipe.theme;
   const candidates =
@@ -233,7 +237,7 @@ function resolve(
   checkChannelRules(fitted);
   const final: ChannelRules = {
     ...fitted,
-    formatVersion: requiredVersion(fitted),
+    formatVersion: writeVersion(fitted, null, gatePassed),
   };
   checkChannelRules(final);
   return final;

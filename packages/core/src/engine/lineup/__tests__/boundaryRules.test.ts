@@ -37,7 +37,7 @@ import {
 import { LineupDefaults } from "../lineupDefaults";
 import { LineupEdits, switchOffEdit, switchOnEdit } from "../lineupEdits";
 import { isDayStart, rulesFor, withNewRules } from "../lineupRoll";
-import type { StarterCatalogView } from "../recipe";
+import type { Recipe, StarterCatalogView } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 
 // Ported from BoundaryRulesTest.kt: a change to what an unedited starter airs starts at the next day boundary (spec 23,
@@ -532,6 +532,54 @@ describe("BoundaryRules", () => {
     );
     expect(plain.kind).toBe("applied");
     expect((plain as { lineup: Lineup }).lineup.curationBasis).toBeNull();
+  });
+
+  // ADR-0026, once the gate has passed: a starter with a studio source, stored at 4 or at 3, is resolved again (a
+  // newer catalog) at 4, as a new resolve writes it; before the gate a new resolve wrote 3.
+  it("aReResolveKeepsAStudioStarterThatSays4At4", () => {
+    const studios: ChannelRules["sources"] = [
+      { kind: "genre", name: "other", extras: NO_EXTRAS },
+      { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
+    ];
+    const catalog = testCatalog(
+      base.recipes.map((r) =>
+        r.key === "alpha" ? recipeOf("alpha", 110, { sources: studios }) : r,
+      ),
+      { version: 2 },
+    );
+    for (const stored of [3, 4]) {
+      const lineup = withChannel(first(), "alpha", (c) => {
+        const studio: ChannelRules["sources"] = [
+          { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
+        ];
+        const source = starterOfChannel(c);
+        const rules: ChannelRules = {
+          ...source.rules,
+          formatVersion: stored,
+          sources: studio,
+        };
+        return withSource(c, copyStarter(source, { rules }));
+      });
+      const starter = starterOfChannel(
+        channelOf(replan(lineup, catalog), "alpha"),
+      );
+      expect(rulesFor(starter, boundary).sources).toEqual(studios);
+      expect(rulesFor(starter, boundary).formatVersion).toBe(4);
+    }
+    const recipe = catalog.recipes[0] as Recipe;
+    expect(
+      RecipeResolver.resolve(recipe, SERVER, 0, NO_NAMES, NO_LIBRARY)
+        .formatVersion,
+    ).toBe(4);
+    const beforeTheGate = RecipeResolver.resolve(
+      recipe,
+      SERVER,
+      0,
+      NO_NAMES,
+      NO_LIBRARY,
+      false,
+    );
+    expect(beforeTheGate.formatVersion).toBe(3);
   });
 
   it("aDayStartIsAWholeEpochFromTheBroadcastDayStart", () => {
