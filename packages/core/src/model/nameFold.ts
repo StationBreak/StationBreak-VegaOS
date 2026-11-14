@@ -201,13 +201,14 @@ export function foldStudioNames(names: readonly string[]): readonly string[] {
 }
 
 /**
- * The separator of a list cache key. A JavaScript `Map` compares arrays by identity, so a list is keyed by its names
- * joined with a character that no name holds.
+ * A list's cache key. A JavaScript `Map` compares arrays by identity, so a list is keyed by its names, each prefixed
+ * with its length: no two different lists share a key, whatever characters the names hold (a joining separator would
+ * let ["a", "b"] and ["a<sep>b"] collide, unlike Kotlin's `List` equality).
  */
-const LIST_KEY_SEPARATOR = "\u0000";
-
 function listKey(list: readonly string[]): string {
-  return list.join(LIST_KEY_SEPARATOR);
+  let key = "";
+  for (const name of list) key += `${name.length}:${name}`;
+  return key;
 }
 
 /** Whether [a] and [b] hold the same names in the same order (Kotlin's `List` equality). */
