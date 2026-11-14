@@ -9,6 +9,18 @@
 # The comment carries only the commit, each step's result and the test totals: no logs.
 set -euo pipefail
 
+# Run inside a memory-capped systemd scope pinned to a few CPUs, so a runaway run is killed instead of exhausting the
+# machine's RAM. Jest sizes its worker pool from the CPUs it may use (one ts-jest worker per CPU exceeded 12G on a
+# 24-CPU machine), so the CPU pin also caps Jest, for any PR's commit. SB_CI_MEMORY (default 12G) and SB_CI_CPUS
+# (default 6) set the limits; SB_CI_SCOPED=1 skips both.
+if [ -z "${SB_CI_SCOPED:-}" ] && command -v systemd-run >/dev/null 2>&1 && command -v taskset >/dev/null 2>&1; then
+  export SB_CI_SCOPED=1
+  cpus="${SB_CI_CPUS:-6}"
+  [[ "$cpus" =~ ^[1-9][0-9]?$ ]] || { echo "SB_CI_CPUS must be 1..99" >&2; exit 2; }
+  exec systemd-run --user --scope -q -p MemoryMax="${SB_CI_MEMORY:-12G}" -p MemorySwapMax=0 -- \
+    taskset -c "0-$((cpus - 1))" "$0" "$@"
+fi
+
 pr="${1:?usage: scripts/local-ci.sh <pr-number> [--post]}"
 post="${2:-}"
 [[ "$pr" =~ ^[0-9]+$ ]] || { echo "PR number must be digits" >&2; exit 2; }
