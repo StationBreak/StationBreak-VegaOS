@@ -7,3 +7,4 @@ to Vega OS. Private while in development.
 - `REFERENCE_COMMIT`: the reference repo commit this port follows.
 - `docs/issues/`: the plan, one file per GitHub issue (#12 is the tracker).
 - `docs/PORTING.md` and `prompts/`: how to run each issue with Aider.
+- `docs/known-limitations.md`: platform limits users and reviewers should know about.

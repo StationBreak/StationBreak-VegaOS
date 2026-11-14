@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
+import { HOST } from "./host.local";
 
 // Second redirect matrix for StationBreak's Vega port. Synthetic data only.
-const H1 = "http://10.0.2.2:18731";
+const H1 = `http://${HOST}:18731`;
 const AUTH = 'MediaBrowser Token="synthetic-token-0000"';
 
 async function run(
