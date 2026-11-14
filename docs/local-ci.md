@@ -17,3 +17,13 @@ This repository is private, so GitHub Actions minutes are limited. To keep withi
 
 - A stack still gets GitHub CI when its last PR targets `main`. Merging into `main` still waits for
   that run and any automated reviewers.
+
+The script runs inside a memory-capped systemd user scope pinned to a few CPUs (`SB_CI_MEMORY`, default 12G;
+`SB_CI_CPUS`, default 6; the CPU pin also limits Jest's workers) when `systemd-run` is
+available, so a runaway run is killed rather than exhausting the machine. Run one local CI at a time.
+
+## Reference drift
+
+`scripts/reference-drift.sh` prints how far the reference has moved past `REFERENCE_COMMIT`, grouped by what the port
+must follow (rules format and engine first). The weekly `reference-drift` workflow runs it with `--issue`, which keeps
+one "Reference drift" issue up to date (and closes it when the pin catches up).
