@@ -10,7 +10,12 @@ import {
 } from "../../testing/rulesSupport";
 import { Src, filtersOf, orderingOf } from "../../testing/snapshots";
 import { readRulesText } from "../reader";
-import { normalised, requiredVersion, withVersion } from "../types";
+import {
+  normalised,
+  requiredVersion,
+  usesStudios,
+  withVersion,
+} from "../types";
 import { writeRules } from "../writer";
 
 // Ported from V3CompatibilityTest.kt. A version 3 reader reads version 1 and 2 files as before (docs/rules-format.md,
@@ -40,12 +45,18 @@ describe("V3Compatibility", () => {
       const rules = readOk(text);
       expect([name, rules.formatVersion]).toEqual([name, 3]);
       expect([name, requiredVersion(rules)]).toEqual([name, 3]);
-      expect([name, normalised(rules).formatVersion]).toEqual([name, 3]);
+      expect([name, normalised(rules, false).formatVersion]).toEqual([name, 3]);
+      // Past the gate (ADR-0026) a file with a studio feature is written at 4, any other at 3.
+      expect([name, normalised(rules).formatVersion]).toEqual([
+        name,
+        usesStudios(rules) ? 4 : 3,
+      ]);
       expect([name, writeRules(rules)]).toEqual([name, text]);
     }
   });
 
   it("normalisedPicksThreeOnlyForAV3Feature", () => {
+    const STUDIO_FEATURES = [0, 1, 3];
     const plain = readOk(
       textWithRaw(withField(minimalRules(), "formatVersion", 3)),
     );
@@ -79,9 +90,14 @@ describe("V3Compatibility", () => {
         `feature ${i}`,
         3,
       ]);
-      expect([`feature ${i}`, normalised(rules).formatVersion]).toEqual([
+      expect([`feature ${i}`, normalised(rules, false).formatVersion]).toEqual([
         `feature ${i}`,
         3,
+      ]);
+      // Past the gate (ADR-0026) the studio features (the first, second and fourth) are written at 4.
+      expect([`feature ${i}`, normalised(rules).formatVersion]).toEqual([
+        `feature ${i}`,
+        STUDIO_FEATURES.includes(i) ? 4 : 3,
       ]);
     });
   });

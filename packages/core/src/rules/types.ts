@@ -9,6 +9,7 @@ import {
   requireText,
   topLevel,
 } from "./vocabulary";
+import { STUDIO_FOLD_2_GATE } from "./studioFold2Gate";
 
 /**
  * The rules types of format versions 1 to 3, translated from the Kotlin `ChannelRules.kt`, `Source.kt` and
@@ -797,7 +798,7 @@ export function checkChannelRules(rules: ChannelRules): void {
     rules.formatVersion < 1 ||
     rules.formatVersion > RULES_LIMITS.SUPPORTED_FORMAT_VERSION
   ) {
-    throw new RulesTypeError("Only format versions 1 to 3 can be held");
+    throw new RulesTypeError("Only format versions 1 to 4 can be held");
   }
   if (rules.formatVersion < requiredVersion(rules)) {
     throw new RulesTypeError(
@@ -903,7 +904,68 @@ export function withVersion(
   };
 }
 
-/** These rules at the lowest version that has their features: what a writer that edits rules should write. */
-export function normalised(rules: ChannelRules): ChannelRules {
-  return withVersion(rules, requiredVersion(rules));
+/** True when the rules hold a `studio` source, a `studio` exclusion or a `studios` filter: the studio features. */
+export function usesStudios(rules: ChannelRules): boolean {
+  return (
+    rules.sources.some((source) => source.kind === "studio") ||
+    effectiveExclusions(rules).some((source) => source.kind === "studio") ||
+    (rules.filters !== null && rules.filters.studios !== null)
+  );
+}
+
+/**
+ * True when studio names match under studio fold 2 (a file that says 4 or more, ADR-0026), false under studio fold 1
+ * (1 to 3).
+ */
+export function matchesStudiosByFold2(rules: ChannelRules): boolean {
+  return rules.formatVersion >= STUDIO_FOLD_2_GATE.FORMAT_VERSION;
+}
+
+/**
+ * The version the app writes these rules at (ADR-0026, Versioning), for rules made from a file that said
+ * `previousVersion` (null for new rules), with the gate as `gatePassed`: `requiredVersion`, except for rules that
+ * `usesStudios`: 4 once the gate has passed, and before it never lower than the version they were read at, so a file
+ * that says 4 is not written back as 3. `requiredVersion` is not changed by the gate: a studio file that says 3 stays
+ * valid.
+ */
+export function writeVersion(
+  rules: ChannelRules,
+  previousVersion: number | null = rules.formatVersion,
+  gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
+): number {
+  const required = requiredVersion(rules);
+  if (!usesStudios(rules)) return required;
+  if (gatePassed) return STUDIO_FOLD_2_GATE.FORMAT_VERSION;
+  return Math.max(required, previousVersion ?? required);
+}
+
+/**
+ * These rules at their `writeVersion`: what a writer that edits rules should write. That is the lowest version that
+ * has their features, except that rules with a studio feature are never written below the version they said, and are
+ * written at 4 once the gate (`gatePassed`) has passed.
+ */
+export function normalised(
+  rules: ChannelRules,
+  gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
+): ChannelRules {
+  return withVersion(
+    rules,
+    writeVersion(rules, rules.formatVersion, gatePassed),
+  );
+}
+
+/**
+ * These rules as the app keeps them after reading, importing or restoring them (ADR-0026, Versioning, the upgrade):
+ * once the gate (`gatePassed`) has passed, rules that say 3 and hold a studio feature say 4, and nothing else changes;
+ * otherwise they are returned as they are. Rules that say 1 or 2 are never upgraded, and rules at 4 are left alone.
+ */
+export function upgradedToStudioFold2(
+  rules: ChannelRules,
+  gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
+): ChannelRules {
+  return gatePassed &&
+    rules.formatVersion === RULES_VOCABULARY.VERSION_3 &&
+    usesStudios(rules)
+    ? { ...rules, formatVersion: STUDIO_FOLD_2_GATE.FORMAT_VERSION }
+    : rules;
 }

@@ -3,7 +3,7 @@ import { minimalRules, textOf, withField } from "../../testing/rulesSupport";
 import { readRulesText, type RulesResult } from "../reader";
 import { RULES_LIMITS } from "../vocabulary";
 
-// Ported from FormatVersionGateTest.kt. Kotlin's `UpdateRequired(4)` is `{ kind: "updateRequired", version: 4n }`.
+// Ported from FormatVersionGateTest.kt. Kotlin's `UpdateRequired(5)` is `{ kind: "updateRequired", version: 5n }`.
 
 function read(version: string): RulesResult {
   return readRulesText(`{"formatVersion":${version},"sources":"not a list"}`);
@@ -11,7 +11,7 @@ function read(version: string): RulesResult {
 
 describe("FormatVersionGate", () => {
   it("aNewerVersionNeedsAnUpdateEvenWhenTheBodyIsUnreadable", () => {
-    expect(read("4")).toEqual({ kind: "updateRequired", version: 4n });
+    expect(read("5")).toEqual({ kind: "updateRequired", version: 5n });
     expect(read("2147483647")).toEqual({
       kind: "updateRequired",
       version: 2147483647n,
@@ -29,14 +29,14 @@ describe("FormatVersionGate", () => {
   it("aNewerVersionWithAValidBodyIsNotReadAnyFurther", () => {
     const text = textOf(
       withField(
-        withField(minimalRules(), "formatVersion", 4),
+        withField(minimalRules(), "formatVersion", 5),
         "somethingNew",
         "x",
       ),
     );
     expect(readRulesText(text)).toEqual({
       kind: "updateRequired",
-      version: 4n,
+      version: 5n,
     });
   });
 
@@ -82,8 +82,11 @@ describe("FormatVersionGate", () => {
     }
   });
 
-  it("theSupportedVersionIsThree", () => {
-    expect(RULES_LIMITS.SUPPORTED_FORMAT_VERSION).toBe(3);
+  it("theSupportedVersionIsFour", () => {
+    expect(RULES_LIMITS.SUPPORTED_FORMAT_VERSION).toBe(4);
+    expect(
+      readRulesText(textOf(withField(minimalRules(), "formatVersion", 4))).kind,
+    ).toBe("ok");
     expect(
       readRulesText(textOf(withField(minimalRules(), "formatVersion", 3))).kind,
     ).toBe("ok");
