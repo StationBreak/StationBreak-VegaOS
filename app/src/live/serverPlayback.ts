@@ -25,6 +25,10 @@ const FORCE_TRANSCODE = true;
 // (synthetic test media: AAC looped with -c copy, whose timestamps may be discontinuous). Not the reference's request.
 const FORCE_AUDIO_TRANSCODE = true;
 
+// DIAGNOSTIC (UNDER TEST on the stick): play every item from its start (0 s) instead of the schedule's offset, to tell
+// whether a large first timestamp (~1096 s) is what the stick's media source fails on. Not the reference's behaviour.
+const DIAG_START_AT_ZERO = true;
+
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the feeder a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
@@ -171,7 +175,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       fetch: this.fetchFor(session, info.value.itemId),
       // The buffer is opened for the tracks the init segment really has (video only, or video and audio).
       sourceBufferType: sourceBufferChoiceFor,
-      startOffsetMs: Math.max(0, offsetMs),
+      startOffsetMs: DIAG_START_AT_ZERO ? 0 : Math.max(0, offsetMs),
     };
   }
 
