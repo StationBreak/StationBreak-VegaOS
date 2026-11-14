@@ -61,6 +61,7 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     "http://192.0.2.20:8096",
     "http://localhost:8096",
     "http://127.0.0.1:8096",
+    "http://192.168.1.20:8096",
     "http://[::1]:8096",
     "10.0.2.2:8096",
   ];
@@ -83,6 +84,7 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     const options = debugClientOptions(false);
     expect(options.allowBodySecretOverHttpsOnly).not.toBe(true);
     expect(options.debugPasswordSignInToEmulatorHost).not.toBe(true);
+    expect(options.debugPasswordSignInToPrivateIpv4).not.toBe(true);
     expect(Object.values(options).some((v) => v === true)).toBe(false);
   });
 
@@ -90,6 +92,7 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     expect(debugClientOptions(true)).toEqual({
       allowBodySecretOverHttpsOnly: true,
       debugPasswordSignInToEmulatorHost: true,
+      debugPasswordSignInToPrivateIpv4: true,
     });
   });
 
@@ -118,14 +121,16 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     }
   });
 
-  it("a debug configuration signs in with a password to 10.0.2.2 only", async () => {
+  it("a debug configuration signs in with a password over http to private IPv4 literals only", async () => {
     for (const address of ADDRESSES) {
       const fake = vega();
       const server = createMediaServer(fake, memoryDeviceIds(), true);
       const holder = new SessionHolder();
       const service = new SessionService(server, holder);
       const outcome = await signInSayingYes(service, address);
-      const allowed = address.startsWith("http://10.0.2.2");
+      const allowed = /^http:\/\/(10\.0\.2\.2|192\.168\.1\.20)(:|$)/.test(
+        address,
+      );
       expect(outcome.ok).toBe(allowed);
       expect(passwordSent(fake)).toBe(allowed);
     }
@@ -150,6 +155,7 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     const names = [
       "allowBodySecretOverHttpsOnly",
       "debugPasswordSignInToEmulatorHost",
+      "debugPasswordSignInToPrivateIpv4",
     ];
     const offenders: string[] = [];
     const srcRoot = path.dirname(

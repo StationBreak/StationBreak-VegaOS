@@ -39,6 +39,8 @@ export const DEBUG_BUILD: boolean = __DEV__;
  *   followed redirect could still carry the body; that residual is accepted for debug builds only.
  * - `debugPasswordSignInToEmulatorHost`: password sign-in over `http` to the literal host `10.0.2.2` only, where the
  *   virtual device reaches a throwaway test server (synthetic media, generated throwaway credentials).
+ * - `debugPasswordSignInToPrivateIpv4`: the same, to any private IPv4 literal (not loopback), so a debug build on a real
+ *   Fire TV stick can reach a throwaway test server on the LAN. Owner go-ahead 2026-11-12, mirroring the Roku rule.
  */
 export function debugClientOptions(
   debugBuild: boolean,
@@ -47,6 +49,7 @@ export function debugClientOptions(
     ? {
         allowBodySecretOverHttpsOnly: true,
         debugPasswordSignInToEmulatorHost: true,
+        debugPasswordSignInToPrivateIpv4: true,
       }
     : {};
 }
@@ -58,7 +61,7 @@ export function debugClientOptions(
  * - `redirectsRefusedOnDevice` stays FALSE. Vega's `fetch` follows redirects and ignores `redirect: "manual"`
  *   (docs/spikes/vega-device-checks.md), so a password sign-in is refused by the client (`TransportUnsafe`) until a
  *   transport that can refuse a redirect exists (issues #46, #47). Do not set it to get past that. A debug build gets
- *   password sign-in to `10.0.2.2` through `debugClientOptions`, not through this flag.
+ *   password sign-in to `10.0.2.2` and private IPv4 literals through `debugClientOptions`, not through this flag.
  * - `redirectsStripAuthorizationOnDevice` is true ONLY in a debug build (`debugBuild`, default `DEBUG_BUILD`), on the
  *   strength of the virtual-device spike: on the Vega Virtual Device (SDK 2.0.13986, x86_64) every cross-origin
  *   redirect dropped the standard `Authorization` header, and `response.url` was the final URL. That is the emulator,
