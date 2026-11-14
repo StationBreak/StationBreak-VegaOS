@@ -65,6 +65,33 @@ describe("decodeUtf8Strict", () => {
   });
 });
 
+describe("decodeUtf8Strict at the 3- and 4-byte boundaries", () => {
+  it("agrees with a fatal TextDecoder for every lead E0-F4 and second byte, with valid and invalid tails", () => {
+    for (let lead = 0xe0; lead <= 0xf4; lead++) {
+      const tail = lead >= 0xf0 ? 2 : 1;
+      for (let second = 0; second < 256; second++) {
+        for (const fill of [0x80, 0xbf, 0x41]) {
+          const b = new Uint8Array([lead, second, ...Array(tail).fill(fill)]);
+          expect(decodeUtf8Strict(b)).toBe(reference(b));
+        }
+      }
+    }
+  });
+
+  it("refuses a sequence cut short at any point, at the end or mid-string", () => {
+    for (const whole of [
+      [0xe2, 0x82, 0xac],
+      [0xf0, 0x9f, 0x98, 0x80],
+    ]) {
+      for (let cut = 1; cut < whole.length; cut++) {
+        const head = whole.slice(0, cut);
+        expect(decodeUtf8Strict(new Uint8Array(head))).toBeNull();
+        expect(decodeUtf8Strict(new Uint8Array([...head, 0x41]))).toBeNull();
+      }
+    }
+  });
+});
+
 describe("passwordBody", () => {
   it("builds the body from the decoded password, and refuses malformed bytes", () => {
     expect(passwordBody("viewer", new TextEncoder().encode("pw é"))).toBe(

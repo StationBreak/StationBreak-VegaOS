@@ -67,7 +67,9 @@ export function passwordBody(
 /**
  * `bytes` as text, or null when they are not well-formed UTF-8 (overlong forms, surrogates, code points past U+10FFFF,
  * stray or missing continuation bytes). Written out rather than `new TextDecoder("utf-8", { fatal: true })`: on a Fire
- * TV stick (Vega OS 2.0, Hermes) that call failed, so every password sign-in was refused before anything was sent. A
+ * TV stick (Vega OS 2.0, Hermes) that call failed, so every password sign-in was refused before anything was sent (the
+ * fatal mode: a plain `new TextDecoder()`, as fetchTransport uses for response bodies, worked there, since the probe
+ * read its answer). A
  * leading byte-order mark is kept as a character, as `ignoreBOM: true` did.
  */
 export function decodeUtf8Strict(bytes: Uint8Array): string | null {
