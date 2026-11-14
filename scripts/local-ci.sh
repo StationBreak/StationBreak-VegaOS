@@ -46,7 +46,7 @@ step "App lint" npm --prefix app run lint
 step "App type-check" npm --prefix app run typecheck
 step "App test" npm --prefix app test
 
-totals="$(grep -E '^Tests: +' "$log" | sed 's/^Tests: *//' | paste -sd ';' - || true)"
+totals="$(grep -E '^Tests: +' "$log" | sed 's/^Tests: *//' | paste -sd '|' - | sed 's/|/; /g' || true)"
 verdict=$([ "$failed" = 0 ] && echo "PASS" || echo "FAIL")
 
 body="$(
