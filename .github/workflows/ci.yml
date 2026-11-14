@@ -1,9 +1,21 @@
 name: CI
 
+# Actions minutes are limited (private repo), so CI runs only where it gates main: push to main and PRs whose
+# base is main. Stacked PRs are checked locally (scripts/local-ci.sh, see docs/local-ci.md). A newer push to the
+# same PR cancels the older run. Changes only to docs, prompts or Markdown do not run CI (tests read the
+# reference's docs, not this repo's).
+# One job: each job bills its own setup and is rounded up to a whole minute.
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "prompts/**", "**/*.md"]
   pull_request:
+    branches: [main]
+    paths-ignore: ["docs/**", "prompts/**", "**/*.md"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 # Least privilege: no job writes to the repository, and `npm ci` runs third-party install scripts.
 permissions:
@@ -12,6 +24,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -24,6 +37,9 @@ jobs:
         with:
           node-version: lts/*
           cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -40,36 +56,20 @@ jobs:
       - name: Test
         run: npm run test
 
-  # The Vega app is not an npm workspace: it has its own install (app/package-lock.json). Lint, type-check and unit
-  # tests need no Vega SDK; building the .vpkg does, so CI does not build it.
-  app:
-    runs-on: ubuntu-latest
-
-    defaults:
-      run:
+      # The Vega app is not an npm workspace: it has its own install (app/package-lock.json). Lint, type-check and
+      # unit tests need no Vega SDK; building the .vpkg does, so CI does not build it.
+      - name: App install
         working-directory: app
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: lts/*
-          cache: "npm"
-          cache-dependency-path: app/package-lock.json
-
-      - name: Install dependencies
         run: npm ci
 
-      - name: Lint
+      - name: App lint
+        working-directory: app
         run: npm run lint
 
-      - name: Type-check
+      - name: App type-check
+        working-directory: app
         run: npm run typecheck
 
-      - name: Test
+      - name: App test
+        working-directory: app
         run: npm test

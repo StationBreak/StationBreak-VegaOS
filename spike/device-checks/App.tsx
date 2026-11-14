@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
+import { HOST } from "./host.local";
 
 // Device checks for the StationBreak Vega port. Synthetic data only.
-const BASE = "http://10.0.2.2:18731";
+const BASE = `http://${HOST}:18731`;
 const AUTH = 'MediaBrowser Token="synthetic-token-0000"';
 
 async function fetchCheck(code: string, method: string): Promise<string> {
