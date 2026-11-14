@@ -409,6 +409,8 @@ describe("the feeder's fetch", () => {
     // Jellyfin's media playlist for an 84-minute film measured 1,404,322 bytes, over the 1 MiB JSON cap.
     expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(1_404_322);
     expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(MAX_BODY_BYTES);
+    // An upper bound too: the cap is not raised further by accident (crew:security review of #96).
+    expect(MAX_PLAYLIST_BYTES).toBe(8 * 1024 * 1024);
   });
 
   it("caps the init segment small: the feeder says which request it is", async () => {

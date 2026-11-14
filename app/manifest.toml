@@ -37,7 +37,8 @@ id = "com.amazon.gipc.uuid.*"
 id = "com.amazon.audio.stream"
 [[wants.service]]
 id = "com.amazon.audio.control"
-# Captions and subtitles (needed by the reference's caption feature).
+# On Amazon's documented required list for the media player (it reads the device's caption settings); captions themselves are
+# parity issue #87.
 [[wants.privilege]]
 id = "com.amazon.devconf.privilege.accessibility"
 

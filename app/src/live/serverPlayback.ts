@@ -71,12 +71,13 @@ const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
 
 /** The playlist's bytes as text. A playlist is ASCII (URIs and tags), so each byte is one character; never used for a segment. */
 function playlistText(bytes: Uint8Array): string {
-  let text = "";
+  // Chunks joined once: a long playlist (up to MAX_PLAYLIST_BYTES) is not rebuilt by repeated appends.
+  const parts: string[] = [];
   const STEP = 8192;
   for (let i = 0; i < bytes.length; i += STEP) {
-    text += String.fromCharCode(...bytes.subarray(i, i + STEP));
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + STEP)));
   }
-  return text;
+  return parts.join("");
 }
 
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
