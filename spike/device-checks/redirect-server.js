@@ -1,5 +1,8 @@
 // Port A answers the requested redirect code to port B (another origin); port B records what reaches it.
 const http = require("http");
+// SB_LISTEN=0.0.0.0 exposes the servers on the LAN for a stick; synthetic data only. SB_REDIRECT_HOST is the address the device uses.
+const LISTEN = process.env.SB_LISTEN || "127.0.0.1";
+const HOST = process.env.SB_REDIRECT_HOST || "10.0.2.2";
 const A = 18731,
   B = 18732;
 const has = (req, h) => (req.headers[h] ? "YES" : "no");
@@ -25,12 +28,12 @@ http
         `A    ${req.method} ${req.url} auth=${has(req, "authorization")} body=${b.length}`,
       );
       res.writeHead(code, {
-        Location: `http://10.0.2.2:${B}/target${req.url.slice(6)}`,
+        Location: `http://${HOST}:${B}/target${req.url.slice(6)}`,
       });
       res.end();
     });
   })
-  .listen(A, "127.0.0.1");
+  .listen(A, LISTEN);
 http
   .createServer((req, res) => {
     body(req, (b) => {
@@ -44,5 +47,5 @@ http
       res.end("target");
     });
   })
-  .listen(B, "127.0.0.1");
+  .listen(B, LISTEN);
 console.log("listening", A, B);

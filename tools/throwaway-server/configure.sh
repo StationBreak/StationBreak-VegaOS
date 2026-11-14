@@ -45,6 +45,15 @@ for _ in $(seq 1 300); do
   sleep 2
 done
 [[ "${state:-}" == "Idle" ]] || die "library scan did not finish in 10 minutes"
+# "Idle" is also the state before a scan has started, so the loop above can return early. Wait until the server counts as many
+# films and episodes as there are clips on disk (seed-media.sh made them).
+expected="$(find "${dir}/media" -name '*.mp4' ! -name '*.part.mp4' | wc -l)"
+for _ in $(seq 1 300); do
+  counted="$(api_nobody GET /Items/Counts | jq -r '(.MovieCount // 0) + (.EpisodeCount // 0)')"
+  [[ "${counted}" -ge "${expected}" ]] && break
+  sleep 2
+done
+[[ "${counted:-0}" -ge "${expected}" ]] || die "the library scan found ${counted:-0} of ${expected} clips in 10 minutes"
 
 echo "creating non-admin user ..."
 viewer_user="sb-viewer"
