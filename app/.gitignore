@@ -12,3 +12,7 @@ CMakeUserPresets.json
 npm-debug.log
 buildinfo.json
 generated
+
+# Debug sign-in preset (app/scripts/debug-preset.js): throwaway credentials, never commit
+src/signin/debugPreset.local.ts
+src/signin/debugPreset.local.ts.*.tmp
