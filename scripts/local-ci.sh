@@ -5,7 +5,7 @@
 #
 #   scripts/local-ci.sh <pr-number> [--post]
 #
-# The checks run in a temporary worktree, so the current checkout is untouched.
+# The checks run in a temporary worktree under a fresh directory, so the current checkout is untouched.
 # The comment carries only the commit, each step's result and the test totals: no logs.
 set -euo pipefail
 
@@ -15,9 +15,11 @@ post="${2:-}"
 
 repo_root="$(git rev-parse --show-toplevel)"
 sha="$(gh pr view "$pr" --json headRefOid -q .headRefOid)"
-work="$(mktemp -d)"
-log="$work.log"
-trap 'git -C "$repo_root" worktree remove --force "$work" >/dev/null 2>&1 || true; rm -rf "$work" "$log"' EXIT
+# A fresh parent directory: scripts/reference.sh checks the reference out next to the worktree.
+base="$(mktemp -d)"
+work="$base/repo"
+log="$base/ci.log"
+trap 'git -C "$repo_root" worktree remove --force "$work" >/dev/null 2>&1 || true; rm -rf "$base"' EXIT
 
 git -C "$repo_root" fetch -q origin "pull/$pr/head"
 git -C "$repo_root" worktree add -q --detach "$work" "$sha"
