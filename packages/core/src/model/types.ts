@@ -11,6 +11,7 @@
 
 import { strictId } from "../primitives/canonicalId";
 import { foldNames, foldStudioNames, type NameFolds } from "./nameFold";
+import { studioKeys2 } from "./studioFold2";
 
 /** What the model rejects: a `require(...)` of a Kotlin `init` block, with that block's reason. */
 export class ModelError extends Error {
@@ -558,10 +559,12 @@ export interface RuleCollection {
 const itemFoldedGenres = new WeakMap<RuleItem, readonly string[]>();
 const itemFoldedTags = new WeakMap<RuleItem, readonly string[]>();
 const itemFoldedStudios = new WeakMap<RuleItem, readonly string[]>();
+const itemFoldedStudios2 = new WeakMap<RuleItem, readonly string[]>();
 
 const seriesFoldedGenres = new WeakMap<RuleSeries, readonly string[]>();
 const seriesFoldedTags = new WeakMap<RuleSeries, readonly string[]>();
 const seriesFoldedStudios = new WeakMap<RuleSeries, readonly string[]>();
+const seriesFoldedStudios2 = new WeakMap<RuleSeries, readonly string[]>();
 
 /** `genres` folded (`foldNameAscii`) in order, worked out on first use and kept: a rule match reads this. */
 export function ruleItemFoldedGenres(item: RuleItem): readonly string[] {
@@ -590,11 +593,26 @@ export function ruleItemFoldedStudios(item: RuleItem): readonly string[] {
   return folded;
 }
 
-/** Sets the item's folded genres, tags and studios from `folds`, shared with the rest of the snapshot. */
+/** `studios` through studio fold 2 (`studioKey2`, ADR-0026), a name whose key is empty dropped. The holds match by these. */
+export function ruleItemFoldedStudios2(item: RuleItem): readonly string[] {
+  const held = itemFoldedStudios2.get(item);
+  if (held !== undefined) return held;
+  const keys = studioKeys2(item.studios);
+  itemFoldedStudios2.set(item, keys);
+  return keys;
+}
+
+/** Whether one of the item's studios has an empty studio fold 2 key (ADR-0026, the empty-key rule). */
+export function ruleItemHasEmptyStudioKey2(item: RuleItem): boolean {
+  return ruleItemFoldedStudios2(item).length < item.studios.length;
+}
+
+/** Sets the item's folded genres, tags and studios (fold 1 and fold 2) from `folds`, shared with the rest of the snapshot. */
 export function primeRuleItemFolds(item: RuleItem, folds: NameFolds): void {
   itemFoldedGenres.set(item, folds.of(item.genres));
   itemFoldedTags.set(item, folds.of(item.tags));
   itemFoldedStudios.set(item, folds.ofStudios(item.studios));
+  itemFoldedStudios2.set(item, folds.ofStudios2(item.studios));
 }
 
 /** `genres` folded (`foldNameAscii`) in order, worked out on first use and kept. */
@@ -624,7 +642,23 @@ export function ruleSeriesFoldedStudios(series: RuleSeries): readonly string[] {
   return folded;
 }
 
-/** Sets the series' folded genres, tags and studios from `folds`, shared with the rest of the snapshot. */
+/** `studios` through studio fold 2, as [ruleItemFoldedStudios2]. */
+export function ruleSeriesFoldedStudios2(
+  series: RuleSeries,
+): readonly string[] {
+  const held = seriesFoldedStudios2.get(series);
+  if (held !== undefined) return held;
+  const keys = studioKeys2(series.studios);
+  seriesFoldedStudios2.set(series, keys);
+  return keys;
+}
+
+/** Whether one of the series' studios has an empty studio fold 2 key (ADR-0026, the empty-key rule). */
+export function ruleSeriesHasEmptyStudioKey2(series: RuleSeries): boolean {
+  return ruleSeriesFoldedStudios2(series).length < series.studios.length;
+}
+
+/** Sets the series' folded genres, tags and studios (fold 1 and fold 2) from `folds`, shared with the rest of the snapshot. */
 export function primeRuleSeriesFolds(
   series: RuleSeries,
   folds: NameFolds,
@@ -632,6 +666,7 @@ export function primeRuleSeriesFolds(
   seriesFoldedGenres.set(series, folds.of(series.genres));
   seriesFoldedTags.set(series, folds.of(series.tags));
   seriesFoldedStudios.set(series, folds.ofStudios(series.studios));
+  seriesFoldedStudios2.set(series, folds.ofStudios2(series.studios));
 }
 
 // The Kotlin `toString` overrides: they show a name as `<name>`, never as itself, so it cannot reach a log.

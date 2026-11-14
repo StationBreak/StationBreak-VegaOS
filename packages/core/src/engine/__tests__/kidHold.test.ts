@@ -284,7 +284,9 @@ describe("KidHold", () => {
     ).toBe(true);
   });
 
-  it("aTabBetweenWordsIsASpaceNotAFusion", () => {
+  // kid-hold-4 (ADR-0026): the studio fold 2 key has no spaces, so spacing between words no longer matters. Under
+  // kid-hold-3 the fused "NetworkStudios" did not match.
+  it("spacingBetweenWordsDoesNotMatter", () => {
     expect(
       isMadeForKids(
         film(null, { studios: ["Cartoon" + chars(9) + "Network Studios"] }),
@@ -296,7 +298,13 @@ describe("KidHold", () => {
         film(null, { studios: ["Cartoon" + chars(0x200b) + "NetworkStudios"] }),
         null,
       ),
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      isMadeForKids(
+        film(null, { studios: ["Cartoon" + chars(0xa0, 0x3000) + "Network"] }),
+        null,
+      ),
+    ).toBe(true);
   });
 
   it("aStudioNameOfOnlyFormatCharactersMatchesNothing", () => {
@@ -447,15 +455,15 @@ describe("KidHold", () => {
     expect(isSeriesMadeForKids(show(null, { genres: ["Drama"] }))).toBe(false);
   });
 
-  it("theVersionIsKidHoldThree", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-3");
+  it("theVersionIsKidHoldFour", () => {
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-4");
   });
 
   // --- the frozen manifest ---
 
   // A change to either list is a new version name: the hold's behaviour is versioned by it.
   it("theManifestIsFrozenUnderItsVersionName", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-3");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-4");
     expect(KIDS_GENRES).toEqual([
       "Children",
       "Children's",
@@ -541,8 +549,8 @@ describe("KidHold", () => {
 
   // A change to the set is a new version name of BOTH holds: this test names both.
   it("theChildrensRatingsAreFrozenUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-3");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-2");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-4");
+    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-3");
     expect(CHILDRENS_RATINGS).toEqual(new Set(["TV-Y", "TV-Y7", "TV-Y7-FV"]));
   });
 
@@ -571,8 +579,8 @@ describe("KidHold", () => {
 
   // The signal's lists are frozen under both hold versions: a change is a new version name of each.
   it("theAnimatedFamilyListsAreFrozenUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-3");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-2");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-4");
+    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-3");
     expect(GENRE_ANIMATION).toBe("animation");
     expect(GENRE_FAMILY).toBe("family");
     expect(ANIMATED_FAMILY_RATINGS).toEqual(
@@ -585,13 +593,13 @@ describe("KidHold", () => {
   it("theHoldVersionNamesMoveTogether", () => {
     expect(
       new Map([[KID_HOLD_VERSION_NAME, GROWN_UP_HOLD_VERSION_NAME]]),
-    ).toEqual(new Map([["kid-hold-3", "grown-up-hold-2"]]));
+    ).toEqual(new Map([["kid-hold-4", "grown-up-hold-3"]]));
   });
 
   // The gate's behaviour is pinned under both version names: a change to any vector is a new version of each hold.
   it("theGrownUpGateIsPinnedUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-3");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-2");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-4");
+    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-3");
     const animated = ["Animation", "Family"];
     const drops = new Map<string, [RuleItem, boolean]>([
       ["G animated family", [film("G", { genres: animated }), true]],
