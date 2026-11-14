@@ -176,6 +176,49 @@ describe("StudioFold2Matching", () => {
     );
   });
 
+  // TypeScript-side (security review of #95): an exclusion with a named key removes an episode through its series'
+  // look-alike studio under format 4, and not under format 3. Catches a fold-1 series accessor on the fold-2 path.
+  it("aFormat4ExclusionRemovesAnEpisodeThroughItsSeriesLookAlike", () => {
+    const show = idOf(0x40);
+    const lookAlikeShow = series(show, {
+      studios: ["Walt" + IDEOGRAPHIC_SPACE + "Disney"],
+    });
+    const episodeOfShow = episode(idOf(7), show);
+    const other = movie(idOf(8), { studios: ["Other Co"] });
+    const s = snapshot({
+      items: [episodeOfShow, other],
+      series: [lookAlikeShow],
+    });
+    const ids = (channelRules: ChannelRules): Set<string> =>
+      new Set(evaluatePool(channelRules, s).items.map((item) => item.id));
+    const library: readonly Source[] = [Src.library(LIB)];
+    const exclusion: readonly Source[] = [studioSource("Walt Disney")];
+    expect(
+      ids(rules(library, { exclusions: exclusion, formatVersion: 4 })),
+    ).toEqual(new Set([other.item.id]));
+    expect(
+      ids(rules(library, { exclusions: exclusion, formatVersion: 3 })),
+    ).toEqual(new Set([episodeOfShow.item.id, other.item.id]));
+  });
+
+  // TypeScript-side (security review of #95): the empty-key rule also counts on the tally path, once per item.
+  it("theEmptyKeyRuleCountsOnTheTallyPath", () => {
+    const blank = movie(idOf(9), { studios: [HANGUL_FILLER] });
+    const named = movie(idOf(10), { studios: ["Pixar"] });
+    const s = snapshot({ items: [blank, named] });
+    const matcher = new SourceMatcher(
+      [studioSource(HANGUL_FILLER), studioSource("Pixar")],
+      s,
+      true,
+      true,
+      true,
+    );
+    const hits = new Int32Array(2);
+    expect(matcher.tally(blank, null, hits)).toBe(true);
+    expect(matcher.tally(named, null, hits)).toBe(true);
+    expect(Array.from(hits)).toEqual([1, 1]);
+  });
+
   it("aStudioIsTalliedOncePerItemUnderFold2", () => {
     const matcher = new SourceMatcher(
       [

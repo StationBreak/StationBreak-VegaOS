@@ -2,7 +2,7 @@
 import type { JsonObject } from "./strictJson";
 
 /**
- * The fixed names, ranges and limits of rules format versions 1 to 3, shared by the reader and by the checks on the
+ * The fixed names, ranges and limits of rules format versions 1 to 4 (version 4 knows the same fields as 3), shared by the reader and by the checks on the
  * types. Translated from the Kotlin `RulesVocabulary.kt`, `RulesLimits.kt`, `RatingLadder.kt` and `OrderingMode.kt`.
  */
 
@@ -24,7 +24,7 @@ function ensure(condition: boolean, message: string): void {
 /* OrderingMode.kt                                                                                                  */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/** The ordering modes of rules format versions 1 to 3, with the exact names a rules file uses. */
+/** The ordering modes of rules format versions 1 to 4, with the exact names a rules file uses. */
 export const ORDERING_MODES = [
   "shuffle",
   "chronological",

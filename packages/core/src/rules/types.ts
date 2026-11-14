@@ -12,7 +12,7 @@ import {
 import { STUDIO_FOLD_2_GATE } from "./studioFold2Gate";
 
 /**
- * The rules types of format versions 1 to 3, translated from the Kotlin `ChannelRules.kt`, `Source.kt` and
+ * The rules types of format versions 1 to 4, translated from the Kotlin `ChannelRules.kt`, `Source.kt` and
  * `Filters.kt`.
  *
  * A Kotlin `data class` is a `readonly` interface here, and its `init { require(...) }` block is a `checkX` function
@@ -692,7 +692,8 @@ export function checkFilters(filters: Filters): void {
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 /**
- * The channel rules of format versions 1 to 3. A file holds only what its `formatVersion` allows: `requiredVersion`
+ * The channel rules of format versions 1 to 4 (version 4 has the fields of version 3; it matches studios under
+ * studio fold 2, ADR-0026). A file holds only what its `formatVersion` allows: `requiredVersion`
  * is the lowest version that has every feature the rules use, and the version must not be below it.
  *
  * A field with a default is `null` when the file did not write it, so a rewrite does not invent it. The `effective…`
