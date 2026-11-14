@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { studioKey2 } from "../model/studioFold2";
 import type { RuleItem, RuleSeries } from "../model/types";
 import {
   ruleItemFoldedGenres,
-  ruleItemFoldedStudios,
+  ruleItemFoldedStudios2,
   ruleSeriesFoldedGenres,
-  ruleSeriesFoldedStudios,
+  ruleSeriesFoldedStudios2,
 } from "../model/types";
 import { normaliseRating } from "../rules/rating";
 import {
@@ -17,12 +18,13 @@ import { NameSet } from "./nameMatch";
  * The kid hold (spec 18, "The kid hold"): what a held channel will air. A held channel airs only what is made for
  * children (`isMadeForKids`) and that passes a kid rating table (`passesKidCeiling`). It is pure: it reads the entry
  * and its series and nothing else. Tags never take part. The lists below are frozen under
- * `KID_HOLD_VERSION_NAME`; a change to either is a new version name. `kid-hold-3` adds the animated-family signal
+ * `KID_HOLD_VERSION_NAME`; a change to either is a new version name. `kid-hold-4` matches `KID_STUDIOS` by studio fold 2
+ * key (ADR-0026) instead of studio fold 1. `kid-hold-3` adds the animated-family signal
  * (`isAnimatedFamily`; ADR-0019 addendum).
  */
 
 /** The name of this version of the gate lists and the rating table. */
-export const KID_HOLD_VERSION_NAME = "kid-hold-3";
+export const KID_HOLD_VERSION_NAME = "kid-hold-4";
 
 /**
  * The genres that mean made for children, in their spellings. Family is not one of them. The starter catalog's
@@ -147,7 +149,12 @@ const TIER_ABOVE = 4;
 
 const genreSet = new NameSet(KIDS_GENRES, new Int32Array(KIDS_GENRES.length));
 
-const studioSet = new NameSet(KID_STUDIOS, new Int32Array(KID_STUDIOS.length));
+// Matched by studio fold 2 key (`studioKey2`, ADR-0026) against the entry's and series' fold 2 keys, so two entries that
+// differ only by a space ("BabyTV", "Baby TV") share one key, which is harmless.
+const studioSet = new NameSet(
+  KID_STUDIOS.map(studioKey2),
+  new Int32Array(KID_STUDIOS.length),
+);
 
 /**
  * Whether `entry` is made for children: one of its genres is in `KIDS_GENRES`, one of its studios is in `KID_STUDIOS`,
@@ -161,12 +168,12 @@ export function isMadeForKids(
   series: RuleSeries | null,
 ): boolean {
   if (anyMatch(genreSet, ruleItemFoldedGenres(entry))) return true;
-  if (anyMatch(studioSet, ruleItemFoldedStudios(entry))) return true;
+  if (anyMatch(studioSet, ruleItemFoldedStudios2(entry))) return true;
   if (hasChildrensRating(entry, series)) return true;
   if (
     series !== null &&
     (anyMatch(genreSet, ruleSeriesFoldedGenres(series)) ||
-      anyMatch(studioSet, ruleSeriesFoldedStudios(series)))
+      anyMatch(studioSet, ruleSeriesFoldedStudios2(series)))
   ) {
     return true;
   }
@@ -180,7 +187,7 @@ export function isMadeForKids(
  */
 export function isSeriesMadeForKids(series: RuleSeries): boolean {
   if (anyMatch(genreSet, ruleSeriesFoldedGenres(series))) return true;
-  if (anyMatch(studioSet, ruleSeriesFoldedStudios(series))) return true;
+  if (anyMatch(studioSet, ruleSeriesFoldedStudios2(series))) return true;
   if (isChildrensRating(series.officialRating)) return true;
   return animatedFamilyHoldsForSeries(series);
 }

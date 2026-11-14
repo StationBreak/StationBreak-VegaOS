@@ -80,6 +80,26 @@ describe("PoolEvaluatorGrownUpHold", () => {
     expect(pool.counts.madeForKidsOut).toBe(1);
   });
 
+  // grown-up-hold-3 (ADR-0026): a kid studio spelled with a blank-width letter between its words still counts.
+  it("aKidStudioSpelledWithAHangulFillerIsDroppedFromGrownUpAtPg", () => {
+    const lookAlike = movie(idOf(1), {
+      rating: "PG",
+      studios: ["Cartoon\u3164Network"],
+    });
+    const snap = snapshot({
+      items: [
+        lookAlike,
+        movie(idOf(2), { rating: "PG", studios: ["Other Co"] }),
+      ],
+    });
+    const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
+    expect(idsOf(pool)).toEqual([idOf(2)]);
+    expect(pool.counts.madeForKidsOut).toBe(1);
+    expect(idsOf(evaluatePool(kidsRules(), snap, POOL_KIDS_ONLY))).toEqual([
+      idOf(1),
+    ]);
+  });
+
   it("aKidStudioSeriesRatedTv14WithTv14EpisodesIsKeptByGrownUp", () => {
     const snap = snapshot({
       items: [

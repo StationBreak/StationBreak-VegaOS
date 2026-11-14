@@ -9,8 +9,12 @@ import {
   ruleCollectionToString,
   ruleItemFoldedGenres,
   ruleItemFoldedStudios,
+  ruleItemFoldedStudios2,
+  ruleItemHasEmptyStudioKey2,
   ruleItemToString,
   ruleSeriesFoldedStudios,
+  ruleSeriesFoldedStudios2,
+  ruleSeriesHasEmptyStudioKey2,
   ruleSeriesToString,
   type CanonicalId,
   type RuleCollection,
@@ -243,5 +247,57 @@ describe("RuleSnapshot", () => {
 
     expect(ruleItemFoldedStudios(item)).toEqual([foldNameAscii("A Studio")]);
     expect(ruleSeriesFoldedStudios(show)).toEqual([foldNameAscii("B Network")]);
+  });
+
+  // ADR-0026: the fold-2 keys sit beside the fold-1 ones; fold 1 is unchanged.
+  it("studiosHaveFoldTwoKeysBesideTheFoldOneKeys", () => {
+    const item = {
+      ...ruleItem(1),
+      studios: ["Walt\u00a0Disney", "Pix\u2065ar"],
+    };
+    expect(ruleItemFoldedStudios(item)).toEqual([
+      "walt\u00a0disney",
+      "pix\u2065ar",
+    ]);
+    expect(ruleItemFoldedStudios2(item)).toEqual(["waltdisney", "pixar"]);
+    expect(ruleItemHasEmptyStudioKey2(item)).toBe(false);
+
+    const show = series(7, { studios: ["B\u3164Network"] });
+    expect(ruleSeriesFoldedStudios(show)).toEqual(["b\u3164network"]);
+    expect(ruleSeriesFoldedStudios2(show)).toEqual(["bnetwork"]);
+    expect(ruleItemFoldedStudios2(ruleItem(2))).toEqual([]);
+    expect(ruleItemHasEmptyStudioKey2(ruleItem(2))).toBe(false);
+  });
+
+  // The empty-key rule (applied by format 4, a later part) needs to know whether an item has a studio whose key is
+  // empty; such a name has no key in the list.
+  it("aStudioWhoseFoldTwoKeyIsEmptyIsRecorded", () => {
+    const item = { ...ruleItem(1), studios: ["Pixar", "\u2800\u3164"] };
+    expect(ruleItemFoldedStudios2(item)).toEqual(["pixar"]);
+    expect(ruleItemHasEmptyStudioKey2(item)).toBe(true);
+    const show = series(7, { studios: ["\u3164"] });
+    expect(ruleSeriesFoldedStudios(show)).toEqual(["\u3164"]);
+    expect(ruleSeriesHasEmptyStudioKey2(show)).toBe(true);
+  });
+
+  it("primingFoldsAlsoPrimesFoldTwoKeysSharedAcrossTheSnapshot", () => {
+    const folds = new NameFolds();
+    const one = { ...ruleItem(1), studios: ["Walt Disney", "Pixar"] };
+    const two = { ...ruleItem(2), studios: ["Walt Disney", "Pixar"] };
+    const single = { ...ruleItem(3), studios: ["Pixar"] };
+    const show = series(7, { studios: ["\u3164", "Walt  Disney"] });
+
+    for (const item of [one, two, single]) primeRuleItemFolds(item, folds);
+    primeRuleSeriesFolds(show, folds);
+
+    expect(ruleItemFoldedStudios2(one)).toEqual(["waltdisney", "pixar"]);
+    expect(ruleItemFoldedStudios2(two)).toBe(ruleItemFoldedStudios2(one));
+    expect(ruleItemFoldedStudios2(one)[0]).toBe(
+      ruleSeriesFoldedStudios2(show)[0],
+    );
+    // A one-word list has the same keys under both folds: one list is held, not two.
+    expect(ruleItemFoldedStudios2(single)).toBe(ruleItemFoldedStudios(single));
+    expect(ruleSeriesHasEmptyStudioKey2(show)).toBe(true);
+    expect(ruleItemHasEmptyStudioKey2(one)).toBe(false);
   });
 });
