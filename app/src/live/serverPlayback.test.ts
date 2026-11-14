@@ -19,6 +19,7 @@ import {
   HlsUrls,
   JellyfinMediaServer,
   MAX_BODY_BYTES,
+  TOO_LARGE_CAUSE,
   type RawRequest,
   type RawResponse,
   type RawTransport,
@@ -27,6 +28,7 @@ import { createAppTransport, createMediaServer } from "../session/client";
 import { runFeeder } from "./player/hlsFeeder";
 import {
   MAX_INIT_SEGMENT_BYTES,
+  MAX_PLAYLIST_BYTES,
   ServerPlaybackSource,
   type ServerMedia,
   type ServerPlaybackOptions,
@@ -403,7 +405,10 @@ describe("the feeder's fetch", () => {
     });
     expect(await playlist.text()).toBe("#EXTM3U\n");
     await fetchIt(`${ORIGIN}/Videos/x/hls1/0.mp4?a=1`, { headers: {} });
-    expect(caps).toEqual([MAX_BODY_BYTES, undefined]);
+    expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined]);
+    // Jellyfin's media playlist for an 84-minute film measured 1,404,322 bytes, over the 1 MiB JSON cap.
+    expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(1_404_322);
+    expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(MAX_BODY_BYTES);
   });
 
   it("caps the init segment small: the feeder says which request it is", async () => {
@@ -443,6 +448,38 @@ describe("the feeder's fetch", () => {
     await expect(
       redirected(`${ORIGIN}/a`, { headers: {} }),
     ).rejects.toMatchObject({ message: "No answer." });
+  });
+
+  it("traces an over-cap playlist as toolarge, a server error as servererror", async () => {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(console, "log")
+      .mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+    try {
+      const answer = (causes: string[]) =>
+        stubMedia({
+          authorizedBytes: () =>
+            Promise.resolve(
+              failure({ kind: "ServerError", causes } as MediaServerError),
+            ),
+        }).media;
+      const tooBig = await fetcherOf(answer([TOO_LARGE_CAUSE]), () => SESSION);
+      await expect(
+        tooBig(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {} }),
+      ).rejects.toThrow();
+      const broken = await fetcherOf(answer([]), () => SESSION);
+      await expect(
+        broken(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {} }),
+      ).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    const feed = lines.filter((line) => line.includes("feed:playlist"));
+    expect(feed).toHaveLength(2);
+    expect(feed[0]).toContain("kind=toolarge");
+    expect(feed[1]).toContain("kind=servererror");
   });
 
   it("sends nothing after the session is gone", async () => {
