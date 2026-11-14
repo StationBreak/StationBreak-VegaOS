@@ -212,6 +212,25 @@ describe("hls", () => {
     expect(text).not.toMatch(/api_key|token|Authorization/i);
   });
 
+  test("allowAudioStreamCopy false changes only AllowAudioStreamCopy; true or absent keeps the reference's true", () => {
+    const base = parts(urls().hls(source(2), null, null, caps(), false)).query;
+    expect(asMap(base).get("AllowAudioStreamCopy")).toBe("true");
+    expect(
+      urls().hls(source(2), null, null, caps(), false, {
+        allowAudioStreamCopy: true,
+      }),
+    ).toBe(urls().hls(source(2), null, null, caps(), false));
+    const reencode = parts(
+      urls().hls(source(2), null, null, caps(), false, {
+        allowAudioStreamCopy: false,
+      }),
+    ).query;
+    expect(asMap(reencode).get("AllowAudioStreamCopy")).toBe("false");
+    expect(reencode.filter(([k]) => k !== "AllowAudioStreamCopy")).toEqual(
+      base.filter(([k]) => k !== "AllowAudioStreamCopy"),
+    );
+  });
+
   test("the audio parameters are always asked for (no request variant drops the audio, measured on 12.4)", () => {
     const m = asMap(
       parts(

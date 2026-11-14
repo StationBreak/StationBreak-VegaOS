@@ -106,6 +106,12 @@ export interface HlsOptions {
    * is wrong (`avc1.424029` for High 4.1 video): read the codec from the init segment's avcC instead.
    */
   readonly fragmentedMp4?: boolean;
+  /**
+   * Whether the server may copy the source's audio track untouched (`AllowAudioStreamCopy`). Default true, as the
+   * reference sends. False makes it re-encode the audio to AAC: a diagnostic on the Fire TV stick, where a stream with
+   * copied AAC from the synthetic test media failed with MEDIA_ERR_DECODE (UNDER TEST).
+   */
+  readonly allowAudioStreamCopy?: boolean;
 }
 
 /**
@@ -197,7 +203,7 @@ export class HlsUrls implements StreamUrls {
     );
     url.param("BreakOnNonKeyFrames", "True");
     url.param("AllowVideoStreamCopy", !forceTranscode);
-    url.param("AllowAudioStreamCopy", true);
+    url.param("AllowAudioStreamCopy", options.allowAudioStreamCopy !== false);
     if (audio !== null) url.param("AudioStreamIndex", audio);
     if (burnIn !== null) {
       url.param("SubtitleStreamIndex", burnIn);

@@ -20,6 +20,11 @@ import { trace } from "../debugTrace";
 // was only ever measured with a forced transcode (docs in packages/jellyfin/src/hlsUrls.ts). UNDER TEST on the stick.
 const FORCE_TRANSCODE = true;
 
+// DIAGNOSTIC (UNDER TEST on the stick): the server re-encodes the audio to AAC instead of copying it. With the video
+// re-encoded and the source's AAC copied, the stick still failed with MEDIA_ERR_DECODE 0.7 s after the first segment
+// (synthetic test media: AAC looped with -c copy, whose timestamps may be discontinuous). Not the reference's request.
+const FORCE_AUDIO_TRANSCODE = true;
+
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the feeder a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
@@ -157,6 +162,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     ).hls(source, null, null, VEGA_CAPABILITIES, FORCE_TRANSCODE, {
       // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
       fragmentedMp4: true,
+      allowAudioStreamCopy: !FORCE_AUDIO_TRANSCODE,
     });
     return {
       kind: "hlsMse",
