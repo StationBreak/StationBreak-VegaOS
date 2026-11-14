@@ -55,6 +55,10 @@ const LIBRARY_SIZE = 5000;
 // Sizes the debug report also times; 15000 is the core size test's library.
 const REPORT_SIZES = [1000, 15000];
 const WARM_RUNS = 2;
+// The extra warm and size runs of the synthetic engine for the debug report (the Vega Virtual Device timing spike). Off:
+// on a Fire TV stick one 5000-item run takes about 22 s and blocks the JS thread, so these kept the guide from painting
+// for minutes after the first run finished. Turn on only for a timing run on the virtual device.
+const BENCHMARK_RUNS = false;
 
 // `performance.now` where Hermes has it, else the wall clock.
 const clock: () => number =
@@ -153,7 +157,7 @@ async function reportRuns(first: LineupResult): Promise<void> {
   const runs = [
     { label: first.source === "server" ? "server" : "cold", run: first },
   ];
-  if (first.source === "synthetic") {
+  if (BENCHMARK_RUNS && first.source === "synthetic") {
     for (let i = 0; i < WARM_RUNS; i++) {
       const warm = await loadFrom(new SyntheticLineupSource(LIBRARY_SIZE));
       if (warm.kind === "ok")
@@ -177,6 +181,10 @@ export const App = () => {
     [media, holder],
   );
   const [screen, setScreen] = useState<Screen>({ kind: "signin" });
+  // Debug builds: which screen is shown, so a device test can see the guide replace "Loading...".
+  useEffect(() => {
+    trace("screen", screen.kind);
+  }, [screen.kind]);
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
   const mounted = useRef(true);
@@ -223,7 +231,10 @@ export const App = () => {
         }
         trace("load:done", undefined, result.value.channels.length);
         setScreen({ kind: "channels", run: result.value, view: "live" });
-        if (current()) await reportRuns(result.value);
+        // After the guide has had a chance to paint.
+        setTimeout(() => {
+          if (current()) reportRuns(result.value).catch(() => undefined);
+        }, 2000);
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
         trace("load:failed", "thrown");
