@@ -24,7 +24,7 @@ import {
   withChannel,
 } from "../../../testing/plannerFixtures";
 import { collection, idOf } from "../../../testing/snapshots";
-import { NO_EXTRAS } from "../../../rules/types";
+import { NO_EXTRAS, type Source } from "../../../rules/types";
 import {
   channelNumber,
   customSource,
@@ -566,6 +566,44 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     expect(next.channels.filter((c) => c.id.value !== scifi.id.value)).toEqual(
       lineup.channels.filter((c) => c.id.value !== scifi.id.value),
     );
+  });
+
+  // ADR-0026, once the gate has passed: a shelved studio starter is switched on at 4, whether it was stored at 4 or
+  // at 3.
+  it("aShelvedStudioStarterThatSays4IsSwitchedOnAt4", () => {
+    const sources: Source[] = [
+      { kind: "genre", name: "scifi", extras: NO_EXTRAS },
+      { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
+    ];
+    const catalog = testCatalog([
+      ...base.recipes,
+      recipeOf("scifi", 330, { sources }),
+    ]);
+    for (const stored of [3, 4]) {
+      const lineup = withChannel(
+        firstLineup(catalog, { scifi: QUALIFYING_ITEMS - 1 }),
+        "scifi",
+        (c) => {
+          const source = starterOf(c);
+          return copyChannel(c, {
+            source: starterSource({
+              ...source,
+              rules: { ...source.rules, formatVersion: stored },
+            }),
+          });
+        },
+      );
+      expect(channelOf(lineup, "scifi").state).toBe("shelf");
+      const scifi = channelOf(
+        planOf(lineup, libraryOf(fills({}, catalog)), catalog, {
+          nowMs: 5_000n,
+        }),
+        "scifi",
+      );
+      expect(scifi.state).toBe("on");
+      expect(starterOf(scifi).rules.formatVersion).toBe(4);
+      expect(starterOf(scifi).rules.sources).toEqual(sources);
+    }
   });
 
   it("atCapNewQualifierWaitsOnShelf", () => {

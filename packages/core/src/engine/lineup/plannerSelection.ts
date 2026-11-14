@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { ChannelId } from "../../model/channelId";
-import type { ChannelRules } from "../../rules/types";
+import { writeVersion, type ChannelRules } from "../../rules/types";
 import { schedulerSettingsFromRules } from "../schedulerSettingsFromRules";
 import type { PoolPolicy } from "../poolPolicy";
 import { valueEquals } from "../valueEquals";
@@ -121,15 +121,22 @@ function compareText(a: string, b: string): number {
   return 0;
 }
 
-/** The rules a shelved starter takes when switched on: its recipe's, keeping seed and timing, as on a refresh. */
-export function switchOnRules(
+/**
+ * The rules a starter takes when its recipe is resolved again (a refresh, or a shelved starter switched on): its
+ * recipe's, keeping seed and timing. A starter with a studio feature whose stored rules say 4 is never written back as
+ * 3 (ADR-0026, never lower a file that says 4): the version is the write version over the stored one.
+ */
+export function reResolved(
   p: Planning,
   recipe: Recipe,
   source: ChannelSourceStarter,
 ): ChannelRules {
-  return copyRules(p.resolve(recipe), {
+  const resolved = copyRules(p.resolve(recipe), {
     seed: source.rules.seed,
     timing: source.rules.timing,
+  });
+  return copyRules(resolved, {
+    formatVersion: writeVersion(resolved, source.rules.formatVersion),
   });
 }
 
@@ -489,7 +496,7 @@ function applied(
     // selection leaves out leaves at it. Nothing of it airs before, so its rules apply at once.
     const source = starterOf(channel);
     const recipe = recipeOfStarter(p, channel);
-    const next = starterWithRulesNow(source, switchOnRules(p, recipe, source));
+    const next = starterWithRulesNow(source, reResolved(p, recipe, source));
     return createLineupChannel({
       ...channel,
       state: "on",
@@ -511,7 +518,7 @@ function reasonInputOf(
   const source = starterOf(channel);
   const recipe = recipeOfStarter(p, channel);
   const own = channel.state === "on" || source.edited;
-  const rules = own ? source.rules : switchOnRules(p, recipe, source);
+  const rules = own ? source.rules : reResolved(p, recipe, source);
   return {
     id: channel.id,
     rules,

@@ -27,7 +27,13 @@ export class ItemFilters {
 
   private readonly kind: FilterKind | null;
 
-  constructor(filters: Filters | null, snapshot: RuleSnapshot) {
+  // Studios match under studio fold 2 when `studioFold2` (a file that says `formatVersion` 4), else under fold 1; a
+  // `studios` name whose fold 2 key is empty matches nothing.
+  constructor(
+    filters: Filters | null,
+    snapshot: RuleSnapshot,
+    studioFold2 = false,
+  ) {
     const genres = filters === null ? null : filters.genres;
     this.genres =
       genres === null
@@ -44,7 +50,12 @@ export class ItemFilters {
     this.studios =
       studios === null
         ? null
-        : new SourceMatcher(nameSources("studio", studios), snapshot);
+        : new SourceMatcher(
+            nameSources("studio", studios),
+            snapshot,
+            false,
+            studioFold2,
+          );
 
     const notGenres = filters === null ? null : filters.notGenres;
     this.notGenres =

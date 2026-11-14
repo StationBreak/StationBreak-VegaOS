@@ -7,7 +7,7 @@ import type {
 } from "../model/types";
 import { canonicalIdOrNull } from "../model/types";
 import type { ChannelRules, Source } from "../rules/types";
-import { effectiveExclusions } from "../rules/types";
+import { effectiveExclusions, matchesStudiosByFold2 } from "../rules/types";
 import { RULES_VOCABULARY } from "../rules/vocabulary";
 import { passesCeiling } from "./ceilingCheck";
 import { dropsFromGrownUp } from "./grownUpHold";
@@ -139,10 +139,19 @@ class Pass {
   constructor(rules: ChannelRules, snapshot: RuleSnapshot, policy: PoolPolicy) {
     this.snapshot = snapshot;
     this.policy = policy;
-    this.sourceMatcher = new SourceMatcher(rules.sources, snapshot);
+    // A file that says 4 matches studios under studio fold 2 (ADR-0026); 1 to 3 under fold 1.
+    const fold2 = matchesStudiosByFold2(rules);
+    this.sourceMatcher = new SourceMatcher(
+      rules.sources,
+      snapshot,
+      false,
+      fold2,
+    );
     this.exclusionMatcher = new SourceMatcher(
       effectiveExclusions(rules),
       snapshot,
+      true,
+      fold2,
       true,
     );
     this.unresolvedExclusions = unresolvedCollections(
@@ -151,7 +160,7 @@ class Pass {
     );
     this.excludeAll = this.unresolvedExclusions.length > 0;
     this.maxRating = rules.maxRating;
-    this.filters = new ItemFilters(rules.filters, snapshot);
+    this.filters = new ItemFilters(rules.filters, snapshot, fold2);
     this.matched = new Int32Array(rules.sources.length);
   }
 
