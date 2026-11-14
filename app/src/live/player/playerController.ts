@@ -29,9 +29,13 @@ export interface PlayerLike {
   deinitialize(): Promise<void>;
   src: string;
   currentTime: number;
+  /** HTMLMediaElement readyState (0 to 4); optional so a fake need not have it. Traced in debug builds only. */
+  readonly readyState?: number;
   readonly buffered: {
     readonly length: number;
     end(index: number): number;
+    /** Optional so a fake need not have it; traced in debug builds only. */
+    start?(index: number): number;
   };
   play(): unknown;
   pause(): void;
@@ -227,7 +231,23 @@ export class PlayerController<P extends PlayerLike> {
         const ready = buffer;
         trace("play:append", undefined, data.byteLength);
         await new Promise<void>((resolve, reject) => {
-          ready.addEventListener("updateend", () => resolve());
+          ready.addEventListener("updateend", () => {
+            // Diagnostic: where the buffer ends after this append, and the playhead.
+            const ranges = player.buffered;
+            trace(
+              "play:updateend",
+              `ranges-${Math.min(ranges.length, 9)}`,
+              ranges.length === 0
+                ? undefined
+                : Math.round(ranges.end(ranges.length - 1) * 1000),
+            );
+            trace(
+              "play:time",
+              undefined,
+              Math.round(player.currentTime * 1000),
+            );
+            resolve();
+          });
           try {
             ready.appendBuffer(data);
           } catch (e) {
@@ -239,6 +259,7 @@ export class PlayerController<P extends PlayerLike> {
       endOfStream: () => mediaSource.endOfStream(),
     };
 
+    let lastTimelineTraceMs = 0;
     try {
       await runFeeder({
         fetch: target.fetch,
@@ -248,12 +269,41 @@ export class PlayerController<P extends PlayerLike> {
         startOffsetMs: target.startOffsetMs,
         isCancelled: stale,
         sleep: this.deps.sleep,
-        bufferedAheadMs: () =>
-          player.buffered.length === 0
-            ? 0
-            : (player.buffered.end(player.buffered.length - 1) -
-                player.currentTime) *
-              1000,
+        bufferedAheadMs: () => {
+          const ranges = player.buffered;
+          const ahead =
+            ranges.length === 0
+              ? 0
+              : (ranges.end(ranges.length - 1) - player.currentTime) * 1000;
+          // Diagnostic (debug builds only, see debugTrace): while the feeder holds back, once a second, the timeline it
+          // sees: currentTime, readyState, and each buffered range, in milliseconds.
+          const now = Date.now();
+          if (ahead >= 16_000 && now - lastTimelineTraceMs >= 1000) {
+            lastTimelineTraceMs = now;
+            trace(
+              "play:hold",
+              `ready-${player.readyState ?? "unknown"}`,
+              Math.round(ahead),
+            );
+            trace(
+              "play:time",
+              undefined,
+              Math.round(player.currentTime * 1000),
+            );
+            for (let r = 0; r < ranges.length && r < 4; r++) {
+              const start = ranges.start?.(r);
+              if (start !== undefined) {
+                trace("play:range-start", `r${r}`, Math.round(start * 1000));
+              }
+              trace(
+                "play:range-end",
+                `r${r}`,
+                Math.round(ranges.end(r) * 1000),
+              );
+            }
+          }
+          return ahead;
+        },
         // The segments carry the media's own timestamps, so the picture starts at the offset by seeking there.
         onFirstSegment: () => {
           trace(
