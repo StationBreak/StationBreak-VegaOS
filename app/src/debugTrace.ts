@@ -13,14 +13,10 @@ export function traceLine(
 ): string | null {
   if (!debugBuild || !WORD.test(stage)) return null;
   let line = `[sb-debug] ${stage}`;
-  if (kind !== undefined) {
-    if (!WORD.test(kind)) return null;
-    line += ` kind=${kind}`;
-  }
-  if (n !== undefined) {
-    if (!Number.isSafeInteger(n)) return null;
-    line += ` n=${n}`;
-  }
+  // A field that is not a word or a whole number is printed as "invalid", not dropped with its line: a lost line hid a
+  // player error on the stick.
+  if (kind !== undefined) line += ` kind=${WORD.test(kind) ? kind : "invalid"}`;
+  if (n !== undefined) line += ` n=${Number.isSafeInteger(n) ? n : "invalid"}`;
   return line;
 }
 

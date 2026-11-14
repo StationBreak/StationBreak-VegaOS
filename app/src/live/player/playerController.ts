@@ -140,7 +140,37 @@ export class PlayerController<P extends PlayerLike> {
       // after the buffer was accepted; an error on a stream with sound is therefore reported as the sound's.
       if (!stale()) this.deps.onError(carriesAudio ? "audio" : "player");
     });
+    // Debug: what the player does after the first segment, and a note if it is still not playing after 10 s.
+    // The player type names only the events the controller needs; these debug ones go through a looser view of it.
+    const onAny = (type: string, listener: () => void): void =>
+      (
+        player as unknown as {
+          addEventListener(t: string, l: () => void): void;
+        }
+      ).addEventListener(type, listener);
+    let updates = 0;
+    onAny("waiting", () => trace("play:waiting"));
+    onAny("ended", () => trace("play:ended"));
+    onAny("timeupdate", () => {
+      updates += 1;
+      if (updates === 1 || updates % 20 === 0) {
+        trace("play:timeupdate", undefined, Math.round(player.currentTime));
+      }
+    });
+    let playing = false;
+    const watchdog = setTimeout(() => {
+      if (stale() || playing) return;
+      const p = player as { readyState?: unknown; paused?: unknown };
+      trace(
+        "play:stalled",
+        p.paused === true ? "paused" : "not-paused",
+        typeof p.readyState === "number" ? p.readyState : undefined,
+      );
+      trace("play:buffered", undefined, player.buffered.length);
+    }, 10000);
     player.addEventListener("playing", () => {
+      playing = true;
+      clearTimeout(watchdog);
       trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
     });
@@ -184,6 +214,7 @@ export class PlayerController<P extends PlayerLike> {
           }
         }
         const ready = buffer;
+        trace("play:append", undefined, data.byteLength);
         await new Promise<void>((resolve, reject) => {
           ready.addEventListener("updateend", () => resolve());
           try {

@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import {
+  LogBox,
   BackHandler,
   FlatList,
   Pressable,
@@ -44,6 +45,10 @@ import {
 
 // Debug builds only (docs/debug-signin.md). The literal `__DEV__` (not DEBUG_BUILD, which lives in another module) so a
 // Release bundle folds this to null before dependencies are collected: the preset file is not bundled at all there.
+// Debug builds: the warning banners stay off the screen (they still reach the console), so they don't take D-pad focus
+// from the app on a Fire TV stick.
+if (__DEV__) LogBox.ignoreAllLogs();
+
 const DEBUG_PRESET_RAW: unknown = __DEV__
   ? require("./signin/debugPreset.local").DEBUG_PRESET_RAW
   : null;
