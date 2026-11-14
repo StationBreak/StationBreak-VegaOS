@@ -139,12 +139,24 @@ export const SignInScreen = ({
         password,
         cleartextConfirmation: confirmationToSend(typed, pending),
       });
-    } catch {
-      // No detail: a thrown value could hold something that must not be shown.
+    } catch (thrown) {
+      // No detail: a thrown value could hold something that must not be shown (the debug trace names its class only).
+      trace(
+        "signin:thrown-screen",
+        thrown instanceof Error ? thrown.name.toLowerCase() : typeof thrown,
+      );
       outcome = null;
     }
     // The screen may be gone (signed in, Back): nothing to update, and nothing of it is kept.
     if (!mounted.current) return;
+    trace(
+      "signin:outcome",
+      outcome === null
+        ? "none"
+        : outcome.ok
+          ? "ok"
+          : outcome.kind.toLowerCase(),
+    );
     const settled = settle(typed, addressNow.current, outcome);
     trace(
       "signin:result",

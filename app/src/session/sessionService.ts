@@ -1,4 +1,5 @@
 /* global TextEncoder */
+import { trace } from "../debugTrace";
 import {
   checkCleartext,
   cleartextAcknowledgement,
@@ -296,6 +297,10 @@ export class SessionService {
     const password = new TextEncoder().encode(input.password);
     try {
       const reached = await this.server.discover(input.address);
+      trace(
+        "signin:discover",
+        reached.kind === "failure" ? reached.error.kind.toLowerCase() : "ok",
+      );
       if (reached.kind === "failure") {
         return failed(reached.error.kind, errorText(reached.error));
       }
@@ -303,6 +308,10 @@ export class SessionService {
       // The yes counts only for the address it was given for. A different address that needs a yes is asked about anew.
       const given = input.cleartextConfirmation;
       const needsYes = checkCleartext(address, null) !== null;
+      trace(
+        "signin:cleartext",
+        needsYes ? (given !== undefined ? "yes-given" : "yes-needed") : "none",
+      );
       if (
         needsYes &&
         given !== undefined &&
@@ -324,17 +333,27 @@ export class SessionService {
             : null,
         ),
       );
+      trace(
+        "signin:call",
+        signedIn.kind === "failure" ? signedIn.error.kind.toLowerCase() : "ok",
+      );
       if (signedIn.kind === "failure") {
         return failed(signedIn.error.kind, errorText(signedIn.error), address);
       }
       if (!this.store(signedIn.value, attempt)) {
+        trace("signin:store", "refused");
         return this.isCurrent(attempt)
           ? failed("Unknown", errorText({ kind: "Unknown", causes: [] }))
           : failed("Superseded", SUPERSEDED);
       }
       return { ok: true };
-    } catch {
-      // The package does not throw for server problems; if something does, say nothing about it.
+    } catch (thrown) {
+      // The package does not throw for server problems; if something does, say nothing about it. A debug trace names
+      // only the error's class (a fixed word such as "typeerror"), never its message.
+      trace(
+        "signin:thrown",
+        thrown instanceof Error ? thrown.name.toLowerCase() : typeof thrown,
+      );
       return failed("Unknown", errorText({ kind: "Unknown", causes: [] }));
     } finally {
       password.fill(0);
