@@ -133,6 +133,7 @@ write_server_env() { # dir bind port image_tag image_id
     echo "SB_CONTAINER=${SB_CONTAINER}"
     echo "SB_IMAGE=$4"
     echo "SB_IMAGE_ID=$5"
+    echo "SB_SILENT=${SB_SILENT_REC:-0}"
   } >"$1/server.env.tmp"
   mv "$1/server.env.tmp" "$1/server.env"
 }
@@ -141,7 +142,7 @@ write_server_env() { # dir bind port image_tag image_id
 load_server_env() {
   local dir="$1" k v
   [[ -f "${dir}/server.env" ]] || die "${dir}/server.env is missing; run up.sh"
-  SB_BIND="" SB_PORT="" SB_IMAGE="" SB_IMAGE_ID="" SB_ENV_CONTAINER=""
+  SB_BIND="" SB_PORT="" SB_IMAGE="" SB_IMAGE_ID="" SB_ENV_CONTAINER="" SB_SILENT_REC=0
   while IFS='=' read -r k v; do
     case "${k}" in
       SB_BIND) SB_BIND="${v}" ;;
@@ -149,10 +150,12 @@ load_server_env() {
       SB_CONTAINER) SB_ENV_CONTAINER="${v}" ;;
       SB_IMAGE) SB_IMAGE="${v}" ;;
       SB_IMAGE_ID) SB_IMAGE_ID="${v}" ;;
+      SB_SILENT) SB_SILENT_REC="${v}" ;;
     esac
   done <"${dir}/server.env"
   valid_ipv4 "${SB_BIND}" || die "server.env: bad SB_BIND"
   valid_port "${SB_PORT}" || die "server.env: bad SB_PORT"
+  [[ "${SB_SILENT_REC}" == 0 || "${SB_SILENT_REC}" == 1 ]] || die "server.env: bad SB_SILENT"
   [[ "${SB_ENV_CONTAINER}" == "${SB_CONTAINER}" ]] || die "server.env: unexpected container name"
   [[ "${SB_IMAGE_ID}" =~ ^sha256:[0-9a-f]{64}$ ]] || die "server.env: bad SB_IMAGE_ID"
 }

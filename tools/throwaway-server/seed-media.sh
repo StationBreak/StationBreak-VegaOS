@@ -10,6 +10,15 @@ need ffmpeg
 need cksum
 resolve_dir
 
+SB_SILENT="${SB_SILENT:-0}"
+[[ "${SB_SILENT}" == 0 || "${SB_SILENT}" == 1 ]] || die "SB_SILENT must be 0 or 1"
+load_server_env "${SB_THROWAWAY_DIR}"
+if [[ -n "$(find "${SB_THROWAWAY_DIR}/media" -name '*.mp4' -print -quit)" && "${SB_SILENT_REC}" != "${SB_SILENT}" ]]; then
+  die "media in this run was seeded with SB_SILENT=${SB_SILENT_REC}; run down.sh and start over to change it"
+fi
+SB_SILENT_REC="${SB_SILENT}"
+write_server_env "${SB_THROWAWAY_DIR}" "${SB_BIND}" "${SB_PORT}" "${SB_IMAGE}" "${SB_IMAGE_ID}"
+
 SB_SEED="${SB_SEED:-1}"
 SB_JOBS="${SB_JOBS:-8}"
 [[ "${SB_JOBS}" =~ ^[1-9][0-9]?$ ]] || die "SB_JOBS must be a number from 1 to 99"
@@ -36,20 +45,28 @@ fontopt=""
 # Seeded whole-number hash of a string.
 hash() { printf '%s:%s' "${SB_SEED}" "$1" | cksum | cut -d' ' -f1; }
 
-# One clip: out label duration_seconds. 640x360, 24 fps, H.264 + AAC, low bitrate.
+# One clip: out label duration_seconds. 640x360, 24 fps, H.264 + AAC (or video only when SB_SILENT=1).
 make_clip() {
   local out="$1" label="$2" dur="$3" full="${4:-}" h freq
+  local -a audio_in audio_out
   [[ -f "${out}" ]] && return 0
   h="$(hash "${label}")"
   freq=$((220 + h % 440))
+  if [[ "${SB_SILENT}" == 1 ]]; then
+    audio_in=()
+    audio_out=(-an)
+  else
+    audio_in=(-f lavfi -i "sine=frequency=${freq}:sample_rate=48000:duration=${dur}")
+    audio_out=(-c:a aac -b:a 40k -ac 2 -shortest)
+  fi
   ffmpeg -hide_banner -loglevel error -nostdin -y \
     -f lavfi -i "testsrc2=size=640x360:rate=24:duration=${dur}" \
-    -f lavfi -i "sine=frequency=${freq}:sample_rate=48000:duration=${dur}" \
+    "${audio_in[@]}" \
     -vf "drawtext=${fontopt}text='${label}':x=(w-text_w)/2:y=40:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=6,drawtext=${fontopt}text='%{pts\\:hms}':x=(w-text_w)/2:y=h-60:fontsize=30:fontcolor=yellow:box=1:boxcolor=black@0.6:boxborderw=6" \
     -c:v libx264 -preset veryfast -profile:v main -pix_fmt yuv420p -g 48 -keyint_min 48 -sc_threshold 0 \
     -b:v 110k -maxrate 150k -bufsize 300k -threads 2 \
-    -c:a aac -b:a 40k -ac 2 \
-    -map_metadata -1 -fflags +bitexact -movflags +faststart -shortest \
+    "${audio_out[@]}" \
+    -map_metadata -1 -fflags +bitexact -movflags +faststart \
     "${out}.part.mp4" || return 1
   if [[ "${SB_LONG}" == 1 && -n "${full}" && "${full}" -gt "${dur}" ]]; then
     ffmpeg -hide_banner -loglevel error -nostdin -y -stream_loop -1 -i "${out}.part.mp4" -t "${full}" \
@@ -60,7 +77,7 @@ make_clip() {
   fi
 }
 export -f make_clip hash
-export SB_SEED fontopt
+export SB_SEED SB_SILENT fontopt
 
 nfo_head='<?xml version="1.0" encoding="utf-8" standalone="yes"?>'
 # Every item says it was added on 2020-01-01 (<dateadded>, read by Jellyfin's NFO reader as DateCreated). StationBreak schedules a day
