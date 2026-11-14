@@ -29,6 +29,15 @@ const FORCE_AUDIO_TRANSCODE = true;
 // whether a large first timestamp (~1096 s) is what the stick's media source fails on. Not the reference's behaviour.
 const DIAG_START_AT_ZERO = true;
 
+// DIAGNOSTIC (UNDER TEST on the stick): MPEG-TS segments in one SourceBuffer instead of fragmented MP4. On the stick a
+// video-only fMP4 stream plays, but every stream with audio and video muxed in one fMP4 SourceBuffer failed
+// (MEDIA_ERR_DECODE, or a stall at readyState 1), with the AAC copied or re-encoded. Amazon's Vega media player docs
+// list MPEG2TS segments as supported for HLS in MSE mode, and a developer report says muxed TS plays in one buffer.
+const DIAG_TS_SEGMENTS = true;
+// The buffer type for TS segments, which carry no init segment to read it from: H.264 up to High 4.1 (the URL's
+// h264-level ceiling) and AAC-LC (the server transcodes AAC-LC).
+const TS_SOURCE_BUFFER_TYPE = 'video/mp2t; codecs="avc1.640029,mp4a.40.2"';
+
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the feeder a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
@@ -165,7 +174,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       playSessionId,
     ).hls(source, null, null, VEGA_CAPABILITIES, FORCE_TRANSCODE, {
       // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
-      fragmentedMp4: true,
+      fragmentedMp4: !DIAG_TS_SEGMENTS,
       allowAudioStreamCopy: !FORCE_AUDIO_TRANSCODE,
     });
     return {
@@ -174,7 +183,9 @@ export class ServerPlaybackSource implements PlaybackSource {
       headers: {},
       fetch: this.fetchFor(session, info.value.itemId),
       // The buffer is opened for the tracks the init segment really has (video only, or video and audio).
-      sourceBufferType: sourceBufferChoiceFor,
+      sourceBufferType: DIAG_TS_SEGMENTS
+        ? TS_SOURCE_BUFFER_TYPE
+        : sourceBufferChoiceFor,
       startOffsetMs: DIAG_START_AT_ZERO ? 0 : Math.max(0, offsetMs),
     };
   }
