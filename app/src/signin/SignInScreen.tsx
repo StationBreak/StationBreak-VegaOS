@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { type DebugPreset, presetRefill } from "./debugPreset";
+import { trace } from "../debugTrace";
+
+// A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
+const slug = (label: string) =>
+  label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 34);
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type {
   QuickConnectRun,
@@ -89,6 +98,7 @@ export const SignInScreen = ({
     // And no password confirmation stays armed beside it.
     setPending(null);
     setPassword("");
+    trace("quickconnect:start");
     const run = onQuickConnect({ address }, (view) => {
       if (quickRun.current !== run) return;
       setQuick(view);
@@ -112,6 +122,7 @@ export const SignInScreen = ({
     }
     setBusy(true);
     setError(null);
+    trace("signin:start");
     const typed = address;
     let outcome: SignInOutcome | null = null;
     try {
@@ -128,6 +139,14 @@ export const SignInScreen = ({
     // The screen may be gone (signed in, Back): nothing to update, and nothing of it is kept.
     if (!mounted.current) return;
     const settled = settle(typed, addressNow.current, outcome);
+    trace(
+      "signin:result",
+      settled.pending !== null
+        ? "yes-asked"
+        : settled.error === ""
+          ? "ok"
+          : "error",
+    );
     setError(settled.error === "" ? null : settled.error);
     // The next press is the user's yes to an unencrypted connection, for the address shown, and for it only.
     setPending(settled.pending);
@@ -274,7 +293,10 @@ const Field = (props: {
         autoCorrect={false}
         autoComplete="off"
         hasTVPreferredFocus={props.preferred === true}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          setFocused(true);
+          trace("focus", `field-${slug(props.label)}`);
+        }}
         onBlur={() => setFocused(false)}
         style={[styles.input, focused && styles.focused]}
       />
@@ -293,8 +315,14 @@ const Button = (props: {
       role="button"
       aria-label={props.label}
       accessibilityHint={props.hint}
-      onPress={props.onPress}
-      onFocus={() => setFocused(true)}
+      onPress={() => {
+        trace("press", slug(props.label));
+        props.onPress();
+      }}
+      onFocus={() => {
+        setFocused(true);
+        trace("focus", slug(props.label));
+      }}
       onBlur={() => setFocused(false)}
       style={[styles.button, focused && styles.focused]}
     >

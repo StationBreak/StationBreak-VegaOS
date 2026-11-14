@@ -23,6 +23,7 @@ import {
 } from "./session";
 import { SignInScreen } from "./signin";
 import { debugPresetOf } from "./signin/debugPreset";
+import { trace } from "./debugTrace";
 import {
   displayText,
   ServerLineupSource,
@@ -195,18 +196,23 @@ export const App = () => {
     const mine = ++loadId.current;
     const current = () => mounted.current && loadId.current === mine;
     setScreen({ kind: "loading", progress: null });
+    trace("load:start", source.kind);
     // Let "Loading..." paint first: the engine blocks the JS thread while it runs.
     setTimeout(async () => {
       try {
         const result = await loadFrom(
           source,
           (progress) => {
-            if (current()) setScreen({ kind: "loading", progress });
+            if (current()) {
+              trace("load:progress", progress.phase, progress.items);
+              setScreen({ kind: "loading", progress });
+            }
           },
           current,
         );
         if (!current()) return;
         if (result.kind === "failure") {
+          trace("load:failed", result.error.kind.toLowerCase());
           if (result.error.kind === "SessionExpired") service.signOut();
           setScreen({
             kind: "failed",
@@ -215,10 +221,12 @@ export const App = () => {
           });
           return;
         }
+        trace("load:done", undefined, result.value.channels.length);
         setScreen({ kind: "channels", run: result.value, view: "live" });
         if (current()) await reportRuns(result.value);
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
+        trace("load:failed", "thrown");
         if (current()) {
           setScreen({
             kind: "failed",
@@ -276,6 +284,7 @@ export const App = () => {
         onDemo={() => {
           // A sign-in still in flight is revoked when it answers.
           service.abandonAttempts();
+          trace("demo:start", undefined, LIBRARY_SIZE);
           load(new SyntheticLineupSource(LIBRARY_SIZE));
         }}
       />
