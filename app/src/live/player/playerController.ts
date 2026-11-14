@@ -305,13 +305,25 @@ export class PlayerController<P extends PlayerLike> {
           return ahead;
         },
         // The segments carry the media's own timestamps, so the picture starts at the offset by seeking there.
-        onFirstSegment: () => {
+        // The picture starts at the offset by seeking there, measured from where the first segment's media really
+        // begins in the buffer: fragmented MP4 keeps the media's own timestamps (the buffer starts at the segment's
+        // start), but an MPEG-TS transcode starts its timestamps about 10 s in (measured on the stick: 10.083 s for a
+        // segment at 0). Seeking to the bare offset left the playhead in a hole before the data (readyState 1).
+        onFirstSegment: (segmentStartMs) => {
+          const ranges = player.buffered;
+          const bufferStartS =
+            ranges.length > 0 && ranges.start !== undefined
+              ? ranges.start(0)
+              : segmentStartMs / 1000;
+          const seekS =
+            bufferStartS + (target.startOffsetMs - segmentStartMs) / 1000;
           trace(
             "play:firstsegment",
             undefined,
             Math.round(target.startOffsetMs),
           );
-          player.currentTime = target.startOffsetMs / 1000;
+          trace("play:seek", undefined, Math.round(seekS * 1000));
+          player.currentTime = seekS;
         },
       });
     } catch (e) {
