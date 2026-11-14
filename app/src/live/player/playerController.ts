@@ -1,5 +1,10 @@
 import { FeederError, runFeeder, type FeederSink } from "./hlsFeeder";
 import type { PlaybackTarget, SourceBufferChoice } from "../playbackSource";
+import { trace } from "../../debugTrace";
+
+// An error's class as a trace word ("typeerror"), never its message.
+const errorClass = (e: unknown): string =>
+  e instanceof Error ? e.name.toLowerCase() : typeof e;
 
 // Owns one player at a time: creates it, points it at a stream through a media source fed by `runFeeder`, and releases
 // it on `stop` or when the next `start` replaces it. No React or Vega imports: the platform's player is passed in (see
@@ -107,12 +112,15 @@ export class PlayerController<P extends PlayerLike> {
     const { platform } = this.deps;
     const player = platform.createPlayer();
     this.current = player;
+    trace("play:create");
     try {
       await player.initialize();
-    } catch {
+    } catch (e) {
+      trace("play:initfailed", errorClass(e));
       if (!stale()) this.deps.onError("player");
       return;
     }
+    trace("play:initialized");
     if (stale()) return;
     this.deps.onPlayer(player);
     await this.deps.sleep(this.deps.attachDelayMs);
@@ -121,23 +129,35 @@ export class PlayerController<P extends PlayerLike> {
     // Whether the stream the source buffer was opened for carries audio; known once the init segment is in.
     let carriesAudio = false;
     player.addEventListener("error", () => {
+      const code = (player as { error?: { code?: unknown } | null }).error
+        ?.code;
+      trace(
+        "play:error",
+        carriesAudio ? "with-audio" : "no-audio",
+        typeof code === "number" ? code : undefined,
+      );
       // UNVERIFIED: that the platform's refusal of a sound track arrives as a player error. It is the only signal there is
       // after the buffer was accepted; an error on a stream with sound is therefore reported as the sound's.
       if (!stale()) this.deps.onError(carriesAudio ? "audio" : "player");
     });
     player.addEventListener("playing", () => {
+      trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
     });
 
     const mediaSource = platform.createMediaSource();
     // The event can fire inside the `src` setter (spike), so the listener goes first.
     const opened = new Promise<void>((resolve) => {
-      mediaSource.addEventListener("sourceopen", () => resolve());
+      mediaSource.addEventListener("sourceopen", () => {
+        trace("play:sourceopen");
+        resolve();
+      });
     });
     player.src = platform.createObjectUrl(mediaSource);
     try {
       player.play();
-    } catch {
+    } catch (e) {
+      trace("play:playthrew", errorClass(e));
       if (!stale()) this.deps.onError("player");
       return;
     }
@@ -156,7 +176,9 @@ export class PlayerController<P extends PlayerLike> {
           if (mediaSource.readyState !== "open") await opened;
           try {
             buffer = mediaSource.addSourceBuffer(choice.type);
+            trace("play:buffer", choice.hasAudio ? "with-audio" : "no-audio");
           } catch (e) {
+            trace("play:bufferrefused", errorClass(e));
             audioRefused = choice.hasAudio;
             throw e;
           }
@@ -167,6 +189,7 @@ export class PlayerController<P extends PlayerLike> {
           try {
             ready.appendBuffer(data);
           } catch (e) {
+            trace("play:appendthrew", errorClass(e), data.byteLength);
             reject(e);
           }
         });
@@ -191,10 +214,20 @@ export class PlayerController<P extends PlayerLike> {
               1000,
         // The segments carry the media's own timestamps, so the picture starts at the offset by seeking there.
         onFirstSegment: () => {
+          trace(
+            "play:firstsegment",
+            undefined,
+            Math.round(target.startOffsetMs),
+          );
           player.currentTime = target.startOffsetMs / 1000;
         },
       });
     } catch (e) {
+      trace(
+        "play:feedfailed",
+        e instanceof FeederError ? e.kind.toLowerCase() : errorClass(e),
+        e instanceof FeederError && e.status !== null ? e.status : undefined,
+      );
       if (!stale()) {
         this.deps.onError(
           audioRefused
