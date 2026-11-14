@@ -10,7 +10,12 @@ import {
   type Session,
 } from "@stationbreak/core";
 
-import { ApiClient, BYTES_TIMEOUT_MS, MAX_SEGMENT_BYTES } from "../apiClient";
+import {
+  ApiClient,
+  BYTES_TIMEOUT_MS,
+  LENGTHLESS_TIMEOUT_MS,
+  MAX_SEGMENT_BYTES,
+} from "../apiClient";
 import {
   isUrlOnSessionOrigin,
   isUrlUnderItemVideos,
@@ -123,6 +128,22 @@ describe("sendAuthorizedBytes", () => {
       "Authorization",
     ]);
     expect(JSON.stringify(request.headers)).not.toMatch(/api_key/i);
+  });
+
+  test("allowWithoutLength is passed on when set and false when omitted, with the short timeout only when set", async () => {
+    const t = new Recording(undefined, true);
+    const api = client(t);
+    await api.sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      allowWithoutLength: true,
+    });
+    await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
+    expect(t.sent.map((r) => r.allowWithoutLength)).toEqual([true, false]);
+    expect(t.sent.map((r) => r.timeoutMs)).toEqual([
+      LENGTHLESS_TIMEOUT_MS,
+      BYTES_TIMEOUT_MS,
+    ]);
+    expect(LENGTHLESS_TIMEOUT_MS).toBeLessThan(BYTES_TIMEOUT_MS);
   });
 
   test("a caller's lower cap is passed on, a higher one is clamped", async () => {

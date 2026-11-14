@@ -99,11 +99,15 @@ function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
 /**
  * A response's body read whole as bytes, never decoded, stopping as soon as it passes `maxBytes`.
  *
- * Where the platform has no readable stream (React Native's `fetch` has none) nothing can stop a read part way, so the
- * cap can only be enforced from the declared `Content-Length`, before the body is read. An answer with no usable
- * `Content-Length` (chunked) could be any size and would be buffered whole before a length check, so it is refused
- * (`tooLarge`) unless `allowWithoutLength` is set. RESIDUAL even then: a `Content-Length` that understates the body,
- * or a compressed body the platform expands, is buffered before the post-read check; a native read would close that.
+ * Where the platform has no readable stream (React Native's `fetch` has none) nothing can stop a read part way. React
+ * Native's fetch (XHR underneath) most likely resolves only once the whole body has arrived, so the platform has
+ * already buffered it natively when this runs (to be confirmed on a device): the `Content-Length` check below cannot
+ * stop that buffering, only the second copy into the JS heap (`arrayBuffer()`, which costs a few times the size). What
+ * bounds the native buffering on every path is the call's timeout. An answer with no usable `Content-Length` (chunked)
+ * is refused (`tooLarge`) unless `allowWithoutLength` is set, which callers do only for small bodies with a short
+ * timeout (an HLS media playlist: `LENGTHLESS_TIMEOUT_MS`). RESIDUAL: a body that understates its length, or a
+ * compressed body the platform expands, is copied before the post-read check; a native streaming read would close
+ * that, and is the real fix.
  */
 async function readBytes(
   response: Response,

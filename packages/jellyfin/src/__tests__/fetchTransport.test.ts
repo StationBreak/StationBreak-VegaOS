@@ -505,6 +505,22 @@ describe("as bytes on a platform with no body stream", () => {
     });
   });
 
+  test("the transport-wide setting reads a length-less answer even for a request that does not ask", async () => {
+    const result = await createFetchTransport(streamless({}), {
+      allowBytesWithoutContentLength: true,
+    }).send({
+      method: "GET",
+      url: URL_ASKED,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: 100,
+      as: "bytes",
+      allowWithoutLength: false,
+    });
+    expect(result.kind).toBe("response");
+  });
+
   test("a request that allows no Content-Length still has its cap checked after the read", async () => {
     expect(await askPerRequest(streamless({}), true, 3)).toEqual({
       kind: "tooLarge",

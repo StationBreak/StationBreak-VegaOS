@@ -84,7 +84,11 @@ function bufferOf(bytes: Uint8Array): ArrayBuffer {
       ) as ArrayBuffer);
 }
 
-/** Playlists are small and read as text, so they get the small cap; everything else is a segment. */
+/**
+ * Playlists are small and read as text, so they get the small cap and may come without Content-Length; everything
+ * else is a segment. NOT a security boundary: the server names the URLs, so it can call a segment `.m3u8`. That gains it
+ * nothing (only the session's own origin answers, it already answers the real playlists, and the cap drops to 1 MiB).
+ */
 function isPlaylist(url: string): boolean {
   return url.split("?")[0].toLowerCase().endsWith(".m3u8");
 }

@@ -390,10 +390,12 @@ describe("the feeder's fetch", () => {
 
   it("reads a playlist as text, under the small cap; a segment gets the client's own", async () => {
     const caps: (number | undefined)[] = [];
+    const lengthless: (boolean | undefined)[] = [];
     const text = new TextEncoder().encode("#EXTM3U\n");
     const { media } = stubMedia({
       authorizedBytes: (_s, _u, o) => {
         caps.push(o.maxBytes);
+        lengthless.push(o.allowWithoutLength);
         return Promise.resolve(ok(text));
       },
     });
@@ -404,13 +406,17 @@ describe("the feeder's fetch", () => {
     expect(await playlist.text()).toBe("#EXTM3U\n");
     await fetchIt(`${ORIGIN}/Videos/x/hls1/0.mp4?a=1`, { headers: {} });
     expect(caps).toEqual([MAX_BODY_BYTES, undefined]);
+    // Only a playlist may be read without Content-Length; a segment keeps the strict rule.
+    expect(lengthless).toEqual([true, false]);
   });
 
   it("caps the init segment small: the feeder says which request it is", async () => {
     const caps: (number | undefined)[] = [];
+    const lengthless: (boolean | undefined)[] = [];
     const { media } = stubMedia({
       authorizedBytes: (_s, _u, o) => {
         caps.push(o.maxBytes);
+        lengthless.push(o.allowWithoutLength);
         return Promise.resolve(ok(BINARY));
       },
     });
@@ -420,6 +426,7 @@ describe("the feeder's fetch", () => {
       initSegment: true,
     });
     expect(caps).toEqual([MAX_INIT_SEGMENT_BYTES]);
+    expect(lengthless).toEqual([false]);
     expect(MAX_INIT_SEGMENT_BYTES).toBeLessThanOrEqual(1024 * 1024);
   });
 

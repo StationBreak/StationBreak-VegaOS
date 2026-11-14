@@ -35,6 +35,13 @@ export const MAX_SEGMENT_BYTES = 32 << 20;
 /** How long one [ApiClient.sendAuthorizedBytes] call may take, in milliseconds: a segment is bigger than a JSON page. */
 export const BYTES_TIMEOUT_MS = 30_000;
 
+/**
+ * How long a bytes call that may come without `Content-Length` (an HLS media playlist) may take, in milliseconds. A
+ * playlist is small; on a platform with no body stream the timeout is what bounds how much of a hostile length-less
+ * body is buffered before the post-read cap check (see `readBytes`), so it is kept short.
+ */
+export const LENGTHLESS_TIMEOUT_MS = 10_000;
+
 const REDIRECT_MIN = 300;
 const REDIRECT_MAX = 399;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -558,7 +565,9 @@ export class ApiClient {
           ),
         },
         body: null,
-        timeoutMs: BYTES_TIMEOUT_MS,
+        timeoutMs: allowWithoutLength
+          ? LENGTHLESS_TIMEOUT_MS
+          : BYTES_TIMEOUT_MS,
         maxBodyBytes: maxBytes,
         as: "bytes",
         allowWithoutLength,
