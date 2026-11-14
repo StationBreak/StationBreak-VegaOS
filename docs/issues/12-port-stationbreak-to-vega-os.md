@@ -4,7 +4,7 @@ Mirror of GitHub issue #12 (the GitHub issue is the tracker; this copy is for to
 
 Tracking issue for the Vega OS port (TypeScript / React Native for Vega).
 
-Reference: `StationBreak/stationbreaktv` at `bcf13faa` (see `REFERENCE_COMMIT`). Rules for every change:
+Reference: `StationBreak/stationbreaktv` at `9949f6e4` (see `REFERENCE_COMMIT`). Rules for every change:
 `CONVENTIONS.md`.
 
 The order matters: nothing above the primitives is trusted until the vectors pass, the Jellyfin client can start in
