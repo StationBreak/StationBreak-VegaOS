@@ -3,6 +3,7 @@
  * them. Every table here is a fixed list of code points, never the platform's character category, `trim()` or
  * `toLowerCase()`, so the answer is the same in every JavaScript runtime.
  */
+import { studioKeys2 } from "./studioFold2";
 
 /** The distance from an ASCII capital to its small letter, `'a' - 'A'`. */
 const CASE_GAP = 0x20;
@@ -209,6 +210,16 @@ function listKey(list: readonly string[]): string {
   return list.join(LIST_KEY_SEPARATOR);
 }
 
+/** Whether [a] and [b] hold the same names in the same order (Kotlin's `List` equality). */
+function sameNames(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /**
  * The folded names of one snapshot, shared: equal name lists give one folded list, and equal folded names are one
  * string, so the folds cost memory by the number of distinct names and lists, not by the number of items. One is made
@@ -219,6 +230,8 @@ export class NameFolds {
   private readonly lists = new Map<string, readonly string[]>();
 
   private readonly studioLists = new Map<string, readonly string[]>();
+
+  private readonly studioKeyLists = new Map<string, readonly string[]>();
 
   private readonly names = new Map<string, string>();
 
@@ -240,6 +253,22 @@ export class NameFolds {
       held === undefined ? this.intern(foldStudioNames(list)) : held;
     this.studioLists.set(key, cleaned);
     return cleaned;
+  }
+
+  /**
+   * [list] of studio names through studio fold 2 ([studioKeys2]), a name with an empty key dropped, shared like
+   * [ofStudios]. When the keys are the [ofStudios] keys (one-word names, say), that same list is returned: no second
+   * list is held.
+   */
+  ofStudios2(list: readonly string[]): readonly string[] {
+    const key = listKey(list);
+    const held = this.studioKeyLists.get(key);
+    if (held !== undefined) return held;
+    const keys = studioKeys2(list);
+    const fold1 = this.ofStudios(list);
+    const shared = sameNames(keys, fold1) ? fold1 : this.intern(keys);
+    this.studioKeyLists.set(key, shared);
+    return shared;
   }
 
   /** [list] folded; the array itself, with no table entry, when no name in it has a capital. */
