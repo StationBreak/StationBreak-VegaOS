@@ -4,13 +4,19 @@
   "private": true,
   "scripts": {
     "clean": "rm -rf node_modules buildinfo.json dist build",
+    "prestart": "node scripts/debug-preset.js --ensure",
     "start": "react-native start",
+    "pretest": "node scripts/debug-preset.js --ensure",
     "test": "jest",
+    "prelint": "node scripts/debug-preset.js --ensure",
     "lint": "eslint src index.js --ext .ts,.tsx,.js",
     "lint:fix": "eslint src index.js --ext .ts,.tsx,.js --fix",
+    "prebuild:release": "node scripts/debug-preset.js --clear",
     "build:release": "react-native build-vega --build-type Release",
+    "prebuild:debug": "node scripts/debug-preset.js --ensure",
     "build:debug": "react-native build-vega --build-type Debug",
     "build": "npm run build:release",
+    "pretypecheck": "node scripts/debug-preset.js --ensure",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { type DebugPreset, presetRefill } from "./debugPreset";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type {
   QuickConnectRun,
@@ -39,6 +40,11 @@ export interface SignInScreenProps {
   ) => QuickConnectRun;
   /** True when the debug-only allowances are on: the screen says so. */
   readonly debugBuild: boolean;
+  /**
+   * Debug builds only (`debugPresetOf` returns null otherwise): fills the fields for a throwaway test server, and fills the
+   * password again when the plain-http yes is asked for, so a device test needs no typing. It never presses anything.
+   */
+  readonly preset?: DebugPreset | null;
 }
 
 export const SignInScreen = ({
@@ -47,10 +53,11 @@ export const SignInScreen = ({
   availability,
   onQuickConnect,
   debugBuild,
+  preset = null,
 }: SignInScreenProps) => {
-  const [address, setAddress] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+  const [address, setAddress] = useState(preset?.address ?? "");
+  const [username, setUsername] = useState(preset?.username ?? "");
+  const [password, setPassword] = useState(preset?.password ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingYes | null>(null);
@@ -124,8 +131,11 @@ export const SignInScreen = ({
     setError(settled.error === "" ? null : settled.error);
     // The next press is the user's yes to an unencrypted connection, for the address shown, and for it only.
     setPending(settled.pending);
-    // Dropped on every outcome, a pending yes included: it is typed again with the yes.
-    setPassword("");
+    // Dropped on every outcome, a pending yes included: it is typed again with the yes. A debug preset fills it again for
+    // that yes only (same address, same user): never after a failure, so a wrong preset cannot retry by itself.
+    setPassword(
+      presetRefill(preset, settled.pending !== null, typed, username),
+    );
     setBusy(false);
   };
 

@@ -22,6 +22,7 @@ import {
   watchSessions,
 } from "./session";
 import { SignInScreen } from "./signin";
+import { debugPresetOf } from "./signin/debugPreset";
 import {
   displayText,
   ServerLineupSource,
@@ -39,6 +40,12 @@ import {
   type PlaybackSource,
   type ServerMedia,
 } from "./live";
+
+// Debug builds only (docs/debug-signin.md). The literal `__DEV__` (not DEBUG_BUILD, which lives in another module) so a
+// Release bundle folds this to null before dependencies are collected: the preset file is not bundled at all there.
+const DEBUG_PRESET_RAW: unknown = __DEV__
+  ? require("./signin/debugPreset.local").DEBUG_PRESET_RAW
+  : null;
 
 // A plain, TV-safe shell: sign in (or take the demo data), load the lineup, list the channels. Not the guide design.
 // The session lives in memory only (issue #60 decides where a token may be kept); sign-out drops it.
@@ -265,6 +272,7 @@ export const App = () => {
         availability={(typed) => service.availability(typed)}
         onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
         debugBuild={DEBUG_BUILD}
+        preset={debugPresetOf(DEBUG_PRESET_RAW, DEBUG_BUILD)}
         onDemo={() => {
           // A sign-in still in flight is revoked when it answers.
           service.abandonAttempts();
