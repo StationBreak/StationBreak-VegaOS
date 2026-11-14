@@ -23,7 +23,9 @@ Needs `docker`, `ffmpeg` (with libx264 and drawtext), `curl`, `jq` and `openssl`
 | `SB_JELLYFIN_IMAGE`        | `jellyfin/jellyfin:12.4.20261026-211555` | `jellyfin/jellyfin:12.x` tag. Refused otherwise.          |
 | `SB_PULL`                  | unset                                    | `1` pulls exactly that tag if it is not local.            |
 | `SB_JELLYFIN_IMAGE_FORCE`  | unset                                    | `1` allows any image name.                                |
+| `SB_SILENT`                | `0`                                      | `1` makes `seed-media.sh` generate video-only clips.      |
 | `SB_SEED`, `SB_JOBS`       | `1`, `8`                                 | Seed for durations and tones; parallel ffmpeg jobs.       |
+| `SB_LONG`                 | unset (0)                                | `1` makes realistic lengths (episodes 20-25 min, films 80-100 min) so the engine can fill channels; about 4 GB. |
 | `SB_ALLOW_ANY_ADDRESS`     | unset                                    | `1` lets `expose.sh` publish on `0.0.0.0`.                |
 | `SB_ALLOW_OLD_DOCKER`      | unset                                    | `1` lets `up.sh` run on Docker Engine older than 28.      |
 
@@ -40,6 +42,20 @@ directory is recorded in `~/.local/state/sb-throwaway/current` (with a random no
 
 The image is never pulled unless you set `SB_PULL=1`. On a machine without the image, run
 `SB_PULL=1 ./up.sh`. The resolved image id is printed and recorded in `server.env`.
+
+## Virtual device: silent media
+
+The Vega Virtual Device has no audio server and fails on any stream that has an audio track, and Jellyfin will not
+drop the audio track on request. For the virtual device, seed video-only media:
+
+```sh
+./up.sh
+SB_SILENT=1 ./seed-media.sh   # every clip has exactly one stream, video; no audio input, -an
+./configure.sh
+```
+
+`SB_SILENT` is 0 or 1 (default 0) and is recorded in `server.env`; `seed-media.sh` refuses to mix modes in one run.
+Use the default (with audio) for real devices.
 
 ## What is in it
 
