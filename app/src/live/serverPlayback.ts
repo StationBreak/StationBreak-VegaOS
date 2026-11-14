@@ -13,6 +13,7 @@ import type { FeederFetch, FeederResponse } from "./player/hlsFeeder";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 import { sourceBufferChoiceFor } from "./initSegment";
 import { VEGA_CAPABILITIES } from "./vegaCapabilities";
+import { trace } from "../debugTrace";
 
 // The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
 // stream decoded garbled and failed with MEDIA_ERR_DECODE (code 3) half a second after the first segment; fragmented MP4
@@ -206,9 +207,23 @@ export class ServerPlaybackSource implements PlaybackSource {
               ? MAX_INIT_SEGMENT_BYTES
               : undefined,
         });
-      } catch {
+      } catch (e) {
+        trace(
+          "feed:threw",
+          e instanceof Error ? e.name.toLowerCase() : typeof e,
+        );
         throw new NoAnswer();
       }
+      const what = playlist
+        ? "playlist"
+        : init.initSegment === true
+          ? "init"
+          : "segment";
+      trace(
+        `feed:${what}`,
+        answer.kind === "failure" ? answer.error.kind.toLowerCase() : "ok",
+        answer.kind === "ok" ? answer.value.byteLength : undefined,
+      );
       if (answer.kind === "failure") {
         if (answer.error.kind === "SessionExpired") this.expired();
         const status = NOT_OK_STATUS.get(answer.error.kind);
