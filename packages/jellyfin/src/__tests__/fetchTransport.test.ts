@@ -478,6 +478,40 @@ describe("as bytes on a platform with no body stream", () => {
     expect(Array.from(result.bytes ?? [])).toEqual([1, 2, 3, 4]);
   });
 
+  const askPerRequest = (
+    fetchImpl: typeof fetch,
+    perRequest: boolean,
+    max = 100,
+  ) =>
+    createFetchTransport(fetchImpl).send({
+      method: "GET",
+      url: URL_ASKED,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: max,
+      as: "bytes",
+      allowWithoutLength: perRequest,
+    });
+
+  test("a request that allows it reads an answer with no Content-Length; one that does not refuses it", async () => {
+    const allowed = await askPerRequest(streamless({}), true);
+    expect(allowed.kind).toBe("response");
+    if (allowed.kind !== "response") return;
+    expect(Array.from(allowed.bytes ?? [])).toEqual([1, 2, 3, 4]);
+    expect(await askPerRequest(streamless({}), false)).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
+  });
+
+  test("a request that allows no Content-Length still has its cap checked after the read", async () => {
+    expect(await askPerRequest(streamless({}), true, 3)).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
+  });
+
   test("a Content-Length within the cap is read, whatever the option", async () => {
     for (const allow of [undefined, false, true]) {
       const result = await ask(streamless({ "Content-Length": "4" }), allow);

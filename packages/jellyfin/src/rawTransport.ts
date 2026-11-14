@@ -18,6 +18,13 @@ export interface RawRequest {
    * and never decoded as text. The cap applies to bytes either way.
    */
   readonly as?: "text" | "bytes";
+  /**
+   * For a `bytes` request on a platform with no body stream: read an answer that declares no `Content-Length` (chunked)
+   * instead of refusing it. Set only for small, capped bodies (an HLS media playlist, which Jellyfin generates without
+   * a length); the cap is still checked after the read. The transport-wide `allowBytesWithoutContentLength` overrides
+   * nothing here: either one allows it.
+   */
+  readonly allowWithoutLength?: boolean;
 }
 
 /**

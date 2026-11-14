@@ -288,7 +288,11 @@ async function interpret(
     };
   }
   return request.as === "bytes"
-    ? readBytes(response, request.maxBodyBytes, allowBytesWithoutLength)
+    ? readBytes(
+        response,
+        request.maxBodyBytes,
+        allowBytesWithoutLength || request.allowWithoutLength === true,
+      )
     : readWhole(response, request.maxBodyBytes);
 }
 

@@ -502,7 +502,12 @@ export class ApiClient {
   async sendAuthorizedBytes(
     session: Session,
     url: string,
-    options: { readonly item: ItemId; readonly maxBytes?: number },
+    options: {
+      readonly item: ItemId;
+      readonly maxBytes?: number;
+      /** A small capped body that may come without `Content-Length` (an HLS media playlist): see RawRequest. */
+      readonly allowWithoutLength?: boolean;
+    },
   ): Promise<ServerResult<Uint8Array>> {
     // First, before the binding's probe can send anything.
     if (!this.tokenCallAllowed(session.address)) {
@@ -521,6 +526,7 @@ export class ApiClient {
       session,
       withoutApiKey(url),
       Math.min(options.maxBytes ?? MAX_SEGMENT_BYTES, MAX_SEGMENT_BYTES),
+      options.allowWithoutLength === true,
     );
     if (
       answer.kind === "failure" &&
@@ -536,6 +542,7 @@ export class ApiClient {
     session: Session,
     url: string,
     maxBytes: number,
+    allowWithoutLength: boolean,
   ): Promise<ServerResult<Uint8Array>> {
     let answer: RawResponse;
     try {
@@ -554,6 +561,7 @@ export class ApiClient {
         timeoutMs: BYTES_TIMEOUT_MS,
         maxBodyBytes: maxBytes,
         as: "bytes",
+        allowWithoutLength,
       });
     } catch {
       return failed({ kind: "Unknown", causes: [] });

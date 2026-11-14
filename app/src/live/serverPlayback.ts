@@ -39,7 +39,11 @@ export interface ServerMedia {
   authorizedBytes(
     session: Session,
     url: string,
-    options: { readonly item: ItemId; readonly maxBytes?: number },
+    options: {
+      readonly item: ItemId;
+      readonly maxBytes?: number;
+      readonly allowWithoutLength?: boolean;
+    },
   ): Promise<ServerResult<Uint8Array>>;
 }
 
@@ -206,6 +210,9 @@ export class ServerPlaybackSource implements PlaybackSource {
             : init.initSegment === true
               ? MAX_INIT_SEGMENT_BYTES
               : undefined,
+          // Jellyfin generates a media playlist and sends it without Content-Length (chunked); a playlist is small and
+          // capped (MAX_BODY_BYTES, checked after the read), so it is read anyway. Segments keep the strict rule.
+          allowWithoutLength: playlist,
         });
       } catch (e) {
         trace(
