@@ -14,6 +14,11 @@ import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 import { sourceBufferChoiceFor } from "./initSegment";
 import { VEGA_CAPABILITIES } from "./vegaCapabilities";
 
+// The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
+// stream decoded garbled and failed with MEDIA_ERR_DECODE (code 3) half a second after the first segment; fragmented MP4
+// was only ever measured with a forced transcode (docs in packages/jellyfin/src/hlsUrls.ts). UNDER TEST on the stick.
+const FORCE_TRANSCODE = true;
+
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the feeder a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
@@ -120,7 +125,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     const info = await this.media.playbackInfo(
       session,
       item,
-      playbackRequest(VEGA_CAPABILITIES, 0n, null, null, false),
+      playbackRequest(VEGA_CAPABILITIES, 0n, null, null, FORCE_TRANSCODE),
     );
     if (info.kind !== "ok") {
       if (info.error.kind === "SessionExpired") this.expired();
@@ -140,7 +145,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       session.address,
       info.value.itemId,
       playSessionId,
-    ).hls(source, null, null, VEGA_CAPABILITIES, false, {
+    ).hls(source, null, null, VEGA_CAPABILITIES, FORCE_TRANSCODE, {
       // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
       fragmentedMp4: true,
     });

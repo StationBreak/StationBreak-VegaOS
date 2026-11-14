@@ -57,6 +57,8 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   /** The player to draw, or null when there is none. Called on the JS thread, in order. */
   readonly onPlayer: (player: P | null) => void;
   readonly onError: (kind: PlayerErrorKind) => void;
+  /** Debug: after this long without "playing", trace the player's state once. Unset: no watchdog. */
+  readonly watchdogMs?: number;
   readonly onPlaying?: () => void;
   /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
   readonly attachDelayMs: number;
@@ -68,6 +70,8 @@ export class PlayerController<P extends PlayerLike> {
   private generation = 0;
 
   private current: P | null = null;
+
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
 
   // Starts and stops run one after another, so a player is released before the next one is made.
   private job: Promise<void> = Promise.resolve();
@@ -93,6 +97,8 @@ export class PlayerController<P extends PlayerLike> {
     const player = this.current;
     if (player === null) return;
     this.current = null;
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = null;
     this.deps.onPlayer(null);
     try {
       player.pause();
@@ -158,19 +164,24 @@ export class PlayerController<P extends PlayerLike> {
       }
     });
     let playing = false;
-    const watchdog = setTimeout(() => {
-      if (stale() || playing) return;
-      const p = player as { readyState?: unknown; paused?: unknown };
-      trace(
-        "play:stalled",
-        p.paused === true ? "paused" : "not-paused",
-        typeof p.readyState === "number" ? p.readyState : undefined,
-      );
-      trace("play:buffered", undefined, player.buffered.length);
-    }, 10000);
+    const watchdogMs = this.deps.watchdogMs;
+    if (watchdogMs !== undefined) {
+      if (this.watchdog !== null) clearTimeout(this.watchdog);
+      this.watchdog = setTimeout(() => {
+        if (stale() || playing) return;
+        const p = player as { readyState?: unknown; paused?: unknown };
+        trace(
+          "play:stalled",
+          p.paused === true ? "paused" : "not-paused",
+          typeof p.readyState === "number" ? p.readyState : undefined,
+        );
+        trace("play:buffered", undefined, player.buffered.length);
+      }, watchdogMs);
+    }
     player.addEventListener("playing", () => {
       playing = true;
-      clearTimeout(watchdog);
+      if (this.watchdog !== null) clearTimeout(this.watchdog);
+      this.watchdog = null;
       trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
     });
