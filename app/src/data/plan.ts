@@ -15,6 +15,9 @@ import {
 } from "@stationbreak/core/src/engine/lineup/channelDays";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import type { ProgramInfo } from "../guide/guideModel";
+import { followingDays, type DaysAt } from "./liveDays";
+import { describerFor, displayText } from "./titles";
 import {
   epochNumber,
   epochStart,
@@ -37,7 +40,19 @@ export interface PlanTimings {
   readonly daysMs: number;
 }
 
-export interface Planned {
+/**
+ * What the screens read besides today's days. `describe` gives the title (and series name) of an item for the screen
+ * only. `daysAt` builds the days for any later moment of the same lineup, so the live screen can carry on past the end
+ * of the planned day. `nextDays` is the day that follows `days`, built the first time it is asked for (it costs as much
+ * as `days` did) and then kept.
+ */
+export interface LiveData {
+  readonly describe: (itemId: string) => ProgramInfo | null;
+  readonly daysAt: DaysAt;
+  readonly nextDays: () => readonly ChannelDay[];
+}
+
+export interface Planned extends LiveData {
   readonly lineup: Lineup;
   readonly days: readonly ChannelDay[];
   readonly channels: readonly ChannelRow[];
@@ -80,9 +95,10 @@ function nowPlayingOf(
     return null;
   }
   const { block } = day.day.whatsOn(nowMs, 0);
-  return block.content.kind === "Program"
-    ? (names.get(block.content.itemId) ?? null)
-    : null;
+  if (block.content.kind !== "Program") return null;
+  // A name is server text: shown through `displayText`, like every other title.
+  const name = names.get(block.content.itemId);
+  return name === undefined ? null : displayText(name);
 }
 
 /** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
@@ -105,22 +121,28 @@ export function planAndBuild(
     { withoutCollections: args.withoutCollections === true },
   );
   const t2 = clock();
-  const days = channelDays(
-    lineup,
-    nowMs,
-    (cutoffMs) => ({ ...snapshot, cutoffMs }),
-    { extrasFromMs: null },
-  );
+  const daysAt: DaysAt = (atMs) =>
+    channelDays(lineup, atMs, (cutoffMs) => ({ ...snapshot, cutoffMs }), {
+      extrasFromMs: null,
+    });
+  const days = daysAt(nowMs);
   const t3 = clock();
   const channels = days.map((day) => ({
     number: channelNumber(day.channel) ?? 0,
     name: day.name,
     nowPlaying: nowPlayingOf(day, nowMs, names),
   }));
+  let following: readonly ChannelDay[] | null = null;
   return {
     lineup,
     days,
     channels,
     timings: { planMs: t2 - t1, daysMs: t3 - t2 },
+    describe: describerFor(snapshot, names),
+    daysAt,
+    nextDays: () => {
+      following ??= followingDays(days, daysAt);
+      return following;
+    },
   };
 }

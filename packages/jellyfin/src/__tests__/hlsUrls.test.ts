@@ -189,6 +189,48 @@ describe("hls", () => {
     expect(m.has("SubtitleStreamIndex")).toBe(false);
   });
 
+  test("the options are off by default: an empty options object changes nothing", () => {
+    const plain = urls().hls(source(2), null, null, caps(), false);
+    expect(urls().hls(source(2), null, null, caps(), false, {})).toBe(plain);
+    expect(
+      urls().hls(source(2), null, null, caps(), false, {
+        fragmentedMp4: false,
+      }),
+    ).toBe(plain);
+  });
+
+  test("fragmentedMp4 changes only the segment container, and carries no credential", () => {
+    const base = parts(urls().hls(source(2), null, null, caps(), false)).query;
+    const text = urls().hls(source(2), null, null, caps(), false, {
+      fragmentedMp4: true,
+    });
+    const fmp4 = parts(text).query;
+    expect(asMap(fmp4).get("SegmentContainer")).toBe("mp4");
+    expect(fmp4.filter(([k]) => k !== "SegmentContainer")).toEqual(
+      base.filter(([k]) => k !== "SegmentContainer"),
+    );
+    expect(text).not.toMatch(/api_key|token|Authorization/i);
+  });
+
+  test("the audio parameters are always asked for (no request variant drops the audio, measured on 12.4)", () => {
+    const m = asMap(
+      parts(
+        urls().hls(source(2), null, null, caps(), false, {
+          fragmentedMp4: true,
+        }),
+      ).query,
+    );
+    for (const name of [
+      "AudioCodec",
+      "AudioBitrate",
+      "MaxAudioChannels",
+      "TranscodingMaxAudioChannels",
+      "AudioStreamIndex",
+    ]) {
+      expect(m.has(name)).toBe(true);
+    }
+  });
+
   test("forceTranscode stops the video being copied", () => {
     const m = asMap(
       parts(urls().hls(source(), null, null, caps(), true)).query,

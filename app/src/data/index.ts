@@ -7,6 +7,9 @@ export type {
   LoadProgress,
   SourceKind,
 } from "./lineupSource";
-export type { ChannelRow } from "./plan";
+export type { ChannelRow, LiveData } from "./plan";
+export { currentDays, daysStale, followingDays } from "./liveDays";
+export type { DaysAt } from "./liveDays";
+export { displayText, MAX_TITLE_CHARS } from "./titles";
 export { SyntheticLineupSource } from "./syntheticSource";
 export { ServerLineupSource } from "./serverSource";

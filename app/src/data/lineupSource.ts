@@ -1,5 +1,6 @@
 import type { ServerResult } from "@stationbreak/core";
 import type { EngineRun } from "../runEngine";
+import type { LiveData } from "./plan";
 
 // The one seam between where a library comes from and what the screens show. A source loads a library, plans the lineup
 // and builds today's channel days, and gives back the same result whichever source it is. No React or Vega imports.
@@ -46,10 +47,11 @@ export interface LoadArgs {
 
 /**
  * What the guide and live screens consume: `lineup` and `days` (the planned lineup and today's channel days),
- * `channels` (the rows of the channel list), and the counts and timings. It is an `EngineRun`, so the debug report
- * takes it as it is.
+ * `channels` (the rows of the channel list), the counts and timings, and [LiveData]: `describe` (titles, for the screen
+ * only: never a log, an error or the report), `nextDays` (the day after `days`, for the guide) and `daysAt` (the days
+ * for a later moment, for when the planned day ends). It is an `EngineRun`, so the debug report takes it as it is.
  */
-export interface LineupResult extends EngineRun {
+export interface LineupResult extends EngineRun, LiveData {
   readonly source: SourceKind;
   /** The moment the days were built for, in milliseconds since the Unix epoch. */
   readonly nowMs: bigint;

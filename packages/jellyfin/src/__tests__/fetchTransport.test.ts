@@ -33,6 +33,11 @@ function handle(request: IncomingMessage, response: ServerResponse): void {
       response.writeHead(302, { Location: `${base}/ok` });
       response.end();
       return;
+    case "/binary":
+      response.writeHead(200, { "Content-Type": "video/mp4" });
+      // Not valid UTF-8: any text decoding would change these bytes.
+      response.end(Buffer.from([0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0x47]));
+      return;
     case "/slow":
       // Never answers: the client's own timeout has to end the call.
       return;
@@ -348,5 +353,150 @@ describe("review hardening (fake fetch)", () => {
         cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ECONNREFUSED" }] },
       }),
     ).toBe("refused");
+  });
+});
+
+describe("as bytes", () => {
+  test("a body is handed back byte for byte, never decoded", async () => {
+    const result = await createFetchTransport().send({
+      ...request("/binary"),
+      as: "bytes",
+    });
+
+    expect(result.kind).toBe("response");
+    if (result.kind !== "response") return;
+    expect(result.body).toBe("");
+    expect(Array.from(result.bytes ?? [])).toEqual([
+      0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0x47,
+    ]);
+  });
+
+  test("a body past its cap is refused", async () => {
+    const result = await createFetchTransport().send({
+      ...request("/large"),
+      as: "bytes",
+    });
+
+    expect(result).toEqual({ kind: "tooLarge", status: 200 });
+  });
+
+  test("a redirect is handed back with no bytes and its target is never requested", async () => {
+    const result = await createFetchTransport().send({
+      ...request("/redirect"),
+      as: "bytes",
+    });
+
+    expect(result).toEqual({
+      kind: "response",
+      status: 302,
+      location: `${base}/ok`,
+      body: "",
+    });
+    expect(paths).toEqual(["/redirect"]);
+  });
+});
+
+describe("as bytes on a platform with no body stream", () => {
+  const URL_ASKED = "http://127.0.0.1:1/segment";
+  const PAYLOAD = new Uint8Array([1, 2, 3, 4]);
+
+  // React Native's fetch: no `body`, an `arrayBuffer()`, and the headers as sent.
+  function streamless(headers: Record<string, string>): typeof fetch {
+    return (() =>
+      Promise.resolve({
+        status: 200,
+        url: URL_ASKED,
+        type: "default",
+        redirected: false,
+        headers: new Headers(headers),
+        body: null,
+        arrayBuffer: () => Promise.resolve(PAYLOAD.buffer),
+      })) as unknown as typeof fetch;
+  }
+
+  const ask = (fetchImpl: typeof fetch, allow?: boolean, max = 100) =>
+    createFetchTransport(fetchImpl, {
+      allowBytesWithoutContentLength: allow,
+    }).send({
+      method: "GET",
+      url: URL_ASKED,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: max,
+      as: "bytes",
+    });
+
+  test("a bytes request asks for identity encoding; a text request does not", async () => {
+    const seen: RequestInit[] = [];
+    const record = ((_url: string, init: RequestInit) => {
+      seen.push(init);
+      return Promise.resolve({
+        status: 200,
+        url: URL_ASKED,
+        type: "default",
+        redirected: false,
+        headers: new Headers({ "Content-Length": "4" }),
+        body: null,
+        arrayBuffer: () => Promise.resolve(PAYLOAD.buffer),
+        text: () => Promise.resolve(""),
+      });
+    }) as unknown as typeof fetch;
+    await ask(record);
+    await createFetchTransport(record).send({
+      method: "GET",
+      url: URL_ASKED,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: 100,
+    });
+    const encoding = (i: RequestInit) =>
+      (i.headers as Record<string, string>)["Accept-Encoding"];
+    expect(encoding(seen[0])).toBe("identity");
+    expect(encoding(seen[1])).toBeUndefined();
+  });
+
+  test("an answer with no Content-Length is refused by default", async () => {
+    expect(await ask(streamless({}))).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
+  });
+
+  test("an unusable Content-Length counts as none", async () => {
+    expect(await ask(streamless({ "Content-Length": "4abc" }))).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
+  });
+
+  test("with the option set, an answer with no Content-Length is read", async () => {
+    const result = await ask(streamless({}), true);
+    expect(result.kind).toBe("response");
+    if (result.kind !== "response") return;
+    expect(Array.from(result.bytes ?? [])).toEqual([1, 2, 3, 4]);
+  });
+
+  test("a Content-Length within the cap is read, whatever the option", async () => {
+    for (const allow of [undefined, false, true]) {
+      const result = await ask(streamless({ "Content-Length": "4" }), allow);
+      expect(result.kind).toBe("response");
+    }
+  });
+
+  test("a Content-Length past the cap is refused, whatever the option", async () => {
+    for (const allow of [undefined, false, true]) {
+      expect(await ask(streamless({ "Content-Length": "101" }), allow)).toEqual(
+        { kind: "tooLarge", status: 200 },
+      );
+    }
+  });
+
+  test("a body past the cap that the declared length did not show is refused after the read", async () => {
+    expect(await ask(streamless({ "Content-Length": "4" }), true, 3)).toEqual({
+      kind: "tooLarge",
+      status: 200,
+    });
   });
 });

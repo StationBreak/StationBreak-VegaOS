@@ -273,6 +273,18 @@ export class JellyfinMediaServer implements MediaServer {
     return this.media.collectionMembers(session, collection, startIndex, limit);
   }
 
+  /**
+   * The bytes of a playlist or segment `url` of the session's own server, fetched as the signed-in user. See
+   * [ApiClient.sendAuthorizedBytes] for every rule it enforces.
+   */
+  authorizedBytes(
+    session: Session,
+    url: string,
+    options: { readonly item: ItemId; readonly maxBytes?: number },
+  ): Promise<ServerResult<Uint8Array>> {
+    return this.api.sendAuthorizedBytes(session, url, options);
+  }
+
   playbackInfo(
     session: Session,
     item: ItemId,

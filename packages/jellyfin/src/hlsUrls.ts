@@ -92,6 +92,23 @@ export function profileNames(
 }
 
 /**
+ * Stream request options beyond the reference's own URL. Off by default, so a default URL is exactly the one the
+ * reference sends (`SegmentContainer=ts`).
+ */
+export interface HlsOptions {
+  /**
+   * Asks for fragmented MP4 segments (`SegmentContainer=mp4`) instead of MPEG-TS. EVIDENCE: measured against a Jellyfin
+   * 12.4 server with forced transcode: the master and media playlists come back as asked (VOD, `#EXT-X-VERSION:7`, an
+   * `#EXT-X-MAP` init segment, `hls1/main/<n>.mp4` segments of 3 s, all URIs relative). The Vega media source takes
+   * fragmented MP4 only (docs/spikes/vega-player.md), so the player asks for it. Other server versions are not measured.
+   * Audio is always asked for. A source with no audio stream gives a video-only transcode whatever audio parameters are
+   * sent (measured: init segment with one H.264 track), so no special request shape is needed. The master's CODECS line
+   * is wrong (`avc1.424029` for High 4.1 video): read the codec from the init segment's avcC instead.
+   */
+  readonly fragmentedMp4?: boolean;
+}
+
+/**
  * Stream URLs made from the base address, IDs and the device's own limits, and nothing else: never the server's
  * `TranscodingUrl`, `DeliveryUrl` or file path, and no credential in the query or userinfo. `playSession` is a hint for
  * the server, not a secret. The `Authorization` header is added by the media client, which also tells the server the
@@ -135,6 +152,7 @@ export class HlsUrls implements StreamUrls {
     burnIn: number | null,
     limits: DeviceCapabilities,
     forceTranscode: boolean,
+    options: HlsOptions = {},
   ): string {
     const h264 = limits.videoCodecs.find(
       (codec) => codec.codec === Codecs.H264,
@@ -173,7 +191,10 @@ export class HlsUrls implements StreamUrls {
     url.param("MaxStreamingBitrate", maxBitrate);
     url.param("VideoBitrate", Math.max(maxBitrate - AUDIO_RESERVE, 1));
     url.param("AudioBitrate", AUDIO_RESERVE);
-    url.param("SegmentContainer", Codecs.TS);
+    url.param(
+      "SegmentContainer",
+      options.fragmentedMp4 === true ? Codecs.MP4 : Codecs.TS,
+    );
     url.param("BreakOnNonKeyFrames", "True");
     url.param("AllowVideoStreamCopy", !forceTranscode);
     url.param("AllowAudioStreamCopy", true);

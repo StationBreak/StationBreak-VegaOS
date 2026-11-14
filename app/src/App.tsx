@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { errorText } from "./session/errorText";
 import {
@@ -10,6 +16,7 @@ import {
 } from "./session";
 import { SignInScreen } from "./signin";
 import {
+  displayText,
   ServerLineupSource,
   SyntheticLineupSource,
   type LineupResult,
@@ -18,6 +25,13 @@ import {
 } from "./data";
 import { leavingSignsOut, type LineupKind } from "./leave";
 import { conditions, postFocus, postReport } from "./report";
+import {
+  LiveScreen,
+  ServerPlaybackSource,
+  SyntheticPlaybackSource,
+  type PlaybackSource,
+  type ServerMedia,
+} from "./live";
 
 // A plain, TV-safe shell: sign in (or take the demo data), load the lineup, list the channels. Not the guide design.
 // The session lives in memory only (issue #60 decides where a token may be kept); sign-out drops it.
@@ -57,12 +71,59 @@ async function loadFrom(
   });
 }
 
+// The live screen with what it plays, made once per lineup.
+const LiveRoute = (props: {
+  run: LineupResult;
+  media: ServerMedia;
+  holder: SessionHolder;
+  /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
+  onSessionExpired: () => void;
+  onLeave: () => void;
+  onDebugResults?: () => void;
+}) => {
+  const { run, media, holder, onSessionExpired } = props;
+  const playback = useMemo(
+    () => playbackFor(run, media, holder, onSessionExpired),
+    [run, media, holder, onSessionExpired],
+  );
+  return (
+    <LiveScreen
+      run={run}
+      playback={playback}
+      testStream={run.source === "synthetic" && DEBUG_BUILD}
+      onLeave={props.onLeave}
+      onDebugResults={props.onDebugResults}
+    />
+  );
+};
+
+// What plays for a lineup. The signed-in server's lineup plays from the server, through the Jellyfin client (a release
+// build's client refuses token calls until the stick measurements exist, so there it shows the "can't be played" card).
+// The demo library plays the local test stream in a debug build (the same clip for every item, said on screen), else nothing.
+function playbackFor(
+  run: LineupResult,
+  media: ServerMedia,
+  holder: SessionHolder,
+  onSessionExpired: () => void,
+): PlaybackSource {
+  return run.source === "server"
+    ? new ServerPlaybackSource(media, () => holder.current(), {
+        onSessionExpired,
+      })
+    : new SyntheticPlaybackSource(DEBUG_BUILD);
+}
+
 const ms = (value: number) => `${value.toFixed(1)} ms`;
 
 type Screen =
   | { readonly kind: "signin" }
   | { readonly kind: "loading"; readonly progress: LoadProgress | null }
-  | { readonly kind: "channels"; readonly run: LineupResult }
+  // `results` is the timings screen, reachable in debug builds only; otherwise a loaded lineup shows the live screen.
+  | {
+      readonly kind: "channels";
+      readonly run: LineupResult;
+      readonly view: "live" | "results";
+    }
   // `source` is what failed, so Back knows whether a session is still held.
   | {
       readonly kind: "failed";
@@ -94,9 +155,11 @@ async function reportRuns(first: LineupResult): Promise<void> {
 
 export const App = () => {
   const holder = useMemo(() => new SessionHolder(), []);
+  // One client for sign-in, the library calls and the stream: the token is held inside it and in the holder, nowhere else.
+  const media = useMemo(() => createMediaServer(), []);
   const service = useMemo(
-    () => new SessionService(createMediaServer(), holder),
-    [holder],
+    () => new SessionService(media, holder),
+    [media, holder],
   );
   const [screen, setScreen] = useState<Screen>({ kind: "signin" });
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
@@ -138,7 +201,7 @@ export const App = () => {
           });
           return;
         }
-        setScreen({ kind: "channels", run: result.value });
+        setScreen({ kind: "channels", run: result.value, view: "live" });
         if (current()) await reportRuns(result.value);
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
@@ -174,6 +237,10 @@ export const App = () => {
     [holder, service],
   );
 
+  // An expired session while a stream plays signs out through the service, the same as an expiry during a load; the
+  // holder's notice then returns to the sign-in screen. Stable, so the playback source is not rebuilt.
+  const onSessionExpired = useCallback(() => service.signOut(), [service]);
+
   const leave = (kind: LineupKind) => {
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
@@ -196,6 +263,24 @@ export const App = () => {
           service.abandonAttempts();
           load(new SyntheticLineupSource(LIBRARY_SIZE));
         }}
+      />
+    );
+  }
+
+  if (screen.kind === "channels" && screen.view === "live") {
+    const run = screen.run;
+    return (
+      <LiveRoute
+        run={run}
+        media={media}
+        holder={holder}
+        onSessionExpired={onSessionExpired}
+        onLeave={() => leave(run.source)}
+        onDebugResults={
+          DEBUG_BUILD
+            ? () => setScreen({ kind: "channels", run, view: "results" })
+            : undefined
+        }
       />
     );
   }
@@ -227,6 +312,18 @@ export const App = () => {
             episodes). Plan {ms(screen.run.timings.planMs)}, build today{" "}
             {ms(screen.run.timings.daysMs)} ({clockName}).
           </Text>
+          <Action
+            label="Live"
+            hint="Returns to the live screen"
+            onPress={() =>
+              setScreen({
+                kind: "channels",
+                run: screen.run,
+                view: "live",
+              })
+            }
+            preferred
+          />
           <Action
             label={screen.run.source === "server" ? "Sign out" : "Back"}
             hint="Returns to sign-in"
@@ -309,7 +406,9 @@ const Row = (props: {
     >
       <Text style={styles.number}>{props.number}</Text>
       <Text style={styles.name}>{props.name}</Text>
-      <Text style={styles.playing}>{props.nowPlaying ?? "Off air"}</Text>
+      <Text style={styles.playing}>
+        {displayText(props.nowPlaying ?? "") ?? "Off air"}
+      </Text>
     </Pressable>
   );
 };

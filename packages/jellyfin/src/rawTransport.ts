@@ -13,6 +13,11 @@ export interface RawRequest {
   readonly body: string | null;
   readonly timeoutMs: number;
   readonly maxBodyBytes: number;
+  /**
+   * How the body is read: `text` (the default) or `bytes`, which are handed back untouched in [RawResponse]'s `bytes`
+   * and never decoded as text. The cap applies to bytes either way.
+   */
+  readonly as?: "text" | "bytes";
 }
 
 /**
@@ -25,6 +30,8 @@ export type RawResponse =
       readonly status: number;
       readonly location: string | null;
       readonly body: string;
+      /** Set only for a request made `as: "bytes"` (and then `body` is empty). */
+      readonly bytes?: Uint8Array;
     }
   | { readonly kind: "tooLarge"; readonly status: number }
   | { readonly kind: "failure"; readonly why: TransportFailure };

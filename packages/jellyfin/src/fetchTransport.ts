@@ -86,6 +86,77 @@ function whyOf(error: unknown): TransportFailure {
   return code.startsWith("ERR_SSL_") ? "tls-handshake" : "other";
 }
 
+function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * A response's body read whole as bytes, never decoded, stopping as soon as it passes `maxBytes`.
+ *
+ * Where the platform has no readable stream (React Native's `fetch` has none) nothing can stop a read part way, so the
+ * cap can only be enforced from the declared `Content-Length`, before the body is read. An answer with no usable
+ * `Content-Length` (chunked) could be any size and would be buffered whole before a length check, so it is refused
+ * (`tooLarge`) unless `allowWithoutLength` is set. RESIDUAL even then: a `Content-Length` that understates the body,
+ * or a compressed body the platform expands, is buffered before the post-read check; a native read would close that.
+ */
+async function readBytes(
+  response: Response,
+  maxBytes: number,
+  allowWithoutLength: boolean,
+): Promise<RawResponse> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    const declared = response.headers.get("Content-Length");
+    const length =
+      declared !== null && /^\d+$/.test(declared.trim())
+        ? Number.parseInt(declared, 10)
+        : null;
+    if (length === null ? !allowWithoutLength : length > maxBytes) {
+      return { kind: "tooLarge", status: response.status };
+    }
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      return { kind: "tooLarge", status: response.status };
+    }
+    return {
+      kind: "response",
+      status: response.status,
+      location: null,
+      body: "",
+      bytes: new Uint8Array(buffer),
+    };
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const step = await reader.read();
+    if (step.done) break;
+    total += step.value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        // The cap is what matters; a stream that will not cancel is dropped with the response.
+      }
+      return { kind: "tooLarge", status: response.status };
+    }
+    chunks.push(step.value);
+  }
+  return {
+    kind: "response",
+    status: response.status,
+    location: null,
+    body: "",
+    bytes: joinChunks(chunks, total),
+  };
+}
+
 /** A response's body read whole, stopping as soon as it passes `maxBytes`. */
 async function readWhole(
   response: Response,
@@ -194,6 +265,7 @@ function sameUrl(a: string, b: string): boolean {
 async function interpret(
   response: Response,
   request: RawRequest,
+  allowBytesWithoutLength: boolean,
 ): Promise<RawResponse> {
   const status = response.status;
   const viaStatus = status >= REDIRECT_MIN && status <= REDIRECT_MAX;
@@ -215,7 +287,9 @@ async function interpret(
       body: "",
     };
   }
-  return readWhole(response, request.maxBodyBytes);
+  return request.as === "bytes"
+    ? readBytes(response, request.maxBodyBytes, allowBytesWithoutLength)
+    : readWhole(response, request.maxBodyBytes);
 }
 
 /** Settings for [createFetchTransport]. */
@@ -229,6 +303,14 @@ export interface FetchTransportOptions {
    * false.
    */
   readonly redirectsStripAuthorizationOnDevice?: boolean;
+  /**
+   * Whether a `bytes` answer with no usable `Content-Length` is read on a platform with no body stream. Default false:
+   * such an answer is refused (`tooLarge`), because the size cap cannot be enforced on it (see `readBytes`). Set it only
+   * once a measurement shows the server's segments come without a length, and accept the residual described there.
+   * MEASURED: Jellyfin 12.4 serves fMP4 segments with `Content-Length` (e.g. 142461 bytes, `video/mp4`), not chunked, so
+   * refusing a length-less answer is safe as the default.
+   */
+  readonly allowBytesWithoutContentLength?: boolean;
 }
 
 /**
@@ -270,7 +352,15 @@ export function createFetchTransport(
           method: request.method,
           // A standard HTTP cache must not store a response to a request that says no-store; unlike the `cache` option
           // this leaves the URL alone (see below).
-          headers: { ...request.headers, "Cache-Control": "no-store" },
+          headers: {
+            ...request.headers,
+            "Cache-Control": "no-store",
+            // A byte answer's size can only be capped from its Content-Length (see readBytes), and a compressed or
+            // chunked answer has none: ask for the bytes as they are. Whether the device honours this is TO BE MEASURED.
+            ...(request.as === "bytes"
+              ? { "Accept-Encoding": "identity" }
+              : {}),
+          },
           body: request.body,
           redirect: "manual",
           // Asks the platform for no cookie jar (R9); whether it complies is the platform's, see the note above.
@@ -282,7 +372,11 @@ export function createFetchTransport(
           // seen for a `max-age` 200 or a 301 (docs/spikes/vega-device-checks.md); a stick run is still owed.
           signal: controller.signal,
         });
-        return await interpret(response, request);
+        return await interpret(
+          response,
+          request,
+          options.allowBytesWithoutContentLength === true,
+        );
       } catch (error) {
         return { kind: "failure", why: whyOf(error) };
       } finally {

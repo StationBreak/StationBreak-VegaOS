@@ -9,6 +9,7 @@ import {
   type AccessToken,
   type ClientIdentity,
   type DeviceIdProvider,
+  type ItemId,
   type MediaServerError,
   type ServerAddress,
   type ServerId,
@@ -16,6 +17,7 @@ import {
   type Session,
 } from "@stationbreak/core";
 
+import { isUrlUnderItemVideos, withoutApiKey } from "./authorizedUrl";
 import { buildAuthHeader } from "./authHeader";
 import { fromStatus, mapTransportFailure } from "./errorMapper";
 import type { Probe } from "./probe";
@@ -23,6 +25,15 @@ import type { RawResponse, RawTransport } from "./rawTransport";
 
 /** The most of an answer that is read (1 MiB): more is a server error, never a memory problem. */
 export const MAX_BODY_BYTES = 1 << 20;
+
+/**
+ * The most of one media segment or playlist that [ApiClient.sendAuthorizedBytes] reads (32 MiB): a 6 s segment at the
+ * 40 Mb/s ceiling is 30 MB. More is a server error, never a memory problem.
+ */
+export const MAX_SEGMENT_BYTES = 32 << 20;
+
+/** How long one [ApiClient.sendAuthorizedBytes] call may take, in milliseconds: a segment is bigger than a JSON page. */
+export const BYTES_TIMEOUT_MS = 30_000;
 
 const REDIRECT_MIN = 300;
 const REDIRECT_MAX = 399;
@@ -428,6 +439,109 @@ export class ApiClient {
       this.forget(session);
     }
     return answer;
+  }
+
+  /**
+   * The bytes of `url` (a playlist or a media segment of `options.item`), fetched with `session`'s token in the
+   * `Authorization` header and nowhere else, through the same choke point as [sendAuthorized]: the transport contract
+   * first (a transport that neither refuses nor strips on redirects makes it `TransportUnsafe`, nothing sent), then the
+   * cleartext gate, then the server binding. On top of that:
+   * - `url` must be on the session's own origin and under its subpath, and under `/videos/{item}/` ([isUrlUnderItemVideos]);
+   *   anything else, another host, scheme or port, userinfo, a dot segment, another endpoint of the same server, is
+   *   `InvalidAddress` and nothing is sent. A playlist's URIs are the server's text, so this is checked for every one of
+   *   them, here, and not left to the caller.
+   * - every `api_key` / `ApiKey` query parameter is removed before sending ([withoutApiKey]): Jellyfin can put the token
+   *   in its playlists' URIs, and a token in a URL is a token in logs and caches.
+   * - a 3xx answer, or one the transport reports as ended elsewhere, is `Redirected` and the binding is forgotten as
+   *   for any token call. LIMIT, and a release blocker with issue #46: this is noticed AFTER the fact. A transport that
+   *   follows redirects natively (Vega's `fetch` ignores `redirect: "manual"`) has already sent the next request, and
+   *   a same-origin redirect re-sends `Authorization` to wherever the server pointed, which is the server's own say. Only
+   *   a cross-origin hop is known to drop the header, and only on the virtual device (see `createAppTransport`). So the
+   *   token is protected from a foreign origin by the transport contract, not by this method, which is why a release
+   *   build keeps refusing token calls until a transport that refuses redirects, or a stick measurement, exists.
+   * - at most `min(options.maxBytes, MAX_SEGMENT_BYTES)` bytes are read; more is `ServerError`. The call is cut off after
+   *   `BYTES_TIMEOUT_MS`. Whether the cap is enforced while reading depends on the transport (see `readBytes`).
+   * The body is handed back as it came, never decoded as text. `url` is never logged or put in an error.
+   */
+  async sendAuthorizedBytes(
+    session: Session,
+    url: string,
+    options: { readonly item: ItemId; readonly maxBytes?: number },
+  ): Promise<ServerResult<Uint8Array>> {
+    // First, before the binding's probe can send anything.
+    if (!this.tokenCallAllowed(session.address)) {
+      return failed({ kind: "TransportUnsafe", causes: [] });
+    }
+    if (!isUrlUnderItemVideos(session.address, url, options.item)) {
+      return failed({ kind: "InvalidAddress", causes: [] });
+    }
+    const gate = checkCleartext(session.address, session.acknowledgement);
+    const blocked: MediaServerError | null =
+      gate !== null
+        ? { kind: "CleartextNotConfirmed", causes: [] }
+        : await this.ensureBound(session);
+    if (blocked !== null) return failed(blocked);
+    const answer = await this.fetchBytes(
+      session,
+      withoutApiKey(url),
+      Math.min(options.maxBytes ?? MAX_SEGMENT_BYTES, MAX_SEGMENT_BYTES),
+    );
+    if (
+      answer.kind === "failure" &&
+      (answer.error.kind === "SessionExpired" ||
+        answer.error.kind === "Redirected")
+    ) {
+      this.forget(session);
+    }
+    return answer;
+  }
+
+  private async fetchBytes(
+    session: Session,
+    url: string,
+    maxBytes: number,
+  ): Promise<ServerResult<Uint8Array>> {
+    let answer: RawResponse;
+    try {
+      answer = await this.transport.send({
+        method: "GET",
+        url,
+        headers: {
+          Accept: "*/*",
+          Authorization: buildAuthHeader(
+            this.identity,
+            await this.deviceIds.deviceId(),
+            session.token,
+          ),
+        },
+        body: null,
+        timeoutMs: BYTES_TIMEOUT_MS,
+        maxBodyBytes: maxBytes,
+        as: "bytes",
+      });
+    } catch {
+      return failed({ kind: "Unknown", causes: [] });
+    }
+    switch (answer.kind) {
+      case "failure":
+        return failed(mapTransportFailure(answer.why));
+      case "tooLarge":
+        return failed({ kind: "ServerError", causes: [] });
+      case "response":
+        if (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) {
+          return failed({ kind: "Redirected", causes: [] });
+        }
+        if (answer.status < 200 || answer.status > 299) {
+          return failed(fromStatus(answer.status, true));
+        }
+        // A transport that ignored `as: "bytes"` gave text: not bytes, so not accepted.
+        if (answer.bytes === undefined) {
+          return failed({ kind: "ServerError", causes: [] });
+        }
+        return answer.bytes.byteLength > maxBytes
+          ? failed({ kind: "ServerError", causes: [] })
+          : ok(answer.bytes);
+    }
   }
 
   private isBoundExactly(session: Session): boolean {
