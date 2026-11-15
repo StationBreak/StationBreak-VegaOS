@@ -15,6 +15,7 @@ export class RulesJsonError extends Error {
 }
 
 import { RULES_LIMITS } from "./vocabulary";
+import { decodeUtf8Strict } from "../primitives/utf8";
 
 export const MAX_BYTES: number = RULES_LIMITS.MAX_BYTES;
 export const MAX_DEPTH: number = RULES_LIMITS.MAX_DEPTH;
@@ -273,13 +274,7 @@ export function parseStrictJsonBytes(bytes: Uint8Array): JsonValue {
   // Validate the bytes ourselves: a runtime whose TextDecoder ignores `fatal` would turn invalid bytes into U+FFFD and
   // could make two different names collapse into one.
   if (!isValidUtf8(bytes)) fail("The file is not valid UTF-8");
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      bytes,
-    );
-  } catch {
-    return fail("The file is not valid UTF-8");
-  }
+  const text = decodeUtf8Strict(bytes);
+  if (text === null) return fail("The file is not valid UTF-8");
   return parseStrictJson(text);
 }
