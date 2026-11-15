@@ -17,6 +17,7 @@ import { CurationTables } from "../curationTables";
 import type { Recipe } from "../recipe";
 import { CurationDefaults, minLong, wrapLong } from "./curationDefaults";
 import { LaneBuilder, TONES, type Lane } from "./curationLanes";
+import { lateOnPool, type LateOnPool } from "./lateOnPool";
 
 /**
  * One channel the curation reads: its recipe, whether it is a kid channel, its resolved `rules` (household sources
@@ -185,6 +186,18 @@ export const Curation = {
     return new CurationHoming(snapshot, channels);
   },
 
+  /**
+   * The pool `channel` airs when it is switched on after the basis `homes` were taken, until the next boundary (see
+   * `lateOnPool`): its own titles, and the basis's homed titles as guests.
+   */
+  lateOn(
+    snapshot: RuleSnapshot,
+    channel: CurationChannel,
+    homes: Homes | null,
+  ): LateOnPool {
+    return lateOnPool(snapshot, channel, homes);
+  },
+
   /** The curated pools of the switched-on channels `on`: homes over `on`, then guests, keeps and weights. */
   pools(
     snapshot: RuleSnapshot,
@@ -195,7 +208,7 @@ export const Curation = {
 
   /**
    * `pools` and the `homes` over `on` they were made from, in one run: the day build reads both (a channel switched
-   * on in the middle of a day airs what the basis channels do not home).
+   * on in the middle of a day airs what the basis channels do not home as its own and the rest as guests, `lateOn`).
    */
   curate(snapshot: RuleSnapshot, on: readonly CurationChannel[]): Curated {
     const run = new CurationRun(new LaneBuilder(snapshot, sortedChannels(on)));
