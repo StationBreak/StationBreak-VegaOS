@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { LiveTransport, type TransportAction } from "./liveTransport";
+import type { AiringBlock } from "./transportMath";
+
+// The same cases as the Roku port's tests/livetransport.test.brs: a 60-minute block from T0 with media starting at 0.
+const T0 = 1_762_578_000_000;
+const MIN = 60_000;
+const block = (over: Partial<AiringBlock> = {}): AiringBlock => ({
+  startMs: T0,
+  endMs: T0 + 60 * MIN,
+  itemId: "aaaaaaaabbbbbbbbccccccccdddddddd",
+  mediaStartOffsetMs: 0,
+  ...over,
+});
+const kinds = (actions: TransportAction[]) => actions.map((a) => a.kind);
+const now = T0 + 20 * MIN;
+
+describe("LiveTransport", () => {
+  it("pauses, falls behind while the schedule runs, and plays on from the place", () => {
+    const t = new LiveTransport(block());
+    expect(t.behind).toBe(false);
+    expect(t.line(now, null)).toBe("");
+    expect(kinds(t.toggle(now, 20 * MIN))).toEqual(["pause"]);
+    const later = now + 5 * MIN;
+    expect(t.behindMs(later, null)).toBe(5 * MIN);
+    expect(t.line(later, null)).toBe("Paused · 5 min behind");
+    expect(kinds(t.toggle(later, 20 * MIN))).toEqual(["resume"]);
+    expect(t.behindMs(later + MIN, null)).toBe(5 * MIN);
+    expect(t.line(later, null)).toBe("Behind live · 5 min behind");
+  });
+
+  it("adds two back presses into one seek on release, and stops at the in-point", () => {
+    const t = new LiveTransport(block());
+    t.stepKey("back", now, 20 * MIN);
+    t.stepKey("back", now + 100, 20 * MIN);
+    expect(kinds(t.tick(now + 200, 20 * MIN))).toEqual([]);
+    expect(t.stepReleased(now + 600)).toEqual([
+      { kind: "seek", toMs: 20 * MIN - 20_000 },
+    ]);
+    expect(t.behind).toBe(true);
+    const early = new LiveTransport(block());
+    early.stepKey("back", T0 + 5_000, 5_000);
+    expect(early.stepReleased(T0 + 6_000)).toEqual([{ kind: "seek", toMs: 0 }]);
+    const split = new LiveTransport(block({ mediaStartOffsetMs: 30 * MIN }));
+    split.stepKey("back", T0 + 1_000, 30 * MIN + 1_000);
+    expect(split.stepReleased(T0 + 2_000)).toEqual([
+      { kind: "seek", toMs: 30 * MIN },
+    ]);
+  });
+
+  it("does nothing ahead while live, goes live at the clamp, and steps 30 s while far behind", () => {
+    const t = new LiveTransport(block());
+    expect(t.stepKey("ahead", now, 20 * MIN)).toEqual([]);
+    t.toggle(now, 20 * MIN);
+    t.toggle(now + 20_000, 20 * MIN);
+    t.stepKey("ahead", now + 20_000, 20 * MIN);
+    expect(kinds(t.stepReleased(now + 20_500))).toEqual(["goLive"]);
+    expect(t.behind).toBe(false);
+    const far = new LiveTransport(block());
+    far.toggle(now, 20 * MIN);
+    far.stepKey("ahead", now + 10 * MIN, 20 * MIN);
+    expect(far.stepReleased(now + 10 * MIN + 500)).toEqual([
+      { kind: "seek", toMs: 20 * MIN + 30_000 },
+    ]);
+    expect(far.paused).toBe(true);
+  });
+
+  it("catches up when a behind play reaches the cut, never while paused or live", () => {
+    const t = new LiveTransport(block());
+    t.toggle(now, 20 * MIN);
+    t.toggle(now + 5 * MIN, 20 * MIN);
+    expect(t.tick(T0 + 60 * MIN, 55 * MIN)).toEqual([]);
+    expect(kinds(t.tick(T0 + 65 * MIN, 60 * MIN))).toEqual(["catchUp"]);
+    const paused = new LiveTransport(block());
+    paused.toggle(now, 20 * MIN);
+    expect(paused.tick(T0 + 90 * MIN, null)).toEqual([]);
+    expect(new LiveTransport(block()).tick(T0 + 59 * MIN, 59 * MIN)).toEqual(
+      [],
+    );
+  });
+});
