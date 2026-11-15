@@ -44,6 +44,11 @@ import {
 
 export const VISIBLE_ROWS = 5;
 const DESIGN_WIDTH = 1920;
+/**
+ * The width, in design pixels, below which a cell shows no label: the reference's `CompactBelow` (48 dp, which is
+ * 96 px on a 1920-pixel-wide screen). A break narrower than it is not a focus stop either (`narrowBreakBelowMs`).
+ */
+const COMPACT_BELOW = 96;
 
 export interface GuideProps {
   /** Each channel's day containing the window start (`channelDays`). */
@@ -105,8 +110,10 @@ function CellView(props: {
   const to = Math.min(cell.endMs, viewportStartMs + spanMs);
   const left = ((from - viewportStartMs) / spanMs) * gridWidth;
   const width = ((to - from) / spanMs) * gridWidth - s(6);
-  const label =
-    cell.kind === "slate"
+  const compact = width < s(COMPACT_BELOW);
+  const label = compact
+    ? ""
+    : cell.kind === "slate"
       ? `Off air until ${formatClock(cell.endMs)}`
       : cell.kind === "break"
         ? STATION_BREAK.toUpperCase()
@@ -179,8 +186,10 @@ export function Guide(props: GuideProps) {
       viewportSpanMs: spanMs,
       visibleRows: VISIBLE_ROWS,
       currentChannel: props.currentChannel ?? null,
+      // The time the unlabelled width stands for on the grid: a break shorter than it is passed over.
+      narrowBreakBelowMs: (s(COMPACT_BELOW) / layout.gridWidth) * spanMs,
     }),
-    [nowMs, spanMs, props.currentChannel],
+    [nowMs, spanMs, props.currentChannel, s, layout.gridWidth],
   );
 
   const [nav, setNav] = useState<{ model: GuideModel; state: GuideNavState }>(

@@ -48,6 +48,18 @@ export interface CellDetails {
   readonly onAir: boolean;
 }
 
+/**
+ * A break's meta line: "Up next: <title> at <time>", or "Up next at <time>" when the programme that follows has no
+ * title (it is unavailable) or nothing does. The time is when it starts, or the break's end when nothing follows.
+ */
+export function upNextLine(cell: GuideCell): string {
+  const time = formatClock(cell.upNextMs ?? cell.endMs);
+  const title = cell.upNextTitle;
+  return title !== null && title !== undefined && title.trim() !== ""
+    ? `Up next: ${title} at ${time}`
+    : `Up next at ${time}`;
+}
+
 export function detailsOf(
   row: GuideRow,
   cell: GuideCell,
@@ -58,13 +70,14 @@ export function detailsOf(
   const status = statusOf(cell, nowMs);
   const onAir = status === "Now";
   if (cell.kind === "break") {
+    // The reference's panel: the title "Station break", the meta line what is up next (upNextLine).
     return {
-      title: `${STATION_BREAK} · Up next at ${formatClock(cell.endMs)}`,
+      title: STATION_BREAK,
       episode: null,
       channel,
       time,
       status,
-      meta: null,
+      meta: upNextLine(cell),
       onAir,
     };
   }

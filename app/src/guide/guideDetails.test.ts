@@ -1,5 +1,11 @@
 import { buildGuideModel } from "./guideModel";
-import { detailsOf, formatClock, keyOf, statusOf } from "./guideDetails";
+import {
+  detailsOf,
+  formatClock,
+  keyOf,
+  statusOf,
+  upNextLine,
+} from "./guideDetails";
 import { BREAK_SPEC, dayOf, inputOf, MIN, T0 } from "./testFixtures";
 
 const m = buildGuideModel(
@@ -37,7 +43,7 @@ describe("detailsOf", () => {
     });
   });
 
-  it("labels a station break with when the next programme is up", () => {
+  it("titles a station break and says what is up next on its meta line", () => {
     const b = buildGuideModel(
       inputOf([
         dayOf(7, [
@@ -48,8 +54,33 @@ describe("detailsOf", () => {
       ]),
     ).rows[0];
     const pause = b.cells[1];
-    expect(detailsOf(b, pause, now).title).toBe(
-      `Station break · Up next at ${formatClock(pause.endMs)}`,
+    const details = detailsOf(b, pause, now);
+    expect(details.title).toBe("Station break");
+    expect(details.meta).toBe(
+      `Up next: Title b at ${formatClock(T0 + 32 * MIN)}`,
+    );
+  });
+
+  it("says only the time when what follows a break has no title, or nothing does", () => {
+    const b = buildGuideModel(
+      inputOf([
+        dayOf(7, [
+          [0, 30, "a"],
+          [30, 32, BREAK_SPEC],
+          [32, 34, BREAK_SPEC],
+          [34, 60, "gone"],
+          [60, 62, BREAK_SPEC],
+          [62, 90, null],
+        ]),
+      ]),
+    ).rows[0];
+    const [, first, second, , beforeSlate] = b.cells;
+    // Past the breaks that follow: both breaks are up next at the unavailable programme's start, with no title.
+    expect(upNextLine(first)).toBe(`Up next at ${formatClock(T0 + 34 * MIN)}`);
+    expect(upNextLine(second)).toBe(`Up next at ${formatClock(T0 + 34 * MIN)}`);
+    // A slate follows: the time is the break's own end.
+    expect(upNextLine(beforeSlate)).toBe(
+      `Up next at ${formatClock(T0 + 62 * MIN)}`,
     );
   });
 
