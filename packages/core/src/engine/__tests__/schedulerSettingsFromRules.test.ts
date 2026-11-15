@@ -7,6 +7,7 @@ import {
   rules,
   timingOf,
 } from "../../testing/snapshots";
+import { matchesStudiosByFold2 } from "../../rules/types";
 import { schedulerSettingsFromRules } from "../schedulerSettingsFromRules";
 
 // Ported from SchedulerSettingsFromRulesTest.kt. The Kotlin `rules.toSchedulerSettings()` is
@@ -201,5 +202,29 @@ describe("SchedulerSettingsFromRules", () => {
 
   it("otherOrdersHaveNoTunables", () => {
     expect(schedulerSettingsFromRules(base).curated).toBeNull();
+  });
+
+  // Version 5 (the spread day end) is the boundary switch: 5 spreads the day's leftover time, 1 to 4 gather it.
+  it("version5MapsToSpreadAndOlderToGather", () => {
+    expect(
+      schedulerSettingsFromRules({ ...base, formatVersion: 5 }).leftover,
+    ).toBe("Spread");
+    for (const version of [1, 2, 3, 4]) {
+      expect(
+        schedulerSettingsFromRules({ ...base, formatVersion: version })
+          .leftover,
+      ).toBe("Gather");
+    }
+    // A version 4 studio file matches under studio fold 2 and still gathers.
+    const studio = rules([Src.studio("Studio A")], { formatVersion: 4 });
+    expect(matchesStudiosByFold2(studio)).toBe(true);
+    expect(schedulerSettingsFromRules(studio).leftover).toBe("Gather");
+    const spread = schedulerSettingsFromRules({ ...studio, formatVersion: 5 });
+    expect(spread.leftover).toBe("Spread");
+    // Nothing else moves.
+    expect(spread).toEqual({
+      ...schedulerSettingsFromRules(studio),
+      leftover: "Spread",
+    });
   });
 });

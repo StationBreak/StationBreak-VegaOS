@@ -16,13 +16,16 @@ import type { ScheduleBlock, SchedulerSettings } from "../model/schedule";
 import { floorDiv, floorMod } from "../primitives/epochs";
 import type { GroupRules } from "./groupRules";
 import { groupId } from "./groupRules";
+import type { PastAiring } from "./pastAiring";
 import { cycle as runsCycle } from "./runs";
+import { spread } from "./spread";
 import type { Run } from "./runs";
 
-/** The blocks of a day's layout, and the number of regular runs it started. */
+/** The laid-out blocks, how many runs the regular layout started, and where each of those runs ended. */
 export interface Layout {
   readonly blocks: readonly ScheduleBlock[];
   readonly runsStarted: number;
+  readonly runEnds: readonly bigint[];
 }
 
 /** A run's slot: its runtime, rounded up to a whole number of grid slots when aligned. */
@@ -88,7 +91,9 @@ export function startAtOrAfter(settings: SchedulerSettings, t: bigint): bigint {
 
 /**
  * Lays the day out: runs from [startRun] at [dayStart], each at the first grid mark at or after the previous run's
- * end when aligned, and the end of the day planned by [fillEnd] when the next run would end after [dayEnd].
+ * end when aligned. When the next run would end after [dayEnd], the end of the day is planned by [fillEnd]
+ * (`Gather`) or by [spread] (`Spread`), which also reads [pastAirings]: what aired before [dayStart] in a repair's
+ * tail, empty for a whole day.
  */
 export function layout(
   settings: SchedulerSettings,
@@ -97,8 +102,13 @@ export function layout(
   dayStart: bigint,
   dayEnd: bigint,
   groups: GroupRules,
+  pastAirings: readonly PastAiring[] = [],
 ): Layout {
   const blocks: ScheduleBlock[] = [];
+  const runEnds: bigint[] = [];
+  const spreads = settings.leftover === "Spread";
+  const aired: PastAiring[] = [];
+  if (spreads) aired.push(...pastAirings);
   let cursor = dayStart;
   let index = startRun;
   let started = 0;
@@ -115,9 +125,25 @@ export function layout(
     for (const item of run.items) {
       blocks.push(program(cursor, cursor + item.runtimeMs, item.id));
       cursor += item.runtimeMs;
+      if (spreads) aired.push({ item, endMs: cursor });
     }
+    runEnds.push(cursor);
     started++;
     index = (index + 1) % cycle.length;
+  }
+  if (spreads) {
+    const spreadBlocks = spreadEnd(
+      settings,
+      cycle,
+      unstarted,
+      blocks,
+      runEnds,
+      aired,
+      groups,
+      dayStart,
+      dayEnd,
+    );
+    return { blocks: spreadBlocks, runsStarted: started, runEnds };
   }
   if (unstarted >= 0) {
     const filled = fillEnd(settings, cycle, unstarted, cursor, dayEnd, groups);
@@ -125,7 +151,52 @@ export function layout(
     cursor = filled.length > 0 ? filled[filled.length - 1].endMs : cursor;
   }
   if (cursor < dayEnd) blocks.push(slate(cursor, dayEnd));
-  return { blocks, runsStarted: started };
+  return { blocks, runsStarted: started, runEnds };
+}
+
+/**
+ * [spread] over the visit of the planned end: from the first item of the run that did not fit ([unstarted]), the
+ * cycle's items, wrapping in `shuffle` and `curated` and stopping at the cycle's end in the other modes; no visit
+ * when every run fitted.
+ */
+function spreadEnd(
+  settings: SchedulerSettings,
+  cycle: readonly Run[],
+  unstarted: number,
+  regular: readonly ScheduleBlock[],
+  runEnds: readonly bigint[],
+  aired: readonly PastAiring[],
+  groups: GroupRules,
+  dayStart: bigint,
+  dayEnd: bigint,
+): readonly ScheduleBlock[] {
+  const items: ScheduleItem[] = [];
+  for (const run of cycle) items.push(...run.items);
+  let firstItem = 0;
+  for (let index = 0; index < unstarted; index++) {
+    firstItem += cycle[index].items.length;
+  }
+  const wraps =
+    settings.orderingMode === "shuffle" || settings.orderingMode === "curated";
+  let visit: readonly ScheduleItem[];
+  if (unstarted < 0) {
+    visit = [];
+  } else if (wraps) {
+    visit = items.map((_item, i) => items[(firstItem + i) % items.length]);
+  } else {
+    visit = items.slice(firstItem);
+  }
+  return spread(
+    settings,
+    regular,
+    runEnds,
+    visit,
+    firstItem,
+    aired,
+    groups,
+    dayStart,
+    dayEnd,
+  );
 }
 
 /**

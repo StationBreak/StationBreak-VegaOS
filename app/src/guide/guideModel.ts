@@ -12,6 +12,8 @@ import type { ScheduleBlock } from "@stationbreak/core/src/model/schedule";
 // `msOf`. Epoch milliseconds are far below 2^53, so the conversion is exact; the guide never does 64-bit arithmetic.
 
 export const SLOT_MS = 30 * 60 * 1000;
+/** The name of a station break cell (the reference's guide_station_break). */
+export const STATION_BREAK = "Station break";
 export const HOUR_MS = 60 * 60 * 1000;
 export const DEFAULT_HOURS = 6;
 
@@ -28,7 +30,8 @@ export interface ProgramInfo {
 }
 
 /** A programme, a slate (nothing scheduled: station ident), or a programme whose item is gone from the library. */
-export type CellKind = "programme" | "slate" | "unavailable";
+// "break" is a station break (rules format 5, the spread day end): drawn as a plate in the slate's style.
+export type CellKind = "programme" | "slate" | "break" | "unavailable";
 
 /**
  * One cell, half-open `[startMs, endMs)`. The times are the programme's true ones, not cut to the window;
@@ -129,6 +132,15 @@ function cellOf(
     clippedStart: start < startMs,
     clippedEnd: end > endMs,
   };
+  if (block.content.kind === "Break") {
+    return {
+      ...base,
+      kind: "break",
+      title: null,
+      info: null,
+      itemId: null,
+    };
+  }
   if (block.content.kind === "Slate") {
     return {
       ...base,

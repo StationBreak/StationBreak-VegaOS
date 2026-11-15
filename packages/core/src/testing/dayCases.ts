@@ -15,6 +15,7 @@ import {
   checkCuratedTuning,
   checkSchedulerSettings,
   programContent,
+  BREAK,
   SLATE,
   titleKeepsOf,
   titleWeightsOf,
@@ -74,7 +75,9 @@ function runtimeFilterOf(o: J): RuntimeFilter {
 }
 
 /** The settings of a case. The v2 fields (`caps`, `runtimeFilter`) are absent from a version 1 case. */
-export function settingsOf(o: J): SchedulerSettings {
+// `v5`: the case is a rules file of format 5 (lineup-v5.json), which spreads the end of the day; the earlier files
+// gather it.
+export function settingsOf(o: J, v5 = false): SchedulerSettings {
   const timing = obj(o, "timing" in o ? "timing" : "timing");
   const day = obj(timing, "broadcastDay");
   const [hours, mins] = str(day.start).split(":").map(Number);
@@ -98,6 +101,8 @@ export function settingsOf(o: J): SchedulerSettings {
         ? null
         : runtimeFilterOf(o.runtimeFilter as J),
     // The curated tunables are decimal strings in ms, given in every curated case (and read by no other mode).
+    // lineup.json to lineup-v3.json are rules of format 1 to 3 (they gather the day end); lineup-v5.json is 5.
+    leftover: v5 ? "Spread" : "Gather",
     curated:
       mode === "curated"
         ? {
@@ -195,9 +200,14 @@ export function keyOrderItemOf(o: J): ScheduleItem {
   };
 }
 
+/** A block of a case: a program, a slate (`"slate": true`) or, in lineup-v5.json, a break (`"break": true`). */
 export function blockOf(o: J): ScheduleBlock {
   const content =
-    o.slate === true ? SLATE : programContent(canonical(str(o.itemId)));
+    o.slate === true
+      ? SLATE
+      : o.break === true
+        ? BREAK
+        : programContent(canonical(str(o.itemId)));
   return {
     startMs: BigInt(str(o.startMs)),
     endMs: BigInt(str(o.endMs)),
@@ -208,8 +218,8 @@ export function blockOf(o: J): ScheduleBlock {
 const show = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? `${x}n` : x));
 
-/** Every way `c` disagrees with the reference: its blocks, every query, and every error. */
-export function failuresOf(c: J): string[] {
+/** Every way `c` disagrees with the reference: its blocks, every query, and every error. `v5`: as in `settingsOf`. */
+export function failuresOf(c: J, v5 = false): string[] {
   const name = str(c.name);
   const failures: string[] = [];
   const expectEq = (what: string, expected: unknown, actual: unknown): void => {
@@ -225,7 +235,7 @@ export function failuresOf(c: J): string[] {
     let stage = "reading the settings";
     try {
       const raw = obj(c, "settings");
-      const settings = settingsOf(raw);
+      const settings = settingsOf(raw, v5);
       stage = "reading the items";
       const items = arr(c, "items").map(itemOf);
       stage = "building the day";
@@ -253,7 +263,7 @@ export function failuresOf(c: J): string[] {
   }
   const raw = obj(c, "settings");
   const day = buildDay(
-    settingsOf(raw),
+    settingsOf(raw, v5),
     arr(c, "items").map(itemOf),
     BigInt(str(c.n)),
     filmMapOf(raw),
@@ -303,11 +313,11 @@ export function failuresOf(c: J): string[] {
 }
 
 /** Every day starts at its epoch's start, ends at the epoch's end, and has no gap or overlap. */
-export function tilingFailures(cases: J[]): string[] {
+export function tilingFailures(cases: J[], v5 = false): string[] {
   const failures: string[] = [];
   for (const c of cases.filter((x) => x.inputError === undefined)) {
     const blocks = arr(c, "blocks").map(blockOf);
-    const settings = settingsOf(obj(c, "settings"));
+    const settings = settingsOf(obj(c, "settings"), v5);
     const start = epochStart(settings, BigInt(str(c.n)));
     const name = str(c.name);
     if (blocks[0].startMs !== start)

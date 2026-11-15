@@ -9,6 +9,8 @@ import {
 import {
   NO_EXTRAS,
   orderingMode,
+  requiredVersion,
+  writeVersion,
   type ChannelRules,
   type Filters,
   type Source,
@@ -191,19 +193,21 @@ describe("RecipeResolverTheme", () => {
     ]);
   });
 
-  it("aThemedRecipeWritesFormatThreeAndCurated", () => {
+  it("aThemedRecipeNeedsFormatThreeIsWrittenAt5AndCurated", () => {
     const filters = filtersOf(["Comedy"], ["tag a"]);
     const rules = resolve(
       themed(themeOf([], [], "films", false), [genre("Comedy")], filters),
     );
-    expect(rules.formatVersion).toBe(3);
+    expect(requiredVersion(rules)).toBe(3);
+    expect(rules.formatVersion).toBe(5);
     expect(orderingMode(rules)).toBe("curated");
     expect(rules.filters).toEqual(filters);
   });
 
-  // ADR-0026: a starter with a studio source is written at 3 while the gate is off, and at 4 once it has passed; one
-  // without a studio feature stays at the lowest version it needs either way.
-  it("aStudioStarterIsWrittenAt4OnlyOnceTheGateHasPassed", () => {
+  // ADR-0026 and Task 6: a starter with a studio source would be written at 3 while the gate is off and at 4 once it
+  // has passed, and the floor of 5 is over both, so it is at 5 (studio fold 2) either way; so is one without a
+  // studio feature.
+  it("aStudioStarterIsWrittenAt5WhateverTheGate", () => {
     const theme = themeOf(
       [{ kind: "studio", match: exactMatcher("Studio A") }],
       [],
@@ -223,7 +227,9 @@ describe("RecipeResolverTheme", () => {
     expect(before.sources.some((source) => source.kind === "studio")).toBe(
       true,
     );
-    expect(before.formatVersion).toBe(3);
+    expect(before.formatVersion).toBe(5);
+    // ADR-0026's alone.
+    expect(writeVersion(before, null, false)).toBe(3);
     const after = RecipeResolver.resolve(
       recipe,
       SERVER,
@@ -232,11 +238,11 @@ describe("RecipeResolverTheme", () => {
       names,
       true,
     );
-    expect(after.formatVersion).toBe(4);
-    // The app's default: the gate has passed.
+    expect(after.formatVersion).toBe(5);
+    // The app's default.
     expect(resolve(recipe)).toEqual(after);
-    // Only the version differs.
-    expect(after).toEqual({ ...before, formatVersion: 4 });
+    // The gate changes nothing.
+    expect(after).toEqual(before);
     const plain = themed(themeOf([], [], "films", false));
     const plainAfter = RecipeResolver.resolve(
       plain,
@@ -246,7 +252,7 @@ describe("RecipeResolverTheme", () => {
       names,
       true,
     );
-    expect(plainAfter.formatVersion).toBe(3);
+    expect(plainAfter.formatVersion).toBe(5);
   });
 
   it("aRecipeThatResolvesToMoreSourcesThanTheBudgetKeepsTheFirstOnesThatFit", () => {
@@ -344,7 +350,9 @@ describe("RecipeResolverTheme", () => {
   it("anUnthemedRecipeResolvesAsBefore", () => {
     const plain = recipeOf("plain", 110, { hints: ["box set 2"] });
     const rules = resolve(plain);
-    expect(rules.formatVersion).toBe(1);
+    expect(requiredVersion(rules)).toBe(1);
+    // Written at the floor.
+    expect(rules.formatVersion).toBe(5);
     expect(rules.sources).toEqual([
       ...plain.sources,
       collectionSource(idOf(4)),

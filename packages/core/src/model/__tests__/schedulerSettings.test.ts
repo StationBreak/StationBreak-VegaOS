@@ -84,6 +84,7 @@ function settings(
     minRuntimeMs: o.minRuntimeMs ?? 60_000n,
     caps: o.caps ?? null,
     runtimeFilter: o.runtimeFilter ?? null,
+    leftover: "Gather",
     curated:
       o.curated !== undefined
         ? o.curated

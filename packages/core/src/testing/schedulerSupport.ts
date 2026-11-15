@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import type { Caps, SchedulerSettings } from "../model/schedule";
+import type {
+  Caps,
+  LeftoverPolicy,
+  SchedulerSettings,
+} from "../model/schedule";
 import { TITLE_WEIGHTS_NONE, TITLE_KEEPS_NONE } from "../model/schedule";
 import type { TitleKeeps, TitleWeights } from "../model/schedule";
 import { FilmCollections } from "../model/types";
@@ -79,6 +83,7 @@ export function testSettings(
     runtimeFilter?: RuntimeFilter | null;
     repeatGapMs?: bigint;
     pairUpToMs?: bigint;
+    leftover?: LeftoverPolicy;
   } = {},
 ): SchedulerSettings {
   const orderingMode = o.orderingMode ?? "shuffle";
@@ -95,6 +100,7 @@ export function testSettings(
     minRuntimeMs: o.minRuntimeMs ?? 60_000n,
     caps: o.caps ?? null,
     runtimeFilter: o.runtimeFilter ?? null,
+    leftover: o.leftover ?? "Gather",
     curated:
       orderingMode === "curated"
         ? {

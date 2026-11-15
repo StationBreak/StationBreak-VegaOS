@@ -36,7 +36,7 @@ function tail(
   items: readonly ScheduleItem[] = pool,
   s: SchedulerSettings = settings,
 ): readonly ScheduleBlock[] {
-  return layoutTail(s, items, n, noFilms(), noWeights(), from, aired);
+  return layoutTail(s, items, n, noFilms(), noWeights(), from, aired, []);
 }
 
 function ids(blocks: readonly ScheduleBlock[]): CanonicalId[] {

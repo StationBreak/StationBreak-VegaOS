@@ -5,7 +5,13 @@ import {
   type RuleItem,
   type RuleSnapshot,
 } from "../../../model/types";
-import { NO_EXTRAS, orderingMode, type Source } from "../../../rules/types";
+import {
+  NO_EXTRAS,
+  orderingMode,
+  spreadsDayEnd,
+  usesStudios,
+  type Source,
+} from "../../../rules/types";
 import { filterExtras } from "../../extrasFilter";
 import { isMadeForKids, KID_HOLD_VERSION_NAME } from "../../kidHold";
 import { evaluatePool } from "../../poolEvaluator";
@@ -55,6 +61,8 @@ import { TMDB_GENRES } from "../tmdbGenres";
 
 const noon = 12n * 3_600_000n;
 const boundary = nextDayStart(noon);
+
+const STUDIO_KEY = "echo";
 
 const keys: readonly (readonly [string, number])[] = [
   ["tots", 10],
@@ -165,6 +173,44 @@ function withCustoms(lineup: Lineup, count: number): Lineup {
       ),
     ],
   });
+}
+
+// Task 6 (the spread day end): catalogs 3 and 4 have the same recipes, one of them ([STUDIO_KEY]) with a studio
+// source, and foxtrot, which nothing fills. The bump to 4 moves every unedited starter to format 5 through the
+// keeper path: from the boundary for one on the air, at once for one that is not.
+function spreadCatalog(version: number): StarterCatalogView {
+  const recipes = [...plain, recipeOf("foxtrot", 130)].map((r) => {
+    const studios: Source[] =
+      r.key === STUDIO_KEY
+        ? [{ kind: "studio", name: "Studio E", extras: NO_EXTRAS }]
+        : [];
+    return themed(copyRecipe(r, { sources: [...r.sources, ...studios] }));
+  });
+  return testCatalog(recipes, { version, selectsByIdentity: true });
+}
+
+// A starter's rules (and previous rules) as an older app wrote them, at `version`.
+function withStarterAt(lineup: Lineup, key: string, version: number): Lineup {
+  return withChannel(lineup, key, (c) => {
+    const source = starterOf(c);
+    return copyChannel(c, {
+      source: starterSource({
+        ...source,
+        rules: { ...source.rules, formatVersion: version },
+      }),
+    });
+  });
+}
+
+// A lineup chosen under catalog 3 by an app before Task 6: its starters say 3, the studio one 4 (ADR-0026).
+function underCatalog3(): Lineup {
+  const chosen = planOf(null, libraryOf(fills), spreadCatalog(3));
+  return chosen.channels.reduce((lineup, channel) => {
+    const source = channel.source.kind === "starter" ? channel.source : null;
+    if (source === null) return lineup;
+    const version = usesStudios(source.rules) ? 4 : 3;
+    return withStarterAt(lineup, source.recipeKey, version);
+  }, chosen);
 }
 
 function leftoversOf(lineup: Lineup): LineupChannel[] {
@@ -286,8 +332,8 @@ describe("LineupPlanner migration", () => {
   });
 
   // D1: today keeps catalog 2. Every starter on the air, hidden or opt-in (what airs today, and what the leftovers
-  // withhold today) keeps its v2 rules for today and takes the v3 rules at the boundary; no channel goes on or off the
-  // air before it.
+  // withhold today) keeps its catalog 2 rules for today and takes the current catalog's at the boundary; no channel
+  // goes on or off the air before it.
   it("theCatalogSwapLeavesTodayUnchanged", () => {
     const lineup = withChannel(
       before(real2, realLibrary()),
@@ -297,7 +343,7 @@ describe("LineupPlanner migration", () => {
 
     const next = swap(lineup, realLibrary(), StarterCatalog);
 
-    expect(next.catalogVersion).toBe(3);
+    expect(next.catalogVersion).toBe(StarterCatalog.VERSION);
     const byId = new Map(lineup.channels.map((c) => [c.id.value, c] as const));
     let held = 0;
     for (const channel of next.channels) {
@@ -330,12 +376,13 @@ describe("LineupPlanner migration", () => {
     expect(leftoversOf(next)).toEqual(leftoversOf(lineup));
   });
 
-  it("aCatalogTwoLineupMovesToThreeKeepingNumbersKeysAndSeeds", () => {
+  // To the current catalog (4: catalog 3's recipes, starters at format 5).
+  it("aCatalogTwoLineupMovesToTheCurrentCatalogKeepingNumbersKeysAndSeeds", () => {
     const lineup = before(real2, realLibrary());
 
     const next = swap(lineup, realLibrary(), StarterCatalog);
 
-    expect(next.catalogVersion).toBe(3);
+    expect(next.catalogVersion).toBe(StarterCatalog.VERSION);
     expect(next.viewerChoicesKnown).toBe(true);
     expect(new Set(next.channels.map((c) => c.id.value))).toEqual(
       new Set(lineup.channels.map((c) => c.id.value)),
@@ -481,8 +528,8 @@ describe("LineupPlanner migration", () => {
     expect(programmed.length > 0).toBe(true);
   });
 
-  // Every kid starter is held to made-for-kids content (kid-hold-5) under its v2 rules today and its v3 rules from the
-  // boundary, as the planner and the day build read it.
+  // Every kid starter is held to made-for-kids content (kid-hold-5) under its catalog 2 rules today and the current
+  // catalog's from the boundary, as the planner and the day build read it.
   it("kidChannelsOnlyEverSeeKidHoldFive", () => {
     expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-5");
     const library = realLibrary();
@@ -809,5 +856,110 @@ describe("LineupPlanner migration", () => {
     expect(starterOf(channelOf(next, "echo"))).toEqual(
       starterOf(channelOf(lineup, "echo")),
     );
+  });
+
+  it("anOnAirUneditedStarterIsAtItsOldVersionTodayAndV5Tomorrow", () => {
+    const lineup = underCatalog3();
+
+    const next = swap(lineup, libraryOf(fills), spreadCatalog(4));
+
+    expect(next.catalogVersion).toBe(4);
+    for (const [key, old] of [
+      ["alpha", 3],
+      [STUDIO_KEY, 4],
+    ] as const) {
+      const channel = channelOf(next, key);
+      expect(channel.state).toBe("on");
+      const source = starterOf(channel);
+      // `${key}: today is as it was`
+      expect(rulesFor(source, noon)).toEqual(
+        starterOf(channelOf(lineup, key)).rules,
+      );
+      expect(rulesFor(source, noon).formatVersion).toBe(old);
+      expect(rulesFor(source, boundary).formatVersion).toBe(5);
+      expect(spreadsDayEnd(rulesFor(source, boundary))).toBe(true);
+      expect(source.rulesFromMs).toBe(boundary);
+      expect(
+        starterOf(channelOf(rolled(next, boundary), key)).rules.formatVersion,
+      ).toBe(5);
+    }
+  });
+
+  it("aShelvedUneditedStarterIsV5AtOnce", () => {
+    const lineup = underCatalog3();
+    expect(channelOf(lineup, "foxtrot").state).toBe("shelf");
+    expect(starterOf(channelOf(lineup, "foxtrot")).rules.formatVersion).toBe(3);
+
+    const next = swap(lineup, libraryOf(fills), spreadCatalog(4));
+
+    const foxtrot = channelOf(next, "foxtrot");
+    expect(foxtrot.state).toBe("shelf");
+    const source = starterOf(foxtrot);
+    expect(source.rules.formatVersion).toBe(5);
+    // Nothing of it airs today: at once.
+    expect(rulesFor(source, noon).formatVersion).toBe(5);
+    expect(source.previousRules).toBeNull();
+  });
+
+  it("anEditedStarterKeepsItsVersion", () => {
+    const lineup = withChannel(underCatalog3(), "bravo", (c) => {
+      const source = starterOf(c);
+      return copyChannel(c, {
+        source: starterSource({ ...source, edited: true }),
+      });
+    });
+
+    const next = swap(lineup, libraryOf(fills), spreadCatalog(4));
+
+    // An edited starter is never touched.
+    expect(channelOf(next, "bravo")).toBe(channelOf(lineup, "bravo"));
+    expect(
+      starterOf(channelOf(rolled(next, boundary), "bravo")).rules.formatVersion,
+    ).toBe(3);
+  });
+
+  // A re-resolve (here a synced plan with no newer catalog) writes the higher of the stored version and the
+  // resolver's, which is floored at 5: a stored 5 stays 5, and a stored 3 or 4 moves to 5 at the boundary. So the
+  // rules a keeper takes are always at 5, and the keeper path never pairs rules below 5 with previous rules at 5.
+  it("aReResolvedStarterKeepsTheHigherOfStoredAndWritten", () => {
+    const chosen = planOf(null, libraryOf(fills), spreadCatalog(4));
+    expect(starterOf(channelOf(chosen, "bravo")).rules.formatVersion).toBe(5);
+    const lineup = withStarterAt(
+      withStarterAt(chosen, "alpha", 3),
+      STUDIO_KEY,
+      4,
+    );
+
+    const next = planOf(lineup, libraryOf(fills), spreadCatalog(4), {
+      nowMs: noon,
+      boundaryMs: boundary,
+    });
+
+    expect(next.catalogVersion).toBe(4);
+    // A stored 5 is never written lower.
+    expect(starterOf(channelOf(next, "bravo"))).toBe(
+      starterOf(channelOf(lineup, "bravo")),
+    );
+    for (const [key, old] of [
+      ["alpha", 3],
+      [STUDIO_KEY, 4],
+    ] as const) {
+      const source = starterOf(channelOf(next, key));
+      expect(rulesFor(source, noon).formatVersion).toBe(old);
+      expect(source.rules.formatVersion).toBe(5);
+      expect(source.rulesFromMs).toBe(boundary);
+    }
+    const pairs = next.channels.flatMap((c) =>
+      c.source.kind === "starter" && c.source.previousRules !== null
+        ? [c.source]
+        : [],
+    );
+    expect(pairs.length > 0).toBe(true);
+    for (const source of pairs) {
+      const previous = source.previousRules;
+      if (previous === null) throw new Error("a previous copy");
+      // `${source.recipeKey} keeps the higher`
+      expect(source.rules.formatVersion >= previous.formatVersion).toBe(true);
+    }
   });
 });

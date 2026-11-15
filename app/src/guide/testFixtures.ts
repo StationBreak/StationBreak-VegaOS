@@ -15,6 +15,9 @@ export type Spec = readonly [
   offsetMin?: number,
 ];
 
+/** An item spec that stands for a station break (rules format 5). */
+export const BREAK_SPEC = "<break>";
+
 export function blocksOf(specs: readonly Spec[]): ScheduleBlock[] {
   return specs.map(([s, e, item, off]) => ({
     startMs: BigInt(T0 + s * MIN),
@@ -22,11 +25,13 @@ export function blocksOf(specs: readonly Spec[]): ScheduleBlock[] {
     content:
       item === null
         ? { kind: "Slate" as const }
-        : {
-            kind: "Program" as const,
-            itemId: item as never,
-            mediaStartOffsetMs: BigInt((off ?? 0) * MIN),
-          },
+        : item === BREAK_SPEC
+          ? { kind: "Break" as const }
+          : {
+              kind: "Program" as const,
+              itemId: item as never,
+              mediaStartOffsetMs: BigInt((off ?? 0) * MIN),
+            },
   }));
 }
 

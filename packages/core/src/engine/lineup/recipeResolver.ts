@@ -6,7 +6,7 @@ import {
   NO_EXTRAS,
   checkChannelRules,
   effectiveEpochHours,
-  writeVersion,
+  newRulesWriteVersion,
   type ChannelRules,
   type Source,
   type Timing,
@@ -189,8 +189,8 @@ function withinBudget(
  * studio matches. Anchors come before theme studios so the cap never cuts an anchor first. A source already present
  * is dropped (studio sources by folded name), and the first ones that fit `MAX_STARTER_SOURCES` and
  * `STARTER_RULES_BUDGET_BYTES` are kept (so theme studios are cut first). Its ordering is curated. The format version
- * is the rules' write version (`writeVersion`, ADR-0026): the lowest the rules need, or 4 for a starter with a studio
- * source or exclusion once the gate (`gatePassed`) has passed.
+ * is the version of new rules (`newRulesWriteVersion`, ADR-0027): 5, the spread day end, the same as a new channel's.
+ * `gatePassed` (the format 4 gate, kept for ADR-0026's tests) is passed through but cannot change it.
  */
 function resolve(
   recipe: Recipe,
@@ -237,7 +237,10 @@ function resolve(
   checkChannelRules(fitted);
   const final: ChannelRules = {
     ...fitted,
-    formatVersion: writeVersion(fitted, null, gatePassed),
+    // The version of new rules (ADR-0027): 5, the spread day end, the same as a new channel's, so every resolved starter
+    // is matched under studio fold 2 and spreads the end of its day. The format 4 gate is passed through but cannot
+    // change it: the gate only matters for an edit.
+    formatVersion: newRulesWriteVersion(fitted, null, gatePassed),
   };
   checkChannelRules(final);
   return final;
@@ -260,6 +263,8 @@ function leftoversSettings(
     null,
     // A leftovers channel shuffles: it has no curated tuning.
     null,
+    // A leftovers channel has no rules file to say 5: it gathers the end of its day.
+    "Gather",
   );
 }
 

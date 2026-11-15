@@ -5,13 +5,22 @@ import { episode, idOf, movie, snapshot } from "../../../testing/snapshots";
 import { CollectionNames, type RuleItem } from "../../../model/types";
 import { epochMs } from "../../../model/schedule";
 import { autoSeed } from "../../../primitives/seeds";
-import { NO_EXTRAS, orderingMode, type Source } from "../../../rules/types";
+import {
+  NO_EXTRAS,
+  matchesStudiosByFold2,
+  orderingMode,
+  requiredVersion,
+  spreadsDayEnd,
+  usesStudios,
+  type Source,
+} from "../../../rules/types";
 import type { OrderingMode } from "../../../rules/vocabulary";
 import { evaluatePool } from "../../poolEvaluator";
 import {
   airableRuntimeMs,
   schedulerSettingsFromRules,
 } from "../../schedulerSettingsFromRules";
+import { LibraryNames } from "../libraryNames";
 import { createRecipe, type Band, type Recipe } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
@@ -83,8 +92,9 @@ function badItemsMatching(kid: Recipe): RuleItem[] {
 }
 
 describe("RecipeResolver", () => {
-  it("everyStarterResolvesAgainstAnEmptyLibraryAtFormatOne", () => {
-    // Catalog 2's recipes, which lineups from before the swap hold, are plain: format 1.
+  it("everyCatalogTwoStarterResolvesAgainstAnEmptyLibraryAtFormat5", () => {
+    // Catalog 2's recipes, which lineups from before the swap hold, are plain (they need only 1), and are written
+    // at 5 all the same: a resolved starter has the floor of a new channel (the spread day end).
     for (const r of CATALOG_V2_RECIPES) {
       const rules = RecipeResolver.resolve(
         r,
@@ -93,10 +103,11 @@ describe("RecipeResolver", () => {
         noCollections,
         NO_LIBRARY,
       );
-      expect({ key: r.key, version: rules.formatVersion }).toEqual({
+      expect({
         key: r.key,
-        version: 1,
-      });
+        required: requiredVersion(rules),
+        version: rules.formatVersion,
+      }).toEqual({ key: r.key, required: 1, version: 5 });
       expect({ key: r.key, sources: rules.sources }).toEqual({
         key: r.key,
         sources: r.sources,
@@ -104,7 +115,7 @@ describe("RecipeResolver", () => {
     }
   });
 
-  it("everyCatalogThreeStarterResolvesAgainstAnEmptyLibraryAtFormatThree", () => {
+  it("everyCatalogStarterResolvesAgainstAnEmptyLibraryAtFormat5", () => {
     // With no names in the library no anchor or theme studio adds a source.
     for (const r of StarterCatalog.recipes) {
       const rules = RecipeResolver.resolve(
@@ -121,7 +132,7 @@ describe("RecipeResolver", () => {
         sources: rules.sources,
       }).toEqual({
         key: r.key,
-        version: 3,
+        version: 5,
         mode: "curated",
         sources: r.sources,
       });
@@ -239,7 +250,7 @@ describe("RecipeResolver", () => {
     const left = StarterCatalog.leftovers.find((l) => l.number === 199);
     if (left === undefined) throw new Error("no leftovers channel 199");
     const equivalent = copyRecipe(recipe(), { key: left.key, ordering: null });
-    const expected = schedulerSettingsFromRules(
+    const resolved = schedulerSettingsFromRules(
       RecipeResolver.resolve(
         equivalent,
         server,
@@ -248,9 +259,75 @@ describe("RecipeResolver", () => {
         NO_LIBRARY,
       ),
     );
+    // Held once recipes resolve at 5 too (the spread day end): a leftovers channel always gathers.
+    const expected = { ...resolved, leftover: "Gather" as const };
     expect(RecipeResolver.leftoversSettings(left, server, 345)).toEqual(
       expected,
     );
+  });
+
+  it("leftoversGather", () => {
+    for (const left of StarterCatalog.leftovers) {
+      expect(RecipeResolver.leftoversSettings(left, server, 0).leftover).toBe(
+        "Gather",
+      );
+    }
+  });
+
+  // Task 6 (the spread day end): every starter is written at 5, a floor over ADR-0026's write version, so a studio
+  // starter is at 5 (and matched under studio fold 2) whatever the format 4 gate says.
+  it("everyStarterResolvesAtVersion5", () => {
+    const plain = RecipeResolver.resolve(
+      recipe(),
+      server,
+      0,
+      noCollections,
+      NO_LIBRARY,
+    );
+    expect(plain.formatVersion).toBe(5);
+    expect(spreadsDayEnd(plain)).toBe(true);
+    const studio: Source = {
+      kind: "studio",
+      name: "Studio A",
+      extras: NO_EXTRAS,
+    };
+    const withStudio = copyRecipe(recipe(), { sources: [studio] });
+    for (const gate of [false, true]) {
+      const rules = RecipeResolver.resolve(
+        withStudio,
+        server,
+        0,
+        noCollections,
+        NO_LIBRARY,
+        gate,
+      );
+      expect({ gate, version: rules.formatVersion }).toEqual({
+        gate,
+        version: 5,
+      });
+      expect({ gate, fold2: matchesStudiosByFold2(rules) }).toEqual({
+        gate,
+        fold2: true,
+      });
+    }
+    // Every catalog starter, as the app resolves it, and a studio one among them.
+    const studioFilm = movie(idOf(1), { studios: ["Hanna-Barbera"] });
+    const names = new LibraryNames(
+      snapshot({ items: [studioFilm] }),
+      noCollections,
+    );
+    let studios = 0;
+    for (const r of StarterCatalog.recipes) {
+      const rules = RecipeResolver.resolve(r, server, 0, noCollections, names);
+      expect({
+        key: r.key,
+        version: rules.formatVersion,
+        spread: spreadsDayEnd(rules),
+      }).toEqual({ key: r.key, version: 5, spread: true });
+      if (usesStudios(rules)) studios++;
+    }
+    // "a catalog starter with a studio feature"
+    expect(studios > 0).toBe(true);
   });
 
   it("airableRuntimeSumsOnlyAirableItems", () => {

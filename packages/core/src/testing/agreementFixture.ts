@@ -77,6 +77,8 @@ export interface FixtureBlock {
   readonly itemId?: string;
   readonly mediaStartOffsetMs?: string;
   readonly slate?: true;
+  /** A station break (rules format 5, the spread day end). */
+  readonly break?: true;
 }
 
 export interface FixtureDayChannel {
@@ -549,7 +551,9 @@ export function fixtureDaysOf(lineup: Lineup, fixture: Fixture): FixtureDay[] {
                 itemId: content.itemId,
                 mediaStartOffsetMs: content.mediaStartOffsetMs.toString(),
               }
-            : { ...times, slate: true };
+            : content.kind === "Break"
+              ? { ...times, break: true }
+              : { ...times, slate: true };
         }),
       })),
     });

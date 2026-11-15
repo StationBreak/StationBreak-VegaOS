@@ -15,6 +15,7 @@ import { STUDIO_FOLD_2_GATE } from "../studioFold2Gate";
 import type { ChannelRules } from "../types";
 import {
   matchesStudiosByFold2,
+  newRulesWriteVersion,
   normalised,
   orderingMode,
   requiredVersion,
@@ -53,11 +54,98 @@ describe("StudioFold2Format", () => {
     expect(writeRules(rules)).toBe(text);
   });
 
-  it("aFormat5FileNeedsAnUpdate", () => {
-    expect(readRulesText(textOf(studioFile(5)))).toEqual({
+  it("aFormat6FileNeedsAnUpdate", () => {
+    expect(readRulesText(textOf(studioFile(6)))).toEqual({
       kind: "updateRequired",
-      version: 5n,
+      version: 6n,
     });
+  });
+
+  // Version 5 (the spread day end) keeps studio fold 2: fold 2 is "4 or more", not "exactly 4".
+  it("aV4StudioFileStillUsesFold2AtV5", () => {
+    expect(matchesStudiosByFold2(studioRules(4))).toBe(true);
+    expect(matchesStudiosByFold2(studioRules(5))).toBe(true);
+    // requiredVersion never reports 5.
+    expect(requiredVersion(studioRules(5))).toBe(3);
+  });
+
+  it("normalisingAV5FileKeepsV5", () => {
+    const tags = readOk(
+      textOf(
+        withField(at(5), "filters", {
+          tags: ["Tag A"],
+        }),
+      ),
+    );
+    const plain = readOk(textOf(at(5)));
+    for (const rules of [studioRules(5), tags, plain]) {
+      for (const gate of [false, true]) {
+        // A v5 file is left as it is.
+        expect(normalised(rules, gate)).toEqual(rules);
+      }
+      expect(normalised(rules).formatVersion).toBe(5);
+    }
+  });
+
+  it("writeVersionNeverLowersAV5File", () => {
+    const plain = readOk(textOf(at(5)));
+    for (const gate of [false, true]) {
+      expect(writeVersion(studioRules(5), 5, gate)).toBe(5);
+      expect(writeVersion(plain, 5, gate)).toBe(5);
+      // Keyed on the stored file's version, not on the version the rules object was built at.
+      expect(writeVersion(studioRules(5), 4, true)).toBe(4);
+      expect(writeVersion(plain, null, gate)).toBe(1);
+      expect(writeVersion(plain, 4, gate)).toBe(1);
+    }
+    expect(writeVersion(studioRules(5), null, true)).toBe(4);
+    expect(writeVersion(studioRules(5), null, false)).toBe(3);
+    expect(writeVersion(studioRules(5))).toBe(5);
+    expect(writeVersion(plain)).toBe(5);
+  });
+
+  // ADR-0027: new rules (a new channel, a copy, a resolved starter) are written at writeVersion with a floor of 5,
+  // whatever they need, whatever the format 4 gate says and whatever the rules they were copied from said.
+  it("newRulesAreWrittenAt5", () => {
+    const plain = readOk(textOf(at(1)));
+    const tags = readOk(
+      textOf(
+        withField(at(3), "filters", {
+          tags: ["Tag A"],
+        }),
+      ),
+    );
+    for (const rules of [
+      plain,
+      tags,
+      studioRules(3),
+      studioRules(4),
+      studioRules(5),
+    ]) {
+      for (const previous of [null, 1, 2, 3, 4, 5]) {
+        for (const gate of [false, true]) {
+          const written = newRulesWriteVersion(rules, previous, gate);
+          expect([requiredVersion(rules), previous, gate, written]).toEqual([
+            requiredVersion(rules),
+            previous,
+            gate,
+            5,
+          ]);
+          expect(written).toBe(
+            Math.max(5, writeVersion(rules, previous, gate)),
+          );
+        }
+      }
+    }
+    expect(newRulesWriteVersion(plain, null)).toBe(5);
+    // An edit keeps the lowest version.
+    expect(writeVersion(plain, null)).toBe(1);
+  });
+
+  // ADR-0026's one-time rewrite and its invariant touch only files that say 3.
+  it("adr0026RewriteLeavesAV5StudioFileAlone", () => {
+    const five = studioRules(5);
+    expect(upgradedToStudioFold2(five, true)).toBe(five);
+    expect(upgradedToStudioFold2(five)).toBe(five);
   });
 
   it("version4KnowsTheVersion3FieldsAndNothingMore", () => {

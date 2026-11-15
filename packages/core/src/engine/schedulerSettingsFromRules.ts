@@ -5,7 +5,12 @@
  */
 
 import { checkSchedulerSettings, isAirable } from "../model/schedule";
-import type { Caps, CuratedTuning, SchedulerSettings } from "../model/schedule";
+import type {
+  Caps,
+  CuratedTuning,
+  LeftoverPolicy,
+  SchedulerSettings,
+} from "../model/schedule";
 import { checkRuntimeFilter } from "../model/types";
 import type { RuntimeFilter, ScheduleItem } from "../model/types";
 import {
@@ -24,6 +29,7 @@ import {
   effectiveStart,
   filtersHasAnyRuntime,
   orderingMode,
+  spreadsDayEnd,
 } from "../rules/types";
 import type { ChannelRules, Filters, Ordering, Timing } from "../rules/types";
 import type { OrderingMode } from "../rules/vocabulary";
@@ -69,6 +75,8 @@ export function schedulerSettingsFromRules(
       : { series: effectiveSeries(caps), film: effectiveFilm(caps) },
     filters === null ? null : runtimeFilterOf(filters),
     curated,
+    // The day end is `Spread` for rules that spread it (a file that says 5 or more) and `Gather` otherwise.
+    spreadsDayEnd(rules) ? "Spread" : "Gather",
   );
 }
 
@@ -102,6 +110,7 @@ export function settingsOf(
   caps: Caps | null,
   runtimeFilter: RuntimeFilter | null,
   curated: CuratedTuning | null,
+  leftover: LeftoverPolicy,
 ): SchedulerSettings {
   const settings: SchedulerSettings = {
     orderingMode: mode,
@@ -116,6 +125,7 @@ export function settingsOf(
     minRuntimeMs: BigInt(effectiveMinRuntimeSeconds(timing)) * MS_PER_SECOND,
     caps,
     runtimeFilter,
+    leftover,
     curated,
   };
   checkSchedulerSettings(settings);

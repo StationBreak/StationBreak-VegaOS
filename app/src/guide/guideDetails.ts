@@ -1,4 +1,4 @@
-import type { GuideCell, GuideRow } from "./guideModel";
+import { STATION_BREAK, type GuideCell, type GuideRow } from "./guideModel";
 import type { GuideKey } from "./guideNav";
 
 // Pure text for the guide: the details of the focused cell and the key mapping. The reference's details panel
@@ -57,6 +57,17 @@ export function detailsOf(
   const time = formatRange(cell.startMs, cell.endMs);
   const status = statusOf(cell, nowMs);
   const onAir = status === "Now";
+  if (cell.kind === "break") {
+    return {
+      title: `${STATION_BREAK} · Up next at ${formatClock(cell.endMs)}`,
+      episode: null,
+      channel,
+      time,
+      status,
+      meta: null,
+      onAir,
+    };
+  }
   if (cell.kind === "slate") {
     return {
       title: `Off air until ${formatClock(cell.endMs)}`,
