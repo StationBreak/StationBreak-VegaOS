@@ -1,0 +1,188 @@
+// Node's `fs` and `path` are used through `requireActual`, so the app's type-check does not pull in Node's globals.
+declare const __dirname: string;
+interface Dirent {
+  name: string;
+  isDirectory(): boolean;
+}
+const fs = jest.requireActual<{
+  readdirSync(dir: string, o: { withFileTypes: true }): Dirent[];
+  readFileSync(file: string, encoding: "utf8"): string;
+}>("fs");
+const path = jest.requireActual<{
+  join(...parts: string[]): string;
+  relative(from: string, to: string): string;
+}>("path");
+
+// The log line guard (issue #97). The app logs nothing that could name a server, a person or a title: no URL, host,
+// token, user or account name, title, file name, path or real item ID (CONVENTIONS.md; the reference's ADR-0016 logging
+// rule), so a device log from a real-server run can be relayed as is. That is enforced at the source, as the reference
+// does: the only console call is `trace` in debugTrace.ts (debug builds only; a stage and a kind must be short
+// lower-case words, a number a safe integer), and every `trace` call below was reviewed. A new call, or a changed one,
+// fails here until it is reviewed and added with the reason it is safe.
+
+// Every `trace(...)` argument list in the app, whitespace collapsed, with why it is safe.
+const REVIEWED: Record<string, string> = {
+  '"play:create"': "a fixed word",
+  '"play:initfailed", errorClass(e)': "an error's class name",
+  '"play:initialized"': "a fixed word",
+  '"play:error", carriesAudio ? "with-audio" : "no-audio", typeof code === "number" ? code : undefined':
+    "fixed words and the player's numeric error code",
+  '"play:waiting"': "a fixed word",
+  '"play:ended"': "a fixed word",
+  '"play:timeupdate", undefined, Math.round(player.currentTime)':
+    "a position in seconds",
+  '"play:stalled", p.paused === true ? "paused" : "not-paused", typeof p.readyState === "number" ? p.readyState : undefined':
+    "fixed words and the media element's ready state",
+  '"play:buffered", undefined, player.buffered.length':
+    "a count of buffered ranges",
+  '"play:playing"': "a fixed word",
+  '"play:sourceopen"': "a fixed word",
+  '"play:playthrew", errorClass(e)': "an error's class name",
+  '"play:buffer", choice.hasAudio ? "with-audio" : "no-audio"': "fixed words",
+  '"play:bufferrefused", errorClass(e)': "an error's class name",
+  '"play:append", undefined, data.byteLength': "a byte count",
+  '"play:appendthrew", errorClass(e), data.byteLength':
+    "an error's class name and a byte count",
+  '"play:firstsegment", undefined, Math.round(target.startOffsetMs)':
+    "a start offset in milliseconds",
+  '"play:feedfailed", e instanceof FeederError ? e.kind.toLowerCase() : errorClass(e), e instanceof FeederError && e.status !== null ? e.status : undefined':
+    "an error kind (enum) or class name, and an HTTP status",
+  '"screen", screen.kind': "a screen kind (enum)",
+  '"load:start", source.kind': "a lineup source kind (enum)",
+  '"load:progress", progress.phase, progress.items':
+    "a load phase (enum) and an item count",
+  '"load:failed", result.error.kind.toLowerCase()': "an error kind (enum)",
+  '"load:done", undefined, result.value.channels.length': "a channel count",
+  '"load:failed", "thrown"': "a fixed word",
+  '"demo:start", undefined, LIBRARY_SIZE': "a constant",
+  '"feed:threw", e instanceof Error ? e.name.toLowerCase() : typeof e':
+    "an error's class name or a JavaScript type name",
+  '`feed:${what}`, answer.kind === "failure" ? answer.error.causes.includes(TOO_LARGE_CAUSE) ? "toolarge" : answer.error.kind.toLowerCase() : "ok", answer.kind === "ok" ? answer.value.byteLength : undefined':
+    "an internal stage word, an error kind (enum) and a byte count",
+  '"quickconnect:start"': "a fixed word",
+  '"signin:start"': "a fixed word",
+  '"signin:thrown-screen", thrown instanceof Error ? thrown.name.toLowerCase() : typeof thrown':
+    "an error's class name or a JavaScript type name",
+  '"signin:outcome", outcome === null ? "none" : outcome.ok ? "ok" : outcome.kind.toLowerCase()':
+    "fixed words or an outcome kind (enum)",
+  '"signin:result", settled.pending !== null ? "yes-asked" : settled.error === "" ? "ok" : "error"':
+    "fixed words",
+  '"focus", `field-${slug(props.label)}`':
+    "a slug of the app's own field label (fixed UI text)",
+  '"press", slug(props.label)': "a slug of the app's own button label",
+  '"focus", slug(props.label)': "a slug of the app's own button label",
+  '"signin:discover", reached.kind === "failure" ? reached.error.kind.toLowerCase() : "ok"':
+    "an error kind (enum) or a fixed word",
+  '"signin:cleartext", needsYes ? (given !== undefined ? "yes-given" : "yes-needed") : "none"':
+    "fixed words",
+  '"signin:call", signedIn.kind === "failure" ? signedIn.error.kind.toLowerCase() : "ok"':
+    "an error kind (enum) or a fixed word",
+  '"signin:store", "refused"': "fixed words",
+  '"signin:thrown", thrown instanceof Error ? thrown.name.toLowerCase() : typeof thrown':
+    "an error's class name or a JavaScript type name",
+};
+
+/** The argument list of every `trace(` call in `text`, whitespace collapsed and a trailing comma dropped. */
+export function traceCalls(text: string): string[] {
+  const out: string[] = [];
+  const re = /(^|[^.\w])trace\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const before = text.slice(Math.max(0, m.index - 12), m.index + m[0].length);
+    if (/function\s+trace\($/.test(before)) continue;
+    let depth = 1;
+    let i = m.index + m[0].length;
+    let args = "";
+    for (; i < text.length && depth > 0; i++) {
+      const c = text[i];
+      if (c === "(") depth++;
+      if (c === ")") depth--;
+      if (depth > 0) args += c;
+    }
+    out.push(
+      args
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/,\s*$/, "")
+        .replace(/\( /g, "(")
+        .replace(/ \)/g, ")"),
+    );
+  }
+  return out;
+}
+
+const CONSOLE = /\bconsole\.(log|info|warn|error|debug|trace)\b/;
+
+function sources(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (
+        !["node_modules", "dist", "__tests__", "testing"].includes(entry.name)
+      )
+        sources(full, out);
+    } else if (
+      /\.(ts|tsx)$/.test(entry.name) &&
+      !/\.test\.(ts|tsx)$/.test(entry.name)
+    ) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+// Comments are dropped before looking for console calls, so a comment that names console.log is not a call.
+function withoutComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+}
+
+const appSrc = __dirname;
+const repo = path.join(__dirname, "..", "..");
+
+describe("the log line guard", () => {
+  it("refuses what it should and accepts what it should", () => {
+    expect(traceCalls('trace("play:x", item.name);')).toEqual([
+      '"play:x", item.name',
+    ]);
+    expect(REVIEWED['"play:x", item.name']).toBeUndefined();
+    expect(traceCalls('trace(\n  "a",\n  b ? "c" : "d",\n);')).toEqual([
+      '"a", b ? "c" : "d"',
+    ]);
+    expect(traceCalls("export function trace(stage: string) {}")).toEqual([]);
+    expect(traceCalls("x.trace(1); retrace(2);")).toEqual([]);
+    expect(CONSOLE.test(withoutComments("// console.log(x)"))).toBe(false);
+    expect(CONSOLE.test(withoutComments("console.warn(url);"))).toBe(true);
+  });
+
+  it("finds the only console call in debugTrace.ts", () => {
+    const files = [
+      ...sources(appSrc),
+      ...sources(path.join(repo, "packages", "core", "src")),
+      ...sources(path.join(repo, "packages", "jellyfin", "src")),
+    ];
+    expect(files.length).toBeGreaterThan(60);
+    const offenders = files
+      .filter((f) => CONSOLE.test(withoutComments(fs.readFileSync(f, "utf8"))))
+      .map((f) => path.relative(repo, f));
+    expect(offenders).toEqual([path.join("app", "src", "debugTrace.ts")]);
+  });
+
+  it("has every trace call reviewed", () => {
+    const found: string[] = [];
+    for (const f of sources(appSrc)) {
+      if (f.endsWith("debugTrace.ts")) continue;
+      for (const call of traceCalls(fs.readFileSync(f, "utf8")))
+        found.push(call);
+    }
+    expect(found.length).toBeGreaterThan(30);
+    const unreviewed = found.filter(
+      (c) => !Object.prototype.hasOwnProperty.call(REVIEWED, c),
+    );
+    expect(unreviewed).toEqual([]);
+    // A reviewed entry no call uses any more is stale: remove it.
+    const stale = Object.keys(REVIEWED).filter((k) => !found.includes(k));
+    expect(stale).toEqual([]);
+  });
+});
