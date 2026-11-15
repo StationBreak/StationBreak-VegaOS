@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import {
+  DEFAULT_STEP_TIMINGS,
+  StepSettle,
+  TransportMath,
+  type AiringBlock,
+  type SeekDirection,
+  type StepTimings,
+} from "./transportMath";
+
+// Pause, back and skip ahead on a live channel (spec 20, ADR-0021), for the live screen: one transport per program block
+// played. The same state machine as the Roku port's LiveTransport.bs. Pure: the screen passes the clock (`nowMs`) and
+// the player's media position (`playerMs`, null when the player cannot say), and carries out the actions it gets back.
+// The owner's rules: the schedule never moves; pausing or stepping back puts the viewer behind; catching up happens at
+// the item's end, where the next item starts at the schedule's position for it ("catchUp"); Back never goes before the
+// block's in-point, Ahead never past live or the cut, and reaching live is "goLive"; steps add up and seek once.
+// Not wired into the live screen yet: video does not play on the stick (#85), so the seek path cannot be checked.
+
+export type TransportAction =
+  | { readonly kind: "pause" }
+  | { readonly kind: "resume" }
+  | { readonly kind: "seek"; readonly toMs: number }
+  | { readonly kind: "goLive" }
+  | { readonly kind: "catchUp" };
+
+export class LiveTransport {
+  private mode: "live" | "behind" = "live";
+
+  private pausedNow = false;
+
+  private mediaMs = 0;
+
+  private asOfMs = 0;
+
+  private readonly settle: StepSettle;
+
+  private clockMs = 0;
+
+  constructor(
+    readonly block: AiringBlock,
+    private readonly timings: StepTimings = DEFAULT_STEP_TIMINGS,
+  ) {
+    this.settle = new StepSettle(timings, () => this.clockMs);
+  }
+
+  get behind(): boolean {
+    return this.mode === "behind";
+  }
+
+  get paused(): boolean {
+    return this.pausedNow;
+  }
+
+  /** Where the media is at `nowMs`: the player's position when it says, else the last known one moved on while playing. */
+  mediaAt(nowMs: number, playerMs: number | null): number {
+    if (playerMs !== null) return playerMs;
+    if (this.mode === "live") return TransportMath.liveMs(this.block, nowMs);
+    if (this.pausedNow) return this.mediaMs;
+    return this.mediaMs + (nowMs - this.asOfMs);
+  }
+
+  /** How far behind live the viewer is at `nowMs` (0 while live). */
+  behindMs(nowMs: number, playerMs: number | null): number {
+    if (this.mode === "live") return 0;
+    return TransportMath.behindMs(
+      TransportMath.liveMs(this.block, nowMs),
+      this.mediaAt(nowMs, playerMs),
+    );
+  }
+
+  /** Play/Pause: pause holds the picture (the viewer is now behind); play carries on from the paused place. */
+  toggle(nowMs: number, playerMs: number | null): TransportAction[] {
+    const media = this.mediaAt(nowMs, playerMs);
+    this.at(media, nowMs);
+    if (this.pausedNow) {
+      this.pausedNow = false;
+      return [{ kind: "resume" }];
+    }
+    this.mode = "behind";
+    this.pausedNow = true;
+    return [{ kind: "pause" }];
+  }
+
+  /** A Back or Ahead press (`repeat` for a held key's repeat). Ahead while live and playing does nothing. */
+  stepKey(
+    direction: SeekDirection,
+    nowMs: number,
+    playerMs: number | null,
+    repeat = false,
+  ): TransportAction[] {
+    if (direction === "ahead" && this.mode === "live" && !this.pausedNow) {
+      return [];
+    }
+    this.clockMs = nowMs;
+    if (!this.settle.key(repeat, nowMs)) return [];
+    const pending = this.settle.target;
+    const fromMs =
+      pending !== null ? pending.toMs : this.mediaAt(nowMs, playerMs);
+    const liveMs = TransportMath.liveMs(this.block, nowMs);
+    const toMs = TransportMath.step(
+      fromMs,
+      direction,
+      this.timings,
+      this.block,
+      liveMs,
+    );
+    this.settle.aim(
+      toMs,
+      direction === "ahead" &&
+        TransportMath.reachesLive(
+          toMs,
+          liveMs,
+          TransportMath.cutMs(this.block),
+        ),
+    );
+    return [];
+  }
+
+  /** The step key came up: the steps settle into one seek (or, at live, a goLive) when due. */
+  stepReleased(nowMs: number): TransportAction[] {
+    this.clockMs = nowMs;
+    return this.settle.released() ? this.settleNow(nowMs) : [];
+  }
+
+  /** A clock tick: a settle that fell due, and the catch-up when a behind play reaches the block's cut. */
+  tick(nowMs: number, playerMs: number | null): TransportAction[] {
+    this.clockMs = nowMs;
+    if (this.settle.isDue()) return this.settleNow(nowMs);
+    if (
+      this.mode === "behind" &&
+      !this.pausedNow &&
+      this.mediaAt(nowMs, playerMs) >= TransportMath.cutMs(this.block)
+    ) {
+      return [{ kind: "catchUp" }];
+    }
+    return [];
+  }
+
+  /** "Paused · N min behind" or "Behind live · N min behind" while behind; "" while live. */
+  line(nowMs: number, playerMs: number | null): string {
+    if (this.mode !== "behind") return "";
+    const minutes = Math.floor(this.behindMs(nowMs, playerMs) / 60_000);
+    const text = this.pausedNow ? "Paused" : "Behind live";
+    return minutes >= 1 ? `${text} · ${minutes} min behind` : text;
+  }
+
+  private settleNow(nowMs: number): TransportAction[] {
+    const target = this.settle.take();
+    if (target === null) return [];
+    if (target.live) {
+      this.mode = "live";
+      this.pausedNow = false;
+      return [{ kind: "goLive" }];
+    }
+    this.mode = "behind";
+    this.at(target.toMs, nowMs);
+    return [{ kind: "seek", toMs: target.toMs }];
+  }
+
+  private at(mediaMs: number, nowMs: number): void {
+    this.mediaMs = mediaMs;
+    this.asOfMs = nowMs;
+  }
+}
