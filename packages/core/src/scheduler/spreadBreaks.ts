@@ -119,14 +119,19 @@ function points(end: SpreadEnd, k: number): bigint[] {
   return [...chosen].sort((a, b) => a - b).map((it) => end.runEnds[it]);
 }
 
-// True when an unchosen run end lies strictly between run end [j] and every chosen one.
+// True when an unchosen run end lies strictly between run end [j] and every chosen one. Equivalent to the Kotlin's
+// check against every chosen index, in O(k) and with no allocation: when the nearest chosen index on a side is at least
+// two away, the index next to [j] on that side is unchosen and lies between [j] and every chosen index on that side;
+// when it is adjacent, nothing lies between [j] and it. (A run count in the tens of thousands is possible from library
+// data, so the per-candidate cost matters.)
 function separated(j: number, chosen: readonly number[]): boolean {
-  return chosen.every((q) => {
-    const low = Math.min(j, q);
-    const high = Math.max(j, q);
-    const chosenBetween = chosen.filter((c) => c > low && c < high).length;
-    return high - low - 1 - chosenBetween >= 1;
-  });
+  let below = -1;
+  let above = -1;
+  for (const q of chosen) {
+    if (q < j && (below < 0 || q > below)) below = q;
+    if (q > j && (above < 0 || q < above)) above = q;
+  }
+  return (below < 0 || j - below >= 2) && (above < 0 || above - j >= 2);
 }
 
 /**
@@ -227,7 +232,9 @@ function emitBreak(
 ): bigint {
   let cursor = at;
   const programmes = plan.units[index].flat();
-  if (index === plan.points.length - 1) programmes.push(...plan.fill);
+  // A plain loop, not push(...fill): the fill can hold tens of thousands of items, past Hermes' argument limit.
+  if (index === plan.points.length - 1)
+    for (const item of plan.fill) programmes.push(item);
   const card = plan.cards[index];
   const cardFirst = !end.wraps && card >= MIN_CARD_MS;
   if (cardFirst && card > 0n) {

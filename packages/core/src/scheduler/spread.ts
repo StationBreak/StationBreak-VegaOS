@@ -171,7 +171,9 @@ export class SpreadEnd {
 
   // The end of the run [a] aired in: an entry of runEnds for the regular layout's airings, its own end otherwise.
   private runEnd(airing: PastAiring): bigint {
-    if (airing.endMs <= this.start) return airing.endMs;
+    // No run end (no run fitted): its own end, never a read past the list.
+    if (airing.endMs <= this.start || this.runEnds.length === 0)
+      return airing.endMs;
     let low = 0;
     let high = this.runEnds.length - 1;
     while (low < high) {

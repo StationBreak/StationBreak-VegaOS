@@ -9,7 +9,7 @@ import type {
   FilmCollections,
   ScheduleItem,
 } from "../model/types";
-import { SLATE, epochMs } from "../model/schedule";
+import { SLATE, epochMs, isAirable } from "../model/schedule";
 import type {
   ScheduleBlock,
   SchedulerSettings,
@@ -58,6 +58,14 @@ export function layoutTail(
   }
   if (!pastAirings.every((airing) => aired.has(airing.item.id))) {
     throw new ModelError("Every past airing must be in aired");
+  }
+  // Port guards (the reference leaves both to the caller): a past airing ends by `fromMs` (it is in the past), and the
+  // pool is the day's airable pool, as `buildDay`'s is, so the spread's best fit never meets a runtime under a second.
+  if (!pastAirings.every((airing) => airing.endMs <= fromMs)) {
+    throw new ModelError("A past airing must end by the start of the tail");
+  }
+  if (!pool.every((item) => isAirable(settings, item.runtimeMs, item.kind))) {
+    throw new ModelError("The tail's pool must be the day's airable pool");
   }
   const groups = groupRulesOf(films, weights);
   const full = cycle(settings, pool, seedN(settings.seed, n), groups);

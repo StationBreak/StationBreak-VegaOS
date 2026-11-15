@@ -108,7 +108,8 @@ export function layout(
   const runEnds: bigint[] = [];
   const spreads = settings.leftover === "Spread";
   const aired: PastAiring[] = [];
-  if (spreads) aired.push(...pastAirings);
+  // Plain loops, not push(...): these lists can be long enough to pass Hermes' argument limit.
+  if (spreads) for (const airing of pastAirings) aired.push(airing);
   let cursor = dayStart;
   let index = startRun;
   let started = 0;
@@ -147,7 +148,7 @@ export function layout(
   }
   if (unstarted >= 0) {
     const filled = fillEnd(settings, cycle, unstarted, cursor, dayEnd, groups);
-    blocks.push(...filled);
+    for (const block of filled) blocks.push(block);
     cursor = filled.length > 0 ? filled[filled.length - 1].endMs : cursor;
   }
   if (cursor < dayEnd) blocks.push(slate(cursor, dayEnd));
@@ -171,7 +172,7 @@ function spreadEnd(
   dayEnd: bigint,
 ): readonly ScheduleBlock[] {
   const items: ScheduleItem[] = [];
-  for (const run of cycle) items.push(...run.items);
+  for (const run of cycle) for (const item of run.items) items.push(item);
   let firstItem = 0;
   for (let index = 0; index < unstarted; index++) {
     firstItem += cycle[index].items.length;
