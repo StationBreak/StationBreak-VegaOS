@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import type { ChannelId } from "@stationbreak/core/src/model/channelId";
+import {
+  itemId as toItemId,
+  type ItemId,
+  type MediaSourceId,
+  type PlaySessionId,
+} from "@stationbreak/core/src/model/ids";
+import type { PlayMethod } from "@stationbreak/core/src/model/playback";
+import type { PlaybackReporter } from "./playbackReporter";
+import { Visiting } from "./visiting";
+import type { AiringKey } from "./watchLedger";
+
+/** What a server stream tells the reporter about itself (the reference's ReportFacts): its source, play session and method. */
+export interface ReportFacts {
+  readonly sourceId: MediaSourceId;
+  readonly playSessionId: PlaySessionId | null;
+  readonly playMethod: PlayMethod;
+  /** The item's runtime in ms, for mark-played; null when unknown. */
+  readonly runtime: number | null;
+}
+
+interface Block {
+  readonly key: AiringKey;
+  readonly item: ItemId;
+  readonly offsetMs: number;
+  readonly tunedAt: number;
+  facts: ReportFacts | null;
+}
+
+/**
+ * The live screen's side of playback reporting (the reference's Sitting.holdReporting, simplified to this port's live
+ * screen): one sitting per live screen, one visit per block played from the server. A block's visit opens when its
+ * picture first plays, goes on across a failed play and its retry (Visiting), and is left when the screen moves to
+ * another block, a slate or off air, or goes. Slates, off-air and the synthetic stream report nothing: they never call
+ * `described` with facts. Every method only queues work on the reporter; none waits on the network.
+ */
+export class LiveReporting {
+  private visiting: Visiting;
+
+  private block: Block | null = null;
+
+  constructor(
+    private readonly reporter: PlaybackReporter | null,
+    private readonly now: () => number = () => Date.now(),
+    private readonly sittingId = 1,
+  ) {
+    this.visiting = new Visiting(reporter);
+  }
+
+  /** The live screen opened: a new sitting (the 30 s dwell starts from here). */
+  start(): void {
+    this.reporter?.sittingStarted(this.sittingId);
+  }
+
+  /** A block of `channel` is being tuned, `offsetMs` into item `id`: the block before it is left. */
+  tuned(
+    channel: number,
+    blockStartMs: number,
+    id: string,
+    offsetMs: number,
+  ): void {
+    this.leave();
+    let item: ItemId;
+    try {
+      item = toItemId(id);
+    } catch {
+      return;
+    }
+    const channelId: ChannelId = {
+      idKind: "ChannelId",
+      value: String(channel),
+    };
+    this.block = {
+      key: { channelId, blockStartMs, itemId: item },
+      item,
+      offsetMs: Math.max(0, offsetMs),
+      tunedAt: this.now(),
+      facts: null,
+    };
+  }
+
+  /** The stream for the block being tuned was described; `facts` is absent for a stream that is not reported. */
+  described(facts: ReportFacts | undefined): void {
+    if (this.block !== null) this.block.facts = facts ?? null;
+  }
+
+  /** The picture plays (first play, or a retry after a failure): the visit opens or goes on. */
+  playing(): void {
+    const block = this.block;
+    if (block === null || block.facts === null) return;
+    const facts = block.facts;
+    const fromMs = block.offsetMs + Math.max(0, this.now() - block.tunedAt);
+    this.visiting.playing(fromMs, (r) =>
+      r.visit(
+        this.sittingId,
+        block.key,
+        {
+          itemId: block.item,
+          sourceId: facts.sourceId,
+          playSessionId: facts.playSessionId,
+          playMethod: facts.playMethod,
+          runtime: facts.runtime,
+        },
+        fromMs,
+      ),
+    );
+  }
+
+  /** The play failed: the time until it plays again is not watched time. */
+  failed(): void {
+    this.visiting.failedPlay();
+  }
+
+  /** The block is left (a slate, off air, or before the next block). */
+  leave(): void {
+    this.visiting.leave();
+    this.visiting = new Visiting(this.reporter);
+    this.block = null;
+  }
+
+  /** The live screen goes: the visit is left and the reporter drains its last calls on its own. */
+  close(): void {
+    this.leave();
+    this.reporter?.close();
+  }
+}

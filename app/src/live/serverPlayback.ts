@@ -169,6 +169,13 @@ export class ServerPlaybackSource implements PlaybackSource {
       // The buffer is opened for the tracks the init segment really has (video only, or video and audio).
       sourceBufferType: sourceBufferChoiceFor,
       startOffsetMs: Math.max(0, offsetMs),
+      // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
+      report: {
+        sourceId: source.id,
+        playSessionId,
+        playMethod: "Transcode",
+        runtime: source.runtime === null ? null : Number(source.runtime),
+      },
     };
   }
 

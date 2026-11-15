@@ -23,6 +23,8 @@ import {
   watchSessions,
 } from "./session";
 import { SignInScreen } from "./signin";
+import { PlaybackReporter } from "./live/report/playbackReporter";
+import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
 import { trace } from "./debugTrace";
 import {
@@ -98,7 +100,7 @@ async function loadFrom(
 // The live screen with what it plays, made once per lineup.
 const LiveRoute = (props: {
   run: LineupResult;
-  media: ServerMedia;
+  media: ServerMedia & ReportServer;
   holder: SessionHolder;
   /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
   onSessionExpired: () => void;
@@ -110,10 +112,19 @@ const LiveRoute = (props: {
     () => playbackFor(run, media, holder, onSessionExpired),
     [run, media, holder, onSessionExpired],
   );
+  // Playback reporting (ADR-0018) for the signed-in server's lineup only; made once per live screen and closed by it.
+  const reporter = useMemo(() => {
+    const session = holder.current();
+    if (run.source !== "server" || session === null) return null;
+    return new PlaybackReporter(media, session, undefined, undefined, () => {
+      // The reporter's lines are fixed labels and positions only; nothing is logged in a release build.
+    });
+  }, [run, media, holder]);
   return (
     <LiveScreen
       run={run}
       playback={playback}
+      reporter={reporter}
       testStream={run.source === "synthetic" && DEBUG_BUILD}
       onExit={props.onExit}
       onDebugResults={props.onDebugResults}

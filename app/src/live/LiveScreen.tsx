@@ -12,6 +12,8 @@ import {
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
 import { Guide } from "../guide/Guide";
+import { LiveReporting } from "./report/liveReporting";
+import type { PlaybackReporter } from "./report/playbackReporter";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
 import { backFromLive } from "./liveBack";
@@ -54,6 +56,8 @@ export interface LiveScreenProps {
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
   readonly testStream?: boolean;
+  /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
+  readonly reporter?: PlaybackReporter | null;
 }
 
 type Status =
@@ -116,6 +120,12 @@ export function LiveScreen(props: LiveScreenProps) {
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
 
+  // One sitting per live screen; the reporter outlives every tune and is closed when the screen goes.
+  const reporting = useRef<LiveReporting | null>(null);
+  if (reporting.current === null) {
+    reporting.current = new LiveReporting(props.reporter ?? null);
+  }
+
   const controller = useRef<PlayerController<VideoPlayer> | null>(null);
   if (controller.current === null) {
     controller.current = new PlayerController<VideoPlayer>({
@@ -126,9 +136,13 @@ export function LiveScreen(props: LiveScreenProps) {
       onError: (kind) => {
         // Tuning the same channel again is a retry.
         airing.current = null;
+        reporting.current?.failed();
         setStatus(cardFor(kind, debugBuild));
       },
-      onPlaying: () => setStatus({ kind: "playing" }),
+      onPlaying: () => {
+        reporting.current?.playing();
+        setStatus({ kind: "playing" });
+      },
       attachDelayMs: SURFACE_ATTACH_MS,
       watchdogMs: debugBuild ? 10000 : undefined,
     });
@@ -186,6 +200,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
       if (air.kind === "offAir" || air.kind === "slate") {
         airing.current = null;
+        reporting.current?.leave();
         controller.current?.stop();
         setStatus({
           kind: "card",
@@ -193,6 +208,12 @@ export function LiveScreen(props: LiveScreenProps) {
         });
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
+        reporting.current?.tuned(
+          number,
+          air.blockStartMs,
+          air.itemId,
+          air.offsetMs,
+        );
         setStatus({ kind: "loading" });
         source.describe(air.itemId, air.offsetMs).then(
           (target) => {
@@ -202,6 +223,7 @@ export function LiveScreen(props: LiveScreenProps) {
               controller.current?.stop();
               setStatus({ kind: "card", text: CARD_TEXT.none });
             } else {
+              reporting.current?.described(target.report);
               controller.current?.start(target);
             }
           },
@@ -244,6 +266,11 @@ export function LiveScreen(props: LiveScreenProps) {
     );
   }
 
+  // The reporting sitting starts once, when the screen opens.
+  useEffect(() => {
+    reporting.current?.start();
+  }, []);
+
   // Tune the first channel when the screen opens.
   useEffect(() => {
     const first = firstChannel(latest.current.days);
@@ -265,6 +292,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       flip?.cancel();
       ctl?.stop();
+      reporting.current?.close();
     };
   }, []);
 
