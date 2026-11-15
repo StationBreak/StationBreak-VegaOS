@@ -1,3 +1,4 @@
+import type { ReportFacts } from "./report/liveReporting";
 // What the player is told to play for a programme. The one seam between "which item, how far in" (the schedule) and
 // "which bytes" (a test stream, or the server). No React or Vega imports.
 //
@@ -46,6 +47,8 @@ export type PlaybackTarget =
       readonly sourceBufferType: string | SourceBufferFromInit;
       /** Where in the media to start the picture. */
       readonly startOffsetMs: number;
+      /** What playback reporting needs of a server stream (ADR-0018); absent for a stream that is not reported. */
+      readonly report?: ReportFacts;
     }
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
