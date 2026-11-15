@@ -1,0 +1,187 @@
+import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import type { LineupChannel } from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  channelIdentityOf,
+  channelTagsOf,
+  minutesUntil,
+  onNowNextLine,
+  onNowText,
+  PLAYS_LEFTOVERS,
+  tagLineOf,
+  type ChannelIdentity,
+} from "./channelBox";
+import { buildGuideModel } from "./guideModel";
+import { BREAK_SPEC, dayOf, inputOf, MIN, T0 } from "./testFixtures";
+
+// Ported from the reference's ChannelBoxTextTest.kt (the parts the port has: no custom channel's plays row).
+
+const starter = (over: Partial<ChannelIdentity> = {}): ChannelIdentity => ({
+  kind: "starter",
+  kid: false,
+  ceiling: null,
+  personality: "Comfort comedies, all day.",
+  ...over,
+});
+const clock = (ms: number) => `t+${(ms - T0) / MIN}`;
+
+describe("tagLineOf", () => {
+  it("is a starter's personality, without quotation marks", () => {
+    expect(tagLineOf(starter({ personality: " “Westerns.” " }))).toEqual({
+      text: "Westerns.",
+      personality: true,
+    });
+  });
+
+  it("is the sheet's words for a leftovers channel", () => {
+    expect(
+      tagLineOf({
+        kind: "leftovers",
+        kid: false,
+        ceiling: null,
+        personality: null,
+      }),
+    ).toEqual({ text: PLAYS_LEFTOVERS, personality: false });
+  });
+
+  it("is null when there is nothing to say", () => {
+    expect(
+      tagLineOf({
+        kind: "custom",
+        kid: false,
+        ceiling: null,
+        personality: null,
+      }),
+    ).toBeNull();
+    expect(tagLineOf(starter({ personality: ' "" ' }))).toBeNull();
+  });
+});
+
+describe("channelTagsOf", () => {
+  it("leads a kids channel with its ceiling, then the kind", () => {
+    expect(channelTagsOf(starter({ kid: true, ceiling: "PG" }))).toEqual([
+      "KIDS · UP TO PG",
+      "BUILT-IN",
+    ]);
+    expect(channelTagsOf(starter({ kid: true }))).toEqual(["KIDS", "BUILT-IN"]);
+  });
+
+  it("names the kind of a grown-up channel only", () => {
+    expect(channelTagsOf(starter())).toEqual(["BUILT-IN"]);
+    expect(
+      channelTagsOf({
+        kind: "custom",
+        kid: false,
+        ceiling: null,
+        personality: null,
+      }),
+    ).toEqual(["CUSTOM"]);
+    expect(
+      channelTagsOf({
+        kind: "leftovers",
+        kid: false,
+        ceiling: null,
+        personality: null,
+      }),
+    ).toEqual(["LEFTOVERS"]);
+  });
+});
+
+describe("minutesUntil", () => {
+  it("cuts both ends to the minute, at least 1 until the end, then 0", () => {
+    expect(minutesUntil(T0 + 22 * MIN + 40_000, T0 + 59_000)).toBe(22);
+    expect(minutesUntil(T0 + 10_000, T0)).toBe(1);
+    expect(minutesUntil(T0, T0)).toBe(0);
+  });
+});
+
+describe("onNowNextLine", () => {
+  const row = (specs: Parameters<typeof dayOf>[1]) =>
+    buildGuideModel(inputOf([dayOf(7, specs)])).rows[0].cells;
+
+  it("says what is on, the minutes left and what is next", () => {
+    const line = onNowNextLine(
+      row([
+        [0, 30, "a"],
+        [30, 60, "b"],
+      ]),
+      T0 + 10 * MIN,
+      clock,
+    );
+    expect(line).not.toBeNull();
+    expect(onNowText(line!)).toBe(
+      "On now: Title a · 20 min left · Next: Title b at t+30",
+    );
+  });
+
+  it("passes over breaks for Next and words slates, breaks and gone items as the grid does", () => {
+    const cells = row([
+      [0, 30, BREAK_SPEC],
+      [30, 35, BREAK_SPEC],
+      [35, 60, null],
+      [60, 90, "gone"],
+    ]);
+    expect(onNowNextLine(cells, T0 + 10 * MIN, clock)).toEqual({
+      onNow: "On now: Station break",
+      minutesLeft: "20 min left",
+      next: "Next: Off air at t+35",
+    });
+    expect(onNowNextLine(cells, T0 + 40 * MIN, clock)?.next).toBe(
+      "Next: Unavailable at t+60",
+    );
+  });
+
+  it("leaves Next out when nothing follows, and is null when nothing airs", () => {
+    const cells = row([[0, 30, "a"]]);
+    expect(onNowNextLine(cells, T0 + 10 * MIN, clock)?.next).toBeNull();
+    expect(onNowNextLine(cells, T0 + 40 * MIN, clock)).toBeNull();
+  });
+});
+
+describe("channelIdentityOf", () => {
+  const channel = (source: LineupChannel["source"], number: number) =>
+    ({
+      id: { idKind: "ChannelId", value: "ch" },
+      defaultNumber: number,
+      numberOverride: null,
+      source,
+    }) as unknown as LineupChannel;
+
+  it("reads a starter's personality, kids band and ceiling from the catalog", () => {
+    const kidRecipe = StarterCatalog.recipes.find((r) => r.band === "kids")!;
+    const identity = channelIdentityOf(
+      channel(
+        {
+          kind: "starter",
+          recipeKey: kidRecipe.key,
+        } as LineupChannel["source"],
+        kidRecipe.number,
+      ),
+      StarterCatalog,
+    );
+    expect(identity).toEqual({
+      kind: "starter",
+      kid: true,
+      ceiling: kidRecipe.maxRating,
+      personality: kidRecipe.personality,
+    });
+  });
+
+  it("gives a leftovers channel no personality and a custom one neither", () => {
+    const left = StarterCatalog.leftovers[0];
+    expect(
+      channelIdentityOf(
+        channel(
+          { kind: "leftovers", recipeKey: left.key, maxRating: null },
+          left.number,
+        ),
+        StarterCatalog,
+      )?.personality,
+    ).toBeNull();
+    expect(
+      channelIdentityOf(
+        channel({ kind: "custom" } as LineupChannel["source"], 900),
+        StarterCatalog,
+      ),
+    ).toEqual({ kind: "custom", kid: false, ceiling: null, personality: null });
+  });
+});
