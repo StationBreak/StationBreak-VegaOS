@@ -309,7 +309,7 @@ function foldTitle(title: Title): FoldedTitle {
 }
 
 // The anime rule: an anime-only channel keeps only anime; a grown-up channel that is not anime-only drops it.
-function admits(channel: CurationChannel, title: Title): boolean {
+export function admits(channel: CurationChannel, title: Title): boolean {
   const anime = title.format === "anime";
   if (channel.recipe.theme?.animeOnly === true) return anime;
   if (!channel.kid) return !anime;
