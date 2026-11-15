@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { RuleItem, RuleSeries } from "../model/types";
 import { ruleItemFoldedGenres, ruleSeriesFoldedGenres } from "../model/types";
-import { isBlank, trimWhitespace } from "../model/kotlinText";
+import { trimWhitespace } from "../model/kotlinText";
+import { decisiveRating, isRatingAbsent } from "./episodeRating";
 import { normaliseRating } from "../rules/rating";
 
 /** The distance from an ASCII capital to its small letter, `'a' - 'A'`. */
@@ -41,10 +42,11 @@ export function animatedFamilyHolds(
 ): boolean {
   const seriesGenres = series === null ? null : ruleSeriesFoldedGenres(series);
   if (!genresHold(ruleItemFoldedGenres(entry), seriesGenres)) return false;
-  const own = entry.officialRating;
-  const seriesRating = series === null ? null : series.officialRating;
-  const effective = own === null || isBlank(own) ? seriesRating : own;
-  return ratingPasses(effective) && ratingPasses(seriesRating);
+  // kid-hold-5: a known series' rating decides when present and the entry's own is ignored; a known series with no
+  // rating leaves the entry's own to decide (the Farscape guard).
+  const decisive =
+    series === null ? entry.officialRating : decisiveRating(entry, series);
+  return ratingPasses(decisive);
 }
 
 /** The signal on `series` alone. */
@@ -77,8 +79,9 @@ function contains(folded: readonly string[], name: string): boolean {
 }
 
 function ratingPasses(rating: string | null): boolean {
-  if (rating === null || isBlank(rating)) return true;
+  if (rating === null || isRatingAbsent(rating)) return true;
   const name = normaliseRating(rating);
+  // trimWhitespace below only matches the NR spellings (kept from kid-hold-3); it never decides absent.
   if (name !== null) return RATINGS.has(name);
   return UNRATED_SPELLINGS.has(upperAscii(trimWhitespace(rating)));
 }

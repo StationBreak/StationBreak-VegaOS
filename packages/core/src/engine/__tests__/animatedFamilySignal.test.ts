@@ -6,17 +6,18 @@ import {
 } from "../animatedFamilySignal";
 import { episode, idOf, movie, series } from "../../testing/snapshots";
 
-// Issue #39: blank and trim follow Kotlin's Char.isWhitespace, which counts the no-break spaces (U+00A0, U+2007,
-// U+202F) on the JVM. The reference's kid-hold-3 already behaves this way; these pin the port to it, so the version
-// name stays kid-hold-3.
+// kid-hold-5 reads a rating as absent only when it is null or made only of U+0020 spaces (isRatingAbsent). A no-break
+// space (U+00A0, U+2007, U+202F), a tab or an ideographic space makes a rating present, off the rating ladder, so the
+// animated-family signal fails on it. Issue #39's Kotlin-whitespace rule for absence is gone; the unrated-spelling
+// trim still removes every kind of whitespace.
 const NBSP = String.fromCharCode(0x00a0);
 const FIGURE_SPACE = String.fromCharCode(0x2007);
 const NARROW_NBSP = String.fromCharCode(0x202f);
 const ANIMATED_FAMILY = ["Animation", "Family"];
 
-describe("animated-family signal: Kotlin whitespace (#39)", () => {
+describe("animated-family signal: kid-hold-5 reads absent as spaces only", () => {
   test.each([NBSP, FIGURE_SPACE, NARROW_NBSP])(
-    "a rating of only a no-break space (%j) is blank, so the episode falls back to its series rating",
+    "a rating of only a no-break space (%j) on the episode lets a rated series decide",
     (space) => {
       const kidSeries = series(idOf(1), {
         rating: "TV-Y",
@@ -37,21 +38,35 @@ describe("animated-family signal: Kotlin whitespace (#39)", () => {
   );
 
   test.each([NBSP, FIGURE_SPACE, NARROW_NBSP])(
-    "a rating of only a no-break space (%j) passes as no rating",
+    "a rating of only a no-break space (%j) is present and off the ladder, so the signal fails",
     (space) => {
       expect(
         animatedFamilyHolds(
           movie(idOf(20), { rating: space, genres: ANIMATED_FAMILY }),
           null,
         ),
-      ).toBe(true);
+      ).toBe(false);
       expect(
         animatedFamilyHoldsForSeries(
           series(idOf(21), { rating: space, genres: ANIMATED_FAMILY }),
         ),
-      ).toBe(true);
+      ).toBe(false);
     },
   );
+
+  test("a rating of only U+0020 spaces is absent, so the signal still passes", () => {
+    expect(
+      animatedFamilyHolds(
+        movie(idOf(22), { rating: "  ", genres: ANIMATED_FAMILY }),
+        null,
+      ),
+    ).toBe(true);
+    expect(
+      animatedFamilyHoldsForSeries(
+        series(idOf(23), { rating: "   ", genres: ANIMATED_FAMILY }),
+      ),
+    ).toBe(true);
+  });
 
   test.each([NBSP, FIGURE_SPACE, NARROW_NBSP])(
     "an unrated spelling padded with a no-break space (%j) trims to unrated",

@@ -15,7 +15,7 @@ import type { Pool } from "../pool";
 import { evaluatePool } from "../poolEvaluator";
 import { POOL_GROWN_UP, POOL_KIDS_ONLY } from "../poolPolicy";
 
-// Ported from PoolEvaluatorGrownUpHoldTest.kt. The grown-up hold of `grown-up-hold-2` (ADR-0020 addendum): a grown-up
+// Ported from PoolEvaluatorGrownUpHoldTest.kt. The grown-up hold of `grown-up-hold-4` (ADR-0020 addendum): a grown-up
 // pool drops only what a kid channel could take (made for kids and within the widest kid ceiling); the rest stays
 // (option C).
 

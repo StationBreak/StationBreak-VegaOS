@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 // Ported from KidHold4Test.kt. `kid-hold-4` and `grown-up-hold-3` (ADR-0026): the kid studio list is matched by
 // studio fold 2 key, against `docs/rules-format/vectors/kid-hold-4.json`. Invented names only.
+//
+// The `kidHold4` and `grownUpHold3Drops` answers are asserted against the CURRENT isMadeForKids and dropsFromGrownUp
+// (`kid-hold-5`, `grown-up-hold-4`), on purpose: those versions keep studio fold 2 unchanged, and no row here has an
+// episode whose own rating differs from its series', so the series-rating rule of `kid-hold-5` cannot change an
+// answer.
 
 import { foldStudioNames } from "../../model/nameFold";
 import { studioKey2 } from "../../model/studioFold2";
@@ -92,6 +97,11 @@ describe("KidHold4", () => {
 
   it.each(cases)("$name", (kase) => {
     const { entry, show } = entryOf(kase);
+    // kid-hold-5 judges an episode of a rated series on the series' rating alone, so the answers below stay true
+    // under it only while an episode's own rating equals its series' rating.
+    if (show !== null && kase.kind === "episode") {
+      expect(entry.officialRating).toBe(show.officialRating);
+    }
     expect(entry.genres.length === 0 && !isAnimatedFamily(entry, show)).toBe(
       true,
     );
