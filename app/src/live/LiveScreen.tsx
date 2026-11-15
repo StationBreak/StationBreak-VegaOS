@@ -130,6 +130,7 @@ export function LiveScreen(props: LiveScreenProps) {
       },
       onPlaying: () => setStatus({ kind: "playing" }),
       attachDelayMs: SURFACE_ATTACH_MS,
+      watchdogMs: debugBuild ? 10000 : undefined,
     });
   }
 

@@ -15,7 +15,7 @@ describe("traceLine", () => {
     expect(traceLine(false, "signin:start")).toBeNull();
   });
 
-  it("drops anything that is not a short lower-case word or a whole number", () => {
+  it("drops a line whose stage is not a word, and marks any other bad field invalid", () => {
     for (const bad of [
       "http://192.168.0.20",
       "192.168.0.20",
@@ -28,9 +28,15 @@ describe("traceLine", () => {
       "a\nb",
     ]) {
       expect(traceLine(true, bad)).toBeNull();
-      expect(traceLine(true, "focus", bad)).toBeNull();
+      expect(traceLine(true, "focus", bad)).toBe(
+        "[sb-debug] focus kind=invalid",
+      );
     }
-    expect(traceLine(true, "load:done", undefined, 1.5)).toBeNull();
-    expect(traceLine(true, "load:done", undefined, Number.NaN)).toBeNull();
+    expect(traceLine(true, "load:done", undefined, 1.5)).toBe(
+      "[sb-debug] load:done n=invalid",
+    );
+    expect(traceLine(true, "load:done", undefined, Number.NaN)).toBe(
+      "[sb-debug] load:done n=invalid",
+    );
   });
 });

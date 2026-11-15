@@ -9,7 +9,14 @@ const slug = (label: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 34);
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type {
   QuickConnectRun,
   QuickConnectView,
@@ -132,12 +139,24 @@ export const SignInScreen = ({
         password,
         cleartextConfirmation: confirmationToSend(typed, pending),
       });
-    } catch {
-      // No detail: a thrown value could hold something that must not be shown.
+    } catch (thrown) {
+      // No detail: a thrown value could hold something that must not be shown (the debug trace names its class only).
+      trace(
+        "signin:thrown-screen",
+        thrown instanceof Error ? thrown.name.toLowerCase() : typeof thrown,
+      );
       outcome = null;
     }
     // The screen may be gone (signed in, Back): nothing to update, and nothing of it is kept.
     if (!mounted.current) return;
+    trace(
+      "signin:outcome",
+      outcome === null
+        ? "none"
+        : outcome.ok
+          ? "ok"
+          : outcome.kind.toLowerCase(),
+    );
     const settled = settle(typed, addressNow.current, outcome);
     trace(
       "signin:result",
@@ -166,7 +185,8 @@ export const SignInScreen = ({
   };
 
   return (
-    <View style={styles.screen}>
+    // Scrolls, so a focused control below the fold (the buttons, under the debug note) comes into view.
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>StationBreak</Text>
       <Text style={styles.text}>Sign in to your Jellyfin server</Text>
       {debugBuild && (
@@ -261,7 +281,7 @@ export const SignInScreen = ({
           onPress={onDemo}
         />
       </View>
-    </View>
+    </ScrollView>
   );
 };
 
@@ -332,7 +352,8 @@ const Button = (props: {
 };
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#101418", padding: 48 },
+  screen: { flex: 1, backgroundColor: "#101418" },
+  content: { padding: 48 },
   title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
   text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
   field: { marginBottom: 12, maxWidth: 900 },
@@ -349,11 +370,13 @@ const styles = StyleSheet.create({
   focused: { borderColor: "#ffffff", backgroundColor: "#243040" },
   debug: { color: "#ffcc33", fontSize: 22, marginBottom: 12, maxWidth: 900 },
   error: { color: "#ff8080", fontSize: 24, marginVertical: 12, maxWidth: 900 },
-  buttons: { flexDirection: "row" },
+  // One above the other: Down from Password reaches Sign in first, then Quick Connect, then the demo data (a row let the
+  // D-pad's nearest-control rule skip Sign in on a Fire TV stick).
+  buttons: { flexDirection: "column", alignItems: "flex-start" },
   button: {
     paddingVertical: 12,
     paddingHorizontal: 28,
-    marginRight: 24,
+    marginBottom: 16,
     backgroundColor: "#1b232c",
     borderWidth: 3,
     borderColor: "transparent",

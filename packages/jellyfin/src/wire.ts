@@ -4,6 +4,7 @@ import {
   AccessToken,
   QuickConnectSecret,
   canonicalIdOrNull,
+  decodeUtf8Strict,
   failure,
   normaliseId,
   ok,
@@ -59,16 +60,13 @@ export function passwordBody(
   username: string,
   password: Uint8Array,
 ): string | null {
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      password,
-    );
-  } catch {
-    return null;
-  }
+  const text = decodeUtf8Strict(password);
+  if (text === null) return null;
   return `{"Username":${jsonQuote(username)},"Pw":${jsonQuote(text)}}`;
 }
+
+// Re-exported for this package's tests and callers; the implementation lives in core.
+export { decodeUtf8Strict };
 
 function malformed(): MediaServerError {
   return { kind: "NotJellyfin", causes: [] };

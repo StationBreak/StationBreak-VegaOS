@@ -1,5 +1,10 @@
 import { FeederError, runFeeder, type FeederSink } from "./hlsFeeder";
 import type { PlaybackTarget, SourceBufferChoice } from "../playbackSource";
+import { trace } from "../../debugTrace";
+
+// An error's class as a trace word ("typeerror"), never its message.
+const errorClass = (e: unknown): string =>
+  e instanceof Error ? e.name.toLowerCase() : typeof e;
 
 // Owns one player at a time: creates it, points it at a stream through a media source fed by `runFeeder`, and releases
 // it on `stop` or when the next `start` replaces it. No React or Vega imports: the platform's player is passed in (see
@@ -52,6 +57,8 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   /** The player to draw, or null when there is none. Called on the JS thread, in order. */
   readonly onPlayer: (player: P | null) => void;
   readonly onError: (kind: PlayerErrorKind) => void;
+  /** Debug: after this long without "playing", trace the player's state once. Unset: no watchdog. */
+  readonly watchdogMs?: number;
   readonly onPlaying?: () => void;
   /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
   readonly attachDelayMs: number;
@@ -63,6 +70,8 @@ export class PlayerController<P extends PlayerLike> {
   private generation = 0;
 
   private current: P | null = null;
+
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
 
   // Starts and stops run one after another, so a player is released before the next one is made.
   private job: Promise<void> = Promise.resolve();
@@ -88,6 +97,8 @@ export class PlayerController<P extends PlayerLike> {
     const player = this.current;
     if (player === null) return;
     this.current = null;
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = null;
     this.deps.onPlayer(null);
     try {
       player.pause();
@@ -107,12 +118,15 @@ export class PlayerController<P extends PlayerLike> {
     const { platform } = this.deps;
     const player = platform.createPlayer();
     this.current = player;
+    trace("play:create");
     try {
       await player.initialize();
-    } catch {
+    } catch (e) {
+      trace("play:initfailed", errorClass(e));
       if (!stale()) this.deps.onError("player");
       return;
     }
+    trace("play:initialized");
     if (stale()) return;
     this.deps.onPlayer(player);
     await this.deps.sleep(this.deps.attachDelayMs);
@@ -121,23 +135,70 @@ export class PlayerController<P extends PlayerLike> {
     // Whether the stream the source buffer was opened for carries audio; known once the init segment is in.
     let carriesAudio = false;
     player.addEventListener("error", () => {
+      const code = (player as { error?: { code?: unknown } | null }).error
+        ?.code;
+      trace(
+        "play:error",
+        carriesAudio ? "with-audio" : "no-audio",
+        typeof code === "number" ? code : undefined,
+      );
       // UNVERIFIED: that the platform's refusal of a sound track arrives as a player error. It is the only signal there is
       // after the buffer was accepted; an error on a stream with sound is therefore reported as the sound's.
       if (!stale()) this.deps.onError(carriesAudio ? "audio" : "player");
     });
+    // Debug: what the player does after the first segment, and a note if it is still not playing after 10 s.
+    // The player type names only the events the controller needs; these debug ones go through a looser view of it.
+    const onAny = (type: string, listener: () => void): void =>
+      (
+        player as unknown as {
+          addEventListener(t: string, l: () => void): void;
+        }
+      ).addEventListener(type, listener);
+    let updates = 0;
+    onAny("waiting", () => trace("play:waiting"));
+    onAny("ended", () => trace("play:ended"));
+    onAny("timeupdate", () => {
+      updates += 1;
+      if (updates === 1 || updates % 20 === 0) {
+        trace("play:timeupdate", undefined, Math.round(player.currentTime));
+      }
+    });
+    let playing = false;
+    const watchdogMs = this.deps.watchdogMs;
+    if (watchdogMs !== undefined) {
+      if (this.watchdog !== null) clearTimeout(this.watchdog);
+      this.watchdog = setTimeout(() => {
+        if (stale() || playing) return;
+        const p = player as { readyState?: unknown; paused?: unknown };
+        trace(
+          "play:stalled",
+          p.paused === true ? "paused" : "not-paused",
+          typeof p.readyState === "number" ? p.readyState : undefined,
+        );
+        trace("play:buffered", undefined, player.buffered.length);
+      }, watchdogMs);
+    }
     player.addEventListener("playing", () => {
+      playing = true;
+      if (this.watchdog !== null) clearTimeout(this.watchdog);
+      this.watchdog = null;
+      trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
     });
 
     const mediaSource = platform.createMediaSource();
     // The event can fire inside the `src` setter (spike), so the listener goes first.
     const opened = new Promise<void>((resolve) => {
-      mediaSource.addEventListener("sourceopen", () => resolve());
+      mediaSource.addEventListener("sourceopen", () => {
+        trace("play:sourceopen");
+        resolve();
+      });
     });
     player.src = platform.createObjectUrl(mediaSource);
     try {
       player.play();
-    } catch {
+    } catch (e) {
+      trace("play:playthrew", errorClass(e));
       if (!stale()) this.deps.onError("player");
       return;
     }
@@ -156,17 +217,21 @@ export class PlayerController<P extends PlayerLike> {
           if (mediaSource.readyState !== "open") await opened;
           try {
             buffer = mediaSource.addSourceBuffer(choice.type);
+            trace("play:buffer", choice.hasAudio ? "with-audio" : "no-audio");
           } catch (e) {
+            trace("play:bufferrefused", errorClass(e));
             audioRefused = choice.hasAudio;
             throw e;
           }
         }
         const ready = buffer;
+        trace("play:append", undefined, data.byteLength);
         await new Promise<void>((resolve, reject) => {
           ready.addEventListener("updateend", () => resolve());
           try {
             ready.appendBuffer(data);
           } catch (e) {
+            trace("play:appendthrew", errorClass(e), data.byteLength);
             reject(e);
           }
         });
@@ -191,10 +256,20 @@ export class PlayerController<P extends PlayerLike> {
               1000,
         // The segments carry the media's own timestamps, so the picture starts at the offset by seeking there.
         onFirstSegment: () => {
+          trace(
+            "play:firstsegment",
+            undefined,
+            Math.round(target.startOffsetMs),
+          );
           player.currentTime = target.startOffsetMs / 1000;
         },
       });
     } catch (e) {
+      trace(
+        "play:feedfailed",
+        e instanceof FeederError ? e.kind.toLowerCase() : errorClass(e),
+        e instanceof FeederError && e.status !== null ? e.status : undefined,
+      );
       if (!stale()) {
         this.deps.onError(
           audioRefused

@@ -8,11 +8,19 @@ import {
   type ServerResult,
   type Session,
 } from "@stationbreak/core";
-import { HlsUrls, MAX_BODY_BYTES } from "@stationbreak/jellyfin";
+import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
 import type { FeederFetch, FeederResponse } from "./player/hlsFeeder";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 import { sourceBufferChoiceFor } from "./initSegment";
 import { VEGA_CAPABILITIES } from "./vegaCapabilities";
+import { trace } from "../debugTrace";
+
+// The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
+// stream decoded garbled and failed with MEDIA_ERR_DECODE (code 3) half a second after the first segment; fragmented MP4
+// was only ever measured with a forced transcode (docs in packages/jellyfin/src/hlsUrls.ts). That failure was seen before
+// the manifest declared the audio services (#96), so it may have been the missing audio sink; whether a copied stream now
+// plays is a device check in the playback matrix (#99). Until then the forced transcode is the configuration that plays.
+const FORCE_TRANSCODE = true;
 
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the feeder a `fetch` that goes through the Jellyfin client's authorised bytes
@@ -48,6 +56,14 @@ export interface ServerPlaybackOptions {
 /** The most bytes an init segment may be: measured ones are 857 to about 1,400 bytes; 1 MiB is plenty. */
 export const MAX_INIT_SEGMENT_BYTES = 1024 * 1024;
 
+/**
+ * The most of one HLS playlist read (8 MiB). Jellyfin's media playlist lists every segment of the whole item, each URL
+ * with its full query string: measured 1,404,322 bytes for an 84-minute film (about 830 bytes a segment), over the
+ * 1 MiB JSON body cap. 8 MiB holds an item of more than 8 hours at that rate; the feeder's own MAX_SEGMENTS still
+ * applies when it is parsed.
+ */
+export const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;
+
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
   ["SessionExpired", 401],
@@ -57,12 +73,13 @@ const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
 
 /** The playlist's bytes as text. A playlist is ASCII (URIs and tags), so each byte is one character; never used for a segment. */
 function playlistText(bytes: Uint8Array): string {
-  let text = "";
+  // Chunks joined once: a long playlist (up to MAX_PLAYLIST_BYTES) is not rebuilt by repeated appends.
+  const parts: string[] = [];
   const STEP = 8192;
   for (let i = 0; i < bytes.length; i += STEP) {
-    text += String.fromCharCode(...bytes.subarray(i, i + STEP));
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + STEP)));
   }
-  return text;
+  return parts.join("");
 }
 
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
@@ -120,7 +137,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     const info = await this.media.playbackInfo(
       session,
       item,
-      playbackRequest(VEGA_CAPABILITIES, 0n, null, null, false),
+      playbackRequest(VEGA_CAPABILITIES, 0n, null, null, FORCE_TRANSCODE),
     );
     if (info.kind !== "ok") {
       if (info.error.kind === "SessionExpired") this.expired();
@@ -140,7 +157,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       session.address,
       info.value.itemId,
       playSessionId,
-    ).hls(source, null, null, VEGA_CAPABILITIES, false, {
+    ).hls(source, null, null, VEGA_CAPABILITIES, FORCE_TRANSCODE, {
       // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
       fragmentedMp4: true,
     });
@@ -196,14 +213,32 @@ export class ServerPlaybackSource implements PlaybackSource {
         answer = await this.media.authorizedBytes(bound, url, {
           item,
           maxBytes: playlist
-            ? MAX_BODY_BYTES
+            ? MAX_PLAYLIST_BYTES
             : init.initSegment === true
               ? MAX_INIT_SEGMENT_BYTES
               : undefined,
         });
-      } catch {
+      } catch (e) {
+        trace(
+          "feed:threw",
+          e instanceof Error ? e.name.toLowerCase() : typeof e,
+        );
         throw new NoAnswer();
       }
+      const what = playlist
+        ? "playlist"
+        : init.initSegment === true
+          ? "init"
+          : "segment";
+      trace(
+        `feed:${what}`,
+        answer.kind === "failure"
+          ? answer.error.causes.includes(TOO_LARGE_CAUSE)
+            ? "toolarge"
+            : answer.error.kind.toLowerCase()
+          : "ok",
+        answer.kind === "ok" ? answer.value.byteLength : undefined,
+      );
       if (answer.kind === "failure") {
         if (answer.error.kind === "SessionExpired") this.expired();
         const status = NOT_OK_STATUS.get(answer.error.kind);
