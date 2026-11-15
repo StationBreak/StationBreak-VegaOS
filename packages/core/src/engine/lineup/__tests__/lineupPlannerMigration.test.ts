@@ -481,10 +481,10 @@ describe("LineupPlanner migration", () => {
     expect(programmed.length > 0).toBe(true);
   });
 
-  // Every kid starter is held to made-for-kids content (kid-hold-3) under its v2 rules today and its v3 rules from the
+  // Every kid starter is held to made-for-kids content (kid-hold-5) under its v2 rules today and its v3 rules from the
   // boundary, as the planner and the day build read it.
-  it("kidChannelsOnlyEverSeeKidHoldThree", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-4");
+  it("kidChannelsOnlyEverSeeKidHoldFive", () => {
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-5");
     const library = realLibrary();
     const next = swap(before(real2, library), library, StarterCatalog);
 

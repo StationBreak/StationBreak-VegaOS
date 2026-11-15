@@ -12,6 +12,7 @@ import {
   animatedFamilyHolds,
   animatedFamilyHoldsForSeries,
 } from "./animatedFamilySignal";
+import { decisiveRating } from "./episodeRating";
 import { NameSet } from "./nameMatch";
 
 /**
@@ -24,7 +25,7 @@ import { NameSet } from "./nameMatch";
  */
 
 /** The name of this version of the gate lists and the rating table. */
-export const KID_HOLD_VERSION_NAME = "kid-hold-4";
+export const KID_HOLD_VERSION_NAME = "kid-hold-5";
 
 /**
  * The genres that mean made for children, in their spellings. Family is not one of them. The starter catalog's
@@ -258,10 +259,11 @@ export function kidRank(rating: string | null): number | null {
 /**
  * Whether `entry` passes the kid rating table under `maxRating`, with `series` as in `isMadeForKids`. The ceiling is
  * the kid tier of `maxRating` capped at PG (a null ceiling is PG too, and one with no kid tier is the lowest tier). A
- * movie passes when its own tier exists and is within it. An episode follows the inheritance rule of
- * `RatingEligibility`: its effective rating (its own, or its series' when its own is null or empty) must pass; a series
- * that is present with a non-empty rating must pass too; a series ID the snapshot lacks fails; an episode with no
- * series ID is checked on its own rating.
+ * movie passes when its own tier exists and is within it. An episode of a known series is judged on the series' rating
+ * when it has one (not absent, see `isRatingAbsent`), and the episode's own rating is ignored; when the series has no
+ * rating, the episode is judged on its own (the Farscape guard). This deliberately departs from the rating eligibility
+ * of rules-format rule 4 for a known rated series; that rule keeps the per-episode check for open and grown-up
+ * channels. A series ID the snapshot lacks fails; an episode with no series ID is checked on its own rating.
  */
 export function passesKidCeiling(
   entry: RuleItem,
@@ -277,15 +279,7 @@ export function passesKidCeiling(
     return within(entry.officialRating, ceiling);
   }
   if (series === null) return false;
-  const own = entry.officialRating;
-  const effective = own === null || own === "" ? series.officialRating : own;
-  const seriesRating = series.officialRating;
-  return (
-    within(effective, ceiling) &&
-    (seriesRating === null ||
-      seriesRating === "" ||
-      within(seriesRating, ceiling))
-  );
+  return within(decisiveRating(entry, series), ceiling);
 }
 
 function within(rating: string | null, ceiling: number): boolean {

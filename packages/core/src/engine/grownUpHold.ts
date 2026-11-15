@@ -3,8 +3,9 @@ import type { RuleItem, RuleSeries } from "../model/types";
 import { isMadeForKids, passesKidCeiling } from "./kidHold";
 
 /** The name of this version of the grown-up gate. */
-// `grown-up-hold-3` moves with `kid-hold-4` (the kid studio list matched by studio fold 2, ADR-0026).
-export const GROWN_UP_HOLD_VERSION_NAME = "grown-up-hold-3";
+// `grown-up-hold-3` moves with `kid-hold-4` (the kid studio list matched by studio fold 2, ADR-0026), and
+// `grown-up-hold-4` with `kid-hold-5` (an episode of a rated series follows the series rating; ADR-0019 addendum).
+export const GROWN_UP_HOLD_VERSION_NAME = "grown-up-hold-4";
 
 /**
  * The grown-up hold (ADR-0020): a grown-up pool drops an item only when a kid channel could take it

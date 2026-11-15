@@ -648,24 +648,24 @@ describe("PoolEvaluator", () => {
   it("aGrownUpPoolDropsAnItemRatedTvYAndCountsItApart", () => {
     const pool = evaluatePool(libraryRules(), grownUpSnapshot(), POOL_GROWN_UP);
     expect(pool.items.map((it) => parseInt(it.id.slice(-2), 16))).toEqual([
-      2, 3, 4, 5, 6,
+      2, 3, 4, 6,
     ]);
-    // The TV-Y movie and the TV-Y7-FV movie. The TV-PG episode of a TV-Y7 series is made for kids but over every
-    // kid ceiling, so it stays.
-    expect(pool.counts.madeForKidsOut).toBe(2);
+    // The TV-Y movie, the TV-Y7-FV movie, and the TV-PG episode of a TV-Y7 series: the series rating decides
+    // (kid-hold-5), so the episode is within the kid ceiling and made for kids.
+    expect(pool.counts.madeForKidsOut).toBe(3);
     expect(pool.counts.heldOut).toBe(0);
     expect(pool.counts.blockedByCeiling).toBe(0);
   });
 
-  it("aGrownUpPoolKeepsAnEpisodeWhoseSeriesIsChildrensWhenTheEpisodeIsOverTheKidCeiling", () => {
+  it("aGrownUpPoolDropsAnEpisodeWhoseSeriesIsChildrensEvenWhenTheEpisodeIsOverTheKidCeiling", () => {
     const ep = episode(idOf(1), kidsSeries, { rating: "TV-PG" });
     const snap = snapshot({
       items: [ep],
       series: [series(kidsSeries, { rating: "TV-Y7" })],
     });
     const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
-    expect(pool.items.map((it) => it.id)).toEqual([idOf(1)]);
-    expect(pool.counts.madeForKidsOut).toBe(0);
+    expect(pool.items).toEqual([]);
+    expect(pool.counts.madeForKidsOut).toBe(1);
     const kidEpisode = episode(idOf(2), kidsSeries, { rating: "TV-Y7" });
     const dropped = evaluatePool(
       libraryRules(),
@@ -696,13 +696,8 @@ describe("PoolEvaluator", () => {
       POOL_GROWN_UP,
     );
     // TV-PG is on the PG step of the ladder; the unrated movie is blocked by the ceiling.
-    expect(pool.counts.madeForKidsOut).toBe(2);
-    expect(pool.items.map((it) => it.id)).toEqual([
-      idOf(2),
-      idOf(3),
-      idOf(5),
-      idOf(6),
-    ]);
+    expect(pool.counts.madeForKidsOut).toBe(3);
+    expect(pool.items.map((it) => it.id)).toEqual([idOf(2), idOf(3), idOf(6)]);
     expect(pool.counts.blockedByCeiling).toBe(1);
   });
 
