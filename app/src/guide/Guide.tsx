@@ -14,6 +14,15 @@ import {
 } from "react-native";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { StarterCatalogView } from "@stationbreak/core/src/engine/lineup/recipe";
+import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import {
+  channelIdentityOf,
+  channelTagsOf,
+  onNowNextLine,
+  tagLineOf,
+  type ChannelIdentity,
+} from "./channelBox";
 import { detailsOf, formatClock, keyOf } from "./guideDetails";
 import {
   buildGuideModel,
@@ -22,6 +31,7 @@ import {
   STATION_BREAK,
   type GuideCell,
   type GuideModel,
+  type GuideRow,
   type ProgramInfo,
 } from "./guideModel";
 import {
@@ -63,7 +73,12 @@ export interface GuideProps {
   readonly hours?: number;
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
+  /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
+  readonly catalog?: StarterCatalogView;
 }
+
+// Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
+const ON_NOW_ROOM = 72;
 
 const COLOURS = {
   scrim: "rgba(8, 10, 18, 0.82)",
@@ -95,6 +110,89 @@ function layoutFor(width: number): Layout {
     gridWidth: width - 2 * margin - channelWidth,
     rowHeight: s(88),
   };
+}
+
+// The channel box (reference GuideChannelPanel, #777): the number and name, the tag line, the tags, and what is on now
+// and next on the row. The hours and "Home to:" / "Mostly:" lines are not ported (the port has no channel holdings).
+function ChannelBox(props: {
+  row: GuideRow;
+  identity: ChannelIdentity | null;
+  nowMs: number;
+  s: (px: number) => number;
+}) {
+  const { row, identity, nowMs, s } = props;
+  const tagLine = identity === null ? null : tagLineOf(identity);
+  const tags = identity === null ? [] : channelTagsOf(identity);
+  const line = onNowNextLine(row.cells, nowMs);
+  const showNext =
+    line !== null &&
+    line.next !== null &&
+    line.onNow.length + line.minutesLeft.length + line.next.length + 6 <=
+      ON_NOW_ROOM;
+  return (
+    <>
+      <Text style={{ fontSize: s(30), color: COLOURS.dim, fontWeight: "700" }}>
+        CHANNEL {row.channelNumber}
+      </Text>
+      <Text
+        numberOfLines={1}
+        style={{ fontSize: s(56), fontWeight: "800", color: COLOURS.text }}
+      >
+        {row.channelName}
+      </Text>
+      {tagLine !== null && (
+        <Text
+          numberOfLines={tagLine.personality ? 2 : 1}
+          style={{
+            fontSize: s(36),
+            color: tagLine.personality ? COLOURS.text : COLOURS.dim,
+          }}
+        >
+          {tagLine.text}
+        </Text>
+      )}
+      {tags.length > 0 && (
+        <View style={{ flexDirection: "row", marginTop: s(12) }}>
+          {tags.map((tag) => (
+            <Text
+              key={tag}
+              style={{
+                fontSize: s(26),
+                fontWeight: "700",
+                color: COLOURS.text,
+                borderWidth: s(2),
+                borderColor: COLOURS.dim,
+                borderRadius: s(6),
+                paddingHorizontal: s(10),
+                paddingVertical: s(2),
+                marginRight: s(12),
+              }}
+            >
+              {tag}
+            </Text>
+          ))}
+        </View>
+      )}
+      {line !== null && (
+        <View style={{ flexDirection: "row", marginTop: s(12) }}>
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: s(30), color: COLOURS.dim }}
+          >
+            {line.onNow}
+          </Text>
+          <Text style={{ fontSize: s(30), color: COLOURS.dim }}>
+            {" \u00B7 "}
+            {line.minutesLeft}
+            {showNext ? ` \u00B7 ${line.next}` : ""}
+          </Text>
+        </View>
+      )}
+      <Text style={{ fontSize: s(30), color: COLOURS.dim, marginTop: s(16) }}>
+        OK Watch · Right Programmes
+      </Text>
+    </>
+  );
 }
 
 function CellView(props: {
@@ -179,6 +277,16 @@ export function Guide(props: GuideProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [days, nextDays, origin, props.hours, describe],
   );
+  const catalog = props.catalog ?? StarterCatalog;
+  // Every channel's identity, read once per lineup: the box shows it the moment focus reaches the channel.
+  const identities = useMemo(() => {
+    const out = new Map<string, ChannelIdentity>();
+    for (const day of days) {
+      const identity = channelIdentityOf(day.channel, catalog);
+      if (identity !== null) out.set(day.channel.id.value, identity);
+    }
+    return out;
+  }, [days, catalog]);
 
   const ctx: GuideNavContext = useMemo(
     () => ({
@@ -271,7 +379,14 @@ export function Guide(props: GuideProps) {
           ]}
           aria-live="polite"
         >
-          {details === null ? (
+          {state.onChannel && focusedRow !== undefined ? (
+            <ChannelBox
+              row={focusedRow}
+              identity={identities.get(focusedRow.channelId) ?? null}
+              nowMs={nowMs}
+              s={s}
+            />
+          ) : details === null ? (
             <Text style={{ fontSize: s(44), color: COLOURS.text }}>
               Nothing is scheduled
             </Text>
@@ -321,13 +436,11 @@ export function Guide(props: GuideProps) {
               >
                 {state.infoOpen
                   ? "Back  Close"
-                  : state.onChannel
-                    ? "OK  Watch  ·  Right  Programmes"
-                    : details.onAir
-                      ? "OK  Watch  ·  Back  Close"
-                      : focusedCell?.kind === "programme"
-                        ? "OK  Info  ·  Back  Close"
-                        : "Back  Close"}
+                  : details.onAir
+                    ? "OK  Watch  ·  Back  Close"
+                    : focusedCell?.kind === "programme"
+                      ? "OK  Info  ·  Back  Close"
+                      : "Back  Close"}
               </Text>
             </>
           )}
