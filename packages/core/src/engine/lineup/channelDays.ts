@@ -42,7 +42,6 @@ import {
   type CurationChannel,
   type Homes,
 } from "./curation/curation";
-import { CurationDefaults } from "./curation/curationDefaults";
 import { withoutHouseholdCollections } from "./householdSources";
 import {
   isKidChannel,
@@ -592,15 +591,24 @@ export function collectionNamesOf(snapshot: RuleSnapshot): CollectionNames {
 // One build over one lineup and its snapshots
 // ---------------------------------------------------------------------------------------------------------------
 
-// [items] without those of the titles [homes] gives a home (on a basis channel).
-function withoutHomes(
-  items: readonly ScheduleItem[],
-  homes: Homes | null,
-): readonly ScheduleItem[] {
-  if (homes === null) return items;
-  return items.filter(
-    (item) => homes.homeOf(scheduleItemGroupId(item)) === null,
-  );
+// The curation's view of a starter: the one place that decides its kid flag and its number for the ties.
+function curationChannelFor(
+  channel: LineupChannel,
+  recipe: Recipe,
+  ruled: ChannelRules,
+  policy: PoolPolicy,
+  settings: SchedulerSettings,
+  pool: readonly ScheduleItem[],
+): CurationChannel {
+  return {
+    id: channel.id,
+    number: recipe.number,
+    recipe,
+    kid: policy.kind === "kidsOnly",
+    rules: ruled,
+    settings,
+    pool,
+  };
 }
 
 // `weights` of the titles `pool` (the windowed day pool) holds only.
@@ -616,14 +624,6 @@ function weightsIn(
     if (titles.has(title)) kept.set(title, weight);
   }
   return titleWeightsOf(kept);
-}
-
-// Weight 2 for every title of `pool`: a starter switched on after the basis was taken, as if it homed them all.
-function newOnWeights(pool: readonly ScheduleItem[]): TitleWeights {
-  const weights = new Map<CanonicalId, number>();
-  for (const item of pool)
-    weights.set(scheduleItemGroupId(item), CurationDefaults.WEIGHT_HOME);
-  return titleWeightsOf(weights);
 }
 
 // One day's curation (spec 23): each member's curated pool, where every candidate title is homed (null with no member),
@@ -920,8 +920,9 @@ class Build {
   }
 
   // A curated starter's day (spec 23): its pool as the day's curation cuts it, the trim window of its keeps (applied
-  // once, when the day is made) and its weights. A starter switched on after the basis's on-set was taken airs its pool
-  // without the titles homed on the basis channels, each at weight 2, uncapped, until the boundary.
+  // once, when the day is made) and its weights. A starter switched on after the basis's on-set was taken is not in it:
+  // until the boundary it airs its pool, uncapped: the titles no basis channel homes as its own, each at weight 2, and
+  // the titles a basis channel homes as guests, each at weight 1 (`Curation.lateOn`).
   private curatedDay(
     s: Scheduled,
     curation: DayCuration,
@@ -944,13 +945,26 @@ class Build {
       keeps = own.keeps;
       weights = own.weights;
     } else {
-      epoch = buildEpochPool(
+      // The basis is frozen: the channel is its own home for the titles no basis channel homes and a guest on the
+      // rest, until the boundary. A curated day is a starter's, so the channel has a recipe.
+      const source = s.channel.source;
+      const recipe =
+        source.kind === "starter"
+          ? (this.recipes.get(source.recipeKey) ?? null)
+          : null;
+      if (recipe === null) throw new Error("A curated starter has a recipe");
+      const channel = curationChannelFor(
+        s.channel,
+        recipe,
+        ruled,
+        policy,
         s.settings,
-        withoutHomes(pool.items, day.homes),
-        s.n,
+        pool.items,
       );
+      const late = Curation.lateOn(snapshot, channel, day.homes);
+      epoch = buildEpochPool(s.settings, late.items, s.n);
       keeps = TITLE_KEEPS_NONE;
-      weights = newOnWeights(epoch);
+      weights = weightsIn(late.weights, epoch);
     }
     // What the leftovers read: the epoch pool, before the window.
     this.epochPools.set(s, epoch);
@@ -1115,15 +1129,7 @@ class Build {
       throw error;
     }
     const pool = this.evaluate(ruled, cut, policy).items;
-    return {
-      id: channel.id,
-      number: recipe.number,
-      recipe,
-      kid: policy.kind === "kidsOnly",
-      rules: ruled,
-      settings,
-      pool,
-    };
+    return curationChannelFor(channel, recipe, ruled, policy, settings, pool);
   }
 
   // What no leftovers channel may air from `cut`'s snapshot: opt-in and hidden channels' pools.
