@@ -68,6 +68,18 @@ describe("animated-family signal: kid-hold-5 reads absent as spaces only", () =>
     ).toBe(true);
   });
 
+  test.each(["\n", " \n"])(
+    "a rating ending in a newline (%j) is present, off the ladder, so the signal fails",
+    (rating) => {
+      expect(
+        animatedFamilyHolds(
+          movie(idOf(24), { rating, genres: ANIMATED_FAMILY }),
+          null,
+        ),
+      ).toBe(false);
+    },
+  );
+
   test.each([NBSP, FIGURE_SPACE, NARROW_NBSP])(
     "an unrated spelling padded with a no-break space (%j) trims to unrated",
     (space) => {

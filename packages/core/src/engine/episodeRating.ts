@@ -15,6 +15,8 @@ import type { RuleItem, RuleSeries } from "../model/types";
  */
 export function isRatingAbsent(rating: string | null): boolean {
   if (rating === null) return true;
+  // Defence in depth: anything that is not text (the wire layer already refuses one) is present, so it fails the kid table.
+  if (typeof rating !== "string") return false;
   for (let i = 0; i < rating.length; i++) {
     if (rating.charCodeAt(i) !== 0x20) return false;
   }
