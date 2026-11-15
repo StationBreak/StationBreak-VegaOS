@@ -47,6 +47,12 @@ export interface GuideNavContext {
   readonly visibleRows: number;
   /** The channel number the picture is playing, where Back returns to; null when unknown. */
   readonly currentChannel: number | null;
+  /**
+   * The time a break must last on the grid to be a focus stop (reference `narrowBreakBelowMs`): a shorter one is drawn
+   * too narrow for its label, and Left, Right, Up and Down pass it by (`isNarrowBreak`). The screen sets it from its
+   * geometry; absent or 0, every break is a stop.
+   */
+  readonly narrowBreakBelowMs?: number;
 }
 
 export interface GuideNavResult {
@@ -58,6 +64,36 @@ export const DEFAULT_VIEWPORT_SPAN_MS = 90 * 60 * 1000;
 
 const onAirAt = (cell: GuideCell, ms: number): boolean =>
   cell.startMs <= ms && ms < cell.endMs;
+
+/**
+ * Whether `cell` is a break too narrow to be a focus stop: drawn on the grid as less than `belowMs` of time (from the
+ * window start, as the grid draws it). Reference `isNarrowBreak`.
+ */
+export function isNarrowBreak(
+  model: GuideModel,
+  cell: GuideCell,
+  belowMs: number,
+): boolean {
+  return (
+    cell.kind === "break" &&
+    cell.endMs - Math.max(cell.startMs, model.startMs) < belowMs
+  );
+}
+
+// A narrow break is not a stop: from `landed`, the cell itself when it is a stop, else the first stop after it, else the
+// last stop before it (it ends the row), else it after all (reference `moveVertically`).
+function stopNear(
+  model: GuideModel,
+  cells: readonly GuideCell[],
+  landed: number,
+  belowMs: number,
+): number {
+  const stop = (i: number) => !isNarrowBreak(model, cells[i], belowMs);
+  if (stop(landed)) return landed;
+  for (let i = landed + 1; i < cells.length; i++) if (stop(i)) return i;
+  for (let i = landed - 1; i >= 0; i--) if (stop(i)) return i;
+  return landed;
+}
 
 function cellIndexAt(cells: readonly GuideCell[], ms: number): number {
   const inside = cells.findIndex((c) => onAirAt(c, ms));
@@ -260,7 +296,13 @@ function moveVertically(
       continue;
     }
     const anchorMs = Math.max(focus.anchorMs, model.startMs, ctx.nowMs);
-    const next = { row, cellIndex: cellIndexAt(cells, anchorMs), anchorMs };
+    const cellIndex = stopNear(
+      model,
+      cells,
+      cellIndexAt(cells, anchorMs),
+      ctx.narrowBreakBelowMs ?? 0,
+    );
+    const next = { row, cellIndex, anchorMs };
     return withFocus(model, state, next, step === 1 ? "down" : "up", ctx);
   }
   return state;
@@ -306,11 +348,17 @@ export function reduce(
       if (state.onChannel) {
         return stay;
       }
-      if (focus.cellIndex === 0) {
+      // Left passes over narrow breaks; with only narrow breaks (or nothing) before the focus, it reaches the channel.
+      const cells = model.rows[focus.row].cells;
+      const below = ctx.narrowBreakBelowMs ?? 0;
+      let cellIndex = focus.cellIndex - 1;
+      while (cellIndex >= 0 && isNarrowBreak(model, cells[cellIndex], below)) {
+        cellIndex--;
+      }
+      if (cellIndex < 0) {
         return { state: { ...state, onChannel: true }, effect: null };
       }
-      const cellIndex = focus.cellIndex - 1;
-      const anchorMs = model.rows[focus.row].cells[cellIndex].startMs;
+      const anchorMs = cells[cellIndex].startMs;
       const next = { ...focus, cellIndex, anchorMs };
       return {
         state: withFocus(model, state, next, "left", ctx),
@@ -321,11 +369,19 @@ export function reduce(
       if (state.onChannel) {
         return { state: { ...state, onChannel: false }, effect: null };
       }
+      // Right passes over narrow breaks and stays put when only narrow breaks (or nothing) follow.
       const cells = model.rows[focus.row].cells;
-      if (focus.cellIndex + 1 >= cells.length) {
+      const below = ctx.narrowBreakBelowMs ?? 0;
+      let cellIndex = focus.cellIndex + 1;
+      while (
+        cellIndex < cells.length &&
+        isNarrowBreak(model, cells[cellIndex], below)
+      ) {
+        cellIndex++;
+      }
+      if (cellIndex >= cells.length) {
         return stay;
       }
-      const cellIndex = focus.cellIndex + 1;
       const anchorMs = cells[cellIndex].startMs;
       const next = { ...focus, cellIndex, anchorMs };
       return {

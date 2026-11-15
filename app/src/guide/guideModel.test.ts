@@ -161,6 +161,31 @@ describe("buildGuideModel", () => {
       info: null,
     });
     expect(next).toMatchObject({ kind: "programme", itemId: "b" });
+    expect(pause).toMatchObject({
+      upNextMs: T0 + 32 * MIN,
+      upNextTitle: "Title b",
+    });
+  });
+
+  it("points every break at the programme past the breaks that follow it", () => {
+    const m = buildGuideModel(
+      inputOf([
+        dayOf(1, [
+          [0, 30, "a"],
+          [30, 31, BREAK_SPEC],
+          [31, 33, BREAK_SPEC],
+          [33, 60, "gone"],
+          [60, 61, BREAK_SPEC],
+          [61, 90, null],
+        ]),
+      ]),
+    );
+    const [a, one, two, gone, last] = m.rows[0].cells;
+    expect(one).toMatchObject({ upNextMs: T0 + 33 * MIN, upNextTitle: null });
+    expect(two).toMatchObject({ upNextMs: T0 + 33 * MIN, upNextTitle: null });
+    expect(last).toMatchObject({ upNextMs: null, upNextTitle: null });
+    expect(a.upNextMs).toBeUndefined();
+    expect(gone.kind).toBe("unavailable");
   });
 
   it("titles an episode of a known series by the series name", () => {

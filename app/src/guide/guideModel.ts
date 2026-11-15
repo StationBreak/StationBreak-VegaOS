@@ -47,6 +47,12 @@ export interface GuideCell {
   readonly title: string | null;
   readonly info: ProgramInfo | null;
   readonly itemId: string | null;
+  /**
+   * Set on a break only: the start of the programme its row goes on to past any breaks, for "Up next at" (null when a
+   * slate or nothing follows), and that programme's title (null with it, and for an unavailable programme).
+   */
+  readonly upNextMs?: number | null;
+  readonly upNextTitle?: string | null;
 }
 
 export interface GuideRow {
@@ -161,6 +167,31 @@ function cellOf(
   };
 }
 
+// Each break cell with the start and title of the programme past the breaks that follow it; other cells as they are
+// (the reference's withUpNext).
+function withUpNext(cells: readonly GuideCell[]): GuideCell[] {
+  return cells.map((cell, i) => {
+    if (cell.kind !== "break") return cell;
+    let next: GuideCell | undefined;
+    for (let j = i + 1; j < cells.length; j++) {
+      if (cells[j].kind !== "break") {
+        next = cells[j];
+        break;
+      }
+    }
+    const programme =
+      next !== undefined &&
+      (next.kind === "programme" || next.kind === "unavailable")
+        ? next
+        : undefined;
+    return {
+      ...cell,
+      upNextMs: programme?.startMs ?? null,
+      upNextTitle: programme?.title ?? null,
+    };
+  });
+}
+
 /**
  * The grid for a window. A channel whose day is empty (`hidden` set) has no row, as the reference hides
  * empty-for-today channels from the guide (spec 17, "Decided already"). A channel with no number (on the shelf) has
@@ -193,7 +224,7 @@ export function buildGuideModel(input: GuideInput): GuideModel {
       channelId: day.channel.id.value,
       channelNumber: number,
       channelName: day.name,
-      cells,
+      cells: withUpNext(cells),
     });
   }
   return { rows, startMs, endMs };

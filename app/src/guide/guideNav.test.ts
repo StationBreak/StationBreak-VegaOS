@@ -8,7 +8,7 @@ import {
   type GuideNavContext,
   type GuideNavState,
 } from "./guideNav";
-import { dayOf, inputOf, MIN, T0, type Spec } from "./testFixtures";
+import { BREAK_SPEC, dayOf, inputOf, MIN, T0, type Spec } from "./testFixtures";
 
 const ROW1: Spec[] = [
   [0, 60, "a"],
@@ -266,5 +266,84 @@ describe("back ladder", () => {
     expect(
       reduce(empty, initialState(empty, ctx()), "back", ctx()).effect,
     ).toEqual({ type: "close" });
+  });
+});
+
+describe("narrow station breaks (reference GuideBreakFocusTest)", () => {
+  // Row 1: a, a one-minute break, b, a wide (30-minute) break, c. Row 2: a two-minute break opens the row, then d.
+  // Row 3: e until 30, a narrow break [30, 31), then f.
+  const breaks = buildGuideModel(
+    inputOf([
+      dayOf(1, [
+        [0, 30, "a"],
+        [30, 31, BREAK_SPEC],
+        [31, 60, "b"],
+        [60, 90, BREAK_SPEC],
+        [90, 360, "c"],
+      ]),
+      dayOf(2, [
+        [0, 2, BREAK_SPEC],
+        [2, 360, "d"],
+      ]),
+      dayOf(3, [
+        [0, 30, "e"],
+        [30, 31, BREAK_SPEC],
+        [31, 360, "f"],
+      ]),
+    ]),
+  );
+  const narrow = (extra: Partial<GuideNavContext> = {}): GuideNavContext =>
+    ctx({ narrowBreakBelowMs: 5 * MIN, ...extra });
+  const focusAt = (row: number, cellIndex: number): GuideNavState => ({
+    focus: {
+      row,
+      cellIndex,
+      anchorMs: breaks.rows[row].cells[cellIndex].startMs,
+    },
+    onChannel: false,
+    infoOpen: false,
+    viewportStartMs: breaks.startMs,
+    firstRow: 0,
+  });
+  const go = (state: GuideNavState, key: GuideKey, c = narrow()) =>
+    reduce(breaks, state, key, c).state;
+
+  it("Right and Left pass over a narrow break", () => {
+    expect(go(focusAt(0, 0), "right").focus?.cellIndex).toBe(2);
+    expect(go(focusAt(0, 2), "left").focus?.cellIndex).toBe(0);
+  });
+
+  it("a wide break is still a stop", () => {
+    expect(go(focusAt(0, 2), "right").focus?.cellIndex).toBe(3);
+  });
+
+  it("with no threshold every break is a stop", () => {
+    const every = ctx();
+    expect(go(focusAt(0, 0), "right", every).focus?.cellIndex).toBe(1);
+  });
+
+  it("Left from the first stop after a narrow break that opens the row goes to the channel", () => {
+    const moved = go(focusAt(1, 1), "left");
+    expect(moved.onChannel).toBe(true);
+    expect(moved.focus?.cellIndex).toBe(1);
+  });
+
+  it("Up or Down landing on a narrow break go on to the programme after it", () => {
+    // From row 1's b, anchored at 30.5 minutes, Down lands in row 3's narrow break and goes on to f.
+    const from: GuideNavState = {
+      ...focusAt(0, 2),
+      focus: { row: 0, cellIndex: 2, anchorMs: T0 + 30 * MIN + 30_000 },
+    };
+    const down = reduce(breaks, from, "down", narrow({ nowMs: T0 })).state;
+    expect(down.focus?.row).toBe(1);
+    // Row 2 at 30.5 minutes is d (a stop); from there Down again lands on row 3's narrow break, then f.
+    const again = reduce(
+      breaks,
+      { ...down, focus: { ...down.focus!, anchorMs: T0 + 30 * MIN + 30_000 } },
+      "down",
+      narrow({ nowMs: T0 }),
+    ).state;
+    expect(again.focus?.row).toBe(2);
+    expect(breaks.rows[2].cells[again.focus!.cellIndex].itemId).toBe("f");
   });
 });
