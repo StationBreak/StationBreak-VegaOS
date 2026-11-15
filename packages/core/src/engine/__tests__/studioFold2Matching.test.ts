@@ -118,6 +118,22 @@ describe("StudioFold2Matching", () => {
     ).toEqual(new Set([...lookAlikeIndices, otherIndex]));
   });
 
+  // Version 5 (the spread day end) keeps studio fold 2: the matcher picks fold 2 for "4 or more".
+  it("aV4StudioFileStillUsesFold2AtV5", () => {
+    const library: readonly Source[] = [Src.library(LIB)];
+    const studio: readonly Source[] = [studioSource("Walt Disney")];
+    const filters = filtersOf(null, ["walt disney"]);
+    expect(pool(rules(studio, { formatVersion: 5 }))).toEqual(
+      new Set([...lookAlikeIndices, plainIndex]),
+    );
+    expect(
+      pool(rules(library, { exclusions: studio, formatVersion: 5 })),
+    ).toEqual(new Set([otherIndex]));
+    expect(pool(rules(library, { formatVersion: 5, filters }))).toEqual(
+      new Set([...lookAlikeIndices, plainIndex]),
+    );
+  });
+
   it("aFormat4StudiosFilterMatchesTheLookAlikes", () => {
     const filters = filtersOf(null, ["walt disney"]);
     const library: readonly Source[] = [Src.library(LIB)];

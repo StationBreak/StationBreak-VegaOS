@@ -136,7 +136,13 @@ export function reResolved(
     timing: source.rules.timing,
   });
   return copyRules(resolved, {
-    formatVersion: writeVersion(resolved, source.rules.formatVersion),
+    // The higher of the resolver's version (floored at 5, the spread day end) and the write version over the stored
+    // one, so a stored file is never written lower (ADR-0026: a studio file that says 4 stays 4 or more; one that says 5
+    // stays 5). Because the resolver's floor is 5, the rules a keeper takes here are always at 5.
+    formatVersion: Math.max(
+      resolved.formatVersion,
+      writeVersion(resolved, source.rules.formatVersion),
+    ),
   });
 }
 

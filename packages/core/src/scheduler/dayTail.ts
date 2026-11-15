@@ -9,7 +9,7 @@ import type {
   FilmCollections,
   ScheduleItem,
 } from "../model/types";
-import { SLATE, epochMs } from "../model/schedule";
+import { SLATE, epochMs, isAirable } from "../model/schedule";
 import type {
   ScheduleBlock,
   SchedulerSettings,
@@ -18,6 +18,7 @@ import type {
 import { Day, RunPlan } from "./day";
 import { epochStart, seedN } from "./epochs";
 import { groupRulesOf } from "./groupRules";
+import type { PastAiring } from "./pastAiring";
 import { cycle } from "./runs";
 import { layout, startRun } from "./timeline";
 
@@ -26,6 +27,17 @@ import { layout, startRun } from "./timeline";
  * cycle the whole day uses, over the cycle of [pool]. A run is left out only when every one of its items is [aired],
  * unless that would empty the cycle; in chronological ordering a run that is mid-air at [fromMs] starts again from its
  * beginning. An empty cycle gives one slate. At `epochEnd(n)` it returns an empty list.
+ *
+ * [pastAirings] is every programme that aired in `[epochStart(n), fromMs)` as the viewer saw it, each with its real
+ * end. Only the spread end of the day (rules format version 5) reads it: a short that aired goes into a break only
+ * after a run boundary past its airing (`shuffle`) or `repeatGapMs` after it (`curated`), and the fill prefers items
+ * that have not aired. Breaks are planned over `[fromMs, epochEnd(n))` only. Version 1 to 4 days ignore it, and a
+ * caller may pass an empty list for them.
+ *
+ * The two describe the same airings: [aired] is the IDs the leave-out rule reads, and [pastAirings] the ones the
+ * caller could resolve to items, with their ends. So every ID of [pastAirings] must be in [aired] ([ModelError]
+ * otherwise). [aired] may hold more: an airing whose item could not be resolved, or one a caller counts as aired for
+ * the leave-out rule but not as seen (a gone item in a repair).
  */
 export function layoutTail(
   settings: SchedulerSettings,
@@ -35,6 +47,7 @@ export function layoutTail(
   weights: TitleWeights,
   fromMs: bigint,
   aired: ReadonlySet<CanonicalId>,
+  pastAirings: readonly PastAiring[],
 ): readonly ScheduleBlock[] {
   const start = epochStart(settings, n);
   const end = start + epochMs(settings);
@@ -42,6 +55,17 @@ export function layoutTail(
     throw new ModelError(
       `Time ${fromMs} is outside day ${n} [${start}, ${end}]`,
     );
+  }
+  if (!pastAirings.every((airing) => aired.has(airing.item.id))) {
+    throw new ModelError("Every past airing must be in aired");
+  }
+  // Port guards (the reference leaves both to the caller): a past airing ends by `fromMs` (it is in the past), and the
+  // pool is the day's airable pool, as `buildDay`'s is, so the spread's best fit never meets a runtime under a second.
+  if (!pastAirings.every((airing) => airing.endMs <= fromMs)) {
+    throw new ModelError("A past airing must end by the start of the tail");
+  }
+  if (!pool.every((item) => isAirable(settings, item.runtimeMs, item.kind))) {
+    throw new ModelError("The tail's pool must be the day's airable pool");
   }
   const groups = groupRulesOf(films, weights);
   const full = cycle(settings, pool, seedN(settings.seed, n), groups);
@@ -54,7 +78,8 @@ export function layoutTail(
     return [{ startMs: fromMs, endMs: end, content: SLATE }];
   }
   const firstRun = startRun(settings, use, fromMs);
-  return layout(settings, use, firstRun, fromMs, end, groups).blocks;
+  return layout(settings, use, firstRun, fromMs, end, groups, pastAirings)
+    .blocks;
 }
 
 /**

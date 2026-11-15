@@ -56,7 +56,7 @@ function timingWith(changes: Partial<typeof base.timing>) {
 
 describe("Invariants", () => {
   it("rulesNeedTheSupportedVersionAndAtLeastOneSource", () => {
-    rejects(() => copyRules(base, { formatVersion: 5 }));
+    rejects(() => copyRules(base, { formatVersion: 6 }));
     rejects(() => copyRules(base, { formatVersion: 0 }));
     rejects(() => copyRules(base, { sources: [] }));
     rejects(() =>

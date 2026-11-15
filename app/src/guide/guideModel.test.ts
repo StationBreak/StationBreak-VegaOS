@@ -1,5 +1,5 @@
 import { buildGuideModel, floorToSlot, SLOT_MS } from "./guideModel";
-import { dayOf, inputOf, MIN, T0 } from "./testFixtures";
+import { dayOf, inputOf, MIN, T0, BREAK_SPEC } from "./testFixtures";
 
 describe("buildGuideModel", () => {
   it("starts the window on the half hour holding now and spans at least 6 hours", () => {
@@ -141,6 +141,26 @@ describe("buildGuideModel", () => {
       itemId: "gone",
     });
     expect(prog).toMatchObject({ kind: "programme", title: "Title a" });
+  });
+
+  it("makes a station break a 'break' cell with no title or item", () => {
+    const m = buildGuideModel(
+      inputOf([
+        dayOf(1, [
+          [0, 30, "a"],
+          [30, 32, BREAK_SPEC],
+          [32, 60, "b"],
+        ]),
+      ]),
+    );
+    const [, pause, next] = m.rows[0].cells;
+    expect(pause).toMatchObject({
+      kind: "break",
+      title: null,
+      itemId: null,
+      info: null,
+    });
+    expect(next).toMatchObject({ kind: "programme", itemId: "b" });
   });
 
   it("titles an episode of a known series by the series name", () => {

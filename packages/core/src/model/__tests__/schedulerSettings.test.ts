@@ -84,6 +84,7 @@ function settings(
     minRuntimeMs: o.minRuntimeMs ?? 60_000n,
     caps: o.caps ?? null,
     runtimeFilter: o.runtimeFilter ?? null,
+    leftover: "Gather",
     curated:
       o.curated !== undefined
         ? o.curated
@@ -201,7 +202,7 @@ describe("SchedulerSettings", () => {
   });
 
   it("theTypeHasNoDefaults", () => {
-    // Every field is required: the only way to build one is to name all thirteen.
+    // Every field is required: the only way to build one is to name all fourteen.
     expect(settings()).toEqual({
       orderingMode: "shuffle",
       seed: 1n,
@@ -215,6 +216,7 @@ describe("SchedulerSettings", () => {
       minRuntimeMs: 60_000n,
       caps: null,
       runtimeFilter: null,
+      leftover: "Gather",
       curated: null,
     });
   });

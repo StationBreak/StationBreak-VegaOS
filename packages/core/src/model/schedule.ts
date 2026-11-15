@@ -121,8 +121,9 @@ export function checkCuratedTuning(tuning: CuratedTuning): void {
  * leaves out anything shorter, so a day holds at most `epochMs / minRuntimeMs` programs. `caps` are the
  * play-in-a-row caps, or null when none are in force (the mode ignores them). `runtimeFilter` is the
  * `filters.runtime` window, or null: an item outside it does not air. `curated` is the tunables of the `curated`
- * order, set exactly when [orderingMode] is `curated`. `startMinuteOfDay` is when the broadcast day starts: minutes
- * after midnight on the channel's clock, 0..1439.
+ * order, set exactly when [orderingMode] is `curated`. `leftover` is where the time left at the end of a broadcast
+ * day goes ([LeftoverPolicy]): `Spread` for rules that say `formatVersion` 5 or more, `Gather` otherwise.
+ * `startMinuteOfDay` is when the broadcast day starts: minutes after midnight on the channel's clock, 0..1439.
  */
 export interface SchedulerSettings {
   readonly orderingMode: OrderingMode;
@@ -138,6 +139,7 @@ export interface SchedulerSettings {
   readonly caps: Caps | null;
   readonly runtimeFilter: RuntimeFilter | null;
   readonly curated: CuratedTuning | null;
+  readonly leftover: LeftoverPolicy;
 }
 
 /** Throws [ModelError] with the reason the Kotlin `init` would give, when a field is not one settings may hold. */
@@ -195,6 +197,14 @@ export function checkSchedulerSettings(settings: SchedulerSettings): void {
     "Caps need a 24-hour epoch",
   );
 }
+
+/**
+ * Where the time a broadcast day cannot fill with programmes goes.
+ * - [Gather]: all of it at the end of the day, before the next day starts (rules `formatVersion` 1 to 4).
+ * - [Spread]: spread through the day as station breaks between programmes (rules `formatVersion` 5, the spread day
+ *   end).
+ */
+export type LeftoverPolicy = "Gather" | "Spread";
 
 /** The grid spacing in milliseconds. */
 export function gridMs(settings: SchedulerSettings): bigint {
@@ -260,8 +270,15 @@ export interface SlateContent {
   readonly kind: "Slate";
 }
 
-/** What a [ScheduleBlock] holds: an item, or a station-ID slate for time nothing else fills. */
-export type ScheduleContent = ProgramContent | SlateContent;
+/** Leftover time spread as a station break; rules-format v5. */
+export interface BreakContent {
+  readonly kind: "Break";
+}
+
+/**
+ * What a [ScheduleBlock] holds: an item, a station-ID slate for time nothing else fills, or a station break.
+ */
+export type ScheduleContent = ProgramContent | SlateContent | BreakContent;
 
 /** Throws [ModelError] with the reason the Kotlin `init` would give when the media offset is negative. */
 export function checkProgramContent(content: ProgramContent): void {
@@ -278,6 +295,9 @@ export function programContent(
 
 /** The one station-ID slate (`ScheduleContent.Slate`). */
 export const SLATE: SlateContent = { kind: "Slate" };
+
+/** The one station break (`ScheduleContent.Break`). */
+export const BREAK: BreakContent = { kind: "Break" };
 
 /**
  * One entry of a day's lineup, half-open: it covers `[startMs, endMs)`, so a time exactly on an edge belongs to the

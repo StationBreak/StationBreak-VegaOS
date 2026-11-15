@@ -36,7 +36,7 @@ function tail(
   items: readonly ScheduleItem[] = pool,
   s: SchedulerSettings = settings,
 ): readonly ScheduleBlock[] {
-  return layoutTail(s, items, n, noFilms(), noWeights(), from, aired);
+  return layoutTail(s, items, n, noFilms(), noWeights(), from, aired, []);
 }
 
 function ids(blocks: readonly ScheduleBlock[]): CanonicalId[] {
@@ -112,6 +112,43 @@ describe("DayTail", () => {
     expect(tail(from, new Set(), [])).toEqual([
       { startMs: from, endMs: dayEnd, content: { kind: "Slate" } },
     ]);
+  });
+
+  // Port guards (not in the reference): a past airing must have ended by the tail's start, and the pool must be the
+  // day's airable pool, so a spread tail never meets an on-air airing or a runtime under a second.
+  it("port_tail_rejectsAPastAiringStillOnAirOrAnUnairablePool", () => {
+    const from = dayStart + 2n * MS_HOUR;
+    const spread = { ...settings, leftover: "Spread" as const };
+    const onAir = { item: pool[0], endMs: from + MS_MINUTE };
+    expect(() =>
+      layoutTail(
+        spread,
+        pool,
+        n,
+        noFilms(),
+        noWeights(),
+        from,
+        new Set([pool[0].id]),
+        [onAir],
+      ),
+    ).toThrow(ModelError);
+    const ended = { item: pool[0], endMs: from };
+    expect(() =>
+      layoutTail(
+        spread,
+        pool,
+        n,
+        noFilms(),
+        noWeights(),
+        from,
+        new Set([pool[0].id]),
+        [ended],
+      ),
+    ).not.toThrow();
+    const tooShort = { ...movie("e", 30), runtimeMs: 500n };
+    expect(() => tail(from, new Set(), [...pool, tooShort], spread)).toThrow(
+      ModelError,
+    );
   });
 
   it("composedDay_rejectsAGapOrOverlap", () => {

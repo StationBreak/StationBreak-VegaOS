@@ -313,6 +313,7 @@ describe("key-order-v3.json (the curated walk)", () => {
         minRuntimeMs: 60_000n,
         caps: null,
         runtimeFilter: null,
+        leftover: "Gather",
         curated: {
           repeatGapMs: BigInt(str(c.repeatGapMs)),
           pairUpToMs: BigInt(str(c.pairUpToMs)),

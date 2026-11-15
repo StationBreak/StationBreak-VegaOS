@@ -1,6 +1,6 @@
 import { buildGuideModel } from "./guideModel";
 import { detailsOf, formatClock, keyOf, statusOf } from "./guideDetails";
-import { dayOf, inputOf, MIN, T0 } from "./testFixtures";
+import { BREAK_SPEC, dayOf, inputOf, MIN, T0 } from "./testFixtures";
 
 const m = buildGuideModel(
   inputOf([
@@ -35,6 +35,22 @@ describe("detailsOf", () => {
       status: "Starts in 20 min",
       onAir: false,
     });
+  });
+
+  it("labels a station break with when the next programme is up", () => {
+    const b = buildGuideModel(
+      inputOf([
+        dayOf(7, [
+          [0, 30, "a"],
+          [30, 32, BREAK_SPEC],
+          [32, 60, "b"],
+        ]),
+      ]),
+    ).rows[0];
+    const pause = b.cells[1];
+    expect(detailsOf(b, pause, now).title).toBe(
+      `Station break · Up next at ${formatClock(pause.endMs)}`,
+    );
   });
 
   it("labels a slate by when it ends and an unavailable cell plainly", () => {

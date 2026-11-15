@@ -19,6 +19,7 @@ import {
   buildGuideModel,
   floorToSlot,
   SLOT_MS,
+  STATION_BREAK,
   type GuideCell,
   type GuideModel,
   type ProgramInfo,
@@ -107,7 +108,9 @@ function CellView(props: {
   const label =
     cell.kind === "slate"
       ? `Off air until ${formatClock(cell.endMs)}`
-      : (cell.title ?? "Unavailable");
+      : cell.kind === "break"
+        ? STATION_BREAK.toUpperCase()
+        : (cell.title ?? "Unavailable");
   // An arrow where the cell carries on past the edge of what is shown, so it is not mistaken for a short cell.
   const before = cell.startMs < viewportStartMs ? "◀ " : "";
   const after = cell.endMs > viewportStartMs + spanMs ? " ▶" : "";

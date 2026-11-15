@@ -191,9 +191,9 @@ function keyed(n: number): string[] {
 }
 
 describe("LineupPlanner curation", () => {
-  // ADR-0026, once the gate has passed: a themed refresh that picks a shelved studio starter writes it at 4, whether
-  // it was stored at 4 or at 3.
-  it("aPickedStudioStarterThatSays4StaysAt4", () => {
+  // ADR-0026 and Task 6: a themed refresh that picks a shelved studio starter writes it at 5 (the resolver's
+  // floor), whether it was stored at 4 or at 3: never lower than the 4 it said.
+  it("aPickedStudioStarterThatSays4IsWrittenAt5", () => {
     const sources: Source[] = [
       ...genre("foxtrot"),
       { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
@@ -222,7 +222,8 @@ describe("LineupPlanner curation", () => {
       );
       const picked = channelOf(next, "foxtrot");
       expect(startsAtTheBoundary(picked)).toBe(true);
-      expect(starterOf(picked).rules.formatVersion).toBe(4);
+      // Written at 5 (the resolver's floor), whether stored at 4 or at 3: never lower than the 4 it said.
+      expect(starterOf(picked).rules.formatVersion).toBe(5);
     }
   });
 

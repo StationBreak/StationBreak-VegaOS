@@ -9,6 +9,7 @@ import {
   requireText,
   topLevel,
 } from "./vocabulary";
+import { SPREAD_DAY_END } from "./spreadDayEnd";
 import { STUDIO_FOLD_2_GATE } from "./studioFold2Gate";
 
 /**
@@ -799,7 +800,7 @@ export function checkChannelRules(rules: ChannelRules): void {
     rules.formatVersion < 1 ||
     rules.formatVersion > RULES_LIMITS.SUPPORTED_FORMAT_VERSION
   ) {
-    throw new RulesTypeError("Only format versions 1 to 4 can be held");
+    throw new RulesTypeError("Only format versions 1 to 5 can be held");
   }
   if (rules.formatVersion < requiredVersion(rules)) {
     throw new RulesTypeError(
@@ -934,6 +935,14 @@ export function writeVersion(
   previousVersion: number | null = rules.formatVersion,
   gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
 ): number {
+  // A file that said 5 or more (the spread day end, a behaviour version) is written at that version, never lower,
+  // whatever the rules hold. That reads `previousVersion`, never the rules' own `formatVersion`: new rules are built at
+  // the newest version this app reads and must not be written at it for that reason alone.
+  if (
+    previousVersion !== null &&
+    previousVersion >= SPREAD_DAY_END.FORMAT_VERSION
+  )
+    return previousVersion;
   const required = requiredVersion(rules);
   if (!usesStudios(rules)) return required;
   if (gatePassed) return STUDIO_FOLD_2_GATE.FORMAT_VERSION;
@@ -969,4 +978,27 @@ export function upgradedToStudioFold2(
     usesStudios(rules)
     ? { ...rules, formatVersion: STUDIO_FOLD_2_GATE.FORMAT_VERSION }
     : rules;
+}
+
+/** True when the rules spread the end of the day as station breaks: a file that says 5 or more (ADR-0027). */
+export function spreadsDayEnd(rules: ChannelRules): boolean {
+  return rules.formatVersion >= SPREAD_DAY_END.FORMAT_VERSION;
+}
+
+/**
+ * The version new rules are written at (ADR-0027, ADR-0022's addendum): a channel made in the app (from scratch or
+ * copied from another channel's rules, said at `previousVersion`) and a resolved starter. It is `writeVersion` with one
+ * floor, `SPREAD_DAY_END.FORMAT_VERSION`, so new rules are always written at 5 and spread the end of the day. This and
+ * `writeVersion` are the one version policy: an edit of stored rules uses `writeVersion` alone. `gatePassed` (the
+ * format 4 gate) is passed through but cannot change the result: everything the gate decides is below the floor.
+ */
+export function newRulesWriteVersion(
+  rules: ChannelRules,
+  previousVersion: number | null,
+  gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
+): number {
+  return Math.max(
+    SPREAD_DAY_END.FORMAT_VERSION,
+    writeVersion(rules, previousVersion, gatePassed),
+  );
 }

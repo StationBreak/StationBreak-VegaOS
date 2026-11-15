@@ -101,7 +101,7 @@ function collectRatings(
 /** The limits a reader applies to a file from outside. Whole-file size and nesting checks live in `./strictJson`. */
 export const RULES_LIMITS = {
   /** The newest version this reader reads. */
-  SUPPORTED_FORMAT_VERSION: 4,
+  SUPPORTED_FORMAT_VERSION: 5,
   MAX_BYTES: 256 * 1024,
   TOO_BIG: "The file is larger than 256 KiB",
   MAX_DEPTH: 16,

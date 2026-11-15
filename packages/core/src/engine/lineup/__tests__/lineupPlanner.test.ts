@@ -568,9 +568,9 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     );
   });
 
-  // ADR-0026, once the gate has passed: a shelved studio starter is switched on at 4, whether it was stored at 4 or
-  // at 3.
-  it("aShelvedStudioStarterThatSays4IsSwitchedOnAt4", () => {
+  // ADR-0026 and Task 6: a shelved studio starter is switched on at 5 (the resolver's floor), whether it was stored
+  // at 4 or at 3: never lower than the 4 it said.
+  it("aShelvedStudioStarterThatSays4IsSwitchedOnAt5", () => {
     const sources: Source[] = [
       { kind: "genre", name: "scifi", extras: NO_EXTRAS },
       { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
@@ -601,7 +601,7 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
         "scifi",
       );
       expect(scifi.state).toBe("on");
-      expect(starterOf(scifi).rules.formatVersion).toBe(4);
+      expect(starterOf(scifi).rules.formatVersion).toBe(5);
       expect(starterOf(scifi).rules.sources).toEqual(sources);
     }
   });
