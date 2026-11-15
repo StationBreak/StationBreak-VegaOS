@@ -8,6 +8,7 @@ import {
   type FeederSink,
   MAX_SEGMENT_DURATION_MS,
   MAX_SEGMENTS,
+  MAX_PLAYLIST_LINES,
 } from "./hlsFeeder";
 
 const BASE = "http://test.invalid/s/master.m3u8";
@@ -52,6 +53,52 @@ describe("resolveUrl", () => {
 });
 
 describe("parsePlaylist", () => {
+  it("refuses a playlist of too many lines before splitting it (crew:security review of #96)", () => {
+    // Valid except for its length: unknown tags are ignored, so without the line cap this would parse as one segment.
+    const tail = "#EXTINF:3.000000,\nseg0.mp4\n#EXT-X-ENDLIST";
+    const padded = (comments: number) =>
+      "#EXTM3U\n" + "#X-PAD\n".repeat(comments) + tail;
+    expect(() =>
+      parsePlaylist(
+        padded(MAX_PLAYLIST_LINES),
+        "http://test.invalid/s/media.m3u8",
+      ),
+    ).toThrow(FeederError);
+    expect(
+      parsePlaylist(
+        padded(MAX_PLAYLIST_LINES - 10),
+        "http://test.invalid/s/media.m3u8",
+      ).kind,
+    ).toBe("media");
+  });
+
+  it("reads a realistic long media playlist (about 1,700 segments with long query strings, ~1.4 MB)", () => {
+    const query =
+      "?MediaSourceId=0123456789abcdef0123456789abcdef&PlaySessionId=fedcba9876543210&VideoCodec=h264&AudioCodec=aac" +
+      "&MaxAudioChannels=2&MaxWidth=1920&MaxHeight=1080&VideoBitrate=9808000&AudioBitrate=192000&SegmentContainer=mp4" +
+      "&BreakOnNonKeyFrames=True&AllowVideoStreamCopy=false&AllowAudioStreamCopy=true&padding=" +
+      "x".repeat(460);
+    const lines = [
+      "#EXTM3U",
+      "#EXT-X-VERSION:7",
+      "#EXT-X-TARGETDURATION:3",
+      '#EXT-X-MAP:URI="hls1/main/-1.mp4' + query + '"',
+    ];
+    for (let i = 0; i < 1700; i++) {
+      lines.push("#EXTINF:3.000000, nodesc");
+      lines.push(`hls1/main/${i}.mp4${query}`);
+    }
+    lines.push("#EXT-X-ENDLIST");
+    const text = lines.join("\n");
+    expect(text.length).toBeGreaterThan(1_300_000);
+    const parsed = parsePlaylist(
+      text,
+      "http://test.invalid/Videos/x/main.m3u8",
+    );
+    expect(parsed.kind).toBe("media");
+    if (parsed.kind === "media") expect(parsed.segments).toHaveLength(1700);
+  });
+
   it("reads a master playlist's first variant", () => {
     expect(parsePlaylist(MASTER, BASE)).toEqual({
       kind: "master",

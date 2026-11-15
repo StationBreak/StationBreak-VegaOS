@@ -124,6 +124,9 @@ export const MAX_SEGMENT_DURATION_MS = 60_000;
 /** The most segments in one playlist: 20 000 of 3 s is over 16 hours. A longer list is not one this app plays. */
 export const MAX_SEGMENTS = 20_000;
 
+/** The most lines a playlist may have: a few per segment (#EXTINF, the URI, an odd tag) and a header. */
+export const MAX_PLAYLIST_LINES = 4 * MAX_SEGMENTS + 64;
+
 /**
  * The attributes of an `#EXT-X-...:` tag line, `NAME=value` pairs separated by commas, a quoted value being able to hold
  * commas. Null when the list is malformed (a bare name, an unterminated quote, a repeated name), so that nothing is
@@ -165,6 +168,13 @@ function attributes(list: string): ReadonlyMap<string, string> | null {
  * `baseUrl` is the playlist's own URL. A reference to another origin is a format error.
  */
 export function parsePlaylist(text: string, baseUrl: string): ParsedPlaylist {
+  // Counted before anything is split: MAX_SEGMENTS bounds the URIs, but a body of empty lines would otherwise build millions of
+  // strings first (crew:security review of #96). A media playlist has a few lines per segment.
+  let lineCount = 1;
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+    lineCount++;
+    if (lineCount > MAX_PLAYLIST_LINES) throw new FeederError("format");
+  }
   const lines = text.split(/\r?\n/).map((l) => l.trim());
   if (lines[0] !== "#EXTM3U") throw new FeederError("format");
   const origin = originOf(baseUrl);
@@ -176,9 +186,10 @@ export function parsePlaylist(text: string, baseUrl: string): ParsedPlaylist {
 
   const variant = lines.findIndex((l) => l.startsWith("#EXT-X-STREAM-INF:"));
   if (variant >= 0) {
-    const uri = lines
-      .slice(variant + 1)
-      .find((l) => l !== "" && !l.startsWith("#"));
+    let uri: string | undefined;
+    for (let i = variant + 1; i < lines.length && uri === undefined; i++) {
+      if (lines[i] !== "" && !lines[i].startsWith("#")) uri = lines[i];
+    }
     if (uri === undefined) throw new FeederError("format");
     return { kind: "master", variantUrl: local(uri) };
   }

@@ -10,7 +10,12 @@ import {
   type Session,
 } from "@stationbreak/core";
 
-import { ApiClient, BYTES_TIMEOUT_MS, MAX_SEGMENT_BYTES } from "../apiClient";
+import {
+  ApiClient,
+  BYTES_TIMEOUT_MS,
+  MAX_SEGMENT_BYTES,
+  TOO_LARGE_CAUSE,
+} from "../apiClient";
 import {
   isUrlOnSessionOrigin,
   isUrlUnderItemVideos,
@@ -255,9 +260,16 @@ describe("sendAuthorizedBytes", () => {
   test("an answer over its cap is refused", async () => {
     const t = new Recording(undefined, true);
     t.answer = { kind: "tooLarge", status: 200 };
-    expect(
-      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
-    ).toBe("ServerError");
+    const result = await client(t).sendAuthorizedBytes(
+      session(),
+      SEGMENT,
+      OPTIONS,
+    );
+    expect(kindOf(result)).toBe("ServerError");
+    // The cause tells an over-cap answer apart from a 5xx, so a trace can say which.
+    expect(result.kind === "failure" ? result.error.causes : null).toEqual([
+      TOO_LARGE_CAUSE,
+    ]);
   });
 
   test("bytes longer than the cap are refused even if the transport let them through", async () => {

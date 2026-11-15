@@ -8,7 +8,7 @@ import {
   type ServerResult,
   type Session,
 } from "@stationbreak/core";
-import { HlsUrls, MAX_BODY_BYTES } from "@stationbreak/jellyfin";
+import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
 import type { FeederFetch, FeederResponse } from "./player/hlsFeeder";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 import { sourceBufferChoiceFor } from "./initSegment";
@@ -54,6 +54,14 @@ export interface ServerPlaybackOptions {
 /** The most bytes an init segment may be: measured ones are 857 to about 1,400 bytes; 1 MiB is plenty. */
 export const MAX_INIT_SEGMENT_BYTES = 1024 * 1024;
 
+/**
+ * The most of one HLS playlist read (8 MiB). Jellyfin's media playlist lists every segment of the whole item, each URL
+ * with its full query string: measured 1,404,322 bytes for an 84-minute film (about 830 bytes a segment), over the
+ * 1 MiB JSON body cap. 8 MiB holds an item of more than 8 hours at that rate; the feeder's own MAX_SEGMENTS still
+ * applies when it is parsed.
+ */
+export const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;
+
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
   ["SessionExpired", 401],
@@ -63,12 +71,13 @@ const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
 
 /** The playlist's bytes as text. A playlist is ASCII (URIs and tags), so each byte is one character; never used for a segment. */
 function playlistText(bytes: Uint8Array): string {
-  let text = "";
+  // Chunks joined once: a long playlist (up to MAX_PLAYLIST_BYTES) is not rebuilt by repeated appends.
+  const parts: string[] = [];
   const STEP = 8192;
   for (let i = 0; i < bytes.length; i += STEP) {
-    text += String.fromCharCode(...bytes.subarray(i, i + STEP));
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + STEP)));
   }
-  return text;
+  return parts.join("");
 }
 
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
@@ -202,7 +211,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         answer = await this.media.authorizedBytes(bound, url, {
           item,
           maxBytes: playlist
-            ? MAX_BODY_BYTES
+            ? MAX_PLAYLIST_BYTES
             : init.initSegment === true
               ? MAX_INIT_SEGMENT_BYTES
               : undefined,
@@ -221,7 +230,11 @@ export class ServerPlaybackSource implements PlaybackSource {
           : "segment";
       trace(
         `feed:${what}`,
-        answer.kind === "failure" ? answer.error.kind.toLowerCase() : "ok",
+        answer.kind === "failure"
+          ? answer.error.causes.includes(TOO_LARGE_CAUSE)
+            ? "toolarge"
+            : answer.error.kind.toLowerCase()
+          : "ok",
         answer.kind === "ok" ? answer.value.byteLength : undefined,
       );
       if (answer.kind === "failure") {

@@ -16,8 +16,14 @@ target = "2.0"
 [[wants.module]]
 id = "/com.amazon.kepler.net.net_manager@INetManager"
 
-# Media playback (react-native-w3cmedia). The same four entries the player spike built and ran with; which of them are
-# strictly required was not tested (docs/spikes/vega-player.md, section 1).
+# Media playback (react-native-w3cmedia): the entries Amazon's Vega media player setup lists as required
+# (react_native_for_vega_media_player.md, "Manifest Permissions"). Without the audio services the stick's player could
+# not create an audio stream ("Audio stream creation failed - HW sink is disconnected or AudioServer is unavailable",
+# surfaced to the app as MediaError 3), so every stream with sound failed while video-only played.
+[[wants.service]]
+id = "com.amazon.media.server"
+[[wants.service]]
+id = "com.amazon.media.playersession.service"
 [[wants.service]]
 id = "com.amazon.mediabuffer.service"
 [[wants.service]]
@@ -25,6 +31,19 @@ id = "com.amazon.mediatransform.service"
 [[wants.service]]
 id = "com.amazon.mediametrics.service"
 [[wants.service]]
+id = "com.amazon.gipc.uuid.*"
+# Audio services.
+[[wants.service]]
+id = "com.amazon.audio.stream"
+[[wants.service]]
+id = "com.amazon.audio.control"
+# On Amazon's documented required list for the media player (it reads the device's caption settings); captions themselves are
+# parity issue #87.
+[[wants.privilege]]
+id = "com.amazon.devconf.privilege.accessibility"
+
+[offers]
+[[offers.service]]
 id = "com.amazon.gipc.uuid.*"
 
 [components]
