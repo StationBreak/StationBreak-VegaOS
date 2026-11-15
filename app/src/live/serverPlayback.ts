@@ -17,7 +17,9 @@ import { trace } from "../debugTrace";
 
 // The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
 // stream decoded garbled and failed with MEDIA_ERR_DECODE (code 3) half a second after the first segment; fragmented MP4
-// was only ever measured with a forced transcode (docs in packages/jellyfin/src/hlsUrls.ts). UNDER TEST on the stick.
+// was only ever measured with a forced transcode (docs in packages/jellyfin/src/hlsUrls.ts). That failure was seen before
+// the manifest declared the audio services (#96), so it may have been the missing audio sink; whether a copied stream now
+// plays is a device check in the playback matrix (#99). Until then the forced transcode is the configuration that plays.
 const FORCE_TRANSCODE = true;
 
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
