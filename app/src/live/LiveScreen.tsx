@@ -497,8 +497,19 @@ export function LiveScreen(props: LiveScreenProps) {
     [guideOpen, days, run],
   );
 
+  // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile.
+  const signingOut = useRef(false);
+  // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const onGuideTune = useCallback(
     (number: number) => {
+      if (signingOut.current) return;
       settler.current?.cancel();
       setGuideOpen(false);
       tune(number);
@@ -513,7 +524,6 @@ export function LiveScreen(props: LiveScreenProps) {
     onExit();
   }, [onExit]);
 
-  const signingOut = useRef(false);
   const onGuideMenu = useCallback(
     (item: "channels" | "signOut") => {
       if (item === "signOut") {
@@ -521,7 +531,8 @@ export function LiveScreen(props: LiveScreenProps) {
         signingOut.current = true;
         // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
         // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
-        // then the sign-out. A report that has not gone after SIGN_OUT_REPORT_LIMIT_MS is dropped, never sent later.
+        // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
+        // report call starts (one already in flight was started while the session was current).
         tuneToken.current++;
         settler.current?.cancel();
         controller.current?.stop();
@@ -532,8 +543,12 @@ export function LiveScreen(props: LiveScreenProps) {
           } catch {
             // Reporting never holds up a sign-out.
           }
-          playback.release?.();
-          onSignOut();
+          try {
+            playback.release?.();
+          } finally {
+            // Only while this screen is still there: one that has gone has nothing left to sign out.
+            if (mountedRef.current) onSignOut();
+          }
         })();
       } else {
         onChannels?.();

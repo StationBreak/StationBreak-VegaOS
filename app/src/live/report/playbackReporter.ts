@@ -70,6 +70,8 @@ export class PlaybackReporter {
   private draining = false;
 
   private closed = false;
+  /** Set by [abort]: nothing more is sent, not even what is queued. */
+  private aborted = false;
 
   private onDrained: (() => void) | null = null;
 
@@ -190,6 +192,16 @@ export class PlaybackReporter {
     await this.awaitDrained(limitMs);
   }
 
+  /**
+   * Stops for good: the queue is dropped and no call starts after this one. A call already in flight cannot be called
+   * back; it was started while its session was current. For a sign-out, after [closeAndJoin], before the session goes.
+   */
+  abort(): void {
+    this.closed = true;
+    this.aborted = true;
+    this.queue.length = 0;
+  }
+
   private enqueue(event: ReportEvent): void {
     if (this.closed) return;
     this.queue.push(event);
@@ -203,11 +215,11 @@ export class PlaybackReporter {
   }
 
   private async drain(): Promise<void> {
-    while (this.queue.length > 0) {
+    while (this.queue.length > 0 && !this.aborted) {
       const event = this.queue.shift();
       if (event === undefined) break;
       const keepGoing = await this.reportWorker.handle(event);
-      if (!keepGoing) break;
+      if (!keepGoing || this.aborted) break;
     }
     this.draining = false;
     const done = this.onDrained;

@@ -297,6 +297,33 @@ describe("PlaybackReporter", () => {
     expect(last(rig.calls)).toEqual(new Call("stopped", 70_000, "a", 0, true));
   });
 
+  it("abort after a join that ran out of time sends nothing more, not even the queued Stopped", async () => {
+    const rig = new Rig();
+    rig.server.progressHangs = true;
+    rig.reporter.sittingStarted(1);
+    rig.visit(1, "a", { runtime: 3_600_000 });
+    await rig.at(61_000); // the 60 s progress hangs until 65 s
+    const join = rig.reporter.closeAndJoin(1000);
+    await rig.at(62_000);
+    await join;
+    rig.reporter.abort();
+    await rig.at(90_000);
+    expect(rig.calls.some((call) => call.kind === "stopped")).toBe(false);
+  });
+
+  it("without abort, the same queued Stopped goes out after the hung call", async () => {
+    const rig = new Rig();
+    rig.server.progressHangs = true;
+    rig.reporter.sittingStarted(1);
+    rig.visit(1, "a", { runtime: 3_600_000 });
+    await rig.at(61_000);
+    const join = rig.reporter.closeAndJoin(1000);
+    await rig.at(62_000);
+    await join;
+    await rig.at(90_000);
+    expect(rig.calls.some((call) => call.kind === "stopped")).toBe(true);
+  });
+
   it("a 401 of the HttpUnauthorized kind halts reporting too", async () => {
     const rig = new Rig();
     rig.server.userDataQueue.push(failure(errorOf("HttpUnauthorized")));
