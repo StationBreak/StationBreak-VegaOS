@@ -13,7 +13,8 @@ import {
 // is fine; where the session token lives is a separate decision (#60), and nothing here touches the session.
 //
 // Every failure is quiet and safe: a read that fails, or finds text that does not decode, is no choices (the planner's
-// own lineup); a write or a removal that fails says so, and the screen keeps the change from showing.
+// own lineup); a write or a removal that fails says so, and the Channels screen shows that it could not be saved
+// (ChannelsRoute.tsx: the change still applies to the lineup on screen).
 
 /** The slice of a key-value store this file uses. AsyncStorage is one; tests pass a fake. */
 export interface KeyValueStore {

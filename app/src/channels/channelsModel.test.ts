@@ -25,6 +25,7 @@ import {
   actionsOf,
   channelsKey,
   choiceText,
+  cleanName,
   confirmText,
   failedText,
   groupTitle,
@@ -121,6 +122,8 @@ interface ChannelOptions {
   readonly numberOverride?: number | null;
   readonly chosenByViewer?: boolean;
   readonly shelfReason?: ShelfReason | null;
+  /** The recipe key the source carries; by default one made up from the number. */
+  readonly recipeKey?: string;
 }
 
 function starterChannel(
@@ -156,7 +159,7 @@ function leftoversChannel(
     nameOverride: options.nameOverride ?? null,
     state: options.state ?? "on",
     source: leftoversSource({
-      recipeKey: `example-${number === null ? 0 : number}`,
+      recipeKey: options.recipeKey ?? `example-${number === null ? 0 : number}`,
       maxRating: null,
     }),
     onSinceMs: NOW_MS - 3_600_000n,
@@ -339,6 +342,22 @@ describe("rowsOf", () => {
     ).toBe("My channel");
   });
 
+  it("cleans a name before the row carries it, and falls back to the ID when nothing is left", () => {
+    const recipe = plainRecipe();
+    const lineup = lineupOf([
+      starterChannel(recipe, { nameOverride: "\u0007My\u2066 channel\u0000" }),
+      leftoversChannel("leftovers:nameless", 640, {
+        nameOverride: "\u0000\u009f\u202e",
+      }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    const screen = { rows } as unknown as ChannelsScreen;
+    expect(rowOfScreen(screen, starterId(recipe)).name).toBe("My channel");
+    expect(rowOfScreen(screen, "leftovers:nameless").name).toBe(
+      "leftovers:nameless",
+    );
+  });
+
   it("says whether a channel is a kid one and whether it is opt-in", () => {
     const kid = kidRecipe();
     const optIn = optInRecipe();
@@ -355,6 +374,23 @@ describe("rowsOf", () => {
     expect(rowOfScreen(screen, "leftovers:kids").kid).toBe(true);
     expect(rowOfScreen(screen, starterId(optIn)).optIn).toBe(true);
     expect(rowOfScreen(screen, starterId(kid)).optIn).toBe(false);
+    expect(rowOfScreen(screen, "leftovers:kids").optIn).toBe(false);
+  });
+
+  it("never calls a leftovers channel opt-in, even with an opt-in recipe's key", () => {
+    const optIn = optInRecipe();
+    const lineup = lineupOf([
+      starterChannel(optIn, { state: "shelf" }),
+      leftoversChannel("leftovers:borrowed", 640, {
+        state: "shelf",
+        recipeKey: optIn.key,
+      }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    const screen = { rows } as unknown as ChannelsScreen;
+    // The consent gate reads the source's kind, so a leftovers source borrows a recipe's name but never its consent.
+    expect(rowOfScreen(screen, starterId(optIn)).optIn).toBe(true);
+    expect(rowOfScreen(screen, "leftovers:borrowed").optIn).toBe(false);
   });
 
   it("reports why an on channel has nothing to air, and why a channel sits on the shelf", () => {
@@ -539,10 +575,38 @@ describe("the copy", () => {
   it("asks the questions", () => {
     expect(optInText("Kids")).toBe("Kids shows adult content. Switch it on?");
     expect(swapText(5, "Kids")).toBe("Channel 5 is Kids. Swap numbers?");
-    expect(swapText(null, "Kids")).toBe("Channel  is Kids. Swap numbers?");
+    expect(swapText(null, "Kids")).toBe("Kids has that number. Swap numbers?");
     expect(resetText()).toBe(
       "Reset channels? Your numbers and switched-off channels on this TV will be lost.",
     );
+  });
+});
+
+// --- cleaning a name --------------------------------------------------------------------------------------------------
+
+describe("cleanName", () => {
+  it("drops the invisible formatting characters too", () => {
+    const hidden =
+      "\u061c\u200b\u200c\u200d\u2028\u2029\u2060\u2064\u206a\u206f\ufeff\ufff9\ufffb";
+    expect(cleanName(`Mo${hidden}vies`)).toBe("Movies");
+  });
+
+  it("drops the control and bidi characters and trims what is left", () => {
+    expect(cleanName("\u0007Kids\u0000 News\u009f")).toBe("Kids News");
+    expect(cleanName("\u202ePulled\u200e out\u2069")).toBe("Pulled out");
+    expect(cleanName("  spaced  ")).toBe("spaced");
+    expect(cleanName("plain")).toBe("plain");
+  });
+
+  it("cuts a long name to 40 characters, on code point boundaries", () => {
+    expect(cleanName("x".repeat(100))).toBe("x".repeat(40));
+    const face = "\u{1f642}";
+    expect(cleanName(face.repeat(50))).toBe(face.repeat(40));
+  });
+
+  it("leaves an empty result to the caller, which falls back to the ID", () => {
+    expect(cleanName("\u0000\u001f\u007f\u009f\u202e")).toBe("");
+    expect(cleanName("")).toBe("");
   });
 });
 
