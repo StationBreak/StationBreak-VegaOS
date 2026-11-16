@@ -164,7 +164,7 @@ function panelLabels(screen: ChannelsScreenState): readonly string[] {
 // --- drawing the list -------------------------------------------------------------------------------------------------
 
 /** A group's heading, named as the model names the group. */
-function HeadingLine(props: {
+const HeadingLine = React.memo(function HeadingLine(props: {
   readonly title: string;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
@@ -185,10 +185,10 @@ function HeadingLine(props: {
       </Text>
     </View>
   );
-}
+});
 
 /** One channel row: its number (or a dash while it has none), its name, and why it has nothing to air under it. */
-function ChannelLine(props: {
+const ChannelLine = React.memo(function ChannelLine(props: {
   readonly row: ChannelRow;
   readonly focused: boolean;
   readonly s: (px: number) => number;
@@ -247,10 +247,10 @@ function ChannelLine(props: {
       </View>
     </View>
   );
-}
+});
 
 /** The Reset channels row that stands after the rows. */
-function ResetLine(props: {
+const ResetLine = React.memo(function ResetLine(props: {
   readonly focused: boolean;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
@@ -283,7 +283,7 @@ function ResetLine(props: {
       </View>
     </View>
   );
-}
+});
 
 // --- drawing a panel --------------------------------------------------------------------------------------------------
 
@@ -446,20 +446,21 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     }
   }, [focusIndex]);
 
-  const renderItem = ({ item }: { item: ListItem }): React.JSX.Element => {
-    if (item.kind === "heading")
-      return <HeadingLine title={item.title} s={s} />;
-    if (item.kind === "reset") {
-      return <ResetLine focused={screen.focus === "reset"} s={s} />;
-    }
-    return (
-      <ChannelLine
-        row={item.row}
-        focused={item.row.id === screen.focus}
-        s={s}
-      />
-    );
-  };
+  // Rows are memoised, so a move redraws only the row losing focus and the row gaining it.
+  const focus = screen.focus;
+  const renderItem = useCallback(
+    ({ item }: { item: ListItem }): React.JSX.Element => {
+      if (item.kind === "heading")
+        return <HeadingLine title={item.title} s={s} />;
+      if (item.kind === "reset") {
+        return <ResetLine focused={focus === "reset"} s={s} />;
+      }
+      return (
+        <ChannelLine row={item.row} focused={item.row.id === focus} s={s} />
+      );
+    },
+    [focus, s],
+  );
 
   const getItemLayout = useCallback(
     (_data: ArrayLike<ListItem> | null | undefined, index: number) => ({
@@ -485,7 +486,14 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         keyExtractor={(item) => item.key}
         renderItem={renderItem}
         getItemLayout={getItemLayout}
-        extraData={screen.focus}
+        extraData={focus}
+        // Draw a small window around the focus only. With the defaults (about 10 screens each way) a long list kept
+        // over a hundred rows drawn, and fast scrolling on a 1 GB stick ran the graphics driver out of buffers (#124).
+        initialNumToRender={LIST_WINDOW.initial}
+        maxToRenderPerBatch={LIST_WINDOW.batch}
+        updateCellsBatchingPeriod={LIST_WINDOW.periodMs}
+        windowSize={LIST_WINDOW.screens}
+        removeClippedSubviews
         showsVerticalScrollIndicator={false}
         style={styles.list}
         contentContainerStyle={{
@@ -512,6 +520,14 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     </View>
   );
 }
+
+/** How much of the list is drawn around the focus (#124). */
+const LIST_WINDOW = {
+  initial: 12,
+  batch: 6,
+  periodMs: 50,
+  screens: 3,
+} as const;
 
 const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject, backgroundColor: COLOURS.scrim },
