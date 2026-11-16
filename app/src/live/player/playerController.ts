@@ -294,6 +294,16 @@ export class PlayerController<P extends PlayerLike> {
             Math.round(target.startOffsetMs),
           );
           player.currentTime = target.startOffsetMs / 1000;
+          // Debug builds only: where the element really is after the jump, and where its buffer ends, in whole
+          // milliseconds. A seek that lands near zero (#125) shows here as a buffer ending near zero.
+          const atMs = Math.round(player.currentTime * 1000);
+          trace("play:seekedto", undefined, atMs);
+          if (player.buffered.length > 0) {
+            const endMs = Math.round(
+              player.buffered.end(player.buffered.length - 1) * 1000,
+            );
+            trace("play:bufferend", undefined, endMs);
+          }
         },
       });
     } catch (e) {
