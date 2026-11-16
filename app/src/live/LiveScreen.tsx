@@ -7,7 +7,10 @@ import React, {
 } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { trace } from "../debugTrace";
-import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import {
+  useKeplerAppStateManager,
+  useTVEventHandler,
+} from "@amazon-devices/react-native-kepler";
 import {
   KeplerVideoView,
   type VideoPlayer,
@@ -38,7 +41,16 @@ import {
   PlayerController,
   type PlayerErrorKind,
 } from "./player/playerController";
-import { w3cPlatform } from "./player/w3cPlatform";
+import {
+  clearMediaControlTarget,
+  setMediaControlTarget,
+  w3cPlatform,
+} from "./player/w3cPlatform";
+import {
+  CommandGate,
+  LiveMediaControlHandler,
+  type LiveCommand,
+} from "./player/liveMediaControls";
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
 
 // The live screen (issue #9): the current channel's programme full screen, the channel banner for 4 s after a tune, and
@@ -132,6 +144,9 @@ export function LiveScreen(props: LiveScreenProps) {
   const [banner, setBanner] = useState<Banner | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [guideOpen, setGuideOpen] = useState(false);
+  // The guide's state as the media commands see it: they follow the keys, which the guide takes while it is open.
+  const guideOpenRef = useRef(false);
+  guideOpenRef.current = guideOpen;
   const [player, setPlayer] = useState<{
     readonly id: number;
     readonly player: VideoPlayer;
@@ -152,6 +167,20 @@ export function LiveScreen(props: LiveScreenProps) {
   const transport = useRef<LiveTransport | null>(null);
   // The key event type last seen down, so a press while it is still down counts as a repeat.
   const keyDown = useRef<string | null>(null);
+  // The platform's media controls (remote transport keys, voice) come to the transport too; the gate drops their echo of
+  // a remote key this screen already handled (#131).
+  const commandGate = useRef(new CommandGate());
+  // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile, and no
+  // media command acts (crew:security on #134).
+  const signingOut = useRef(false);
+  // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // One sitting per live screen; the reporter outlives every tune and is closed when the screen goes.
   const reporting = useRef<LiveReporting | null>(null);
@@ -243,6 +272,8 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const playAir = useCallback(
     (air: OnAir, quiet: boolean) => {
+      // Nothing is tuned while a sign-out finishes the session's work, or once the screen has gone.
+      if (signingOut.current || !mountedRef.current) return;
       const nowTune = Date.now();
       const number = air.channel;
       const same =
@@ -395,6 +426,8 @@ export function LiveScreen(props: LiveScreenProps) {
     const token = tuneToken;
     return () => {
       token.current++;
+      // Nothing can step or seek from here on (crew:security on #134).
+      transport.current = null;
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       flip?.cancel();
@@ -433,13 +466,80 @@ export function LiveScreen(props: LiveScreenProps) {
   }, [applyTransport]);
 
   // Flip, banner, the transport keys and the debug screen, from the picture only: the guide takes its own keys.
+  // A media control command (a remote transport key the platform also saw, or a voice command): the same live rules as
+  // the keys, applied once.
+  const onMediaCommand = useCallback(
+    (command: LiveCommand) => {
+      // The same gates as the keys (crew:security on #134): nothing while the guide is open, while a sign-out finishes
+      // the session's work, or once the screen has gone.
+      if (guideOpenRef.current || signingOut.current || !mountedRef.current) {
+        trace("kmc", "ignored");
+        return;
+      }
+      const now = Date.now();
+      if (!commandGate.current.accept(command, now)) {
+        trace("kmc", "echo");
+        return;
+      }
+      trace("kmc", command);
+      const t = transport.current;
+      if (t === null) return;
+      const positionMs = controller.current?.positionMs() ?? null;
+      switch (command) {
+        case "toggle":
+          applyTransport(t.toggle(now, positionMs));
+          break;
+        case "play":
+          if (t.paused) applyTransport(t.toggle(now, positionMs));
+          break;
+        case "pause":
+          if (!t.paused) applyTransport(t.toggle(now, positionMs));
+          break;
+        case "ahead":
+        case "back":
+          applyTransport([
+            ...t.stepKey(command, now, positionMs, false),
+            ...t.stepReleased(now),
+          ]);
+          break;
+      }
+    },
+    [applyTransport],
+  );
+  const onMediaCommandRef = useRef(onMediaCommand);
+  onMediaCommandRef.current = onMediaCommand;
+  const appState = useKeplerAppStateManager();
+  useEffect(() => {
+    let handler: LiveMediaControlHandler | null = null;
+    try {
+      handler = new LiveMediaControlHandler((command) =>
+        onMediaCommandRef.current(command),
+      );
+      setMediaControlTarget({
+        componentInstance: appState.getComponentInstance(),
+        handler,
+      });
+    } catch {
+      // No component instance: the platform's own controls stay in charge; the keys still work.
+    }
+    return () => {
+      if (handler !== null) clearMediaControlTarget(handler);
+    };
+  }, [appState]);
+
   useTVEventHandler((event) => {
+    const now = Date.now();
+    const key = pictureKeyOf(event.eventType, debugBuild);
+    if (event.eventKeyAction !== 1) {
+      // This screen owns the transport keys, guide open or not: the platform's echo of them is dropped.
+      if (key === "playPause") commandGate.current.keyHandled("toggle", now);
+      if (key === "stepBack") commandGate.current.keyHandled("back", now);
+      if (key === "stepAhead") commandGate.current.keyHandled("ahead", now);
+    }
     if (guideOpen) {
       if (event.eventKeyAction === 1) keyDown.current = null;
       return;
     }
-    const now = Date.now();
-    const key = pictureKeyOf(event.eventType, debugBuild);
     if (key === "stepBack" || key === "stepAhead" || key === "playPause") {
       // Debug builds only: each transport key's press and release, so a missing release shows (#125).
       trace(
@@ -519,16 +619,6 @@ export function LiveScreen(props: LiveScreenProps) {
     [guideOpen, days, run],
   );
 
-  // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile.
-  const signingOut = useRef(false);
-  // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
   const onGuideTune = useCallback(
     (number: number) => {
       if (signingOut.current) return;
@@ -558,6 +648,10 @@ export function LiveScreen(props: LiveScreenProps) {
         // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
         // report call starts (one already in flight was started while the session was current).
         tuneToken.current++;
+        transport.current = null;
+        // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
+        if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+        blockTimer.current = null;
         settler.current?.cancel();
         controller.current?.stop();
         const reports = reporting.current;
