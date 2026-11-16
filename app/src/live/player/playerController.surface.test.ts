@@ -190,3 +190,66 @@ describe("PlayerController surface handles", () => {
     expect(events).toEqual(["initialize", "deinitialize"]);
   });
 });
+
+describe("PlayerController object URLs (#124)", () => {
+  it("revokes each player's media source URL once it is dropped, not the next player's", async () => {
+    const revoked: string[] = [];
+    let made = 0;
+    const players: { deinit: () => void }[] = [];
+    const platform = {
+      createPlayer: () => {
+        const p = {
+          currentTime: 0,
+          buffered: { length: 0, end: () => 0 },
+          src: "",
+          initialize: () => Promise.resolve(),
+          deinitialize: () => Promise.resolve(),
+          pause: () => undefined,
+          play: () => undefined,
+          addEventListener: () => undefined,
+        };
+        players.push({ deinit: () => undefined });
+        return p;
+      },
+      createMediaSource: () => ({
+        readyState: "closed",
+        addEventListener: () => undefined,
+        addSourceBuffer: (): never => {
+          throw new Error("never appends");
+        },
+        endOfStream: () => undefined,
+      }),
+      createObjectUrl: () => `blob:test-${++made}`,
+      revokeObjectUrl: (url: string) => revoked.push(url),
+    };
+    const controller = new PlayerController({
+      platform,
+      sleep: () => Promise.resolve(),
+      onPlayer: () => undefined,
+      onError: () => undefined,
+      attachDelayMs: 0,
+    });
+    const target = {
+      kind: "hlsMse" as const,
+      playlistUrl: "http://test.invalid/s/media.m3u8",
+      headers: {},
+      fetch: async () => ({
+        ok: false,
+        status: 404,
+        text: () => Promise.resolve(""),
+        arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
+      }),
+      sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
+      startOffsetMs: 0,
+    };
+    controller.start(target);
+    await new Promise((r) => setTimeout(r, 20));
+    controller.start(target);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(revoked).toEqual(["blob:test-1"]);
+    controller.stop();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(revoked).toEqual(["blob:test-1", "blob:test-2"]);
+    expect(players.length).toBe(2);
+  });
+});

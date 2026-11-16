@@ -48,6 +48,11 @@ export interface PlayerPlatform<P extends PlayerLike> {
   /** The `blob:` style URL that attaches a media source to a player. */
   createObjectUrl(source: MediaSourceLike): string;
   /**
+   * Lets go of a URL made by `createObjectUrl`, so the media source it holds (and its buffers) can be freed (#124).
+   * Optional: tests leave it out. Must not throw.
+   */
+  revokeObjectUrl?(url: string): void;
+  /**
    * Hands the platform's media controls (remote transport keys, voice) for `player` to the app (#131). Optional: a
    * platform without them, and the tests, leave it out. Must not throw.
    */
@@ -90,6 +95,9 @@ export class PlayerController<P extends PlayerLike> {
   private surface: string | null = null;
 
   private attached: string | null = null;
+
+  // The object URL the current player's media source was attached with; revoked when the player is dropped (#124).
+  private objectUrl: string | null = null;
 
   private watchdog: ReturnType<typeof setTimeout> | null = null;
 
@@ -184,6 +192,9 @@ export class PlayerController<P extends PlayerLike> {
     const player = this.current;
     if (player === null) return;
     this.current = null;
+    // Taken now: a new tune may store its own URL while this player is still being dropped.
+    const url = this.objectUrl;
+    this.objectUrl = null;
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = null;
     this.deps.onPlayer(null);
@@ -205,6 +216,14 @@ export class PlayerController<P extends PlayerLike> {
       await player.deinitialize();
     } catch {
       // The player is being dropped either way; the platform's message is not kept.
+    }
+    // Without this the URL registry keeps every tune's media source alive, buffers and all (#124).
+    if (url !== null) {
+      try {
+        this.deps.platform.revokeObjectUrl?.(url);
+      } catch {
+        // Nothing more can be freed from here.
+      }
     }
   }
 
@@ -301,7 +320,10 @@ export class PlayerController<P extends PlayerLike> {
         resolve();
       });
     });
-    player.src = platform.createObjectUrl(mediaSource);
+    const url = platform.createObjectUrl(mediaSource);
+    if (this.current === player) this.objectUrl = url;
+    else platform.revokeObjectUrl?.(url);
+    player.src = url;
     try {
       player.play();
     } catch (e) {

@@ -49,6 +49,15 @@ export const w3cPlatform: PlayerPlatform<VideoPlayer> = {
     (
       URL as unknown as { createObjectURL(source: unknown): string }
     ).createObjectURL(source),
+  revokeObjectUrl: (url) => {
+    try {
+      (
+        URL as unknown as { revokeObjectURL(url: string): void }
+      ).revokeObjectURL(url);
+    } catch {
+      // The polyfill may not track it; nothing else holds it.
+    }
+  },
   focusControls: (player) => {
     const target = controlsTarget;
     if (target === null) return;
