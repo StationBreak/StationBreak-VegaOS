@@ -299,6 +299,9 @@ export class ServerLineupSource implements LineupSource {
       days: planned.days,
       describe: planned.describe,
       daysAt: planned.daysAt,
+      // The snapshot stays in hand, so the Channels screen can replan on close without fetching anything again.
+      boundaryMs: planned.boundaryMs,
+      replan: planned.replan,
       nextDays: planned.nextDays,
       source: "server",
       nowMs: args.nowMs,
