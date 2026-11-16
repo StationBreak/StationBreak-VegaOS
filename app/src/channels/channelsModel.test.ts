@@ -1081,14 +1081,14 @@ describe("a channel rules' name (review of #129)", () => {
   }
 
   it("is cleaned of bidi controls and cut to 40 characters", () => {
-    const channel = namedStarter(`‮synthetic⁦${"x".repeat(60)}`);
+    const channel = namedStarter(`\u202Esynthetic\u2066${"x".repeat(60)}`);
     const lineup = lineupOf([channel]);
     const [row] = rowsOf(lineup, context(lineup));
     expect(row?.name).toBe(`synthetic${"x".repeat(31)}`);
   });
 
   it("falls back to the channel ID when it is only characters that draw as nothing", () => {
-    const channel = namedStarter("ㅤ­️\u{E0041}ᅟ");
+    const channel = namedStarter("\u3164\u00AD\uFE0F\u{E0041}\u115F\u2800");
     const lineup = lineupOf([channel]);
     const [row] = rowsOf(lineup, context(lineup));
     expect(row?.name).toBe(channel.id.value);

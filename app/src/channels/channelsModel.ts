@@ -284,6 +284,7 @@ function isDroppedFromName(code: number): boolean {
   if (code === 0x17b4 || code === 0x17b5) return true; // Khmer inherent vowels
   if (code >= 0x180b && code <= 0x180f) return true; // Mongolian selectors and vowel separator
   if (code === 0x3164 || code === 0xffa0) return true; // Hangul fillers
+  if (code === 0x2800) return true; // Braille blank
   if (code >= 0xfe00 && code <= 0xfe0f) return true; // variation selectors
   if (code >= 0x1d173 && code <= 0x1d17a) return true; // musical formatting controls
   return code >= 0xe0000 && code <= 0xe0fff; // tags and variation selectors supplement
