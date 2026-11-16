@@ -1059,3 +1059,38 @@ describe("leftovers names (#126)", () => {
     expect(names.get("leftovers:kids-odds-and-ends")).toBe("Kids' Odds & Ends");
   });
 });
+
+describe("a channel rules' name (review of #129)", () => {
+  function namedStarter(name: string): LineupChannel {
+    const recipe = plainRecipe();
+    return createLineupChannel({
+      id: LineupIds.starter(recipe.key),
+      defaultNumber: recipe.number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: starterSource({
+        recipeKey: recipe.key,
+        edited: true,
+        rules: { ...rulesOf(recipe), name },
+      }),
+      onSinceMs: NOW_MS - 3_600_000n,
+      chosenByViewer: false,
+      shelfReason: null,
+    });
+  }
+
+  it("is cleaned of bidi controls and cut to 40 characters", () => {
+    const channel = namedStarter(`‮synthetic⁦${"x".repeat(60)}`);
+    const lineup = lineupOf([channel]);
+    const [row] = rowsOf(lineup, context(lineup));
+    expect(row?.name).toBe(`synthetic${"x".repeat(31)}`);
+  });
+
+  it("falls back to the channel ID when it is only characters that draw as nothing", () => {
+    const channel = namedStarter("ㅤ­️\u{E0041}ᅟ");
+    const lineup = lineupOf([channel]);
+    const [row] = rowsOf(lineup, context(lineup));
+    expect(row?.name).toBe(channel.id.value);
+  });
+});

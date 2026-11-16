@@ -50,7 +50,11 @@ export interface ChannelRow {
   readonly id: string;
   /** The number the channel is shown at; null while it has none. */
   readonly number: number | null;
-  /** The name override, else the catalog recipe's name, else the ID text, cleaned for the copy (`cleanName`). */
+  /**
+   * The core's display name (`displayName`, as the guide shows it): the name override, else the channel rules' name (text
+   * that can come from outside the app), else the catalog or leftovers recipe's name, else the recipe key; cleaned for
+   * the copy (`cleanName`), and the ID text when nothing is left.
+   */
   readonly name: string;
   readonly group: ChannelGroup;
   readonly kid: boolean;
@@ -261,7 +265,10 @@ export function actionsOf(row: ChannelRow): ChannelAction[] {
 /** The most characters a cleaned name keeps: enough to tell channels apart, short enough for any panel. */
 const NAME_MAX = 40;
 
-/** True for the characters no name keeps: the C0 and C1 controls, the bidi controls and the invisible formatting ones. */
+/**
+ * True for the characters no name keeps: the C0 and C1 controls, the bidi controls, the invisible formatting ones and the
+ * ones that draw as nothing. Plain ranges rather than Unicode property escapes, which this runtime may not support.
+ */
 function isDroppedFromName(code: number): boolean {
   if (code <= 0x1f) return true;
   if (code >= 0x7f && code <= 0x9f) return true;
@@ -270,7 +277,16 @@ function isDroppedFromName(code: number): boolean {
   if (code >= 0x2028 && code <= 0x202e) return true; // line and paragraph separators, bidi embeddings
   if (code >= 0x2060 && code <= 0x206f) return true; // word joiner, invisible operators, bidi isolates, deprecated
   if (code === 0xfeff) return true; // zero-width no-break space
-  return code >= 0xfff9 && code <= 0xfffb; // interlinear annotation controls
+  if (code >= 0xfff9 && code <= 0xfffb) return true; // interlinear annotation controls
+  // Characters that draw as nothing, so a name of only these would look blank (review of #129).
+  if (code === 0x00ad || code === 0x034f) return true; // soft hyphen, combining grapheme joiner
+  if (code === 0x115f || code === 0x1160) return true; // Hangul Jamo fillers
+  if (code === 0x17b4 || code === 0x17b5) return true; // Khmer inherent vowels
+  if (code >= 0x180b && code <= 0x180f) return true; // Mongolian selectors and vowel separator
+  if (code === 0x3164 || code === 0xffa0) return true; // Hangul fillers
+  if (code >= 0xfe00 && code <= 0xfe0f) return true; // variation selectors
+  if (code >= 0x1d173 && code <= 0x1d17a) return true; // musical formatting controls
+  return code >= 0xe0000 && code <= 0xe0fff; // tags and variation selectors supplement
 }
 
 /**
