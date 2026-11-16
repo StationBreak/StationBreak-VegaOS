@@ -36,6 +36,8 @@ export interface PlayerLike {
   play(): unknown;
   pause(): void;
   addEventListener(type: "error" | "playing", listener: () => void): void;
+  /** Takes back a listener [addEventListener] was given; optional, as a platform may not offer it (#124). */
+  removeEventListener?(type: string, listener: () => void): void;
   /** Hands the player the view's video surface handle; optional, as some platforms make their own surface (#124). */
   setSurfaceHandle?(handle: string): void;
   /** Takes the surface handle back before the player is dropped; optional, paired with [setSurfaceHandle] (#124). */
@@ -76,6 +78,11 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   readonly onPlaying?: () => void;
   /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
   readonly attachDelayMs: number;
+  /**
+   * Keeps one initialized player across tunes, giving each a fresh media source (#124). Absent/false: as before, every
+   * `start` releases the player and makes a new one. `stop` still releases it fully.
+   */
+  readonly reusePlayer?: boolean;
 }
 
 type HlsTarget = Extract<PlaybackTarget, { kind: "hlsMse" }>;
@@ -99,6 +106,9 @@ export class PlayerController<P extends PlayerLike> {
   // The object URL the current player's media source was attached with; revoked when the player is dropped (#124).
   private objectUrl: string | null = null;
 
+  // Every listener `play` put on the player for the current tune, so `retire` and `release` can take them back (#124).
+  private tuneListeners: Array<[string, () => void]> = [];
+
   private watchdog: ReturnType<typeof setTimeout> | null = null;
 
   // Starts and stops run one after another, so a player is released before the next one is made.
@@ -110,7 +120,12 @@ export class PlayerController<P extends PlayerLike> {
   start(target: HlsTarget): void {
     const run = ++this.generation;
     this.job = this.job
-      .then(() => this.release())
+      .then(async () => {
+        // With reuse, the player itself is kept and only the tune is let go (#124); otherwise it is released as before.
+        // A player still initializing is never kept: it is released, so a second one is never made beside it.
+        if (this.deps.reusePlayer === true && this.initialised) this.retire();
+        else await this.release();
+      })
       .then(() => this.play(run, target));
   }
 
@@ -188,6 +203,47 @@ export class PlayerController<P extends PlayerLike> {
     }
   }
 
+  /** Takes back every listener the current tune put on `player`, so the next tune starts from none (#124). */
+  private removeTuneListeners(player: P): void {
+    for (const [type, listener] of this.tuneListeners) {
+      try {
+        player.removeEventListener?.(type, listener);
+      } catch {
+        // The platform's message is not kept.
+      }
+    }
+    this.tuneListeners = [];
+  }
+
+  /**
+   * Lets go of one tune's feed, media source, listeners and URL but keeps the initialized player itself (#124): the next
+   * `play` reuses it, so the platform stops making (and leaking) a native player for every tune. `stop` still releases
+   * the player fully. Does not deinitialize, clear the surface handle, or report the player gone.
+   */
+  private retire(): void {
+    const player = this.current;
+    if (player === null) return;
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = null;
+    try {
+      player.pause();
+    } catch {
+      // Already gone: nothing to do.
+    }
+    this.removeTuneListeners(player);
+    // Taken now: the next tune stores its own URL while this one is being let go, exactly as `release` does.
+    const url = this.objectUrl;
+    this.objectUrl = null;
+    if (url !== null) {
+      try {
+        this.deps.platform.revokeObjectUrl?.(url);
+      } catch {
+        // Nothing more can be freed from here.
+      }
+    }
+    this.placed = false;
+  }
+
   private async release(): Promise<void> {
     const player = this.current;
     if (player === null) return;
@@ -197,6 +253,7 @@ export class PlayerController<P extends PlayerLike> {
     this.objectUrl = null;
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = null;
+    this.removeTuneListeners(player);
     this.deps.onPlayer(null);
     if (this.attached !== null) {
       try {
@@ -231,36 +288,43 @@ export class PlayerController<P extends PlayerLike> {
     const stale = (): boolean => this.generation !== run;
     if (stale()) return;
     const { platform } = this.deps;
-    const player = platform.createPlayer();
-    this.current = player;
-    this.placed = false;
-    this.initialised = false;
-    trace("play:create");
-    try {
-      await player.initialize();
-    } catch (e) {
-      trace("play:initfailed", errorClass(e));
-      if (!stale()) this.deps.onError("player");
-      return;
+    let player: P;
+    const existing = this.current;
+    if (existing !== null && this.initialised) {
+      // A kept player from a previous tune (#124): reuse it, giving it a fresh media source and feed below.
+      player = existing;
+    } else {
+      player = platform.createPlayer();
+      this.current = player;
+      this.placed = false;
+      this.initialised = false;
+      trace("play:create");
+      try {
+        await player.initialize();
+      } catch (e) {
+        trace("play:initfailed", errorClass(e));
+        if (!stale()) this.deps.onError("player");
+        return;
+      }
+      trace("play:initialized");
+      if (stale()) return;
+      // The player can take a surface only once it is initialized; give it the view's handle if the view has one (#124).
+      this.initialised = true;
+      if (this.surface !== null) this.giveSurface(player, this.surface);
+      // Only a player still wanted takes the platform's media controls (crew:security on #134).
+      try {
+        platform.focusControls?.(player);
+      } catch {
+        // The platform's own controls stay in charge; the app's keys still work.
+      }
+      this.deps.onPlayer(player);
+      await this.deps.sleep(this.deps.attachDelayMs);
+      if (stale()) return;
     }
-    trace("play:initialized");
-    if (stale()) return;
-    // The player can take a surface only once it is initialized; give it the view's handle if the view has one (#124).
-    this.initialised = true;
-    if (this.surface !== null) this.giveSurface(player, this.surface);
-    // Only a player still wanted takes the platform's media controls (crew:security on #134).
-    try {
-      platform.focusControls?.(player);
-    } catch {
-      // The platform's own controls stay in charge; the app's keys still work.
-    }
-    this.deps.onPlayer(player);
-    await this.deps.sleep(this.deps.attachDelayMs);
-    if (stale()) return;
 
     // Whether the stream the source buffer was opened for carries audio; known once the init segment is in.
     let carriesAudio = false;
-    player.addEventListener("error", () => {
+    const onPlayerError = (): void => {
       const code = (player as { error?: { code?: unknown } | null }).error
         ?.code;
       trace(
@@ -271,15 +335,19 @@ export class PlayerController<P extends PlayerLike> {
       // UNVERIFIED: that the platform's refusal of a sound track arrives as a player error. It is the only signal there is
       // after the buffer was accepted; an error on a stream with sound is therefore reported as the sound's.
       if (!stale()) this.deps.onError(carriesAudio ? "audio" : "player");
-    });
+    };
+    player.addEventListener("error", onPlayerError);
+    this.tuneListeners.push(["error", onPlayerError]);
     // Debug: what the player does after the first segment, and a note if it is still not playing after 10 s.
     // The player type names only the events the controller needs; these debug ones go through a looser view of it.
-    const onAny = (type: string, listener: () => void): void =>
+    const onAny = (type: string, listener: () => void): void => {
       (
         player as unknown as {
           addEventListener(t: string, l: () => void): void;
         }
       ).addEventListener(type, listener);
+      this.tuneListeners.push([type, listener]);
+    };
     let updates = 0;
     onAny("waiting", () => trace("play:waiting"));
     onAny("ended", () => trace("play:ended"));
@@ -304,13 +372,15 @@ export class PlayerController<P extends PlayerLike> {
         trace("play:buffered", undefined, player.buffered.length);
       }, watchdogMs);
     }
-    player.addEventListener("playing", () => {
+    const onPlaying = (): void => {
       playing = true;
       if (this.watchdog !== null) clearTimeout(this.watchdog);
       this.watchdog = null;
       trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
-    });
+    };
+    player.addEventListener("playing", onPlaying);
+    this.tuneListeners.push(["playing", onPlaying]);
 
     const mediaSource = platform.createMediaSource();
     // The event can fire inside the `src` setter (spike), so the listener goes first.

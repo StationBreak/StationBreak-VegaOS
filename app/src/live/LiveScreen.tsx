@@ -187,6 +187,9 @@ export function LiveScreen(props: LiveScreenProps) {
   if (controller.current === null) {
     controller.current = new PlayerController<VideoPlayer>({
       platform: w3cPlatform,
+      // One initialised player for every tune, a fresh media source each time: a new player per tune leaked native
+      // resources until the stick ran out of file descriptors after about 30 tunes (#124).
+      reusePlayer: true,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
       // before it is dropped, instead of a new view per player.
