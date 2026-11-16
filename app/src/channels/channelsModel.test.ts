@@ -318,7 +318,7 @@ describe("rowsOf", () => {
     ]);
   });
 
-  it("names a channel by its catalog recipe, and a channel with no recipe by its ID", () => {
+  it("names a channel by its catalog recipe, and an unknown leftovers channel by its recipe key, as the guide does", () => {
     const recipe = plainRecipe();
     const lineup = lineupOf([
       starterChannel(recipe),
@@ -333,7 +333,7 @@ describe("rowsOf", () => {
     expect(
       rowOfScreen({ rows } as unknown as ChannelsScreen, "leftovers:example")
         .name,
-    ).toBe("leftovers:example");
+    ).toBe("example-640");
     expect(
       rowOfScreen(
         { rows } as unknown as ChannelsScreen,
@@ -957,7 +957,7 @@ describe("channelsKey changing a number", () => {
       id: "leftovers:one",
       number: 200,
       holder: "leftovers:two",
-      holderName: "leftovers:two",
+      holderName: "example-200",
       toDefault: false,
     });
     expect(asked.screen.choice).toBe(0);
@@ -1040,5 +1040,57 @@ describe("channelsKey and the reset question", () => {
     const outcome = channelsKey(focused, "OK", ctx);
     expect(outcome.effects).toEqual([{ kind: "reset" }, { kind: "close" }]);
     expect(outcome.screen.confirmingReset).toBe(false);
+  });
+});
+
+describe("leftovers names (#126)", () => {
+  it("names a leftovers channel from the leftovers recipes, as the guide does", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:odds-and-ends", 199, {
+        recipeKey: "odds-and-ends",
+      }),
+      leftoversChannel("leftovers:kids-odds-and-ends", 99, {
+        recipeKey: "kids-odds-and-ends",
+      }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    const names = new Map(rows.map((row) => [row.id, row.name]));
+    expect(names.get("leftovers:odds-and-ends")).toBe("Odds & Ends");
+    expect(names.get("leftovers:kids-odds-and-ends")).toBe("Kids' Odds & Ends");
+  });
+});
+
+describe("a channel rules' name (review of #129)", () => {
+  function namedStarter(name: string): LineupChannel {
+    const recipe = plainRecipe();
+    return createLineupChannel({
+      id: LineupIds.starter(recipe.key),
+      defaultNumber: recipe.number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: starterSource({
+        recipeKey: recipe.key,
+        edited: true,
+        rules: { ...rulesOf(recipe), name },
+      }),
+      onSinceMs: NOW_MS - 3_600_000n,
+      chosenByViewer: false,
+      shelfReason: null,
+    });
+  }
+
+  it("is cleaned of bidi controls and cut to 40 characters", () => {
+    const channel = namedStarter(`\u202Esynthetic\u2066${"x".repeat(60)}`);
+    const lineup = lineupOf([channel]);
+    const [row] = rowsOf(lineup, context(lineup));
+    expect(row?.name).toBe(`synthetic${"x".repeat(31)}`);
+  });
+
+  it("falls back to the channel ID when it is only characters that draw as nothing", () => {
+    const channel = namedStarter("\u3164\u00AD\uFE0F\u{E0041}\u115F\u2800");
+    const lineup = lineupOf([channel]);
+    const [row] = rowsOf(lineup, context(lineup));
+    expect(row?.name).toBe(channel.id.value);
   });
 });

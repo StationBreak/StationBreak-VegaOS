@@ -17,10 +17,8 @@ import {
   type EditRefusal,
 } from "@stationbreak/core/src/engine/lineup/lineupEdits";
 import { isKidChannel } from "@stationbreak/core/src/engine/lineup/kidStatus";
-import {
-  BAND_NUMBERS,
-  type Recipe,
-} from "@stationbreak/core/src/engine/lineup/recipe";
+import { displayName } from "@stationbreak/core/src/engine/lineup/channelDays";
+import { BAND_NUMBERS } from "@stationbreak/core/src/engine/lineup/recipe";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import { choicesAfter, type ViewerChoices } from "./viewerChoices";
 
@@ -52,7 +50,11 @@ export interface ChannelRow {
   readonly id: string;
   /** The number the channel is shown at; null while it has none. */
   readonly number: number | null;
-  /** The name override, else the catalog recipe's name, else the ID text, cleaned for the copy (`cleanName`). */
+  /**
+   * The core's display name (`displayName`, as the guide shows it): the name override, else the channel rules' name (text
+   * that can come from outside the app), else the catalog or leftovers recipe's name, else the recipe key; cleaned for
+   * the copy (`cleanName`), and the ID text when nothing is left.
+   */
   readonly name: string;
   readonly group: ChannelGroup;
   readonly kid: boolean;
@@ -160,16 +162,6 @@ function groupRank(group: ChannelGroup): number {
 }
 
 /**
- * The catalog recipe a starter or leftovers channel was built from, or null. Good for a name, nothing else: whether a
- * channel is opt-in follows its source's kind (`optInOf`), never this lookup.
- */
-function recipeOf(channel: LineupChannel): Recipe | null {
-  const source = channel.source;
-  if (source.kind !== "starter" && source.kind !== "leftovers") return null;
-  return StarterCatalog.recipe(source.recipeKey);
-}
-
-/**
  * Whether the channel needs the viewer's consent to be switched on: the same rule as the core's `isOptIn` (spec 21),
  * which the consent gate itself applies. Only a starter is ever opt-in; a leftovers source carries a recipe key of its
  * own, and borrows no consent with it.
@@ -188,9 +180,10 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
   const id = channel.id.value;
   const number = channelNumber(channel);
   const group = groupOf(channel);
-  const recipe = recipeOf(channel);
   const defaultNumber = channel.defaultNumber;
-  const cleaned = cleanName(channel.nameOverride ?? recipe?.name ?? id);
+  // The core's own name for the channel, as the guide shows it: its override, its recipe's name (a leftovers channel's
+  // from the leftovers recipes, #126), or its rules' name.
+  const cleaned = cleanName(displayName(channel, StarterCatalog));
   return {
     id,
     number,
@@ -272,7 +265,10 @@ export function actionsOf(row: ChannelRow): ChannelAction[] {
 /** The most characters a cleaned name keeps: enough to tell channels apart, short enough for any panel. */
 const NAME_MAX = 40;
 
-/** True for the characters no name keeps: the C0 and C1 controls, the bidi controls and the invisible formatting ones. */
+/**
+ * True for the characters no name keeps: the C0 and C1 controls, the bidi controls, the invisible formatting ones and the
+ * ones that draw as nothing. Plain ranges rather than Unicode property escapes, which this runtime may not support.
+ */
 function isDroppedFromName(code: number): boolean {
   if (code <= 0x1f) return true;
   if (code >= 0x7f && code <= 0x9f) return true;
@@ -281,7 +277,17 @@ function isDroppedFromName(code: number): boolean {
   if (code >= 0x2028 && code <= 0x202e) return true; // line and paragraph separators, bidi embeddings
   if (code >= 0x2060 && code <= 0x206f) return true; // word joiner, invisible operators, bidi isolates, deprecated
   if (code === 0xfeff) return true; // zero-width no-break space
-  return code >= 0xfff9 && code <= 0xfffb; // interlinear annotation controls
+  if (code >= 0xfff9 && code <= 0xfffb) return true; // interlinear annotation controls
+  // Characters that draw as nothing, so a name of only these would look blank (review of #129).
+  if (code === 0x00ad || code === 0x034f) return true; // soft hyphen, combining grapheme joiner
+  if (code === 0x115f || code === 0x1160) return true; // Hangul Jamo fillers
+  if (code === 0x17b4 || code === 0x17b5) return true; // Khmer inherent vowels
+  if (code >= 0x180b && code <= 0x180f) return true; // Mongolian selectors and vowel separator
+  if (code === 0x3164 || code === 0xffa0) return true; // Hangul fillers
+  if (code === 0x2800) return true; // Braille blank
+  if (code >= 0xfe00 && code <= 0xfe0f) return true; // variation selectors
+  if (code >= 0x1d173 && code <= 0x1d17a) return true; // musical formatting controls
+  return code >= 0xe0000 && code <= 0xe0fff; // tags and variation selectors supplement
 }
 
 /**
