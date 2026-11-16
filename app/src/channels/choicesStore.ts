@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   decodeChoices,
   encodeChoices,
@@ -23,6 +22,40 @@ export interface KeyValueStore {
   removeItem(key: string): Promise<void>;
 }
 
+// The device's AsyncStorage, loaded on first use rather than imported: its JS throws as soon as it is loaded on a device
+// whose OS lacks the native library (seen on a stick, OS 2.0 TV Ship/536: the app hung before its first screen), so an
+// import would stop the whole app. Loaded here, a missing library only means every call fails, which the methods below
+// already treat as no stored choices and "could not be saved".
+let loaded: KeyValueStore | null | undefined;
+
+function deviceStore(): KeyValueStore | null {
+  if (loaded !== undefined) return loaded;
+  try {
+    const mod = require("@react-native-async-storage/async-storage") as {
+      default?: KeyValueStore;
+    };
+    loaded = mod.default ?? null;
+  } catch {
+    loaded = null;
+  }
+  return loaded;
+}
+
+/** The device's store, or a store whose every call fails when the device has none. */
+export const DEVICE_STORE: KeyValueStore = {
+  getItem: (key) => withStore((store) => store.getItem(key)),
+  setItem: (key, value) => withStore((store) => store.setItem(key, value)),
+  removeItem: (key) => withStore((store) => store.removeItem(key)),
+};
+
+async function withStore<T>(
+  call: (store: KeyValueStore) => Promise<T>,
+): Promise<T> {
+  const store = deviceStore();
+  if (store === null) throw new Error("No storage on this device");
+  return call(store);
+}
+
 const KEY_PREFIX = "stationbreak.channels.v1.";
 
 // A server or user ID as the planner uses it: 32 lower-case hex digits. Anything else gets no key, so no entry.
@@ -36,9 +69,7 @@ export function choicesKey(server: string, user: string): string | null {
 
 /** The viewer's choices for one server and user, read, written and forgotten through a key-value store. */
 export class ChoicesStore {
-  constructor(
-    private readonly store: KeyValueStore = AsyncStorage as KeyValueStore,
-  ) {}
+  constructor(private readonly store: KeyValueStore = DEVICE_STORE) {}
 
   /** The stored choices, or none when there are none, the read fails or the text does not decode. Never throws. */
   async read(server: string, user: string): Promise<ViewerChoices> {
