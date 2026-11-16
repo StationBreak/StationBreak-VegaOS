@@ -13,8 +13,17 @@ export interface ChoicesKeeper {
   forget(): Promise<boolean>;
 }
 
+// Every writer's last change, across openings of the screen: a reopened screen reads only after it, and its first write
+// waits for it, so a close and reopen faster than one write cannot reorder them either.
+let lastQueue: Promise<void> = Promise.resolve();
+
+/** Resolves once every change any Channels screen has handed in so far has been stored or has failed. */
+export function choicesSettled(): Promise<void> {
+  return lastQueue;
+}
+
 export class ChoicesWriter {
-  private queue: Promise<void> = Promise.resolve();
+  private queue: Promise<void> = lastQueue;
 
   /**
    * `keeper` is null when there is nowhere to store (demo data, or a server lineup whose session has gone);
@@ -51,5 +60,6 @@ export class ChoicesWriter {
       .then((ok) => {
         if (!ok) this.onFailed();
       });
+    lastQueue = this.queue;
   }
 }

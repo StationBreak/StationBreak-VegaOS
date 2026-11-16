@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { ChoicesWriter, type ChoicesKeeper } from "./choicesWriter";
+import {
+  ChoicesWriter,
+  choicesSettled,
+  type ChoicesKeeper,
+} from "./choicesWriter";
 import type { ViewerChoices } from "./viewerChoices";
 
 // The Channels screen's writes go one at a time, in order. Synthetic choices only.
@@ -99,6 +103,20 @@ describe("ChoicesWriter", () => {
     writer.save(ON);
     await writer.settled();
     expect(failures).toBe(2);
+  });
+
+  it("a writer made after another waits for its last change", async () => {
+    const { keeper, stored, started } = slowFirstKeeper();
+    const first = new ChoicesWriter(keeper, true, () => undefined);
+    first.save(ON);
+    const second = new ChoicesWriter(keeper, true, () => undefined);
+    second.save(HIDDEN);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(started).toEqual(["on"]);
+    await second.settled();
+    expect(stored).toEqual(["on", "userHidden"]);
+    await choicesSettled();
   });
 
   it("with nowhere to store, fails only when the lineup must be stored", () => {

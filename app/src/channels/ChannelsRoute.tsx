@@ -14,7 +14,11 @@ import { ChannelsScreen } from "./ChannelsScreen";
 import type { ChannelsContext } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
-import { ChoicesWriter, type ChoicesKeeper } from "./choicesWriter";
+import {
+  ChoicesWriter,
+  choicesSettled,
+  type ChoicesKeeper,
+} from "./choicesWriter";
 
 export type { ChoicesKeeper };
 
@@ -45,7 +49,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   useEffect(() => {
     let live = true;
     const keeper = opening.current;
-    const read = keeper === null ? Promise.resolve([]) : keeper.read();
+    // After every change an earlier opening of the screen handed in, so this one never reads an older list.
+    const read = choicesSettled().then(() =>
+      keeper === null ? [] : keeper.read(),
+    );
     read
       .catch(() => [] as ViewerChoices)
       .then((choices) => {
