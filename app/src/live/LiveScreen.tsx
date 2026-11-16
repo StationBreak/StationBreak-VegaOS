@@ -12,7 +12,7 @@ import {
   useTVEventHandler,
 } from "@amazon-devices/react-native-kepler";
 import {
-  KeplerVideoView,
+  KeplerVideoSurfaceView,
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
 import { Guide } from "../guide/Guide";
@@ -147,10 +147,6 @@ export function LiveScreen(props: LiveScreenProps) {
   // The guide's state as the media commands see it: they follow the keys, which the guide takes while it is open.
   const guideOpenRef = useRef(false);
   guideOpenRef.current = guideOpen;
-  const [player, setPlayer] = useState<{
-    readonly id: number;
-    readonly player: VideoPlayer;
-  } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [transportLine, setTransportLine] = useState("");
 
@@ -158,7 +154,6 @@ export function LiveScreen(props: LiveScreenProps) {
   const latest = useRef({ days, playback, describe, channel });
   latest.current = { ...latest.current, playback, describe, channel };
   const tuneToken = useRef(0);
-  const playerIds = useRef(0);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
@@ -193,8 +188,9 @@ export function LiveScreen(props: LiveScreenProps) {
     controller.current = new PlayerController<VideoPlayer>({
       platform: w3cPlatform,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      onPlayer: (p) =>
-        setPlayer(p === null ? null : { id: ++playerIds.current, player: p }),
+      // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
+      // before it is dropped, instead of a new view per player.
+      onPlayer: () => undefined,
       onError: (kind) => {
         // Tuning the same channel again is a retry.
         airing.current = null;
@@ -677,16 +673,15 @@ export function LiveScreen(props: LiveScreenProps) {
 
   return (
     <View style={styles.screen}>
-      {player !== null && (
-        <KeplerVideoView
-          key={player.id}
-          style={styles.video}
-          videoPlayer={player.player}
-          showControls={false}
-          showCaptions={false}
-          scalingmode="fit"
-        />
-      )}
+      <KeplerVideoSurfaceView
+        style={styles.video}
+        onSurfaceViewCreated={(handle: string) =>
+          controller.current?.attachSurface(handle)
+        }
+        onSurfaceViewDestroyed={(handle: string) =>
+          controller.current?.detachSurface(handle)
+        }
+      />
       {status.kind === "loading" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
           <Text style={styles.loading}>Tuning...</Text>

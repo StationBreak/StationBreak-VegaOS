@@ -36,6 +36,10 @@ export interface PlayerLike {
   play(): unknown;
   pause(): void;
   addEventListener(type: "error" | "playing", listener: () => void): void;
+  /** Hands the player the view's video surface handle; optional, as some platforms make their own surface (#124). */
+  setSurfaceHandle?(handle: string): void;
+  /** Takes the surface handle back before the player is dropped; optional, paired with [setSurfaceHandle] (#124). */
+  clearSurfaceHandle?(handle: string): void;
 }
 
 export interface PlayerPlatform<P extends PlayerLike> {
@@ -79,6 +83,14 @@ export class PlayerController<P extends PlayerLike> {
   // and the transport would read a seek's rebuild as being far behind live (#132).
   private placed = false;
 
+  // Whether the current player has finished `initialize()`. Its surface handle is only given after that, as on Vega.
+  private initialised = false;
+
+  // The video surface handle the view holds, if it has one, and the handle the current player was last given (#124).
+  private surface: string | null = null;
+
+  private attached: string | null = null;
+
   private watchdog: ReturnType<typeof setTimeout> | null = null;
 
   // Starts and stops run one after another, so a player is released before the next one is made.
@@ -99,6 +111,32 @@ export class PlayerController<P extends PlayerLike> {
     this.generation++;
     this.job = this.job.then(() => this.release());
     return this.job;
+  }
+
+  /**
+   * Records the video surface handle the view made (#124). The current player is given it now if it has finished
+   * initializing, or by `play` once it has; it is given once per handle.
+   */
+  attachSurface(handle: string): void {
+    this.surface = handle;
+    const player = this.current;
+    if (player !== null && this.initialised && this.attached !== handle) {
+      this.giveSurface(player, handle);
+    }
+  }
+
+  /** Takes `handle` back from the current player, if it holds it, and forgets it as the view's surface (#124). */
+  detachSurface(handle: string): void {
+    const player = this.current;
+    if (this.attached === handle && player !== null) {
+      try {
+        player.clearSurfaceHandle?.(handle);
+      } catch {
+        // The platform's message is not kept.
+      }
+      this.attached = null;
+    }
+    if (this.surface === handle) this.surface = null;
   }
 
   /** Pauses the current player, if there is one. Errors are ignored: there is nothing to report. */
@@ -133,6 +171,15 @@ export class PlayerController<P extends PlayerLike> {
     return Math.round(seconds * 1000);
   }
 
+  private giveSurface(player: P, handle: string): void {
+    try {
+      player.setSurfaceHandle?.(handle);
+      this.attached = handle;
+    } catch {
+      // The platform's message is not kept.
+    }
+  }
+
   private async release(): Promise<void> {
     const player = this.current;
     if (player === null) return;
@@ -140,6 +187,15 @@ export class PlayerController<P extends PlayerLike> {
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = null;
     this.deps.onPlayer(null);
+    if (this.attached !== null) {
+      try {
+        player.clearSurfaceHandle?.(this.attached);
+      } catch {
+        // The platform's message is not kept.
+      }
+      this.attached = null;
+    }
+    this.initialised = false;
     try {
       player.pause();
     } catch {
@@ -159,6 +215,7 @@ export class PlayerController<P extends PlayerLike> {
     const player = platform.createPlayer();
     this.current = player;
     this.placed = false;
+    this.initialised = false;
     trace("play:create");
     try {
       await player.initialize();
@@ -169,6 +226,9 @@ export class PlayerController<P extends PlayerLike> {
     }
     trace("play:initialized");
     if (stale()) return;
+    // The player can take a surface only once it is initialized; give it the view's handle if the view has one (#124).
+    this.initialised = true;
+    if (this.surface !== null) this.giveSurface(player, this.surface);
     // Only a player still wanted takes the platform's media controls (crew:security on #134).
     try {
       platform.focusControls?.(player);
