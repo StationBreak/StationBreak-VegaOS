@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  BackHandler,
+  FlatList,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import {
+  channelsKey,
+  choiceText,
+  confirmText,
+  groupTitle,
+  openChannels,
+  optInText,
+  panelChoices,
+  rangeText,
+  resetText,
+  rowStatus,
+  swapText,
+  type ChannelKey,
+  type ChannelRow,
+  type ChannelsContext,
+  type ChannelsScreen as ChannelsScreenState,
+} from "./channelsModel";
+import type { ViewerChoices } from "./viewerChoices";
+
+// The Channels screen's view (spec 21; issue #89, part 3b-3): the pure model of app/src/channels/channelsModel.ts
+// drawn on a dark full screen, with the remote's keys fed into it. Every decision lives in the model; this file only
+// paints the screen it hands back and carries out the effects it asks for.
+//
+// Keys are model-driven, as in the guide (app/src/guide/Guide.tsx): one handler and one focused row, so the focus
+// cannot land on something that is not drawn. The ref holding the latest screen keeps a key press from reading a
+// stale one when two presses land in the same tick. Sizes are written for a 1920-wide screen and scaled by the real
+// width. Nothing here logs.
+
+export interface ChannelsScreenProps {
+  readonly ctx: ChannelsContext;
+  readonly choices: ViewerChoices;
+  readonly onSave: (choices: ViewerChoices) => void;
+  readonly onReset: () => void;
+  readonly onWatch: (channelId: string) => void;
+  readonly onClose: () => void;
+}
+
+const DESIGN_WIDTH = 1920;
+/** The height of one item of the list, before scaling: a group heading, a row, or the Reset channels row. */
+const ITEM_HEIGHT = 88;
+
+const COLOURS = {
+  scrim: "#0B0E16",
+  panel: "rgba(8, 10, 18, 0.96)",
+  row: "rgba(255, 255, 255, 0.06)",
+  focus: "#FF9F1C",
+  ring: "#FFFFFF",
+  text: "#FFFFFF",
+  dim: "#C9CDD6",
+  /** The ink on the focus colour, as in the guide. */
+  onFocus: "#101010",
+};
+
+/** The design-to-screen scale, the guide's `s()`. */
+function scaleFor(width: number): (px: number) => number {
+  return (px) => Math.round((px * width) / DESIGN_WIDTH);
+}
+
+/** The key of a remote event, or null for one this screen does not read. Back comes through the back handler. */
+function channelKeyOf(eventType: string): ChannelKey | null {
+  switch (eventType) {
+    case "up":
+      return "up";
+    case "down":
+      return "down";
+    case "left":
+      return "left";
+    case "right":
+      return "right";
+    case "select":
+      return "OK";
+    default:
+      return null;
+  }
+}
+
+// --- the items of the list --------------------------------------------------------------------------------------------
+
+/** One item of the list: a group heading, a channel row, or the Reset channels row that closes it. */
+type ListItem =
+  | { readonly kind: "heading"; readonly key: string; readonly title: string }
+  | { readonly kind: "channel"; readonly key: string; readonly row: ChannelRow }
+  | { readonly kind: "reset"; readonly key: string };
+
+/** The list of `rows`: a heading before each group, every row, then Reset channels. */
+function itemsOf(rows: readonly ChannelRow[]): ListItem[] {
+  const items: ListItem[] = [];
+  let group: string | null = null;
+  for (const row of rows) {
+    if (row.group !== group) {
+      items.push({
+        kind: "heading",
+        key: `heading:${row.group}`,
+        title: groupTitle(row.group),
+      });
+      group = row.group;
+    }
+    items.push({ kind: "channel", key: `row:${row.id}`, row });
+  }
+  items.push({ kind: "reset", key: "reset" });
+  return items;
+}
+
+/** Where the focused thing stands in the items: the Reset channels row, or the channel row with the focused ID. */
+function indexOfFocus(items: readonly ListItem[], focus: string): number {
+  const at = items.findIndex((item) => {
+    if (focus === "reset") return item.kind === "reset";
+    return item.kind === "channel" && item.row.id === focus;
+  });
+  return at < 0 ? 0 : at;
+}
+
+// --- the copy of an open panel ----------------------------------------------------------------------------------------
+
+/** The row with `id`, or null. */
+function rowWith(screen: ChannelsScreenState, id: string): ChannelRow | null {
+  return screen.rows[screen.rowIndex.get(id) ?? -1] ?? null;
+}
+
+/** The name of the row with `id`, or "". */
+function nameOf(screen: ChannelsScreenState, id: string): string {
+  return rowWith(screen, id)?.name ?? "";
+}
+
+/** The line over a panel's choices: the question the panel asks. The actions panel asks nothing. */
+function panelTitle(screen: ChannelsScreenState): string {
+  const panel = screen.panel;
+  if (panel === null) return resetText();
+  if (panel.kind === "confirmOptIn") return optInText(nameOf(screen, panel.id));
+  if (panel.kind === "swap") return swapText(panel.number, panel.holderName);
+  if (panel.kind === "number") return rangeText();
+  return "";
+}
+
+/** The labels of a panel's choices, in order. The number panel has none: it draws its digits instead. */
+function panelLabels(screen: ChannelsScreenState): readonly string[] {
+  const panel = screen.panel;
+  if (panel === null) return [confirmText(null), choiceText("cancel")];
+  if (panel.kind === "actions") {
+    return panelChoices(screen).map((name) => choiceText(name));
+  }
+  if (panel.kind === "number") return [];
+  return [confirmText(panel), choiceText("cancel")];
+}
+
+// --- drawing the list -------------------------------------------------------------------------------------------------
+
+/** A group's heading, named as the model names the group. */
+function HeadingLine(props: {
+  readonly title: string;
+  readonly s: (px: number) => number;
+}): React.JSX.Element {
+  const { title, s } = props;
+  return (
+    <View
+      style={{
+        height: s(ITEM_HEIGHT),
+        justifyContent: "flex-end",
+        paddingBottom: s(8),
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{ fontSize: s(30), fontWeight: "700", color: COLOURS.dim }}
+      >
+        {title}
+      </Text>
+    </View>
+  );
+}
+
+/** One channel row: its number (or a dash while it has none), its name, and why it has nothing to air under it. */
+function ChannelLine(props: {
+  readonly row: ChannelRow;
+  readonly focused: boolean;
+  readonly s: (px: number) => number;
+}): React.JSX.Element {
+  const { row, focused, s } = props;
+  const status = rowStatus(row);
+  return (
+    <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
+      <View
+        style={[
+          styles.line,
+          {
+            height: s(ITEM_HEIGHT) - s(8),
+            borderRadius: s(8),
+            paddingHorizontal: s(24),
+            backgroundColor: focused ? COLOURS.focus : COLOURS.row,
+            borderWidth: focused ? s(4) : 0,
+            borderColor: COLOURS.ring,
+          },
+        ]}
+      >
+        <Text
+          style={{
+            width: s(140),
+            fontSize: s(34),
+            fontWeight: "700",
+            color: focused ? COLOURS.onFocus : COLOURS.text,
+          }}
+        >
+          {row.number === null ? "\u2014" : String(row.number)}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={{
+            flexShrink: 1,
+            fontSize: s(36),
+            fontWeight: focused ? "800" : "500",
+            color: focused ? COLOURS.onFocus : COLOURS.text,
+          }}
+        >
+          {row.name}
+        </Text>
+        {status !== "" && (
+          <Text
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              marginLeft: s(24),
+              fontSize: s(30),
+              color: focused ? COLOURS.onFocus : COLOURS.dim,
+            }}
+          >
+            {status}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** The Reset channels row that stands after the rows. */
+function ResetLine(props: {
+  readonly focused: boolean;
+  readonly s: (px: number) => number;
+}): React.JSX.Element {
+  const { focused, s } = props;
+  return (
+    <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
+      <View
+        style={[
+          styles.line,
+          {
+            height: s(ITEM_HEIGHT) - s(8),
+            borderRadius: s(8),
+            paddingHorizontal: s(24),
+            backgroundColor: focused ? COLOURS.focus : COLOURS.row,
+            borderWidth: focused ? s(4) : 0,
+            borderColor: COLOURS.ring,
+          },
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={{
+            fontSize: s(36),
+            fontWeight: focused ? "800" : "500",
+            color: focused ? COLOURS.onFocus : COLOURS.text,
+          }}
+        >
+          Reset channels
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+// --- drawing a panel --------------------------------------------------------------------------------------------------
+
+/**
+ * The panel over the list: a row's actions, the consent question, the swap question, the number picker, or the reset
+ * question. The choice at `screen.choice` carries the focus; the number picker highlights the digit at `picker.at`.
+ */
+function PanelView(props: {
+  readonly screen: ChannelsScreenState;
+  readonly s: (px: number) => number;
+}): React.JSX.Element {
+  const { screen, s } = props;
+  const picker = screen.picker;
+  const showingPicker =
+    screen.panel !== null && screen.panel.kind === "number" && picker !== null;
+  const title = panelTitle(screen);
+  return (
+    <View style={styles.overlay}>
+      <View
+        style={[
+          styles.panel,
+          {
+            width: s(1000),
+            padding: s(48),
+            borderRadius: s(16),
+            borderWidth: s(6),
+            borderColor: COLOURS.ring,
+          },
+        ]}
+      >
+        {title !== "" && (
+          <Text
+            numberOfLines={2}
+            style={{
+              fontSize: s(40),
+              fontWeight: "700",
+              color: COLOURS.text,
+              marginBottom: s(16),
+            }}
+          >
+            {title}
+          </Text>
+        )}
+        {showingPicker && picker !== null ? (
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "center",
+              marginTop: s(24),
+            }}
+          >
+            {picker.digits.map((digit, at) => (
+              <Text
+                key={at}
+                style={{
+                  fontSize: s(72),
+                  fontWeight: "800",
+                  marginHorizontal: s(12),
+                  paddingHorizontal: s(28),
+                  paddingVertical: s(4),
+                  borderRadius: s(10),
+                  backgroundColor:
+                    at === picker.at ? COLOURS.focus : COLOURS.row,
+                  color: at === picker.at ? COLOURS.onFocus : COLOURS.text,
+                }}
+              >
+                {String(digit)}
+              </Text>
+            ))}
+          </View>
+        ) : (
+          panelLabels(screen).map((label, at) => (
+            <Text
+              key={`${at}:${label}`}
+              numberOfLines={1}
+              style={{
+                fontSize: s(38),
+                fontWeight: at === screen.choice ? "800" : "500",
+                marginTop: s(12),
+                paddingHorizontal: s(24),
+                paddingVertical: s(16),
+                borderRadius: s(8),
+                backgroundColor:
+                  at === screen.choice ? COLOURS.focus : COLOURS.row,
+                color: at === screen.choice ? COLOURS.onFocus : COLOURS.text,
+              }}
+            >
+              {label}
+            </Text>
+          ))
+        )}
+      </View>
+    </View>
+  );
+}
+
+// --- the screen -------------------------------------------------------------------------------------------------------
+
+export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
+  const { ctx, onSave, onReset, onWatch, onClose } = props;
+  const { width } = useWindowDimensions();
+  const s = useMemo(() => scaleFor(width), [width]);
+
+  const [screen, setScreen] = useState<ChannelsScreenState>(() =>
+    openChannels(ctx, props.choices),
+  );
+  // The handler always reads the screen of the last press, never one from a render it has not seen yet.
+  const latest = useRef(screen);
+  latest.current = screen;
+
+  const press = useCallback(
+    (key: ChannelKey) => {
+      const out = channelsKey(latest.current, key, ctx);
+      latest.current = out.screen;
+      setScreen(out.screen);
+      for (const effect of out.effects) {
+        if (effect.kind === "save") onSave(effect.choices);
+        else if (effect.kind === "reset") onReset();
+        else if (effect.kind === "watch") onWatch(effect.channelId);
+        else onClose();
+      }
+    },
+    [ctx, onSave, onReset, onWatch, onClose],
+  );
+
+  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
+  useTVEventHandler((event) => {
+    const key = channelKeyOf(event.eventType);
+    if (key !== null && event.eventKeyAction !== 1) press(key);
+  });
+  // Back goes through the platform's back handler, which this consumes so the app does not exit under the screen.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      press("back");
+      return true;
+    });
+    return () => sub.remove();
+  }, [press]);
+
+  const items = useMemo(() => itemsOf(screen.rows), [screen.rows]);
+  const focusIndex = useMemo(
+    () => indexOfFocus(items, screen.focus),
+    [items, screen.focus],
+  );
+
+  // Keep the focused item in the middle of the list, so a move never lands off the edge of what is drawn.
+  const listRef = useRef<FlatList<ListItem>>(null);
+  const itemHeight = s(ITEM_HEIGHT);
+  useEffect(() => {
+    const list = listRef.current;
+    if (list === null) return;
+    try {
+      list.scrollToIndex({
+        index: focusIndex,
+        viewPosition: 0.5,
+        animated: false,
+      });
+    } catch {
+      // The item is not laid out yet; the next move scrolls to it.
+    }
+  }, [focusIndex]);
+
+  const renderItem = ({ item }: { item: ListItem }): React.JSX.Element => {
+    if (item.kind === "heading")
+      return <HeadingLine title={item.title} s={s} />;
+    if (item.kind === "reset") {
+      return <ResetLine focused={screen.focus === "reset"} s={s} />;
+    }
+    return (
+      <ChannelLine
+        row={item.row}
+        focused={item.row.id === screen.focus}
+        s={s}
+      />
+    );
+  };
+
+  const getItemLayout = useCallback(
+    (_data: ArrayLike<ListItem> | null | undefined, index: number) => ({
+      length: itemHeight,
+      offset: itemHeight * index,
+      index,
+    }),
+    [itemHeight],
+  );
+
+  return (
+    <View style={styles.fill} accessible={false}>
+      <View style={{ paddingHorizontal: s(80), paddingTop: s(60) }}>
+        <Text
+          style={{ fontSize: s(56), fontWeight: "800", color: COLOURS.text }}
+        >
+          Channels
+        </Text>
+      </View>
+      <FlatList
+        ref={listRef}
+        data={items}
+        keyExtractor={(item) => item.key}
+        renderItem={renderItem}
+        getItemLayout={getItemLayout}
+        extraData={screen.focus}
+        showsVerticalScrollIndicator={false}
+        style={styles.list}
+        contentContainerStyle={{
+          paddingHorizontal: s(80),
+          paddingVertical: s(24),
+        }}
+      />
+      {screen.message !== "" && (
+        <Text
+          numberOfLines={1}
+          style={{
+            paddingHorizontal: s(80),
+            paddingBottom: s(24),
+            fontSize: s(30),
+            color: COLOURS.dim,
+          }}
+        >
+          {screen.message}
+        </Text>
+      )}
+      {(screen.panel !== null || screen.confirmingReset) && (
+        <PanelView screen={screen} s={s} />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { ...StyleSheet.absoluteFillObject, backgroundColor: COLOURS.scrim },
+  list: { flex: 1 },
+  line: { flexDirection: "row", alignItems: "center" },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  panel: { backgroundColor: COLOURS.panel },
+});

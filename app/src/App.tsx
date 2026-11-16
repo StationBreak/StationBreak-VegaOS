@@ -27,6 +27,8 @@ import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
 import { ChoicesStore } from "./channels/choicesStore";
+import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
 import {
   displayText,
@@ -106,6 +108,8 @@ const LiveRoute = (props: {
   /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
   onSessionExpired: () => void;
   onExit: () => void;
+  onChannels: () => void;
+  startChannel: number | null;
   /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). */
   onSignOut: () => void;
   onDebugResults?: () => void;
@@ -131,6 +135,8 @@ const LiveRoute = (props: {
       testStream={run.source === "synthetic" && DEBUG_BUILD}
       onExit={props.onExit}
       onSignOut={props.onSignOut}
+      onChannels={props.onChannels}
+      startChannel={props.startChannel}
       onDebugResults={props.onDebugResults}
     />
   );
@@ -161,7 +167,10 @@ type Screen =
   | {
       readonly kind: "channels";
       readonly run: LineupResult;
-      readonly view: "live" | "results";
+      // `manage` is the Channels screen (#89), opened from the guide's menu row.
+      readonly view: "live" | "results" | "manage";
+      /** The channel the live screen tunes first: Watch on the Channels screen. */
+      readonly startChannel?: number | null;
     }
   // `source` is what failed, so Back knows whether a session is still held.
   | {
@@ -330,10 +339,31 @@ export const App = () => {
     );
   }
 
+  if (screen.kind === "channels" && screen.view === "manage") {
+    const run = screen.run;
+    return (
+      <ChannelsRoute
+        run={run}
+        store={choicesKeeperFor(run, holder)}
+        onDone={(next, watch) =>
+          setScreen({
+            kind: "channels",
+            run: next,
+            view: "live",
+            startChannel: watch,
+          })
+        }
+      />
+    );
+  }
+
   if (screen.kind === "channels" && screen.view === "live") {
     const run = screen.run;
     return (
       <LiveRoute
+        key={`${String(run.nowMs)}:${screen.startChannel ?? ""}`}
+        onChannels={() => setScreen({ kind: "channels", run, view: "manage" })}
+        startChannel={screen.startChannel ?? null}
         run={run}
         media={media}
         holder={holder}
@@ -415,6 +445,25 @@ export const App = () => {
     </View>
   );
 };
+
+// Where the Channels screen keeps the viewer's choices for this lineup: the device store under the signed-in server
+// and user, or nowhere for demo data (or when the IDs are not ones the store takes).
+function choicesKeeperFor(
+  run: LineupResult,
+  holder: SessionHolder,
+): ChoicesKeeper | null {
+  if (run.source !== "server") return null;
+  const session = holder.current();
+  if (session === null) return null;
+  const server = plannerId(session.server.id.value);
+  const user = plannerId(session.userId.value);
+  if (server === null || user === null) return null;
+  return {
+    read: () => CHOICES_STORE.read(server, user),
+    write: (choices) => CHOICES_STORE.write(server, user, choices),
+    forget: () => CHOICES_STORE.forget(server, user),
+  };
+}
 
 // Counts only, never a title or a name.
 function loadingText(p: LoadProgress | null): string {

@@ -27,6 +27,7 @@ import {
 import {
   afterBlock,
   firstChannel,
+  flipOrder,
   msUntilBlockEnd,
   onAirAt,
   type OnAir,
@@ -58,6 +59,8 @@ export interface LiveScreenProps {
   readonly onSignOut?: () => void;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
+  /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the first channel. */
+  readonly startChannel?: number | null;
   /** Debug builds: the timings screen. */
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
@@ -365,12 +368,17 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // Tune the first channel when the screen opens.
   useEffect(() => {
-    const first = firstChannel(latest.current.days);
+    const wanted = props.startChannel ?? null;
+    const onAir =
+      wanted !== null && flipOrder(latest.current.days).includes(wanted);
+    const first = onAir ? wanted : firstChannel(latest.current.days);
     if (first !== null) {
       tune(first);
     } else {
       setStatus({ kind: "card", text: CARD_TEXT.offAir });
     }
+    // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune]);
 
   // Everything is released when the screen goes: timers, a flip that has not settled, the player and its feed.

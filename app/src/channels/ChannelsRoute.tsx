@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { StyleSheet, Text, View } from "react-native";
+import type { LineupResult } from "../data/lineupSource";
+import { hiddenReasons } from "../data/plan";
+import { ChannelsScreen } from "./ChannelsScreen";
+import type { ChannelsContext } from "./channelsModel";
+import { numberOfChannel, replanned } from "./replanned";
+import type { ViewerChoices } from "./viewerChoices";
+
+// The Channels screen over a loaded lineup (issue #89): opens over the viewer's stored choices, stores each change as
+// it is made, and on close hands back the lineup planned again with them (and the channel to watch, if the viewer chose
+// Watch). Where the choices are kept is the caller's: `store` is null for demo data, whose choices last as long as the
+// screen does.
+
+/** Where the viewer's choices for this lineup are kept; the IDs are bound in by the caller. */
+export interface ChoicesKeeper {
+  read(): Promise<ViewerChoices>;
+  write(choices: ViewerChoices): Promise<boolean>;
+  forget(): Promise<boolean>;
+}
+
+export interface ChannelsRouteProps {
+  readonly run: LineupResult;
+  readonly store: ChoicesKeeper | null;
+  /** The screen closed: `run` is the lineup to play (replanned when anything changed), `watch` the number to tune. */
+  readonly onDone: (run: LineupResult, watch: number | null) => void;
+}
+
+export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
+  const { run, store, onDone } = props;
+  const [opened, setOpened] = useState<ViewerChoices | null>(null);
+  const latest = useRef<ViewerChoices>([]);
+  const changed = useRef(false);
+  const watchId = useRef<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
+  const opening = useRef(store);
+  useEffect(() => {
+    let live = true;
+    const keeper = opening.current;
+    const read = keeper === null ? Promise.resolve([]) : keeper.read();
+    read
+      .catch(() => [] as ViewerChoices)
+      .then((choices) => {
+        if (!live) return;
+        latest.current = choices;
+        setOpened(choices);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const ctx: ChannelsContext = useMemo(
+    () => ({
+      lineup: run.lineup,
+      hidden: hiddenReasons(run.days),
+      nowMs: BigInt(Date.now()),
+      boundaryMs: run.boundaryMs,
+    }),
+    [run],
+  );
+
+  const onSave = useCallback(
+    (choices: ViewerChoices) => {
+      latest.current = choices;
+      changed.current = true;
+      if (store === null) return;
+      store
+        .write(choices)
+        .catch(() => false)
+        .then((ok) => {
+          if (!ok) setFailed(true);
+        });
+    },
+    [store],
+  );
+
+  const onReset = useCallback(() => {
+    latest.current = [];
+    changed.current = true;
+    if (store === null) return;
+    store
+      .forget()
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) setFailed(true);
+      });
+  }, [store]);
+
+  const onWatch = useCallback((channelId: string) => {
+    watchId.current = channelId;
+  }, []);
+
+  const onClose = useCallback(() => {
+    const next = changed.current
+      ? replanned(run, latest.current, BigInt(Date.now()))
+      : run;
+    const id = watchId.current;
+    onDone(next, id === null ? null : numberOfChannel(next, id));
+  }, [run, onDone]);
+
+  if (opened === null) {
+    return (
+      <View style={styles.screen}>
+        <Text style={styles.text}>Loading channels...</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.screen}>
+      <ChannelsScreen
+        ctx={ctx}
+        choices={opened}
+        onSave={onSave}
+        onReset={onReset}
+        onWatch={onWatch}
+        onClose={onClose}
+      />
+      {failed && (
+        <Text style={styles.warning}>
+          Your channel changes could not be saved on this TV.
+        </Text>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#080A12" },
+  text: { color: "#FFFFFF", fontSize: 32, margin: 80 },
+  warning: {
+    position: "absolute",
+    bottom: 40,
+    left: 80,
+    color: "#FFB4A8",
+    fontSize: 28,
+  },
+});
