@@ -37,12 +37,14 @@ import {
   type PlayerErrorKind,
 } from "./player/playerController";
 import { w3cPlatform } from "./player/w3cPlatform";
+import { LiveTransport, type TransportAction } from "./transport/liveTransport";
 
 // The live screen (issue #9): the current channel's programme full screen, the channel banner for 4 s after a tune, and
 // the guide over the picture. Keys (spec 17, decision P1): Back from the picture opens the guide; Back in the guide
 // leaves live TV (the guide's own first Back returns to the playing channel). Up/Down and Channel Up/Down flip, with a
 // 400 ms settle before the player is retuned. Select in the guide on a programme airing now tunes it and closes the
-// guide.
+// guide. Play/Pause pauses and resumes the picture, and Back 10 s and Ahead 30 s step it (spec 20): the transport holds
+// what is behind, and its line shows while the viewer is behind or paused.
 //
 // Player errors show fixed text on a neutral card: never a URL or text the server or the platform said. The player is
 // stopped and released when the screen unmounts (sign-out, leaving, Fast Refresh), whatever it was doing.
@@ -88,6 +90,12 @@ interface Banner {
   readonly title: string | null;
 }
 
+/** A block of a programme, the only kind of air the transport runs on. */
+type ProgramAir = Extract<OnAir, { kind: "program" }>;
+
+/** How often the transport is ticked: a step that fell due to settle, and the catch-up at a block's end. */
+const TRANSPORT_TICK_MS = 500;
+
 const realTimers = {
   set: (callback: () => void, ms: number): unknown => setTimeout(callback, ms),
   clear: (handle: unknown): void =>
@@ -110,6 +118,7 @@ export function LiveScreen(props: LiveScreenProps) {
     readonly player: VideoPlayer;
   } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [transportLine, setTransportLine] = useState("");
 
   // What the callbacks below read, so they stay the same functions across renders.
   const latest = useRef({ days, playback, describe, channel });
@@ -119,6 +128,11 @@ export function LiveScreen(props: LiveScreenProps) {
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
+  // The air the transport is on, for a seek that replays the same item from another place.
+  const onAirNow = useRef<ProgramAir | null>(null);
+  const transport = useRef<LiveTransport | null>(null);
+  // The key event type last seen down, so a press while it is still down counts as a repeat.
+  const keyDown = useRef<string | null>(null);
 
   // One sitting per live screen; the reporter outlives every tune and is closed when the screen goes.
   const reporting = useRef<LiveReporting | null>(null);
@@ -173,6 +187,36 @@ export function LiveScreen(props: LiveScreenProps) {
     bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
   }, []);
 
+  // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
+  // stale answer from a live one, and a failure drops the air and the transport, since nothing plays.
+  const startAt = useCallback(
+    (air: ProgramAir, offsetMs: number, token: number) => {
+      const { playback: source } = latest.current;
+      setStatus({ kind: "loading" });
+      source.describe(air.itemId, offsetMs).then(
+        (target) => {
+          if (tuneToken.current !== token) return;
+          if (target.kind === "none") {
+            airing.current = null;
+            transport.current = null;
+            controller.current?.stop();
+            setStatus({ kind: "card", text: CARD_TEXT.none });
+          } else {
+            reporting.current?.described(target.report);
+            controller.current?.start(target);
+          }
+        },
+        () => {
+          if (tuneToken.current !== token) return;
+          airing.current = null;
+          transport.current = null;
+          setStatus(cardFor("stream", debugBuild));
+        },
+      );
+    },
+    [debugBuild],
+  );
+
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the
   // banner, and leaves the picture alone when that block is already on.
   const playAirRef = useRef<(air: OnAir, quiet: boolean) => void>(
@@ -180,7 +224,6 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const playAir = useCallback(
     (air: OnAir, quiet: boolean) => {
-      const { playback: source } = latest.current;
       const nowTune = Date.now();
       const number = air.channel;
       const same =
@@ -196,10 +239,13 @@ export function LiveScreen(props: LiveScreenProps) {
       blockTimer.current = null;
       const token = ++tuneToken.current;
       setChannel(number);
+      setTransportLine("");
       if (!quiet) showBanner(air);
 
       if (air.kind === "offAir" || air.kind === "slate") {
         airing.current = null;
+        onAirNow.current = null;
+        transport.current = null;
         reporting.current?.leave();
         controller.current?.stop();
         setStatus({
@@ -208,46 +254,77 @@ export function LiveScreen(props: LiveScreenProps) {
         });
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
+        onAirNow.current = air;
+        transport.current = new LiveTransport({
+          startMs: air.blockStartMs,
+          endMs: air.blockEndMs,
+          itemId: air.itemId,
+          mediaStartOffsetMs: air.offsetMs - (nowTune - air.blockStartMs),
+        });
         reporting.current?.tuned(
           number,
           air.blockStartMs,
           air.itemId,
           air.offsetMs,
         );
-        setStatus({ kind: "loading" });
-        source.describe(air.itemId, air.offsetMs).then(
-          (target) => {
-            if (tuneToken.current !== token) return;
-            if (target.kind === "none") {
-              airing.current = null;
-              controller.current?.stop();
-              setStatus({ kind: "card", text: CARD_TEXT.none });
-            } else {
-              reporting.current?.described(target.report);
-              controller.current?.start(target);
-            }
-          },
-          () => {
-            if (tuneToken.current !== token) return;
-            airing.current = null;
-            setStatus(cardFor("stream", debugBuild));
-          },
-        );
+        startAt(air, air.offsetMs, token);
       }
 
       const wait = msUntilBlockEnd(air, nowTune);
       if (wait !== null) {
         blockTimer.current = setTimeout(() => {
-          // The next block of this channel: a quiet retune, on the same path as a tune.
+          // A viewer behind stays put: the transport's own tick catches up at the item's end.
+          if (transport.current?.behind === true) return;
           const now = Date.now();
           const next = afterBlock(refreshDays(now), air, now);
           if (next !== null) playAirRef.current(next, true);
         }, wait);
       }
     },
-    [showBanner, refreshDays, debugBuild],
+    [showBanner, refreshDays, startAt],
   );
   playAirRef.current = playAir;
+
+  // Carries out what the transport asked for, then shows what it is: an empty line while live.
+  const applyTransport = useCallback(
+    (actions: TransportAction[]) => {
+      for (const action of actions) {
+        switch (action.kind) {
+          case "pause":
+            controller.current?.pause();
+            break;
+          case "resume":
+            controller.current?.resume();
+            break;
+          case "seek": {
+            const air = onAirNow.current;
+            if (air === null) break;
+            const token = ++tuneToken.current;
+            startAt(air, action.toMs, token);
+            break;
+          }
+          case "goLive":
+          case "catchUp": {
+            const number = latest.current.channel;
+            if (number === null) break;
+            const now = Date.now();
+            const air = onAirAt(refreshDays(now), number, now);
+            if (air === null) break;
+            // The same block, restarted at the schedule's position for it.
+            airing.current = null;
+            playAirRef.current(air, true);
+            break;
+          }
+        }
+      }
+      const line = transport.current?.line(
+        Date.now(),
+        controller.current?.positionMs() ?? null,
+      );
+      setTransportLine(line ?? "");
+    },
+    [startAt, refreshDays],
+  );
 
   // Plays what is on `number` now.
   const tune = useCallback(
@@ -313,28 +390,77 @@ export function LiveScreen(props: LiveScreenProps) {
     return () => clearInterval(timer);
   }, [refreshDays]);
 
-  // Flip, banner and the debug screen, from the picture only: the guide takes its own keys.
-  useTVEventHandler((event) => {
-    if (guideOpen || event.eventKeyAction === 1) return;
-    const key = pictureKeyOf(event.eventType, debugBuild);
-    const { channel: tuned } = latest.current;
-    const current = refreshDays(Date.now());
-    if (key === "flipUp" || key === "flipDown") {
-      if (tuned === null) return;
-      const shown = settler.current?.press(
-        current,
-        tuned,
-        key === "flipUp" ? "up" : "down",
+  // The transport's clock: a step that fell due to settle, and the catch-up when a behind play reaches the block's end.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const t = transport.current;
+      if (t === null) return;
+      applyTransport(
+        t.tick(Date.now(), controller.current?.positionMs() ?? null),
       );
-      if (shown !== null && shown !== undefined) {
-        const air = onAirAt(current, shown, Date.now());
-        if (air !== null) showBanner(air);
+    }, TRANSPORT_TICK_MS);
+    return () => clearInterval(timer);
+  }, [applyTransport]);
+
+  // Flip, banner, the transport keys and the debug screen, from the picture only: the guide takes its own keys.
+  useTVEventHandler((event) => {
+    if (guideOpen) {
+      if (event.eventKeyAction === 1) keyDown.current = null;
+      return;
+    }
+    const now = Date.now();
+    const key = pictureKeyOf(event.eventType, debugBuild);
+    if (event.eventKeyAction === 1) {
+      // The release of a step key settles its steps; every other release does nothing.
+      keyDown.current = null;
+      if (
+        (key === "stepBack" || key === "stepAhead") &&
+        transport.current !== null
+      ) {
+        applyTransport(transport.current.stepReleased(now));
       }
-    } else if (key === "banner" && tuned !== null) {
-      const air = onAirAt(current, tuned, Date.now());
-      if (air !== null) showBanner(air);
-    } else if (key === "results") {
-      onDebugResults?.();
+      return;
+    }
+    // A press of a key already down is the remote repeating it, not a fresh press.
+    const repeat = keyDown.current === event.eventType;
+    keyDown.current = event.eventType;
+    const positionMs = controller.current?.positionMs() ?? null;
+    if (
+      (key === "stepBack" || key === "stepAhead") &&
+      transport.current !== null
+    ) {
+      applyTransport(
+        transport.current.stepKey(
+          key === "stepBack" ? "back" : "ahead",
+          now,
+          positionMs,
+          repeat,
+        ),
+      );
+    } else if (key === "playPause") {
+      if (!repeat && transport.current !== null) {
+        applyTransport(transport.current.toggle(now, positionMs));
+      }
+    } else {
+      const { channel: tuned } = latest.current;
+      if (key === "flipUp" || key === "flipDown") {
+        if (tuned === null) return;
+        const current = refreshDays(now);
+        const shown = settler.current?.press(
+          current,
+          tuned,
+          key === "flipUp" ? "up" : "down",
+        );
+        if (shown !== null && shown !== undefined) {
+          const air = onAirAt(current, shown, now);
+          if (air !== null) showBanner(air);
+        }
+      } else if (key === "banner" && tuned !== null) {
+        const air = onAirAt(refreshDays(now), tuned, now);
+        if (air !== null) showBanner(air);
+      } else if (key === "results") {
+        onDebugResults?.();
+      }
     }
   });
 
@@ -411,6 +537,11 @@ export function LiveScreen(props: LiveScreenProps) {
           </View>
         </View>
       )}
+      {transportLine !== "" && !guideOpen && (
+        <Text style={[styles.testLabel, styles.transportLine]}>
+          {transportLine}
+        </Text>
+      )}
       {testStream === true && !guideOpen && (
         <Text style={styles.testLabel}>Test stream (debug build)</Text>
       )}
@@ -475,5 +606,11 @@ const styles = StyleSheet.create({
     top: 16,
     color: "#c9cdd6",
     fontSize: 20,
+  },
+  transportLine: {
+    top: "auto",
+    right: "auto",
+    left: 60,
+    bottom: 24,
   },
 });

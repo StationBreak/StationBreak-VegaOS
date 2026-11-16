@@ -84,7 +84,7 @@ describe("pictureKeyOf", () => {
     }
   });
   it("leaves back, and the sideways keys, to others", () => {
-    for (const k of ["back", "left", "right", "playpause"]) {
+    for (const k of ["back", "left", "right"]) {
       expect(pictureKeyOf(k, true)).toBeNull();
     }
   });
