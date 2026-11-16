@@ -51,4 +51,19 @@ id = "com.amazon.gipc.uuid.*"
 id = "tv.stationbreak.app.main"
 runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0"
 launch-type = "singleton"
-categories = ["com.amazon.category.main"]
+# The media category and the playback server below turn on Vega Media Controls for this app (#131): without them the
+# W3C player builds no media controls server ("KMC interface not build as component does not declared KMC category in
+# manifest") and the remote's transport keys were also handled by the player itself. Only what a live channel can do is
+# declared: skip forward / back and fast-forward / rewind (VariableSpeed), each routed to the live transport
+# (liveMediaControls.ts). No AdvancedSeek, Next, Previous or StartOver: the schedule never moves.
+categories = ["com.amazon.category.main", "com.amazon.category.kepler.media"]
+
+[[extras]]
+key = "interface.provider"
+component-id = "tv.stationbreak.app.main"
+
+[extras.value.application]
+[[extras.value.application.interface]]
+interface_name = "com.amazon.kepler.media.IMediaPlaybackServer"
+command_options = ["SkipForward", "SkipBackward"]
+features = ["VariableSpeed"]
