@@ -45,12 +45,16 @@ export interface PlanTimings {
  * What the screens read besides today's days. `describe` gives the title (and series name) of an item for the screen
  * only. `daysAt` builds the days for any later moment of the same lineup, so the live screen can carry on past the end
  * of the planned day. `nextDays` is the day that follows `days`, built the first time it is asked for (it costs as much
- * as `days` did) and then kept.
+ * as `days` did) and then kept. `replan` plans the same snapshot again, with no second look at the library.
  */
 export interface LiveData {
   readonly describe: (itemId: string) => ProgramInfo | null;
   readonly daysAt: DaysAt;
   readonly nextDays: () => readonly ChannelDay[];
+  /** The next broadcast day's start after the moment the lineup was planned for; the channel edits need it. */
+  readonly boundaryMs: bigint;
+  /** The same snapshot planned again at `nowMs` with `choices` applied: what the Channels screen asks for on close. */
+  readonly replan: (choices: ViewerChoices, nowMs: bigint) => Planned;
 }
 
 export interface Planned extends LiveData {
@@ -104,6 +108,22 @@ function nowPlayingOf(
   return name === undefined ? null : displayText(name);
 }
 
+/**
+ * Why each hidden day is hidden, by channel ID (the Channels screen's `ChannelsContext.hidden`). A day that is shown
+ * is not in the map, and a channel whose day is not built at all is not in it either.
+ */
+export function hiddenReasons(
+  days: readonly ChannelDay[],
+): Map<string, string> {
+  const reasons = new Map<string, string>();
+  for (const day of days) {
+    if (day.hidden !== null) {
+      reasons.set(day.channel.id.value, day.hidden);
+    }
+  }
+  return reasons;
+}
+
 /** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
 export function planAndBuild(
   snapshot: RuleSnapshot,
@@ -155,5 +175,9 @@ export function planAndBuild(
       following ??= followingDays(days, daysAt);
       return following;
     },
+    boundaryMs,
+    // The snapshot and the names are already in hand, so a replan is engine work only.
+    replan: (choices, atMs) =>
+      planAndBuild(snapshot, names, { ...args, choices, nowMs: atMs }),
   };
 }
