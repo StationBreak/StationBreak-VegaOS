@@ -26,3 +26,7 @@ plain-English comments). Never log.
    up on the menu does nothing; initialState has menu null. Build states and contexts the way guideNav.test.ts does
    (copy the minimal helpers you need into the new file).
 Run nothing.
+
+NOTE (after review): what shipped differs from this prompt. The menu row is reached by the Back ladder, not by Up: the
+ladder ends on the menu row focused on Exit, Back there closes the guide (leaves live TV), and Up on the grid wraps as
+before. See app/src/guide/guideNav.ts and guideNav.menu.test.ts for the behaviour.

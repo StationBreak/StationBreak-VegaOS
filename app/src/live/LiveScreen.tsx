@@ -66,6 +66,9 @@ export interface LiveScreenProps {
   readonly reporter?: PlaybackReporter | null;
 }
 
+/** How long a sign-out waits for the final playback report before going ahead without it. */
+const SIGN_OUT_REPORT_LIMIT_MS = 2000;
+
 type Status =
   | { readonly kind: "loading" }
   | { readonly kind: "playing" }
@@ -510,18 +513,33 @@ export function LiveScreen(props: LiveScreenProps) {
     onExit();
   }, [onExit]);
 
+  const signingOut = useRef(false);
   const onGuideMenu = useCallback(
     (item: "channels" | "signOut") => {
       if (item === "signOut") {
-        if (onSignOut === undefined) return;
+        if (onSignOut === undefined || signingOut.current) return;
+        signingOut.current = true;
+        // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
+        // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
+        // then the sign-out. A report that has not gone after SIGN_OUT_REPORT_LIMIT_MS is dropped, never sent later.
+        tuneToken.current++;
         settler.current?.cancel();
         controller.current?.stop();
-        onSignOut();
+        const reports = reporting.current;
+        void (async () => {
+          try {
+            await reports?.closeAndJoin(SIGN_OUT_REPORT_LIMIT_MS);
+          } catch {
+            // Reporting never holds up a sign-out.
+          }
+          playback.release?.();
+          onSignOut();
+        })();
       } else {
         onChannels?.();
       }
     },
-    [onSignOut, onChannels],
+    [onSignOut, onChannels, playback],
   );
 
   return (
