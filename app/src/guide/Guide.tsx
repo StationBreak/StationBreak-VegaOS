@@ -41,6 +41,8 @@ import {
   type GuideKey,
   type GuideNavContext,
   type GuideNavState,
+  MENU_ITEMS,
+  type MenuItem,
 } from "./guideNav";
 
 // The programme guide drawn over live TV (issue #10; reference feature/guide, spec 17). Focus is model-driven
@@ -73,12 +75,21 @@ export interface GuideProps {
   readonly hours?: number;
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
+  /** Select on the menu row's Channels or Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
+  readonly onMenu?: (item: Exclude<MenuItem, "exit">) => void;
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
 
 // Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
 const ON_NOW_ROOM = 72;
+
+// The menu row's labels (the Roku port's row: Channels, Sign out, Exit).
+const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
+  channels: "Channels",
+  signOut: "Sign out",
+  exit: "Exit",
+};
 
 const COLOURS = {
   scrim: "rgba(8, 10, 18, 0.82)",
@@ -256,7 +267,7 @@ function CellView(props: {
 }
 
 export function Guide(props: GuideProps) {
-  const { days, nextDays, nowMs, describe, onTune, onClose } = props;
+  const { days, nextDays, nowMs, describe, onTune, onClose, onMenu } = props;
   const { width } = useWindowDimensions();
   const layout = useMemo(() => layoutFor(width), [width]);
   const { s } = layout;
@@ -321,9 +332,12 @@ export function Guide(props: GuideProps) {
         onTune(result.effect.channelNumber);
       } else if (result.effect?.type === "close") {
         onClose();
+      } else if (result.effect?.type === "menu") {
+        if (result.effect.item === "exit") onClose();
+        else onMenu?.(result.effect.item);
       }
     },
-    [onTune, onClose],
+    [onTune, onClose, onMenu],
   );
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
@@ -365,7 +379,48 @@ export function Guide(props: GuideProps) {
 
   return (
     <View style={styles.fill} accessible={false}>
-      <View style={[styles.top, { padding: s(80), paddingBottom: s(24) }]}>
+      <View
+        style={[
+          styles.menuRow,
+          { paddingHorizontal: s(80), paddingTop: s(32), gap: s(24) },
+        ]}
+      >
+        {MENU_ITEMS.map((item, index) => {
+          const focused = state.menu === index;
+          return (
+            <View
+              key={item}
+              style={[
+                styles.menuItem,
+                {
+                  paddingHorizontal: s(28),
+                  paddingVertical: s(10),
+                  borderRadius: s(10),
+                  backgroundColor: focused ? COLOURS.focus : COLOURS.cell,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.menuText,
+                  {
+                    fontSize: s(32),
+                    color: focused ? "#101010" : COLOURS.text,
+                  },
+                ]}
+              >
+                {MENU_LABELS[item]}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+      <View
+        style={[
+          styles.top,
+          { padding: s(80), paddingTop: s(24), paddingBottom: s(24) },
+        ]}
+      >
         <View
           style={[
             styles.details,
@@ -566,6 +621,9 @@ const styles = StyleSheet.create({
   details: { backgroundColor: COLOURS.panel },
   grid: { backgroundColor: COLOURS.scrim },
   header: { flexDirection: "row" },
+  menuRow: { flexDirection: "row" },
+  menuItem: { alignItems: "center" },
+  menuText: { fontWeight: "700" },
   tick: {
     position: "absolute",
     top: 0,

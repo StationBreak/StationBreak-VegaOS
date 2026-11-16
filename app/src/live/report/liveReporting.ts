@@ -119,6 +119,20 @@ export class LiveReporting {
     this.block = null;
   }
 
+  /**
+   * A sign-out from the live screen: the visit is left and the final Stopped sent while the session is still the
+   * signed-in one, waiting at most `limitMs`. Then the reporter is cut off: what has not gone by then is dropped and no
+   * further call starts, so nothing new goes out with the token once it has been signed out.
+   */
+  async closeAndJoin(limitMs: number): Promise<void> {
+    this.leave();
+    try {
+      await this.reporter?.closeAndJoin(limitMs);
+    } finally {
+      this.reporter?.abort();
+    }
+  }
+
   /** The live screen goes: the visit is left and the reporter drains its last calls on its own. */
   close(): void {
     this.leave();

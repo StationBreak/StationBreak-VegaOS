@@ -54,6 +54,10 @@ export interface LiveScreenProps {
   readonly playback: PlaybackSource;
   /** Leaves live TV: exits the app. It must not sign out; the session is only ended by an explicit sign-out or an expiry. */
   readonly onExit: () => void;
+  /** The guide's menu row, Sign out: ends the session and returns to sign-in. The player is released first. */
+  readonly onSignOut?: () => void;
+  /** The guide's menu row, Channels: opens channel management (#89). */
+  readonly onChannels?: () => void;
   /** Debug builds: the timings screen. */
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
@@ -61,6 +65,9 @@ export interface LiveScreenProps {
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
 }
+
+/** How long a sign-out waits for the final playback report before going ahead without it. */
+const SIGN_OUT_REPORT_LIMIT_MS = 2000;
 
 type Status =
   | { readonly kind: "loading" }
@@ -103,7 +110,15 @@ const realTimers = {
 };
 
 export function LiveScreen(props: LiveScreenProps) {
-  const { run, playback, onExit, onDebugResults, testStream } = props;
+  const {
+    run,
+    playback,
+    onExit,
+    onSignOut,
+    onChannels,
+    onDebugResults,
+    testStream,
+  } = props;
   const { describe } = run;
   // Today's days, replaced by the days for the moment once the planned day is over (`refreshDays`).
   const [days, setDays] = useState(run.days);
@@ -482,8 +497,19 @@ export function LiveScreen(props: LiveScreenProps) {
     [guideOpen, days, run],
   );
 
+  // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile.
+  const signingOut = useRef(false);
+  // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const onGuideTune = useCallback(
     (number: number) => {
+      if (signingOut.current) return;
       settler.current?.cancel();
       setGuideOpen(false);
       tune(number);
@@ -492,11 +518,46 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 
   const onGuideClose = useCallback(() => {
+    // A sign-out still finishing ends on the sign-in screen; leaving the app meanwhile would skip the sign-out.
+    if (signingOut.current) return;
     // Back in the guide leaves live TV (spec 17, P1), which is not a sign-out. The player is released first.
     settler.current?.cancel();
     controller.current?.stop();
     onExit();
   }, [onExit]);
+
+  const onGuideMenu = useCallback(
+    (item: "channels" | "signOut") => {
+      if (item === "signOut") {
+        if (onSignOut === undefined || signingOut.current) return;
+        signingOut.current = true;
+        // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
+        // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
+        // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
+        // report call starts (one already in flight was started while the session was current).
+        tuneToken.current++;
+        settler.current?.cancel();
+        controller.current?.stop();
+        const reports = reporting.current;
+        void (async () => {
+          try {
+            await reports?.closeAndJoin(SIGN_OUT_REPORT_LIMIT_MS);
+          } catch {
+            // Reporting never holds up a sign-out.
+          }
+          try {
+            playback.release?.();
+          } finally {
+            // Only while this screen is still there: one that has gone has nothing left to sign out.
+            if (mountedRef.current) onSignOut();
+          }
+        })();
+      } else {
+        onChannels?.();
+      }
+    },
+    [onSignOut, onChannels, playback],
+  );
 
   return (
     <View style={styles.screen}>
@@ -555,6 +616,7 @@ export function LiveScreen(props: LiveScreenProps) {
             currentChannel={channel}
             onTune={onGuideTune}
             onClose={onGuideClose}
+            onMenu={onGuideMenu}
           />
         </View>
       )}

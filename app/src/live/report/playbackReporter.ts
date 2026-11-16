@@ -64,12 +64,15 @@ export class PlaybackReporter {
   private readonly limitDefault: number;
 
   private readonly reportWorker: ReportWorker;
+  private readonly calls: ReportCalls;
 
   private readonly queue: ReportEvent[] = [];
 
   private draining = false;
 
   private closed = false;
+  /** Set by [abort]: nothing more is sent, not even what is queued. */
+  private aborted = false;
 
   private onDrained: (() => void) | null = null;
 
@@ -82,12 +85,13 @@ export class PlaybackReporter {
   ) {
     this.clock = clock;
     this.limitDefault = config.callTimeout * DRAIN_CALLS;
+    this.calls = new ReportCalls(config, log);
     this.reportWorker = new ReportWorker(
       server,
       session,
       clock,
       config,
-      new ReportCalls(config, log),
+      this.calls,
       log,
       (event) => {
         this.enqueue(event);
@@ -190,6 +194,19 @@ export class PlaybackReporter {
     await this.awaitDrained(limitMs);
   }
 
+  /**
+   * Stops for good: the queue is dropped, the visit's timer ends and no server call starts after this, not even the
+   * next call of an event already being handled (the calls are halted). A call already in flight cannot be called back;
+   * it was started while its session was current. For a sign-out, after [closeAndJoin], before the session goes.
+   */
+  abort(): void {
+    this.closed = true;
+    this.aborted = true;
+    this.queue.length = 0;
+    this.calls.halted = true;
+    this.reportWorker.stopTimers();
+  }
+
   private enqueue(event: ReportEvent): void {
     if (this.closed) return;
     this.queue.push(event);
@@ -203,11 +220,11 @@ export class PlaybackReporter {
   }
 
   private async drain(): Promise<void> {
-    while (this.queue.length > 0) {
+    while (this.queue.length > 0 && !this.aborted) {
       const event = this.queue.shift();
       if (event === undefined) break;
       const keepGoing = await this.reportWorker.handle(event);
-      if (!keepGoing) break;
+      if (!keepGoing || this.aborted) break;
     }
     this.draining = false;
     const done = this.onDrained;

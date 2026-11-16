@@ -72,6 +72,8 @@ export class RecordingServer implements ReportServer {
 
   userDataThrows = false;
 
+  playedHangs = false;
+
   startResult: ServerResult<void> = ok(undefined);
 
   progressResult: ServerResult<void> = ok(undefined);
@@ -144,6 +146,7 @@ export class RecordingServer implements ReportServer {
 
   async markPlayed(session: Session, id: ItemId): Promise<ServerResult<void>> {
     this.calls.push(new Call("played", this.now(), id.value));
+    if (this.playedHangs) await new Promise<never>(() => {});
     return ok(undefined);
   }
 

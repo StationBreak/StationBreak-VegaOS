@@ -116,6 +116,27 @@ describe("LiveReporting", () => {
     expect(rig.kinds()).toEqual(["userdata", "start", "stopped"]);
   });
 
+  it("closeAndJoin sends the Stopped before it resolves, so a sign-out after it sends nothing more", async () => {
+    const rig = new Rig();
+    const live = new LiveReporting(rig.reporter);
+    live.start();
+    live.tuned(7, 0, ITEM, 0);
+    live.described(facts());
+    live.playing();
+    await rig.at(31_000);
+    let joined = false;
+    const join = live.closeAndJoin(2000).then(() => {
+      joined = true;
+    });
+    await rig.at(32_000);
+    await join;
+    expect(joined).toBe(true);
+    expect(rig.kinds()).toEqual(["userdata", "start", "stopped"]);
+    await rig.at(100_000);
+    expect(rig.kinds()).toEqual(["userdata", "start", "stopped"]);
+    await new LiveReporting(null).closeAndJoin(2000);
+  });
+
   it("an item id that is not one is not reported, and a null reporter does nothing", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
