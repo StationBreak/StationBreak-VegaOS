@@ -28,6 +28,13 @@ export function setMediaControlTarget(
   controlsTarget = target;
 }
 
+/** Clears the target only when it still routes to `handler`: another screen's target is left alone. */
+export function clearMediaControlTarget(
+  handler: LiveMediaControlHandler,
+): void {
+  if (controlsTarget?.handler === handler) controlsTarget = null;
+}
+
 export const w3cPlatform: PlayerPlatform<VideoPlayer> = {
   createPlayer: () => {
     if (!installed) {

@@ -164,12 +164,13 @@ export class PlayerController<P extends PlayerLike> {
       return;
     }
     trace("play:initialized");
+    if (stale()) return;
+    // Only a player still wanted takes the platform's media controls (crew:security on #134).
     try {
       platform.focusControls?.(player);
     } catch {
       // The platform's own controls stay in charge; the app's keys still work.
     }
-    if (stale()) return;
     this.deps.onPlayer(player);
     await this.deps.sleep(this.deps.attachDelayMs);
     if (stale()) return;

@@ -41,7 +41,11 @@ import {
   PlayerController,
   type PlayerErrorKind,
 } from "./player/playerController";
-import { setMediaControlTarget, w3cPlatform } from "./player/w3cPlatform";
+import {
+  clearMediaControlTarget,
+  setMediaControlTarget,
+  w3cPlatform,
+} from "./player/w3cPlatform";
 import {
   CommandGate,
   LiveMediaControlHandler,
@@ -140,6 +144,9 @@ export function LiveScreen(props: LiveScreenProps) {
   const [banner, setBanner] = useState<Banner | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [guideOpen, setGuideOpen] = useState(false);
+  // The guide's state as the media commands see it: they follow the keys, which the guide takes while it is open.
+  const guideOpenRef = useRef(false);
+  guideOpenRef.current = guideOpen;
   const [player, setPlayer] = useState<{
     readonly id: number;
     readonly player: VideoPlayer;
@@ -163,6 +170,17 @@ export function LiveScreen(props: LiveScreenProps) {
   // The platform's media controls (remote transport keys, voice) come to the transport too; the gate drops their echo of
   // a remote key this screen already handled (#131).
   const commandGate = useRef(new CommandGate());
+  // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile, and no
+  // media command acts (crew:security on #134).
+  const signingOut = useRef(false);
+  // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // One sitting per live screen; the reporter outlives every tune and is closed when the screen goes.
   const reporting = useRef<LiveReporting | null>(null);
@@ -406,6 +424,8 @@ export function LiveScreen(props: LiveScreenProps) {
     const token = tuneToken;
     return () => {
       token.current++;
+      // Nothing can step or seek from here on (crew:security on #134).
+      transport.current = null;
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       flip?.cancel();
@@ -448,6 +468,12 @@ export function LiveScreen(props: LiveScreenProps) {
   // the keys, applied once.
   const onMediaCommand = useCallback(
     (command: LiveCommand) => {
+      // The same gates as the keys (crew:security on #134): nothing while the guide is open, while a sign-out finishes
+      // the session's work, or once the screen has gone.
+      if (guideOpenRef.current || signingOut.current || !mountedRef.current) {
+        trace("kmc", "ignored");
+        return;
+      }
       const now = Date.now();
       if (!commandGate.current.accept(command, now)) {
         trace("kmc", "echo");
@@ -482,17 +508,23 @@ export function LiveScreen(props: LiveScreenProps) {
   onMediaCommandRef.current = onMediaCommand;
   const appState = useKeplerAppStateManager();
   useEffect(() => {
+    let handler: LiveMediaControlHandler | null = null;
     try {
+      handler = new LiveMediaControlHandler((command) =>
+        onMediaCommandRef.current(command),
+      );
       setMediaControlTarget({
         componentInstance: appState.getComponentInstance(),
-        handler: new LiveMediaControlHandler((command) =>
-          onMediaCommandRef.current(command),
-        ),
+        handler,
       });
     } catch {
       // No component instance: the platform's own controls stay in charge; the keys still work.
     }
-    return () => setMediaControlTarget(null);
+    return () => {
+      // Commands still reaching this screen's handler (a player not yet released) do nothing from now on.
+      onMediaCommandRef.current = () => undefined;
+      if (handler !== null) clearMediaControlTarget(handler);
+    };
   }, [appState]);
 
   useTVEventHandler((event) => {
@@ -587,16 +619,6 @@ export function LiveScreen(props: LiveScreenProps) {
     [guideOpen, days, run],
   );
 
-  // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile.
-  const signingOut = useRef(false);
-  // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
   const onGuideTune = useCallback(
     (number: number) => {
       if (signingOut.current) return;
@@ -626,6 +648,8 @@ export function LiveScreen(props: LiveScreenProps) {
         // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
         // report call starts (one already in flight was started while the session was current).
         tuneToken.current++;
+        transport.current = null;
+        onMediaCommandRef.current = () => undefined;
         settler.current?.cancel();
         controller.current?.stop();
         const reports = reporting.current;
