@@ -272,6 +272,8 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const playAir = useCallback(
     (air: OnAir, quiet: boolean) => {
+      // Nothing is tuned while a sign-out finishes the session's work, or once the screen has gone.
+      if (signingOut.current || !mountedRef.current) return;
       const nowTune = Date.now();
       const number = air.channel;
       const same =
@@ -521,8 +523,6 @@ export function LiveScreen(props: LiveScreenProps) {
       // No component instance: the platform's own controls stay in charge; the keys still work.
     }
     return () => {
-      // Commands still reaching this screen's handler (a player not yet released) do nothing from now on.
-      onMediaCommandRef.current = () => undefined;
       if (handler !== null) clearMediaControlTarget(handler);
     };
   }, [appState]);
@@ -649,7 +649,9 @@ export function LiveScreen(props: LiveScreenProps) {
         // report call starts (one already in flight was started while the session was current).
         tuneToken.current++;
         transport.current = null;
-        onMediaCommandRef.current = () => undefined;
+        // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
+        if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+        blockTimer.current = null;
         settler.current?.cancel();
         controller.current?.stop();
         const reports = reporting.current;
