@@ -19,6 +19,7 @@ import type {
   LoadArgs,
   LoadProgress,
 } from "./lineupSource";
+import type { ViewerChoices } from "../channels/viewerChoices";
 import { planAndBuild } from "./plan";
 import {
   buildSnapshot,
@@ -140,9 +141,17 @@ export class ServerLineupSource implements LineupSource {
   // Dropped when a load is cancelled: a cancelled source holds no token and sends nothing more.
   private session: Session | null;
 
+  /**
+   * `readChoices` gives the viewer's stored channel choices for a server and user (planner IDs); omitted, the lineup is the
+   * planner's alone. It is handed in so this file names no storage API (noStorage.test.ts).
+   */
   constructor(
     private readonly server: MediaServer,
     session: Session,
+    private readonly readChoices?: (
+      server: string,
+      user: string,
+    ) => Promise<ViewerChoices>,
   ) {
     this.session = session;
   }
@@ -251,10 +260,21 @@ export class ServerLineupSource implements LineupSource {
       return failure({ kind: "Unknown", causes: [] });
     }
     if (!live()) return CANCELLED;
+    // A choices reader that fails means no choices: the planner's own lineup, never a failed load.
+    let choices: ViewerChoices = [];
+    if (this.readChoices !== undefined) {
+      try {
+        choices = await this.readChoices(serverId, userId);
+      } catch {
+        choices = [];
+      }
+    }
+    if (!live()) return CANCELLED;
     report("planning");
     await paint();
     if (!live()) return CANCELLED;
     const planned = planAndBuild(built.snapshot, built.names, {
+      choices,
       server: serverId,
       user: userId,
       nowMs: args.nowMs,
