@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { TurboModuleRegistry } from "@amazon-devices/keplerscript-turbomodule-api";
 import {
   decodeChoices,
   encodeChoices,
@@ -22,19 +23,37 @@ export interface KeyValueStore {
   removeItem(key: string): Promise<void>;
 }
 
-// The device's AsyncStorage, loaded on first use rather than imported: its JS throws as soon as it is loaded on a device
-// whose OS lacks the native library (seen on a stick, OS 2.0 TV Ship/536: the app hung before its first screen), so an
-// import would stop the whole app. Loaded here, a missing library only means every call fails, which the methods below
-// already treat as no stored choices and "could not be saved".
+// The device's AsyncStorage, loaded on first use rather than imported, and only once the device is known to have its
+// native module. The package's JS throws as soon as it is loaded on a device whose OS lacks the native library (seen on
+// a stick, OS 2.0 TV Ship/536): imported, that stopped the app before its first screen (#120); loaded and caught, the
+// module loader still reported it as an uncaught error, which a debug build shows over everything. So the native module
+// is looked up first, by the names the package itself tries (src/RCTAsyncStorage.ts), and the package is loaded only
+// when one is there. Without it every call fails, which the methods below already treat as no stored choices and
+// "could not be saved" (#121).
+const NATIVE_NAMES = [
+  "RNCAsyncStorage",
+  "PlatformLocalStorage",
+  "RNC_AsyncSQLiteDBStorage",
+] as const;
+
 let loaded: KeyValueStore | null | undefined;
+
+function hasNativeStore(): boolean {
+  try {
+    return NATIVE_NAMES.some((name) => TurboModuleRegistry.get(name) != null);
+  } catch {
+    return false;
+  }
+}
 
 function deviceStore(): KeyValueStore | null {
   if (loaded !== undefined) return loaded;
+  loaded = null;
+  if (!hasNativeStore()) return loaded;
   try {
-    const mod = require("@react-native-async-storage/async-storage") as {
-      default?: KeyValueStore;
-    };
-    loaded = mod.default ?? null;
+    const mod = require("@react-native-async-storage/async-storage") as
+      { default?: KeyValueStore } | undefined;
+    loaded = mod?.default ?? null;
   } catch {
     loaded = null;
   }
