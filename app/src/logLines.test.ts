@@ -45,6 +45,14 @@ const REVIEWED: Record<string, string> = {
     "an error's class name and a byte count",
   '"play:firstsegment", undefined, Math.round(target.startOffsetMs)':
     "a start offset in milliseconds",
+  '"play:seekedto", undefined, atMs':
+    "the element's position after the start jump, in milliseconds",
+  '"play:bufferend", undefined, endMs':
+    "where the buffered media ends, in milliseconds",
+  '"transport", action.kind.toLowerCase(), action.kind === "seek" ? Math.round(action.toMs / 1000) : undefined':
+    "a transport action kind (enum) and a seek target in seconds",
+  'event.eventKeyAction === 1 ? "key:up" : "key:down", key.toLowerCase()':
+    "fixed words and a picture key (enum)",
   '"play:feedfailed", e instanceof FeederError ? e.kind.toLowerCase() : errorClass(e), e instanceof FeederError && e.status !== null ? e.status : undefined':
     "an error kind (enum) or class name, and an HTTP status",
   '"screen", screen.kind': "a screen kind (enum)",

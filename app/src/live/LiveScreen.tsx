@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
+import { trace } from "../debugTrace";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import {
   KeplerVideoView,
@@ -307,6 +308,12 @@ export function LiveScreen(props: LiveScreenProps) {
   const applyTransport = useCallback(
     (actions: TransportAction[]) => {
       for (const action of actions) {
+        // Debug builds only: which transport action ran, and a seek's target in whole seconds (#125).
+        trace(
+          "transport",
+          action.kind.toLowerCase(),
+          action.kind === "seek" ? Math.round(action.toMs / 1000) : undefined,
+        );
         switch (action.kind) {
           case "pause":
             controller.current?.pause();
@@ -433,6 +440,13 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     const now = Date.now();
     const key = pictureKeyOf(event.eventType, debugBuild);
+    if (key === "stepBack" || key === "stepAhead" || key === "playPause") {
+      // Debug builds only: each transport key's press and release, so a missing release shows (#125).
+      trace(
+        event.eventKeyAction === 1 ? "key:up" : "key:down",
+        key.toLowerCase(),
+      );
+    }
     if (event.eventKeyAction === 1) {
       // The release of a step key settles its steps; every other release does nothing.
       keyDown.current = null;
