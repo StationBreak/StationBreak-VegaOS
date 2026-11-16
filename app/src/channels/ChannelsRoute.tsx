@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { BackHandler, StyleSheet, Text, View } from "react-native";
 import type { LineupResult } from "../data/lineupSource";
 import { hiddenReasons } from "../data/plan";
 import { ChannelsScreen } from "./ChannelsScreen";
@@ -103,6 +103,16 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     const id = watchId.current;
     onDone(next, id === null ? null : numberOfChannel(next, id));
   }, [run, onDone]);
+
+  // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
+  useEffect(() => {
+    if (opened !== null) return undefined;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      onDone(run, null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [opened, onDone, run]);
 
   if (opened === null) {
     return (

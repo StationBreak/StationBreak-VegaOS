@@ -17,6 +17,17 @@ export interface ChoicesKeeper {
 // waits for it, so a close and reopen faster than one write cannot reorder them either.
 let lastQueue: Promise<void> = Promise.resolve();
 
+/** How long one store call may take before it counts as failed, so a call that never returns cannot hold the queue. */
+export const STORE_CALL_LIMIT_MS = 5000;
+
+function limited(call: Promise<boolean>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), STORE_CALL_LIMIT_MS);
+  });
+  return Promise.race([call, late]).finally(() => clearTimeout(timer));
+}
+
 /** Resolves once every change any Channels screen has handed in so far has been stored or has failed. */
 export function choicesSettled(): Promise<void> {
   return lastQueue;
@@ -55,7 +66,7 @@ export class ChoicesWriter {
       return;
     }
     this.queue = this.queue
-      .then(() => call(keeper))
+      .then(() => limited(call(keeper)))
       .catch(() => false)
       .then((ok) => {
         if (!ok) this.onFailed();

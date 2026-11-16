@@ -2,6 +2,7 @@
 import {
   ChoicesWriter,
   choicesSettled,
+  STORE_CALL_LIMIT_MS,
   type ChoicesKeeper,
 } from "./choicesWriter";
 import type { ViewerChoices } from "./viewerChoices";
@@ -117,6 +118,36 @@ describe("ChoicesWriter", () => {
     await second.settled();
     expect(stored).toEqual(["on", "userHidden"]);
     await choicesSettled();
+  });
+
+  it("a store call that never returns counts as failed after the limit, and the queue goes on", async () => {
+    jest.useFakeTimers();
+    try {
+      let failures = 0;
+      const writes: string[] = [];
+      let first = true;
+      const keeper: ChoicesKeeper = {
+        read: () => Promise.resolve([]),
+        write: (choices) => {
+          writes.push(choices[0]?.state ?? "none");
+          if (first) {
+            first = false;
+            return new Promise<boolean>(() => undefined);
+          }
+          return Promise.resolve(true);
+        },
+        forget: () => Promise.resolve(true),
+      };
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+      await writer.settled();
+      expect(failures).toBe(1);
+      expect(writes).toEqual(["on", "userHidden"]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("with nowhere to store, fails only when the lineup must be stored", () => {
