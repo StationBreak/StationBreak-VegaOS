@@ -260,7 +260,8 @@ describe("PlayerController", () => {
     expect(t.requests).toEqual(["media.m3u8"]);
     expect(t.log).toContain("p1.deinitialize");
     expect(t.drawn).toEqual([t.players[0], null]);
-    expect(t.sources[0].ended).toBe(false);
+    // The release ends the stream before the player goes (#124); the cancelled feed itself does not.
+    expect(t.sources[0].ended).toBe(true);
     expect(t.errors).toEqual([]);
   });
 
