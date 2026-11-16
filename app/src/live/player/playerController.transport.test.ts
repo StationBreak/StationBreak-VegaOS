@@ -89,13 +89,14 @@ describe("PlayerController transport controls", () => {
     expect(t.players).toEqual([]);
   });
 
-  it("pauses and plays on the current player, and reads its position", async () => {
+  it("pauses and plays on the current player; no position before its start jump", async () => {
     const t = setup();
     t.controller.start(t.target);
     await settle();
     const player = t.players[0];
     player.currentTime = 12.3456;
-    expect(t.controller.positionMs()).toBe(12346);
+    // This fake feed never delivers a segment, so the start jump is never made (#132).
+    expect(t.controller.positionMs()).toBeNull();
     t.controller.pause();
     expect(player.paused).toBe(true);
     const before = player.plays;

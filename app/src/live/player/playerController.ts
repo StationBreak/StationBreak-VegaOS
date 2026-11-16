@@ -70,6 +70,9 @@ export class PlayerController<P extends PlayerLike> {
   private generation = 0;
 
   private current: P | null = null;
+  // Whether the current player has made its start jump. Until then its position is the new stream's 0, not the media's,
+  // and the transport would read a seek's rebuild as being far behind live (#132).
+  private placed = false;
 
   private watchdog: ReturnType<typeof setTimeout> | null = null;
 
@@ -119,7 +122,7 @@ export class PlayerController<P extends PlayerLike> {
   /** The current player's media position in whole milliseconds, or null when there is no player or it cannot say. */
   positionMs(): number | null {
     const player = this.current;
-    if (player === null) return null;
+    if (player === null || !this.placed) return null;
     const seconds = player.currentTime;
     if (!Number.isFinite(seconds)) return null;
     return Math.round(seconds * 1000);
@@ -150,6 +153,7 @@ export class PlayerController<P extends PlayerLike> {
     const { platform } = this.deps;
     const player = platform.createPlayer();
     this.current = player;
+    this.placed = false;
     trace("play:create");
     try {
       await player.initialize();
@@ -294,6 +298,7 @@ export class PlayerController<P extends PlayerLike> {
             Math.round(target.startOffsetMs),
           );
           player.currentTime = target.startOffsetMs / 1000;
+          if (!stale()) this.placed = true;
           // Debug builds only: where the element really is after the jump, and where its buffer ends, in whole
           // milliseconds. A seek that lands near zero (#125) shows here as a buffer ending near zero.
           const atMs = Math.round(player.currentTime * 1000);

@@ -214,6 +214,16 @@ describe("PlayerController", () => {
     expect(t.sources[0].appended).toEqual(["init.mp4", "seg1.m4s"]);
   });
 
+  it("has no position until the first segment's start jump, then the player's (#132)", async () => {
+    const t = setup();
+    t.controller.start(t.target(5000));
+    expect(t.controller.positionMs()).toBeNull();
+    await settle();
+    expect(t.controller.positionMs()).toBe(5000);
+    t.players[0].currentTime = 12.3456;
+    expect(t.controller.positionMs()).toBe(12346);
+  });
+
   it("reports a missing segment as a stream error and stops asking", async () => {
     const t = setup();
     t.setStatus({ "seg0.m4s": 404 });
