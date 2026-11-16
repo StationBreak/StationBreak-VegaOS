@@ -187,9 +187,10 @@ export function LiveScreen(props: LiveScreenProps) {
   if (controller.current === null) {
     controller.current = new PlayerController<VideoPlayer>({
       platform: w3cPlatform,
-      // One initialised player for every tune, a fresh media source each time: a new player per tune leaked native
-      // resources until the stick ran out of file descriptors after about 30 tunes (#124).
-      reusePlayer: true,
+      // A new player per tune (#124): keeping one and switching its source froze the app for minutes on the stick by the
+      // 8th tune. Each old player instead ends its stream, is deinitialised, and gets a moment to be freed before the
+      // next one is made.
+      releaseSettleMs: RELEASE_SETTLE_MS,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
       // before it is dropped, instead of a new view per player.
@@ -737,6 +738,9 @@ export function LiveScreen(props: LiveScreenProps) {
     </View>
   );
 }
+
+/** The pause between dropping one tune's player and making the next one's (#124). */
+const RELEASE_SETTLE_MS = 500;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000000" },

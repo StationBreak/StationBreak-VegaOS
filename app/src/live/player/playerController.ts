@@ -79,6 +79,11 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
   readonly attachDelayMs: number;
   /**
+   * How long to wait after a player is deinitialised before anything else runs (the next tune's player is made then):
+   * time for the platform to finish freeing it (#124). Optional; 0 when absent.
+   */
+  readonly releaseSettleMs?: number;
+  /**
    * Keeps one initialized player across tunes, giving each a fresh media source (#124). Absent/false: as before, every
    * `start` releases the player and makes a new one. `stop` still releases it fully.
    */
@@ -105,6 +110,9 @@ export class PlayerController<P extends PlayerLike> {
 
   // The object URL the current player's media source was attached with; revoked when the player is dropped (#124).
   private objectUrl: string | null = null;
+
+  // The current tune's media source, ended before its player is dropped so the pipeline stops cleanly (#124).
+  private mediaSource: MediaSourceLike | null = null;
 
   // Every listener `play` put on the player for the current tune, so `retire` and `release` can take them back (#124).
   private tuneListeners: Array<[string, () => void]> = [];
@@ -251,6 +259,8 @@ export class PlayerController<P extends PlayerLike> {
     // Taken now: a new tune may store its own URL while this player is still being dropped.
     const url = this.objectUrl;
     this.objectUrl = null;
+    const source = this.mediaSource;
+    this.mediaSource = null;
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = null;
     this.removeTuneListeners(player);
@@ -269,6 +279,14 @@ export class PlayerController<P extends PlayerLike> {
     } catch {
       // Already gone: nothing to do.
     }
+    // The stream is told it has ended before the player goes, so the platform's pipeline is not torn down mid-feed.
+    if (source !== null && source.readyState === "open") {
+      try {
+        source.endOfStream();
+      } catch {
+        // Ended or closed already.
+      }
+    }
     try {
       await player.deinitialize();
     } catch {
@@ -282,6 +300,8 @@ export class PlayerController<P extends PlayerLike> {
         // Nothing more can be freed from here.
       }
     }
+    const settleMs = this.deps.releaseSettleMs ?? 0;
+    if (settleMs > 0) await this.deps.sleep(settleMs);
   }
 
   private async play(run: number, target: HlsTarget): Promise<void> {
@@ -383,6 +403,7 @@ export class PlayerController<P extends PlayerLike> {
     this.tuneListeners.push(["playing", onPlaying]);
 
     const mediaSource = platform.createMediaSource();
+    if (this.current === player) this.mediaSource = mediaSource;
     // The event can fire inside the `src` setter (spike), so the listener goes first.
     const opened = new Promise<void>((resolve) => {
       mediaSource.addEventListener("sourceopen", () => {

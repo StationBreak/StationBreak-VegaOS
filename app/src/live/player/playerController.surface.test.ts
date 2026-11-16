@@ -253,3 +253,76 @@ describe("PlayerController object URLs (#124)", () => {
     expect(players.length).toBe(2);
   });
 });
+
+describe("PlayerController hand-over between tunes (#124)", () => {
+  it("ends an open media source before deinitialising, then waits the settle time before the next player", async () => {
+    const order: string[] = [];
+    let made = 0;
+    const platform = {
+      createPlayer: () => {
+        const n = ++made;
+        order.push(`create-${n}`);
+        return {
+          currentTime: 0,
+          buffered: { length: 0, end: () => 0 },
+          src: "",
+          initialize: () => Promise.resolve(),
+          deinitialize: () => {
+            order.push(`deinit-${n}`);
+            return Promise.resolve();
+          },
+          pause: () => undefined,
+          play: () => undefined,
+          addEventListener: () => undefined,
+        };
+      },
+      createMediaSource: () => ({
+        readyState: "open",
+        addEventListener: () => undefined,
+        addSourceBuffer: (): never => {
+          throw new Error("never appends");
+        },
+        endOfStream: () => {
+          order.push("end");
+        },
+      }),
+      createObjectUrl: () => "blob:test",
+    };
+    const controller = new PlayerController({
+      platform,
+      sleep: (ms: number) => {
+        if (ms > 0) order.push(`sleep-${ms}`);
+        return Promise.resolve();
+      },
+      onPlayer: () => undefined,
+      onError: () => undefined,
+      attachDelayMs: 0,
+      releaseSettleMs: 500,
+    });
+    const target = {
+      kind: "hlsMse" as const,
+      playlistUrl: "http://test.invalid/s/media.m3u8",
+      headers: {},
+      fetch: async () => ({
+        ok: false,
+        status: 404,
+        text: () => Promise.resolve(""),
+        arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
+      }),
+      sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
+      startOffsetMs: 0,
+    };
+    controller.start(target);
+    await new Promise((r) => setTimeout(r, 20));
+    controller.start(target);
+    await new Promise((r) => setTimeout(r, 20));
+    const second = order.indexOf("create-2");
+    expect(order.slice(0, second + 1)).toEqual([
+      "create-1",
+      "end",
+      "deinit-1",
+      "sleep-500",
+      "create-2",
+    ]);
+  });
+});
