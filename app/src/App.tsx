@@ -26,6 +26,7 @@ import { SignInScreen } from "./signin";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
+import { ChoicesStore } from "./channels/choicesStore";
 import { trace } from "./debugTrace";
 import {
   displayText,
@@ -188,6 +189,9 @@ async function reportRuns(first: LineupResult): Promise<void> {
   await postReport(conditions(clockName), runs);
 }
 
+/** Where the viewer's channel choices are kept on this device. */
+const CHOICES_STORE = new ChoicesStore();
+
 export const App = () => {
   const holder = useMemo(() => new SessionHolder(), []);
   // One client for sign-in, the library calls and the stream: the token is held inside it and in the holder, nowhere else.
@@ -273,7 +277,12 @@ export const App = () => {
       watchSessions(holder, service, {
         wanted: () => mounted.current,
         onSession: (session) => {
-          load(new ServerLineupSource(service.server, session));
+          // The viewer's stored channel choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
+          load(
+            new ServerLineupSource(service.server, session, (server, user) =>
+              CHOICES_STORE.read(server, user),
+            ),
+          );
         },
         onCleared: () => {
           if (!mounted.current) return;

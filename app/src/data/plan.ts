@@ -8,6 +8,7 @@ import {
   channelNumber,
   type Lineup,
 } from "@stationbreak/core/src/engine/lineup/lineup";
+import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
 import {
   channelDays,
@@ -73,6 +74,8 @@ export interface PlanArgs {
   readonly withoutCollections?: boolean;
   /** A monotonic clock in milliseconds; injected so tests can fake it. */
   readonly clock: () => number;
+  /** The viewer's stored channel choices (channels/viewerChoices.ts), applied to the planned lineup; none when omitted. */
+  readonly choices?: ViewerChoices;
 }
 
 // The next broadcast-day start after `nowMs` for a first setup: the default day at the device's standard offset, by
@@ -109,7 +112,8 @@ export function planAndBuild(
 ): Planned {
   const { nowMs, offsetMinutes, clock } = args;
   const t1 = clock();
-  const lineup: Lineup = LineupPlanner.plan(
+  const boundaryMs = nextBoundary(nowMs, offsetMinutes);
+  const planned: Lineup = LineupPlanner.plan(
     null,
     args.server,
     args.user,
@@ -117,8 +121,15 @@ export function planAndBuild(
     snapshot,
     args.collectionNames,
     nowMs,
-    nextBoundary(nowMs, offsetMinutes),
+    boundaryMs,
     { withoutCollections: args.withoutCollections === true },
+  );
+  // The planner's lineup, then what the viewer chose about it (a choice the engine refuses is skipped).
+  const lineup: Lineup = applyChoices(
+    planned,
+    args.choices ?? [],
+    nowMs,
+    boundaryMs,
   );
   const t2 = clock();
   const daysAt: DaysAt = (atMs) =>
