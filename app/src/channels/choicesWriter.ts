@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import type { ViewerChoices } from "./viewerChoices";
+
+// The Channels screen's writes, one at a time. Each change starts only once the one before it has finished, so the last
+// change is always the last one stored (crew:security on #118: two writes finishing out of order could bring back
+// consent the viewer had just withdrawn). The keeper is fixed when the screen opens and never swapped for a later one.
+
+/** Where the viewer's choices for one lineup are kept; the server and user IDs are bound in by the caller. */
+export interface ChoicesKeeper {
+  read(): Promise<ViewerChoices>;
+  write(choices: ViewerChoices): Promise<boolean>;
+  forget(): Promise<boolean>;
+}
+
+export class ChoicesWriter {
+  private queue: Promise<void> = Promise.resolve();
+
+  /**
+   * `keeper` is null when there is nowhere to store (demo data, or a server lineup whose session has gone);
+   * `mustStore` says the second case is a failure. `onFailed` hears of every change that was not stored.
+   */
+  constructor(
+    private readonly keeper: ChoicesKeeper | null,
+    private readonly mustStore: boolean,
+    private readonly onFailed: () => void,
+  ) {}
+
+  save(choices: ViewerChoices): void {
+    this.run((keeper) => keeper.write(choices));
+  }
+
+  reset(): void {
+    this.run((keeper) => keeper.forget());
+  }
+
+  /** Resolves once every change handed in so far has been stored or has failed. */
+  settled(): Promise<void> {
+    return this.queue;
+  }
+
+  private run(call: (keeper: ChoicesKeeper) => Promise<boolean>): void {
+    const keeper = this.keeper;
+    if (keeper === null) {
+      if (this.mustStore) this.onFailed();
+      return;
+    }
+    this.queue = this.queue
+      .then(() => call(keeper))
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) this.onFailed();
+      });
+  }
+}

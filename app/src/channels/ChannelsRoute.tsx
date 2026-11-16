@@ -14,28 +14,26 @@ import { ChannelsScreen } from "./ChannelsScreen";
 import type { ChannelsContext } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
+import { ChoicesWriter, type ChoicesKeeper } from "./choicesWriter";
+
+export type { ChoicesKeeper };
 
 // The Channels screen over a loaded lineup (issue #89): opens over the viewer's stored choices, stores each change as
 // it is made, and on close hands back the lineup planned again with them (and the channel to watch, if the viewer chose
 // Watch). Where the choices are kept is the caller's: `store` is null for demo data, whose choices last as long as the
 // screen does.
 
-/** Where the viewer's choices for this lineup are kept; the IDs are bound in by the caller. */
-export interface ChoicesKeeper {
-  read(): Promise<ViewerChoices>;
-  write(choices: ViewerChoices): Promise<boolean>;
-  forget(): Promise<boolean>;
-}
-
 export interface ChannelsRouteProps {
   readonly run: LineupResult;
   readonly store: ChoicesKeeper | null;
+  /** True for a server lineup, whose changes must be stored: with no keeper for one, the screen says so. */
+  readonly mustStore: boolean;
   /** The screen closed: `run` is the lineup to play (replanned when anything changed), `watch` the number to tune. */
   readonly onDone: (run: LineupResult, watch: number | null) => void;
 }
 
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
-  const { run, store, onDone } = props;
+  const { run, onDone, mustStore } = props;
   const [opened, setOpened] = useState<ViewerChoices | null>(null);
   const latest = useRef<ViewerChoices>([]);
   const changed = useRef(false);
@@ -43,7 +41,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const [failed, setFailed] = useState(false);
 
   // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
-  const opening = useRef(store);
+  const opening = useRef(props.store);
   useEffect(() => {
     let live = true;
     const keeper = opening.current;
@@ -70,32 +68,22 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     [run],
   );
 
-  const onSave = useCallback(
-    (choices: ViewerChoices) => {
-      latest.current = choices;
-      changed.current = true;
-      if (store === null) return;
-      store
-        .write(choices)
-        .catch(() => false)
-        .then((ok) => {
-          if (!ok) setFailed(true);
-        });
-    },
-    [store],
+  const writer = useRef<ChoicesWriter | null>(null);
+  writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
+    setFailed(true),
   );
+
+  const onSave = useCallback((choices: ViewerChoices) => {
+    latest.current = choices;
+    changed.current = true;
+    writer.current?.save(choices);
+  }, []);
 
   const onReset = useCallback(() => {
     latest.current = [];
     changed.current = true;
-    if (store === null) return;
-    store
-      .forget()
-      .catch(() => false)
-      .then((ok) => {
-        if (!ok) setFailed(true);
-      });
-  }, [store]);
+    writer.current?.reset();
+  }, []);
 
   const onWatch = useCallback((channelId: string) => {
     watchId.current = channelId;

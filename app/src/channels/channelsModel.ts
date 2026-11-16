@@ -272,13 +272,16 @@ export function actionsOf(row: ChannelRow): ChannelAction[] {
 /** The most characters a cleaned name keeps: enough to tell channels apart, short enough for any panel. */
 const NAME_MAX = 40;
 
-/** True for the characters no name keeps: the C0 and C1 controls and the bidi controls. */
+/** True for the characters no name keeps: the C0 and C1 controls, the bidi controls and the invisible formatting ones. */
 function isDroppedFromName(code: number): boolean {
   if (code <= 0x1f) return true;
   if (code >= 0x7f && code <= 0x9f) return true;
-  if (code >= 0x200e && code <= 0x200f) return true;
-  if (code >= 0x202a && code <= 0x202e) return true;
-  return code >= 0x2066 && code <= 0x2069;
+  if (code === 0x061c) return true; // Arabic letter mark
+  if (code >= 0x200b && code <= 0x200f) return true; // zero-width characters and the LTR/RTL marks
+  if (code >= 0x2028 && code <= 0x202e) return true; // line and paragraph separators, bidi embeddings
+  if (code >= 0x2060 && code <= 0x206f) return true; // word joiner, invisible operators, bidi isolates, deprecated
+  if (code === 0xfeff) return true; // zero-width no-break space
+  return code >= 0xfff9 && code <= 0xfffb; // interlinear annotation controls
 }
 
 /**

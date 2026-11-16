@@ -345,6 +345,7 @@ export const App = () => {
       <ChannelsRoute
         run={run}
         store={choicesKeeperFor(run, holder)}
+        mustStore={run.source === "server"}
         onDone={(next, watch) =>
           setScreen({
             kind: "channels",

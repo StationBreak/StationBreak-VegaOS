@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { ChoicesWriter, type ChoicesKeeper } from "./choicesWriter";
+import type { ViewerChoices } from "./viewerChoices";
+
+// The Channels screen's writes go one at a time, in order. Synthetic choices only.
+
+const ON: ViewerChoices = [
+  {
+    id: "starter:example-one",
+    state: "on",
+    numberOverride: null,
+    optInConfirmed: true,
+  },
+];
+const HIDDEN: ViewerChoices = [
+  {
+    id: "starter:example-one",
+    state: "userHidden",
+    numberOverride: null,
+    optInConfirmed: false,
+  },
+];
+
+/** A keeper whose first write is slow: done in the order the calls finish, not the order they were made. */
+function slowFirstKeeper() {
+  const stored: string[] = [];
+  const started: string[] = [];
+  let calls = 0;
+  const keeper: ChoicesKeeper = {
+    read: () => Promise.resolve([]),
+    write: (choices) => {
+      const label = choices[0]?.state ?? "none";
+      started.push(label);
+      const delay = calls++ === 0 ? 50 : 0;
+      return new Promise((resolve) =>
+        setTimeout(() => {
+          stored.push(label);
+          resolve(true);
+        }, delay),
+      );
+    },
+    forget: () => {
+      started.push("forget");
+      stored.push("forget");
+      return Promise.resolve(true);
+    },
+  };
+  return { keeper, stored, started };
+}
+
+describe("ChoicesWriter", () => {
+  it("stores the last change last even when the first write is slow", async () => {
+    const { keeper, stored, started } = slowFirstKeeper();
+    const writer = new ChoicesWriter(keeper, true, () => undefined);
+    writer.save(ON);
+    writer.save(HIDDEN);
+    await writer.settled();
+    expect(stored).toEqual(["on", "userHidden"]);
+    expect(started).toEqual(["on", "userHidden"]);
+  });
+
+  it("starts a write only after the one before it has finished", async () => {
+    const { keeper, started } = slowFirstKeeper();
+    const writer = new ChoicesWriter(keeper, true, () => undefined);
+    writer.save(ON);
+    writer.save(HIDDEN);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(started).toEqual(["on"]);
+    await writer.settled();
+    expect(started).toEqual(["on", "userHidden"]);
+  });
+
+  it("keeps a reset in order behind a write", async () => {
+    const { keeper, stored } = slowFirstKeeper();
+    const writer = new ChoicesWriter(keeper, true, () => undefined);
+    writer.save(ON);
+    writer.reset();
+    await writer.settled();
+    expect(stored).toEqual(["on", "forget"]);
+  });
+
+  it("says so when a write fails or throws, and goes on with the next", async () => {
+    let failures = 0;
+    const answers: (boolean | Error)[] = [false, new Error("x"), true];
+    const keeper: ChoicesKeeper = {
+      read: () => Promise.resolve([]),
+      write: () => {
+        const next = answers.shift();
+        return next instanceof Error
+          ? Promise.reject(next)
+          : Promise.resolve(next ?? true);
+      },
+      forget: () => Promise.resolve(true),
+    };
+    const writer = new ChoicesWriter(keeper, true, () => failures++);
+    writer.save(ON);
+    writer.save(ON);
+    writer.save(ON);
+    await writer.settled();
+    expect(failures).toBe(2);
+  });
+
+  it("with nowhere to store, fails only when the lineup must be stored", () => {
+    let failures = 0;
+    new ChoicesWriter(null, false, () => failures++).save(ON);
+    expect(failures).toBe(0);
+    new ChoicesWriter(null, true, () => failures++).save(ON);
+    expect(failures).toBe(1);
+  });
+});

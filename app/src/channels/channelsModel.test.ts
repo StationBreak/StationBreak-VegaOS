@@ -585,6 +585,12 @@ describe("the copy", () => {
 // --- cleaning a name --------------------------------------------------------------------------------------------------
 
 describe("cleanName", () => {
+  it("drops the invisible formatting characters too", () => {
+    const hidden =
+      "\u061c\u200b\u200c\u200d\u2028\u2029\u2060\u2064\u206a\u206f\ufeff\ufff9\ufffb";
+    expect(cleanName(`Mo${hidden}vies`)).toBe("Movies");
+  });
+
   it("drops the control and bidi characters and trims what is left", () => {
     expect(cleanName("\u0007Kids\u0000 News\u009f")).toBe("Kids News");
     expect(cleanName("\u202ePulled\u200e out\u2069")).toBe("Pulled out");
