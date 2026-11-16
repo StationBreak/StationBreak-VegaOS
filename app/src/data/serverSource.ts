@@ -260,10 +260,15 @@ export class ServerLineupSource implements LineupSource {
       return failure({ kind: "Unknown", causes: [] });
     }
     if (!live()) return CANCELLED;
-    const choices =
-      this.readChoices === undefined
-        ? []
-        : await this.readChoices(serverId, userId);
+    // A choices reader that fails means no choices: the planner's own lineup, never a failed load.
+    let choices: ViewerChoices = [];
+    if (this.readChoices !== undefined) {
+      try {
+        choices = await this.readChoices(serverId, userId);
+      } catch {
+        choices = [];
+      }
+    }
     if (!live()) return CANCELLED;
     report("planning");
     await paint();

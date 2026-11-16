@@ -24,7 +24,7 @@
     "@amazon-devices/react-native-w3cmedia": "2.3.5",
     "react": "19.2.0",
     "react-native": "0.83.0",
-    "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"
+    "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@2.1.9000000002"
   },
   "engines": {
     "node": ">=20"
@@ -56,6 +56,6 @@
     ]
   },
   "overrides": {
-    "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0"
+    "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@2.1.9000000002"
   }
 }
