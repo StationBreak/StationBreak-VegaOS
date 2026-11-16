@@ -43,6 +43,11 @@ export interface PlayerPlatform<P extends PlayerLike> {
   createMediaSource(): MediaSourceLike;
   /** The `blob:` style URL that attaches a media source to a player. */
   createObjectUrl(source: MediaSourceLike): string;
+  /**
+   * Hands the platform's media controls (remote transport keys, voice) for `player` to the app (#131). Optional: a
+   * platform without them, and the tests, leave it out. Must not throw.
+   */
+  focusControls?(player: P): void;
 }
 
 /**
@@ -159,6 +164,11 @@ export class PlayerController<P extends PlayerLike> {
       return;
     }
     trace("play:initialized");
+    try {
+      platform.focusControls?.(player);
+    } catch {
+      // The platform's own controls stay in charge; the app's keys still work.
+    }
     if (stale()) return;
     this.deps.onPlayer(player);
     await this.deps.sleep(this.deps.attachDelayMs);

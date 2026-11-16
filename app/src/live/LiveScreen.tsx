@@ -7,7 +7,10 @@ import React, {
 } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { trace } from "../debugTrace";
-import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import {
+  useKeplerAppStateManager,
+  useTVEventHandler,
+} from "@amazon-devices/react-native-kepler";
 import {
   KeplerVideoView,
   type VideoPlayer,
@@ -38,7 +41,12 @@ import {
   PlayerController,
   type PlayerErrorKind,
 } from "./player/playerController";
-import { w3cPlatform } from "./player/w3cPlatform";
+import { setMediaControlTarget, w3cPlatform } from "./player/w3cPlatform";
+import {
+  CommandGate,
+  LiveMediaControlHandler,
+  type LiveCommand,
+} from "./player/liveMediaControls";
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
 
 // The live screen (issue #9): the current channel's programme full screen, the channel banner for 4 s after a tune, and
@@ -152,6 +160,9 @@ export function LiveScreen(props: LiveScreenProps) {
   const transport = useRef<LiveTransport | null>(null);
   // The key event type last seen down, so a press while it is still down counts as a repeat.
   const keyDown = useRef<string | null>(null);
+  // The platform's media controls (remote transport keys, voice) come to the transport too; the gate drops their echo of
+  // a remote key this screen already handled (#131).
+  const commandGate = useRef(new CommandGate());
 
   // One sitting per live screen; the reporter outlives every tune and is closed when the screen goes.
   const reporting = useRef<LiveReporting | null>(null);
@@ -433,13 +444,70 @@ export function LiveScreen(props: LiveScreenProps) {
   }, [applyTransport]);
 
   // Flip, banner, the transport keys and the debug screen, from the picture only: the guide takes its own keys.
+  // A media control command (a remote transport key the platform also saw, or a voice command): the same live rules as
+  // the keys, applied once.
+  const onMediaCommand = useCallback(
+    (command: LiveCommand) => {
+      const now = Date.now();
+      if (!commandGate.current.accept(command, now)) {
+        trace("kmc", "echo");
+        return;
+      }
+      trace("kmc", command);
+      const t = transport.current;
+      if (t === null) return;
+      const positionMs = controller.current?.positionMs() ?? null;
+      switch (command) {
+        case "toggle":
+          applyTransport(t.toggle(now, positionMs));
+          break;
+        case "play":
+          if (t.paused) applyTransport(t.toggle(now, positionMs));
+          break;
+        case "pause":
+          if (!t.paused) applyTransport(t.toggle(now, positionMs));
+          break;
+        case "ahead":
+        case "back":
+          applyTransport([
+            ...t.stepKey(command, now, positionMs, false),
+            ...t.stepReleased(now),
+          ]);
+          break;
+      }
+    },
+    [applyTransport],
+  );
+  const onMediaCommandRef = useRef(onMediaCommand);
+  onMediaCommandRef.current = onMediaCommand;
+  const appState = useKeplerAppStateManager();
+  useEffect(() => {
+    try {
+      setMediaControlTarget({
+        componentInstance: appState.getComponentInstance(),
+        handler: new LiveMediaControlHandler((command) =>
+          onMediaCommandRef.current(command),
+        ),
+      });
+    } catch {
+      // No component instance: the platform's own controls stay in charge; the keys still work.
+    }
+    return () => setMediaControlTarget(null);
+  }, [appState]);
+
   useTVEventHandler((event) => {
+    const now = Date.now();
+    const key = pictureKeyOf(event.eventType, debugBuild);
+    if (event.eventKeyAction !== 1) {
+      // This screen owns the transport keys, guide open or not: the platform's echo of them is dropped.
+      if (key === "playPause") commandGate.current.keyHandled("toggle", now);
+      if (key === "stepBack") commandGate.current.keyHandled("back", now);
+      if (key === "stepAhead") commandGate.current.keyHandled("ahead", now);
+    }
     if (guideOpen) {
       if (event.eventKeyAction === 1) keyDown.current = null;
       return;
     }
-    const now = Date.now();
-    const key = pictureKeyOf(event.eventType, debugBuild);
     if (key === "stepBack" || key === "stepAhead" || key === "playPause") {
       // Debug builds only: each transport key's press and release, so a missing release shows (#125).
       trace(

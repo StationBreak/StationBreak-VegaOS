@@ -53,6 +53,8 @@ const REVIEWED: Record<string, string> = {
     "a transport action kind (enum) and a seek target in seconds",
   'event.eventKeyAction === 1 ? "key:up" : "key:down", key.toLowerCase()':
     "fixed words and a picture key (enum)",
+  '"kmc", "echo"': "fixed words",
+  '"kmc", command': "a media control command (enum)",
   '"play:feedfailed", e instanceof FeederError ? e.kind.toLowerCase() : errorClass(e), e instanceof FeederError && e.status !== null ? e.status : undefined':
     "an error kind (enum) or class name, and an HTTP status",
   '"screen", screen.kind': "a screen kind (enum)",
