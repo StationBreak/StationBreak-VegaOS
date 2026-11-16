@@ -52,7 +52,7 @@ export interface ChannelRow {
   readonly id: string;
   /** The number the channel is shown at; null while it has none. */
   readonly number: number | null;
-  /** The name override, else the catalog recipe's name, else the ID text. */
+  /** The name override, else the catalog recipe's name, else the ID text, cleaned for the copy (`cleanName`). */
   readonly name: string;
   readonly group: ChannelGroup;
   readonly kid: boolean;
@@ -159,27 +159,45 @@ function groupRank(group: ChannelGroup): number {
   return 1;
 }
 
-/** The catalog recipe a starter or leftovers channel was built from, or null. */
+/**
+ * The catalog recipe a starter or leftovers channel was built from, or null. Good for a name, nothing else: whether a
+ * channel is opt-in follows its source's kind (`optInOf`), never this lookup.
+ */
 function recipeOf(channel: LineupChannel): Recipe | null {
   const source = channel.source;
   if (source.kind !== "starter" && source.kind !== "leftovers") return null;
   return StarterCatalog.recipe(source.recipeKey);
 }
 
-/** One row, straight from its lineup channel. */
+/**
+ * Whether the channel needs the viewer's consent to be switched on: the same rule as the core's `isOptIn` (spec 21),
+ * which the consent gate itself applies. Only a starter is ever opt-in; a leftovers source carries a recipe key of its
+ * own, and borrows no consent with it.
+ */
+function optInOf(channel: LineupChannel): boolean {
+  const source = channel.source;
+  if (source.kind !== "starter") return false;
+  return StarterCatalog.recipe(source.recipeKey)?.optIn ?? false;
+}
+
+/**
+ * One row, straight from its lineup channel. The name is cleaned before it can reach any copy on the screen (the row,
+ * the consent question, the swap question), and a name with nothing left of it falls back to the channel's ID text.
+ */
 function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
   const id = channel.id.value;
   const number = channelNumber(channel);
   const group = groupOf(channel);
   const recipe = recipeOf(channel);
   const defaultNumber = channel.defaultNumber;
+  const cleaned = cleanName(channel.nameOverride ?? recipe?.name ?? id);
   return {
     id,
     number,
-    name: channel.nameOverride ?? recipe?.name ?? id,
+    name: cleaned === "" ? id : cleaned,
     group,
     kid: isKidChannel(channel),
-    optIn: recipe?.optIn ?? false,
+    optIn: optInOf(channel),
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
@@ -225,7 +243,7 @@ function defaultNumberOf(lineup: Lineup, id: string): number | null {
   return channel === null ? null : channel.defaultNumber;
 }
 
-/** The name of the row with `id`, or "". */
+/** The name of the row with `id`, or "". The rows are built with cleaned names, so this is one too. */
 function nameOf(screen: ChannelsScreen, id: string): string {
   return rowById(screen.rows, id)?.name ?? "";
 }
@@ -250,6 +268,33 @@ export function actionsOf(row: ChannelRow): ChannelAction[] {
 }
 
 // --- the copy ---------------------------------------------------------------------------------------------------------
+
+/** The most characters a cleaned name keeps: enough to tell channels apart, short enough for any panel. */
+const NAME_MAX = 40;
+
+/** True for the characters no name keeps: the C0 and C1 controls and the bidi controls. */
+function isDroppedFromName(code: number): boolean {
+  if (code <= 0x1f) return true;
+  if (code >= 0x7f && code <= 0x9f) return true;
+  if (code >= 0x200e && code <= 0x200f) return true;
+  if (code >= 0x202a && code <= 0x202e) return true;
+  return code >= 0x2066 && code <= 0x2069;
+}
+
+/**
+ * A name fit for any copy the screen shows: the C0 and C1 control characters and the bidi controls are dropped, what is
+ * left is trimmed, and the whole is cut to `NAME_MAX` characters. The cut is on code point boundaries (`Array.from`), so
+ * a name never ends in half a surrogate pair. An empty result is the caller's to replace: a row falls back to the
+ * channel's ID text.
+ */
+export function cleanName(text: string): string {
+  const kept = Array.from(text)
+    .filter((point) => !isDroppedFromName(point.codePointAt(0) ?? 0))
+    .join("")
+    .trim();
+  const points = Array.from(kept);
+  return points.length <= NAME_MAX ? kept : points.slice(0, NAME_MAX).join("");
+}
 
 /** Why a channel that is on has nothing to air, or "" for a code this port does not know. */
 export function reasonText(reason: string | null): string {
@@ -371,9 +416,13 @@ export function optInText(name: string): string {
   return `${name} shows adult content. Switch it on?`;
 }
 
+/**
+ * The swap question: a number the viewer typed names the channel that shows it, and the way back to a channel's default
+ * number names the holder itself, which may have no number at all.
+ */
 export function swapText(number: number | null, name: string): string {
-  const numberText = number === null ? "" : String(number);
-  return `Channel ${numberText} is ${name}. Swap numbers?`;
+  if (number === null) return `${name} has that number. Swap numbers?`;
+  return `Channel ${number} is ${name}. Swap numbers?`;
 }
 
 export function resetText(): string {
