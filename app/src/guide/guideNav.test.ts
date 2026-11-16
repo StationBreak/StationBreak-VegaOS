@@ -222,7 +222,7 @@ describe("select", () => {
 describe("back ladder", () => {
   const start = initialState(model, ctx());
 
-  it("closes info first, then returns to the playing cell, then closes", () => {
+  it("closes info first, then returns to the playing cell, then the menu row on Exit, then closes", () => {
     const info = press(start, "right", "select").s;
     expect(info.infoOpen).toBe(true);
     const a = press(info, "back");
@@ -233,7 +233,10 @@ describe("back ladder", () => {
     expect(at(b.s)).toEqual([0, 0]);
     expect(b.s.viewportStartMs).toBe(T0);
     expect(b.effect).toBeNull();
-    expect(press(b.s, "back").effect).toEqual({ type: "close" });
+    const c = press(b.s, "back");
+    expect(c.s.menu).toBe(2);
+    expect(c.effect).toBeNull();
+    expect(press(c.s, "back").effect).toEqual({ type: "close" });
   });
 
   it("leaves the channel column before anything else", () => {
@@ -252,20 +255,24 @@ describe("back ladder", () => {
     expect(back.firstRow).toBe(0);
   });
 
-  it("closes at once when nothing is playing, or when focus is already on the playing cell", () => {
-    expect(
-      reduce(model, start, "back", ctx({ currentChannel: null })).effect,
-    ).toEqual({ type: "close" });
-    expect(reduce(model, start, "back", ctx()).effect).toEqual({
+  it("goes to the menu row at once when nothing is playing, or when focus is already on the playing cell", () => {
+    const none = reduce(model, start, "back", ctx({ currentChannel: null }));
+    expect(none.state.menu).toBe(2);
+    expect(none.effect).toBeNull();
+    const here = reduce(model, start, "back", ctx());
+    expect(here.state.menu).toBe(2);
+    expect(reduce(model, here.state, "back", ctx()).effect).toEqual({
       type: "close",
     });
   });
 
-  it("closes from an empty guide", () => {
+  it("goes to the menu row, then closes, from an empty guide", () => {
     const empty = buildGuideModel(inputOf([]));
-    expect(
-      reduce(empty, initialState(empty, ctx()), "back", ctx()).effect,
-    ).toEqual({ type: "close" });
+    const first = reduce(empty, initialState(empty, ctx()), "back", ctx());
+    expect(first.state.menu).toBe(2);
+    expect(reduce(empty, first.state, "back", ctx()).effect).toEqual({
+      type: "close",
+    });
   });
 });
 
@@ -304,6 +311,7 @@ describe("narrow station breaks (reference GuideBreakFocusTest)", () => {
     infoOpen: false,
     viewportStartMs: breaks.startMs,
     firstRow: 0,
+    menu: null,
   });
   const go = (state: GuideNavState, key: GuideKey, c = narrow()) =>
     reduce(breaks, state, key, c).state;

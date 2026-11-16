@@ -1,0 +1,107 @@
+import { buildGuideModel } from "./guideModel";
+import {
+  DEFAULT_VIEWPORT_SPAN_MS,
+  MENU_ITEMS,
+  initialState,
+  reduce,
+  type GuideKey,
+  type GuideNavContext,
+  type GuideNavState,
+} from "./guideNav";
+import { dayOf, inputOf, MIN, T0, type Spec } from "./testFixtures";
+
+// The Back ladder ends on the menu row, on Exit (the reference's ladder, as the Roku port has it). Focus starts on the
+// playing channel's cell on air now, so one Back reaches the menu.
+const EMPTY: Spec[] = [[-120, -60, "old"]];
+const TOP: Spec[] = [
+  [0, 60, "a"],
+  [60, 120, "b"],
+  [120, 360, "c"],
+];
+const NEXT: Spec[] = [
+  [0, 45, "d"],
+  [45, 360, "e"],
+];
+
+const model = buildGuideModel(
+  inputOf([dayOf(1, EMPTY), dayOf(2, TOP), dayOf(3, NEXT)]),
+);
+const ctx = (extra: Partial<GuideNavContext> = {}): GuideNavContext => ({
+  nowMs: T0 + 10 * MIN,
+  viewportSpanMs: DEFAULT_VIEWPORT_SPAN_MS,
+  visibleRows: 2,
+  currentChannel: 2,
+  ...extra,
+});
+
+function press(state: GuideNavState, ...keys: GuideKey[]) {
+  let s = state;
+  let effect = null;
+  for (const k of keys) {
+    const r = reduce(model, s, k, ctx());
+    s = r.state;
+    effect = r.effect;
+  }
+  return { s, effect };
+}
+const at = (s: GuideNavState) => [s.focus?.row, s.focus?.cellIndex];
+
+describe("menu row", () => {
+  const start = initialState(model, ctx());
+
+  it("is not focused when the guide opens", () => {
+    expect(start.menu).toBeNull();
+    expect(at(start)).toEqual([1, 0]);
+  });
+
+  it("is reached by Back from the playing cell, on Exit, without moving the grid focus", () => {
+    const back = press(start, "back");
+    expect(back.s.menu).toBe(MENU_ITEMS.length - 1);
+    expect(at(back.s)).toEqual(at(start));
+    expect(back.effect).toBeNull();
+  });
+
+  it("is not reached by Up: Up on the grid wraps as before", () => {
+    expect(press(start, "up").s.menu).toBeNull();
+  });
+
+  it("moves between the items with Right and Left and stops at the ends", () => {
+    const menu = press(start, "back", "left", "left").s;
+    expect(press(menu, "right").s.menu).toBe(1);
+    const exit = press(menu, "right", "right").s;
+    expect(exit.menu).toBe(MENU_ITEMS.length - 1);
+    expect(press(exit, "right").s.menu).toBe(MENU_ITEMS.length - 1);
+    expect(press(menu, "left").s.menu).toBe(0);
+    expect(press(menu, "left", "left").s.menu).toBe(0);
+  });
+
+  it("reports the focused item with Select and leaves the menu where it is", () => {
+    const menu = press(start, "back", "left", "left").s;
+    expect(press(menu, "select")).toEqual({
+      s: menu,
+      effect: { type: "menu", item: "channels" },
+    });
+    expect(press(menu, "right", "select").effect).toEqual({
+      type: "menu",
+      item: "signOut",
+    });
+    expect(press(menu, "right", "right", "select").effect).toEqual({
+      type: "menu",
+      item: "exit",
+    });
+  });
+
+  it("returns to the grid at the same focus on Down, and closes the guide on Back", () => {
+    const menu = press(start, "back", "left", "left").s;
+    const down = press(menu, "down");
+    expect(down.s.menu).toBeNull();
+    expect(at(down.s)).toEqual(at(start));
+    expect(down.effect).toBeNull();
+    expect(press(menu, "back").effect).toEqual({ type: "close" });
+  });
+
+  it("does not move on Up", () => {
+    const menu = press(start, "back", "left", "left").s;
+    expect(press(menu, "up")).toEqual({ s: menu, effect: null });
+  });
+});

@@ -54,6 +54,10 @@ export interface LiveScreenProps {
   readonly playback: PlaybackSource;
   /** Leaves live TV: exits the app. It must not sign out; the session is only ended by an explicit sign-out or an expiry. */
   readonly onExit: () => void;
+  /** The guide's menu row, Sign out: ends the session and returns to sign-in. The player is released first. */
+  readonly onSignOut?: () => void;
+  /** The guide's menu row, Channels: opens channel management (#89). */
+  readonly onChannels?: () => void;
   /** Debug builds: the timings screen. */
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
@@ -103,7 +107,15 @@ const realTimers = {
 };
 
 export function LiveScreen(props: LiveScreenProps) {
-  const { run, playback, onExit, onDebugResults, testStream } = props;
+  const {
+    run,
+    playback,
+    onExit,
+    onSignOut,
+    onChannels,
+    onDebugResults,
+    testStream,
+  } = props;
   const { describe } = run;
   // Today's days, replaced by the days for the moment once the planned day is over (`refreshDays`).
   const [days, setDays] = useState(run.days);
@@ -498,6 +510,20 @@ export function LiveScreen(props: LiveScreenProps) {
     onExit();
   }, [onExit]);
 
+  const onGuideMenu = useCallback(
+    (item: "channels" | "signOut") => {
+      if (item === "signOut") {
+        if (onSignOut === undefined) return;
+        settler.current?.cancel();
+        controller.current?.stop();
+        onSignOut();
+      } else {
+        onChannels?.();
+      }
+    },
+    [onSignOut, onChannels],
+  );
+
   return (
     <View style={styles.screen}>
       {player !== null && (
@@ -555,6 +581,7 @@ export function LiveScreen(props: LiveScreenProps) {
             currentChannel={channel}
             onTune={onGuideTune}
             onClose={onGuideClose}
+            onMenu={onGuideMenu}
           />
         </View>
       )}

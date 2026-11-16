@@ -106,6 +106,8 @@ const LiveRoute = (props: {
   /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
   onSessionExpired: () => void;
   onExit: () => void;
+  /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). */
+  onSignOut: () => void;
   onDebugResults?: () => void;
 }) => {
   const { run, media, holder, onSessionExpired } = props;
@@ -128,6 +130,7 @@ const LiveRoute = (props: {
       reporter={reporter}
       testStream={run.source === "synthetic" && DEBUG_BUILD}
       onExit={props.onExit}
+      onSignOut={props.onSignOut}
       onDebugResults={props.onDebugResults}
     />
   );
@@ -336,6 +339,7 @@ export const App = () => {
         holder={holder}
         onSessionExpired={onSessionExpired}
         onExit={() => BackHandler.exitApp()}
+        onSignOut={() => leave(run.source)}
         onDebugResults={
           DEBUG_BUILD
             ? () => setScreen({ kind: "channels", run, view: "results" })

@@ -9,11 +9,20 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 //   GuideViewModel.kt `back()` (the Back ladder), `select` (on air now tunes; a later programme opens its info;
 //                   a slate or unavailable cell does nothing) and the channel column (#631: Left from a row's
 //                   earliest cell reaches it, Right or Back returns).
-// Not ported: the menu row above the grid (Channels / Settings / Exit). Where the reference's ladder ends in the menu
-// row, this one closes the guide (the issue's "Back closes it"). Focus here is by (row, cell index), which is valid
-// for one model; build the model once per window and rebuild the state if the window changes.
+// The menu row above the grid is ported as the Roku port has it: Channels / Sign out / Exit (the reference's Settings
+// is not here yet). As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
+// (the caller leaves live TV), Down returns to the grid at the focus it had, Left and Right move between the items
+// and stop at the ends, Select reports the chosen item as an effect, and Up there does nothing. Up and Down on the grid
+// wrap as before. Focus here is by (row, cell index), which is valid for one model; build the model once per window and
+// rebuild the state if the window changes.
 
 export type GuideKey = "up" | "down" | "left" | "right" | "select" | "back";
+
+/** A row of the menu above the grid (the Roku port's three items). */
+export type MenuItem = "channels" | "signOut" | "exit";
+
+/** The menu's items, left to right. */
+export const MENU_ITEMS: readonly MenuItem[] = ["channels", "signOut", "exit"];
 
 type Direction = "up" | "down" | "left" | "right";
 
@@ -34,10 +43,13 @@ export interface GuideNavState {
   /** Left edge of the visible time range, a whole number of half hours from the window start. */
   readonly viewportStartMs: number;
   readonly firstRow: number;
+  /** The focused menu item's index while the focus is on the menu row, else null. */
+  readonly menu: number | null;
 }
 
 export type GuideEffect =
   | { readonly type: "tune"; readonly channelNumber: number }
+  | { readonly type: "menu"; readonly item: MenuItem }
   | { readonly type: "close" };
 
 export interface GuideNavContext {
@@ -245,6 +257,7 @@ function opened(
       focus.row,
       Math.max(0, model.rows.length - ctx.visibleRows),
     ),
+    menu: null,
   };
 }
 
@@ -265,6 +278,7 @@ export function initialState(
       infoOpen: false,
       viewportStartMs: model.startMs,
       firstRow: 0,
+      menu: null,
     };
   }
   const cells = model.rows[row].cells;
@@ -316,11 +330,41 @@ export function reduce(
 ): GuideNavResult {
   const focus = state.focus;
   const stay: GuideNavResult = { state, effect: null };
+
+  if (state.menu !== null) {
+    // The focus is on the menu row above the grid (the Roku port's Channels / Sign out / Exit).
+    const menu = state.menu;
+    switch (key) {
+      case "left":
+        return {
+          state: { ...state, menu: Math.max(menu - 1, 0) },
+          effect: null,
+        };
+      case "right":
+        return {
+          state: { ...state, menu: Math.min(menu + 1, MENU_ITEMS.length - 1) },
+          effect: null,
+        };
+      case "down":
+        // Down returns to the grid at the focus the menu was reached from.
+        return { state: { ...state, menu: null }, effect: null };
+      case "back":
+        // The ladder's last step: out of the guide, as before the menu row (the caller leaves live TV).
+        return { state, effect: { type: "close" } };
+      case "select":
+        return { state, effect: { type: "menu", item: MENU_ITEMS[menu] } };
+      default:
+        // Up does nothing while the menu is focused.
+        return stay;
+    }
+  }
+
   const cell =
     focus === null ? undefined : model.rows[focus.row]?.cells[focus.cellIndex];
 
   if (key === "back") {
-    // The ladder (reference `back()`): info, then the channel column, then the playing cell, then out.
+    // The ladder (reference `back()`): info, then the channel column, then the playing cell, then the menu row on Exit,
+    // then out.
     if (state.infoOpen) {
       return { state: { ...state, infoOpen: false }, effect: null };
     }
@@ -335,7 +379,7 @@ export function reduce(
     ) {
       return { state: opened(model, playing, ctx), effect: null };
     }
-    return { state, effect: { type: "close" } };
+    return { state: { ...state, menu: MENU_ITEMS.length - 1 }, effect: null };
   }
 
   if (focus === null || cell === undefined || state.infoOpen) {
