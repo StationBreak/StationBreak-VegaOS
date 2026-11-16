@@ -318,7 +318,7 @@ describe("rowsOf", () => {
     ]);
   });
 
-  it("names a channel by its catalog recipe, and a channel with no recipe by its ID", () => {
+  it("names a channel by its catalog recipe, and an unknown leftovers channel by its recipe key, as the guide does", () => {
     const recipe = plainRecipe();
     const lineup = lineupOf([
       starterChannel(recipe),
@@ -333,7 +333,7 @@ describe("rowsOf", () => {
     expect(
       rowOfScreen({ rows } as unknown as ChannelsScreen, "leftovers:example")
         .name,
-    ).toBe("leftovers:example");
+    ).toBe("example-640");
     expect(
       rowOfScreen(
         { rows } as unknown as ChannelsScreen,
@@ -957,7 +957,7 @@ describe("channelsKey changing a number", () => {
       id: "leftovers:one",
       number: 200,
       holder: "leftovers:two",
-      holderName: "leftovers:two",
+      holderName: "example-200",
       toDefault: false,
     });
     expect(asked.screen.choice).toBe(0);
@@ -1040,5 +1040,22 @@ describe("channelsKey and the reset question", () => {
     const outcome = channelsKey(focused, "OK", ctx);
     expect(outcome.effects).toEqual([{ kind: "reset" }, { kind: "close" }]);
     expect(outcome.screen.confirmingReset).toBe(false);
+  });
+});
+
+describe("leftovers names (#126)", () => {
+  it("names a leftovers channel from the leftovers recipes, as the guide does", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:odds-and-ends", 199, {
+        recipeKey: "odds-and-ends",
+      }),
+      leftoversChannel("leftovers:kids-odds-and-ends", 99, {
+        recipeKey: "kids-odds-and-ends",
+      }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    const names = new Map(rows.map((row) => [row.id, row.name]));
+    expect(names.get("leftovers:odds-and-ends")).toBe("Odds & Ends");
+    expect(names.get("leftovers:kids-odds-and-ends")).toBe("Kids' Odds & Ends");
   });
 });

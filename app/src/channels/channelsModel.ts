@@ -17,10 +17,8 @@ import {
   type EditRefusal,
 } from "@stationbreak/core/src/engine/lineup/lineupEdits";
 import { isKidChannel } from "@stationbreak/core/src/engine/lineup/kidStatus";
-import {
-  BAND_NUMBERS,
-  type Recipe,
-} from "@stationbreak/core/src/engine/lineup/recipe";
+import { displayName } from "@stationbreak/core/src/engine/lineup/channelDays";
+import { BAND_NUMBERS } from "@stationbreak/core/src/engine/lineup/recipe";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import { choicesAfter, type ViewerChoices } from "./viewerChoices";
 
@@ -160,16 +158,6 @@ function groupRank(group: ChannelGroup): number {
 }
 
 /**
- * The catalog recipe a starter or leftovers channel was built from, or null. Good for a name, nothing else: whether a
- * channel is opt-in follows its source's kind (`optInOf`), never this lookup.
- */
-function recipeOf(channel: LineupChannel): Recipe | null {
-  const source = channel.source;
-  if (source.kind !== "starter" && source.kind !== "leftovers") return null;
-  return StarterCatalog.recipe(source.recipeKey);
-}
-
-/**
  * Whether the channel needs the viewer's consent to be switched on: the same rule as the core's `isOptIn` (spec 21),
  * which the consent gate itself applies. Only a starter is ever opt-in; a leftovers source carries a recipe key of its
  * own, and borrows no consent with it.
@@ -188,9 +176,10 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
   const id = channel.id.value;
   const number = channelNumber(channel);
   const group = groupOf(channel);
-  const recipe = recipeOf(channel);
   const defaultNumber = channel.defaultNumber;
-  const cleaned = cleanName(channel.nameOverride ?? recipe?.name ?? id);
+  // The core's own name for the channel, as the guide shows it: its override, its recipe's name (a leftovers channel's
+  // from the leftovers recipes, #126), or its rules' name.
+  const cleaned = cleanName(displayName(channel, StarterCatalog));
   return {
     id,
     number,
