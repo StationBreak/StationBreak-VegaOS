@@ -1,0 +1,980 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import { channelId } from "@stationbreak/core/src/model/channelId";
+import { canonicalId } from "@stationbreak/core/src/model/types";
+import {
+  createLineup,
+  createLineupChannel,
+  LineupIds,
+  leftoversSource,
+  starterSource,
+  type ChannelState,
+  type Lineup,
+  type LineupChannel,
+  type ShelfReason,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import type { Recipe } from "@stationbreak/core/src/engine/lineup/recipe";
+import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import type { ChannelRules } from "@stationbreak/core/src/rules/types";
+import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
+import {
+  NO_LIBRARY,
+  NO_NAMES,
+} from "@stationbreak/core/src/testing/catalogFixtures";
+import {
+  actionsOf,
+  channelsKey,
+  choiceText,
+  confirmText,
+  failedText,
+  groupTitle,
+  kidsBandText,
+  lastOnText,
+  noNumberText,
+  openChannels,
+  optInText,
+  panelChoices,
+  pickerKey,
+  pickerOf,
+  pickerValue,
+  rangeText,
+  reasonText,
+  resetText,
+  rowStatus,
+  rowsOf,
+  shelfText,
+  swapText,
+  type ChannelGroup,
+  type ChannelKey,
+  type ChannelRow,
+  type ChannelsContext,
+  type ChannelsScreen,
+  type PanelChoice,
+  type Picker,
+} from "./channelsModel";
+
+// Synthetic data only: made-up leftovers channel IDs and numbers, never anything from a real library. A starter channel
+// needs a catalog recipe for its name and its opt-in flag, so the recipes below are picked by band and flag, never by
+// name: no test here says anything about one particular channel.
+
+const SERVER = canonicalId("0".repeat(32));
+const USER = canonicalId("1".repeat(32));
+
+// 2026-11-11T20:00:00Z, a Wednesday evening; the next broadcast day starts six hours later.
+const NOW_MS = 1_794_427_200_000n;
+const BOUNDARY_MS = NOW_MS + 21_600_000n;
+
+// A starter carries its recipe's rules as the planner resolves them (the core's edits read them, for example to keep the
+// lineup's curation basis), so a starter built for these tests holds the real resolved rules.
+function rulesOf(recipe: Recipe): ChannelRules {
+  return RecipeResolver.resolve(recipe, SERVER, 0, NO_NAMES, NO_LIBRARY);
+}
+
+function recipeWith(pick: (recipe: Recipe) => boolean): Recipe {
+  const found = StarterCatalog.recipes.find(pick);
+  if (found === undefined) {
+    throw new Error("The catalog has no recipe for this test");
+  }
+  return found;
+}
+
+function kidRecipe(): Recipe {
+  return recipeWith((recipe) => recipe.band === "kids");
+}
+
+function plainRecipe(): Recipe {
+  return recipeWith((recipe) => recipe.band !== "kids" && !recipe.optIn);
+}
+
+function secondRecipe(): Recipe {
+  const plain = plainRecipe();
+  return recipeWith(
+    (recipe) =>
+      recipe.band !== "kids" && !recipe.optIn && recipe.key !== plain.key,
+  );
+}
+
+function thirdRecipe(): Recipe {
+  const plain = plainRecipe();
+  const second = secondRecipe();
+  return recipeWith(
+    (recipe) =>
+      recipe.band !== "kids" &&
+      !recipe.optIn &&
+      recipe.key !== plain.key &&
+      recipe.key !== second.key,
+  );
+}
+
+function optInRecipe(): Recipe {
+  return recipeWith((recipe) => recipe.optIn);
+}
+
+/** The ID text a starter channel of `recipe` has. */
+function starterId(recipe: Recipe): string {
+  return LineupIds.starter(recipe.key).value;
+}
+
+interface ChannelOptions {
+  readonly state?: ChannelState;
+  readonly nameOverride?: string | null;
+  readonly numberOverride?: number | null;
+  readonly chosenByViewer?: boolean;
+  readonly shelfReason?: ShelfReason | null;
+}
+
+function starterChannel(
+  recipe: Recipe,
+  options: ChannelOptions = {},
+): LineupChannel {
+  return createLineupChannel({
+    id: LineupIds.starter(recipe.key),
+    defaultNumber: recipe.number,
+    numberOverride: options.numberOverride ?? null,
+    nameOverride: options.nameOverride ?? null,
+    state: options.state ?? "on",
+    source: starterSource({
+      recipeKey: recipe.key,
+      edited: false,
+      rules: rulesOf(recipe),
+    }),
+    onSinceMs: NOW_MS - 3_600_000n,
+    chosenByViewer: options.chosenByViewer ?? false,
+    shelfReason: options.shelfReason ?? null,
+  });
+}
+
+function leftoversChannel(
+  id: string,
+  number: number | null,
+  options: ChannelOptions = {},
+): LineupChannel {
+  return createLineupChannel({
+    id: channelId(id),
+    defaultNumber: number,
+    numberOverride: options.numberOverride ?? null,
+    nameOverride: options.nameOverride ?? null,
+    state: options.state ?? "on",
+    source: leftoversSource({
+      recipeKey: `example-${number === null ? 0 : number}`,
+      maxRating: null,
+    }),
+    onSinceMs: NOW_MS - 3_600_000n,
+    chosenByViewer: options.chosenByViewer ?? false,
+  });
+}
+
+function lineupOf(channels: readonly LineupChannel[]): Lineup {
+  return createLineup({
+    serverId: SERVER,
+    userId: USER,
+    catalogVersion: 3,
+    utcOffsetMinutes: 0,
+    finalised: true,
+    channels,
+  });
+}
+
+function context(
+  lineup: Lineup,
+  hidden: ReadonlyMap<string, string> = new Map(),
+): ChannelsContext {
+  return { lineup, hidden, nowMs: NOW_MS, boundaryMs: BOUNDARY_MS };
+}
+
+function rowOfScreen(screen: ChannelsScreen, id: string): ChannelRow {
+  const row = screen.rows.find((candidate) => candidate.id === id);
+  if (row === undefined) throw new Error(`The screen has no row ${id}`);
+  return row;
+}
+
+function rowFor(input: {
+  readonly id?: string;
+  readonly number?: number | null;
+  readonly group?: ChannelGroup;
+  readonly reason?: string | null;
+  readonly shelfReason?: ShelfReason | null;
+  readonly hasOverride?: boolean;
+}): ChannelRow {
+  return {
+    id: input.id ?? "leftovers:example",
+    number: input.number ?? 100,
+    name: "Example",
+    group: input.group ?? "on",
+    kid: false,
+    optIn: false,
+    reason: input.reason ?? null,
+    shelfReason: input.shelfReason ?? null,
+    hasOverride: input.hasOverride ?? false,
+  };
+}
+
+/** The keys that take `picker` to `target`, and the picker they leave behind. */
+function numberKeys(
+  picker: Picker,
+  target: number,
+): { readonly keys: ChannelKey[]; readonly picker: Picker } {
+  const text = String(target).padStart(3, "0");
+  const positions: readonly (0 | 1 | 2)[] = [0, 1, 2];
+  const keys: ChannelKey[] = [];
+  let current = picker;
+  for (const at of positions) {
+    while (current.at < at) {
+      current = pickerKey(current, "right");
+      keys.push("right");
+    }
+    while (current.at > at) {
+      current = pickerKey(current, "left");
+      keys.push("left");
+    }
+    const want = Number(text.charAt(at));
+    const steps = (want - current.digits[at] + 10) % 10;
+    for (let hop = 0; hop < steps; hop++) {
+      current = pickerKey(current, "up");
+      keys.push("up");
+    }
+  }
+  return { keys, picker: current };
+}
+
+/** The screen with the focus moved to the row `id`. */
+function focusRow(
+  ctx: ChannelsContext,
+  screen: ChannelsScreen,
+  id: string,
+): ChannelsScreen {
+  let current = screen;
+  for (let hop = 0; hop <= screen.rows.length; hop++) {
+    if (current.focus === id) return current;
+    current = channelsKey(current, "down", ctx).screen;
+  }
+  throw new Error(`The focus never reaches ${id}`);
+}
+
+/** The screen with the actions panel of the focused row open, its choice on `name`. */
+function choose(
+  ctx: ChannelsContext,
+  screen: ChannelsScreen,
+  name: PanelChoice,
+): ChannelsScreen {
+  const opened = channelsKey(screen, "OK", ctx).screen;
+  const options = panelChoices(opened);
+  const at = options.indexOf(name);
+  if (at < 0) throw new Error(`The panel does not offer ${name}`);
+  let moved = opened;
+  for (let step = 0; step < at; step++) {
+    moved = channelsKey(moved, "down", ctx).screen;
+  }
+  return moved;
+}
+
+/** The keys that take the open number picker to `target`, then OK. */
+function askNumber(
+  ctx: ChannelsContext,
+  screen: ChannelsScreen,
+  target: number,
+): { readonly screen: ChannelsScreen; readonly effects: readonly unknown[] } {
+  const picker = screen.picker;
+  if (picker === null) throw new Error("The number picker is not open");
+  let current = screen;
+  for (const key of numberKeys(picker, target).keys) {
+    current = channelsKey(current, key, ctx).screen;
+  }
+  const outcome = channelsKey(current, "OK", ctx);
+  return { screen: outcome.screen, effects: outcome.effects };
+}
+
+// --- the rows ---------------------------------------------------------------------------------------------------------
+
+describe("rowsOf", () => {
+  it("lists the On group first, then the shelf, then the channels the viewer switched off", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:off", 150, { state: "userHidden" }),
+      leftoversChannel("leftovers:three", 300),
+      leftoversChannel("leftovers:one", 100),
+      leftoversChannel("leftovers:thin", null, { state: "shelf" }),
+      leftoversChannel("leftovers:two", 200, { state: "shelf" }),
+      leftoversChannel("leftovers:last", null, { state: "shelf" }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    expect(rows.map((row) => row.id)).toEqual([
+      "leftovers:one",
+      "leftovers:three",
+      "leftovers:two",
+      "leftovers:thin",
+      "leftovers:last",
+      "leftovers:off",
+    ]);
+    expect(rows.map((row) => row.group)).toEqual([
+      "on",
+      "on",
+      "shelf",
+      "shelf",
+      "shelf",
+      "off",
+    ]);
+  });
+
+  it("names a channel by its catalog recipe, and a channel with no recipe by its ID", () => {
+    const recipe = plainRecipe();
+    const lineup = lineupOf([
+      starterChannel(recipe),
+      leftoversChannel("leftovers:example", 640),
+      starterChannel(secondRecipe(), { nameOverride: "My channel" }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    expect(
+      rowOfScreen({ rows } as unknown as ChannelsScreen, starterId(recipe))
+        .name,
+    ).toBe(recipe.name);
+    expect(
+      rowOfScreen({ rows } as unknown as ChannelsScreen, "leftovers:example")
+        .name,
+    ).toBe("leftovers:example");
+    expect(
+      rowOfScreen(
+        { rows } as unknown as ChannelsScreen,
+        starterId(secondRecipe()),
+      ).name,
+    ).toBe("My channel");
+  });
+
+  it("says whether a channel is a kid one and whether it is opt-in", () => {
+    const kid = kidRecipe();
+    const optIn = optInRecipe();
+    const lineup = lineupOf([
+      starterChannel(kid, { state: "shelf" }),
+      starterChannel(plainRecipe(), { state: "shelf" }),
+      starterChannel(optIn, { state: "shelf" }),
+      leftoversChannel("leftovers:kids", 5, { state: "shelf" }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    const screen = { rows } as unknown as ChannelsScreen;
+    expect(rowOfScreen(screen, starterId(kid)).kid).toBe(true);
+    expect(rowOfScreen(screen, starterId(plainRecipe())).kid).toBe(false);
+    expect(rowOfScreen(screen, "leftovers:kids").kid).toBe(true);
+    expect(rowOfScreen(screen, starterId(optIn)).optIn).toBe(true);
+    expect(rowOfScreen(screen, starterId(kid)).optIn).toBe(false);
+  });
+
+  it("reports why an on channel has nothing to air, and why a channel sits on the shelf", () => {
+    const on = plainRecipe();
+    const shelf = secondRecipe();
+    const off = thirdRecipe();
+    const lineup = lineupOf([
+      starterChannel(on),
+      starterChannel(shelf, { state: "shelf", shelfReason: "belowCap" }),
+      starterChannel(off, { state: "userHidden", shelfReason: "empty" }),
+    ]);
+    const hidden = new Map([[starterId(on), "NoMatches"]]);
+    const rows = rowsOf(lineup, context(lineup, hidden));
+    const screen = { rows } as unknown as ChannelsScreen;
+    expect(rowOfScreen(screen, starterId(on)).reason).toBe("NoMatches");
+    expect(rowOfScreen(screen, starterId(on)).shelfReason).toBeNull();
+    expect(rowOfScreen(screen, starterId(shelf)).reason).toBeNull();
+    expect(rowOfScreen(screen, starterId(shelf)).shelfReason).toBe("belowCap");
+    expect(rowOfScreen(screen, starterId(off)).reason).toBeNull();
+    expect(rowOfScreen(screen, starterId(off)).shelfReason).toBeNull();
+  });
+
+  it("says when the number a row shows is the viewer's rather than the channel's own", () => {
+    const recipe = plainRecipe();
+    const moved = lineupOf([starterChannel(recipe, { numberOverride: 640 })]);
+    const movedRow = rowsOf(moved, context(moved))[0];
+    expect(movedRow?.number).toBe(640);
+    expect(movedRow?.hasOverride).toBe(true);
+
+    const untouched = lineupOf([starterChannel(recipe)]);
+    const untouchedRow = rowsOf(untouched, context(untouched))[0];
+    expect(untouchedRow?.number).toBe(recipe.number);
+    expect(untouchedRow?.hasOverride).toBe(false);
+
+    const same = lineupOf([
+      starterChannel(recipe, { numberOverride: recipe.number }),
+    ]);
+    const sameRow = rowsOf(same, context(same))[0];
+    expect(sameRow?.number).toBe(recipe.number);
+    expect(sameRow?.hasOverride).toBe(false);
+  });
+});
+
+// --- the actions ------------------------------------------------------------------------------------------------------
+
+describe("actionsOf", () => {
+  it("offers Watch, switching off and a new number on a channel that airs", () => {
+    expect(actionsOf(rowFor({ group: "on" }))).toEqual([
+      "watch",
+      "switchOff",
+      "changeNumber",
+    ]);
+  });
+
+  it("does not offer Watch on a channel with nothing to air", () => {
+    expect(actionsOf(rowFor({ group: "on", reason: "EmptyToday" }))).toEqual([
+      "switchOff",
+      "changeNumber",
+    ]);
+  });
+
+  it("offers switching on for a channel that is not on", () => {
+    expect(actionsOf(rowFor({ group: "shelf" }))).toEqual([
+      "switchOn",
+      "changeNumber",
+    ]);
+    expect(actionsOf(rowFor({ group: "off" }))).toEqual([
+      "switchOn",
+      "changeNumber",
+    ]);
+  });
+
+  it("offers the way back to the default number once the viewer has given one", () => {
+    expect(actionsOf(rowFor({ group: "on", hasOverride: true }))).toEqual([
+      "watch",
+      "switchOff",
+      "changeNumber",
+      "defaultNumber",
+    ]);
+  });
+});
+
+// --- the copy ---------------------------------------------------------------------------------------------------------
+
+describe("the copy", () => {
+  it("says why a channel has nothing to air", () => {
+    expect(reasonText("CollectionsNotSynced")).toBe(
+      "Still reading your collections",
+    );
+    expect(reasonText("NoMatches")).toBe(
+      "Nothing in your libraries fits this channel",
+    );
+    expect(reasonText("NothingMadeForKids")).toBe(
+      "No rated kids' titles fit this channel",
+    );
+    expect(reasonText("ChildrensRatingsOnly")).toBe(
+      "Kids' titles air on the kids channels",
+    );
+    expect(reasonText("AllExcluded")).toBe("Everything that fits is excluded");
+    expect(reasonText("AllBlockedByCeiling")).toBe(
+      "All above the rating limit, or unrated",
+    );
+    expect(reasonText("EmptyToday")).toBe(
+      "Nothing to air today; back when there is",
+    );
+    expect(reasonText("SomethingElse")).toBe("");
+    expect(reasonText(null)).toBe("");
+  });
+
+  it("says why a channel sits on the shelf", () => {
+    expect(shelfText("empty")).toBe(
+      "Nothing in your libraries fits this channel yet",
+    );
+    expect(shelfText("tooThin")).toBe(
+      "Too little fits here once every show has its best home",
+    );
+    expect(shelfText("belowCap")).toBe(
+      "Fits, but stronger channels filled the lineup",
+    );
+    expect(shelfText("optIn")).toBe("Only on if you switch it on");
+    expect(shelfText("nope")).toBe("");
+    expect(shelfText(null)).toBe("");
+  });
+
+  it("puts one line under a row", () => {
+    expect(rowStatus(rowFor({ group: "on", reason: "AllExcluded" }))).toBe(
+      "Everything that fits is excluded",
+    );
+    expect(rowStatus(rowFor({ group: "on" }))).toBe("");
+    expect(rowStatus(rowFor({ group: "shelf", shelfReason: "optIn" }))).toBe(
+      "Only on if you switch it on",
+    );
+    expect(rowStatus(rowFor({ group: "off", shelfReason: "empty" }))).toBe("");
+  });
+
+  it("names every choice", () => {
+    expect(choiceText("watch")).toBe("Watch");
+    expect(choiceText("switchOn")).toBe("Switch on");
+    expect(choiceText("switchOff")).toBe("Switch off");
+    expect(choiceText("changeNumber")).toBe("Change number");
+    expect(choiceText("defaultNumber")).toBe("Default number");
+    expect(choiceText("cancel")).toBe("Cancel");
+    expect(choiceText("confirm")).toBe("");
+    expect(choiceText("nope")).toBe("");
+  });
+
+  it("names the confirm choice of each question", () => {
+    expect(confirmText(null)).toBe("Reset");
+    expect(confirmText({ kind: "confirmOptIn", id: "leftovers:example" })).toBe(
+      "Switch on",
+    );
+    expect(
+      confirmText({
+        kind: "swap",
+        id: "leftovers:example",
+        number: 5,
+        holder: "leftovers:other",
+        holderName: "Other",
+        toDefault: false,
+      }),
+    ).toBe("Swap");
+    expect(confirmText({ kind: "actions", id: "leftovers:example" })).toBe(
+      "Reset",
+    );
+  });
+
+  it("names every group", () => {
+    expect(groupTitle("on")).toBe("On");
+    expect(groupTitle("shelf")).toBe("More channels");
+    expect(groupTitle("off")).toBe("Off");
+    expect(groupTitle("nope")).toBe("");
+  });
+
+  it("says what a refused key left undone", () => {
+    expect(kidsBandText()).toBe("Numbers 1 to 99 are for kids channels.");
+    expect(lastOnText()).toBe("At least one channel stays on.");
+    expect(noNumberText()).toBe("There is no free number for this channel.");
+    expect(failedText()).toBe("Something went wrong. Nothing was changed.");
+    expect(rangeText()).toBe("Choose a number from 1 to 999.");
+  });
+
+  it("asks the questions", () => {
+    expect(optInText("Kids")).toBe("Kids shows adult content. Switch it on?");
+    expect(swapText(5, "Kids")).toBe("Channel 5 is Kids. Swap numbers?");
+    expect(swapText(null, "Kids")).toBe("Channel  is Kids. Swap numbers?");
+    expect(resetText()).toBe(
+      "Reset channels? Your numbers and switched-off channels on this TV will be lost.",
+    );
+  });
+});
+
+// --- the number picker ------------------------------------------------------------------------------------------------
+
+describe("the number picker", () => {
+  it("starts on the first digit, zero-padded", () => {
+    const picker = pickerOf(5);
+    expect(picker.digits).toEqual([0, 0, 5]);
+    expect(picker.at).toBe(0);
+    expect(pickerValue(picker)).toBe(5);
+  });
+
+  it("clamps what it is given", () => {
+    expect(pickerOf(null).digits).toEqual([0, 0, 0]);
+    expect(pickerOf(1234).digits).toEqual([9, 9, 9]);
+    expect(pickerOf(0).digits).toEqual([0, 0, 0]);
+    expect(pickerOf(999).digits).toEqual([9, 9, 9]);
+    expect(pickerValue(pickerOf(999))).toBe(999);
+  });
+
+  it("steps the focused digit, wrapping at both ends", () => {
+    const picker = pickerOf(5);
+    expect(pickerKey(picker, "up").digits).toEqual([1, 0, 5]);
+    expect(pickerKey(picker, "up").at).toBe(0);
+    expect(pickerKey(picker, "down").digits).toEqual([9, 0, 5]);
+  });
+
+  it("moves the focus, clamped to the first and the last digit", () => {
+    const picker = pickerOf(5);
+    expect(pickerKey(picker, "left").at).toBe(0);
+    const right = pickerKey(pickerKey(picker, "right"), "right");
+    expect(right.at).toBe(2);
+    expect(pickerKey(right, "right").at).toBe(2);
+  });
+
+  it("wraps a nine to zero and back", () => {
+    const nines = pickerOf(9);
+    const last = pickerKey(pickerKey(nines, "right"), "right");
+    expect(pickerKey(last, "up").digits).toEqual([0, 0, 0]);
+    expect(pickerKey(last, "down").digits).toEqual([0, 0, 8]);
+    expect(pickerValue(pickerKey(pickerOf(990), "right"))).toBe(990);
+  });
+});
+
+// --- the list of rows -------------------------------------------------------------------------------------------------
+
+describe("channelsKey in the list", () => {
+  function threeRows(): { ctx: ChannelsContext; screen: ChannelsScreen } {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:one", 100),
+      leftoversChannel("leftovers:two", 200),
+      leftoversChannel("leftovers:three", 300),
+    ]);
+    const ctx = context(lineup);
+    return { ctx, screen: openChannels(ctx, []) };
+  }
+
+  it("opens with the focus on the first row and nothing else set", () => {
+    const { screen } = threeRows();
+    expect(screen.rows.map((row) => row.id)).toEqual([
+      "leftovers:one",
+      "leftovers:two",
+      "leftovers:three",
+    ]);
+    expect(screen.focus).toBe("leftovers:one");
+    expect(screen.panel).toBeNull();
+    expect(screen.picker).toBeNull();
+    expect(screen.message).toBe("");
+    expect(screen.changed).toBe(false);
+    expect(screen.choices).toEqual([]);
+  });
+
+  it("opens on the Reset row when the lineup holds no row", () => {
+    const lineup = lineupOf([]);
+    const ctx = context(lineup);
+    const screen = openChannels(ctx, []);
+    expect(screen.rows).toEqual([]);
+    expect(screen.focus).toBe("reset");
+    expect(channelsKey(screen, "OK", ctx).screen.confirmingReset).toBe(true);
+  });
+
+  it("moves the focus and clamps at both ends", () => {
+    const { ctx, screen } = threeRows();
+    expect(channelsKey(screen, "up", ctx).screen.focus).toBe("leftovers:one");
+    let moved = channelsKey(screen, "down", ctx).screen;
+    expect(moved.focus).toBe("leftovers:two");
+    moved = channelsKey(moved, "down", ctx).screen;
+    expect(moved.focus).toBe("leftovers:three");
+    moved = channelsKey(moved, "down", ctx).screen;
+    expect(moved.focus).toBe("reset");
+    expect(channelsKey(moved, "down", ctx).screen.focus).toBe("reset");
+    expect(channelsKey(moved, "up", ctx).screen.focus).toBe("leftovers:three");
+  });
+
+  it("leaves the screen on Back", () => {
+    const { ctx, screen } = threeRows();
+    expect(channelsKey(screen, "back", ctx).effects).toEqual([
+      { kind: "close" },
+    ]);
+  });
+
+  it("keeps IDs that differ only in case apart", () => {
+    const { ctx, screen } = threeRows();
+    expect(screen.rowIndex.get("leftovers:two")).toBe(1);
+    expect(screen.rowIndex.get("LEFTOVERS:TWO")).toBeUndefined();
+    // A focus that differs only in case from the second row is no row it knows, so the focus stands at the first.
+    const stale: ChannelsScreen = { ...screen, focus: "LEFTOVERS:TWO" };
+    expect(channelsKey(stale, "down", ctx).screen.focus).toBe("leftovers:two");
+  });
+
+  it("never changes the screen it was handed", () => {
+    const { ctx, screen } = threeRows();
+    const outcome = channelsKey(screen, "OK", ctx);
+    expect(screen.panel).toBeNull();
+    expect(screen.focus).toBe("leftovers:one");
+    expect(outcome.screen.panel).toEqual({
+      kind: "actions",
+      id: "leftovers:one",
+    });
+  });
+});
+
+// --- the actions panel ------------------------------------------------------------------------------------------------
+
+describe("channelsKey in the actions panel", () => {
+  it("opens on the focused row and moves the choice, clamped", () => {
+    const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
+    const ctx = context(lineup);
+    let screen = openChannels(ctx, []);
+    screen = channelsKey(screen, "OK", ctx).screen;
+    expect(screen.panel).toEqual({ kind: "actions", id: "leftovers:one" });
+    expect(screen.choice).toBe(0);
+    expect(panelChoices(screen)).toEqual([
+      "watch",
+      "switchOff",
+      "changeNumber",
+    ]);
+    expect(channelsKey(screen, "down", ctx).screen.choice).toBe(1);
+    expect(channelsKey(screen, "up", ctx).screen.choice).toBe(0);
+    expect(channelsKey(screen, "up", ctx).screen.choice).toBe(0);
+    const closed = channelsKey(screen, "back", ctx).screen;
+    expect(closed.panel).toBeNull();
+    expect(closed.focus).toBe("leftovers:one");
+  });
+
+  it("tunes the channel and leaves the screen on Watch", () => {
+    const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
+    const ctx = context(lineup);
+    let screen = openChannels(ctx, []);
+    screen = channelsKey(screen, "OK", ctx).screen;
+    const outcome = channelsKey(screen, "OK", ctx);
+    expect(outcome.effects).toEqual([
+      { kind: "watch", channelId: "leftovers:one" },
+      { kind: "close" },
+    ]);
+    expect(outcome.screen.panel).toBeNull();
+  });
+});
+
+// --- switching off and on ---------------------------------------------------------------------------------------------
+
+describe("channelsKey switching a channel off", () => {
+  const lineup = () =>
+    lineupOf([
+      leftoversChannel("leftovers:one", 100),
+      leftoversChannel("leftovers:two", 200),
+    ]);
+
+  it("saves the choices and moves the row to Off", () => {
+    const ctx = context(lineup());
+    let screen = openChannels(ctx, []);
+    screen = choose(ctx, screen, "switchOff");
+    const outcome = channelsKey(screen, "OK", ctx);
+    expect(outcome.effects).toEqual([
+      {
+        kind: "save",
+        choices: [
+          {
+            id: "leftovers:one",
+            state: "userHidden",
+            numberOverride: null,
+            optInConfirmed: false,
+          },
+        ],
+      },
+    ]);
+    expect(outcome.screen.changed).toBe(true);
+    expect(outcome.screen.focus).toBe("leftovers:one");
+    expect(rowOfScreen(outcome.screen, "leftovers:one").group).toBe("off");
+    expect(rowStatus(rowOfScreen(outcome.screen, "leftovers:one"))).toBe("");
+  });
+});
+
+describe("channelsKey switching a channel on", () => {
+  it("saves the choice without consent for a channel that is not opt-in", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:one", 100),
+      leftoversChannel("leftovers:shelf", 200, { state: "shelf" }),
+    ]);
+    const ctx = context(lineup);
+    let screen = focusRow(ctx, openChannels(ctx, []), "leftovers:shelf");
+    expect(panelChoices(choose(ctx, screen, "switchOn"))).toEqual([
+      "switchOn",
+      "changeNumber",
+    ]);
+    screen = choose(ctx, screen, "switchOn");
+    const outcome = channelsKey(screen, "OK", ctx);
+    expect(outcome.effects).toEqual([
+      {
+        kind: "save",
+        choices: [
+          {
+            id: "leftovers:shelf",
+            state: "on",
+            numberOverride: null,
+            optInConfirmed: false,
+          },
+        ],
+      },
+    ]);
+    expect(rowOfScreen(outcome.screen, "leftovers:shelf").group).toBe("on");
+  });
+
+  it("asks before switching on an opt-in channel, with Cancel focused, and stores consent only when confirmed", () => {
+    const optIn = optInRecipe();
+    const id = starterId(optIn);
+    const lineup = lineupOf([starterChannel(optIn, { state: "shelf" })]);
+    const ctx = context(lineup);
+    let screen = openChannels(ctx, []);
+    screen = choose(ctx, screen, "switchOn");
+    // Cancel first: nothing happens and no consent is stored.
+    const asked = channelsKey(screen, "OK", ctx);
+    expect(asked.effects).toEqual([]);
+    expect(asked.screen.panel).toEqual({ kind: "confirmOptIn", id });
+    expect(asked.screen.choice).toBe(1);
+    expect(panelChoices(asked.screen)).toEqual(["confirm", "cancel"]);
+    const cancelled = channelsKey(asked.screen, "OK", ctx);
+    expect(cancelled.effects).toEqual([]);
+    expect(cancelled.screen.panel).toBeNull();
+    expect(cancelled.screen.choices).toEqual([]);
+    expect(rowOfScreen(cancelled.screen, id).group).toBe("shelf");
+    // Then the question again, with the confirmation under the focus.
+    const askedAgain = channelsKey(
+      choose(ctx, cancelled.screen, "switchOn"),
+      "OK",
+      ctx,
+    );
+    expect(askedAgain.screen.panel).toEqual({ kind: "confirmOptIn", id });
+    const focused = channelsKey(askedAgain.screen, "up", ctx).screen;
+    expect(focused.choice).toBe(0);
+    const confirmed = channelsKey(focused, "OK", ctx);
+    expect(confirmed.effects).toEqual([
+      {
+        kind: "save",
+        choices: [
+          {
+            id,
+            state: "on",
+            numberOverride: null,
+            optInConfirmed: true,
+          },
+        ],
+      },
+    ]);
+    expect(rowOfScreen(confirmed.screen, id).group).toBe("on");
+  });
+
+  it("refuses to switch off the only channel that is on", () => {
+    const lineup = lineupOf([leftoversChannel("leftovers:only", 100)]);
+    const ctx = context(lineup);
+    let screen = openChannels(ctx, []);
+    screen = choose(ctx, screen, "switchOff");
+    const outcome = channelsKey(screen, "OK", ctx);
+    expect(outcome.effects).toEqual([]);
+    expect(outcome.screen.message).toBe("At least one channel stays on.");
+    expect(outcome.screen.panel).toBeNull();
+    expect(rowOfScreen(outcome.screen, "leftovers:only").group).toBe("on");
+    // The next key clears the message.
+    expect(channelsKey(outcome.screen, "down", ctx).screen.message).toBe("");
+  });
+});
+
+// --- the number -------------------------------------------------------------------------------------------------------
+
+describe("channelsKey changing a number", () => {
+  function twoOn(): { ctx: ChannelsContext; screen: ChannelsScreen } {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:one", 100),
+      leftoversChannel("leftovers:two", 200),
+    ]);
+    const ctx = context(lineup);
+    return { ctx, screen: openChannels(ctx, []) };
+  }
+
+  it("opens on the number the row shows and saves the number the viewer picks", () => {
+    const { ctx, screen } = twoOn();
+    const opened = channelsKey(
+      choose(ctx, screen, "changeNumber"),
+      "OK",
+      ctx,
+    ).screen;
+    expect(opened.panel).toEqual({ kind: "number", id: "leftovers:one" });
+    expect(pickerValue(opened.picker ?? pickerOf(null))).toBe(100);
+    const asked = askNumber(ctx, opened, 640);
+    expect(asked.effects).toEqual([
+      {
+        kind: "save",
+        choices: [
+          {
+            id: "leftovers:one",
+            state: "on",
+            numberOverride: 640,
+            optInConfirmed: false,
+          },
+        ],
+      },
+    ]);
+    const row = rowOfScreen(asked.screen, "leftovers:one");
+    expect(row.number).toBe(640);
+    expect(row.hasOverride).toBe(true);
+    expect(asked.screen.focus).toBe("leftovers:one");
+  });
+
+  it("closes the picker on Back without saving", () => {
+    const { ctx, screen } = twoOn();
+    const opened = channelsKey(
+      choose(ctx, screen, "changeNumber"),
+      "OK",
+      ctx,
+    ).screen;
+    const closed = channelsKey(opened, "back", ctx);
+    expect(closed.effects).toEqual([]);
+    expect(closed.screen.panel).toBeNull();
+    expect(rowOfScreen(closed.screen, "leftovers:one").number).toBe(100);
+  });
+
+  it("asks before taking a number another channel holds, then swaps", () => {
+    const { ctx, screen } = twoOn();
+    const asked = askNumber(
+      ctx,
+      channelsKey(choose(ctx, screen, "changeNumber"), "OK", ctx).screen,
+      200,
+    );
+    expect(asked.effects).toEqual([]);
+    expect(asked.screen.panel).toMatchObject({
+      kind: "swap",
+      id: "leftovers:one",
+      number: 200,
+      holder: "leftovers:two",
+      holderName: "leftovers:two",
+      toDefault: false,
+    });
+    expect(asked.screen.choice).toBe(0);
+    const swapped = channelsKey(asked.screen, "OK", ctx);
+    expect(swapped.effects).toHaveLength(1);
+    expect(rowOfScreen(swapped.screen, "leftovers:one").number).toBe(200);
+    expect(rowOfScreen(swapped.screen, "leftovers:two").number).toBe(100);
+  });
+
+  it("refuses a number in the Kids band for a grown-up channel", () => {
+    const { ctx, screen } = twoOn();
+    const asked = askNumber(
+      ctx,
+      channelsKey(choose(ctx, screen, "changeNumber"), "OK", ctx).screen,
+      5,
+    );
+    expect(asked.effects).toEqual([]);
+    expect(asked.screen.message).toBe("Numbers 1 to 99 are for kids channels.");
+    expect(asked.screen.panel).toBeNull();
+    expect(rowOfScreen(asked.screen, "leftovers:one").number).toBe(100);
+  });
+
+  it("refuses 000 with the range copy", () => {
+    const { ctx, screen } = twoOn();
+    const asked = askNumber(
+      ctx,
+      channelsKey(choose(ctx, screen, "changeNumber"), "OK", ctx).screen,
+      0,
+    );
+    expect(asked.effects).toEqual([]);
+    expect(asked.screen.message).toBe("Choose a number from 1 to 999.");
+    expect(asked.screen.panel).toBeNull();
+  });
+
+  it("goes back to the default number", () => {
+    const { ctx, screen } = twoOn();
+    const moved = askNumber(
+      ctx,
+      channelsKey(choose(ctx, screen, "changeNumber"), "OK", ctx).screen,
+      640,
+    );
+    expect(rowOfScreen(moved.screen, "leftovers:one").hasOverride).toBe(true);
+    const actions = channelsKey(moved.screen, "OK", ctx).screen;
+    expect(panelChoices(actions)).toEqual([
+      "watch",
+      "switchOff",
+      "changeNumber",
+      "defaultNumber",
+    ]);
+    const outcome = channelsKey(
+      choose(ctx, moved.screen, "defaultNumber"),
+      "OK",
+      ctx,
+    );
+    expect(outcome.effects).toHaveLength(1);
+    const row = rowOfScreen(outcome.screen, "leftovers:one");
+    expect(row.number).toBe(100);
+    expect(row.hasOverride).toBe(false);
+  });
+});
+
+// --- the reset question -----------------------------------------------------------------------------------------------
+
+describe("channelsKey and the reset question", () => {
+  it("asks with Cancel focused, and Reset leaves the screen", () => {
+    const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
+    const ctx = context(lineup);
+    let screen = channelsKey(openChannels(ctx, []), "down", ctx).screen;
+    expect(screen.focus).toBe("reset");
+    screen = channelsKey(screen, "OK", ctx).screen;
+    expect(screen.confirmingReset).toBe(true);
+    expect(screen.choice).toBe(1);
+    expect(panelChoices(screen)).toEqual(["confirm", "cancel"]);
+    const cancelled = channelsKey(screen, "OK", ctx);
+    expect(cancelled.effects).toEqual([]);
+    expect(cancelled.screen.confirmingReset).toBe(false);
+    const again = channelsKey(cancelled.screen, "OK", ctx).screen;
+    const focused = channelsKey(again, "up", ctx).screen;
+    expect(focused.choice).toBe(0);
+    const outcome = channelsKey(focused, "OK", ctx);
+    expect(outcome.effects).toEqual([{ kind: "reset" }, { kind: "close" }]);
+    expect(outcome.screen.confirmingReset).toBe(false);
+  });
+});

@@ -1,0 +1,837 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import { channelId } from "@stationbreak/core/src/model/channelId";
+import {
+  channelNumber,
+  type Lineup,
+  type LineupChannel,
+  type ShelfReason,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  clearNumberEdit,
+  LineupEdits,
+  setNumberEdit,
+  switchOffEdit,
+  switchOnEdit,
+  type ChannelEdit,
+  type EditRefusal,
+} from "@stationbreak/core/src/engine/lineup/lineupEdits";
+import { isKidChannel } from "@stationbreak/core/src/engine/lineup/kidStatus";
+import {
+  BAND_NUMBERS,
+  type Recipe,
+} from "@stationbreak/core/src/engine/lineup/recipe";
+import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import { choicesAfter, type ViewerChoices } from "./viewerChoices";
+
+// The Channels screen's model (spec 21, channel management): the rows the screen lists, the actions a row offers, the
+// copy of every panel, the number picker, and one key press at a time. Pure: no React, no clock (every time comes from
+// the context), no storage, no logging.
+//
+// It is the port of the Roku view model (src/source/ui/ChannelsModel.bs) with one difference. The Roku model works the
+// whole lineup out again from the catalog and the viewer's stored choices, because it has none; here the context holds
+// the real, already-planned lineup with every channel's state on it, so the rows come straight from `lineup.channels`
+// and there is no managed lineup to build.
+//
+// Every change goes through the core's `LineupEdits.apply`, as every other edit in the app does, and the choices to
+// store afterwards come from `choicesAfter`. Nothing here writes anything: one key press gives a new screen and the
+// effects the caller carries out. The screen handed in is never changed.
+
+// --- the shapes -------------------------------------------------------------------------------------------------------
+
+/** The three groups a row is listed in: on the air, on the shelf, or switched off by the viewer. */
+export type ChannelGroup = "on" | "shelf" | "off";
+
+/**
+ * One row of the screen. `reason` is why a channel that is on has nothing to air today (the day's hidden reason code),
+ * `shelfReason` why a shelved channel sits there, and `hasOverride` whether the number shown is the viewer's rather
+ * than the channel's own.
+ */
+export interface ChannelRow {
+  /** The channel's ID text. */
+  readonly id: string;
+  /** The number the channel is shown at; null while it has none. */
+  readonly number: number | null;
+  /** The name override, else the catalog recipe's name, else the ID text. */
+  readonly name: string;
+  readonly group: ChannelGroup;
+  readonly kid: boolean;
+  readonly optIn: boolean;
+  /** The hidden reason code of an "on" row with nothing to air; null otherwise. */
+  readonly reason: string | null;
+  readonly shelfReason: ShelfReason | null;
+  readonly hasOverride: boolean;
+}
+
+/** The number picker: three digits, and which of them the focus is on. */
+export interface Picker {
+  readonly digits: readonly [number, number, number];
+  readonly at: 0 | 1 | 2;
+}
+
+/** An open panel: a row's actions, the consent question, the number picker, or the swap question. */
+export type Panel =
+  | { readonly kind: "actions"; readonly id: string }
+  | { readonly kind: "confirmOptIn"; readonly id: string }
+  | { readonly kind: "number"; readonly id: string }
+  | {
+      readonly kind: "swap";
+      /** The channel that would take the number. */
+      readonly id: string;
+      /** The number the question is about, or null when the handler has not said. */
+      readonly number: number | null;
+      /** The ID of the channel that holds it. */
+      readonly holder: string;
+      /** The holder's name, for the question's copy. */
+      readonly holderName: string;
+      /** True when the question was raised by "back to the default number" rather than by a number the viewer typed. */
+      readonly toDefault: boolean;
+    };
+
+/** What a key press asks the caller to do; nothing here does it. */
+export type Effect =
+  | { readonly kind: "save"; readonly choices: ViewerChoices }
+  | { readonly kind: "watch"; readonly channelId: string }
+  | { readonly kind: "close" }
+  | { readonly kind: "reset" };
+
+/** One key press: the screen it leaves behind and what the caller must do about it. */
+export interface KeyOutcome {
+  readonly screen: ChannelsScreen;
+  readonly effects: readonly Effect[];
+}
+
+/** The screen's own state. `focus` is a row ID, or "reset" for the Reset channels row that stands after the rows. */
+export interface ChannelsScreen {
+  readonly lineup: Lineup;
+  readonly rows: readonly ChannelRow[];
+  /** Each row's position by its ID, in a case-sensitive map: two IDs that differ only in case are two IDs. */
+  readonly rowIndex: ReadonlyMap<string, number>;
+  /** The viewer's choices the screen was opened over, and the ones to store after each applied edit. */
+  readonly choices: ViewerChoices;
+  readonly focus: string;
+  readonly panel: Panel | null;
+  /** The focused choice of the open panel (or of the reset question). */
+  readonly choice: number;
+  readonly picker: Picker | null;
+  /** The line under the list: why the last key changed nothing. Cleared by the next key. */
+  readonly message: string;
+  readonly confirmingReset: boolean;
+  /** True once an edit has applied on this screen, so the caller knows to store the choices. */
+  readonly changed: boolean;
+}
+
+/** Everything the screen is given. Every time comes from here; the model holds no clock. */
+export interface ChannelsContext {
+  readonly lineup: Lineup;
+  /**
+   * Why an "on" channel has nothing to air today, by channel ID text: a hidden reason code (`ChannelDay.hidden`).
+   * A channel that airs is absent.
+   */
+  readonly hidden: ReadonlyMap<string, string>;
+  readonly nowMs: bigint;
+  /** The next broadcast day's start, which the edits that change the on-set need. */
+  readonly boundaryMs: bigint;
+}
+
+/** The keys the screen reads. Any other key is the caller's business. */
+export type ChannelKey = "up" | "down" | "left" | "right" | "OK" | "back";
+
+/** An action a row offers. */
+export type ChannelAction =
+  "watch" | "switchOn" | "switchOff" | "changeNumber" | "defaultNumber";
+
+/** A choice in a panel: a row's action, or the pair every question offers. */
+export type PanelChoice = ChannelAction | "confirm" | "cancel";
+
+// --- the rows ---------------------------------------------------------------------------------------------------------
+
+/** The group a channel is listed in: On, the shelf, or Off for one the viewer switched off. */
+function groupOf(channel: LineupChannel): ChannelGroup {
+  if (channel.state === "on") return "on";
+  if (channel.state === "userHidden") return "off";
+  return "shelf";
+}
+
+function groupRank(group: ChannelGroup): number {
+  if (group === "on") return 0;
+  if (group === "off") return 2;
+  return 1;
+}
+
+/** The catalog recipe a starter or leftovers channel was built from, or null. */
+function recipeOf(channel: LineupChannel): Recipe | null {
+  const source = channel.source;
+  if (source.kind !== "starter" && source.kind !== "leftovers") return null;
+  return StarterCatalog.recipe(source.recipeKey);
+}
+
+/** One row, straight from its lineup channel. */
+function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
+  const id = channel.id.value;
+  const number = channelNumber(channel);
+  const group = groupOf(channel);
+  const recipe = recipeOf(channel);
+  const defaultNumber = channel.defaultNumber;
+  return {
+    id,
+    number,
+    name: channel.nameOverride ?? recipe?.name ?? id,
+    group,
+    kid: isKidChannel(channel),
+    optIn: recipe?.optIn ?? false,
+    reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
+    shelfReason: group === "off" ? null : channel.shelfReason,
+    hasOverride:
+      defaultNumber !== null && number !== null && number !== defaultNumber,
+  };
+}
+
+/** The order of the rows: group first, then number, a channel with no number last. */
+function sortKeyOf(row: ChannelRow): number {
+  return groupRank(row.group) * 10000 + (row.number ?? 1000);
+}
+
+/**
+ * The rows of `lineup`: every channel, in its group, each group by number with a numberless channel last, and any two
+ * that tie in the order the lineup holds them.
+ */
+export function rowsOf(lineup: Lineup, ctx: ChannelsContext): ChannelRow[] {
+  const rows = lineup.channels.map((channel) => rowOf(channel, ctx));
+  const keyed = rows.map((row, at) => ({ row, at, key: sortKeyOf(row) }));
+  keyed.sort((a, b) => a.key - b.key || a.at - b.at);
+  return keyed.map((entry) => entry.row);
+}
+
+/** The row with `id`, or null. Case matters: an ID differing only in case is another ID. */
+function rowById(rows: readonly ChannelRow[], id: string): ChannelRow | null {
+  return rows.find((row) => row.id === id) ?? null;
+}
+
+/** The channel of `lineup` with `id`, or null. */
+function channelOf(lineup: Lineup, id: string): LineupChannel | null {
+  return lineup.channels.find((channel) => channel.id.value === id) ?? null;
+}
+
+/** The number the channel with `id` is shown at, or null. */
+function numberOf(lineup: Lineup, id: string): number | null {
+  const channel = channelOf(lineup, id);
+  return channel === null ? null : channelNumber(channel);
+}
+
+/** The channel's own default number, or null. */
+function defaultNumberOf(lineup: Lineup, id: string): number | null {
+  const channel = channelOf(lineup, id);
+  return channel === null ? null : channel.defaultNumber;
+}
+
+/** The name of the row with `id`, or "". */
+function nameOf(screen: ChannelsScreen, id: string): string {
+  return rowById(screen.rows, id)?.name ?? "";
+}
+
+// --- the actions of a row ---------------------------------------------------------------------------------------------
+
+/**
+ * What the actions panel of `row` offers, in order. A channel that is on offers Watch only when it has something to
+ * air; the way back to the default number is offered only once the viewer has given one.
+ */
+export function actionsOf(row: ChannelRow): ChannelAction[] {
+  const actions: ChannelAction[] = [];
+  if (row.group === "on") {
+    if (row.reason === null) actions.push("watch");
+    actions.push("switchOff");
+  } else {
+    actions.push("switchOn");
+  }
+  actions.push("changeNumber");
+  if (row.hasOverride) actions.push("defaultNumber");
+  return actions;
+}
+
+// --- the copy ---------------------------------------------------------------------------------------------------------
+
+/** Why a channel that is on has nothing to air, or "" for a code this port does not know. */
+export function reasonText(reason: string | null): string {
+  switch (reason) {
+    case "CollectionsNotSynced":
+      return "Still reading your collections";
+    case "NoMatches":
+      return "Nothing in your libraries fits this channel";
+    case "NothingMadeForKids":
+      return "No rated kids' titles fit this channel";
+    case "ChildrensRatingsOnly":
+      return "Kids' titles air on the kids channels";
+    case "AllExcluded":
+      return "Everything that fits is excluded";
+    case "AllBlockedByCeiling":
+      return "All above the rating limit, or unrated";
+    case "EmptyToday":
+      return "Nothing to air today; back when there is";
+    default:
+      return "";
+  }
+}
+
+/** Why a channel sits on the shelf, or "". */
+export function shelfText(reason: string | null): string {
+  switch (reason) {
+    case "empty":
+      return "Nothing in your libraries fits this channel yet";
+    case "tooThin":
+      return "Too little fits here once every show has its best home";
+    case "belowCap":
+      return "Fits, but stronger channels filled the lineup";
+    case "optIn":
+      return "Only on if you switch it on";
+    default:
+      return "";
+  }
+}
+
+/** The line under a row's name: why an On row has nothing to air, or why a shelved channel is on the shelf. */
+export function rowStatus(row: ChannelRow): string {
+  if (row.group === "on") return reasonText(row.reason);
+  if (row.group === "shelf") return shelfText(row.shelfReason);
+  return "";
+}
+
+/**
+ * The label of a choice in a panel. The confirm choice has none here: the same choice reads Switch on, Swap or Reset,
+ * and its label is the panel's own (`confirmText`).
+ */
+export function choiceText(name: string): string {
+  switch (name) {
+    case "watch":
+      return "Watch";
+    case "switchOn":
+      return "Switch on";
+    case "switchOff":
+      return "Switch off";
+    case "changeNumber":
+      return "Change number";
+    case "defaultNumber":
+      return "Default number";
+    case "cancel":
+      return "Cancel";
+    default:
+      return "";
+  }
+}
+
+/**
+ * The label of the confirm choice of the open panel: the consent question's yes is Switch on and the swap's is Swap;
+ * with no panel open, the reset question's is Reset.
+ */
+export function confirmText(panel: Panel | null): string {
+  if (panel === null) return "Reset";
+  if (panel.kind === "confirmOptIn") return "Switch on";
+  if (panel.kind === "swap") return "Swap";
+  return "Reset";
+}
+
+/** The title over a group of rows. */
+export function groupTitle(group: string): string {
+  switch (group) {
+    case "on":
+      return "On";
+    case "shelf":
+      return "More channels";
+    case "off":
+      return "Off";
+    default:
+      return "";
+  }
+}
+
+/** The Kids band, named as the band the numbers are actually checked against. */
+export function kidsBandText(): string {
+  const band = BAND_NUMBERS.kids;
+  return `Numbers ${band.first} to ${band.last} are for kids channels.`;
+}
+
+export function lastOnText(): string {
+  return "At least one channel stays on.";
+}
+
+export function noNumberText(): string {
+  return "There is no free number for this channel.";
+}
+
+export function failedText(): string {
+  return "Something went wrong. Nothing was changed.";
+}
+
+/** This port's own copy: the picker can build a number the lineup will not take. */
+export function rangeText(): string {
+  return `Choose a number from ${LineupEdits.MIN_NUMBER} to ${LineupEdits.MAX_NUMBER}.`;
+}
+
+export function optInText(name: string): string {
+  return `${name} shows adult content. Switch it on?`;
+}
+
+export function swapText(number: number | null, name: string): string {
+  const numberText = number === null ? "" : String(number);
+  return `Channel ${numberText} is ${name}. Swap numbers?`;
+}
+
+export function resetText(): string {
+  return "Reset channels? Your numbers and switched-off channels on this TV will be lost.";
+}
+
+/** The line for a refusal that has no copy of its own. */
+function refusalText(refusal: EditRefusal): string {
+  switch (refusal.kind) {
+    case "kidsBandOnly":
+      return kidsBandText();
+    case "lastOn":
+      return lastOnText();
+    case "noFreeNumber":
+      return noNumberText();
+    case "outOfRange":
+      return rangeText();
+    default:
+      return failedText();
+  }
+}
+
+// --- the number picker ------------------------------------------------------------------------------------------------
+
+/** As many digits as the biggest channel number has. */
+const PICKER_DIGITS = 3;
+
+/** A picker's start clamped to 0 to 999: anything else starts at zero, as a number that is not whole does. */
+function clampedNumber(start: number | null): number {
+  if (start === null) return 0;
+  if (!Number.isInteger(start)) return 0;
+  if (start < 0) return 0;
+  if (start > 999) return 999;
+  return start;
+}
+
+function digitsOf(value: number): readonly [number, number, number] {
+  const hundreds = Math.floor(value / 100) % 10;
+  const tens = Math.floor(value / 10) % 10;
+  const ones = value % 10;
+  return [hundreds, tens, ones];
+}
+
+/** The picker for `start`, zero-padded, with the focus on the first digit. */
+export function pickerOf(start: number | null): Picker {
+  return { digits: digitsOf(clampedNumber(start)), at: 0 };
+}
+
+/** The number the digits make. */
+export function pickerValue(picker: Picker): number {
+  return picker.digits[0] * 100 + picker.digits[1] * 10 + picker.digits[2];
+}
+
+function clampedAt(value: number): 0 | 1 | 2 {
+  if (value <= 0) return 0;
+  if (value >= PICKER_DIGITS - 1) return 2;
+  return 1;
+}
+
+/**
+ * One key press on the picker: Up and Down step the focused digit (9 wraps to 0 and 0 wraps to 9), Left and Right move
+ * the focus, clamped to the first and the last digit. Any other key changes nothing.
+ */
+export function pickerKey(picker: Picker, key: ChannelKey): Picker {
+  const digits: [number, number, number] = [
+    picker.digits[0],
+    picker.digits[1],
+    picker.digits[2],
+  ];
+  const at = picker.at;
+  if (key === "left") return { digits, at: clampedAt(at - 1) };
+  if (key === "right") return { digits, at: clampedAt(at + 1) };
+  if (key === "up") {
+    digits[at] = (digits[at] + 1) % 10;
+    return { digits, at };
+  }
+  if (key === "down") {
+    digits[at] = (digits[at] + 9) % 10;
+    return { digits, at };
+  }
+  return { digits, at };
+}
+
+// --- the screen -------------------------------------------------------------------------------------------------------
+
+/** Each row's position by its ID, in a case-sensitive map. */
+function rowIndexOf(rows: readonly ChannelRow[]): ReadonlyMap<string, number> {
+  const index = new Map<string, number>();
+  rows.forEach((row, at) => {
+    index.set(row.id, at);
+  });
+  return index;
+}
+
+/** Where the focus stands in the list of rows plus the Reset channels row. */
+function focusIndex(screen: ChannelsScreen): number {
+  if (screen.focus === "reset") return screen.rows.length;
+  const at = screen.rowIndex.get(screen.focus);
+  if (at !== undefined && at >= 0 && at < screen.rows.length) return at;
+  return 0;
+}
+
+/** The screen over `choices`: the rows of `ctx.lineup`, with the focus on the first row (or on Reset when there is none). */
+export function openChannels(
+  ctx: ChannelsContext,
+  choices: ViewerChoices,
+): ChannelsScreen {
+  const rows = rowsOf(ctx.lineup, ctx);
+  const first = rows[0];
+  return {
+    lineup: ctx.lineup,
+    rows,
+    rowIndex: rowIndexOf(rows),
+    choices,
+    focus: first === undefined ? "reset" : first.id,
+    panel: null,
+    choice: 0,
+    picker: null,
+    message: "",
+    confirmingReset: false,
+    changed: false,
+  };
+}
+
+/** The choices of the open panel, in the order they are listed. With no panel open this is the reset question's pair. */
+export function panelChoices(screen: ChannelsScreen): readonly PanelChoice[] {
+  const panel = screen.panel;
+  if (panel === null) return ["confirm", "cancel"];
+  if (panel.kind === "number") return [];
+  if (panel.kind === "actions") {
+    const row = rowById(screen.rows, panel.id);
+    const actions = row === null ? [] : actionsOf(row);
+    return actions.length === 0 ? ["cancel"] : actions;
+  }
+  return ["confirm", "cancel"];
+}
+
+/** The focus one row up or down, clamped at both ends: the list does not wrap. */
+function focusMoved(screen: ChannelsScreen, key: ChannelKey): string {
+  const total = screen.rows.length + 1;
+  let index = focusIndex(screen);
+  if (key === "down") {
+    if (index < total - 1) index += 1;
+  } else if (index > 0) {
+    index -= 1;
+  }
+  if (index >= screen.rows.length) return "reset";
+  const row = screen.rows[index];
+  return row === undefined ? "reset" : row.id;
+}
+
+/** The focused choice one step up or down, clamped: the panels do not wrap. */
+function choiceMoved(current: number, total: number, key: ChannelKey): number {
+  if (total < 1) return 0;
+  let index = current;
+  if (key === "down") {
+    if (index < total - 1) index += 1;
+  } else if (index > 0) {
+    index -= 1;
+  }
+  if (index < 0) index = 0;
+  if (index > total - 1) index = total - 1;
+  return index;
+}
+
+function unchanged(
+  screen: ChannelsScreen,
+  effects: readonly Effect[] = [],
+): KeyOutcome {
+  return { screen, effects };
+}
+
+// --- one key press ----------------------------------------------------------------------------------------------------
+
+/**
+ * One key press in the channels screen: { screen, effects }. The screen handed in is never changed; a new one comes
+ * back. Any key clears the last message first, as the Roku screen does.
+ */
+export function channelsKey(
+  screen: ChannelsScreen,
+  key: ChannelKey,
+  ctx: ChannelsContext,
+): KeyOutcome {
+  const out: ChannelsScreen = { ...screen, message: "" };
+  if (out.confirmingReset) return resetKey(out, key);
+  if (out.panel !== null) return panelKey(out, key, ctx);
+  return listKey(out, key);
+}
+
+// The list of rows: moving the focus, leaving, opening a row's actions or the reset question.
+function listKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
+  if (key === "back") return unchanged(screen, [{ kind: "close" }]);
+  if (key === "up" || key === "down") {
+    return unchanged({ ...screen, focus: focusMoved(screen, key) });
+  }
+  if (key === "OK") {
+    if (screen.focus === "reset") {
+      return unchanged({ ...screen, confirmingReset: true, choice: 1 });
+    }
+    const row = rowById(screen.rows, screen.focus);
+    if (row !== null) {
+      return unchanged({
+        ...screen,
+        panel: { kind: "actions", id: row.id },
+        choice: 0,
+        picker: null,
+      });
+    }
+  }
+  return unchanged(screen);
+}
+
+// The Reset channels question, where Cancel is the one under the focus: a reset is hard to take back.
+function resetKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
+  if (key === "back") {
+    return unchanged({ ...screen, confirmingReset: false, choice: 0 });
+  }
+  if (key === "up" || key === "down") {
+    return unchanged({ ...screen, choice: choiceMoved(screen.choice, 2, key) });
+  }
+  if (key === "OK") {
+    const reset = screen.choice === 0;
+    const closed: ChannelsScreen = {
+      ...screen,
+      confirmingReset: false,
+      choice: 0,
+    };
+    if (reset) return unchanged(closed, [{ kind: "reset" }, { kind: "close" }]);
+    return unchanged(closed);
+  }
+  return unchanged(screen);
+}
+
+// An open panel: the number picker listens to its own keys, every other panel moves its choice and acts on OK.
+function panelKey(
+  screen: ChannelsScreen,
+  key: ChannelKey,
+  ctx: ChannelsContext,
+): KeyOutcome {
+  const panel = screen.panel;
+  if (panel === null) return unchanged(screen);
+  if (panel.kind === "number") return numberKey(screen, key, ctx);
+  if (key === "back") {
+    return unchanged({ ...screen, panel: null, choice: 0, picker: null });
+  }
+  const options = panelChoices(screen);
+  if (key === "up" || key === "down") {
+    return unchanged({
+      ...screen,
+      choice: choiceMoved(screen.choice, options.length, key),
+    });
+  }
+  if (key === "OK") {
+    const name = options[screen.choice] ?? null;
+    return choiceKey(screen, name, ctx);
+  }
+  return unchanged(screen);
+}
+
+// What the focused choice of a panel does.
+function choiceKey(
+  screen: ChannelsScreen,
+  name: PanelChoice | null,
+  ctx: ChannelsContext,
+): KeyOutcome {
+  const panel = screen.panel;
+  if (panel === null || name === null) return unchanged(screen);
+  const id = panel.id;
+  if (name === "cancel") {
+    return unchanged({ ...screen, panel: null, choice: 0, picker: null });
+  }
+  if (name === "watch") {
+    return unchanged({ ...screen, panel: null, choice: 0, picker: null }, [
+      { kind: "watch", channelId: id },
+      { kind: "close" },
+    ]);
+  }
+  if (name === "switchOn") {
+    return applyEdit(
+      screen,
+      switchOnEdit(channelId(id), false),
+      ctx,
+      null,
+      false,
+    );
+  }
+  if (name === "switchOff") {
+    return applyEdit(screen, switchOffEdit(channelId(id)), ctx, null, false);
+  }
+  if (name === "changeNumber") {
+    const picker = pickerOf(numberOf(screen.lineup, id));
+    return unchanged({
+      ...screen,
+      panel: { kind: "number", id },
+      choice: 0,
+      picker,
+    });
+  }
+  if (name === "defaultNumber") {
+    return applyEdit(
+      screen,
+      clearNumberEdit(channelId(id), null),
+      ctx,
+      null,
+      false,
+    );
+  }
+  if (name === "confirm") return confirmKey(screen, ctx);
+  return unchanged(screen);
+}
+
+// The confirm choice: the panel's own yes.
+function confirmKey(screen: ChannelsScreen, ctx: ChannelsContext): KeyOutcome {
+  const panel = screen.panel;
+  if (panel === null) return unchanged(screen);
+  const id = panel.id;
+  if (panel.kind === "confirmOptIn") {
+    return applyEdit(screen, switchOnEdit(channelId(id), true), ctx, id, true);
+  }
+  if (panel.kind === "swap") {
+    if (panel.toDefault) {
+      return applyEdit(
+        screen,
+        clearNumberEdit(channelId(id), channelId(panel.holder)),
+        ctx,
+        null,
+        false,
+      );
+    }
+    const number = panel.number;
+    if (number === null) return unchanged(screen);
+    return applyEdit(
+      screen,
+      setNumberEdit(channelId(id), number, channelId(panel.holder)),
+      ctx,
+      null,
+      false,
+    );
+  }
+  return unchanged(screen);
+}
+
+// The number panel: its keys go to the picker, and OK offers the number it shows.
+function numberKey(
+  screen: ChannelsScreen,
+  key: ChannelKey,
+  ctx: ChannelsContext,
+): KeyOutcome {
+  const panel = screen.panel;
+  if (panel === null) return unchanged(screen);
+  const id = panel.id;
+  const picker = screen.picker ?? pickerOf(0);
+  if (key === "back") {
+    return unchanged({ ...screen, panel: null, choice: 0, picker: null });
+  }
+  if (key === "up" || key === "down" || key === "left" || key === "right") {
+    return unchanged({ ...screen, picker: pickerKey(picker, key) });
+  }
+  if (key === "OK") {
+    return applyEdit(
+      screen,
+      setNumberEdit(channelId(id), pickerValue(picker), null),
+      ctx,
+      null,
+      false,
+    );
+  }
+  return unchanged(screen);
+}
+
+// --- applying an edit -------------------------------------------------------------------------------------------------
+
+/**
+ * The edit through `LineupEdits.apply`: applied means a new lineup, new rows, the choices to store and a "save" effect;
+ * refused means a question, or the copy for why nothing changed. `switchedOnId` and `confirmed` are the consent the
+ * consent question just gave, which `choicesAfter` carries into the stored choice.
+ */
+function applyEdit(
+  screen: ChannelsScreen,
+  edit: ChannelEdit,
+  ctx: ChannelsContext,
+  switchedOnId: string | null,
+  confirmed: boolean,
+): KeyOutcome {
+  const outcome = LineupEdits.apply(
+    screen.lineup,
+    edit,
+    ctx.nowMs,
+    ctx.boundaryMs,
+    StarterCatalog,
+  );
+  if (outcome.kind === "refused") {
+    return refused(screen, edit, outcome.refusal);
+  }
+  const rows = rowsOf(outcome.lineup, ctx);
+  const choices = choicesAfter(
+    screen.choices,
+    outcome.lineup,
+    switchedOnId,
+    confirmed,
+  );
+  const editedId = edit.id.value;
+  // The focus follows the row that was edited while that row is still listed.
+  const focus = rowById(rows, editedId) === null ? screen.focus : editedId;
+  const next: ChannelsScreen = {
+    ...screen,
+    lineup: outcome.lineup,
+    rows,
+    rowIndex: rowIndexOf(rows),
+    choices,
+    focus,
+    panel: null,
+    choice: 0,
+    picker: null,
+    changed: true,
+  };
+  return { screen: next, effects: [{ kind: "save", choices }] };
+}
+
+/**
+ * A refused edit: the consent question, the swap question, or the copy for why nothing changed. A refusal changes
+ * nothing else and has no effects.
+ */
+function refused(
+  screen: ChannelsScreen,
+  edit: ChannelEdit,
+  refusal: EditRefusal,
+): KeyOutcome {
+  const id = edit.id.value;
+  if (refusal.kind === "optInNotConfirmed") {
+    return unchanged({
+      ...screen,
+      panel: { kind: "confirmOptIn", id },
+      choice: 1,
+      picker: null,
+    });
+  }
+  if (refusal.kind === "numberTaken") {
+    const holder = refusal.holder.value;
+    const toDefault = edit.kind === "clearNumber";
+    let number: number | null = null;
+    if (edit.kind === "setNumber") number = edit.number;
+    if (toDefault) number = defaultNumberOf(screen.lineup, id);
+    const panel: Panel = {
+      kind: "swap",
+      id,
+      number,
+      holder,
+      holderName: nameOf(screen, holder),
+      toDefault,
+    };
+    return unchanged({ ...screen, panel, choice: 0, picker: null });
+  }
+  return unchanged({
+    ...screen,
+    panel: null,
+    choice: 0,
+    picker: null,
+    message: refusalText(refusal),
+  });
+}
