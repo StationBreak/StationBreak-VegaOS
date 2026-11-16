@@ -93,6 +93,38 @@ export class PlayerController<P extends PlayerLike> {
     return this.job;
   }
 
+  /** Pauses the current player, if there is one. Errors are ignored: there is nothing to report. */
+  pause(): void {
+    const player = this.current;
+    if (player === null) return;
+    try {
+      player.pause();
+    } catch {
+      // Nothing to report.
+    }
+  }
+
+  /** Plays the current player on, if there is one. Errors are ignored, including a promise the platform rejects. */
+  resume(): void {
+    const player = this.current;
+    if (player === null) return;
+    try {
+      const played: unknown = player.play();
+      if (played instanceof Promise) void played.catch(() => undefined);
+    } catch {
+      // Nothing to report.
+    }
+  }
+
+  /** The current player's media position in whole milliseconds, or null when there is no player or it cannot say. */
+  positionMs(): number | null {
+    const player = this.current;
+    if (player === null) return null;
+    const seconds = player.currentTime;
+    if (!Number.isFinite(seconds)) return null;
+    return Math.round(seconds * 1000);
+  }
+
   private async release(): Promise<void> {
     const player = this.current;
     if (player === null) return;
