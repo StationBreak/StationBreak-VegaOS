@@ -31,6 +31,8 @@ export class ReportCalls {
 
   /** The value of [block], or null after logging why not (a timeout, an error result, an exception). */
   async call<T>(block: () => Promise<ServerResult<T>>): Promise<T | null> {
+    // Halted (a 401, or the reporter cut off for a sign-out): no request starts, even mid-event.
+    if (this.halted) return null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), this.config.callTimeout);

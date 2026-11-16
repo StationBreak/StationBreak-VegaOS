@@ -518,6 +518,8 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 
   const onGuideClose = useCallback(() => {
+    // A sign-out still finishing ends on the sign-in screen; leaving the app meanwhile would skip the sign-out.
+    if (signingOut.current) return;
     // Back in the guide leaves live TV (spec 17, P1), which is not a sign-out. The player is released first.
     settler.current?.cancel();
     controller.current?.stop();

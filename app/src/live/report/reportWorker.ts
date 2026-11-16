@@ -177,6 +177,12 @@ export class ReportWorker {
 
   private readonly ledger: WatchLedger;
 
+  /** Ends the open visit's timer loop: the reporter was cut off, so no Tick is worth posting. */
+  stopTimers(): void {
+    const timer = this.visit?.timer;
+    if (timer !== null && timer !== undefined) timer.cancelled = true;
+  }
+
   private visit: OpenVisit | null = null;
 
   /**

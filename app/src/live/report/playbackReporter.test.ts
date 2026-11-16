@@ -324,6 +324,34 @@ describe("PlaybackReporter", () => {
     expect(rig.calls.some((call) => call.kind === "stopped")).toBe(true);
   });
 
+  it("abort also stops the next call of an event already being handled", async () => {
+    const rig = new Rig();
+    rig.server.playedHangs = true;
+    rig.reporter.sittingStarted(1);
+    rig.visit(1, "a", { runtime: 35_000 });
+    await rig.at(40_000); // started at 30 s, now past 90 % of the runtime
+    const join = rig.reporter.closeAndJoin(1000); // Close: mark played (hangs), then Stopped
+    await rig.at(41_000);
+    await join;
+    rig.reporter.abort();
+    await rig.at(120_000);
+    expect(rig.calls.map((call) => call.kind)).toContain("played");
+    expect(rig.calls.some((call) => call.kind === "stopped")).toBe(false);
+  });
+
+  it("without abort, the same Close goes on to Stopped after the hung mark", async () => {
+    const rig = new Rig();
+    rig.server.playedHangs = true;
+    rig.reporter.sittingStarted(1);
+    rig.visit(1, "a", { runtime: 35_000 });
+    await rig.at(40_000);
+    const join = rig.reporter.closeAndJoin(1000);
+    await rig.at(41_000);
+    await join;
+    await rig.at(120_000);
+    expect(rig.calls.some((call) => call.kind === "stopped")).toBe(true);
+  });
+
   it("a 401 of the HttpUnauthorized kind halts reporting too", async () => {
     const rig = new Rig();
     rig.server.userDataQueue.push(failure(errorOf("HttpUnauthorized")));
