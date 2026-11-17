@@ -36,6 +36,9 @@ export const GENRES_MAX = 5;
 /** How many characters one genre may carry, after cleaning. */
 export const GENRE_MAX = 40;
 
+/** How many characters a track's title may carry, after cleaning (not in the Kotlin, which keeps track titles raw). */
+export const TRACK_TITLE_MAX = 128;
+
 /** How many non-spacing marks may sit in a row, so a stack of them can't grow a line without bound. */
 export const MARKS_MAX = 4;
 
@@ -52,6 +55,12 @@ const TAG = /<[^<>]*>/g;
 const ENTITY = /&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});/g;
 const CRLF = /\r\n/g;
 const BLANK_RUNS = /\n{3,}/g;
+const SPACE_RUNS = / {2,}/g;
+
+/** Line and page breaks other than LF, CR, U+2028 and U+2029: VT, FF, the separators U+001C-U+001E and NEL. */
+const OTHER_BREAKS: ReadonlySet<number> = new Set([
+  0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85,
+]);
 
 /**
  * A Unicode format character, or one the runtime cannot vouch for: unassigned (Cn), private use (Co) or a surrogate
@@ -95,13 +104,39 @@ export function genres(raw: readonly string[] | null): readonly string[] {
   return kept;
 }
 
+/**
+ * A track's title (`Title` or `DisplayTitle` of a media stream) as safe single-line text of at most [TRACK_TITLE_MAX]
+ * characters, or null when nothing readable is left. A picker shows it, so it is cleaned like a genre.
+ */
+export function trackTitle(raw: string | null): string | null {
+  if (raw === null) return null;
+  // A line break between words, raw or from an entity, is a space here, so two words never run together (and hide a
+  // flag word such as "hearing impaired").
+  const cleaned = clean(
+    bound(raw, TRACK_TITLE_MAX),
+    false,
+    TRACK_TITLE_MAX,
+    true,
+  );
+  // Breaks in a row are one gap, not several spaces.
+  return cleaned === null ? null : cleaned.replace(SPACE_RUNS, " ");
+}
+
 /** The raw text cut to room for markup around [max] characters; run before any regex, so their work is bounded. */
 export function bound(raw: string, max: number): string {
   return raw.slice(0, max * INPUT_FACTOR);
 }
 
-/** Markup out, entities decoded once, then every code point mapped, the mark run capped, and the caps applied. */
-function clean(raw: string, multiline: boolean, max: number): string | null {
+/**
+ * Markup out, entities decoded once, then every code point mapped, the mark run capped, and the caps applied. On one
+ * line, a line break is dropped (a genre) or, with [breakIsSpace], becomes a space (a track title).
+ */
+function clean(
+  raw: string,
+  multiline: boolean,
+  max: number,
+  breakIsSpace = false,
+): string | null {
   const unmarked = raw
     .replace(LINE_BREAK, multiline ? "\n" : " ")
     .replace(TAG, "");
@@ -116,13 +151,20 @@ function clean(raw: string, multiline: boolean, max: number): string | null {
     // A dropped character does not touch the mark run: the Kotlin caps runs over the text that is left, so a stack
     // of marks with invisible characters between them is still one run (and can't dodge the cap).
     if (point === 0x0a || point === 0x2028 || point === 0x2029) {
-      if (multiline) {
+      if (multiline || breakIsSpace) {
         run = 0;
-        parts.push("\n");
+        parts.push(multiline ? "\n" : " ");
       }
       continue;
     }
     if (point === 0x09 || point === 0x0d) {
+      run = 0;
+      parts.push(" ");
+      continue;
+    }
+    // On a track title's single line, the other line and page breaks (vertical tab, form feed, next line, and the
+    // file, group and record separators) are a space too, so no break of any kind can glue two words.
+    if (breakIsSpace && OTHER_BREAKS.has(point)) {
       run = 0;
       parts.push(" ");
       continue;

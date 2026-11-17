@@ -7,8 +7,9 @@
  *
  * Decoding is deliberately strict about types, as `./itemWire` is: a field that is present with the wrong type fails
  * the whole answer as `NotJellyfin`, because a silent default would describe a file the server never said it has.
- * Missing, null and unknown fields are fine, except the fields that are not nullable on the Kotlin side (`Type` and the
- * three `Supports*` flags), where a present null is a wrong type. Two places are deliberately lenient and never fail an
+ * Missing, null and unknown fields are fine, except the fields that are not nullable on the Kotlin side (`Type`, the
+ * three `Supports*` flags and the track flags `IsExternal`, `IsDefault`, `IsForced` and `IsHearingImpaired`), where a
+ * present null is a wrong type. A track's `Title` and `DisplayTitle` go through `trackTitle` (serverText.ts). Two places are deliberately lenient and never fail an
  * answer: `TranscodeReasons` (an array, a comma-separated string, or nothing) and the video facts `Level` and `BitDepth`
  * (only a whole number in 32 bits is a fact). A blank `PlaySessionId` is no session; one the model refuses fails the
  * answer. No server text ever reaches an error: the only failure is `{ kind: "NotJellyfin", causes: [] }`.
@@ -34,6 +35,7 @@ import type {
 } from "@stationbreak/core";
 import { runtimeOf } from "./itemWire";
 import { isBlank, trimWhitespace } from "./kotlinText";
+import { trackTitle } from "./serverText";
 
 /** The only failure this decoder produces; the shape is the port's `NotJellyfin` with no causes. */
 const NOT_JELLYFIN: MediaServerError = { kind: "NotJellyfin", causes: [] };
@@ -225,6 +227,9 @@ interface RawStream {
   readonly profile: string | null;
   readonly level: number | null;
   readonly bitDepth: number | null;
+  readonly title: string | null;
+  readonly displayTitle: string | null;
+  readonly isHearingImpaired: boolean;
 }
 
 /**
@@ -277,6 +282,9 @@ function streamsOf(
         video ? Codecs.normalize(entry.profile) : null,
         video ? entry.level : null,
         video ? entry.bitDepth : null,
+        entry.title,
+        entry.displayTitle,
+        entry.isHearingImpaired,
       ),
     );
   }
@@ -302,6 +310,10 @@ function readStream(raw: unknown): RawStream | Wrong {
   if (deliveryMethod === WRONG) return WRONG;
   const profile = textField(raw, "Profile");
   if (profile === WRONG) return WRONG;
+  const title = textField(raw, "Title");
+  if (title === WRONG) return WRONG;
+  const displayTitle = textField(raw, "DisplayTitle");
+  if (displayTitle === WRONG) return WRONG;
 
   const index = int32Field(raw, "Index");
   if (index === WRONG) return WRONG;
@@ -318,6 +330,8 @@ function readStream(raw: unknown): RawStream | Wrong {
   if (isDefault === WRONG) return WRONG;
   const isForced = booleanField(raw, "IsForced");
   if (isForced === WRONG) return WRONG;
+  const isHearingImpaired = booleanField(raw, "IsHearingImpaired");
+  if (isHearingImpaired === WRONG) return WRONG;
 
   return {
     index,
@@ -334,6 +348,10 @@ function readStream(raw: unknown): RawStream | Wrong {
     profile,
     level: int32Number(raw["Level"]),
     bitDepth: int32Number(raw["BitDepth"]),
+    // Shown on a picker row (the title) or matched for flags (both): cleaned and capped, never kept raw.
+    title: trackTitle(title),
+    displayTitle: trackTitle(displayTitle),
+    isHearingImpaired,
   };
 }
 

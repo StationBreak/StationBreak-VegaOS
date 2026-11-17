@@ -377,6 +377,40 @@ describe("streams", () => {
     ]).toEqual(["ac3", "eng", 6, 1, 2, false, true, true]);
   });
 
+  test("a track's titles and hearing-impaired flag are read, and are absent as null and false", () => {
+    const [named, plain] = streams([
+      {
+        Index: 0,
+        Type: "Subtitle",
+        Title: "Synthetic SDH",
+        DisplayTitle: "English - SDH - SUBRIP",
+        IsHearingImpaired: true,
+      },
+      { Index: 1, Type: "Audio" },
+    ]);
+    expect([named.title, named.displayTitle, named.isHearingImpaired]).toEqual([
+      "Synthetic SDH",
+      "English - SDH - SUBRIP",
+      true,
+    ]);
+    const [hostile] = streams([
+      {
+        Index: 0,
+        Type: "Audio",
+        Title: "Commentary\u202e hsilgnE",
+        DisplayTitle: "y".repeat(5000),
+      },
+    ]);
+    // Cleaned and capped as server text (serverText.trackTitle), never kept raw.
+    expect(hostile.title).toBe("Commentary hsilgnE");
+    expect(hostile.displayTitle?.length).toBe(128);
+    expect([plain.title, plain.displayTitle, plain.isHearingImpaired]).toEqual([
+      null,
+      null,
+      false,
+    ]);
+  });
+
   test.each([
     ["a track that is not an object", [5]],
     ["a numeric Codec", [{ Index: 0, Type: "Audio", Codec: 1 }]],
@@ -397,6 +431,12 @@ describe("streams", () => {
     ["a null IsExternal", [{ Index: 0, Type: "Subtitle", IsExternal: null }]],
     ["a numeric IsDefault", [{ Index: 0, Type: "Audio", IsDefault: 1 }]],
     ["a string IsForced", [{ Index: 0, Type: "Audio", IsForced: "no" }]],
+    ["a numeric Title", [{ Index: 0, Type: "Audio", Title: 1 }]],
+    ["a numeric DisplayTitle", [{ Index: 0, Type: "Audio", DisplayTitle: 1 }]],
+    [
+      "a null IsHearingImpaired",
+      [{ Index: 0, Type: "Subtitle", IsHearingImpaired: null }],
+    ],
     ["a bad field on a dropped track", [{ Type: "Data", Codec: 1 }]],
     ["a bad field on a track with no Index", [{ Type: "Audio", Width: "x" }]],
   ])("%s fails the whole answer as NotJellyfin", (_name, list) => {
