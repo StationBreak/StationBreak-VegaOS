@@ -97,7 +97,12 @@ class FakeEngine implements StreamEngine {
     this.listeners.push(listener);
   }
 
+  private destroyed = false;
+
+  /** Idempotent, as the real engine is: only the first call is logged. */
   async destroy(): Promise<void> {
+    if (this.destroyed) return;
+    this.destroyed = true;
     this.log.push(`e${this.id}.destroy`);
   }
 
@@ -120,6 +125,7 @@ function setup(
   const drawn: (FakePlayer | null)[] = [];
   const errors: PlayerErrorKind[] = [];
   let plays = 0;
+  let engineThrows = false;
   const config: FakeConfig = {
     failInit: options.failInit ?? false,
     failDeinit: options.failDeinit ?? false,
@@ -135,6 +141,8 @@ function setup(
     },
     createEngine: (player, _source) => {
       log.push(`p${player.id}.engine`);
+      if (engineThrows)
+        throw new Error("boom https://a.example/x?api_key=SECRET");
       const engine = new FakeEngine(engines.length + 1, log, config);
       engines.push(engine);
       return engine;
@@ -171,6 +179,9 @@ function setup(
     drawn,
     errors,
     plays: () => plays,
+    breakEngine: (broken: boolean) => {
+      engineThrows = broken;
+    },
     holdLoad: () => {
       let release!: () => void;
       config.loadGate = new Promise<void>((resolve) => (release = resolve));
@@ -271,6 +282,49 @@ describe("PlayerController", () => {
       t.log.indexOf("p1.deinitialize"),
     );
     expect(t.players[0].listenerCount()).toBe(0);
+  });
+
+  it("reports an engine that throws on creation as a player error, and keeps working after it", async () => {
+    const t = setup();
+    t.breakEngine(true);
+    t.controller.start(t.target());
+    await settle();
+    expect(t.errors).toEqual(["player"]);
+    // The chain is not stuck: a stop releases that player, and the next tune plays.
+    await t.controller.stop();
+    expect(t.log).toContain("p1.deinitialize");
+    t.breakEngine(false);
+    t.controller.start(t.target());
+    await settle();
+    expect(t.log).toContain("e1.load 0");
+    expect(t.errors).toEqual(["player"]);
+  });
+
+  it("destroys a loading engine as soon as stop is called, not when the chain reaches the stop", async () => {
+    const t = setup();
+    const release = t.holdLoad();
+    t.controller.start(t.target());
+    await settle();
+    expect(t.log).toContain("e1.load 0");
+    void t.controller.stop();
+    // The load is still held, so the chain has not reached the stop's release yet.
+    expect(t.log).toContain("e1.destroy");
+    expect(t.log).not.toContain("p1.deinitialize");
+    release();
+    await settle();
+    expect(t.log).toContain("p1.deinitialize");
+  });
+
+  it("does not destroy a playing tune's engine early: a stop releases it in the documented order", async () => {
+    const t = setup();
+    t.controller.start(t.target());
+    await settle();
+    t.log.length = 0;
+    await t.controller.stop();
+    expect(t.log.indexOf("p1.pause")).toBeLessThan(t.log.indexOf("e1.destroy"));
+    expect(t.log.indexOf("e1.destroy")).toBeLessThan(
+      t.log.indexOf("p1.deinitialize"),
+    );
   });
 
   it("destroys the engine on a stop while its load is pending, and reports nothing when it resolves", async () => {

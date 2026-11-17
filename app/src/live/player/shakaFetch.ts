@@ -14,6 +14,50 @@ import type { StreamFetch, StreamResponse } from "../streamFetch";
 /** The part of Shaka's request the plugin reads. */
 export interface ShakaRequestLike {
   readonly uris: readonly string[];
+  /** Shaka's own request headers: never sent, only looked at for a byte range (see below). */
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+/** Shaka's `shaka.net.NetworkingEngine.RequestType.MANIFEST`: a playlist (HLS master and media playlists alike). */
+export const MANIFEST_REQUEST = 0;
+
+/** The longest segment a playlist may name (a server's target duration is a few seconds; this is generous). */
+export const MAX_SEGMENT_DURATION_MS = 60_000;
+/** The most segments in one playlist: 20 000 of 3 s is over 16 hours. A longer list is not one this app plays. */
+export const MAX_SEGMENTS = 20_000;
+/** The most lines a playlist may have: a few per segment (#EXTINF, the URI, an odd tag) and a header. */
+export const MAX_PLAYLIST_LINES = 4 * MAX_SEGMENTS + 64;
+
+const EXTINF = /^#EXTINF:\s*([^,\s]*)/;
+
+/**
+ * Whether a playlist is within what this app plays: at most MAX_PLAYLIST_LINES lines and MAX_SEGMENTS segments, each
+ * segment's duration a number from 0 to MAX_SEGMENT_DURATION_MS. Shaka itself bounds none of these, and a playlist of
+ * hundreds of thousands of tiny entries (8 MiB of them fit under the client's cap) would exhaust a 1 GB device.
+ */
+export function playlistWithinLimits(data: ArrayBuffer): boolean {
+  const bytes = new Uint8Array(data);
+  let lines = 1;
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] === 10 && ++lines > MAX_PLAYLIST_LINES) return false;
+  }
+  let segments = 0;
+  for (const line of new TextDecoder().decode(bytes).split("\n")) {
+    const match = EXTINF.exec(line.trim());
+    if (match === null) continue;
+    if (++segments > MAX_SEGMENTS) return false;
+    const ms = Number(match[1]) * 1000;
+    if (!Number.isFinite(ms) || ms < 0 || ms > MAX_SEGMENT_DURATION_MS) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Whether Shaka asks for part of a resource. The app's fetch cannot send a range, so such a request is refused. */
+function asksForRange(request: ShakaRequestLike): boolean {
+  const headers = request.headers ?? {};
+  return Object.keys(headers).some((name) => name.toLowerCase() === "range");
 }
 
 /** What the plugin resolves with: Shaka's `shaka.extern.Response` shape. */
@@ -39,7 +83,7 @@ export type ShakaFailure =
   | { readonly kind: "status"; readonly status: number }
   /** No answer: no connection, timeout, a body that could not be read. */
   | { readonly kind: "network" }
-  /** Refused before sending: another origin, or not http(s). */
+  /** Refused: another origin, not http(s) or a byte range (before sending), or a playlist past the limits. */
   | { readonly kind: "refused" }
   /** The operation was aborted. */
   | { readonly kind: "aborted" };
@@ -59,10 +103,11 @@ export interface ShakaFetchDeps {
   readonly error: (failure: ShakaFailure) => Error;
 }
 
-/** Shaka's scheme plugin signature, first two parameters (the rest are ignored). */
+/** Shaka's scheme plugin signature, first three parameters (the rest are ignored). */
 export type ShakaSchemePlugin = (
   uri: string,
   request: ShakaRequestLike,
+  requestType?: number,
 ) => AbortableLike<ShakaResponseLike>;
 
 /** An absolute http(s) URL's `scheme://authority`, and nothing after it. */
@@ -90,8 +135,10 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
       nothingToDrop,
     );
 
-  return (uri, request) => {
+  return (uri, request, requestType) => {
     if (allowed === null || httpOrigin(uri) !== allowed) return refuse();
+    // A byte range would be fetched as the whole resource, again and again: refused rather than amplified.
+    if (asksForRange(request)) return refuse();
 
     // Per call: aborting one request must not touch another.
     let aborted = false;
@@ -118,6 +165,9 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
         throw deps.error(aborted ? { kind: "aborted" } : { kind: "network" });
       }
       if (aborted) throw deps.error({ kind: "aborted" });
+      if (requestType === MANIFEST_REQUEST && !playlistWithinLimits(data)) {
+        throw deps.error({ kind: "refused" });
+      }
 
       return {
         uri,

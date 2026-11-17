@@ -87,6 +87,9 @@ export class PlayerController<P extends PlayerLike> {
   // The engine playing the current tune, once one has been made (#124, #127).
   private engine: StreamEngine | null = null;
 
+  // The engine whose `load` is in progress, if any: what `interrupt` destroys.
+  private loading: StreamEngine | null = null;
+
   // Every listener `play` put on the player for the current tune, so `release` can take them back (#124).
   private tuneListeners: Array<[string, () => void]> = [];
 
@@ -100,16 +103,41 @@ export class PlayerController<P extends PlayerLike> {
   /** Plays `target`, replacing whatever plays now. */
   start(target: HlsTarget): void {
     const run = ++this.generation;
+    this.interrupt();
     this.job = this.job
       .then(() => this.release())
-      .then(() => this.play(run, target));
+      .then(() => this.play(run, target))
+      .catch((e: unknown) => {
+        // Anything a tune throws (the platform, the engine's setup) ends that tune, reported once, and never the chain:
+        // a rejected chain would skip every later release and leave the player playing.
+        trace("play:threw", errorClass(e));
+        if (this.generation === run) this.deps.onError("player");
+      });
   }
 
-  /** Stops the feed and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
+  /** Stops the tune and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
   stop(): Promise<void> {
     this.generation++;
-    this.job = this.job.then(() => this.release());
+    this.interrupt();
+    this.job = this.job
+      .then(() => this.release())
+      .catch(() => {
+        // `release` drops the player whatever fails; nothing to report, and the chain must go on.
+      });
     return this.job;
+  }
+
+  /**
+   * Destroys the engine of a load still in progress at once, outside the job chain, so it (and its retries) stops
+   * fetching now rather than when its turn in the chain comes; `release` then finds it destroyed already. A tune that
+   * has loaded is idle in the chain, so its release runs at once, in the documented order.
+   */
+  private interrupt(): void {
+    const engine = this.loading;
+    if (engine === null) return;
+    engine.destroy().catch(() => {
+      // An engine's destroy never rejects; nothing to report if one did.
+    });
   }
 
   /**
@@ -338,7 +366,9 @@ export class PlayerController<P extends PlayerLike> {
       if (!stale()) this.deps.onError(failure.kind);
     });
     trace("play:load", undefined, Math.round(target.startOffsetMs));
+    this.loading = engine;
     const failure = await engine.load(target.startOffsetMs / 1000);
+    if (this.loading === engine) this.loading = null;
     if (stale()) return;
     if (failure !== null) {
       trace("play:loadfailed", failure.kind, failure.code ?? undefined);

@@ -145,7 +145,10 @@ export function shakaErrorFor(failure: ShakaFailure): Error {
 }
 
 /** One numeric field of a thrown value, or null when it has none (the value may be anything at all). */
-function readNumber(value: unknown, field: "code" | "category"): number | null {
+function readNumber(
+  value: unknown,
+  field: "code" | "category" | "severity",
+): number | null {
   if (typeof value !== "object" || value === null) return null;
   try {
     const read = (value as Record<string, unknown>)[field];
@@ -176,7 +179,6 @@ function prepareShaka(player: object): void {
     setShakaMediaElement(player);
     return;
   }
-  prepared = true;
   // The platform's globals first: the vendored bundle reads them as soon as it is used.
   installShakaGlobals();
   // Before the polyfills, so their support probes see the real player and not a fresh, inert object.
@@ -185,6 +187,8 @@ function prepareShaka(player: object): void {
   // Amazon's integration turns off the JavaScript caption parsers: the platform's decoders do that work instead.
   shaka.media.ClosedCaptionParser.unregisterParser("video/mp4");
   shaka.media.ClosedCaptionParser.unregisterParser("video/mp2t");
+  // Only once all of that is done: a throw above leaves the next tune to try again, not to run half set up.
+  prepared = true;
 }
 
 /** Points Shaka's fetches at the app's own fetcher, for the playlist's origin only. */
@@ -242,7 +246,16 @@ export function createShakaEngine(
 
   // Added once, right after Shaka made the player: from here on, a failure Shaka reports itself reaches the app.
   shakaPlayer?.addEventListener("error", (event) => {
-    if (!destroyed) report(failureOf(event.detail));
+    if (destroyed) return;
+    // A RECOVERABLE error is one Shaka retries itself: the picture may well go on, so it is not the tune's failure.
+    // Without a severity it is treated as critical.
+    if (
+      readNumber(event.detail, "severity") ===
+      shaka.util.Error.Severity.RECOVERABLE
+    ) {
+      return;
+    }
+    report(failureOf(event.detail));
   });
 
   const load = async (startSeconds: number): Promise<EngineFailure | null> => {

@@ -8,7 +8,13 @@ import type {
   ShakaRequestLike,
   ShakaSchemePlugin,
 } from "./shakaFetch";
-import { httpOrigin, makeShakaFetch } from "./shakaFetch";
+import {
+  MAX_PLAYLIST_LINES,
+  MAX_SEGMENTS,
+  httpOrigin,
+  makeShakaFetch,
+  playlistWithinLimits,
+} from "./shakaFetch";
 
 /** The playlist Shaka is loading; requests may only go to its origin. */
 const PLAYLIST = "https://a.example:8096/x?y";
@@ -323,5 +329,54 @@ describe("makeShakaFetch", () => {
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].init.headers).toBe(HEADERS);
     expect(Object.keys(h.calls[0].init)).toEqual(["headers"]);
+  });
+});
+
+describe("the playlist limits", () => {
+  const bytes = (text: string): ArrayBuffer =>
+    new TextEncoder().encode(text).buffer as ArrayBuffer;
+  const list = (n: number, duration = "4.0"): string =>
+    "#EXTM3U\n" +
+    Array.from(
+      { length: n },
+      (_, i) => `#EXTINF:${duration},\nseg${i}.mp4`,
+    ).join("\n");
+
+  it("accepts a playlist within them", () => {
+    expect(playlistWithinLimits(bytes(list(3)))).toBe(true);
+    expect(playlistWithinLimits(bytes(list(MAX_SEGMENTS)))).toBe(true);
+    expect(playlistWithinLimits(bytes(list(1, "60.000000")))).toBe(true);
+    expect(playlistWithinLimits(bytes(list(1, "0")))).toBe(true);
+  });
+
+  it("refuses too many segments, too many lines, or a duration that is not 0 to 60 s", () => {
+    expect(playlistWithinLimits(bytes(list(MAX_SEGMENTS + 1)))).toBe(false);
+    expect(playlistWithinLimits(bytes("\n".repeat(MAX_PLAYLIST_LINES)))).toBe(
+      false,
+    );
+    for (const duration of ["60.001", "-1", "NaN", "abc", "1e9", "Infinity"]) {
+      expect(playlistWithinLimits(bytes(list(1, duration)))).toBe(false);
+    }
+  });
+
+  it("refuses a manifest answer past the limits, but leaves segments alone", async () => {
+    const big = bytes(list(MAX_SEGMENTS + 1));
+    const h = harness(PLAYLIST, () => Promise.resolve(okResponse(big)));
+    const manifest = await rejected(h.plugin(URI, REQUEST, 0).promise);
+    expect(manifest.failure).toEqual({ kind: "refused" });
+    const segment = await h.plugin(URI, REQUEST, 1).promise;
+    expect(segment.data).toBe(big);
+  });
+
+  it("refuses a request for a byte range before fetching", async () => {
+    const h = harness(PLAYLIST, () => Promise.resolve(okResponse(DATA)));
+    for (const name of ["Range", "range"]) {
+      const error = await rejected(
+        h.plugin(URI, { uris: [URI], headers: { [name]: "bytes=0-99" } })
+          .promise,
+      );
+      expect(error.failure).toEqual({ kind: "refused" });
+    }
+    expect(h.calls).toHaveLength(0);
   });
 });

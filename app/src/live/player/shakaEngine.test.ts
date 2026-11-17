@@ -578,6 +578,21 @@ describe("onError", () => {
     expect(second).toEqual([{ kind: "stream", code: 1002 }]);
   });
 
+  it("ignores an error Shaka will retry itself, and reports a critical one or one with no severity", () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+    const seen: EngineFailure[] = [];
+    engine.onError((failure) => seen.push(failure));
+
+    currentPlayer().emitError({ code: 1001, category: 1, severity: 1 });
+    expect(seen).toEqual([]);
+    currentPlayer().emitError({ code: 1002, category: 1, severity: 2 });
+    currentPlayer().emitError({ code: 3016, category: 3 });
+    expect(seen).toEqual([
+      { kind: "stream", code: 1002 },
+      { kind: "player", code: 3016 },
+    ]);
+  });
+
   it("stops reporting once the engine is destroyed", async () => {
     const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
     const seen: EngineFailure[] = [];
@@ -610,5 +625,31 @@ describe("destroy", () => {
     await expect(engine.destroy()).resolves.toBeUndefined();
     expect(state.steps).toEqual(["destroy"]);
     expect(setMediaElement).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("a first setup that throws", () => {
+  it("is tried again in full by the next engine, not left half done", () => {
+    jest.isolateModules(() => {
+      /* eslint-disable @typescript-eslint/no-var-requires */
+      const fresh = require("../../vendor/shaka/shaka-player.hls")
+        .default as MockShaka;
+      const globals = require("./shakaGlobals") as {
+        installShakaGlobals: jest.Mock;
+      };
+      const engine = require("./shakaEngine") as {
+        createShakaEngine: typeof createShakaEngine;
+      };
+      /* eslint-enable @typescript-eslint/no-var-requires */
+      fresh.polyfill.installAll.mockImplementationOnce(() => {
+        throw new Error("polyfill failed");
+      });
+      expect(() =>
+        engine.createShakaEngine(MEDIA_ELEMENT, quietSource()),
+      ).toThrow();
+      engine.createShakaEngine(MEDIA_ELEMENT, quietSource());
+      expect(globals.installShakaGlobals).toHaveBeenCalledTimes(2);
+      expect(fresh.polyfill.installAll).toHaveBeenCalledTimes(2);
+    });
   });
 });
