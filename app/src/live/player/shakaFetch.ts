@@ -259,6 +259,28 @@ export interface ShakaFetchDeps {
   readonly error: (failure: ShakaFailure) => Error;
 }
 
+// A Jellyfin subtitle file's path ends in `Stream.vtt` (HlsUrls.subtitle).
+const SUBTITLE_FILE = /\/stream\.vtt$/i;
+
+/**
+ * Whether a segment request is for a subtitle file, so it gets the subtitle cap: the tune's subtitle URL exactly, or,
+ * failing closed if Shaka ever passes it on changed (case, encoding, a query), any request for a `Stream.vtt` path.
+ */
+function isSubtitleRequest(
+  uri: string,
+  subtitleUrl: string | undefined,
+): boolean {
+  if (uri === subtitleUrl) return true;
+  const path = uri.split(/[?#]/, 1)[0];
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // A path that does not decode is matched as it is.
+  }
+  return SUBTITLE_FILE.test(path) || SUBTITLE_FILE.test(decoded);
+}
+
 /** Shaka's scheme plugin signature, first three parameters (the rest are ignored). */
 export type ShakaSchemePlugin = (
   uri: string,
@@ -327,7 +349,9 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
         response = await deps.fetch(uri, {
           headers: deps.headers,
           playlist: requestType === MANIFEST_REQUEST,
-          subtitle: requestType === SEGMENT_REQUEST && uri === deps.subtitleUrl,
+          subtitle:
+            requestType === SEGMENT_REQUEST &&
+            isSubtitleRequest(uri, deps.subtitleUrl),
         });
       } catch {
         // The platform's message could hold the URL. A request that failed after an abort was aborted, not lost.

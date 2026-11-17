@@ -197,6 +197,21 @@ describe("makeShakaFetch", () => {
     ]);
   });
 
+  it("caps a subtitle path even when the URI differs from the tune's subtitle URL, failing closed", async () => {
+    const h = harness(
+      PLAYLIST,
+      () => Promise.resolve(okResponse(DATA)),
+      `${URI}.vtt`,
+    );
+    const base = new URL(URI).origin;
+    await h.plugin(`${base}/Videos/x/s/Subtitles/3/0/STREAM.VTT`, REQUEST)
+      .promise;
+    await h.plugin(`${base}/Videos/x/s/Subtitles/3/0/Stream%2Evtt?x=1`, REQUEST)
+      .promise;
+    await h.plugin(`${base}/Videos/x/hls1/main/0.mp4`, REQUEST).promise;
+    expect(h.calls.map((c) => c.init.subtitle)).toEqual([true, true, false]);
+  });
+
   it("fetches a same-origin uri through the app's fetch and answers Shaka's shape", async () => {
     const h = harness(PLAYLIST, () => Promise.resolve(okResponse(DATA)));
 

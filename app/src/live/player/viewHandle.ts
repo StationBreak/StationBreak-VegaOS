@@ -39,9 +39,11 @@ export class ViewHandle<P> {
   }
 
   private giveTo(player: P, handle: string): void {
+    // Recorded first: the platform may keep the handle even when the call then throws, and it is taken back on release.
+    if (this.given !== null && this.given !== handle) this.takeFrom(player);
+    this.given = handle;
     try {
       this.give(player, handle);
-      this.given = handle;
     } catch {
       // The platform's message is not kept.
     }

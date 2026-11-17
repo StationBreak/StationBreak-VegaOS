@@ -376,8 +376,10 @@ export function createShakaEngine(
         startSeconds,
         PLAYLIST_MIME_TYPE,
       );
-      if (source.subtitle !== undefined) {
-        await showSubtitle(shakaPlayer, source.subtitle);
+      // Not awaited: the picture never waits on the subtitle (#88). It is added only to an engine still in use.
+      const subtitle = source.subtitle;
+      if (subtitle !== undefined && !destroyed) {
+        void showSubtitle(shakaPlayer, subtitle);
       }
       return null;
     } catch (e) {

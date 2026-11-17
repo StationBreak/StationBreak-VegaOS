@@ -1,6 +1,7 @@
-// The Vega media package's own logging, turned down (#88, #149). The package prints at WARN in release builds: among
-// other things every subtitle cue it renders, with its text (TimeMarchesOnAlgo, `renderActiveCues`), and a text track's
-// URI. That is the library's text, which the app never logs (CONVENTIONS.md). Its level lives in `LogUtil`, which every
+// The Vega media package's own logging, turned down (#88, #149). Its release level is INFO (`W3CMEDIA_LOG_LEVEL`), at
+// which `TextTrackImpl` logs a text track's URI; at DEBUG it logs every subtitle cue with its text (TimeMarchesOnAlgo,
+// VTTCue, TextTrackCueListImpl), and a debug build starts at DEBUG. None of its ERROR lines carries a URL or cue text,
+// so ERROR is the most it may keep. That is the library's text, which the app never logs (CONVENTIONS.md). Its level lives in `LogUtil`, which every
 // new player resets in its constructor (`initializeLogging`), so it is set again after each player is made.
 //
 // `dist/LogUtils` is not in the package's index, but it is one of the system modules the OS bundle provides
@@ -19,7 +20,7 @@ const ERROR = 1;
 
 /**
  * Sets the media package's log level to NONE in release builds and ERROR in debug builds, and answers whether it holds
- * (at most ERROR, so no WARN line with cue text is printed). Never throws.
+ * (at most ERROR, so no line with a URI or cue text is printed). Never throws.
  */
 export function quietPlatformLogs(debugBuild: boolean = __DEV__): boolean {
   try {

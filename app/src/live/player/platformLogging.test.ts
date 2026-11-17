@@ -1,7 +1,7 @@
 import { quietPlatformLogs } from "./platformLogging";
 
 // The real `LogUtil` of the media package (plain JavaScript, loadable under Jest): the level it is left at is the
-// guarantee that no WARN line with a subtitle cue's text is printed.
+// guarantee that no INFO line with a text track's URI and no DEBUG line with a cue's text is printed.
 const { LogUtil } = jest.requireActual<{
   readonly LogUtil: { getLogLevel(): number; setLogLevel(level: number): void };
 }>("@amazon-devices/react-native-w3cmedia/dist/LogUtils");
