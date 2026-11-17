@@ -60,6 +60,10 @@ const REVIEWED: Record<string, string> = {
   '"flip:press", "notuned"': "fixed words",
   '"flip:press", shown === null || shown === undefined ? "none" : "shown", shown ?? undefined':
     "fixed words and a channel number the app assigns",
+  '"tv:key", seen === null ? "other" : seen.toLowerCase(), event.eventKeyAction':
+    "fixed words, a picture key (enum) and the key action (0 or 1)",
+  '"tv:threw", errorClass(e)': "an error's class name",
+  '"play:positionthrew", errorClass(e)': "an error's class name",
   '"kmc", "echo"': "fixed words",
   '"kmc", "ignored"': "fixed words",
   '"kmc", command': "a media control command (enum)",

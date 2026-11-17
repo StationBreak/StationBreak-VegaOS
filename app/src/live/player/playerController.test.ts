@@ -238,6 +238,19 @@ describe("PlayerController", () => {
     expect(t.controller.positionMs()).toBe(12346);
   });
 
+  it("has no position, and does not throw, when the player's position getter throws", async () => {
+    const t = setup();
+    t.controller.start(t.target(5000));
+    await settle();
+    Object.defineProperty(t.players[0], "currentTime", {
+      configurable: true,
+      get() {
+        throw new TypeError("synthetic");
+      },
+    });
+    expect(t.controller.positionMs()).toBeNull();
+  });
+
   it("reports a load failure as its kind and does not play", async () => {
     const stream = setup({ loadFailure: { kind: "stream", code: 1001 } });
     stream.controller.start(stream.target());
