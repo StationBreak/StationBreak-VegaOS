@@ -24,6 +24,14 @@ export function setShakaMediaElement(player: unknown): void {
 }
 
 /**
+ * Lets go of `player` as the video element, if it still is the one: a slow teardown of an old tune must not clear the
+ * element the next tune has set meanwhile.
+ */
+export function releaseShakaMediaElement(player: unknown): void {
+  if (mediaElement === player) mediaElement = null;
+}
+
+/**
  * What `document.createElement(tag)` answers. Only "video" is the player; any other tag (Shaka also makes "source",
  * "track", "div" and "span" elements and sets their `src` and text) gets a fresh, inert object, so Shaka's settings on
  * one of those are not the player's. (In src= mode Shaka appends a "track" to the player; the app uses MSE mode and
@@ -46,7 +54,6 @@ let installed = false;
 /** Installs the globals once; later calls do nothing. */
 export function installShakaGlobals(): void {
   if (installed) return;
-  installed = true;
   // React Native's `window` is the global object (Libraries/Core/setUpGlobals.js), so every name set here is set for
   // the whole app. Only the names the Shaka bundle reads are set. Set outright, as no React Native global has them:
   // `document`, `MediaSource`, `VTTCue`, `HTMLMediaElement`, and on `navigator` `requestMediaKeySystemAccess`,
@@ -103,4 +110,6 @@ export function installShakaGlobals(): void {
   nav.requestMediaKeySystemAccess = requestMediaKeySystemAccess;
   nav.mediaCapabilities = { decodingInfo };
   nav.userAgent = "AFTCA001";
+  // Last: a throw above leaves the next call to install again, not to find half the globals set.
+  installed = true;
 }

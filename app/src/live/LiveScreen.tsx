@@ -94,17 +94,12 @@ const CARD_TEXT = {
   none: "Playback isn't available for this channel yet.",
   stream: "This channel can't be played right now.",
   player: "The player stopped. Try another channel.",
-  audio: "This device can't play streams that have sound.",
-  audioDebug:
-    "This stream has sound, and the virtual device has no audio output. Use a stream with no audio track.",
   offAir: "Off air.",
   slate: "Station break. Back soon.",
 } as const;
 
-function cardFor(kind: PlayerErrorKind, debugBuild: boolean): Status {
-  const text =
-    kind === "audio" && debugBuild ? CARD_TEXT.audioDebug : CARD_TEXT[kind];
-  return { kind: "card", text };
+function cardFor(kind: PlayerErrorKind): Status {
+  return { kind: "card", text: CARD_TEXT[kind] };
 }
 
 interface Banner {
@@ -188,8 +183,8 @@ export function LiveScreen(props: LiveScreenProps) {
     controller.current = new PlayerController<VideoPlayer>({
       platform: w3cPlatform,
       // A new player per tune (#124): keeping one and switching its source froze the app for minutes on the stick by the
-      // 8th tune. Each old player instead ends its stream, is deinitialised, and gets a moment to be freed before the
-      // next one is made.
+      // 8th tune. Each old player's engine (Shaka) is destroyed, the player is deinitialised, and it gets a moment to be
+      // freed before the next one is made.
       releaseSettleMs: RELEASE_SETTLE_MS,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
@@ -199,7 +194,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Tuning the same channel again is a retry.
         airing.current = null;
         reporting.current?.failed();
-        setStatus(cardFor(kind, debugBuild));
+        setStatus(cardFor(kind));
       },
       onPlaying: () => {
         reporting.current?.playing();
@@ -258,11 +253,11 @@ export function LiveScreen(props: LiveScreenProps) {
           if (tuneToken.current !== token) return;
           airing.current = null;
           transport.current = null;
-          setStatus(cardFor("stream", debugBuild));
+          setStatus(cardFor("stream"));
         },
       );
     },
-    [debugBuild],
+    [],
   );
 
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the

@@ -1,14 +1,14 @@
 import {
-  MediaSource,
   VideoPlayer,
   W3CLibPolyfill,
 } from "@amazon-devices/react-native-w3cmedia";
 import type { IComponentInstance } from "@amazon-devices/react-native-kepler";
-import type { MediaSourceLike, PlayerPlatform } from "./playerController";
+import type { PlayerPlatform } from "./playerController";
 import type { LiveMediaControlHandler } from "./liveMediaControls";
+import { createShakaEngine } from "./shakaEngine";
 
 // The one place that touches `@amazon-devices/react-native-w3cmedia` (2.3.5; MSE mode, as measured in
-// docs/spikes/vega-player.md). Compiled only: it needs the device or the virtual device to run.
+// docs/spikes/vega-player.md) and Shaka. Compiled only: it needs the device or the virtual device to run.
 
 let installed = false;
 
@@ -38,26 +38,13 @@ export function clearMediaControlTarget(
 export const w3cPlatform: PlayerPlatform<VideoPlayer> = {
   createPlayer: () => {
     if (!installed) {
-      // Makes `URL.createObjectURL(mediaSource)` work.
+      // Shaka attaches the media source through `URL.createObjectURL`, which this polyfill provides.
       W3CLibPolyfill.install();
       installed = true;
     }
     return new VideoPlayer();
   },
-  createMediaSource: () => new MediaSource() as unknown as MediaSourceLike,
-  createObjectUrl: (source) =>
-    (
-      URL as unknown as { createObjectURL(source: unknown): string }
-    ).createObjectURL(source),
-  revokeObjectUrl: (url) => {
-    try {
-      (
-        URL as unknown as { revokeObjectURL(url: string): void }
-      ).revokeObjectURL(url);
-    } catch {
-      // The polyfill may not track it; nothing else holds it.
-    }
-  },
+  createEngine: (player, source) => createShakaEngine(player, source),
   focusControls: (player) => {
     const target = controlsTarget;
     if (target === null) return;

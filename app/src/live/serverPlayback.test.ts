@@ -25,14 +25,13 @@ import {
   type RawTransport,
 } from "@stationbreak/jellyfin";
 import { createAppTransport, createMediaServer } from "../session/client";
-import { runFeeder } from "./player/hlsFeeder";
+import { makeShakaFetch, type ShakaFailure } from "./player/shakaFetch";
 import {
-  MAX_INIT_SEGMENT_BYTES,
-  MAX_PLAYLIST_BYTES,
   ServerPlaybackSource,
   type ServerMedia,
   type ServerPlaybackOptions,
 } from "./serverPlayback";
+import { MAX_PLAYLIST_BYTES } from "./streamFetch";
 
 const ITEM = "0123456789abcdef0123456789abcdef";
 const SERVER_ID = "fedcba9876543210fedcba9876543210";
@@ -103,44 +102,6 @@ function stubMedia(over: Partial<ServerMedia> = {}): {
   return { media, stopped, asked, urls };
 }
 
-function u32(n: number): number[] {
-  return [
-    Math.floor(n / 16_777_216) % 256,
-    Math.floor(n / 65_536) % 256,
-    Math.floor(n / 256) % 256,
-    n % 256,
-  ];
-}
-function box(type: string, ...parts: number[][]): number[] {
-  const body = parts.flat();
-  return [
-    ...u32(8 + body.length),
-    ...Array.from(type, (c) => c.charCodeAt(0)),
-    ...body,
-  ];
-}
-/** A synthetic init segment: High 4.1 video, and an AAC track when `withAudio`. */
-function initSegment(withAudio: boolean): ArrayBuffer {
-  const zeros = (n: number) => new Array<number>(n).fill(0);
-  const track = (entry: number[]) =>
-    box(
-      "trak",
-      box(
-        "mdia",
-        box("minf", box("stbl", box("stsd", zeros(4), u32(1), entry))),
-      ),
-    );
-  const video = box(
-    "avc1",
-    zeros(78),
-    box("avcC", [1, 0x64, 0x00, 0x29, 0xff, 0xe1, 0, 0]),
-  );
-  const audio = box("mp4a", zeros(28), box("esds", zeros(12)));
-  return new Uint8Array(
-    box("moov", track(video), ...(withAudio ? [track(audio)] : [])),
-  ).buffer;
-}
-
 function query(url: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const pair of url.split("?")[1].split("&")) {
@@ -151,7 +112,7 @@ function query(url: string): Map<string, string> {
 }
 
 describe("ServerPlaybackSource.describe", () => {
-  it("asks for the item and points the feeder at its master playlist on the session's origin, with no header", async () => {
+  it("asks for the item and points the player at its master playlist on the session's origin, with no header", async () => {
     const { media, asked } = stubMedia();
     const source = new ServerPlaybackSource(media, () => SESSION);
     const target = await source.describe(ITEM, 61_000);
@@ -172,7 +133,7 @@ describe("ServerPlaybackSource.describe", () => {
     expect(q.has("StartTimeTicks")).toBe(false);
   });
 
-  it("opens the buffer for the tracks the init segment really has, not for a guess", async () => {
+  it("never asks the player to start before the item's beginning", async () => {
     const { media } = stubMedia();
     const target = await new ServerPlaybackSource(
       media,
@@ -180,17 +141,6 @@ describe("ServerPlaybackSource.describe", () => {
     ).describe(ITEM, -5);
     if (target.kind !== "hlsMse") throw new Error("setup");
     expect(target.startOffsetMs).toBe(0);
-    const choose = target.sourceBufferType;
-    if (typeof choose !== "function") throw new Error("not chosen from init");
-    expect(choose(initSegment(false))).toEqual({
-      type: 'video/mp4; codecs="avc1.640029"',
-      hasAudio: false,
-    });
-    expect(choose(initSegment(true))).toEqual({
-      type: 'video/mp4; codecs="avc1.640029,mp4a.40.2"',
-      hasAudio: true,
-    });
-    expect(() => choose(new ArrayBuffer(3))).toThrow();
   });
 
   it("asks for audio like any stream: no request variant drops it", async () => {
@@ -376,8 +326,8 @@ async function fetcherOf(
   return target.fetch;
 }
 
-describe("the feeder's fetch", () => {
-  it("hands a segment on as the bytes it got, and refuses to read it as text", async () => {
+describe("the player's fetch", () => {
+  it("hands a segment on as the bytes it got", async () => {
     const { media } = stubMedia();
     const fetchIt = await fetcherOf(media, () => SESSION);
     const response = await fetchIt(`${ORIGIN}/Videos/${ITEM}/hls1/0.mp4`, {
@@ -387,10 +337,9 @@ describe("the feeder's fetch", () => {
     expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual(
       Array.from(BINARY),
     );
-    await expect(response.text()).rejects.toThrow();
   });
 
-  it("reads a playlist as text, under the small cap; a segment gets the client's own", async () => {
+  it("reads a playlist under the small cap; a segment gets the client's own", async () => {
     const caps: (number | undefined)[] = [];
     const text = new TextEncoder().encode("#EXTM3U\n");
     const { media } = stubMedia({
@@ -401,9 +350,12 @@ describe("the feeder's fetch", () => {
     });
     const fetchIt = await fetcherOf(media, () => SESSION);
     const playlist = await fetchIt(`${ORIGIN}/Videos/x/main.m3u8?a=1`, {
+      playlist: true,
       headers: {},
     });
-    expect(await playlist.text()).toBe("#EXTM3U\n");
+    expect(new TextDecoder().decode(await playlist.arrayBuffer())).toBe(
+      "#EXTM3U\n",
+    );
     await fetchIt(`${ORIGIN}/Videos/x/hls1/0.mp4?a=1`, { headers: {} });
     expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined]);
     // Jellyfin's media playlist for an 84-minute film measured 1,404,322 bytes, over the 1 MiB JSON cap.
@@ -413,7 +365,7 @@ describe("the feeder's fetch", () => {
     expect(MAX_PLAYLIST_BYTES).toBe(8 * 1024 * 1024);
   });
 
-  it("caps the init segment small: the feeder says which request it is", async () => {
+  it("caps a request by what the player says it is, not by its URL's suffix", async () => {
     const caps: (number | undefined)[] = [];
     const { media } = stubMedia({
       authorizedBytes: (_s, _u, o) => {
@@ -422,12 +374,12 @@ describe("the feeder's fetch", () => {
       },
     });
     const fetchIt = await fetcherOf(media, () => SESSION);
-    await fetchIt(`${ORIGIN}/Videos/x/hls1/main/-1.mp4`, {
+    await fetchIt(`${ORIGIN}/Videos/x/main.php?a=1`, {
       headers: {},
-      initSegment: true,
+      playlist: true,
     });
-    expect(caps).toEqual([MAX_INIT_SEGMENT_BYTES]);
-    expect(MAX_INIT_SEGMENT_BYTES).toBeLessThanOrEqual(1024 * 1024);
+    await fetchIt(`${ORIGIN}/Videos/x/main.m3u8?a=1`, { headers: {} });
+    expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined]);
   });
 
   it("reports a 404 and a 401 by status, and every other failure as a throw with no detail", async () => {
@@ -469,11 +421,11 @@ describe("the feeder's fetch", () => {
         }).media;
       const tooBig = await fetcherOf(answer([TOO_LARGE_CAUSE]), () => SESSION);
       await expect(
-        tooBig(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {} }),
+        tooBig(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {}, playlist: true }),
       ).rejects.toThrow();
       const broken = await fetcherOf(answer([]), () => SESSION);
       await expect(
-        broken(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {} }),
+        broken(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {}, playlist: true }),
       ).rejects.toThrow();
     } finally {
       spy.mockRestore();
@@ -593,29 +545,63 @@ describe("with the real client", () => {
     return new ServerPlaybackSource(media, () => session);
   }
 
+  /**
+   * Walks the stream the way the player does, through the app's real Shaka fetch plugin (its origin rule included):
+   * the master playlist, its first variant, the init segment, then the segments from the one holding the offset.
+   * Rejects with the plugin's failure on the first request that fails.
+   */
   async function feed(source: ServerPlaybackSource) {
     const target = await source.describe(ITEM, 6_500);
     if (target.kind !== "hlsMse") {
       throw new Error("setup");
     }
-    const appended: number[][] = [];
-    const outcome = await runFeeder({
+    const plugin = makeShakaFetch({
       fetch: target.fetch,
-      sink: {
-        append: (data) => {
-          appended.push(Array.from(new Uint8Array(data)));
-          return Promise.resolve();
-        },
-        endOfStream: () => undefined,
-      },
-      playlistUrl: target.playlistUrl,
       headers: target.headers,
-      startOffsetMs: target.startOffsetMs,
-      isCancelled: () => false,
-      bufferedAheadMs: () => 0,
-      sleep: () => Promise.resolve(),
+      playlistUrl: target.playlistUrl,
+      operation: (promise, onAbort) => ({ promise, abort: onAbort }),
+      error: (why: ShakaFailure) =>
+        Object.assign(new Error("fixed"), { failure: why }),
     });
-    return { outcome, appended };
+    // Shaka's request types: 0 a playlist, 1 a segment.
+    const get = async (uri: string, type = 1): Promise<ArrayBuffer> =>
+      (await plugin(uri, { uris: [uri] }, type).promise).data;
+    const text = async (uri: string): Promise<string> =>
+      new TextDecoder().decode(await get(uri, 0));
+    const uris = (body: string): string[] =>
+      body
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && !line.startsWith("#"));
+    const master = target.playlistUrl;
+    const variant = new URL(uris(await text(master))[0], master).toString();
+    const media = await text(variant);
+    const appended: number[][] = [];
+    const map = /#EXT-X-MAP:URI="([^"]+)"/.exec(media);
+    if (map !== null) {
+      appended.push(
+        Array.from(
+          new Uint8Array(await get(new URL(map[1], variant).toString())),
+        ),
+      );
+    }
+    let startMs = 0;
+    const lines = media.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const extinf = /^#EXTINF:([0-9.]+)/.exec(lines[i]);
+      if (extinf === null) continue;
+      const durationMs = Number(extinf[1]) * 1000;
+      const uri = lines[i + 1].trim();
+      if (startMs + durationMs > target.startOffsetMs) {
+        appended.push(
+          Array.from(
+            new Uint8Array(await get(new URL(uri, variant).toString())),
+          ),
+        );
+      }
+      startMs += durationMs;
+    }
+    return { outcome: "ended" as const, appended };
   }
 
   it("plays the init segment, then from the segment holding the offset, every request carrying the token only in its header", async () => {
@@ -651,8 +637,9 @@ describe("with the real client", () => {
   it("a playlist that climbs out of the item's folder reaches no other endpoint with the token", async () => {
     const transport = new Serving();
     transport.climbing = true;
+    // The client refuses the request off the item's video path; the plugin reports a fixed failure.
     await expect(feed(await setup(transport))).rejects.toMatchObject({
-      name: "FeederError",
+      failure: { kind: "network" },
     });
     // `/Users/Me` is the client's own binding call, not a byte fetch; no segment fetch may go there.
     expect(
@@ -662,12 +649,11 @@ describe("with the real client", () => {
     ).toEqual([]);
   });
 
-  it("a segment on another origin is never requested, and the feed fails with fixed text", async () => {
+  it("a segment on another origin is never requested, and the walk fails with a fixed refusal", async () => {
     const transport = new Serving();
     transport.evilSegment = true;
     await expect(feed(await setup(transport))).rejects.toMatchObject({
-      name: "FeederError",
-      kind: "format",
+      failure: { kind: "refused" },
     });
     expect(transport.seen.some((r) => r.url.includes("evil.example"))).toBe(
       false,

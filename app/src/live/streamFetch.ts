@@ -1,0 +1,27 @@
+// How a tune's playlist and segments are fetched. Each playback source supplies one (a signed-in server stream's
+// carries the session's token inside the Jellyfin client, so the app never holds it; the debug test stream uses the
+// platform's `fetch`), and Shaka fetches through it (player/shakaFetch.ts), to the playlist's origin only.
+
+/** An answer, as far as playback reads one. */
+export interface StreamResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+/** Fetches `url` with `headers`, which may hold a credential: never log either. */
+export type StreamFetch = (
+  url: string,
+  init: {
+    readonly headers: Readonly<Record<string, string>>;
+    /** A playlist, which the fetch caps at MAX_PLAYLIST_BYTES; anything else is a segment. */
+    readonly playlist?: boolean;
+  },
+) => Promise<StreamResponse>;
+
+/**
+ * The most of one HLS playlist read (8 MiB). Jellyfin's media playlist lists every segment of the whole item, each URL
+ * with its full query string: measured 1,404,322 bytes for an 84-minute film (about 830 bytes a segment), over the
+ * 1 MiB JSON body cap. 8 MiB holds an item of more than 8 hours at that rate.
+ */
+export const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;

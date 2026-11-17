@@ -32,6 +32,14 @@ const vendor = path.join(__dirname, "..", "..", "vendor", "shaka");
 const bundlePath = path.join(vendor, "shaka-player.hls.js");
 
 interface ShakaLike {
+  readonly net: {
+    readonly NetworkingEngine: {
+      readonly RequestType: {
+        readonly MANIFEST: number;
+        readonly SEGMENT: number;
+      };
+    };
+  };
   readonly Player: new () => {
     configure(config: object | string, value?: unknown): boolean;
     load(uri: string): Promise<unknown>;
@@ -92,6 +100,22 @@ describe("the vendored Shaka build", () => {
           m.installShakaGlobals();
           const shaka = jest.requireActual<ShakaLike>(bundlePath);
           const player = new shaka.Player();
+          // The fetch plugin's request types are this build's own numbers.
+          const { MANIFEST_REQUEST, SEGMENT_REQUEST } = jest.requireActual<{
+            MANIFEST_REQUEST: number;
+            SEGMENT_REQUEST: number;
+          }>("./shakaFetch");
+          expect(shaka.net.NetworkingEngine.RequestType.MANIFEST).toBe(
+            MANIFEST_REQUEST,
+          );
+          expect(shaka.net.NetworkingEngine.RequestType.SEGMENT).toBe(
+            SEGMENT_REQUEST,
+          );
+          // The app's own configuration is one this build knows, every key of it (a renamed key would fail every tune).
+          const { SHAKA_CONFIG } = jest.requireActual<{
+            SHAKA_CONFIG: object;
+          }>("./shakaEngine");
+          expect(player.configure(SHAKA_CONFIG)).toBe(true);
           // The unpatched build reports an unknown key through console.error.
           expect(player.configure({ notAKey: 1 })).toBe(false);
           expect(player.configure("streaming.notAKey", 1)).toBe(false);
@@ -262,7 +286,10 @@ describe("installShakaGlobals", () => {
         // Each is its own object.
         expect(doc.createElement(tag)).not.toBe(made);
       }
-      m.setShakaMediaElement(null);
+      // An old tune's release does not clear a newer tune's player.
+      m.releaseShakaMediaElement({ fake: "old player" });
+      expect(doc.createElement("video")).toBe(player);
+      m.releaseShakaMediaElement(player);
       expect(doc.createElement("video")).toBeNull();
       expect(doc.getElementsByTagName("video")).toEqual([]);
     });
@@ -331,6 +358,22 @@ describe("installShakaGlobals", () => {
         expect(typeof g.removeEventListener).toBe("function");
       },
     );
+  });
+
+  it("installs again in full after an install that threw partway", async () => {
+    const refusing = Object.defineProperty({}, "requestMediaKeySystemAccess", {
+      set: () => {
+        throw new Error("refused");
+      },
+    });
+    await withGlobals({ navigator: refusing }, (m) => {
+      expect(() => m.installShakaGlobals()).toThrow();
+      const nav: Record<string, unknown> = { product: "ReactNative" };
+      g.navigator = nav;
+      m.installShakaGlobals();
+      expect(nav.userAgent).toBe("AFTCA001");
+      expect(typeof nav.requestMediaKeySystemAccess).toBe("function");
+    });
   });
 });
 

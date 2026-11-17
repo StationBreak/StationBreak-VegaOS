@@ -1,29 +1,25 @@
-import type { FeederFetch } from "./hlsFeeder";
 import {
   PlayerController,
-  type MediaSourceLike,
   type PlayerLike,
   type PlayerPlatform,
 } from "./playerController";
 import type { PlaybackTarget } from "../playbackSource";
+import type { EngineFailure, StreamEngine } from "./streamEngine";
 
-// The fakes here take the place of the platform's player and media source, the way playerController.transport.test.ts's
-// do: enough of the shapes to let `start` reach a current player, with the feed failing at once so nothing else happens.
-// The player also records the surface calls in order with initialize/deinitialize, which is what #124 is about.
+// The fakes here take the place of the platform's player and engine, the way playerController.test.ts's do: enough of
+// the shapes to let `start` reach a current player, with the engine's load finishing at once so nothing else happens.
+// The player and the engine record their calls in one log, in order, which is what #124 is about.
 
 // A player without the optional surface methods, so the controller's calls through them stay safe. `FakePlayer` below
 // adds them and records what it is asked to do.
 class BarePlayer implements PlayerLike {
   currentTime = 0;
   buffered = { length: 0, end: () => 0 };
-  paused = false;
-  src = "";
-  // The surface calls and the lifecycle, in the order the controller made them.
-  readonly events: string[];
 
-  constructor(events: string[]) {
-    this.events = events;
-  }
+  constructor(
+    readonly id: number,
+    readonly events: string[],
+  ) {}
 
   initialize(): Promise<void> {
     this.events.push("initialize");
@@ -35,9 +31,7 @@ class BarePlayer implements PlayerLike {
     return Promise.resolve();
   }
 
-  pause(): void {
-    this.paused = true;
-  }
+  pause(): void {}
 
   play(): void {}
 
@@ -54,47 +48,60 @@ class FakePlayer extends BarePlayer {
   }
 }
 
-class FakeMediaSource implements MediaSourceLike {
-  readyState = "closed";
-  addEventListener(_type: "sourceopen", _listener: () => void): void {}
-  addSourceBuffer(_type: string): never {
-    throw new Error("the fake feed never appends");
-  }
-  endOfStream(): void {}
-}
+class FakeEngine implements StreamEngine {
+  constructor(
+    readonly id: number,
+    private readonly events: string[],
+  ) {}
 
-// The playlist is never there, so the feed stops at once; the controller still holds the player it made.
-const fetchFails: FeederFetch = async () => ({
-  ok: false,
-  status: 404,
-  text: () => Promise.resolve(""),
-  arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-});
+  load(_startSeconds: number): Promise<EngineFailure | null> {
+    return Promise.resolve(null);
+  }
+
+  onError(_listener: (failure: EngineFailure) => void): void {}
+
+  destroy(): Promise<void> {
+    this.events.push(`destroy-${this.id}`);
+    return Promise.resolve();
+  }
+}
 
 const target: Extract<PlaybackTarget, { kind: "hlsMse" }> = {
   kind: "hlsMse",
   playlistUrl: "http://test.invalid/s/media.m3u8",
   headers: {},
-  fetch: fetchFails,
-  sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
+  fetch: async () => {
+    throw new Error("the controller must not fetch");
+  },
   startOffsetMs: 0,
 };
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
 
-function setup() {
+function setup(options: { releaseSettleMs?: number } = {}) {
   const events: string[] = [];
+  let made = 0;
   const platform: PlayerPlatform<FakePlayer> = {
-    createPlayer: () => new FakePlayer(events),
-    createMediaSource: () => new FakeMediaSource(),
-    createObjectUrl: () => "blob:test",
+    createPlayer: () => {
+      const id = ++made;
+      events.push(`create-${id}`);
+      return new FakePlayer(id, events);
+    },
+    createEngine: (player, _source) => {
+      events.push(`engine-${player.id}`);
+      return new FakeEngine(player.id, events);
+    },
   };
   const controller = new PlayerController<FakePlayer>({
     platform,
-    sleep: () => Promise.resolve(),
+    sleep: (ms: number) => {
+      if (ms > 0) events.push(`sleep-${ms}`);
+      return Promise.resolve();
+    },
     onPlayer: () => undefined,
     onError: () => undefined,
     attachDelayMs: 0,
+    releaseSettleMs: options.releaseSettleMs,
   });
   return { controller, events };
 }
@@ -105,7 +112,12 @@ describe("PlayerController surface handles", () => {
     t.controller.attachSurface("h1");
     t.controller.start(target);
     await settle();
-    expect(t.events).toEqual(["initialize", "setSurfaceHandle:h1"]);
+    expect(t.events).toEqual([
+      "create-1",
+      "initialize",
+      "setSurfaceHandle:h1",
+      "engine-1",
+    ]);
   });
 
   it("gives a surface attached after start to the current player", async () => {
@@ -113,7 +125,12 @@ describe("PlayerController surface handles", () => {
     t.controller.start(target);
     await settle();
     t.controller.attachSurface("h1");
-    expect(t.events).toEqual(["initialize", "setSurfaceHandle:h1"]);
+    expect(t.events).toEqual([
+      "create-1",
+      "initialize",
+      "engine-1",
+      "setSurfaceHandle:h1",
+    ]);
   });
 
   it("clears the surface before releasing the player on stop", async () => {
@@ -123,9 +140,12 @@ describe("PlayerController surface handles", () => {
     await settle();
     await t.controller.stop();
     expect(t.events).toEqual([
+      "create-1",
       "initialize",
       "setSurfaceHandle:h1",
+      "engine-1",
       "clearSurfaceHandle:h1",
+      "destroy-1",
       "deinitialize",
     ]);
   });
@@ -138,12 +158,17 @@ describe("PlayerController surface handles", () => {
     t.controller.start(target);
     await settle();
     expect(t.events).toEqual([
+      "create-1",
       "initialize",
       "setSurfaceHandle:h1",
+      "engine-1",
       "clearSurfaceHandle:h1",
+      "destroy-1",
       "deinitialize",
+      "create-2",
       "initialize",
       "setSurfaceHandle:h1",
+      "engine-2",
     ]);
   });
 
@@ -154,27 +179,41 @@ describe("PlayerController surface handles", () => {
     await settle();
     t.controller.detachSurface("h1");
     expect(t.events).toEqual([
+      "create-1",
       "initialize",
       "setSurfaceHandle:h1",
+      "engine-1",
       "clearSurfaceHandle:h1",
     ]);
     t.controller.start(target);
     await settle();
     expect(t.events).toEqual([
+      "create-1",
       "initialize",
       "setSurfaceHandle:h1",
+      "engine-1",
       "clearSurfaceHandle:h1",
+      "destroy-1",
       "deinitialize",
+      "create-2",
       "initialize",
+      "engine-2",
     ]);
   });
 
   it("works with a player that has no surface methods", async () => {
     const events: string[] = [];
+    let made = 0;
     const platform: PlayerPlatform<BarePlayer> = {
-      createPlayer: () => new BarePlayer(events),
-      createMediaSource: () => new FakeMediaSource(),
-      createObjectUrl: () => "blob:test",
+      createPlayer: () => {
+        const id = ++made;
+        events.push(`create-${id}`);
+        return new BarePlayer(id, events);
+      },
+      createEngine: (player, _source) => {
+        events.push(`engine-${player.id}`);
+        return new FakeEngine(player.id, events);
+      },
     };
     const controller = new PlayerController<BarePlayer>({
       platform,
@@ -187,140 +226,33 @@ describe("PlayerController surface handles", () => {
     controller.start(target);
     await settle();
     await controller.stop();
-    expect(events).toEqual(["initialize", "deinitialize"]);
-  });
-});
-
-describe("PlayerController object URLs (#124)", () => {
-  it("revokes each player's media source URL once it is dropped, not the next player's", async () => {
-    const revoked: string[] = [];
-    let made = 0;
-    const players: { deinit: () => void }[] = [];
-    const platform = {
-      createPlayer: () => {
-        const p = {
-          currentTime: 0,
-          buffered: { length: 0, end: () => 0 },
-          src: "",
-          initialize: () => Promise.resolve(),
-          deinitialize: () => Promise.resolve(),
-          pause: () => undefined,
-          play: () => undefined,
-          addEventListener: () => undefined,
-        };
-        players.push({ deinit: () => undefined });
-        return p;
-      },
-      createMediaSource: () => ({
-        readyState: "closed",
-        addEventListener: () => undefined,
-        addSourceBuffer: (): never => {
-          throw new Error("never appends");
-        },
-        endOfStream: () => undefined,
-      }),
-      createObjectUrl: () => `blob:test-${++made}`,
-      revokeObjectUrl: (url: string) => revoked.push(url),
-    };
-    const controller = new PlayerController({
-      platform,
-      sleep: () => Promise.resolve(),
-      onPlayer: () => undefined,
-      onError: () => undefined,
-      attachDelayMs: 0,
-    });
-    const target = {
-      kind: "hlsMse" as const,
-      playlistUrl: "http://test.invalid/s/media.m3u8",
-      headers: {},
-      fetch: async () => ({
-        ok: false,
-        status: 404,
-        text: () => Promise.resolve(""),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-      }),
-      sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
-      startOffsetMs: 0,
-    };
-    controller.start(target);
-    await new Promise((r) => setTimeout(r, 20));
-    controller.start(target);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(revoked).toEqual(["blob:test-1"]);
-    controller.stop();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(revoked).toEqual(["blob:test-1", "blob:test-2"]);
-    expect(players.length).toBe(2);
+    expect(events).toEqual([
+      "create-1",
+      "initialize",
+      "engine-1",
+      "destroy-1",
+      "deinitialize",
+    ]);
   });
 });
 
 describe("PlayerController hand-over between tunes (#124)", () => {
-  it("ends an open media source before deinitialising, then waits the settle time before the next player", async () => {
-    const order: string[] = [];
-    let made = 0;
-    const platform = {
-      createPlayer: () => {
-        const n = ++made;
-        order.push(`create-${n}`);
-        return {
-          currentTime: 0,
-          buffered: { length: 0, end: () => 0 },
-          src: "",
-          initialize: () => Promise.resolve(),
-          deinitialize: () => {
-            order.push(`deinit-${n}`);
-            return Promise.resolve();
-          },
-          pause: () => undefined,
-          play: () => undefined,
-          addEventListener: () => undefined,
-        };
-      },
-      createMediaSource: () => ({
-        readyState: "open",
-        addEventListener: () => undefined,
-        addSourceBuffer: (): never => {
-          throw new Error("never appends");
-        },
-        endOfStream: () => {
-          order.push("end");
-        },
-      }),
-      createObjectUrl: () => "blob:test",
-    };
-    const controller = new PlayerController({
-      platform,
-      sleep: (ms: number) => {
-        if (ms > 0) order.push(`sleep-${ms}`);
-        return Promise.resolve();
-      },
-      onPlayer: () => undefined,
-      onError: () => undefined,
-      attachDelayMs: 0,
-      releaseSettleMs: 500,
-    });
-    const target = {
-      kind: "hlsMse" as const,
-      playlistUrl: "http://test.invalid/s/media.m3u8",
-      headers: {},
-      fetch: async () => ({
-        ok: false,
-        status: 404,
-        text: () => Promise.resolve(""),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-      }),
-      sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
-      startOffsetMs: 0,
-    };
-    controller.start(target);
-    await new Promise((r) => setTimeout(r, 20));
-    controller.start(target);
-    await new Promise((r) => setTimeout(r, 20));
-    const second = order.indexOf("create-2");
-    expect(order.slice(0, second + 1)).toEqual([
+  it("clears the surface, destroys the engine, deinitialises, settles, then makes the next player", async () => {
+    const t = setup({ releaseSettleMs: 500 });
+    t.controller.attachSurface("h1");
+    t.controller.start(target);
+    await settle();
+    t.controller.start(target);
+    await settle();
+    const second = t.events.indexOf("create-2");
+    expect(t.events.slice(0, second + 1)).toEqual([
       "create-1",
-      "end",
-      "deinit-1",
+      "initialize",
+      "setSurfaceHandle:h1",
+      "engine-1",
+      "clearSurfaceHandle:h1",
+      "destroy-1",
+      "deinitialize",
       "sleep-500",
       "create-2",
     ]);

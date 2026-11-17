@@ -1,0 +1,32 @@
+// What the player controller needs from a stream engine, and nothing else (issues #124, #127).
+//
+// The controller is switched over to this in a later step. Keeping the engine behind these types means the
+// controller never touches Shaka: no Shaka error, no URL and no header can reach it, only an `EngineFailure`, which
+// is numbers and one word.
+
+import type { StreamFetch } from "../streamFetch";
+
+/** What one tune needs: the playlist, how to fetch it, and the headers to send (may hold a credential: never log). */
+export interface EngineSource {
+  readonly playlistUrl: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly fetch: StreamFetch;
+}
+
+/** Why a tune failed, as numbers and a word only: never a message, URL or anything the server said. */
+export interface EngineFailure {
+  /** "stream": the network, the playlist or a segment. "player": anything else. */
+  readonly kind: "stream" | "player";
+  /** Shaka's numeric error code, or null when there is none. */
+  readonly code: number | null;
+}
+
+/** Plays one tune on one player. Made by the platform for each tune; destroyed before the player is released. */
+export interface StreamEngine {
+  /** Attaches to the player and loads the stream, starting `startSeconds` into the media. Never rejects. */
+  load(startSeconds: number): Promise<EngineFailure | null>;
+  /** Called for each failure Shaka reports after `load` resolved. */
+  onError(listener: (failure: EngineFailure) => void): void;
+  /** Stops and frees the engine. Never rejects; safe to call more than once. */
+  destroy(): Promise<void>;
+}
