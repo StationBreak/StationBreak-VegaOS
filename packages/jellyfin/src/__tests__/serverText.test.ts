@@ -8,6 +8,8 @@ import {
   bound,
   genres,
   overview,
+  TRACK_TITLE_MAX,
+  trackTitle,
 } from "../serverText";
 
 /** Hostile characters are built from code points, not written as escapes a formatter could turn into the raw text. */
@@ -279,5 +281,18 @@ describe("genres", () => {
   test("a genre of hostile length is bounded", () => {
     const out = genres(["<".repeat(500_000)]);
     expect(out.length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("track titles", () => {
+  test("a title is one line, capped, and keeps no direction or control characters", () => {
+    expect(trackTitle(`English${ch(0x202e)} yrotnemmoC${ch(0x07)}`)).toBe(
+      "English yrotnemmoC",
+    );
+    expect(trackTitle("SDH\nfor the deaf")).toBe("SDH for the deaf");
+    expect(trackTitle(`SDH${ch(0x2028)}for the deaf`)).toBe("SDH for the deaf");
+    expect(trackTitle("x".repeat(1_000_000))?.length).toBe(TRACK_TITLE_MAX);
+    expect(trackTitle(null)).toBeNull();
+    expect(trackTitle(ch(0x200f) + ch(0x2066))).toBeNull();
   });
 });

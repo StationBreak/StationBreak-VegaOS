@@ -30,3 +30,12 @@ test("a code we do not know keeps its own lowercase form", () => {
   expect(LanguageCodes.canonical("TLH")).toBe("tlh");
   expect(LanguageCodes.same("tlh", "TLH")).toBe(true);
 });
+
+// Not in the Kotlin: the code is server text that becomes a stored preference, so only an ISO 639 shape is kept.
+test("a code that is not two or three ASCII letters is no language", () => {
+  expect(LanguageCodes.canonical("x".repeat(5000))).toBeNull();
+  expect(LanguageCodes.canonical("en\u0301")).toBeNull();
+  expect(LanguageCodes.canonical("e1")).toBeNull();
+  expect(LanguageCodes.same("abcd", "abcd")).toBe(false);
+  expect(LanguageCodes.canonical("tlh")).toBe("tlh");
+});

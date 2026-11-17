@@ -393,6 +393,17 @@ describe("streams", () => {
       "English - SDH - SUBRIP",
       true,
     ]);
+    const [hostile] = streams([
+      {
+        Index: 0,
+        Type: "Audio",
+        Title: "Commentary\u202e hsilgnE",
+        DisplayTitle: "y".repeat(5000),
+      },
+    ]);
+    // Cleaned and capped as server text (serverText.trackTitle), never kept raw.
+    expect(hostile.title).toBe("Commentary hsilgnE");
+    expect(hostile.displayTitle?.length).toBe(128);
     expect([plain.title, plain.displayTitle, plain.isHearingImpaired]).toEqual([
       null,
       null,

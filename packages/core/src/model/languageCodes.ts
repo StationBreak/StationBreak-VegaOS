@@ -69,6 +69,9 @@ const BY_SPELLING: ReadonlyMap<string, string> = (() => {
  * Codes that say there is no language to speak of: undetermined, no linguistic content, multiple,
  * uncoded.
  */
+/** Two or three ASCII letters, the shape of an ISO 639-1 or 639-2 code. */
+const ISO_SHAPE = /^[a-z]{2,3}$/;
+
 const NONE: ReadonlySet<string> = new Set([
   "und",
   "zxx",
@@ -91,7 +94,11 @@ function canonical(code: string | null): string | null {
     "_",
   );
   if (NONE.has(folded)) return null;
-  return BY_SPELLING.get(folded) ?? folded;
+  const known = BY_SPELLING.get(folded);
+  if (known !== undefined) return known;
+  // Not in the Kotlin, which keeps any folded text: only an ISO 639 shape (two or three ASCII letters) is a language
+  // here. The code is server text and becomes a stored preference, so anything else is no language at all.
+  return ISO_SHAPE.test(folded) ? folded : null;
 }
 
 /** True when both are known and name the same language. */

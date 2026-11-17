@@ -36,6 +36,9 @@ export const GENRES_MAX = 5;
 /** How many characters one genre may carry, after cleaning. */
 export const GENRE_MAX = 40;
 
+/** How many characters a track's title may carry, after cleaning (not in the Kotlin, which keeps track titles raw). */
+export const TRACK_TITLE_MAX = 128;
+
 /** How many non-spacing marks may sit in a row, so a stack of them can't grow a line without bound. */
 export const MARKS_MAX = 4;
 
@@ -52,6 +55,7 @@ const TAG = /<[^<>]*>/g;
 const ENTITY = /&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});/g;
 const CRLF = /\r\n/g;
 const BLANK_RUNS = /\n{3,}/g;
+const LINE_SEPARATORS = /[\n\r\u2028\u2029]/g;
 
 /**
  * A Unicode format character, or one the runtime cannot vouch for: unassigned (Cn), private use (Co) or a surrogate
@@ -93,6 +97,17 @@ export function genres(raw: readonly string[] | null): readonly string[] {
     if (cleaned !== null) kept.push(cleaned);
   }
   return kept;
+}
+
+/**
+ * A track's title (`Title` or `DisplayTitle` of a media stream) as safe single-line text of at most [TRACK_TITLE_MAX]
+ * characters, or null when nothing readable is left. A picker shows it, so it is cleaned like a genre.
+ */
+export function trackTitle(raw: string | null): string | null {
+  if (raw === null) return null;
+  // A line break between words is a space here, so two words never run together (and hide a flag word).
+  const oneLine = bound(raw, TRACK_TITLE_MAX).replace(LINE_SEPARATORS, " ");
+  return clean(oneLine, false, TRACK_TITLE_MAX);
 }
 
 /** The raw text cut to room for markup around [max] characters; run before any regex, so their work is bounded. */
