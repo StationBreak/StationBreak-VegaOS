@@ -434,9 +434,10 @@ describe("the playlist limits", () => {
   it("bounds the variant and rendition tags Shaka multiplies", () => {
     const master = (tag: string, n: number): string =>
       "#EXTM3U\n" +
-      Array.from(
-        { length: n },
-        (_, i) => `${tag}:BANDWIDTH=1,AUDIO="a"\nv${i}.m3u8`,
+      Array.from({ length: n }, (_, i) =>
+        tag === "#EXT-X-MEDIA"
+          ? `${tag}:TYPE=SUBTITLES,GROUP-ID="s",NAME="s${i}",URI="s${i}.m3u8"`
+          : `${tag}:BANDWIDTH=1\nv${i}.m3u8`,
       ).join("\n");
     for (const tag of [
       "#EXT-X-STREAM-INF",
@@ -451,15 +452,46 @@ describe("the playlist limits", () => {
         playlistWithinLimits(bytes(master(tag, MAX_VARIANT_TAGS + 1))),
       ).toBe(false);
     }
-    // EXT-X-MEDIA-SEQUENCE is not a rendition.
-    expect(
-      playlistWithinLimits(
-        bytes(
-          "#EXTM3U\n" +
-            "#EXT-X-MEDIA-SEQUENCE:0\n".repeat(MAX_VARIANT_TAGS + 5),
-        ),
-      ),
-    ).toBe(true);
+  });
+
+  it("allows renditions for subtitles only", () => {
+    const one = (attributes: string): boolean =>
+      playlistWithinLimits(bytes(`#EXTM3U\n#EXT-X-MEDIA:${attributes}\n`));
+    expect(one('TYPE=SUBTITLES,GROUP-ID="s",NAME="en",URI="s.m3u8"')).toBe(
+      true,
+    );
+    expect(one('GROUP-ID="s",TYPE=SUBTITLES,NAME="en"')).toBe(true);
+    expect(one('TYPE=AUDIO,GROUP-ID="a",NAME="en",URI="a.m3u8"')).toBe(false);
+    expect(one('TYPE=VIDEO,GROUP-ID="v",URI="v.m3u8"')).toBe(false);
+    expect(one('TYPE=AUDIO,NAME="TYPE=SUBTITLES"')).toBe(false);
+  });
+
+  it("allows each header tag once", () => {
+    for (const tag of [
+      "#EXTM3U",
+      "#EXT-X-VERSION:7",
+      "#EXT-X-INDEPENDENT-SEGMENTS",
+      "#EXT-X-TARGETDURATION:6",
+      "#EXT-X-MEDIA-SEQUENCE:0",
+      "#EXT-X-ENDLIST",
+    ]) {
+      const base = "#EXTM3U\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST";
+      const twice =
+        tag === "#EXTM3U" || tag === "#EXT-X-ENDLIST"
+          ? `${base}\n${tag}`
+          : `${base}\n${tag}\n${tag}`;
+      expect(playlistWithinLimits(bytes(twice))).toBe(false);
+    }
+  });
+
+  it("allows at most one segment shorter than half a second", () => {
+    const list2 = (a: string, b: string): string =>
+      `#EXTM3U\n#EXTINF:${a},\na.mp4\n#EXTINF:${b},\nb.mp4\n#EXT-X-ENDLIST`;
+    expect(playlistWithinLimits(bytes(list2("6", "0.2")))).toBe(true);
+    expect(playlistWithinLimits(bytes(list2("0.2", "0.2")))).toBe(false);
+    expect(playlistWithinLimits(bytes(list2("0.000001", "0.000001")))).toBe(
+      false,
+    );
   });
 
   it("reads a duration exactly as Shaka does", () => {

@@ -190,6 +190,7 @@ const EXPECTED_CONFIG = {
     bufferBehind: 10,
     alwaysStreamText: false,
     retryParameters: { maxAttempts: 3 },
+    maxDisabledTime: 0,
   },
   manifest: {
     retryParameters: { maxAttempts: 3 },

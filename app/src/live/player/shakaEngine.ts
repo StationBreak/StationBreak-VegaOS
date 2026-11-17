@@ -79,6 +79,8 @@ export const SHAKA_CONFIG = {
     bufferBehind: 10,
     alwaysStreamText: false,
     retryParameters: { maxAttempts: 3 },
+    // A variant that fails is never set aside for another: the tune fails, rather than Shaka loading every variant.
+    maxDisabledTime: 0,
   },
   manifest: {
     retryParameters: { maxAttempts: 3 },

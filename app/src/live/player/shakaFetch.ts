@@ -41,8 +41,28 @@ export const MAX_SEGMENT_DURATION_MS = 60_000;
 export const MAX_SEGMENTS = 20_000;
 /** The most lines a playlist may have: a few per segment (#EXTINF, the URI, an odd tag) and a header. */
 export const MAX_PLAYLIST_LINES = 4 * MAX_SEGMENTS + 64;
-/** The most of each variant or rendition tag a master playlist may have. Jellyfin's has one variant. */
-export const MAX_VARIANT_TAGS = 16;
+/** The most of each variant or rendition tag a master playlist may have. Jellyfin's has one or two variants. */
+export const MAX_VARIANT_TAGS = 4;
+/**
+ * The shortest a segment may be, but for one (the last of an item is often short). Near-zero durations would make
+ * Shaka fetch, resolve and keep every segment of a playlist in one burst.
+ */
+export const MIN_SEGMENT_DURATION_MS = 500;
+
+/** Tags a playlist has at most once (Jellyfin's do). Shaka keeps every tag line, so repeats are refused. */
+const ONCE_TAGS: ReadonlySet<string> = new Set([
+  "#EXTM3U",
+  "#EXT-X-VERSION",
+  "#EXT-X-INDEPENDENT-SEGMENTS",
+  "#EXT-X-PLAYLIST-TYPE",
+  "#EXT-X-TARGETDURATION",
+  "#EXT-X-MEDIA-SEQUENCE",
+  "#EXT-X-DISCONTINUITY-SEQUENCE",
+  "#EXT-X-ENDLIST",
+]);
+
+/** EXT-X-MEDIA is allowed for subtitle renditions only: an audio or video rendition is a second playlist Shaka keeps. */
+const SUBTITLES_RENDITION = /(?:^|,)TYPE=SUBTITLES(?:,|$)/;
 /** The most EXT-X-MAP tags: Shaka resolves and keeps each one at once. Jellyfin's playlist has one. */
 export const MAX_MAP_TAGS = 4;
 /** The most EXT-X-DISCONTINUITY tags. Jellyfin's playlists have none. */
@@ -109,25 +129,25 @@ const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
  * - at most MAX_PLAYLIST_BYTES, and every line at most MAX_LINE long;
  * - only ALLOWED_TAGS, and all tag lines together at most MAX_TAG_WORK of parsing work;
  * - ASCII only;
- * - at most MAX_VARIANT_TAGS of each variant or rendition tag, MAX_MAP_TAGS maps and MAX_DISCONTINUITIES
- *   discontinuities, and no value on a tag that takes none;
- * - at most MAX_SEGMENTS segments, each duration (read as Shaka reads it) from 0 to MAX_SEGMENT_DURATION_MS;
+ * - at most MAX_VARIANT_TAGS of each variant or rendition tag (renditions: subtitles only), MAX_MAP_TAGS maps and
+ *   MAX_DISCONTINUITIES discontinuities, header tags once each, and no value on a tag that takes none;
+ * - at most MAX_SEGMENTS segments, each duration (read as Shaka reads it) from 0 to MAX_SEGMENT_DURATION_MS, and at
+ *   most one under MIN_SEGMENT_DURATION_MS;
  * - on demand only: a media playlist (one with segments) ends with EXT-X-ENDLIST, and no playlist is of type EVENT,
  *   so Shaka never refreshes it.
  */
 export function playlistWithinLimits(data: ArrayBuffer): boolean {
-  // The client caps a playlist by its URL's suffix; this holds whatever the URL.
+  // The fetch caps a playlist too; this holds whatever the fetch did.
   if (data.byteLength > MAX_PLAYLIST_BYTES) return false;
   const bytes = new Uint8Array(data);
-  // Counted on the bytes first, so an over-long playlist is refused before it is decoded or split. Only ASCII, as
-  // Jellyfin's playlists are: a non-ASCII character in a URI grows ninefold when Shaka resolves and re-encodes it, and
-  // ASCII keeps the decoded text no bigger than the bytes.
+  // Counted on the bytes first (with the native indexOf, one step per line), so an over-long playlist is refused before
+  // it is decoded or split.
   let lines = 1;
-  for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] > 0x7f) return false;
-    const lf = bytes[i] === 10;
-    const loneCr = bytes[i] === 13 && bytes[i + 1] !== 10;
-    if ((lf || loneCr) && ++lines > MAX_PLAYLIST_LINES) return false;
+  for (let i = bytes.indexOf(10); i !== -1; i = bytes.indexOf(10, i + 1)) {
+    if (++lines > MAX_PLAYLIST_LINES) return false;
+  }
+  for (let i = bytes.indexOf(13); i !== -1; i = bytes.indexOf(13, i + 1)) {
+    if (bytes[i + 1] !== 10 && ++lines > MAX_PLAYLIST_LINES) return false;
   }
   let text: string;
   try {
@@ -135,11 +155,16 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
   } catch {
     return false;
   }
+  // Only ASCII, as Jellyfin's playlists are: a non-ASCII character in a URI grows ninefold when Shaka resolves and
+  // re-encodes it, and ASCII keeps the decoded text no bigger than the bytes. (An invalid byte decodes to U+FFFD.)
+  if (/[\u0080-\uffff]/.test(text)) return false;
   let segments = 0;
   let work = 0;
   let ended = false;
   let maps = 0;
   let discontinuities = 0;
+  let shortSegments = 0;
+  const seenOnce = new Set<string>();
   const variantTags = new Map<string, number>();
   for (const line of text.replace(/\r\n|\r/g, "\n").split("\n")) {
     if (line.length > MAX_LINE) return false;
@@ -150,6 +175,16 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
     const tag = colon === -1 ? line : line.slice(0, colon);
     if (!ALLOWED_TAGS.has(tag)) return false;
     if (BARE_TAGS.has(tag) && line !== tag) return false;
+    if (ONCE_TAGS.has(tag)) {
+      if (seenOnce.has(tag)) return false;
+      seenOnce.add(tag);
+    }
+    if (
+      tag === "#EXT-X-MEDIA" &&
+      !SUBTITLES_RENDITION.test(line.slice(colon + 1))
+    ) {
+      return false;
+    }
     if (tag === "#EXT-X-MAP" && ++maps > MAX_MAP_TAGS) return false;
     if (
       tag === "#EXT-X-DISCONTINUITY" &&
@@ -173,6 +208,7 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
       if (!Number.isFinite(ms) || ms < 0 || ms > MAX_SEGMENT_DURATION_MS) {
         return false;
       }
+      if (ms < MIN_SEGMENT_DURATION_MS && ++shortSegments > 1) return false;
     }
   }
   return segments === 0 || ended;
