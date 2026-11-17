@@ -238,6 +238,19 @@ describe("PlayerController", () => {
     expect(t.controller.positionMs()).toBe(12346);
   });
 
+  it("has no position while the player still reports one well short of the start it was loaded at (#125)", async () => {
+    const t = setup();
+    // As on the stick: loaded at 2492.3 s, the element says 0 for the first seconds, then the real position.
+    t.controller.start(t.target(2_492_301));
+    await settle();
+    t.players[0].currentTime = 0;
+    expect(t.controller.positionMs()).toBeNull();
+    t.players[0].currentTime = 2490.5;
+    expect(t.controller.positionMs()).toBe(2_490_500);
+    t.players[0].currentTime = 2497;
+    expect(t.controller.positionMs()).toBe(2_497_000);
+  });
+
   it("has no position, and does not throw, when the player's position getter throws", async () => {
     const t = setup();
     t.controller.start(t.target(5000));

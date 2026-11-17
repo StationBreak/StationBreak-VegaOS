@@ -33,6 +33,9 @@ export interface PlayerLike {
   clearCaptionViewHandle?(handle: string): void;
 }
 
+/** How far below the loaded start the reported position may be and still count (a keyframe before it). */
+const START_TOLERANCE_MS = 2000;
+
 export interface PlayerPlatform<P extends PlayerLike> {
   createPlayer(): P;
   /** Makes the engine that plays one tune on `player` (Shaka on Vega). Called after the player is initialised. */
@@ -76,6 +79,9 @@ export class PlayerController<P extends PlayerLike> {
   // Whether the current player has made its start jump. Until then its position is the new stream's 0, not the media's,
   // and the transport would read a seek's rebuild as being far behind live (#132).
   private placed = false;
+
+  // Where the current tune's load started, in milliseconds: the player reports a position before it is there.
+  private startMs = 0;
 
   // Whether the current player has finished `initialize()`. Its surface handle is only given after that, as on Vega.
   private initialised = false;
@@ -206,7 +212,12 @@ export class PlayerController<P extends PlayerLike> {
       return null;
     }
     if (!Number.isFinite(seconds)) return null;
-    return Math.round(seconds * 1000);
+    const ms = Math.round(seconds * 1000);
+    // Right after a load the element reports 0 until it reaches the start it was loaded at (measured on the stick: about
+    // 5 s); a Rewind read then stepped back from 0 and restarted the item. Until it is there, it cannot say. A position
+    // never falls back below the start without a new load, which sets a new start.
+    if (ms < this.startMs - START_TOLERANCE_MS) return null;
+    return ms;
   }
 
   /** Takes back every listener the current tune put on `player`, so the next tune starts from none (#124). */
@@ -377,6 +388,7 @@ export class PlayerController<P extends PlayerLike> {
       this.deps.onError(failure.kind);
       return;
     }
+    this.startMs = target.startOffsetMs;
     this.placed = true;
     // Debug builds only: where the element really is after the engine's seek, and where its buffer ends, in whole
     // milliseconds.
