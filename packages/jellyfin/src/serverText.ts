@@ -55,6 +55,12 @@ const TAG = /<[^<>]*>/g;
 const ENTITY = /&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});/g;
 const CRLF = /\r\n/g;
 const BLANK_RUNS = /\n{3,}/g;
+const SPACE_RUNS = / {2,}/g;
+
+/** Line and page breaks other than LF, CR, U+2028 and U+2029: VT, FF, the separators U+001C-U+001E and NEL. */
+const OTHER_BREAKS: ReadonlySet<number> = new Set([
+  0x0b, 0x0c, 0x1c, 0x1d, 0x1e, 0x85,
+]);
 
 /**
  * A Unicode format character, or one the runtime cannot vouch for: unassigned (Cn), private use (Co) or a surrogate
@@ -106,7 +112,14 @@ export function trackTitle(raw: string | null): string | null {
   if (raw === null) return null;
   // A line break between words, raw or from an entity, is a space here, so two words never run together (and hide a
   // flag word such as "hearing impaired").
-  return clean(bound(raw, TRACK_TITLE_MAX), false, TRACK_TITLE_MAX, true);
+  const cleaned = clean(
+    bound(raw, TRACK_TITLE_MAX),
+    false,
+    TRACK_TITLE_MAX,
+    true,
+  );
+  // Breaks in a row are one gap, not several spaces.
+  return cleaned === null ? null : cleaned.replace(SPACE_RUNS, " ");
 }
 
 /** The raw text cut to room for markup around [max] characters; run before any regex, so their work is bounded. */
@@ -145,6 +158,13 @@ function clean(
       continue;
     }
     if (point === 0x09 || point === 0x0d) {
+      run = 0;
+      parts.push(" ");
+      continue;
+    }
+    // On a track title's single line, the other line and page breaks (vertical tab, form feed, next line, and the
+    // file, group and record separators) are a space too, so no break of any kind can glue two words.
+    if (breakIsSpace && OTHER_BREAKS.has(point)) {
       run = 0;
       parts.push(" ");
       continue;

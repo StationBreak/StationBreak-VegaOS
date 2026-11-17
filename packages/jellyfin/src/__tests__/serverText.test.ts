@@ -285,6 +285,10 @@ describe("genres", () => {
 });
 
 describe("track titles", () => {
+  test("a genre still drops a line break, unlike a title", () => {
+    expect(genres(["a&#10;b"])).toEqual(["ab"]);
+  });
+
   test("a title is one line, capped, and keeps no direction or control characters", () => {
     expect(trackTitle(`English${ch(0x202e)} yrotnemmoC${ch(0x07)}`)).toBe(
       "English yrotnemmoC",
@@ -294,6 +298,25 @@ describe("track titles", () => {
     // A break written as an entity is a space too, so it cannot glue words and hide a flag.
     expect(trackTitle("SDH&#10;for")).toBe("SDH for");
     expect(trackTitle("Hearing&#x2028;Impaired")).toBe("Hearing Impaired");
+    // Every other kind of break, raw or from an entity, and breaks in a row are one space.
+    for (const gap of [
+      "\r",
+      "\r\n",
+      "&#13;&#10;",
+      ch(0x2029),
+      "&#x2029;",
+      "<br>",
+      ch(0x0b),
+      "&#11;",
+      ch(0x0c),
+      "&#12;",
+      ch(0x85),
+      "&#133;",
+      ch(0x1e),
+      "\n\n",
+    ]) {
+      expect(trackTitle(`Hearing${gap}Impaired`)).toBe("Hearing Impaired");
+    }
     expect(trackTitle("x".repeat(1_000_000))?.length).toBe(TRACK_TITLE_MAX);
     expect(trackTitle(null)).toBeNull();
     expect(trackTitle(ch(0x200f) + ch(0x2066))).toBeNull();
