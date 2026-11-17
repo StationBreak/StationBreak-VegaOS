@@ -434,10 +434,9 @@ describe("the playlist limits", () => {
   it("bounds the variant and rendition tags Shaka multiplies", () => {
     const master = (tag: string, n: number): string =>
       "#EXTM3U\n" +
-      Array.from({ length: n }, (_, i) =>
-        tag === "#EXT-X-MEDIA"
-          ? `${tag}:TYPE=SUBTITLES,GROUP-ID="s",NAME="s${i}",URI="s${i}.m3u8"`
-          : `${tag}:BANDWIDTH=1\nv${i}.m3u8`,
+      Array.from(
+        { length: n },
+        (_, i) => `${tag}:BANDWIDTH=1\nv${i}.m3u8`,
       ).join("\n");
     for (const tag of [
       "#EXT-X-STREAM-INF",
@@ -464,6 +463,13 @@ describe("the playlist limits", () => {
         playlistWithinLimits(bytes(`#EXTM3U\n#EXT-X-MEDIA:${attributes}\n`)),
       ).toBe(false);
     }
+    // The bare tag, and with CRLF line endings.
+    expect(playlistWithinLimits(bytes("#EXTM3U\n#EXT-X-MEDIA\n"))).toBe(false);
+    expect(
+      playlistWithinLimits(
+        bytes('#EXTM3U\r\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s"\r\n'),
+      ),
+    ).toBe(false);
   });
 
   it("allows each header tag once", () => {
@@ -483,6 +489,12 @@ describe("the playlist limits", () => {
           ? `${base}\n${tag}`
           : `${base}\n${tag}\n${tag}`;
       expect(playlistWithinLimits(bytes(twice))).toBe(false);
+      // And once is allowed: the refusal above is the once-only rule, not the tag being unknown.
+      const once =
+        tag === "#EXTM3U" || tag === "#EXT-X-ENDLIST"
+          ? base
+          : `#EXTM3U\n${tag}\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST`;
+      expect(playlistWithinLimits(bytes(once))).toBe(true);
     }
   });
 

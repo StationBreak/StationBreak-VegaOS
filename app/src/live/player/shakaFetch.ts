@@ -41,7 +41,7 @@ export const MAX_SEGMENT_DURATION_MS = 60_000;
 export const MAX_SEGMENTS = 20_000;
 /** The most lines a playlist may have: a few per segment (#EXTINF, the URI, an odd tag) and a header. */
 export const MAX_PLAYLIST_LINES = 4 * MAX_SEGMENTS + 64;
-/** The most of each variant or rendition tag a master playlist may have. Jellyfin's has one or two variants. */
+/** The most of each variant tag a master playlist may have. Jellyfin's has one or two variants. */
 export const MAX_VARIANT_TAGS = 4;
 /**
  * The shortest a segment may be, but for one (the last of an item is often short). Near-zero durations would make
@@ -75,7 +75,7 @@ const BARE_TAGS: ReadonlySet<string> = new Set([
 ]);
 /**
  * The longest line of any kind. Jellyfin's longest (an EXT-X-MAP, an EXT-X-STREAM-INF, a segment URI with its query)
- * is under 1 KiB. URI lines are bounded too: Shaka keeps a copy of a variant's URI for every audio rendition.
+ * is under 1 KiB. URI lines are bounded too: Shaka keeps copies of a variant's URI for the whole tune.
  */
 export const MAX_LINE = 4096;
 /**
@@ -108,7 +108,7 @@ const ALLOWED_TAGS: ReadonlySet<string> = new Set([
   "#EXT-X-ENDLIST",
 ]);
 
-/** Tags Shaka multiplies (every audio rendition by every variant), so their count is bounded. */
+/** Variant tags: Shaka builds and keeps state for each, so their count is bounded. */
 const VARIANT_TAGS: ReadonlySet<string> = new Set([
   "#EXT-X-STREAM-INF",
   "#EXT-X-I-FRAME-STREAM-INF",
