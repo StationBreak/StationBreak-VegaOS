@@ -4,6 +4,10 @@
  * provides those (see src/vendor/shaka/VENDOR.md).
  */
 
+jest.mock("./platformLogging", () => ({
+  quietPlatformLogs: jest.fn(() => true),
+}));
+
 jest.mock("./shakaGlobals", () => ({
   installShakaGlobals: jest.fn(),
   setShakaMediaElement: jest.fn(),
@@ -18,6 +22,7 @@ jest.mock("../../vendor/shaka/shaka-player.hls", () => {
     loadError: null as unknown,
     destroyError: null as unknown,
     constructorError: null as unknown,
+    textError: null as unknown,
     steps: [] as string[],
     lastPlayer: null as unknown,
     playerConstructed: jest.fn(),
@@ -125,6 +130,26 @@ jest.mock("../../vendor/shaka/shaka-player.hls", () => {
         : Promise.reject(state.loadError);
     }
 
+    addTextTrackAsync(
+      uri: string,
+      language: string,
+      kind: string,
+      mimeType: string,
+    ): Promise<unknown> {
+      state.steps.push(`addText:${uri}:${language}:${kind}:${mimeType}`);
+      return state.textError === null
+        ? Promise.resolve({ id: 7 })
+        : Promise.reject(state.textError);
+    }
+
+    selectTextTrack(track: unknown): void {
+      state.steps.push(`selectText:${(track as { id: number }).id}`);
+    }
+
+    setTextTrackVisibility(visible: boolean): void {
+      state.steps.push(`textVisible:${String(visible)}`);
+    }
+
     destroy(): Promise<void> {
       state.steps.push("destroy");
       return state.destroyError === null
@@ -187,6 +212,7 @@ const EXPECTED_CONFIG = {
     bufferingGoal: 10,
     bufferBehind: 10,
     alwaysStreamText: false,
+    ignoreTextStreamFailures: true,
     retryParameters: { maxAttempts: 3 },
     maxDisabledTime: 0,
   },
@@ -228,6 +254,7 @@ interface MockState {
   loadError: unknown;
   destroyError: unknown;
   constructorError: unknown;
+  textError: unknown;
   /** The steps the engine took on the player, in order: "attach", "configure", "load", "destroy". */
   steps: string[];
   lastPlayer: MockPlayer | null;
@@ -279,6 +306,7 @@ beforeEach(() => {
   state.loadError = null;
   state.destroyError = null;
   state.constructorError = null;
+  state.textError = null;
   state.steps = [];
   state.lastPlayer = null;
 });
@@ -685,5 +713,51 @@ describe("a first setup that throws", () => {
       expect(globals.installShakaGlobals).toHaveBeenCalledTimes(2);
       expect(fresh.polyfill.installAll).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe("a subtitle (#88)", () => {
+  const subtitled = (): EngineSource => ({
+    ...quietSource(),
+    subtitle: {
+      url: "https://media.example/Videos/x/s/Subtitles/3/0/Stream.vtt",
+      language: null,
+    },
+  });
+
+  it("is added after the stream loads, selected and made visible", async () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, subtitled());
+    await expect(engine.load(0)).resolves.toBeNull();
+    expect(state.steps).toEqual([
+      "attach",
+      "configure",
+      "load",
+      "addText:https://media.example/Videos/x/s/Subtitles/3/0/Stream.vtt:und:subtitles:text/vtt",
+      "selectText:7",
+      "textVisible:true",
+    ]);
+  });
+
+  it("that fails does not fail the tune", async () => {
+    state.textError = new Error("synthetic");
+    const engine = createShakaEngine(MEDIA_ELEMENT, subtitled());
+    await expect(engine.load(0)).resolves.toBeNull();
+    expect(state.steps).not.toContain("selectText:7");
+  });
+
+  it("is not shown when the media package's logging cannot be turned down", async () => {
+    const { quietPlatformLogs } = jest.requireMock<{
+      quietPlatformLogs: jest.Mock;
+    }>("./platformLogging");
+    quietPlatformLogs.mockReturnValueOnce(false);
+    const engine = createShakaEngine(MEDIA_ELEMENT, subtitled());
+    await expect(engine.load(0)).resolves.toBeNull();
+    expect(state.steps.some((s) => s.startsWith("addText"))).toBe(false);
+  });
+
+  it("is not asked for when the source has none", async () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+    await engine.load(0);
+    expect(state.steps.some((s) => s.startsWith("addText"))).toBe(false);
   });
 });

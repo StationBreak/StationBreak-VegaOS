@@ -24,6 +24,7 @@ Needs `docker`, `ffmpeg` (with libx264 and drawtext), `curl`, `jq` and `openssl`
 | `SB_PULL`                  | unset                                    | `1` pulls exactly that tag if it is not local.            |
 | `SB_JELLYFIN_IMAGE_FORCE`  | unset                                    | `1` allows any image name.                                |
 | `SB_SILENT`                | `0`                                      | `1` makes `seed-media.sh` generate video-only clips.      |
+| `SB_SUBS`                  | `1`                                      | `0` skips the English `.en.srt` subtitle sidecar per clip (made with the clip: a clip seeded before keeps none). |
 | `SB_SEED`, `SB_JOBS`       | `1`, `8`                                 | Seed for durations and tones; parallel ffmpeg jobs.       |
 | `SB_LONG`                 | unset (0)                                | `1` makes realistic lengths (episodes 20-25 min, films 80-100 min) so the engine can fill channels; about 4 GB. |
 | `SB_ALLOW_ANY_ADDRESS`     | unset                                    | `1` lets `expose.sh` publish on `0.0.0.0`.                |

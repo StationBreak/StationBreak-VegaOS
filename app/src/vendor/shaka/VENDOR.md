@@ -109,8 +109,11 @@ build prints an error there).
 - The "logs nothing" guarantee stops at the platform package: `@amazon-devices/react-native-w3cmedia` logs through
   `console` at INFO by default (`dist/LogUtils.js`), and its `TextTrackImpl` constructor logs a text track's URI at that
   level (and `MediaPlayer` logs an added text track's URI and label at DEBUG, off by default). Its
-  `LogUtil.setLogLevel` is not exported from the package index. The app must not create text tracks from a
-  URI until that is settled (#149).
+  `LogUtil.setLogLevel` is not exported from the package index. Its caption timing (`TimeMarchesOnAlgo`,
+  `renderActiveCues`) also prints every rendered cue, with its text, at WARN. Settled for #88/#149 by
+  `live/player/platformLogging.ts`: after every new player (each constructor resets the level) the level is set to NONE
+  (release) or ERROR (debug) through `dist/LogUtils`, one of the package's system modules, and the engine adds a
+  subtitle only when that level is confirmed. Shaka's own text displayer adds tracks with no URI.
 - Keep CMCD off (Shaka's default). Shaka stores a `common-access-token` response header per host and sends it back to
   that host; harmless unless the server sends one.
 

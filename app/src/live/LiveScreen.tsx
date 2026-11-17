@@ -12,6 +12,7 @@ import {
   useTVEventHandler,
 } from "@amazon-devices/react-native-kepler";
 import {
+  KeplerCaptionsView,
   KeplerVideoSurfaceView,
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
@@ -721,6 +722,18 @@ export function LiveScreen(props: LiveScreenProps) {
           controller.current?.detachSurface(handle)
         }
       />
+      {/* Text subtitles (#88): the platform draws the player's selected text track here, in the viewer's system
+          caption style. Above the picture, below everything the app draws; it takes no input. */}
+      <KeplerCaptionsView
+        style={styles.captions}
+        show
+        onCaptionViewCreated={(handle: string) =>
+          controller.current?.attachCaptions(handle)
+        }
+        onCaptionViewDestroyed={(handle: string) =>
+          controller.current?.detachCaptions(handle)
+        }
+      />
       {status.kind === "loading" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
           <Text style={styles.loading}>Tuning...</Text>
@@ -780,6 +793,13 @@ const RELEASE_SETTLE_MS = 500;
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000000" },
   video: { ...StyleSheet.absoluteFillObject },
+  // As Amazon's captions guide lays it out: the whole screen, transparent, text centred along the bottom.
+  captions: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "transparent",
+    flexDirection: "column",
+    alignItems: "center",
+  },
   center: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",

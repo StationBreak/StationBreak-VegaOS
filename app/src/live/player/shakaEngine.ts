@@ -16,6 +16,8 @@
 // (shakaFetch.ts) sends the app's own headers, and only to the playlist's origin.
 
 import type shakaBundle from "../../vendor/shaka/shaka-player.hls";
+import { trace } from "../../debugTrace";
+import { quietPlatformLogs } from "./platformLogging";
 import {
   installShakaGlobals,
   releaseShakaMediaElement,
@@ -26,13 +28,26 @@ import {
   type AbortableLike,
   type ShakaFailure,
 } from "./shakaFetch";
-import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
+import type {
+  EngineFailure,
+  EngineSource,
+  StreamEngine,
+  TextSubtitle,
+} from "./streamEngine";
 
 /** The Shaka Player surface this engine uses. The vendored definitions are stricter than this engine needs. */
 interface ShakaPlayerLike {
   attach(mediaElement: object): Promise<void>;
   configure(configuration: unknown): boolean;
   load(uri: string, startTime: number, mimeType: string): Promise<void>;
+  addTextTrackAsync(
+    uri: string,
+    language: string,
+    kind: string,
+    mimeType: string,
+  ): Promise<unknown>;
+  selectTextTrack(track: unknown): void;
+  setTextTrackVisibility(visible: boolean): void | Promise<void>;
   destroy(): Promise<void>;
   addEventListener(
     type: string,
@@ -85,6 +100,9 @@ function networkingEngine(): NetworkingEngineLike {
 /** The schemes Shaka is made to fetch through: every URI of the playlist goes through the app's own fetcher. */
 const FETCH_SCHEMES = ["http", "https"] as const;
 
+/** The separate subtitle files Jellyfin serves (`Stream.vtt`) are WebVTT. */
+const SUBTITLE_MIME_TYPE = "text/vtt";
+
 /** Vega's Shaka build plays HLS, and the playlist is served as HLS. */
 const PLAYLIST_MIME_TYPE = "application/x-mpegurl";
 
@@ -100,6 +118,8 @@ export const SHAKA_CONFIG = {
     bufferingGoal: 10,
     bufferBehind: 10,
     alwaysStreamText: false,
+    // A subtitle that fails to fetch or parse is not the stream's failure: the picture plays on without it (#88).
+    ignoreTextStreamFailures: true,
     retryParameters: { maxAttempts: 3 },
     // A variant that fails is not set aside for another: the tune fails, rather than Shaka loading variant after
     // variant. (Adaptive switching can still load another variant's playlist; there are at most 4.)
@@ -253,6 +273,7 @@ function registerFetchPlugin(source: EngineSource): void {
     fetch: source.fetch,
     headers: source.headers,
     playlistUrl: source.playlistUrl,
+    subtitleUrl: source.subtitle?.url,
     operation: newOperation,
     error: shakaErrorFor,
   });
@@ -265,6 +286,37 @@ function registerFetchPlugin(source: EngineSource): void {
       engine.PluginPriority.APPLICATION,
       false,
     );
+  }
+}
+
+/**
+ * Adds `subtitle` to the loaded stream and shows it (#88), as Amazon's captions guide does for an out-of-band track:
+ * after `load`, `addTextTrackAsync`, then select it and make text visible. The platform draws it in the captions view,
+ * in the viewer's system caption style. A subtitle that fails is no tune failure: the picture plays on without it, and
+ * only Shaka's numeric code is traced.
+ */
+async function showSubtitle(
+  shakaPlayer: ShakaPlayerLike,
+  subtitle: TextSubtitle,
+): Promise<void> {
+  // The media package would print every cue's text to the device log unless its logging is turned down; when that
+  // cannot be confirmed, no subtitle is shown (platformLogging.ts).
+  if (!quietPlatformLogs()) {
+    trace("play:subtitleskipped");
+    return;
+  }
+  try {
+    const track = await shakaPlayer.addTextTrackAsync(
+      subtitle.url,
+      subtitle.language ?? "und",
+      "subtitles",
+      SUBTITLE_MIME_TYPE,
+    );
+    shakaPlayer.selectTextTrack(track);
+    await shakaPlayer.setTextTrackVisibility(true);
+  } catch (e) {
+    // Debug builds only: the subtitle did not load, by Shaka's code (never its message, which can hold the URL).
+    trace("play:subtitlefailed", undefined, failureOf(e).code ?? undefined);
   }
 }
 
@@ -324,6 +376,11 @@ export function createShakaEngine(
         startSeconds,
         PLAYLIST_MIME_TYPE,
       );
+      // Not awaited: the picture never waits on the subtitle (#88). It is added only to an engine still in use.
+      const subtitle = source.subtitle;
+      if (subtitle !== undefined && !destroyed) {
+        void showSubtitle(shakaPlayer, subtitle);
+      }
       return null;
     } catch (e) {
       return failureOf(e);

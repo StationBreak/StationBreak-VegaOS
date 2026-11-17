@@ -66,6 +66,9 @@ const REVIEWED: Record<string, string> = {
   '"play:positionthrew", errorClass(e)': "an error's class name",
   '"caps:probe", outcome, capabilities.videoCodecs.length':
     "a probe outcome (enum) and a codec count",
+  '"play:subtitlefailed", undefined, failureOf(e).code ?? undefined':
+    "Shaka's numeric error code",
+  '"play:subtitleskipped"': "a fixed word",
   '"kmc", "echo"': "fixed words",
   '"kmc", "ignored"': "fixed words",
   '"kmc", command': "a media control command (enum)",

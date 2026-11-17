@@ -59,6 +59,7 @@ echo "creating non-admin user ..."
 viewer_user="sb-viewer"
 viewer_pw="$(openssl rand -hex 16)"
 uid="$(U="${viewer_user}" P="${viewer_pw}" jq -n '{Name: env.U, Password: env.P}' | api POST /Users/New | jq -r .Id)"
+[[ "${uid}" =~ ^[0-9a-f]{32}$ ]] || die "the server did not answer with a user id"
 {
   echo "SB_USER=${viewer_user}"
   echo "SB_USER_PASSWORD=${viewer_pw}"
@@ -71,6 +72,11 @@ api_nobody GET "/Users/${uid}" | jq --argjson f "${folders}" '.Policy
   | .EnableContentDownloading = false | .EnableRemoteControlOfOtherUsers = false
   | .EnableAllFolders = false | .EnabledFolders = $f' |
   api POST "/Users/${uid}/Policy" >/dev/null
+# Subtitles always on, in English (#88): the server then names each clip's English sidecar as the default subtitle,
+# which is the track the app shows.
+api_nobody GET "/Users/${uid}" | jq '.Configuration
+  | .SubtitleMode = "Always" | .SubtitleLanguagePreference = "eng"' |
+  api POST "/Users/${uid}/Configuration" >/dev/null
 
 printf '%s\n' "${SB_NONCE}" >"${dir}/${SB_SENTINEL}" # last step: expose.sh requires this
 echo "configured: 2 libraries scanned, non-admin user created"

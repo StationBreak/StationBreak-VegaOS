@@ -7,6 +7,7 @@ import {
   type DeviceCapabilities,
   itemId,
   mediaSource,
+  mediaStreamInfo,
   mediaSourceId,
   ok,
   failure,
@@ -36,7 +37,7 @@ import {
   type ServerPlaybackOptions,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
-import { MAX_PLAYLIST_BYTES } from "./streamFetch";
+import { MAX_PLAYLIST_BYTES, MAX_SUBTITLE_BYTES } from "./streamFetch";
 
 const ITEM = "0123456789abcdef0123456789abcdef";
 const SERVER_ID = "fedcba9876543210fedcba9876543210";
@@ -175,6 +176,90 @@ describe("ServerPlaybackSource.describe", () => {
     if (target.kind !== "hlsMse") throw new Error("setup");
     // The stream URL is built from the same capabilities (the table's own is 2 channels).
     expect(query(target.playlistUrl).get("MaxAudioChannels")).toBe("6");
+  });
+
+  it("shows the source's default subtitle when it is a separate text track, and nothing otherwise", async () => {
+    const separate = mediaStreamInfo(
+      3,
+      "SUBTITLE",
+      "subrip",
+      "eng",
+      null,
+      null,
+      null,
+      true,
+      true,
+      false,
+      "SEPARATE",
+    );
+    const embedded = mediaStreamInfo(
+      4,
+      "SUBTITLE",
+      "subrip",
+      "eng",
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      "IN_STREAM",
+    );
+    const picture = mediaStreamInfo(
+      5,
+      "SUBTITLE",
+      "pgssub",
+      "eng",
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      "BURNED_IN",
+    );
+    const describeWith = async (defaultIndex: number | null) => {
+      const source = mediaSource(
+        mediaSourceId("src00001"),
+        null,
+        "mkv",
+        null,
+        false,
+        false,
+        true,
+        [separate, embedded, picture],
+        null,
+        defaultIndex,
+      );
+      const { media } = stubMedia({
+        playbackInfo: (_s, item) =>
+          Promise.resolve(
+            ok(
+              playbackInfo(
+                item,
+                playSessionId("play-1"),
+                [source],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          ),
+      });
+      const target = await new ServerPlaybackSource(
+        media,
+        () => SESSION,
+      ).describe(ITEM, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      return target.subtitle;
+    };
+
+    expect(await describeWith(3)).toEqual({
+      url: `${ORIGIN}/Videos/${ITEM}/src00001/Subtitles/3/0/Stream.vtt`,
+      // The server's code, folded to its canonical form (LanguageCodes): "eng" is "en".
+      language: "en",
+    });
+    expect(await describeWith(4)).toBeUndefined();
+    expect(await describeWith(5)).toBeUndefined();
+    expect(await describeWith(null)).toBeUndefined();
   });
 
   it("never asks the player to start before the item's beginning", async () => {
@@ -401,7 +486,13 @@ describe("the player's fetch", () => {
       "#EXTM3U\n",
     );
     await fetchIt(`${ORIGIN}/Videos/x/hls1/0.mp4?a=1`, { headers: {} });
-    expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined]);
+    await fetchIt(`${ORIGIN}/Videos/x/s/Subtitles/3/0/Stream.vtt`, {
+      headers: {},
+      subtitle: true,
+    });
+    expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined, MAX_SUBTITLE_BYTES]);
+    // The subtitle file gets far less room than a segment (crew:security review of #161).
+    expect(MAX_SUBTITLE_BYTES).toBe(1024 * 1024);
     // Jellyfin's media playlist for an 84-minute film measured 1,404,322 bytes, over the 1 MiB JSON cap.
     expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(1_404_322);
     expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(MAX_BODY_BYTES);
