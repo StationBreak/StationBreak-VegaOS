@@ -55,7 +55,6 @@ const TAG = /<[^<>]*>/g;
 const ENTITY = /&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});/g;
 const CRLF = /\r\n/g;
 const BLANK_RUNS = /\n{3,}/g;
-const LINE_SEPARATORS = /[\n\r\u2028\u2029]/g;
 
 /**
  * A Unicode format character, or one the runtime cannot vouch for: unassigned (Cn), private use (Co) or a surrogate
@@ -105,9 +104,9 @@ export function genres(raw: readonly string[] | null): readonly string[] {
  */
 export function trackTitle(raw: string | null): string | null {
   if (raw === null) return null;
-  // A line break between words is a space here, so two words never run together (and hide a flag word).
-  const oneLine = bound(raw, TRACK_TITLE_MAX).replace(LINE_SEPARATORS, " ");
-  return clean(oneLine, false, TRACK_TITLE_MAX);
+  // A line break between words, raw or from an entity, is a space here, so two words never run together (and hide a
+  // flag word such as "hearing impaired").
+  return clean(bound(raw, TRACK_TITLE_MAX), false, TRACK_TITLE_MAX, true);
 }
 
 /** The raw text cut to room for markup around [max] characters; run before any regex, so their work is bounded. */
@@ -115,8 +114,16 @@ export function bound(raw: string, max: number): string {
   return raw.slice(0, max * INPUT_FACTOR);
 }
 
-/** Markup out, entities decoded once, then every code point mapped, the mark run capped, and the caps applied. */
-function clean(raw: string, multiline: boolean, max: number): string | null {
+/**
+ * Markup out, entities decoded once, then every code point mapped, the mark run capped, and the caps applied. On one
+ * line, a line break is dropped (a genre) or, with [breakIsSpace], becomes a space (a track title).
+ */
+function clean(
+  raw: string,
+  multiline: boolean,
+  max: number,
+  breakIsSpace = false,
+): string | null {
   const unmarked = raw
     .replace(LINE_BREAK, multiline ? "\n" : " ")
     .replace(TAG, "");
@@ -131,9 +138,9 @@ function clean(raw: string, multiline: boolean, max: number): string | null {
     // A dropped character does not touch the mark run: the Kotlin caps runs over the text that is left, so a stack
     // of marks with invisible characters between them is still one run (and can't dodge the cap).
     if (point === 0x0a || point === 0x2028 || point === 0x2029) {
-      if (multiline) {
+      if (multiline || breakIsSpace) {
         run = 0;
-        parts.push("\n");
+        parts.push(multiline ? "\n" : " ");
       }
       continue;
     }

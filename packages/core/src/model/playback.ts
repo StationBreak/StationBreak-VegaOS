@@ -52,7 +52,10 @@ export interface MediaStreamInfo {
   readonly videoProfile: string | null;
   readonly videoLevel: number | null;
   readonly bitDepth: number | null;
-  /** The file's own name for the track, when it has one (library text: shown, never logged). */
+  /**
+   * The file's own name for the track, when it has one (library text: shown, never logged). Already cleaned and capped
+   * when it gets here: a producer of streams (the Jellyfin decoder's `trackTitle`) must not hand over raw server text.
+   */
   readonly title: string | null;
   /** The server's generated label ("English - AC3 - 5.1"); read for flags only, never shown as the row's name. */
   readonly displayTitle: string | null;

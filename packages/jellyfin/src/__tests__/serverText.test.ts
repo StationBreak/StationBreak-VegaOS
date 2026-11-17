@@ -291,6 +291,9 @@ describe("track titles", () => {
     );
     expect(trackTitle("SDH\nfor the deaf")).toBe("SDH for the deaf");
     expect(trackTitle(`SDH${ch(0x2028)}for the deaf`)).toBe("SDH for the deaf");
+    // A break written as an entity is a space too, so it cannot glue words and hide a flag.
+    expect(trackTitle("SDH&#10;for")).toBe("SDH for");
+    expect(trackTitle("Hearing&#x2028;Impaired")).toBe("Hearing Impaired");
     expect(trackTitle("x".repeat(1_000_000))?.length).toBe(TRACK_TITLE_MAX);
     expect(trackTitle(null)).toBeNull();
     expect(trackTitle(ch(0x200f) + ch(0x2066))).toBeNull();

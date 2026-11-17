@@ -65,13 +65,13 @@ const BY_SPELLING: ReadonlyMap<string, string> = (() => {
   return bySpelling;
 })();
 
+/** Two or three ASCII letters, the shape of an ISO 639-1 or 639-2 code. */
+const ISO_SHAPE = /^[a-z]{2,3}$/;
+
 /**
  * Codes that say there is no language to speak of: undetermined, no linguistic content, multiple,
  * uncoded.
  */
-/** Two or three ASCII letters, the shape of an ISO 639-1 or 639-2 code. */
-const ISO_SHAPE = /^[a-z]{2,3}$/;
-
 const NONE: ReadonlySet<string> = new Set([
   "und",
   "zxx",
