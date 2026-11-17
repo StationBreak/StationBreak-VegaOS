@@ -28,11 +28,24 @@ export const MAX_SEGMENTS = 20_000;
 /** The most lines a playlist may have: a few per segment (#EXTINF, the URI, an odd tag) and a header. */
 export const MAX_PLAYLIST_LINES = 4 * MAX_SEGMENTS + 64;
 
-const EXTINF = /^#EXTINF:\s*([^,\s]*)/;
+/** The most of each variant or rendition tag a master playlist may have. Jellyfin's has one variant. */
+export const MAX_VARIANT_TAGS = 16;
+
+/** Tags Shaka multiplies (every audio rendition by every variant), so their count is bounded. */
+const VARIANT_TAGS = [
+  "#EXT-X-STREAM-INF",
+  "#EXT-X-MEDIA",
+  "#EXT-X-I-FRAME-STREAM-INF",
+  "#EXT-X-IMAGE-STREAM-INF",
+] as const;
+
+/** Exactly what Shaka reads as a segment's duration: the tag's value up to the first "," or "=", untrimmed. */
+const EXTINF = /^#EXTINF:([^,=]*)/;
 
 /**
  * Whether a playlist is within what this app plays: at most MAX_PLAYLIST_LINES lines and MAX_SEGMENTS segments, each
- * segment's duration a number from 0 to MAX_SEGMENT_DURATION_MS. Shaka itself bounds none of these, and a playlist of
+ * segment's duration a number from 0 to MAX_SEGMENT_DURATION_MS (read as Shaka reads it), at most MAX_VARIANT_TAGS of
+ * each variant or rendition tag, and no variable definitions. Shaka itself bounds none of these, and a playlist of
  * hundreds of thousands of tiny entries (8 MiB of them fit under the client's cap) would exhaust a 1 GB device.
  */
 export function playlistWithinLimits(data: ArrayBuffer): boolean {
@@ -52,9 +65,21 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
     return false;
   }
   let segments = 0;
+  const variantTags = new Map<string, number>();
   for (const line of text.replace(/\r\n|\r/g, "\n").split("\n")) {
-    const match = EXTINF.exec(line.trim());
-    if (match === null) continue;
+    // Variable substitution can turn one short line into gigabytes (each reference is replaced in turn). Jellyfin never
+    // defines variables, so any mention of the tag is refused, in any case.
+    if (line.toUpperCase().includes("EXT-X-DEFINE")) return false;
+    for (const tag of VARIANT_TAGS) {
+      if (!line.startsWith(`${tag}:`) && line !== tag) continue;
+      const count = (variantTags.get(tag) ?? 0) + 1;
+      if (count > MAX_VARIANT_TAGS) return false;
+      variantTags.set(tag, count);
+    }
+    if (!line.startsWith("#EXTINF")) continue;
+    // Lines are not trimmed, as Shaka does not trim them; an EXTINF without its colon has no duration to check.
+    const match = EXTINF.exec(line);
+    if (match === null) return false;
     if (++segments > MAX_SEGMENTS) return false;
     const ms = Number(match[1]) * 1000;
     if (!Number.isFinite(ms) || ms < 0 || ms > MAX_SEGMENT_DURATION_MS) {

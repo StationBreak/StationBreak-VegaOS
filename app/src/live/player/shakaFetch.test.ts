@@ -11,6 +11,7 @@ import type {
 import {
   MAX_PLAYLIST_LINES,
   MAX_SEGMENTS,
+  MAX_VARIANT_TAGS,
   httpOrigin,
   makeShakaFetch,
   playlistWithinLimits,
@@ -380,6 +381,67 @@ describe("the playlist limits", () => {
     // "\r\n" is one line break, not two.
     const crlf = "\r\n".repeat(MAX_PLAYLIST_LINES - 2);
     expect(playlistWithinLimits(bytes(crlf))).toBe(true);
+  });
+
+  it("refuses any variable definition, which Shaka would expand", () => {
+    const refs = "{$v}".repeat(1000);
+    expect(
+      playlistWithinLimits(
+        bytes(
+          `#EXTM3U\n#EXT-X-DEFINE:NAME="v",VALUE="xxxx"\n#EXTINF:4,\n${refs}.mp4`,
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      playlistWithinLimits(bytes('#EXTM3U\n#EXT-X-DEFINE:IMPORT="v"\n')),
+    ).toBe(false);
+    expect(
+      playlistWithinLimits(
+        bytes('#EXTM3U\n#ext-x-define:NAME="v",VALUE="x"\n'),
+      ),
+    ).toBe(false);
+  });
+
+  it("bounds the variant and rendition tags Shaka multiplies", () => {
+    const master = (tag: string, n: number): string =>
+      "#EXTM3U\n" +
+      Array.from(
+        { length: n },
+        (_, i) => `${tag}:BANDWIDTH=1,AUDIO="a"\nv${i}.m3u8`,
+      ).join("\n");
+    for (const tag of [
+      "#EXT-X-STREAM-INF",
+      "#EXT-X-MEDIA",
+      "#EXT-X-I-FRAME-STREAM-INF",
+      "#EXT-X-IMAGE-STREAM-INF",
+    ]) {
+      expect(playlistWithinLimits(bytes(master(tag, MAX_VARIANT_TAGS)))).toBe(
+        true,
+      );
+      expect(
+        playlistWithinLimits(bytes(master(tag, MAX_VARIANT_TAGS + 1))),
+      ).toBe(false);
+    }
+    // EXT-X-MEDIA-SEQUENCE is not a rendition.
+    expect(
+      playlistWithinLimits(
+        bytes(
+          "#EXTM3U\n" +
+            "#EXT-X-MEDIA-SEQUENCE:0\n".repeat(MAX_VARIANT_TAGS + 5),
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("reads a duration exactly as Shaka does", () => {
+    // Shaka reads "5 9" (up to the first comma) as NaN.
+    expect(playlistWithinLimits(bytes("#EXTM3U\n#EXTINF:5 9,\na.mp4"))).toBe(
+      false,
+    );
+    expect(playlistWithinLimits(bytes("#EXTM3U\n#EXTINF\na.mp4"))).toBe(false);
+    expect(
+      playlistWithinLimits(bytes("#EXTM3U\n#EXTINF:6.000000, nodesc\na.mp4")),
+    ).toBe(true);
   });
 
   it("refuses a manifest answer past the limits, but leaves segments alone", async () => {
