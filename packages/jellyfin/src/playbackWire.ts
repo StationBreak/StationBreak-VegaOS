@@ -225,6 +225,9 @@ interface RawStream {
   readonly profile: string | null;
   readonly level: number | null;
   readonly bitDepth: number | null;
+  readonly title: string | null;
+  readonly displayTitle: string | null;
+  readonly isHearingImpaired: boolean;
 }
 
 /**
@@ -277,6 +280,9 @@ function streamsOf(
         video ? Codecs.normalize(entry.profile) : null,
         video ? entry.level : null,
         video ? entry.bitDepth : null,
+        entry.title,
+        entry.displayTitle,
+        entry.isHearingImpaired,
       ),
     );
   }
@@ -302,6 +308,10 @@ function readStream(raw: unknown): RawStream | Wrong {
   if (deliveryMethod === WRONG) return WRONG;
   const profile = textField(raw, "Profile");
   if (profile === WRONG) return WRONG;
+  const title = textField(raw, "Title");
+  if (title === WRONG) return WRONG;
+  const displayTitle = textField(raw, "DisplayTitle");
+  if (displayTitle === WRONG) return WRONG;
 
   const index = int32Field(raw, "Index");
   if (index === WRONG) return WRONG;
@@ -318,6 +328,8 @@ function readStream(raw: unknown): RawStream | Wrong {
   if (isDefault === WRONG) return WRONG;
   const isForced = booleanField(raw, "IsForced");
   if (isForced === WRONG) return WRONG;
+  const isHearingImpaired = booleanField(raw, "IsHearingImpaired");
+  if (isHearingImpaired === WRONG) return WRONG;
 
   return {
     index,
@@ -334,6 +346,9 @@ function readStream(raw: unknown): RawStream | Wrong {
     profile,
     level: int32Number(raw["Level"]),
     bitDepth: int32Number(raw["BitDepth"]),
+    title,
+    displayTitle,
+    isHearingImpaired,
   };
 }
 

@@ -52,9 +52,15 @@ export interface MediaStreamInfo {
   readonly videoProfile: string | null;
   readonly videoLevel: number | null;
   readonly bitDepth: number | null;
+  /** The file's own name for the track, when it has one (library text: shown, never logged). */
+  readonly title: string | null;
+  /** The server's generated label ("English - AC3 - 5.1"); read for flags only, never shown as the row's name. */
+  readonly displayTitle: string | null;
+  /** The server's own flag for subtitles for the deaf and hard of hearing. */
+  readonly isHearingImpaired: boolean;
 }
 
-/** A [MediaStreamInfo] from its parts; the last four default as the Kotlin constructor's do. */
+/** A [MediaStreamInfo] from its parts; the last seven default as the Kotlin constructor's do. */
 export function mediaStreamInfo(
   index: number,
   kind: StreamKind,
@@ -71,6 +77,9 @@ export function mediaStreamInfo(
   videoProfile: string | null = null,
   videoLevel: number | null = null,
   bitDepth: number | null = null,
+  title: string | null = null,
+  displayTitle: string | null = null,
+  isHearingImpaired = false,
 ): MediaStreamInfo {
   return {
     index,
@@ -88,6 +97,9 @@ export function mediaStreamInfo(
     videoProfile,
     videoLevel,
     bitDepth,
+    title,
+    displayTitle,
+    isHearingImpaired,
   };
 }
 
