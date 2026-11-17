@@ -11,6 +11,7 @@ need cksum
 resolve_dir
 
 SB_SILENT="${SB_SILENT:-0}"
+SB_SUBS="${SB_SUBS:-1}"
 [[ "${SB_SILENT}" == 0 || "${SB_SILENT}" == 1 ]] || die "SB_SILENT must be 0 or 1"
 load_server_env "${SB_THROWAWAY_DIR}"
 if [[ -n "$(find "${SB_THROWAWAY_DIR}/media" -name '*.mp4' -print -quit)" && "${SB_SILENT_REC}" != "${SB_SILENT}" ]]; then
@@ -75,9 +76,29 @@ make_clip() {
   else
     mv "${out}.part.mp4" "${out}"
   fi
+  make_subtitles "${out}" "${full:-${dur}}"
 }
-export -f make_clip hash
-export SB_SEED SB_SILENT fontopt
+
+# An English SubRip sidecar for a clip (#88), unless SB_SUBS=0: one synthetic line every 10 seconds that names its own
+# start, so a screenshot shows the cue next to the picture's timecode. Jellyfin offers it as an external text track.
+make_subtitles() {
+  local out="$1" total="$2" srt t n=1
+  [[ "${SB_SUBS}" == 0 ]] && return 0
+  srt="${out%.*}.en.srt"
+  [[ -f "${srt}" ]] && return 0
+  : >"${srt}.part"
+  for ((t = 0; t + 8 <= total; t += 10)); do
+    printf '%d\n%s --> %s\nSynthetic subtitle %s\n\n' "${n}" "$(srt_time "${t}")" "$(srt_time "$((t + 8))")" \
+      "$(srt_time "${t}" | cut -d, -f1)" >>"${srt}.part"
+    n=$((n + 1))
+  done
+  mv "${srt}.part" "${srt}"
+}
+
+# Seconds as SubRip's HH:MM:SS,mmm.
+srt_time() { printf '%02d:%02d:%02d,000' $(($1 / 3600)) $(($1 % 3600 / 60)) $(($1 % 60)); }
+export -f make_clip make_subtitles srt_time hash
+export SB_SEED SB_SILENT SB_SUBS fontopt
 
 nfo_head='<?xml version="1.0" encoding="utf-8" standalone="yes"?>'
 # Every item says it was added on 2020-01-01 (<dateadded>, read by Jellyfin's NFO reader as DateCreated). StationBreak schedules a day

@@ -71,6 +71,11 @@ api_nobody GET "/Users/${uid}" | jq --argjson f "${folders}" '.Policy
   | .EnableContentDownloading = false | .EnableRemoteControlOfOtherUsers = false
   | .EnableAllFolders = false | .EnabledFolders = $f' |
   api POST "/Users/${uid}/Policy" >/dev/null
+# Subtitles always on, in English (#88): the server then names each clip's English sidecar as the default subtitle,
+# which is the track the app shows.
+api_nobody GET "/Users/${uid}" | jq '.Configuration
+  | .SubtitleMode = "Always" | .SubtitleLanguagePreference = "eng"' |
+  api POST "/Users/${uid}/Configuration" >/dev/null
 
 printf '%s\n' "${SB_NONCE}" >"${dir}/${SB_SENTINEL}" # last step: expose.sh requires this
 echo "configured: 2 libraries scanned, non-admin user created"

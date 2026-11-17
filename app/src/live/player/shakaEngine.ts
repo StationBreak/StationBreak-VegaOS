@@ -16,6 +16,7 @@
 // (shakaFetch.ts) sends the app's own headers, and only to the playlist's origin.
 
 import type shakaBundle from "../../vendor/shaka/shaka-player.hls";
+import { trace } from "../../debugTrace";
 import {
   installShakaGlobals,
   releaseShakaMediaElement,
@@ -26,13 +27,26 @@ import {
   type AbortableLike,
   type ShakaFailure,
 } from "./shakaFetch";
-import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
+import type {
+  EngineFailure,
+  EngineSource,
+  StreamEngine,
+  TextSubtitle,
+} from "./streamEngine";
 
 /** The Shaka Player surface this engine uses. The vendored definitions are stricter than this engine needs. */
 interface ShakaPlayerLike {
   attach(mediaElement: object): Promise<void>;
   configure(configuration: unknown): boolean;
   load(uri: string, startTime: number, mimeType: string): Promise<void>;
+  addTextTrackAsync(
+    uri: string,
+    language: string,
+    kind: string,
+    mimeType: string,
+  ): Promise<unknown>;
+  selectTextTrack(track: unknown): void;
+  setTextTrackVisibility(visible: boolean): void | Promise<void>;
   destroy(): Promise<void>;
   addEventListener(
     type: string,
@@ -84,6 +98,9 @@ function networkingEngine(): NetworkingEngineLike {
 
 /** The schemes Shaka is made to fetch through: every URI of the playlist goes through the app's own fetcher. */
 const FETCH_SCHEMES = ["http", "https"] as const;
+
+/** The separate subtitle files Jellyfin serves (`Stream.vtt`) are WebVTT. */
+const SUBTITLE_MIME_TYPE = "text/vtt";
 
 /** Vega's Shaka build plays HLS, and the playlist is served as HLS. */
 const PLAYLIST_MIME_TYPE = "application/x-mpegurl";
@@ -268,6 +285,31 @@ function registerFetchPlugin(source: EngineSource): void {
   }
 }
 
+/**
+ * Adds `subtitle` to the loaded stream and shows it (#88), as Amazon's captions guide does for an out-of-band track:
+ * after `load`, `addTextTrackAsync`, then select it and make text visible. The platform draws it in the captions view,
+ * in the viewer's system caption style. A subtitle that fails is no tune failure: the picture plays on without it, and
+ * only Shaka's numeric code is traced.
+ */
+async function showSubtitle(
+  shakaPlayer: ShakaPlayerLike,
+  subtitle: TextSubtitle,
+): Promise<void> {
+  try {
+    const track = await shakaPlayer.addTextTrackAsync(
+      subtitle.url,
+      subtitle.language ?? "und",
+      "subtitles",
+      SUBTITLE_MIME_TYPE,
+    );
+    shakaPlayer.selectTextTrack(track);
+    await shakaPlayer.setTextTrackVisibility(true);
+  } catch (e) {
+    // Debug builds only: the subtitle did not load, by Shaka's code (never its message, which can hold the URL).
+    trace("play:subtitlefailed", undefined, failureOf(e).code ?? undefined);
+  }
+}
+
 /** Plays one tune with Shaka. See `StreamEngine` for what the player controller is promised. */
 export function createShakaEngine(
   player: object,
@@ -324,6 +366,9 @@ export function createShakaEngine(
         startSeconds,
         PLAYLIST_MIME_TYPE,
       );
+      if (source.subtitle !== undefined) {
+        await showSubtitle(shakaPlayer, source.subtitle);
+      }
       return null;
     } catch (e) {
       return failureOf(e);

@@ -1,0 +1,60 @@
+// A handle a platform view makes for the player (the video surface, the captions view), and which player holds it.
+// The view may appear or go at any time, and players come and go with every tune: the current player is given the
+// view's handle once it has finished initialising, at most once per handle, and gives it back before it is released
+// or when the view goes (#124). Platform failures are swallowed: their messages are not kept.
+
+export class ViewHandle<P> {
+  // The handle the view holds, if it has one, and the handle the current player was last given.
+  private view: string | null = null;
+
+  private given: string | null = null;
+
+  constructor(
+    private readonly give: (player: P, handle: string) => void,
+    private readonly take: (player: P, handle: string) => void,
+  ) {}
+
+  /** The view made `handle`. `player` (the current one, if any) is given it now when it has finished initialising. */
+  created(handle: string, player: P | null, initialised: boolean): void {
+    this.view = handle;
+    if (player !== null && initialised && this.given !== handle) {
+      this.giveTo(player, handle);
+    }
+  }
+
+  /** The view's `handle` went: the current player gives it back if it holds it, and it is forgotten. */
+  destroyed(handle: string, player: P | null): void {
+    if (this.given === handle && player !== null) this.takeFrom(player);
+    if (this.view === handle) this.view = null;
+  }
+
+  /** `player` finished initialising: it is given the view's handle, if there is one. */
+  ready(player: P): void {
+    if (this.view !== null) this.giveTo(player, this.view);
+  }
+
+  /** `player` is being released: it gives back the handle it holds, if any. */
+  release(player: P): void {
+    if (this.given !== null) this.takeFrom(player);
+  }
+
+  private giveTo(player: P, handle: string): void {
+    try {
+      this.give(player, handle);
+      this.given = handle;
+    } catch {
+      // The platform's message is not kept.
+    }
+  }
+
+  private takeFrom(player: P): void {
+    const handle = this.given;
+    if (handle === null) return;
+    try {
+      this.take(player, handle);
+    } catch {
+      // The platform's message is not kept.
+    }
+    this.given = null;
+  }
+}

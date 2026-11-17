@@ -3,6 +3,7 @@ import type { ReportFacts } from "./report/liveReporting";
 // "which bytes" (a test stream, or the server). No React or Vega imports.
 //
 import type { StreamFetch } from "./streamFetch";
+import type { TextSubtitle } from "./player/streamEngine";
 
 // A target holds a playlist URL, which can name a server: never log one, never put one in an error.
 
@@ -33,6 +34,8 @@ export type PlaybackTarget =
       readonly startOffsetMs: number;
       /** What playback reporting needs of a server stream (ADR-0018); absent for a stream that is not reported. */
       readonly report?: ReportFacts;
+      /** A text subtitle to show (#88): the source's default one, when the server sends it as a separate file. */
+      readonly subtitle?: TextSubtitle;
     }
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 

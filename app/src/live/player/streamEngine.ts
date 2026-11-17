@@ -7,10 +7,21 @@
 import type { StreamFetch } from "../streamFetch";
 
 /** What one tune needs: the playlist, how to fetch it, and the headers to send (may hold a credential: never log). */
+/**
+ * A text subtitle to show over the picture, fetched as a separate WebVTT file (#88). `url` is on the playlist's
+ * origin and goes through the same fetch; `language` is the track's code, or null when the server gave none.
+ */
+export interface TextSubtitle {
+  readonly url: string;
+  readonly language: string | null;
+}
+
 export interface EngineSource {
   readonly playlistUrl: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly fetch: StreamFetch;
+  /** The subtitle to show once the stream has loaded, if any. */
+  readonly subtitle?: TextSubtitle;
 }
 
 /** Why a tune failed, as numbers and a word only: never a message, URL or anything the server said. */

@@ -1,6 +1,7 @@
 import {
   itemId,
   type DeviceCapabilities,
+  type MediaSource,
   playbackRequest,
   type ItemId,
   type MediaServer,
@@ -16,6 +17,7 @@ import {
   type StreamResponse,
 } from "./streamFetch";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+import type { TextSubtitle } from "./player/streamEngine";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { trace } from "../debugTrace";
 
@@ -86,6 +88,24 @@ class NoAnswer extends Error {
   }
 }
 
+/**
+ * The source's default subtitle as a separate WebVTT file (#88): the server's own choice, shown as the reference shows
+ * it until the viewer picks another. Only a text track the server delivers separately has a URL (`HlsUrls.subtitle`,
+ * built from ids, never from a URL the server sent); any other default (none, embedded, a picture subtitle the
+ * transcode burns in) adds nothing here.
+ */
+function defaultSubtitle(
+  urls: HlsUrls,
+  source: MediaSource,
+): { readonly subtitle?: TextSubtitle } {
+  const stream = source.streams.find(
+    (s) => s.kind === "SUBTITLE" && s.index === source.defaultSubtitleIndex,
+  );
+  if (stream === undefined) return {};
+  const url = urls.subtitle(source.id, stream);
+  return url === null ? {} : { subtitle: { url, language: stream.language } };
+}
+
 export class ServerPlaybackSource implements PlaybackSource {
   private lastEncoding: {
     readonly session: Session;
@@ -137,20 +157,25 @@ export class ServerPlaybackSource implements PlaybackSource {
     if (playSessionId !== null) {
       this.lastEncoding = { session, playSession: playSessionId };
     }
-    const playlistUrl = new HlsUrls(
-      session.address,
-      info.value.itemId,
-      playSessionId,
-    ).hls(source, null, null, capabilities, FORCE_TRANSCODE, {
-      // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
-      fragmentedMp4: true,
-    });
+    const urls = new HlsUrls(session.address, info.value.itemId, playSessionId);
+    const playlistUrl = urls.hls(
+      source,
+      null,
+      null,
+      capabilities,
+      FORCE_TRANSCODE,
+      {
+        // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
+        fragmentedMp4: true,
+      },
+    );
     return {
       kind: "hlsMse",
       playlistUrl,
       headers: {},
       fetch: this.fetchFor(session, info.value.itemId),
       startOffsetMs: Math.max(0, offsetMs),
+      ...defaultSubtitle(urls, source),
       // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
       report: {
         sourceId: source.id,

@@ -7,6 +7,7 @@ import {
   type DeviceCapabilities,
   itemId,
   mediaSource,
+  mediaStreamInfo,
   mediaSourceId,
   ok,
   failure,
@@ -175,6 +176,89 @@ describe("ServerPlaybackSource.describe", () => {
     if (target.kind !== "hlsMse") throw new Error("setup");
     // The stream URL is built from the same capabilities (the table's own is 2 channels).
     expect(query(target.playlistUrl).get("MaxAudioChannels")).toBe("6");
+  });
+
+  it("shows the source's default subtitle when it is a separate text track, and nothing otherwise", async () => {
+    const separate = mediaStreamInfo(
+      3,
+      "SUBTITLE",
+      "subrip",
+      "eng",
+      null,
+      null,
+      null,
+      true,
+      true,
+      false,
+      "SEPARATE",
+    );
+    const embedded = mediaStreamInfo(
+      4,
+      "SUBTITLE",
+      "subrip",
+      "eng",
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      "IN_STREAM",
+    );
+    const picture = mediaStreamInfo(
+      5,
+      "SUBTITLE",
+      "pgssub",
+      "eng",
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      "BURNED_IN",
+    );
+    const describeWith = async (defaultIndex: number | null) => {
+      const source = mediaSource(
+        mediaSourceId("src00001"),
+        null,
+        "mkv",
+        null,
+        false,
+        false,
+        true,
+        [separate, embedded, picture],
+        null,
+        defaultIndex,
+      );
+      const { media } = stubMedia({
+        playbackInfo: (_s, item) =>
+          Promise.resolve(
+            ok(
+              playbackInfo(
+                item,
+                playSessionId("play-1"),
+                [source],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          ),
+      });
+      const target = await new ServerPlaybackSource(
+        media,
+        () => SESSION,
+      ).describe(ITEM, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      return target.subtitle;
+    };
+
+    expect(await describeWith(3)).toEqual({
+      url: `${ORIGIN}/Videos/${ITEM}/src00001/Subtitles/3/0/Stream.vtt`,
+      language: "eng",
+    });
+    expect(await describeWith(4)).toBeUndefined();
+    expect(await describeWith(5)).toBeUndefined();
+    expect(await describeWith(null)).toBeUndefined();
   });
 
   it("never asks the player to start before the item's beginning", async () => {

@@ -46,6 +46,12 @@ class FakePlayer extends BarePlayer {
   clearSurfaceHandle(handle: string): void {
     this.events.push(`clearSurfaceHandle:${handle}`);
   }
+  setCaptionViewHandle(handle: string): void {
+    this.events.push(`setCaptionViewHandle:${handle}`);
+  }
+  clearCaptionViewHandle(handle: string): void {
+    this.events.push(`clearCaptionViewHandle:${handle}`);
+  }
 }
 
 class FakeEngine implements StreamEngine {
@@ -255,6 +261,51 @@ describe("PlayerController hand-over between tunes (#124)", () => {
       "deinitialize",
       "sleep-500",
       "create-2",
+    ]);
+  });
+});
+
+describe("PlayerController captions view handles (#88)", () => {
+  it("gives the captions view after the surface once the player has initialized, and takes both back on stop", async () => {
+    const t = setup();
+    t.controller.attachCaptions("c1");
+    t.controller.attachSurface("h1");
+    t.controller.start(target);
+    await settle();
+    await t.controller.stop();
+    expect(t.events).toEqual([
+      "create-1",
+      "initialize",
+      "setSurfaceHandle:h1",
+      "setCaptionViewHandle:c1",
+      "engine-1",
+      "clearCaptionViewHandle:c1",
+      "clearSurfaceHandle:h1",
+      "destroy-1",
+      "deinitialize",
+    ]);
+  });
+
+  it("gives a captions view made after start to the current player, and takes it back when the view goes", async () => {
+    const t = setup();
+    t.controller.start(target);
+    await settle();
+    t.controller.attachCaptions("c1");
+    t.controller.attachCaptions("c1");
+    t.controller.detachCaptions("c1");
+    t.controller.start(target);
+    await settle();
+    expect(t.events).toEqual([
+      "create-1",
+      "initialize",
+      "engine-1",
+      "setCaptionViewHandle:c1",
+      "clearCaptionViewHandle:c1",
+      "destroy-1",
+      "deinitialize",
+      "create-2",
+      "initialize",
+      "engine-2",
     ]);
   });
 });

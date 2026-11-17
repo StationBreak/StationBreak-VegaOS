@@ -1,6 +1,7 @@
 import type { PlaybackTarget } from "../playbackSource";
 import { errorClass, trace } from "../../debugTrace";
 import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
+import { ViewHandle } from "./viewHandle";
 
 // Owns one player at a time: creates it, hands each tune to an engine the platform makes (Shaka on Vega), and releases
 // it on `stop` or when the next `start` replaces it. The release follows Amazon's documented teardown order: the
@@ -26,6 +27,10 @@ export interface PlayerLike {
   setSurfaceHandle?(handle: string): void;
   /** Takes the surface handle back before the player is dropped; optional, paired with [setSurfaceHandle] (#124). */
   clearSurfaceHandle?(handle: string): void;
+  /** Hands the player the captions view's handle, so text tracks are drawn there; optional (#88). */
+  setCaptionViewHandle?(handle: string): void;
+  /** Takes the captions view's handle back before the player is dropped; optional, paired with the above (#88). */
+  clearCaptionViewHandle?(handle: string): void;
 }
 
 export interface PlayerPlatform<P extends PlayerLike> {
@@ -75,10 +80,16 @@ export class PlayerController<P extends PlayerLike> {
   // Whether the current player has finished `initialize()`. Its surface handle is only given after that, as on Vega.
   private initialised = false;
 
-  // The video surface handle the view holds, if it has one, and the handle the current player was last given (#124).
-  private surface: string | null = null;
+  // The video surface (#124) and the captions view (#88): which handle each view holds, and which player holds it.
+  private readonly surface = new ViewHandle<P>(
+    (player, handle) => player.setSurfaceHandle?.(handle),
+    (player, handle) => player.clearSurfaceHandle?.(handle),
+  );
 
-  private attached: string | null = null;
+  private readonly captions = new ViewHandle<P>(
+    (player, handle) => player.setCaptionViewHandle?.(handle),
+    (player, handle) => player.clearCaptionViewHandle?.(handle),
+  );
 
   // The engine playing the current tune, once one has been made (#124, #127).
   private engine: StreamEngine | null = null;
@@ -141,25 +152,22 @@ export class PlayerController<P extends PlayerLike> {
    * initializing, or by `play` once it has; it is given once per handle.
    */
   attachSurface(handle: string): void {
-    this.surface = handle;
-    const player = this.current;
-    if (player !== null && this.initialised && this.attached !== handle) {
-      this.giveSurface(player, handle);
-    }
+    this.surface.created(handle, this.current, this.initialised);
   }
 
   /** Takes `handle` back from the current player, if it holds it, and forgets it as the view's surface (#124). */
   detachSurface(handle: string): void {
-    const player = this.current;
-    if (this.attached === handle && player !== null) {
-      try {
-        player.clearSurfaceHandle?.(handle);
-      } catch {
-        // The platform's message is not kept.
-      }
-      this.attached = null;
-    }
-    if (this.surface === handle) this.surface = null;
+    this.surface.destroyed(handle, this.current);
+  }
+
+  /** Records the captions view's handle (#88); the current player is given it as it is given the surface. */
+  attachCaptions(handle: string): void {
+    this.captions.created(handle, this.current, this.initialised);
+  }
+
+  /** Takes the captions view's `handle` back from the current player, if it holds it, and forgets it (#88). */
+  detachCaptions(handle: string): void {
+    this.captions.destroyed(handle, this.current);
   }
 
   /** Pauses the current player, if there is one. Errors are ignored: there is nothing to report. */
@@ -201,15 +209,6 @@ export class PlayerController<P extends PlayerLike> {
     return Math.round(seconds * 1000);
   }
 
-  private giveSurface(player: P, handle: string): void {
-    try {
-      player.setSurfaceHandle?.(handle);
-      this.attached = handle;
-    } catch {
-      // The platform's message is not kept.
-    }
-  }
-
   /** Takes back every listener the current tune put on `player`, so the next tune starts from none (#124). */
   private removeTuneListeners(player: P): void {
     for (const [type, listener] of this.tuneListeners) {
@@ -236,14 +235,8 @@ export class PlayerController<P extends PlayerLike> {
     this.watchdog = null;
     this.removeTuneListeners(player);
     this.deps.onPlayer(null);
-    if (this.attached !== null) {
-      try {
-        player.clearSurfaceHandle?.(this.attached);
-      } catch {
-        // The platform's message is not kept.
-      }
-      this.attached = null;
-    }
+    this.captions.release(player);
+    this.surface.release(player);
     this.initialised = false;
     this.placed = false;
     try {
@@ -287,7 +280,8 @@ export class PlayerController<P extends PlayerLike> {
     if (stale()) return;
     // The player can take a surface only once it is initialized; give it the view's handle if the view has one (#124).
     this.initialised = true;
-    if (this.surface !== null) this.giveSurface(player, this.surface);
+    this.surface.ready(player);
+    this.captions.ready(player);
     // Only a player still wanted takes the platform's media controls (crew:security on #134).
     try {
       platform.focusControls?.(player);
@@ -358,6 +352,7 @@ export class PlayerController<P extends PlayerLike> {
       playlistUrl: target.playlistUrl,
       headers: target.headers,
       fetch: target.fetch,
+      subtitle: target.subtitle,
     });
     if (stale() || this.current !== player) {
       await engine.destroy();
