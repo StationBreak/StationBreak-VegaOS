@@ -27,11 +27,11 @@ import {
 import { createAppTransport, createMediaServer } from "../session/client";
 import { makeShakaFetch, type ShakaFailure } from "./player/shakaFetch";
 import {
-  MAX_PLAYLIST_BYTES,
   ServerPlaybackSource,
   type ServerMedia,
   type ServerPlaybackOptions,
 } from "./serverPlayback";
+import { MAX_PLAYLIST_BYTES } from "./streamFetch";
 
 const ITEM = "0123456789abcdef0123456789abcdef";
 const SERVER_ID = "fedcba9876543210fedcba9876543210";

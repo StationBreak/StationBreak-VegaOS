@@ -92,6 +92,11 @@ describe("the vendored Shaka build", () => {
           m.installShakaGlobals();
           const shaka = jest.requireActual<ShakaLike>(bundlePath);
           const player = new shaka.Player();
+          // The app's own configuration is one this build knows, every key of it (a renamed key would fail every tune).
+          const { SHAKA_CONFIG } = jest.requireActual<{
+            SHAKA_CONFIG: object;
+          }>("./shakaEngine");
+          expect(player.configure(SHAKA_CONFIG)).toBe(true);
           // The unpatched build reports an unknown key through console.error.
           expect(player.configure({ notAKey: 1 })).toBe(false);
           expect(player.configure("streaming.notAKey", 1)).toBe(false);

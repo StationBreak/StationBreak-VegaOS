@@ -196,6 +196,7 @@ const EXPECTED_CONFIG = {
     ignoreDrmInfo: true,
     disableThumbnails: true,
     disableIFrames: true,
+    ignoreSupplementalCodecs: true,
     raiseFatalErrorOnManifestUpdateRequestFailure: true,
     hls: {
       useSafariBehaviorForLive: false,

@@ -8,10 +8,11 @@ import type {
   ShakaRequestLike,
   ShakaSchemePlugin,
 } from "./shakaFetch";
+import { MAX_PLAYLIST_BYTES } from "../streamFetch";
 import {
   MAX_PLAYLIST_LINES,
   MAX_SEGMENTS,
-  MAX_TAG_LINE,
+  MAX_LINE,
   MAX_TAG_WORK,
   MAX_VARIANT_TAGS,
   SEGMENT_REQUEST,
@@ -386,12 +387,19 @@ describe("the playlist limits", () => {
     expect(playlistWithinLimits(bytes("\r".repeat(MAX_PLAYLIST_LINES)))).toBe(
       false,
     );
-    // Only the first entry ends in "\n"; the bad duration is in a CR-only line.
+    // Only the first entry ends in "\n"; the bad duration is in a CR-only line (and the same with a good one passes).
     expect(
       playlistWithinLimits(
-        bytes("#EXTM3U\n#EXTINF:4,\na.mp4\r#EXTINF:999,\rb.mp4"),
+        bytes(
+          "#EXTM3U\n#EXTINF:4,\na.mp4\r#EXTINF:999,\rb.mp4\r#EXT-X-ENDLIST",
+        ),
       ),
     ).toBe(false);
+    expect(
+      playlistWithinLimits(
+        bytes("#EXTM3U\n#EXTINF:4,\na.mp4\r#EXTINF:9,\rb.mp4\r#EXT-X-ENDLIST"),
+      ),
+    ).toBe(true);
     // "\r\n" is one line break, not two.
     const crlf = "\r\n".repeat(MAX_PLAYLIST_LINES - 2);
     expect(playlistWithinLimits(bytes(crlf))).toBe(true);
@@ -450,10 +458,11 @@ describe("the playlist limits", () => {
 
   it("reads a duration exactly as Shaka does", () => {
     // Shaka reads "5 9" (up to the first comma) as NaN.
-    expect(playlistWithinLimits(bytes("#EXTM3U\n#EXTINF:5 9,\na.mp4"))).toBe(
-      false,
-    );
-    expect(playlistWithinLimits(bytes("#EXTM3U\n#EXTINF\na.mp4"))).toBe(false);
+    const one = (extinf: string): boolean =>
+      playlistWithinLimits(bytes(`#EXTM3U\n${extinf}\na.mp4\n#EXT-X-ENDLIST`));
+    expect(one("#EXTINF:5,")).toBe(true);
+    expect(one("#EXTINF:5 9,")).toBe(false);
+    expect(one("#EXTINF")).toBe(false);
     // Shaka's regex matches neither an empty value nor one with "=": it would throw, so both are refused.
     expect(
       playlistWithinLimits(bytes("#EXTM3U\n#EXTINF:\na.mp4\n#EXT-X-ENDLIST")),
@@ -474,7 +483,9 @@ describe("the playlist limits", () => {
     const master =
       "#EXTM3U\n" +
       '#EXT-X-STREAM-INF:BANDWIDTH=4000000,AVERAGE-BANDWIDTH=4000000,VIDEO-RANGE=SDR,CODECS="avc1.640029,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=23.976\n' +
-      "main.m3u8?DeviceId=d&MediaSourceId=s\n";
+      "main.m3u8?DeviceId=d&MediaSourceId=s\n" +
+      // Jellyfin's trickplay entry (Shaka is set not to fetch it).
+      '#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=12000,RESOLUTION=320x180,CODECS="jpeg",URI="Trickplay/320/tiles.m3u8?MediaSourceId=s"\n';
     const media =
       "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n" +
       '#EXT-X-MAP:URI="hls1/main/-1.mp4?x=1"\n' +
@@ -516,20 +527,34 @@ describe("the playlist limits", () => {
     ).toBe(false);
   });
 
+  it("bounds every line's length, URI lines too, and the playlist's size", () => {
+    const uri = (n: number): string => "v".repeat(n - ".m3u8".length) + ".m3u8";
+    const master = (n: number): string =>
+      `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n${uri(n)}\n`;
+    expect(playlistWithinLimits(bytes(master(MAX_LINE)))).toBe(true);
+    expect(playlistWithinLimits(bytes(master(MAX_LINE + 1)))).toBe(false);
+    // A comment line too.
+    expect(
+      playlistWithinLimits(bytes(`#EXTM3U\n#${"c".repeat(MAX_LINE)}\n`)),
+    ).toBe(false);
+    // Over 8 MiB is refused, even when every line is fine: comment lines just under MAX_LINE.
+    const comments = (count: number): string =>
+      "#EXTM3U\n" + `#${"c".repeat(MAX_LINE - 2)}\n`.repeat(count);
+    const fits = Math.floor(MAX_PLAYLIST_BYTES / MAX_LINE) - 1;
+    expect(playlistWithinLimits(bytes(comments(fits)))).toBe(true);
+    expect(playlistWithinLimits(bytes(comments(fits + 3)))).toBe(false);
+  });
+
   it("bounds tag line length and the parsing work all tag lines cost", () => {
     const tag = (n: number): string =>
       "#EXT-X-VERSION:" + "7".repeat(n - "#EXT-X-VERSION:".length);
-    expect(playlistWithinLimits(bytes(`#EXTM3U\n${tag(MAX_TAG_LINE)}`))).toBe(
-      true,
+    expect(playlistWithinLimits(bytes(`#EXTM3U\n${tag(MAX_LINE)}`))).toBe(true);
+    expect(playlistWithinLimits(bytes(`#EXTM3U\n${tag(MAX_LINE + 1)}`))).toBe(
+      false,
     );
-    expect(
-      playlistWithinLimits(bytes(`#EXTM3U\n${tag(MAX_TAG_LINE + 1)}`)),
-    ).toBe(false);
     // Lines each within the length cap, together past the work budget.
-    const count = Math.ceil(MAX_TAG_WORK / (MAX_TAG_LINE * MAX_TAG_LINE)) + 1;
-    const many = Array.from({ length: count }, () => tag(MAX_TAG_LINE)).join(
-      "\n",
-    );
+    const count = Math.ceil(MAX_TAG_WORK / (MAX_LINE * MAX_LINE)) + 1;
+    const many = Array.from({ length: count }, () => tag(MAX_LINE)).join("\n");
     expect(playlistWithinLimits(bytes(`#EXTM3U\n${many}`))).toBe(false);
   });
 

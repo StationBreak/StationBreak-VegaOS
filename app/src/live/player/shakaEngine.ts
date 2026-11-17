@@ -70,7 +70,7 @@ const PLAYLIST_MIME_TYPE = "application/x-mpegurl";
  * The configuration one tune runs with: Amazon's sample values. Text streaming and in-band caption detection are
  * off, and so are CMCD and DRM (VENDOR.md).
  */
-const CONFIG = {
+export const SHAKA_CONFIG = {
   streaming: {
     lowLatencyMode: false,
     inaccurateManifestTolerance: 0,
@@ -88,6 +88,8 @@ const CONFIG = {
     ignoreDrmInfo: true,
     disableThumbnails: true,
     disableIFrames: true,
+    // Shaka would otherwise copy a variant with SUPPLEMENTAL-CODECS, doubling what it keeps.
+    ignoreSupplementalCodecs: true,
     raiseFatalErrorOnManifestUpdateRequestFailure: true,
     hls: {
       useSafariBehaviorForLive: false,
@@ -278,7 +280,8 @@ export function createShakaEngine(
     try {
       await shakaPlayer.attach(player);
       // A false result means Shaka did not recognise a configuration key, so the tune would not play as meant to.
-      if (!shakaPlayer.configure(CONFIG)) return { kind: "player", code: null };
+      if (!shakaPlayer.configure(SHAKA_CONFIG))
+        return { kind: "player", code: null };
       await shakaPlayer.load(
         source.playlistUrl,
         startSeconds,

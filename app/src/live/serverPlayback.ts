@@ -9,7 +9,11 @@ import {
   type Session,
 } from "@stationbreak/core";
 import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
-import type { StreamFetch, StreamResponse } from "./streamFetch";
+import {
+  MAX_PLAYLIST_BYTES,
+  type StreamFetch,
+  type StreamResponse,
+} from "./streamFetch";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 import { VEGA_CAPABILITIES } from "./vegaCapabilities";
 import { trace } from "../debugTrace";
@@ -51,13 +55,6 @@ export interface ServerPlaybackOptions {
    */
   readonly onSessionExpired?: () => void;
 }
-
-/**
- * The most of one HLS playlist read (8 MiB). Jellyfin's media playlist lists every segment of the whole item, each URL
- * with its full query string: measured 1,404,322 bytes for an 84-minute film (about 830 bytes a segment), over the
- * 1 MiB JSON body cap. 8 MiB holds an item of more than 8 hours at that rate.
- */
-export const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;
 
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
