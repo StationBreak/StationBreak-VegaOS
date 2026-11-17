@@ -72,6 +72,31 @@ describe("the vendored Shaka build", () => {
     expect(actual).toBe(recorded?.[1]);
   });
 
+  it("is loaded by the engine only after the globals it reads while loading are installed", async () => {
+    // As on the device: a plain navigator with no userAgent. The bundle reads navigator.userAgent as it loads, so
+    // loading it with the engine module, before the install, threw on the stick ("Cannot read property 'includes'
+    // of undefined") at the first tune.
+    await withGlobals({ navigator: { product: "ReactNative" } }, () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const engine = require("./shakaEngine") as {
+        shakaErrorFor(failure: { kind: "network" }): unknown;
+      };
+      const g = globalThis as unknown as Record<string, unknown>;
+      expect(
+        (g.navigator as Record<string, unknown>).userAgent,
+      ).toBeUndefined();
+      // The first use loads the bundle, after the install.
+      const error = engine.shakaErrorFor({ kind: "network" }) as {
+        category: number;
+        code: number;
+      };
+      expect([error.category, error.code]).toEqual([1, 1002]);
+      expect((g.navigator as Record<string, unknown>).userAgent).toBe(
+        "AFTCA001",
+      );
+    });
+  });
+
   it("loads and prints nothing, even for a bad configuration or a failed load", async () => {
     const methods = [
       "log",

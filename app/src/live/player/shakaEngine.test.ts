@@ -145,21 +145,19 @@ jest.mock("../../vendor/shaka/shaka-player.hls", () => {
     }
   }
 
+  // Shaped like the real bundle: it copies `shaka`'s members onto `exports` itself, with no `default`.
   return {
-    __esModule: true,
-    default: {
-      util: { Error: Error_, AbortableOperation: FakeAbortableOperation },
-      net: {
-        NetworkingEngine: {
-          PluginPriority: { APPLICATION: 3 },
-          registerScheme: jest.fn(),
-        },
+    util: { Error: Error_, AbortableOperation: FakeAbortableOperation },
+    net: {
+      NetworkingEngine: {
+        PluginPriority: { APPLICATION: 3 },
+        registerScheme: jest.fn(),
       },
-      polyfill: { installAll: jest.fn() },
-      media: { ClosedCaptionParser: { unregisterParser: jest.fn() } },
-      Player: FakePlayer,
-      state,
     },
+    polyfill: { installAll: jest.fn() },
+    media: { ClosedCaptionParser: { unregisterParser: jest.fn() } },
+    Player: FakePlayer,
+    state,
   };
 });
 
@@ -669,8 +667,7 @@ describe("a first setup that throws", () => {
   it("is tried again in full by the next engine, not left half done", () => {
     jest.isolateModules(() => {
       /* eslint-disable @typescript-eslint/no-var-requires */
-      const fresh = require("../../vendor/shaka/shaka-player.hls")
-        .default as MockShaka;
+      const fresh = require("../../vendor/shaka/shaka-player.hls") as MockShaka;
       const globals = require("./shakaGlobals") as {
         installShakaGlobals: jest.Mock;
       };
