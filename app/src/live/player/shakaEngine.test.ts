@@ -7,6 +7,7 @@
 jest.mock("./shakaGlobals", () => ({
   installShakaGlobals: jest.fn(),
   setShakaMediaElement: jest.fn(),
+  releaseShakaMediaElement: jest.fn(),
 }));
 
 jest.mock("../../vendor/shaka/shaka-player.hls", () => {
@@ -163,7 +164,11 @@ jest.mock("../../vendor/shaka/shaka-player.hls", () => {
 });
 
 import shakaBundle from "../../vendor/shaka/shaka-player.hls";
-import { installShakaGlobals, setShakaMediaElement } from "./shakaGlobals";
+import {
+  installShakaGlobals,
+  releaseShakaMediaElement,
+  setShakaMediaElement,
+} from "./shakaGlobals";
 import { createShakaEngine, failureOf, shakaErrorFor } from "./shakaEngine";
 import type { ShakaSchemePlugin } from "./shakaFetch";
 import type { StreamFetch, StreamResponse } from "../streamFetch";
@@ -260,6 +265,7 @@ const shakaMock = shakaBundle as unknown as MockShaka;
 const state = shakaMock.state;
 const installGlobals = jest.mocked(installShakaGlobals);
 const setMediaElement = jest.mocked(setShakaMediaElement);
+const releaseMediaElement = jest.mocked(releaseShakaMediaElement);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -383,14 +389,22 @@ describe("failureOf", () => {
 });
 
 describe("shakaErrorFor", () => {
-  it("builds a recoverable network error for a bad status, carrying no URL", () => {
+  it("builds a network error for a bad status, carrying no URL; critical unless a retry could help", () => {
     const error = asShakaError(shakaErrorFor({ kind: "status", status: 404 }));
     expect({
       severity: error.severity,
       category: error.category,
       code: error.code,
-    }).toEqual({ severity: 1, category: 1, code: 1001 });
+    }).toEqual({ severity: 2, category: 1, code: 1001 });
     expect(error.data).toEqual(["", 404]);
+    const severityOf = (status: number): number =>
+      asShakaError(shakaErrorFor({ kind: "status", status })).severity;
+    for (const status of [400, 401, 403, 404, 410, 451]) {
+      expect(severityOf(status)).toBe(2);
+    }
+    for (const status of [408, 429, 500, 502, 503]) {
+      expect(severityOf(status)).toBe(1);
+    }
   });
 
   it("builds a recoverable network error for a lost request", () => {
@@ -578,16 +592,16 @@ describe("onError", () => {
     expect(second).toEqual([{ kind: "stream", code: 1002 }]);
   });
 
-  it("ignores an error Shaka will retry itself, and reports a critical one or one with no severity", () => {
+  it("reports every error event, recoverable ones too: an on-demand stream stops after one", () => {
     const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
     const seen: EngineFailure[] = [];
     engine.onError((failure) => seen.push(failure));
 
     currentPlayer().emitError({ code: 1001, category: 1, severity: 1 });
-    expect(seen).toEqual([]);
     currentPlayer().emitError({ code: 1002, category: 1, severity: 2 });
     currentPlayer().emitError({ code: 3016, category: 3 });
     expect(seen).toEqual([
+      { kind: "stream", code: 1001 },
       { kind: "stream", code: 1002 },
       { kind: "player", code: 3016 },
     ]);
@@ -615,7 +629,23 @@ describe("destroy", () => {
 
     const destroys = state.steps.filter((step) => step === "destroy");
     expect(destroys).toHaveLength(1);
-    expect(setMediaElement).toHaveBeenLastCalledWith(null);
+    expect(releaseMediaElement).toHaveBeenCalledTimes(1);
+    expect(releaseMediaElement).toHaveBeenCalledWith(MEDIA_ELEMENT);
+  });
+
+  it("gives every caller the same teardown, so a later caller waits for Shaka to finish", async () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+    const first = engine.destroy();
+    const second = engine.destroy();
+    expect(second).toBe(first);
+    let done = false;
+    void second.then(() => {
+      done = true;
+    });
+    expect(done).toBe(false);
+    await first;
+    expect(done).toBe(true);
+    expect(releaseMediaElement).toHaveBeenCalledTimes(1);
   });
 
   it("does not reject when Shaka's teardown does", async () => {
@@ -624,7 +654,7 @@ describe("destroy", () => {
 
     await expect(engine.destroy()).resolves.toBeUndefined();
     expect(state.steps).toEqual(["destroy"]);
-    expect(setMediaElement).toHaveBeenLastCalledWith(null);
+    expect(releaseMediaElement).toHaveBeenCalledWith(MEDIA_ELEMENT);
   });
 });
 

@@ -262,7 +262,10 @@ describe("installShakaGlobals", () => {
         // Each is its own object.
         expect(doc.createElement(tag)).not.toBe(made);
       }
-      m.setShakaMediaElement(null);
+      // An old tune's release does not clear a newer tune's player.
+      m.releaseShakaMediaElement({ fake: "old player" });
+      expect(doc.createElement("video")).toBe(player);
+      m.releaseShakaMediaElement(player);
       expect(doc.createElement("video")).toBeNull();
       expect(doc.getElementsByTagName("video")).toEqual([]);
     });
@@ -331,6 +334,22 @@ describe("installShakaGlobals", () => {
         expect(typeof g.removeEventListener).toBe("function");
       },
     );
+  });
+
+  it("installs again in full after an install that threw partway", async () => {
+    const refusing = Object.defineProperty({}, "requestMediaKeySystemAccess", {
+      set: () => {
+        throw new Error("refused");
+      },
+    });
+    await withGlobals({ navigator: refusing }, (m) => {
+      expect(() => m.installShakaGlobals()).toThrow();
+      const nav: Record<string, unknown> = { product: "ReactNative" };
+      g.navigator = nav;
+      m.installShakaGlobals();
+      expect(nav.userAgent).toBe("AFTCA001");
+      expect(typeof nav.requestMediaKeySystemAccess).toBe("function");
+    });
   });
 });
 

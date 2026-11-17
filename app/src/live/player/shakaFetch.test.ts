@@ -359,6 +359,29 @@ describe("the playlist limits", () => {
     }
   });
 
+  it("counts lines as Shaka does: CR-only and mixed line endings are no way around the limits", () => {
+    const cr = (n: number, duration = "4.0"): string =>
+      "#EXTM3U\r" +
+      Array.from(
+        { length: n },
+        (_, i) => `#EXTINF:${duration},\rseg${i}.mp4`,
+      ).join("\r");
+    expect(playlistWithinLimits(bytes(cr(3)))).toBe(true);
+    expect(playlistWithinLimits(bytes(cr(MAX_SEGMENTS + 1)))).toBe(false);
+    expect(playlistWithinLimits(bytes("\r".repeat(MAX_PLAYLIST_LINES)))).toBe(
+      false,
+    );
+    // Only the first entry ends in "\n"; the bad duration is in a CR-only line.
+    expect(
+      playlistWithinLimits(
+        bytes("#EXTM3U\n#EXTINF:4,\na.mp4\r#EXTINF:999,\rb.mp4"),
+      ),
+    ).toBe(false);
+    // "\r\n" is one line break, not two.
+    const crlf = "\r\n".repeat(MAX_PLAYLIST_LINES - 2);
+    expect(playlistWithinLimits(bytes(crlf))).toBe(true);
+  });
+
   it("refuses a manifest answer past the limits, but leaves segments alone", async () => {
     const big = bytes(list(MAX_SEGMENTS + 1));
     const h = harness(PLAYLIST, () => Promise.resolve(okResponse(big)));

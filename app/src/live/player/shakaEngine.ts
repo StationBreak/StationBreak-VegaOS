@@ -16,7 +16,11 @@
 // (shakaFetch.ts) sends the app's own headers, and only to the playlist's origin.
 
 import shaka from "../../vendor/shaka/shaka-player.hls";
-import { installShakaGlobals, setShakaMediaElement } from "./shakaGlobals";
+import {
+  installShakaGlobals,
+  releaseShakaMediaElement,
+  setShakaMediaElement,
+} from "./shakaGlobals";
 import {
   makeShakaFetch,
   type AbortableLike,
@@ -109,9 +113,13 @@ export function failureOf(e: unknown): EngineFailure {
  */
 export function shakaErrorFor(failure: ShakaFailure): Error {
   if (failure.kind === "status") {
-    // Answered, but not 2xx: worth another try, and the status is the only detail worth carrying.
+    // Answered, but not 2xx; the status is the only detail worth carrying. A client error other than a timeout or a
+    // rate limit (401, 403, 404, ...) will not change on a retry, so it is critical: Shaka's networking does not
+    // retry it with the session again.
     return new shaka.util.Error(
-      shaka.util.Error.Severity.RECOVERABLE,
+      retriableStatus(failure.status)
+        ? shaka.util.Error.Severity.RECOVERABLE
+        : shaka.util.Error.Severity.CRITICAL,
       shaka.util.Error.Category.NETWORK,
       shaka.util.Error.Code.BAD_HTTP_STATUS,
       "",
@@ -144,11 +152,13 @@ export function shakaErrorFor(failure: ShakaFailure): Error {
   ) as unknown as Error;
 }
 
+/** Whether a status is worth Shaka's own retries: a server error, a timeout (408) or a rate limit (429). */
+function retriableStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
+
 /** One numeric field of a thrown value, or null when it has none (the value may be anything at all). */
-function readNumber(
-  value: unknown,
-  field: "code" | "category" | "severity",
-): number | null {
+function readNumber(value: unknown, field: "code" | "category"): number | null {
   if (typeof value !== "object" || value === null) return null;
   try {
     const read = (value as Record<string, unknown>)[field];
@@ -247,14 +257,9 @@ export function createShakaEngine(
   // Added once, right after Shaka made the player: from here on, a failure Shaka reports itself reaches the app.
   shakaPlayer?.addEventListener("error", (event) => {
     if (destroyed) return;
-    // A RECOVERABLE error is one Shaka retries itself: the picture may well go on, so it is not the tune's failure.
-    // Without a severity it is treated as critical.
-    if (
-      readNumber(event.detail, "severity") ===
-      shaka.util.Error.Severity.RECOVERABLE
-    ) {
-      return;
-    }
+    // Every error event is the tune's failure, RECOVERABLE ones included: Shaka retries a request itself before it
+    // raises one, and after an error on an on-demand stream (all this app plays) it does not retry streaming; the
+    // picture stops. Requests that cannot succeed (a 401, a 403) are critical and not retried (shakaErrorFor).
     report(failureOf(event.detail));
   });
 
@@ -281,18 +286,25 @@ export function createShakaEngine(
     listeners.push(listener);
   };
 
-  const destroy = async (): Promise<void> => {
-    if (destroyed) return;
+  // One teardown, however many callers: each gets the same promise, so whoever awaits a later `destroy` (the
+  // controller's release, after an early interrupt) waits for Shaka to finish with the player before it is
+  // deinitialised.
+  let destroying: Promise<void> | null = null;
+  const destroy = (): Promise<void> => {
+    if (destroying !== null) return destroying;
     destroyed = true;
     listeners.length = 0;
-    if (shakaPlayer !== null) {
-      try {
-        await shakaPlayer.destroy();
-      } catch {
-        // Shaka's teardown failure is not worth reporting: nothing is playing any more and there is nothing to retry.
+    destroying = (async () => {
+      if (shakaPlayer !== null) {
+        try {
+          await shakaPlayer.destroy();
+        } catch {
+          // Shaka's teardown failure is not worth reporting: nothing is playing any more and nothing to retry.
+        }
       }
-    }
-    setShakaMediaElement(null);
+      releaseShakaMediaElement(player);
+    })();
+    return destroying;
   };
 
   return { load, onError, destroy };

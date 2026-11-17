@@ -21,6 +21,7 @@ interface FakeConfig {
   initGate: Promise<void> | null;
   loadResult: EngineFailure | null;
   loadGate: Promise<void> | null;
+  destroyGate: Promise<void> | null;
 }
 
 class FakePlayer implements PlayerLike {
@@ -97,13 +98,18 @@ class FakeEngine implements StreamEngine {
     this.listeners.push(listener);
   }
 
-  private destroyed = false;
+  private destroying: Promise<void> | null = null;
 
-  /** Idempotent, as the real engine is: only the first call is logged. */
-  async destroy(): Promise<void> {
-    if (this.destroyed) return;
-    this.destroyed = true;
+  /** As the real engine: one teardown, the same promise for every caller; only the first call is logged. */
+  destroy(): Promise<void> {
+    if (this.destroying !== null) return this.destroying;
     this.log.push(`e${this.id}.destroy`);
+    const gate = this.config.destroyGate;
+    this.destroying = (async () => {
+      if (gate !== null) await gate;
+      this.log.push(`e${this.id}.destroyed`);
+    })();
+    return this.destroying;
   }
 
   /** Fires the engine's failure listeners, as the engine does when the stream fails after a load. */
@@ -132,6 +138,7 @@ function setup(
     initGate: null,
     loadResult: options.loadFailure ?? null,
     loadGate: null,
+    destroyGate: null,
   };
   const platform: PlayerPlatform<FakePlayer> = {
     createPlayer: () => {
@@ -181,6 +188,11 @@ function setup(
     plays: () => plays,
     breakEngine: (broken: boolean) => {
       engineThrows = broken;
+    },
+    holdDestroy: () => {
+      let release!: () => void;
+      config.destroyGate = new Promise<void>((resolve) => (release = resolve));
+      return release;
     },
     holdLoad: () => {
       let release!: () => void;
@@ -286,10 +298,19 @@ describe("PlayerController", () => {
 
   it("reports an engine that throws on creation as a player error, and keeps working after it", async () => {
     const t = setup();
+    const printed: string[] = [];
+    const spy = jest
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => {
+        printed.push(args.map(String).join(" "));
+      });
     t.breakEngine(true);
     t.controller.start(t.target());
     await settle();
+    spy.mockRestore();
     expect(t.errors).toEqual(["player"]);
+    // The thrown error's text (a URL with a key) is never printed; only its class is traced.
+    expect(printed.join("\n")).not.toMatch(/SECRET|api_key|a\.example/);
     // The chain is not stuck: a stop releases that player, and the next tune plays.
     await t.controller.stop();
     expect(t.log).toContain("p1.deinitialize");
@@ -313,6 +334,25 @@ describe("PlayerController", () => {
     release();
     await settle();
     expect(t.log).toContain("p1.deinitialize");
+  });
+
+  it("deinitialises a player only after its engine's teardown has finished, even after an early interrupt", async () => {
+    const t = setup();
+    const releaseLoad = t.holdLoad();
+    const releaseDestroy = t.holdDestroy();
+    t.controller.start(t.target());
+    await settle();
+    const stopped = t.controller.stop();
+    releaseLoad();
+    await settle();
+    // The interrupt began the teardown; release waits for the same one before it deinitialises.
+    expect(t.log).toContain("e1.destroy");
+    expect(t.log).not.toContain("p1.deinitialize");
+    releaseDestroy();
+    await stopped;
+    expect(t.log.indexOf("e1.destroyed")).toBeLessThan(
+      t.log.indexOf("p1.deinitialize"),
+    );
   });
 
   it("does not destroy a playing tune's engine early: a stop releases it in the documented order", async () => {

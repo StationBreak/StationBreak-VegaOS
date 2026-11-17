@@ -1,6 +1,6 @@
 import type { PlaybackTarget } from "../playbackSource";
 import { trace } from "../../debugTrace";
-import type { EngineSource, StreamEngine } from "./streamEngine";
+import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
 
 // An error's class as a trace word ("typeerror"), never its message.
 const errorClass = (e: unknown): string =>
@@ -367,8 +367,12 @@ export class PlayerController<P extends PlayerLike> {
     });
     trace("play:load", undefined, Math.round(target.startOffsetMs));
     this.loading = engine;
-    const failure = await engine.load(target.startOffsetMs / 1000);
-    if (this.loading === engine) this.loading = null;
+    let failure: EngineFailure | null;
+    try {
+      failure = await engine.load(target.startOffsetMs / 1000);
+    } finally {
+      if (this.loading === engine) this.loading = null;
+    }
     if (stale()) return;
     if (failure !== null) {
       trace("play:loadfailed", failure.kind, failure.code ?? undefined);

@@ -37,12 +37,22 @@ const EXTINF = /^#EXTINF:\s*([^,\s]*)/;
  */
 export function playlistWithinLimits(data: ArrayBuffer): boolean {
   const bytes = new Uint8Array(data);
+  // Lines as Shaka's HLS parser sees them: it turns "\r\n" and a lone "\r" into "\n" before it splits. Counted on the
+  // bytes first, so an over-long playlist is refused before it is decoded or split.
   let lines = 1;
   for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] === 10 && ++lines > MAX_PLAYLIST_LINES) return false;
+    const lf = bytes[i] === 10;
+    const loneCr = bytes[i] === 13 && bytes[i + 1] !== 10;
+    if ((lf || loneCr) && ++lines > MAX_PLAYLIST_LINES) return false;
+  }
+  let text: string;
+  try {
+    text = new TextDecoder().decode(bytes);
+  } catch {
+    return false;
   }
   let segments = 0;
-  for (const line of new TextDecoder().decode(bytes).split("\n")) {
+  for (const line of text.replace(/\r\n|\r/g, "\n").split("\n")) {
     const match = EXTINF.exec(line.trim());
     if (match === null) continue;
     if (++segments > MAX_SEGMENTS) return false;
