@@ -125,7 +125,8 @@ const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
  * - at most MAX_PLAYLIST_BYTES, and every line at most MAX_LINE long;
  * - only ALLOWED_TAGS, and all tag lines together at most MAX_TAG_WORK of parsing work;
  * - ASCII only;
- * - at most MAX_VARIANT_TAGS of each variant tag (no renditions: the app burns subtitles in), MAX_MAP_TAGS maps and
+ * - at most MAX_VARIANT_TAGS of each variant tag (no renditions: no EXT-X-MEDIA, so no subtitle playlist; a text
+ *   subtitle comes as one separate file the engine adds itself, and a picture subtitle is burned in), MAX_MAP_TAGS maps and
  *   MAX_DISCONTINUITIES discontinuities, header tags once each, and no value on a tag that takes none;
  * - at most MAX_SEGMENTS segments, each duration (read as Shaka reads it) from 0 to MAX_SEGMENT_DURATION_MS, and at
  *   most one under MIN_SEGMENT_DURATION_MS;
@@ -247,6 +248,8 @@ export interface ShakaFetchDeps {
   readonly headers: Readonly<Record<string, string>>;
   /** The playlist URL Shaka is loading; its origin is the only one requests may go to. */
   readonly playlistUrl: string;
+  /** The tune's subtitle URL, if it has one: a segment request for exactly it is fetched as a subtitle (#88). */
+  readonly subtitleUrl?: string;
   /** Builds Shaka's AbortableOperation (production: `new shaka.util.AbortableOperation(promise, onAbort)`). */
   readonly operation: <T>(
     promise: Promise<T>,
@@ -320,10 +323,11 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
     const promise = (async (): Promise<ShakaResponseLike> => {
       let response: StreamResponse;
       try {
-        // Exactly the app's headers, never Shaka's; a playlist is marked so the fetch caps it small.
+        // Exactly the app's headers, never Shaka's; a playlist and the subtitle file are marked so the fetch caps them.
         response = await deps.fetch(uri, {
           headers: deps.headers,
           playlist: requestType === MANIFEST_REQUEST,
+          subtitle: requestType === SEGMENT_REQUEST && uri === deps.subtitleUrl,
         });
       } catch {
         // The platform's message could hold the URL. A request that failed after an abort was aborted, not lost.

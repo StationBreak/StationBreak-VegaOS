@@ -37,7 +37,7 @@ import {
   type ServerPlaybackOptions,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
-import { MAX_PLAYLIST_BYTES } from "./streamFetch";
+import { MAX_PLAYLIST_BYTES, MAX_SUBTITLE_BYTES } from "./streamFetch";
 
 const ITEM = "0123456789abcdef0123456789abcdef";
 const SERVER_ID = "fedcba9876543210fedcba9876543210";
@@ -254,7 +254,8 @@ describe("ServerPlaybackSource.describe", () => {
 
     expect(await describeWith(3)).toEqual({
       url: `${ORIGIN}/Videos/${ITEM}/src00001/Subtitles/3/0/Stream.vtt`,
-      language: "eng",
+      // The server's code, folded to its canonical form (LanguageCodes): "eng" is "en".
+      language: "en",
     });
     expect(await describeWith(4)).toBeUndefined();
     expect(await describeWith(5)).toBeUndefined();
@@ -485,7 +486,13 @@ describe("the player's fetch", () => {
       "#EXTM3U\n",
     );
     await fetchIt(`${ORIGIN}/Videos/x/hls1/0.mp4?a=1`, { headers: {} });
-    expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined]);
+    await fetchIt(`${ORIGIN}/Videos/x/s/Subtitles/3/0/Stream.vtt`, {
+      headers: {},
+      subtitle: true,
+    });
+    expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined, MAX_SUBTITLE_BYTES]);
+    // The subtitle file gets far less room than a segment (crew:security review of #161).
+    expect(MAX_SUBTITLE_BYTES).toBe(1024 * 1024);
     // Jellyfin's media playlist for an 84-minute film measured 1,404,322 bytes, over the 1 MiB JSON cap.
     expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(1_404_322);
     expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(MAX_BODY_BYTES);

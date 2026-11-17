@@ -68,6 +68,7 @@ const REVIEWED: Record<string, string> = {
     "a probe outcome (enum) and a codec count",
   '"play:subtitlefailed", undefined, failureOf(e).code ?? undefined':
     "Shaka's numeric error code",
+  '"play:subtitleskipped"': "a fixed word",
   '"kmc", "echo"': "fixed words",
   '"kmc", "ignored"': "fixed words",
   '"kmc", command': "a media control command (enum)",

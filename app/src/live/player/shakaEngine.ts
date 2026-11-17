@@ -17,6 +17,7 @@
 
 import type shakaBundle from "../../vendor/shaka/shaka-player.hls";
 import { trace } from "../../debugTrace";
+import { quietPlatformLogs } from "./platformLogging";
 import {
   installShakaGlobals,
   releaseShakaMediaElement,
@@ -117,6 +118,8 @@ export const SHAKA_CONFIG = {
     bufferingGoal: 10,
     bufferBehind: 10,
     alwaysStreamText: false,
+    // A subtitle that fails to fetch or parse is not the stream's failure: the picture plays on without it (#88).
+    ignoreTextStreamFailures: true,
     retryParameters: { maxAttempts: 3 },
     // A variant that fails is not set aside for another: the tune fails, rather than Shaka loading variant after
     // variant. (Adaptive switching can still load another variant's playlist; there are at most 4.)
@@ -270,6 +273,7 @@ function registerFetchPlugin(source: EngineSource): void {
     fetch: source.fetch,
     headers: source.headers,
     playlistUrl: source.playlistUrl,
+    subtitleUrl: source.subtitle?.url,
     operation: newOperation,
     error: shakaErrorFor,
   });
@@ -295,6 +299,12 @@ async function showSubtitle(
   shakaPlayer: ShakaPlayerLike,
   subtitle: TextSubtitle,
 ): Promise<void> {
+  // The media package would print every cue's text to the device log unless its logging is turned down; when that
+  // cannot be confirmed, no subtitle is shown (platformLogging.ts).
+  if (!quietPlatformLogs()) {
+    trace("play:subtitleskipped");
+    return;
+  }
   try {
     const track = await shakaPlayer.addTextTrackAsync(
       subtitle.url,

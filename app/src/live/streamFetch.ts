@@ -16,6 +16,8 @@ export type StreamFetch = (
     readonly headers: Readonly<Record<string, string>>;
     /** A playlist, which the fetch caps at MAX_PLAYLIST_BYTES; anything else is a segment. */
     readonly playlist?: boolean;
+    /** The tune's subtitle file (#88), which the fetch caps at MAX_SUBTITLE_BYTES. */
+    readonly subtitle?: boolean;
   },
 ) => Promise<StreamResponse>;
 
@@ -25,3 +27,9 @@ export type StreamFetch = (
  * 1 MiB JSON body cap. 8 MiB holds an item of more than 8 hours at that rate.
  */
 export const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The most of one subtitle file read (1 MiB). Shaka parses it on the JavaScript thread and the platform keeps every cue,
+ * so it gets far less room than a segment; a whole film's WebVTT is typically under 200 KiB.
+ */
+export const MAX_SUBTITLE_BYTES = 1024 * 1024;

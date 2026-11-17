@@ -12,6 +12,7 @@ resolve_dir
 
 SB_SILENT="${SB_SILENT:-0}"
 SB_SUBS="${SB_SUBS:-1}"
+[[ "${SB_SUBS}" == 0 || "${SB_SUBS}" == 1 ]] || die "SB_SUBS must be 0 or 1"
 [[ "${SB_SILENT}" == 0 || "${SB_SILENT}" == 1 ]] || die "SB_SILENT must be 0 or 1"
 load_server_env "${SB_THROWAWAY_DIR}"
 if [[ -n "$(find "${SB_THROWAWAY_DIR}/media" -name '*.mp4' -print -quit)" && "${SB_SILENT_REC}" != "${SB_SILENT}" ]]; then

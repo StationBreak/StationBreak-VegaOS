@@ -59,6 +59,7 @@ echo "creating non-admin user ..."
 viewer_user="sb-viewer"
 viewer_pw="$(openssl rand -hex 16)"
 uid="$(U="${viewer_user}" P="${viewer_pw}" jq -n '{Name: env.U, Password: env.P}' | api POST /Users/New | jq -r .Id)"
+[[ "${uid}" =~ ^[0-9a-f]{32}$ ]] || die "the server did not answer with a user id"
 {
   echo "SB_USER=${viewer_user}"
   echo "SB_USER_PASSWORD=${viewer_pw}"

@@ -5,6 +5,7 @@ import {
 import type { IComponentInstance } from "@amazon-devices/react-native-kepler";
 import type { PlayerPlatform } from "./playerController";
 import type { LiveMediaControlHandler } from "./liveMediaControls";
+import { quietPlatformLogs } from "./platformLogging";
 import { createShakaEngine } from "./shakaEngine";
 
 // The one place that touches `@amazon-devices/react-native-w3cmedia` (2.3.5; MSE mode, as measured in
@@ -42,7 +43,10 @@ export const w3cPlatform: PlayerPlatform<VideoPlayer> = {
       W3CLibPolyfill.install();
       installed = true;
     }
-    return new VideoPlayer();
+    const player = new VideoPlayer();
+    // Each new player resets the media package's log level; turn it down again (platformLogging.ts, #149).
+    quietPlatformLogs();
+    return player;
   },
   createEngine: (player, source) => createShakaEngine(player, source),
   focusControls: (player) => {

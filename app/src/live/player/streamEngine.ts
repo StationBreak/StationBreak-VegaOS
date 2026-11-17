@@ -6,7 +6,6 @@
 
 import type { StreamFetch } from "../streamFetch";
 
-/** What one tune needs: the playlist, how to fetch it, and the headers to send (may hold a credential: never log). */
 /**
  * A text subtitle to show over the picture, fetched as a separate WebVTT file (#88). `url` is on the playlist's
  * origin and goes through the same fetch; `language` is the track's code, or null when the server gave none.
@@ -16,6 +15,7 @@ export interface TextSubtitle {
   readonly language: string | null;
 }
 
+/** What one tune needs: the playlist, how to fetch it, and the headers to send (may hold a credential: never log). */
 export interface EngineSource {
   readonly playlistUrl: string;
   readonly headers: Readonly<Record<string, string>>;

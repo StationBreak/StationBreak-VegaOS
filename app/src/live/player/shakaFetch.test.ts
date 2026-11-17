@@ -104,7 +104,7 @@ function deferred<T>(): Deferred<T> {
 /** One call the plugin made to the app's fetch. */
 interface FetchCall {
   readonly url: string;
-  readonly init: { readonly headers: Readonly<Record<string, string>> };
+  readonly init: Parameters<StreamFetch>[1];
 }
 
 interface Harness {
@@ -125,6 +125,7 @@ interface Harness {
 function harness(
   playlistUrl: string,
   answer: (url: string) => Promise<StreamResponse>,
+  subtitleUrl?: string,
 ): Harness {
   const calls: FetchCall[] = [];
   let bodyReads = 0;
@@ -145,6 +146,7 @@ function harness(
     fetch: fetchFn,
     headers: HEADERS,
     playlistUrl,
+    subtitleUrl,
     operation: (promise, onAbort) => ({ promise, abort: onAbort }),
     error: (failure) => Object.assign(new Error("fixed"), { failure }),
   });
@@ -178,6 +180,23 @@ describe("httpOrigin", () => {
 });
 
 describe("makeShakaFetch", () => {
+  it("marks a segment request for exactly the tune's subtitle URL as the subtitle, so the fetch caps it (#88)", async () => {
+    const subtitle = `${URI}.vtt`;
+    const h = harness(
+      PLAYLIST,
+      () => Promise.resolve(okResponse(DATA)),
+      subtitle,
+    );
+    await h.plugin(subtitle, REQUEST).promise;
+    await h.plugin(URI, REQUEST).promise;
+    await h.plugin(subtitle, REQUEST, MANIFEST_REQUEST).promise;
+    expect(h.calls.map((c) => [c.init.playlist, c.init.subtitle])).toEqual([
+      [false, true],
+      [false, false],
+      [true, false],
+    ]);
+  });
+
   it("fetches a same-origin uri through the app's fetch and answers Shaka's shape", async () => {
     const h = harness(PLAYLIST, () => Promise.resolve(okResponse(DATA)));
 
@@ -187,7 +206,11 @@ describe("makeShakaFetch", () => {
     expect(h.calls[0].url).toBe(URI);
     expect(h.calls[0].init.headers).toBe(HEADERS);
     // Only the app's headers, and whether it is a playlist (a segment here): nothing of Shaka's request.
-    expect(h.calls[0].init).toEqual({ headers: HEADERS, playlist: false });
+    expect(h.calls[0].init).toEqual({
+      headers: HEADERS,
+      playlist: false,
+      subtitle: false,
+    });
     expect(h.bodyReads()).toBe(1);
 
     expect(response.uri).toBe(URI);
@@ -347,7 +370,11 @@ describe("makeShakaFetch", () => {
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].init.headers).toBe(HEADERS);
     // Only the app's headers, and whether it is a playlist (a segment here): nothing of Shaka's request.
-    expect(h.calls[0].init).toEqual({ headers: HEADERS, playlist: false });
+    expect(h.calls[0].init).toEqual({
+      headers: HEADERS,
+      playlist: false,
+      subtitle: false,
+    });
   });
 });
 
@@ -670,7 +697,11 @@ describe("the playlist limits", () => {
       ),
     );
     await h.plugin(URI, REQUEST, MANIFEST_REQUEST).promise;
-    expect(h.calls[0].init).toEqual({ headers: HEADERS, playlist: true });
+    expect(h.calls[0].init).toEqual({
+      headers: HEADERS,
+      playlist: true,
+      subtitle: false,
+    });
   });
 
   it("refuses a playlist that is not plain ASCII", () => {

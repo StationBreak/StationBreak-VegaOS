@@ -4,6 +4,10 @@
  * provides those (see src/vendor/shaka/VENDOR.md).
  */
 
+jest.mock("./platformLogging", () => ({
+  quietPlatformLogs: jest.fn(() => true),
+}));
+
 jest.mock("./shakaGlobals", () => ({
   installShakaGlobals: jest.fn(),
   setShakaMediaElement: jest.fn(),
@@ -208,6 +212,7 @@ const EXPECTED_CONFIG = {
     bufferingGoal: 10,
     bufferBehind: 10,
     alwaysStreamText: false,
+    ignoreTextStreamFailures: true,
     retryParameters: { maxAttempts: 3 },
     maxDisabledTime: 0,
   },
@@ -738,6 +743,16 @@ describe("a subtitle (#88)", () => {
     const engine = createShakaEngine(MEDIA_ELEMENT, subtitled());
     await expect(engine.load(0)).resolves.toBeNull();
     expect(state.steps).not.toContain("selectText:7");
+  });
+
+  it("is not shown when the media package's logging cannot be turned down", async () => {
+    const { quietPlatformLogs } = jest.requireMock<{
+      quietPlatformLogs: jest.Mock;
+    }>("./platformLogging");
+    quietPlatformLogs.mockReturnValueOnce(false);
+    const engine = createShakaEngine(MEDIA_ELEMENT, subtitled());
+    await expect(engine.load(0)).resolves.toBeNull();
+    expect(state.steps.some((s) => s.startsWith("addText"))).toBe(false);
   });
 
   it("is not asked for when the source has none", async () => {
