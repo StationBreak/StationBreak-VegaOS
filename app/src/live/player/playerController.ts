@@ -1,10 +1,6 @@
 import type { PlaybackTarget } from "../playbackSource";
-import { trace } from "../../debugTrace";
+import { errorClass, trace } from "../../debugTrace";
 import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
-
-// An error's class as a trace word ("typeerror"), never its message.
-const errorClass = (e: unknown): string =>
-  e instanceof Error ? e.name.toLowerCase() : typeof e;
 
 // Owns one player at a time: creates it, hands each tune to an engine the platform makes (Shaka on Vega), and releases
 // it on `stop` or when the next `start` replaces it. The release follows Amazon's documented teardown order: the
@@ -193,7 +189,14 @@ export class PlayerController<P extends PlayerLike> {
   positionMs(): number | null {
     const player = this.current;
     if (player === null || !this.placed) return null;
-    const seconds = player.currentTime;
+    let seconds: number;
+    try {
+      seconds = player.currentTime;
+    } catch (e) {
+      // The platform's getter can throw for a player in a bad state; a caller such as the key handler must not.
+      trace("play:positionthrew", errorClass(e));
+      return null;
+    }
     if (!Number.isFinite(seconds)) return null;
     return Math.round(seconds * 1000);
   }

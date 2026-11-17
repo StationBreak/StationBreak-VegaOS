@@ -20,6 +20,10 @@ export function traceLine(
   return line;
 }
 
+/** An error's class as a trace word ("typeerror"), never its message. */
+export const errorClass = (e: unknown): string =>
+  e instanceof Error ? e.name.toLowerCase() : typeof e;
+
 export function trace(stage: string, kind?: string, n?: number): void {
   const line = traceLine(__DEV__, stage, kind, n);
   if (line !== null) console.log(line);

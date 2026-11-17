@@ -6,7 +6,7 @@ import React, {
   useState,
 } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
-import { trace } from "../debugTrace";
+import { errorClass, trace } from "../debugTrace";
 import {
   useKeplerAppStateManager,
   useTVEventHandler,
@@ -52,6 +52,9 @@ import {
   type LiveCommand,
 } from "./player/liveMediaControls";
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
+
+/** A remote key event as `useTVEventHandler` hands it over. */
+type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
 
 // The live screen (issue #9): the current channel's programme full screen, the channel banner for 4 s after a tune, and
 // the guide over the picture. Keys (spec 17, decision P1): Back from the picture opens the guide; Back in the guide
@@ -531,6 +534,23 @@ export function LiveScreen(props: LiveScreenProps) {
   }, [appState]);
 
   useTVEventHandler((event) => {
+    // Debug builds only: every remote key the live screen is handed (a picture key, or "other") and whether it is the
+    // press (0) or the release (1). Flips went unanswered on the stick with no trace at all.
+    const seen = pictureKeyOf(event.eventType, debugBuild);
+    trace(
+      "tv:key",
+      seen === null ? "other" : seen.toLowerCase(),
+      event.eventKeyAction,
+    );
+    try {
+      handleKey(event);
+    } catch (e) {
+      // Debug builds only (LogBox hides it there): a throw from the handler, by class, never its message.
+      trace("tv:threw", errorClass(e));
+    }
+  });
+
+  function handleKey(event: RemoteKeyEvent): void {
     const now = Date.now();
     const key = pictureKeyOf(event.eventType, debugBuild);
     if (event.eventKeyAction !== 1) {
@@ -614,7 +634,7 @@ export function LiveScreen(props: LiveScreenProps) {
         onDebugResults?.();
       }
     }
-  });
+  }
 
   // Back from the picture opens the guide. While the guide is open it registers its own, later and so first.
   useEffect(() => {
