@@ -52,6 +52,14 @@ const REVIEWED: Record<string, string> = {
     "a transport action kind (enum) and a seek target in seconds",
   'event.eventKeyAction === 1 ? "key:up" : "key:down", key.toLowerCase()':
     "fixed words and a picture key (enum)",
+  '"flip:settle", undefined, number': "a channel number the app assigns",
+  '"tune:skipped", signingOut.current ? "signingout" : "unmounted"':
+    "fixed words",
+  '"tune:same", undefined, number': "a channel number the app assigns",
+  '"flip:guide"': "a fixed word",
+  '"flip:press", "notuned"': "fixed words",
+  '"flip:press", shown === null || shown === undefined ? "none" : "shown", shown ?? undefined':
+    "fixed words and a channel number the app assigns",
   '"kmc", "echo"': "fixed words",
   '"kmc", "ignored"': "fixed words",
   '"kmc", command': "a media control command (enum)",
