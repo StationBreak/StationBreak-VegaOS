@@ -8,12 +8,12 @@ import React, {
 import {
   LogBox,
   BackHandler,
-  FlatList,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { FlashList } from "@shopify/flash-list";
 import { errorText } from "./session/errorText";
 import {
   createMediaServer,
@@ -424,13 +424,8 @@ export const App = () => {
             hint="Returns to sign-in"
             onPress={() => leave(screen.run.source)}
           />
-          <FlatList
+          <FlashList
             data={screen.run.channels}
-            initialNumToRender={12}
-            windowSize={5}
-            maxToRenderPerBatch={12}
-            updateCellsBatchingPeriod={50}
-            removeClippedSubviews
             keyExtractor={(row) => String(row.number)}
             renderItem={({ item, index }) => (
               <Row

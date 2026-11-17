@@ -9,12 +9,12 @@ import React, {
 } from "react";
 import {
   BackHandler,
-  FlatList,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import {
   channelsKey,
@@ -430,19 +430,21 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   );
 
   // Keep the focused item in the middle of the list, so a move never lands off the edge of what is drawn.
-  const listRef = useRef<FlatList<ListItem>>(null);
-  const itemHeight = s(ITEM_HEIGHT);
+  const listRef = useRef<FlashListRef<ListItem>>(null);
   useEffect(() => {
     const list = listRef.current;
     if (list === null) return;
+    // The item may not be laid out yet; the next move scrolls to it.
     try {
-      list.scrollToIndex({
-        index: focusIndex,
-        viewPosition: 0.5,
-        animated: false,
-      });
+      list
+        .scrollToIndex({
+          index: focusIndex,
+          viewPosition: 0.5,
+          animated: false,
+        })
+        .catch(() => undefined);
     } catch {
-      // The item is not laid out yet; the next move scrolls to it.
+      // As above.
     }
   }, [focusIndex]);
 
@@ -462,15 +464,6 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     [focus, s],
   );
 
-  const getItemLayout = useCallback(
-    (_data: ArrayLike<ListItem> | null | undefined, index: number) => ({
-      length: itemHeight,
-      offset: itemHeight * index,
-      index,
-    }),
-    [itemHeight],
-  );
-
   return (
     <View style={styles.fill} accessible={false}>
       <View style={{ paddingHorizontal: s(80), paddingTop: s(60) }}>
@@ -480,20 +473,17 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           Channels
         </Text>
       </View>
-      <FlatList
+      <FlashList
         ref={listRef}
         data={items}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}
-        getItemLayout={getItemLayout}
         extraData={focus}
-        // Draw a small window around the focus only. With the defaults (about 10 screens each way) a long list kept
-        // over a hundred rows drawn, and fast scrolling on a 1 GB stick ran the graphics driver out of buffers (#124).
-        initialNumToRender={LIST_WINDOW.initial}
-        maxToRenderPerBatch={LIST_WINDOW.batch}
-        updateCellsBatchingPeriod={LIST_WINDOW.periodMs}
-        windowSize={LIST_WINDOW.screens}
-        removeClippedSubviews
+        getItemType={(item) => item.kind}
+        // FlashList recycles a fixed pool of row views instead of creating and destroying them while scrolling. The
+        // draw distance keeps that pool small: fast scrolling on a 1 GB stick ran the graphics driver out of buffers
+        // when a long list kept over a hundred rows drawn (#124).
+        drawDistance={s(ITEM_HEIGHT) * LIST_DRAW_ROWS}
         showsVerticalScrollIndicator={false}
         style={styles.list}
         contentContainerStyle={{
@@ -521,13 +511,8 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   );
 }
 
-/** How much of the list is drawn around the focus (#124). */
-const LIST_WINDOW = {
-  initial: 12,
-  batch: 6,
-  periodMs: 50,
-  screens: 3,
-} as const;
+/** How many rows beyond the visible ones FlashList draws ahead, each way (#124). */
+const LIST_DRAW_ROWS = 4;
 
 const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject, backgroundColor: COLOURS.scrim },
