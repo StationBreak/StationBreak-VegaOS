@@ -14,10 +14,8 @@ jest.mock("@amazon-devices/react-native-w3cmedia", () => {
   class HTMLMediaElement {}
   return {
     HTMLMediaElement,
-    MediaError: { name: "MediaError" },
     MediaSource: { name: "MediaSource" },
     TextDecoder: { name: "TextDecoder" },
-    TextTrackImpl: { name: "TextTrackImpl" },
     VTTCue: { name: "VTTCue" },
     WebCrypto: { subtle: { name: "platformSubtle" }, randomUUID: () => "uuid" },
     decodingInfo: () => undefined,
@@ -157,6 +155,44 @@ describe("installShakaGlobals", () => {
     });
   });
 
+  it("changes no global but the ones it names", () => {
+    const keep = {
+      document: undefined,
+      TextDecoder: class AppDecoder {},
+      crypto: { getRandomValues: () => undefined },
+      atob: () => "",
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      // React Native's navigator is a plain object (Node's, under Jest, has read-only getters).
+      navigator: { product: "ReactNative" },
+    };
+    withGlobals(keep, (m) => {
+      const before = new Map(
+        Object.getOwnPropertyNames(g).map((k) => [k, g[k]] as const),
+      );
+      const nav = g.navigator as Record<string, unknown>;
+      const navBefore = new Map(Object.entries(nav));
+      m.installShakaGlobals();
+      const changed = Object.getOwnPropertyNames(g)
+        .filter((k) => !Object.is(before.get(k), g[k]))
+        .sort();
+      expect(changed).toEqual([
+        "HTMLMediaElement",
+        "MediaSource",
+        "VTTCue",
+        "document",
+      ]);
+      const navChanged = Object.keys(nav)
+        .filter((k) => !Object.is(navBefore.get(k), nav[k]))
+        .sort();
+      expect(navChanged).toEqual([
+        "mediaCapabilities",
+        "requestMediaKeySystemAccess",
+        "userAgent",
+      ]);
+    });
+  });
+
   it("hands Shaka the player only as a video element", () => {
     withGlobals({ document: undefined }, (m) => {
       m.installShakaGlobals();
@@ -199,12 +235,14 @@ describe("installShakaGlobals", () => {
     });
   });
 
-  it("does not replace an existing crypto.subtle", () => {
+  it("does not replace an existing crypto.subtle or crypto.randomUUID", () => {
     const subtle = { name: "appSubtle" };
-    const appCrypto: Record<string, unknown> = { subtle };
+    const randomUUID = (): string => "app";
+    const appCrypto: Record<string, unknown> = { subtle, randomUUID };
     withGlobals({ crypto: appCrypto }, (m) => {
       m.installShakaGlobals();
       expect(appCrypto.subtle).toBe(subtle);
+      expect(appCrypto.randomUUID).toBe(randomUUID);
     });
   });
 

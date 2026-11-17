@@ -1,9 +1,7 @@
 import {
   HTMLMediaElement,
-  MediaError,
   MediaSource,
   TextDecoder,
-  TextTrackImpl,
   VTTCue,
   WebCrypto,
   decodingInfo,
@@ -48,64 +46,50 @@ let installed = false;
 export function installShakaGlobals(): void {
   if (installed) return;
   installed = true;
+  // React Native's `window` is the global object (Libraries/Core/setUpGlobals.js), so every name set here is set for
+  // the whole app. Only the names the Shaka bundle reads are set. Set outright, as no React Native global has them:
+  // `document`, `MediaSource`, `VTTCue`, `HTMLMediaElement`, and on `navigator` `requestMediaKeySystemAccess`,
+  // `mediaCapabilities` and `userAgent`. Filled only when missing, so the app's own are kept: `TextDecoder` (Hermes's
+  // streams, which the Jellyfin client relies on), `crypto.subtle` and `crypto.randomUUID` (an existing `crypto` and
+  // its `getRandomValues`, used for the device ID, are kept), `atob`, and the window's add/removeEventListener.
+  // Debug builds only: once `document` exists, React DevTools does not try to reconnect (setUpReactDevTools.js).
   const g = globalThis as unknown as Record<string, unknown>;
-  if (typeof g.window !== "object" || g.window === null) g.window = g;
-  const w = g.window as Record<string, unknown>;
-  const both = (name: string, value: unknown): void => {
-    g[name] = value;
-    w[name] = value;
-  };
   const noop = (): void => {};
+  const fill = (name: string, value: unknown): void => {
+    if (g[name] === undefined || g[name] === null) g[name] = value;
+  };
 
-  // A page's `document` and `Element`, as far as Shaka touches them: it makes and looks up a video element.
+  // A page's `document`, as far as Shaka touches it: it makes and looks up elements (see createElement above).
   g.document = {
     createElement,
     getElementsByTagName,
     addEventListener: noop,
     removeEventListener: noop,
   };
-  g.Element = class Element {
-    constructor(readonly tagName: string) {}
-  };
-  g.Node = { TEXT_NODE: 3, CDATA_SECTION_NODE: 4 };
+  fill("addEventListener", noop);
+  fill("removeEventListener", noop);
 
-  // Media Source Extensions, text tracks and media errors from the platform.
-  // `SourceBuffer` and `TextTrackCue` are left unset, as in Amazon's tested setup: on this platform package version
-  // `TextTrackCue` is a type only and Amazon's polyfill imports a `sourcebufferimpl` the package does not export, so
-  // the integration Amazon ships runs without either (Shaka uses `VTTCue` for cues).
-  both("MediaSource", MediaSource);
-  both("VTTCue", VTTCue);
-  both("TextTrack", TextTrackImpl);
-  both("MediaError", MediaError);
+  // Media Source Extensions and cues from the platform. `SourceBuffer` and `TextTrackCue` are not set, as in Amazon's
+  // tested setup: there `TextTrackCue` is a type only in this package version, and Amazon's polyfill imports a
+  // lower-case `sourcebufferimpl` the package does not export (it exports `SourceBufferImpl`), so neither is set.
+  g.MediaSource = MediaSource;
+  g.VTTCue = VTTCue;
   g.HTMLMediaElement = HTMLMediaElement;
-  const proto = (
-    HTMLMediaElement as unknown as { prototype: Record<string, unknown> }
-  ).prototype;
-  if (typeof proto.getElementsByTagName !== "function") {
-    proto.getElementsByTagName = (): unknown[] => [];
-  }
 
-  // Only gaps are filled here: React Native's `window` is the global object, so anything set on it replaces what the
-  // rest of the app uses. Hermes has a TextDecoder that streams (the Jellyfin client decodes with `stream: true`); the
-  // platform's ignores that, so it is used only when there is none. Of `crypto`, Shaka uses `subtle` (AES-128 HLS)
-  // and `randomUUID`; an existing `crypto` and its `getRandomValues` (the device ID) are kept as they are.
-  if (typeof g.TextDecoder !== "function") both("TextDecoder", TextDecoder);
+  fill("TextDecoder", TextDecoder);
   const platformCrypto = WebCrypto as unknown as Record<string, unknown>;
   if (typeof g.crypto !== "object" || g.crypto === null) {
-    both("crypto", {
+    g.crypto = {
       subtle: platformCrypto.subtle,
       randomUUID: platformCrypto.randomUUID,
-    });
+    };
   } else {
     const c = g.crypto as Record<string, unknown>;
     if (c.subtle === undefined) c.subtle = platformCrypto.subtle;
     if (typeof c.randomUUID !== "function")
       c.randomUUID = platformCrypto.randomUUID;
   }
-  if (typeof g.atob !== "function") both("atob", decodeBase64);
-  w.fetch = g.fetch;
-  w.addEventListener = noop;
-  w.removeEventListener = noop;
+  fill("atob", decodeBase64);
 
   // Media capabilities and DRM entry points. The user agent is the Fire TV model string Amazon's Shaka patch 0014
   // ("Add AmznFireTV device support") detects; it is not the real device's, and nothing else in the app reads it.

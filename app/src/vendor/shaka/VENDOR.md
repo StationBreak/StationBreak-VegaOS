@@ -82,13 +82,22 @@ build prints an error there).
   must be caught and reduced to `code`, `category` and `severity` (numbers) before anything else sees it, or React
   Native's own handler for an unhandled rejection or uncaught error would print it whole.
 - With the sinks gone, a bad `configure` key fails silently: check `configure`'s boolean result.
-- `shakaGlobals.ts` fills only gaps: React Native's `window` is the global object, so replacing `crypto` or
-  `TextDecoder` there would change them for the whole app (device ID randomness, streamed UTF-8 decoding in the
-  Jellyfin client). `document.createElement` hands back the player only for "video".
+- `shakaGlobals.ts` sets only names the bundle reads. React Native's `window` is the global object, so each is set
+  for the whole app. Set outright (no React Native global has them): `document`, `MediaSource`, `VTTCue`,
+  `HTMLMediaElement`, and `navigator.requestMediaKeySystemAccess` / `mediaCapabilities` / `userAgent`. Filled only
+  when missing: `TextDecoder`, `crypto.subtle`, `crypto.randomUUID` (an existing `crypto` is kept), `atob`, and the
+  window's `addEventListener` / `removeEventListener`. A test pins that list. `document.createElement` hands back the
+  player only for "video".
+- Set the player (`setShakaMediaElement`) before anything in Shaka checks support: its support probes call
+  `canPlayType` on what `document.createElement("video")` returns.
+- Be careful with `shaka.polyfill.installAll()`: its prefixed-EME polyfill sets `src = "about:blank"` on
+  `document.createElement("video")`, which is the real player here. Install only the polyfills needed, or check
+  that one cannot run on Vega.
 - The "logs nothing" guarantee stops at the platform package: `@amazon-devices/react-native-w3cmedia` logs through
   `console` at INFO by default (`dist/LogUtils.js`), and its `TextTrackImpl` constructor logs a text track's URI at that
-  level. Its `LogUtil.setLogLevel` is not exported from the package index. The app must not create text tracks from a
-  URI until that is settled (tracked in an issue).
+  level (and `MediaPlayer` logs an added text track's URI and label at DEBUG, off by default). Its
+  `LogUtil.setLogLevel` is not exported from the package index. The app must not create text tracks from a
+  URI until that is settled (#149).
 - Keep CMCD off (Shaka's default). Shaka stores a `common-access-token` response header per host and sends it back to
   that host; harmless unless the server sends one.
 
