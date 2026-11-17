@@ -350,6 +350,7 @@ describe("the player's fetch", () => {
     });
     const fetchIt = await fetcherOf(media, () => SESSION);
     const playlist = await fetchIt(`${ORIGIN}/Videos/x/main.m3u8?a=1`, {
+      playlist: true,
       headers: {},
     });
     expect(new TextDecoder().decode(await playlist.arrayBuffer())).toBe(
@@ -362,6 +363,23 @@ describe("the player's fetch", () => {
     expect(MAX_PLAYLIST_BYTES).toBeGreaterThan(MAX_BODY_BYTES);
     // An upper bound too: the cap is not raised further by accident (crew:security review of #96).
     expect(MAX_PLAYLIST_BYTES).toBe(8 * 1024 * 1024);
+  });
+
+  it("caps a request by what the player says it is, not by its URL's suffix", async () => {
+    const caps: (number | undefined)[] = [];
+    const { media } = stubMedia({
+      authorizedBytes: (_s, _u, o) => {
+        caps.push(o.maxBytes);
+        return Promise.resolve(ok(BINARY));
+      },
+    });
+    const fetchIt = await fetcherOf(media, () => SESSION);
+    await fetchIt(`${ORIGIN}/Videos/x/main.php?a=1`, {
+      headers: {},
+      playlist: true,
+    });
+    await fetchIt(`${ORIGIN}/Videos/x/main.m3u8?a=1`, { headers: {} });
+    expect(caps).toEqual([MAX_PLAYLIST_BYTES, undefined]);
   });
 
   it("reports a 404 and a 401 by status, and every other failure as a throw with no detail", async () => {
@@ -403,11 +421,11 @@ describe("the player's fetch", () => {
         }).media;
       const tooBig = await fetcherOf(answer([TOO_LARGE_CAUSE]), () => SESSION);
       await expect(
-        tooBig(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {} }),
+        tooBig(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {}, playlist: true }),
       ).rejects.toThrow();
       const broken = await fetcherOf(answer([]), () => SESSION);
       await expect(
-        broken(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {} }),
+        broken(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {}, playlist: true }),
       ).rejects.toThrow();
     } finally {
       spy.mockRestore();

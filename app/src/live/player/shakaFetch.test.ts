@@ -12,9 +12,13 @@ import { MAX_PLAYLIST_BYTES } from "../streamFetch";
 import {
   MAX_PLAYLIST_LINES,
   MAX_SEGMENTS,
+  MAX_DISCONTINUITIES,
   MAX_LINE,
+  MAX_MAP_TAGS,
+  MAX_REQUEST_URI,
   MAX_TAG_WORK,
   MAX_VARIANT_TAGS,
+  MANIFEST_REQUEST,
   SEGMENT_REQUEST,
   httpOrigin,
   makeShakaFetch,
@@ -183,7 +187,8 @@ describe("makeShakaFetch", () => {
     expect(h.calls[0].url).toBe(URI);
     expect(h.calls[0].init.headers).toBe(HEADERS);
     // Exactly one field: Shaka's own request headers and `initSegment` are never passed on.
-    expect(Object.keys(h.calls[0].init)).toEqual(["headers"]);
+    // Only the app's headers, and whether it is a playlist (a segment here): nothing of Shaka's request.
+    expect(h.calls[0].init).toEqual({ headers: HEADERS, playlist: false });
     expect(h.bodyReads()).toBe(1);
 
     expect(response.uri).toBe(URI);
@@ -342,7 +347,8 @@ describe("makeShakaFetch", () => {
 
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].init.headers).toBe(HEADERS);
-    expect(Object.keys(h.calls[0].init)).toEqual(["headers"]);
+    // Only the app's headers, and whether it is a playlist (a segment here): nothing of Shaka's request.
+    expect(h.calls[0].init).toEqual({ headers: HEADERS, playlist: false });
   });
 });
 
@@ -595,5 +601,88 @@ describe("the playlist limits", () => {
       expect(error.failure).toEqual({ kind: "refused" });
     }
     expect(h.calls).toHaveLength(0);
+  });
+
+  it("refuses a request URI longer than MAX_REQUEST_URI, before fetching", async () => {
+    const h = harness(PLAYLIST, () => Promise.resolve(okResponse(DATA)));
+    const long = `https://a.example:8096/${"p".repeat(MAX_REQUEST_URI)}`;
+    const error = await rejected(h.plugin(long, { uris: [long] }).promise);
+    expect(error.failure).toEqual({ kind: "refused" });
+    expect(h.calls).toHaveLength(0);
+    const fits = URI + "?" + "q".repeat(MAX_REQUEST_URI - URI.length - 1);
+    await expect(
+      h.plugin(fits, { uris: [fits] }).promise,
+    ).resolves.toBeDefined();
+  });
+
+  it("answers a HEAD request empty, without fetching", async () => {
+    const h = harness(PLAYLIST, () => Promise.resolve(okResponse(DATA)));
+    const answer = await h.plugin(URI, { uris: [URI], method: "HEAD" }).promise;
+    expect(answer.data.byteLength).toBe(0);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("marks a playlist request as one, so the fetch caps it small", async () => {
+    const h = harness(PLAYLIST, () =>
+      Promise.resolve(
+        okResponse(new TextEncoder().encode("#EXTM3U\n").buffer as ArrayBuffer),
+      ),
+    );
+    await h.plugin(URI, REQUEST, MANIFEST_REQUEST).promise;
+    expect(h.calls[0].init).toEqual({ headers: HEADERS, playlist: true });
+  });
+
+  it("refuses a playlist that is not plain ASCII", () => {
+    const ok = "#EXTM3U\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST";
+    expect(
+      playlistWithinLimits(new TextEncoder().encode(ok).buffer as ArrayBuffer),
+    ).toBe(true);
+    const euro = "#EXTM3U\n#EXTINF:4,\n\u20ac.mp4\n#EXT-X-ENDLIST";
+    expect(
+      playlistWithinLimits(
+        new TextEncoder().encode(euro).buffer as ArrayBuffer,
+      ),
+    ).toBe(false);
+  });
+
+  it("bounds maps and discontinuities, and refuses a value on a tag that takes none", () => {
+    const enc = (t: string): ArrayBuffer =>
+      new TextEncoder().encode(t).buffer as ArrayBuffer;
+    const maps = (n: number): string =>
+      "#EXTM3U\n" +
+      Array.from(
+        { length: n },
+        (_, i) => `#EXT-X-MAP:URI="m${i}.mp4"\n#EXTINF:4,\ns${i}.mp4`,
+      ).join("\n") +
+      "\n#EXT-X-ENDLIST";
+    expect(playlistWithinLimits(enc(maps(MAX_MAP_TAGS)))).toBe(true);
+    expect(playlistWithinLimits(enc(maps(MAX_MAP_TAGS + 1)))).toBe(false);
+    const breaks = (n: number): string =>
+      "#EXTM3U\n" +
+      Array.from(
+        { length: n },
+        (_, i) => `#EXT-X-DISCONTINUITY\n#EXTINF:4,\ns${i}.mp4`,
+      ).join("\n") +
+      "\n#EXT-X-ENDLIST";
+    expect(playlistWithinLimits(enc(breaks(MAX_DISCONTINUITIES)))).toBe(true);
+    expect(playlistWithinLimits(enc(breaks(MAX_DISCONTINUITIES + 1)))).toBe(
+      false,
+    );
+    for (const line of [
+      "#EXT-X-DISCONTINUITY:a=b",
+      "#EXT-X-INDEPENDENT-SEGMENTS:a=b",
+      "#EXTM3U:a=b",
+    ]) {
+      expect(
+        playlistWithinLimits(
+          enc(`#EXTM3U\n${line}\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST`),
+        ),
+      ).toBe(false);
+    }
+    expect(
+      playlistWithinLimits(
+        enc("#EXTM3U\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST:a=b"),
+      ),
+    ).toBe(false);
   });
 });

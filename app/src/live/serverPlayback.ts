@@ -72,11 +72,6 @@ function bufferOf(bytes: Uint8Array): ArrayBuffer {
       ) as ArrayBuffer);
 }
 
-/** Playlists are small and read as text, so they get the small cap; everything else is a segment. */
-function isPlaylist(url: string): boolean {
-  return url.split("?")[0].toLowerCase().endsWith(".m3u8");
-}
-
 /** Thrown for a failure with no HTTP answer in it; the player turns any throw into a fixed "network" failure. */
 class NoAnswer extends Error {
   constructor() {
@@ -190,10 +185,11 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   private fetchFor(bound: Session, item: ItemId): StreamFetch {
-    return async (url): Promise<StreamResponse> => {
+    return async (url, init): Promise<StreamResponse> => {
       // Only the session this stream was described for: not a later one, and none after a sign-out.
       if (this.currentSession() !== bound) throw new NoAnswer();
-      const playlist = isPlaylist(url);
+      // The player says which requests are playlists (by Shaka's request type, not the URL), so they get the small cap.
+      const playlist = init.playlist === true;
       let answer: ServerResult<Uint8Array>;
       try {
         answer = await this.media.authorizedBytes(bound, url, {

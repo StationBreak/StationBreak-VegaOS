@@ -12,7 +12,11 @@ export interface StreamResponse {
 /** Fetches `url` with `headers`, which may hold a credential: never log either. */
 export type StreamFetch = (
   url: string,
-  init: { readonly headers: Readonly<Record<string, string>> },
+  init: {
+    readonly headers: Readonly<Record<string, string>>;
+    /** A playlist, which the fetch caps at MAX_PLAYLIST_BYTES; anything else is a segment. */
+    readonly playlist?: boolean;
+  },
 ) => Promise<StreamResponse>;
 
 /**

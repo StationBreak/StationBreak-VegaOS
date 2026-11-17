@@ -32,6 +32,14 @@ const vendor = path.join(__dirname, "..", "..", "vendor", "shaka");
 const bundlePath = path.join(vendor, "shaka-player.hls.js");
 
 interface ShakaLike {
+  readonly net: {
+    readonly NetworkingEngine: {
+      readonly RequestType: {
+        readonly MANIFEST: number;
+        readonly SEGMENT: number;
+      };
+    };
+  };
   readonly Player: new () => {
     configure(config: object | string, value?: unknown): boolean;
     load(uri: string): Promise<unknown>;
@@ -92,6 +100,17 @@ describe("the vendored Shaka build", () => {
           m.installShakaGlobals();
           const shaka = jest.requireActual<ShakaLike>(bundlePath);
           const player = new shaka.Player();
+          // The fetch plugin's request types are this build's own numbers.
+          const { MANIFEST_REQUEST, SEGMENT_REQUEST } = jest.requireActual<{
+            MANIFEST_REQUEST: number;
+            SEGMENT_REQUEST: number;
+          }>("./shakaFetch");
+          expect(shaka.net.NetworkingEngine.RequestType.MANIFEST).toBe(
+            MANIFEST_REQUEST,
+          );
+          expect(shaka.net.NetworkingEngine.RequestType.SEGMENT).toBe(
+            SEGMENT_REQUEST,
+          );
           // The app's own configuration is one this build knows, every key of it (a renamed key would fail every tune).
           const { SHAKA_CONFIG } = jest.requireActual<{
             SHAKA_CONFIG: object;

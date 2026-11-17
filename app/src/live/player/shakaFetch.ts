@@ -20,12 +20,20 @@ export interface ShakaRequestLike {
   readonly uris: readonly string[];
   /** Shaka's own request headers: never sent, only looked at for a byte range (see below). */
   readonly headers?: Readonly<Record<string, string>>;
+  /** "GET", or "HEAD" when Shaka only wants headers. */
+  readonly method?: string;
 }
 
 /** Shaka's `shaka.net.NetworkingEngine.RequestType.MANIFEST`: a playlist (HLS master and media playlists alike). */
 export const MANIFEST_REQUEST = 0;
 /** Shaka's `RequestType.SEGMENT`: a media or init segment. */
 export const SEGMENT_REQUEST = 1;
+
+/**
+ * The longest request URI. Jellyfin's absolute segment and playlist URLs are under 1 KiB. Shaka keeps resolved URIs
+ * (an init segment's, every fetched segment's) for the whole tune, so their length is bounded here.
+ */
+export const MAX_REQUEST_URI = 2048;
 
 /** The longest segment a playlist may name (a server's target duration is a few seconds; this is generous). */
 export const MAX_SEGMENT_DURATION_MS = 60_000;
@@ -35,6 +43,18 @@ export const MAX_SEGMENTS = 20_000;
 export const MAX_PLAYLIST_LINES = 4 * MAX_SEGMENTS + 64;
 /** The most of each variant or rendition tag a master playlist may have. Jellyfin's has one variant. */
 export const MAX_VARIANT_TAGS = 16;
+/** The most EXT-X-MAP tags: Shaka resolves and keeps each one at once. Jellyfin's playlist has one. */
+export const MAX_MAP_TAGS = 4;
+/** The most EXT-X-DISCONTINUITY tags. Jellyfin's playlists have none. */
+export const MAX_DISCONTINUITIES = 16;
+
+/** Tags that take no value: Shaka would keep any attributes given to them, so they must stand alone. */
+const BARE_TAGS: ReadonlySet<string> = new Set([
+  "#EXTM3U",
+  "#EXT-X-INDEPENDENT-SEGMENTS",
+  "#EXT-X-DISCONTINUITY",
+  "#EXT-X-ENDLIST",
+]);
 /**
  * The longest line of any kind. Jellyfin's longest (an EXT-X-MAP, an EXT-X-STREAM-INF, a segment URI with its query)
  * is under 1 KiB. URI lines are bounded too: Shaka keeps a copy of a variant's URI for every audio rendition.
@@ -88,7 +108,9 @@ const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
  * - lines counted as Shaka splits them ("\r\n", a lone "\r" and "\n"): at most MAX_PLAYLIST_LINES;
  * - at most MAX_PLAYLIST_BYTES, and every line at most MAX_LINE long;
  * - only ALLOWED_TAGS, and all tag lines together at most MAX_TAG_WORK of parsing work;
- * - at most MAX_VARIANT_TAGS of each variant or rendition tag;
+ * - ASCII only;
+ * - at most MAX_VARIANT_TAGS of each variant or rendition tag, MAX_MAP_TAGS maps and MAX_DISCONTINUITIES
+ *   discontinuities, and no value on a tag that takes none;
  * - at most MAX_SEGMENTS segments, each duration (read as Shaka reads it) from 0 to MAX_SEGMENT_DURATION_MS;
  * - on demand only: a media playlist (one with segments) ends with EXT-X-ENDLIST, and no playlist is of type EVENT,
  *   so Shaka never refreshes it.
@@ -97,9 +119,12 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
   // The client caps a playlist by its URL's suffix; this holds whatever the URL.
   if (data.byteLength > MAX_PLAYLIST_BYTES) return false;
   const bytes = new Uint8Array(data);
-  // Counted on the bytes first, so an over-long playlist is refused before it is decoded or split.
+  // Counted on the bytes first, so an over-long playlist is refused before it is decoded or split. Only ASCII, as
+  // Jellyfin's playlists are: a non-ASCII character in a URI grows ninefold when Shaka resolves and re-encodes it, and
+  // ASCII keeps the decoded text no bigger than the bytes.
   let lines = 1;
   for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] > 0x7f) return false;
     const lf = bytes[i] === 10;
     const loneCr = bytes[i] === 13 && bytes[i + 1] !== 10;
     if ((lf || loneCr) && ++lines > MAX_PLAYLIST_LINES) return false;
@@ -113,6 +138,8 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
   let segments = 0;
   let work = 0;
   let ended = false;
+  let maps = 0;
+  let discontinuities = 0;
   const variantTags = new Map<string, number>();
   for (const line of text.replace(/\r\n|\r/g, "\n").split("\n")) {
     if (line.length > MAX_LINE) return false;
@@ -122,6 +149,14 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
     const colon = line.indexOf(":");
     const tag = colon === -1 ? line : line.slice(0, colon);
     if (!ALLOWED_TAGS.has(tag)) return false;
+    if (BARE_TAGS.has(tag) && line !== tag) return false;
+    if (tag === "#EXT-X-MAP" && ++maps > MAX_MAP_TAGS) return false;
+    if (
+      tag === "#EXT-X-DISCONTINUITY" &&
+      ++discontinuities > MAX_DISCONTINUITIES
+    ) {
+      return false;
+    }
     if (VARIANT_TAGS.has(tag)) {
       const count = (variantTags.get(tag) ?? 0) + 1;
       if (count > MAX_VARIANT_TAGS) return false;
@@ -226,11 +261,28 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
 
   return (uri, request, requestType) => {
     if (allowed === null || httpOrigin(uri) !== allowed) return refuse();
+    if (uri.length > MAX_REQUEST_URI) return refuse();
     // A byte range would be fetched as the whole resource, again and again: refused rather than amplified.
     if (asksForRange(request)) return refuse();
     // Only playlists and segments: keys, licences, content steering and the rest are nothing this app asks for.
     if (requestType !== MANIFEST_REQUEST && requestType !== SEGMENT_REQUEST) {
       return refuse();
+    }
+
+    // Shaka's HEAD only guesses a type from headers this fetch does not hand back: answered empty, nothing sent.
+    if (request.method === "HEAD") {
+      return deps.operation<ShakaResponseLike>(
+        Promise.resolve({
+          uri,
+          originalUri: uri,
+          data: new ArrayBuffer(0),
+          status: 200,
+          headers: {},
+          fromCache: false,
+          originalRequest: request,
+        }),
+        nothingToDrop,
+      );
     }
 
     // Per call: aborting one request must not touch another.
@@ -239,8 +291,11 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
     const promise = (async (): Promise<ShakaResponseLike> => {
       let response: StreamResponse;
       try {
-        // Exactly the app's headers, never Shaka's, and never `initSegment`: Shaka's own fetch decides what to ask for.
-        response = await deps.fetch(uri, { headers: deps.headers });
+        // Exactly the app's headers, never Shaka's; a playlist is marked so the fetch caps it small.
+        response = await deps.fetch(uri, {
+          headers: deps.headers,
+          playlist: requestType === MANIFEST_REQUEST,
+        });
       } catch {
         // The platform's message could hold the URL. A request that failed after an abort was aborted, not lost.
         throw deps.error(aborted ? { kind: "aborted" } : { kind: "network" });
