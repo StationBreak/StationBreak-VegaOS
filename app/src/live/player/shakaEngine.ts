@@ -1,0 +1,286 @@
+// The engine that plays one tune with Shaka Player. The player controller switches over to it in a later step
+// (#124, #127); nothing here knows about the controller.
+//
+// Shaka is written for a web page and Vega has no DOM, so the app points the names Shaka reads at the platform's
+// implementations (shakaGlobals.ts) and, like Amazon's own integration, turns off the parts that do not fit here
+// (the JavaScript in-band caption parsers). The rules in src/vendor/shaka/VENDOR.md ("Notes for the adapter") shape
+// this file:
+//  - Every Shaka promise is awaited inside a try/catch. An unhandled rejection would be printed whole by React
+//    Native's own handler, and a `shaka.util.Error` carries request URIs, headers and response text in `data`.
+//  - No Shaka error leaves this module as itself: `failureOf` reduces any thrown value, rejection or error event to
+//    a kind and a numeric code, and nothing here reads `message`, `data` or `toString`.
+//  - The media element is set before anything Shaka does, because Shaka's support probes ask
+//    `document.createElement("video")` what it can play.
+//
+// Privacy: the only URL in play is the playlist's, and it is never put into an error. The fetch plugin
+// (shakaFetch.ts) sends the app's own headers, and only to the playlist's origin.
+
+import shaka from "../../vendor/shaka/shaka-player.hls";
+import { installShakaGlobals, setShakaMediaElement } from "./shakaGlobals";
+import {
+  makeShakaFetch,
+  type AbortableLike,
+  type ShakaFailure,
+} from "./shakaFetch";
+import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
+
+/** The Shaka Player surface this engine uses. The vendored definitions are stricter than this engine needs. */
+interface ShakaPlayerLike {
+  attach(mediaElement: object): Promise<void>;
+  configure(configuration: unknown): boolean;
+  load(uri: string, startTime: number, mimeType: string): Promise<void>;
+  destroy(): Promise<void>;
+  addEventListener(
+    type: string,
+    listener: (event: ShakaErrorEventLike) => void,
+  ): void;
+}
+
+/** A Shaka event, as far as this engine reads one: an "error" event's `detail` is the `shaka.util.Error`. */
+interface ShakaErrorEventLike {
+  readonly detail?: unknown;
+}
+
+/** The part of `shaka.net.NetworkingEngine` this engine calls. */
+interface NetworkingEngineLike {
+  readonly PluginPriority: { readonly APPLICATION: number };
+  registerScheme(
+    scheme: string,
+    plugin: unknown,
+    priority: number,
+    replace: boolean,
+  ): void;
+}
+
+/** `shaka.net.NetworkingEngine`, narrowed to the calls above. */
+const networkingEngine = shaka.net
+  .NetworkingEngine as unknown as NetworkingEngineLike;
+
+/** The schemes Shaka is made to fetch through: every URI of the playlist goes through the app's own fetcher. */
+const FETCH_SCHEMES = ["http", "https"] as const;
+
+/** Vega's Shaka build plays HLS, and the playlist is served as HLS. */
+const PLAYLIST_MIME_TYPE = "application/x-mpegurl";
+
+/**
+ * The configuration one tune runs with: Amazon's sample values. Text streaming and in-band caption detection are
+ * off, and so are CMCD and DRM (VENDOR.md).
+ */
+const CONFIG = {
+  streaming: {
+    lowLatencyMode: false,
+    inaccurateManifestTolerance: 0,
+    rebufferingGoal: 0.01,
+    bufferingGoal: 10,
+    bufferBehind: 10,
+    alwaysStreamText: false,
+    retryParameters: { maxAttempts: 3 },
+  },
+  manifest: {
+    retryParameters: { maxAttempts: 3 },
+    hls: {
+      useSafariBehaviorForLive: false,
+      disableClosedCaptionsDetection: true,
+      sequenceMode: false,
+    },
+  },
+};
+
+/** True once the app's Shaka globals, polyfills and caption-parser settings are in place for this app run. */
+let prepared = false;
+
+/**
+ * Reduces anything Shaka throws, rejects with, or hands an "error" event to, to a kind and a code. It reads only
+ * `code` and `category`, and only when they are numbers: Shaka's error text (`message`, `data`, `toString`) holds
+ * request URIs and headers, and must never be read, formatted or logged.
+ */
+export function failureOf(e: unknown): EngineFailure {
+  const category = readNumber(e, "category");
+  // Shaka's network and manifest categories are the stream's own failures; everything else is the player's.
+  const stream =
+    category === shaka.util.Error.Category.NETWORK ||
+    category === shaka.util.Error.Category.MANIFEST;
+  return { kind: stream ? "stream" : "player", code: readNumber(e, "code") };
+}
+
+/**
+ * Builds the error the fetch plugin rejects with. Only the shape of the failure is carried: no URL, no header, no
+ * text the server said. `shaka.util.Error` does not extend `Error`, so it is handed back as one.
+ */
+export function shakaErrorFor(failure: ShakaFailure): Error {
+  if (failure.kind === "status") {
+    // Answered, but not 2xx: worth another try, and the status is the only detail worth carrying.
+    return new shaka.util.Error(
+      shaka.util.Error.Severity.RECOVERABLE,
+      shaka.util.Error.Category.NETWORK,
+      shaka.util.Error.Code.BAD_HTTP_STATUS,
+      "",
+      failure.status,
+    ) as unknown as Error;
+  }
+  if (failure.kind === "network") {
+    // No answer at all: no connection, a timeout, or a body that could not be read.
+    return new shaka.util.Error(
+      shaka.util.Error.Severity.RECOVERABLE,
+      shaka.util.Error.Category.NETWORK,
+      shaka.util.Error.Code.HTTP_ERROR,
+      "",
+    ) as unknown as Error;
+  }
+  if (failure.kind === "refused") {
+    // Refused before sending: another origin, or not http(s). Another try cannot help.
+    return new shaka.util.Error(
+      shaka.util.Error.Severity.CRITICAL,
+      shaka.util.Error.Category.NETWORK,
+      shaka.util.Error.Code.REQUEST_FILTER_ERROR,
+      "",
+    ) as unknown as Error;
+  }
+  // "aborted": the app's own doing, and Shaka has a code for exactly that.
+  return new shaka.util.Error(
+    shaka.util.Error.Severity.CRITICAL,
+    shaka.util.Error.Category.PLAYER,
+    shaka.util.Error.Code.OPERATION_ABORTED,
+  ) as unknown as Error;
+}
+
+/** One numeric field of a thrown value, or null when it has none (the value may be anything at all). */
+function readNumber(value: unknown, field: "code" | "category"): number | null {
+  if (typeof value !== "object" || value === null) return null;
+  try {
+    const read = (value as Record<string, unknown>)[field];
+    return typeof read === "number" ? read : null;
+  } catch {
+    // A throwing getter must not make the engine's error reduction throw: a failure without a code is still one.
+    return null;
+  }
+}
+
+/** Shaka's AbortableOperation, built here so that shakaFetch does not have to know about Shaka. */
+function newOperation<T>(
+  promise: Promise<T>,
+  onAbort: () => Promise<void>,
+): AbortableLike<T> {
+  return new shaka.util.AbortableOperation(
+    promise,
+    onAbort,
+  ) as unknown as AbortableLike<T>;
+}
+
+/**
+ * Puts the app's Shaka globals, polyfills and caption-parser settings in place, once for the whole app run, and
+ * makes `player` the media element Shaka sees. The element is set on every call, before anything Shaka does.
+ */
+function prepareShaka(player: object): void {
+  if (prepared) {
+    setShakaMediaElement(player);
+    return;
+  }
+  prepared = true;
+  // The platform's globals first: the vendored bundle reads them as soon as it is used.
+  installShakaGlobals();
+  // Before the polyfills, so their support probes see the real player and not a fresh, inert object.
+  setShakaMediaElement(player);
+  shaka.polyfill.installAll();
+  // Amazon's integration turns off the JavaScript caption parsers: the platform's decoders do that work instead.
+  shaka.media.ClosedCaptionParser.unregisterParser("video/mp4");
+  shaka.media.ClosedCaptionParser.unregisterParser("video/mp2t");
+}
+
+/** Points Shaka's fetches at the app's own fetcher, for the playlist's origin only. */
+function registerFetchPlugin(source: EngineSource): void {
+  const plugin = makeShakaFetch({
+    fetch: source.fetch,
+    headers: source.headers,
+    playlistUrl: source.playlistUrl,
+    operation: newOperation,
+    error: shakaErrorFor,
+  });
+  // Registering again replaces the previous tune's plugin, which is what the app wants: one engine plays at a time.
+  for (const scheme of FETCH_SCHEMES) {
+    networkingEngine.registerScheme(
+      scheme,
+      plugin,
+      networkingEngine.PluginPriority.APPLICATION,
+      false,
+    );
+  }
+}
+
+/** Plays one tune with Shaka. See `StreamEngine` for what the player controller is promised. */
+export function createShakaEngine(
+  player: object,
+  source: EngineSource,
+): StreamEngine {
+  prepareShaka(player);
+  registerFetchPlugin(source);
+
+  let maybePlayer: ShakaPlayerLike | null = null;
+  let creationFailure: unknown = null;
+  try {
+    maybePlayer = new shaka.Player() as unknown as ShakaPlayerLike;
+  } catch (e) {
+    // The platform refused to make a player: every load fails the same way, and there is nothing to destroy.
+    creationFailure = e;
+  }
+  const shakaPlayer = maybePlayer;
+
+  let destroyed = false;
+  let started = false;
+  const listeners: Array<(failure: EngineFailure) => void> = [];
+
+  /** Hands one failure to every listener; a listener that throws is the listener's own problem. */
+  const report = (failure: EngineFailure): void => {
+    for (const listener of listeners) {
+      try {
+        listener(failure);
+      } catch {
+        // One listener must not stop the others from hearing about the failure.
+      }
+    }
+  };
+
+  // Added once, right after Shaka made the player: from here on, a failure Shaka reports itself reaches the app.
+  shakaPlayer?.addEventListener("error", (event) => {
+    if (!destroyed) report(failureOf(event.detail));
+  });
+
+  const load = async (startSeconds: number): Promise<EngineFailure | null> => {
+    if (destroyed || started) return { kind: "player", code: null };
+    started = true;
+    if (shakaPlayer === null) return failureOf(creationFailure);
+    try {
+      await shakaPlayer.attach(player);
+      // A false result means Shaka did not recognise a configuration key, so the tune would not play as meant to.
+      if (!shakaPlayer.configure(CONFIG)) return { kind: "player", code: null };
+      await shakaPlayer.load(
+        source.playlistUrl,
+        startSeconds,
+        PLAYLIST_MIME_TYPE,
+      );
+      return null;
+    } catch (e) {
+      return failureOf(e);
+    }
+  };
+
+  const onError = (listener: (failure: EngineFailure) => void): void => {
+    listeners.push(listener);
+  };
+
+  const destroy = async (): Promise<void> => {
+    if (destroyed) return;
+    destroyed = true;
+    listeners.length = 0;
+    if (shakaPlayer !== null) {
+      try {
+        await shakaPlayer.destroy();
+      } catch {
+        // Shaka's teardown failure is not worth reporting: nothing is playing any more and there is nothing to retry.
+      }
+    }
+    setShakaMediaElement(null);
+  };
+
+  return { load, onError, destroy };
+}

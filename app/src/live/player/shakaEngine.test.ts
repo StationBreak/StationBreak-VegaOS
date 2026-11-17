@@ -1,0 +1,614 @@
+/**
+ * The Shaka engine, tested against a fake of the vendored bundle and spies for the Shaka globals. Nothing here loads
+ * the real bundle: it reads `navigator.userAgent` and `document` as soon as it runs, and only shakaGlobals.ts
+ * provides those (see src/vendor/shaka/VENDOR.md).
+ */
+
+jest.mock("./shakaGlobals", () => ({
+  installShakaGlobals: jest.fn(),
+  setShakaMediaElement: jest.fn(),
+}));
+
+jest.mock("../../vendor/shaka/shaka-player.hls", () => {
+  /** What a test can make each step of the engine's work do, and what the engine did. */
+  const state = {
+    configureResult: true,
+    attachError: null as unknown,
+    loadError: null as unknown,
+    destroyError: null as unknown,
+    constructorError: null as unknown,
+    steps: [] as string[],
+    lastPlayer: null as unknown,
+    playerConstructed: jest.fn(),
+  };
+
+  /** The `shaka.util.Error` the engine builds: numbers and data, and nothing else. */
+  class FakeError {
+    readonly severity: number;
+
+    readonly category: number;
+
+    readonly code: number;
+
+    readonly data: readonly unknown[];
+
+    constructor(
+      severity: number,
+      category: number,
+      code: number,
+      ...data: unknown[]
+    ) {
+      this.severity = severity;
+      this.category = category;
+      this.code = code;
+      this.data = data;
+    }
+  }
+
+  /** The error table, with the numbers the vendored build uses. */
+  const Error_ = Object.assign(FakeError, {
+    Severity: { RECOVERABLE: 1, CRITICAL: 2 },
+    Category: {
+      NETWORK: 1,
+      TEXT: 2,
+      MEDIA: 3,
+      MANIFEST: 4,
+      STREAMING: 5,
+      DRM: 6,
+      PLAYER: 7,
+    },
+    Code: {
+      BAD_HTTP_STATUS: 1001,
+      HTTP_ERROR: 1002,
+      REQUEST_FILTER_ERROR: 1006,
+      OPERATION_ABORTED: 7001,
+    },
+  });
+
+  /** The abortable operation the fetch plugin is built with. */
+  class FakeAbortableOperation<T> {
+    readonly promise: Promise<T>;
+
+    private readonly onAbort: () => Promise<void>;
+
+    constructor(promise: Promise<T>, onAbort: () => Promise<void>) {
+      this.promise = promise;
+      this.onAbort = onAbort;
+    }
+
+    abort(): Promise<void> {
+      return this.onAbort();
+    }
+  }
+
+  /** The Player the engine drives; every call goes into `state`. */
+  class FakePlayer {
+    readonly attached: object[] = [];
+
+    readonly configured: unknown[] = [];
+
+    readonly loaded: Array<{
+      readonly uri: string;
+      readonly startTime: number;
+      readonly mimeType: string;
+    }> = [];
+
+    private errorListener:
+      ((event: { readonly detail?: unknown }) => void) | null = null;
+
+    constructor() {
+      if (state.constructorError !== null) throw state.constructorError;
+      state.playerConstructed();
+      state.lastPlayer = this;
+    }
+
+    attach(mediaElement: object): Promise<void> {
+      state.steps.push("attach");
+      this.attached.push(mediaElement);
+      return state.attachError === null
+        ? Promise.resolve()
+        : Promise.reject(state.attachError);
+    }
+
+    configure(configuration: unknown): boolean {
+      state.steps.push("configure");
+      this.configured.push(configuration);
+      return state.configureResult;
+    }
+
+    load(uri: string, startTime: number, mimeType: string): Promise<void> {
+      state.steps.push("load");
+      this.loaded.push({ uri, startTime, mimeType });
+      return state.loadError === null
+        ? Promise.resolve()
+        : Promise.reject(state.loadError);
+    }
+
+    destroy(): Promise<void> {
+      state.steps.push("destroy");
+      return state.destroyError === null
+        ? Promise.resolve()
+        : Promise.reject(state.destroyError);
+    }
+
+    addEventListener(
+      type: string,
+      listener: (event: { readonly detail?: unknown }) => void,
+    ): void {
+      if (type === "error") this.errorListener = listener;
+    }
+
+    /** Fires an "error" event at the engine, as Shaka does for a failure it finds on its own. */
+    emitError(detail: unknown): void {
+      if (this.errorListener !== null) this.errorListener({ detail });
+    }
+  }
+
+  return {
+    __esModule: true,
+    default: {
+      util: { Error: Error_, AbortableOperation: FakeAbortableOperation },
+      net: {
+        NetworkingEngine: {
+          PluginPriority: { APPLICATION: 3 },
+          registerScheme: jest.fn(),
+        },
+      },
+      polyfill: { installAll: jest.fn() },
+      media: { ClosedCaptionParser: { unregisterParser: jest.fn() } },
+      Player: FakePlayer,
+      state,
+    },
+  };
+});
+
+import shakaBundle from "../../vendor/shaka/shaka-player.hls";
+import { installShakaGlobals, setShakaMediaElement } from "./shakaGlobals";
+import { createShakaEngine, failureOf, shakaErrorFor } from "./shakaEngine";
+import type { ShakaSchemePlugin } from "./shakaFetch";
+import type { FeederFetch, FeederResponse } from "./hlsFeeder";
+import type { EngineFailure, EngineSource } from "./streamEngine";
+
+/** The playlist every test plays, on a reserved example domain. */
+const PLAYLIST_URL = "https://media.example/live/master.m3u8";
+
+/** The media element every test plays through; the real one belongs to the platform. */
+const MEDIA_ELEMENT = { name: "media element" };
+
+/** The configuration the engine must hand Shaka: Amazon's sample values, with text and captions off. */
+const EXPECTED_CONFIG = {
+  streaming: {
+    lowLatencyMode: false,
+    inaccurateManifestTolerance: 0,
+    rebufferingGoal: 0.01,
+    bufferingGoal: 10,
+    bufferBehind: 10,
+    alwaysStreamText: false,
+    retryParameters: { maxAttempts: 3 },
+  },
+  manifest: {
+    retryParameters: { maxAttempts: 3 },
+    hls: {
+      useSafariBehaviorForLive: false,
+      disableClosedCaptionsDetection: true,
+      sequenceMode: false,
+    },
+  },
+};
+
+/** The fake Shaka module the tests drive (see the `jest.mock` call above). */
+interface MockShaka {
+  readonly net: {
+    readonly NetworkingEngine: {
+      readonly PluginPriority: { readonly APPLICATION: number };
+      readonly registerScheme: jest.Mock;
+    };
+  };
+  readonly polyfill: { readonly installAll: jest.Mock };
+  readonly media: {
+    readonly ClosedCaptionParser: { readonly unregisterParser: jest.Mock };
+  };
+  readonly state: MockState;
+}
+
+/** What a test can make each step do, and what the engine did. */
+interface MockState {
+  configureResult: boolean;
+  attachError: unknown;
+  loadError: unknown;
+  destroyError: unknown;
+  constructorError: unknown;
+  /** The steps the engine took on the player, in order: "attach", "configure", "load", "destroy". */
+  steps: string[];
+  lastPlayer: MockPlayer | null;
+  playerConstructed: jest.Mock;
+}
+
+/** A fake Player, with what the engine did to it. */
+interface MockPlayer {
+  readonly attached: object[];
+  readonly configured: unknown[];
+  readonly loaded: Array<{
+    readonly uri: string;
+    readonly startTime: number;
+    readonly mimeType: string;
+  }>;
+  emitError(detail: unknown): void;
+}
+
+/** The fake `shaka.util.Error`: what the fetch plugin's errors are built from. */
+interface MockShakaError {
+  readonly severity: number;
+  readonly category: number;
+  readonly code: number;
+  readonly data: readonly unknown[];
+}
+
+/** One `registerScheme` call: scheme, plugin, priority, replace. */
+type Registration = readonly [string, ShakaSchemePlugin, number, boolean];
+
+/** A fetch that answered, and what it was asked for. */
+interface FakeFeeder {
+  readonly fetch: FeederFetch;
+  readonly calls: Array<{
+    readonly url: string;
+    readonly headers: Readonly<Record<string, string>>;
+  }>;
+}
+
+const shakaMock = shakaBundle as unknown as MockShaka;
+const state = shakaMock.state;
+const installGlobals = jest.mocked(installShakaGlobals);
+const setMediaElement = jest.mocked(setShakaMediaElement);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  state.configureResult = true;
+  state.attachError = null;
+  state.loadError = null;
+  state.destroyError = null;
+  state.constructorError = null;
+  state.steps = [];
+  state.lastPlayer = null;
+});
+
+/** A fetch that answers 200 with an empty body and records what it was asked for. */
+function fakeFeederFetch(): FakeFeeder {
+  const calls: FakeFeeder["calls"] = [];
+  const fetch: FeederFetch = (url, init) => {
+    calls.push({ url, headers: init.headers });
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
+    } as unknown as FeederResponse);
+  };
+  return { fetch, calls };
+}
+
+/** A source for the app's own server, fetched with the given fetcher. */
+function sourceWith(fetch: FeederFetch): EngineSource {
+  return {
+    playlistUrl: PLAYLIST_URL,
+    headers: { "X-Synthetic": "test" },
+    fetch,
+  };
+}
+
+/** A source nothing is expected to fetch from. */
+function quietSource(): EngineSource {
+  return sourceWith(fakeFeederFetch().fetch);
+}
+
+/** The fake Player the last engine made; throws when no engine has made one. */
+function currentPlayer(): MockPlayer {
+  if (state.lastPlayer === null) throw new Error("no engine made a player");
+  return state.lastPlayer;
+}
+
+/** Where a mock's nth call sits in the order Jest records for the whole test. */
+function callOrder(mock: jest.Mock, index: number): number {
+  const orders = mock.mock.invocationCallOrder;
+  return index < orders.length ? orders[index] : -1;
+}
+
+/** The plugin the engine registered for a scheme, as Shaka would call it. */
+function pluginFor(scheme: string): ShakaSchemePlugin {
+  const registrations = shakaMock.net.NetworkingEngine.registerScheme.mock
+    .calls as unknown as Registration[];
+  const registration = registrations.find((entry) => entry[0] === scheme);
+  if (registration === undefined) {
+    throw new Error(`no fetch plugin was registered for ${scheme}`);
+  }
+  return registration[1];
+}
+
+/** Reads a thrown error as the fake `shaka.util.Error` it is. */
+function asShakaError(error: Error): MockShakaError {
+  return error as unknown as MockShakaError;
+}
+
+describe("failureOf", () => {
+  it("reads a network failure as a stream failure with its code", () => {
+    expect(failureOf({ code: 1001, category: 1 })).toEqual({
+      kind: "stream",
+      code: 1001,
+    });
+  });
+
+  it("reads a manifest failure as a stream failure with its code", () => {
+    expect(failureOf({ code: 4000, category: 4 })).toEqual({
+      kind: "stream",
+      code: 4000,
+    });
+  });
+
+  it("reads any other category as a player failure", () => {
+    expect(failureOf({ code: 3016, category: 3 })).toEqual({
+      kind: "player",
+      code: 3016,
+    });
+  });
+
+  it("ignores fields that are not numbers", () => {
+    expect(failureOf({ code: "1001", category: "1" })).toEqual({
+      kind: "player",
+      code: null,
+    });
+  });
+
+  it("reduces anything else to a player failure without a code", () => {
+    const playedUrl = "https://media.example/x?api_key=synthetic";
+    const values = [null, undefined, "boom", 42, new Error(playedUrl)];
+    for (const value of values) {
+      expect(failureOf(value)).toEqual({ kind: "player", code: null });
+    }
+  });
+
+  it("never reads anything but code and category", () => {
+    const hostile = {
+      get message(): string {
+        throw new Error("message must not be read");
+      },
+      get data(): unknown {
+        throw new Error("data must not be read");
+      },
+      get toString(): string {
+        throw new Error("toString must not be read");
+      },
+    };
+    expect(() => failureOf(hostile)).not.toThrow();
+    expect(failureOf(hostile)).toEqual({ kind: "player", code: null });
+  });
+});
+
+describe("shakaErrorFor", () => {
+  it("builds a recoverable network error for a bad status, carrying no URL", () => {
+    const error = asShakaError(shakaErrorFor({ kind: "status", status: 404 }));
+    expect({
+      severity: error.severity,
+      category: error.category,
+      code: error.code,
+    }).toEqual({ severity: 1, category: 1, code: 1001 });
+    expect(error.data).toEqual(["", 404]);
+  });
+
+  it("builds a recoverable network error for a lost request", () => {
+    const error = asShakaError(shakaErrorFor({ kind: "network" }));
+    expect({
+      severity: error.severity,
+      category: error.category,
+      code: error.code,
+    }).toEqual({ severity: 1, category: 1, code: 1002 });
+    expect(error.data).toEqual([""]);
+  });
+
+  it("builds a critical network error for a refused request", () => {
+    const error = asShakaError(shakaErrorFor({ kind: "refused" }));
+    expect({
+      severity: error.severity,
+      category: error.category,
+      code: error.code,
+    }).toEqual({ severity: 2, category: 1, code: 1006 });
+    expect(error.data).toEqual([""]);
+  });
+
+  it("builds a critical player error for an aborted operation", () => {
+    const error = asShakaError(shakaErrorFor({ kind: "aborted" }));
+    expect({
+      severity: error.severity,
+      category: error.category,
+      code: error.code,
+    }).toEqual({ severity: 2, category: 7, code: 7001 });
+    expect(error.data).toEqual([]);
+  });
+});
+
+describe("createShakaEngine", () => {
+  // The Shaka globals are installed once per module, so this test must be the first in this file to make an engine.
+  it("installs the globals and the caption-parser settings once, before making a player", () => {
+    createShakaEngine({ name: "first" }, quietSource());
+    createShakaEngine({ name: "second" }, quietSource());
+
+    const unregister = shakaMock.media.ClosedCaptionParser.unregisterParser;
+    const install = callOrder(installGlobals, 0);
+    const setElement = callOrder(setMediaElement, 0);
+    const polyfills = callOrder(shakaMock.polyfill.installAll, 0);
+    const mp4 = callOrder(unregister, 0);
+    const mp2t = callOrder(unregister, 1);
+
+    expect(installGlobals).toHaveBeenCalledTimes(1);
+    expect(shakaMock.polyfill.installAll).toHaveBeenCalledTimes(1);
+    expect(unregister).toHaveBeenNthCalledWith(1, "video/mp4");
+    expect(unregister).toHaveBeenNthCalledWith(2, "video/mp2t");
+    expect(install).toBeLessThan(setElement);
+    expect(setElement).toBeLessThan(polyfills);
+    expect(polyfills).toBeLessThan(mp4);
+    expect(mp4).toBeLessThan(mp2t);
+
+    // Every engine sets the media element before Shaka's support checks can run, that is, before it makes a player.
+    const setOrders = setMediaElement.mock.invocationCallOrder;
+    const constructionOrders = state.playerConstructed.mock.invocationCallOrder;
+    expect(setOrders).toHaveLength(2);
+    expect(setOrders[0]).toBeLessThan(constructionOrders[0]);
+    expect(setOrders[1]).toBeLessThan(constructionOrders[1]);
+  });
+
+  it("registers the app's fetcher for http and https, for the new engine each time", () => {
+    createShakaEngine({ name: "first" }, quietSource());
+    createShakaEngine({ name: "second" }, quietSource());
+
+    const register = shakaMock.net.NetworkingEngine.registerScheme;
+    expect(register).toHaveBeenCalledTimes(4);
+    expect(register).toHaveBeenCalledWith("http", expect.anything(), 3, false);
+    expect(register).toHaveBeenCalledWith("https", expect.anything(), 3, false);
+    expect(shakaMock.net.NetworkingEngine.PluginPriority.APPLICATION).toBe(3);
+  });
+
+  it("fetches through the app's own fetch and headers", async () => {
+    const feeder = fakeFeederFetch();
+    const source = sourceWith(feeder.fetch);
+    createShakaEngine(MEDIA_ELEMENT, source);
+
+    const uri = "https://media.example/live/segment-0.ts";
+    const response = await pluginFor("http")(uri, { uris: [uri] }).promise;
+
+    expect(feeder.calls).toEqual([{ url: uri, headers: source.headers }]);
+    expect(response.uri).toBe(uri);
+  });
+
+  it("refuses a request to another origin", async () => {
+    createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    const uri = "https://other.example/live/segment-0.ts";
+    await expect(
+      pluginFor("http")(uri, { uris: [uri] }).promise,
+    ).rejects.toMatchObject({ severity: 2, category: 1, code: 1006 });
+  });
+
+  it("attaches, configures and loads, then resolves nothing", async () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    await expect(engine.load(12)).resolves.toBeNull();
+
+    const played = currentPlayer();
+    expect(state.steps).toEqual(["attach", "configure", "load"]);
+    expect(played.attached).toEqual([MEDIA_ELEMENT]);
+    expect(played.configured).toEqual([EXPECTED_CONFIG]);
+    expect(played.loaded).toEqual([
+      {
+        uri: PLAYLIST_URL,
+        startTime: 12,
+        mimeType: "application/x-mpegurl",
+      },
+    ]);
+  });
+
+  it("fails as a player failure when Shaka rejects a configuration key", async () => {
+    state.configureResult = false;
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    await expect(engine.load(0)).resolves.toEqual({
+      kind: "player",
+      code: null,
+    });
+    expect(state.steps).toEqual(["attach", "configure"]);
+  });
+
+  it("reports a failed attach with Shaka's own numbers", async () => {
+    state.attachError = { code: 7000, category: 7 };
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    await expect(engine.load(0)).resolves.toEqual({
+      kind: "player",
+      code: 7000,
+    });
+    expect(state.steps).toEqual(["attach"]);
+  });
+
+  it("reports a failed load as a stream failure", async () => {
+    state.loadError = { code: 1001, category: 1 };
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    await expect(engine.load(0)).resolves.toEqual({
+      kind: "stream",
+      code: 1001,
+    });
+    expect(state.steps).toEqual(["attach", "configure", "load"]);
+  });
+
+  it("does not load a second time", async () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    await expect(engine.load(0)).resolves.toBeNull();
+    await expect(engine.load(0)).resolves.toEqual({
+      kind: "player",
+      code: null,
+    });
+    expect(state.steps).toEqual(["attach", "configure", "load"]);
+  });
+
+  it("fails every load when the platform refuses to make a player", async () => {
+    state.constructorError = new Error("the platform refused");
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    await expect(engine.load(0)).resolves.toEqual({
+      kind: "player",
+      code: null,
+    });
+    await expect(engine.destroy()).resolves.toBeUndefined();
+    expect(state.playerConstructed).not.toHaveBeenCalled();
+  });
+});
+
+describe("onError", () => {
+  it("hands a Shaka error event to every listener, past one that throws", () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+    const first: EngineFailure[] = [];
+    const second: EngineFailure[] = [];
+    engine.onError((failure) => first.push(failure));
+    engine.onError(() => {
+      throw new Error("this listener is broken");
+    });
+    engine.onError((failure) => second.push(failure));
+
+    currentPlayer().emitError({ code: 1002, category: 1 });
+
+    expect(first).toEqual([{ kind: "stream", code: 1002 }]);
+    expect(second).toEqual([{ kind: "stream", code: 1002 }]);
+  });
+
+  it("stops reporting once the engine is destroyed", async () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+    const seen: EngineFailure[] = [];
+    engine.onError((failure) => seen.push(failure));
+
+    await engine.destroy();
+    currentPlayer().emitError({ code: 1002, category: 1 });
+
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("destroy", () => {
+  it("destroys the player once and releases the media element", async () => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+    await engine.load(0);
+
+    await engine.destroy();
+    await engine.destroy();
+
+    const destroys = state.steps.filter((step) => step === "destroy");
+    expect(destroys).toHaveLength(1);
+    expect(setMediaElement).toHaveBeenLastCalledWith(null);
+  });
+
+  it("does not reject when Shaka's teardown does", async () => {
+    state.destroyError = new Error("teardown failed");
+    const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+
+    await expect(engine.destroy()).resolves.toBeUndefined();
+    expect(state.steps).toEqual(["destroy"]);
+    expect(setMediaElement).toHaveBeenLastCalledWith(null);
+  });
+});
