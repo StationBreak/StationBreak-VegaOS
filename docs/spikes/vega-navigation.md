@@ -3,7 +3,7 @@
 Written 2026-11-17. This records why `app/src/App.tsx` switches screens with one `useState` instead of Amazon's
 navigation packages (`@amazon-devices/react-navigation__native`, `@amazon-devices/react-navigation__stack`,
 `@amazon-devices/react-native-screens`), as `CLAUDE.md` asks for any departure from the platform library. It is a
-design non-fit, not a measured platform gap. An architecture review on 2026-11-17 recommended keeping the switch.
+documented non-fit (the second case of that rule), not a measured gap. An architecture review on 2026-11-17 recommended keeping the switch.
 
 ## The screens and how they change
 
