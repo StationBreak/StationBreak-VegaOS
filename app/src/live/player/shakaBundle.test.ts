@@ -75,27 +75,31 @@ describe("the vendored Shaka build", () => {
       jest.spyOn(console, m).mockImplementation(() => undefined),
     );
     const g = globalThis as unknown as Record<string, unknown>;
-    const saved = {
-      add: g.addEventListener,
-      remove: g.removeEventListener,
-    };
-    g.addEventListener = () => undefined;
-    g.removeEventListener = () => undefined;
     try {
-      const shaka = jest.requireActual<ShakaLike>(bundlePath);
-      const player = new shaka.Player();
-      // The unpatched build reports an unknown key through console.error.
-      expect(player.configure({ notAKey: 1 })).toBe(false);
-      expect(player.configure("streaming.notAKey", 1)).toBe(false);
-      // No media element is attached, so this fails; it must fail quietly.
-      await expect(
-        player.load("https://a.example/stream.m3u8"),
-      ).rejects.toBeDefined();
-      await player.destroy();
+      // As on the device: no window listeners and a plain navigator until the app's install fills them.
+      await withGlobals(
+        {
+          addEventListener: undefined,
+          removeEventListener: undefined,
+          navigator: { product: "ReactNative" },
+        },
+        async (m) => {
+          m.installShakaGlobals();
+          const shaka = jest.requireActual<ShakaLike>(bundlePath);
+          const player = new shaka.Player();
+          // The unpatched build reports an unknown key through console.error.
+          expect(player.configure({ notAKey: 1 })).toBe(false);
+          expect(player.configure("streaming.notAKey", 1)).toBe(false);
+          // No media element is attached, so this fails; it must fail quietly.
+          await expect(
+            player.load("https://a.example/stream.m3u8"),
+          ).rejects.toBeDefined();
+          await player.destroy();
+          expect(typeof g.addEventListener).toBe("function");
+        },
+      );
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     } finally {
-      g.addEventListener = saved.add;
-      g.removeEventListener = saved.remove;
       for (const spy of spies) spy.mockRestore();
     }
   });
@@ -103,13 +107,28 @@ describe("the vendored Shaka build", () => {
 
 type Globals = typeof import("./shakaGlobals");
 
+/** Every global `installShakaGlobals` may set; each test restores all of them, whatever it overrode. */
+const INSTALLED = [
+  "document",
+  "MediaSource",
+  "VTTCue",
+  "HTMLMediaElement",
+  "navigator",
+  "addEventListener",
+  "removeEventListener",
+  "crypto",
+  "TextDecoder",
+  "atob",
+];
+
 /** A fresh copy of shakaGlobals (its install-once flag reset), with the given globals swapped in meanwhile. */
-function withGlobals(
+async function withGlobals(
   overrides: Record<string, unknown>,
-  run: (m: Globals) => void,
-): void {
+  run: (m: Globals) => void | Promise<void>,
+): Promise<void> {
   const g = globalThis as unknown as Record<string, unknown>;
-  const saved = Object.keys(overrides).map(
+  const names = [...new Set([...INSTALLED, ...Object.keys(overrides)])];
+  const saved = names.map(
     (name) => [name, Object.getOwnPropertyDescriptor(g, name)] as const,
   );
   for (const [name, value] of Object.entries(overrides)) {
@@ -120,9 +139,9 @@ function withGlobals(
     });
   }
   try {
-    jest.isolateModules(() => {
+    await jest.isolateModulesAsync(async () => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
-      run(require("./shakaGlobals") as Globals);
+      await run(require("./shakaGlobals") as Globals);
     });
   } finally {
     for (const [name, descriptor] of saved) {
@@ -135,8 +154,8 @@ function withGlobals(
 describe("installShakaGlobals", () => {
   const g = globalThis as unknown as Record<string, unknown>;
 
-  it("installs the names Shaka reads, once", () => {
-    withGlobals({ document: undefined }, (m) => {
+  it("installs the names Shaka reads, once", async () => {
+    await withGlobals({ document: undefined }, (m) => {
       m.installShakaGlobals();
       const w = g.window as Record<string, unknown>;
       expect((w.MediaSource as { name: string }).name).toBe("MediaSource");
@@ -155,7 +174,7 @@ describe("installShakaGlobals", () => {
     });
   });
 
-  it("changes no global but the ones it names", () => {
+  it("changes no global but the ones it names", async () => {
     const keep = {
       document: undefined,
       TextDecoder: class AppDecoder {},
@@ -166,7 +185,7 @@ describe("installShakaGlobals", () => {
       // React Native's navigator is a plain object (Node's, under Jest, has read-only getters).
       navigator: { product: "ReactNative" },
     };
-    withGlobals(keep, (m) => {
+    await withGlobals(keep, (m) => {
       const before = new Map(
         Object.getOwnPropertyNames(g).map((k) => [k, g[k]] as const),
       );
@@ -193,8 +212,8 @@ describe("installShakaGlobals", () => {
     });
   });
 
-  it("hands Shaka the player only as a video element", () => {
-    withGlobals({ document: undefined }, (m) => {
+  it("hands Shaka the player only as a video element", async () => {
+    await withGlobals({ document: undefined }, (m) => {
       m.installShakaGlobals();
       const doc = g.document as {
         createElement(tag: string): unknown;
@@ -221,11 +240,11 @@ describe("installShakaGlobals", () => {
     });
   });
 
-  it("keeps the app's crypto and TextDecoder, adding only what Shaka needs", () => {
+  it("keeps the app's crypto and TextDecoder, adding only what Shaka needs", async () => {
     const getRandomValues = jest.fn();
     const appCrypto: Record<string, unknown> = { getRandomValues };
     class AppDecoder {}
-    withGlobals({ crypto: appCrypto, TextDecoder: AppDecoder }, (m) => {
+    await withGlobals({ crypto: appCrypto, TextDecoder: AppDecoder }, (m) => {
       m.installShakaGlobals();
       expect(g.crypto).toBe(appCrypto);
       expect(appCrypto.getRandomValues).toBe(getRandomValues);
@@ -235,25 +254,37 @@ describe("installShakaGlobals", () => {
     });
   });
 
-  it("does not replace an existing crypto.subtle or crypto.randomUUID", () => {
+  it("does not replace an existing crypto.subtle or crypto.randomUUID", async () => {
     const subtle = { name: "appSubtle" };
     const randomUUID = (): string => "app";
     const appCrypto: Record<string, unknown> = { subtle, randomUUID };
-    withGlobals({ crypto: appCrypto }, (m) => {
+    await withGlobals({ crypto: appCrypto }, (m) => {
       m.installShakaGlobals();
       expect(appCrypto.subtle).toBe(subtle);
       expect(appCrypto.randomUUID).toBe(randomUUID);
     });
   });
 
-  it("fills crypto and TextDecoder only when there are none", () => {
-    withGlobals({ crypto: undefined, TextDecoder: undefined }, (m) => {
-      m.installShakaGlobals();
-      const c = g.crypto as Record<string, unknown>;
-      expect(c.subtle).toEqual({ name: "platformSubtle" });
-      expect(c.getRandomValues).toBeUndefined();
-      expect((g.TextDecoder as { name: string }).name).toBe("TextDecoder");
-    });
+  it("fills crypto, TextDecoder, atob and the window listeners only when there are none", async () => {
+    await withGlobals(
+      {
+        crypto: undefined,
+        TextDecoder: undefined,
+        atob: undefined,
+        addEventListener: undefined,
+        removeEventListener: undefined,
+      },
+      (m) => {
+        m.installShakaGlobals();
+        const c = g.crypto as Record<string, unknown>;
+        expect(c.subtle).toEqual({ name: "platformSubtle" });
+        expect(c.getRandomValues).toBeUndefined();
+        expect((g.TextDecoder as { name: string }).name).toBe("TextDecoder");
+        expect((g.atob as (s: string) => string)("aGk=")).toBe("hi");
+        expect(typeof g.addEventListener).toBe("function");
+        expect(typeof g.removeEventListener).toBe("function");
+      },
+    );
   });
 });
 

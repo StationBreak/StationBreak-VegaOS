@@ -88,6 +88,15 @@ build prints an error there).
   when missing: `TextDecoder`, `crypto.subtle`, `crypto.randomUUID` (an existing `crypto` is kept), `atob`, and the
   window's `addEventListener` / `removeEventListener`. A test pins that list. `document.createElement` hands back the
   player only for "video".
+- When Hermes has no `crypto`, the install publishes one with only `subtle` (the platform's: enough for AES-128 HLS)
+  and `randomUUID`, and no `getRandomValues`. A library that sees a global `crypto` and calls `getRandomValues` or
+  `subtle.digest` would throw rather than fall back. The device ID already checks for `getRandomValues`.
+- Whether Hermes on the stick has `atob` is not checked yet; if it does, `base-64` and its fill are dead and go.
+- Not provided, and not needed for clear HLS in MSE mode: `MediaKeys` / `MediaKeySystemAccess` (so Shaka reports DRM
+  unsupported), `navigator.onLine` (so Shaka never disables a failing variant as offline), `btoa` (clearkey only),
+  and DOM methods on the inert elements (`classList`, `appendChild`, `setAttribute`), so Shaka's `UITextDisplayer`
+  must not be used. src= mode text tracks are out of bounds (Shaka appends a "track" element with the URL to the
+  player there).
 - Set the player (`setShakaMediaElement`) before anything in Shaka checks support: its support probes call
   `canPlayType` on what `document.createElement("video")` returns.
 - Be careful with `shaka.polyfill.installAll()`: its prefixed-EME polyfill sets `src = "about:blank"` on

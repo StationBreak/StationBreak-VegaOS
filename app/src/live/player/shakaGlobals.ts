@@ -25,8 +25,9 @@ export function setShakaMediaElement(player: unknown): void {
 
 /**
  * What `document.createElement(tag)` answers. Only "video" is the player; any other tag (Shaka also makes "source",
- * "track", "div" and "span" elements and sets their `src` and text) gets a fresh, inert object, so nothing Shaka does to
- * one of those reaches the player.
+ * "track", "div" and "span" elements and sets their `src` and text) gets a fresh, inert object, so Shaka's settings on
+ * one of those are not the player's. (In src= mode Shaka appends a "track" to the player; the app uses MSE mode and
+ * no text tracks from a URI, see VENDOR.md.)
  */
 function createElement(tag: string): unknown {
   if (String(tag).toLowerCase() === "video") return mediaElement;
@@ -85,7 +86,8 @@ export function installShakaGlobals(): void {
     };
   } else {
     const c = g.crypto as Record<string, unknown>;
-    if (c.subtle === undefined) c.subtle = platformCrypto.subtle;
+    if (c.subtle === undefined || c.subtle === null)
+      c.subtle = platformCrypto.subtle;
     if (typeof c.randomUUID !== "function")
       c.randomUUID = platformCrypto.randomUUID;
   }
