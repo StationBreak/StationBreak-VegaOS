@@ -1,0 +1,52 @@
+# StationBreak for Vega OS — agent guide
+
+Read [CONVENTIONS.md](CONVENTIONS.md) before every change. This file adds the commands, the layout, and the rules for coding agents. It does not replace `CONVENTIONS.md`, the plan in `docs/issues/`, or CI.
+
+## Stack
+
+- TypeScript in strict mode. `tsconfig.base.json` sets `"strict": true` for `packages/*`. `app/tsconfig.json` extends `@react-native/typescript-config`, which also sets `"strict": true`.
+- React Native 0.83 for Vega OS (Vega SDK 2.x, Hermes). The app dependencies that talk to the device are the Amazon packages: `@amazon-devices/react-native-kepler`, `@amazon-devices/react-native-w3cmedia`, `@amazon-devices/kepler-media-controls`, `@amazon-devices/keplerscript-turbomodule-api`.
+- Jest 29. `packages/*` run under Node. `app/` has its own install and its own Jest config.
+- Jellyfin 12 only. The official TypeScript client is `@jellyfin/sdk` 1.0.x.
+
+## Commands
+
+Verified from this repo. `packages/*` is an npm workspace. `app/` is not: it has its own `package-lock.json`.
+
+From the repo root, after `npm ci`:
+
+- `npm run lint` — `eslint . --ext .ts`. `app/` is ignored by the root config.
+- `npm run build` — `tsc -b packages/core packages/jellyfin`. This is the package typecheck.
+- `npm test` — Jest for `@stationbreak/core` and `@stationbreak/jellyfin`. Core tests read the pinned reference checkout at `../stationbreaktv` (`REFERENCE_COMMIT`, set up with `scripts/reference.sh`). With that checkout present, this run was 154 suites / 3048 tests in core and 26 suites / 530 tests in jellyfin.
+
+From `app/`, after `npm ci` there:
+
+- `npm run lint` — ESLint on `src` and `index.js`. Warnings do not fail the command.
+- `npm run typecheck` — `tsc --noEmit`.
+- `npm test` — Jest. This run was 54 suites / 572 tests.
+- `npm run build` — `react-native build-vega`. Needs the Vega SDK. CI does not run it.
+
+GitHub CI is `.github/workflows/ci.yml` (root lint, build, test, then app lint, typecheck, test). It runs on pushes to `main` and on pull requests into `main`. Stacked PRs are checked with `scripts/local-ci.sh` (`docs/local-ci.md`).
+
+## Layout and lanes
+
+- `packages/core/` — plain TypeScript. No React, React Native, Vega, or `@stationbreak/jellyfin` imports (`packages/core/.eslintrc.js` enforces that). Primitives, rules, pool, scheduler, engine. Runs under Node in CI.
+- `packages/jellyfin/` — the Jellyfin server client (fetch only). Depends on core.
+- `app/` — the React Native for Vega app. Own install, own ESLint, own TypeScript project.
+- `spike/` — experiments, not the shipping app. `npm run spike:64bit` runs `spike/64bit/run.ts`. The keystore spike is documented in `docs/spikes/vega-keystore.md` and is not linked from the app.
+- `scripts/` — reference pin, local CI, reference drift. `docs/` and `prompts/` stay as they are.
+
+## Rules
+
+- Use the platform's official library or API before writing your own. Prefer the Vega SDK and Kepler APIs (including `@amazon-devices/react-native-w3cmedia`'s `MediaSource.isTypeSupported`, `MediaSource.getMaxSupportedResolution`, and `decodingInfo`), React Native's own APIs, and `@jellyfin/sdk` before a hand-rolled client, parser, player, or capability table. A hand-roll is allowed only when a measured platform gap is written down in `docs/spikes/` (as `packages/jellyfin/src/addressParser.ts` and `packages/core/src/primitives/utf8.ts` do). Do not reimplement an API those libraries already provide.
+- DRY. One copy of a behaviour. Re-export it. Do not paste it into a second file.
+- No dead code. Do not leave an unused export, file, or branch behind.
+- Small focused pull requests. One change. Do not mix a drive-by refactor into it.
+- Tests for risky logic: a branch, a parser, a security check, time, or anything that must match the reference. Port the reference test when there is one. Run the full test command for the lane you changed before you say you are done.
+- `CONVENTIONS.md` still wins on determinism, privacy, `bigint` for 64-bit values, and the rules format. Never edit `../stationbreaktv`.
+
+## Hooks
+
+`.claude/settings.json` runs a Stop hook, `.claude/hooks/check.sh`. It runs root `npm run lint` and `npm run build`, and, when `app/node_modules` is present, app `npm run lint` and `npm run typecheck`. It does not write files, does not pass `--fix`, and does not run Jest. The full suite needs the reference checkout and is the CI job, not a hook.
+
+Ponytail (`ponytail@ponytail` from `DietrichGebert/ponytail`) is enabled in `.claude/settings.json`. Its rules come from the plugin. They are not copied into this file.
