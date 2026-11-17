@@ -98,6 +98,7 @@ const COLOURS = {
   cellSlate: "rgba(255, 255, 255, 0.06)",
   focus: "#FF9F1C",
   ring: "#FFFFFF",
+  noRing: "transparent",
   text: "#FFFFFF",
   dim: "#C9CDD6",
   now: "#FF4D4D",
@@ -397,6 +398,10 @@ export function Guide(props: GuideProps) {
                   paddingVertical: s(10),
                   borderRadius: s(10),
                   backgroundColor: focused ? COLOURS.focus : COLOURS.cell,
+                  // A ring, not only a colour change, marks the focus (Vega accessibility guidance). It is always
+                  // drawn, transparent when unfocused, so moving the focus never shifts the menu.
+                  borderWidth: s(4),
+                  borderColor: focused ? COLOURS.ring : COLOURS.noRing,
                 },
               ]}
             >

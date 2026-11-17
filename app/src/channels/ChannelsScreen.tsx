@@ -63,6 +63,7 @@ const COLOURS = {
   row: "rgba(255, 255, 255, 0.06)",
   focus: "#FF9F1C",
   ring: "#FFFFFF",
+  noRing: "transparent",
   text: "#FFFFFF",
   dim: "#C9CDD6",
   /** The ink on the focus colour, as in the guide. */
@@ -347,6 +348,10 @@ function PanelView(props: {
                   borderRadius: s(10),
                   backgroundColor:
                     at === picker.at ? COLOURS.focus : COLOURS.row,
+                  // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
+                  // the digits never shift.
+                  borderWidth: s(4),
+                  borderColor: at === picker.at ? COLOURS.ring : COLOURS.noRing,
                   color: at === picker.at ? COLOURS.onFocus : COLOURS.text,
                 }}
               >
@@ -368,6 +373,10 @@ function PanelView(props: {
                 borderRadius: s(8),
                 backgroundColor:
                   at === screen.choice ? COLOURS.focus : COLOURS.row,
+                // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
+                borderWidth: s(4),
+                borderColor:
+                  at === screen.choice ? COLOURS.ring : COLOURS.noRing,
                 color: at === screen.choice ? COLOURS.onFocus : COLOURS.text,
               }}
             >
