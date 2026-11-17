@@ -17,7 +17,12 @@ jest.mock("@amazon-devices/react-native-w3cmedia", () => {
     MediaSource: { name: "MediaSource" },
     TextDecoder: { name: "TextDecoder" },
     VTTCue: { name: "VTTCue" },
-    WebCrypto: { subtle: { name: "platformSubtle" }, randomUUID: () => "uuid" },
+    // Has a getRandomValues, so a test can tell the platform object from the app's own crypto made from it.
+    WebCrypto: {
+      subtle: { name: "platformSubtle" },
+      randomUUID: () => "uuid",
+      getRandomValues: () => undefined,
+    },
     decodingInfo: () => undefined,
     requestMediaKeySystemAccess: () => undefined,
   };
@@ -157,6 +162,34 @@ async function withGlobals(
   }
 }
 
+/**
+ * Runs `install` and answers the names of `target`'s own properties that it added, removed or changed, sorted.
+ * Names present before or after both count, so a deleted one shows too.
+ */
+function changedBy(
+  target: Record<string, unknown>,
+  install: () => void,
+): string[] {
+  const names = (): string[] => Object.getOwnPropertyNames(target);
+  const before = new Map(names().map((k) => [k, target[k]] as const));
+  const had = new Set(names());
+  install();
+  const all = new Set([...had, ...names()]);
+  return [...all]
+    .filter(
+      (k) =>
+        had.has(k) !== Object.prototype.hasOwnProperty.call(target, k) ||
+        !Object.is(before.get(k), target[k]),
+    )
+    .sort();
+}
+
+const NAV_FIELDS = [
+  "mediaCapabilities",
+  "requestMediaKeySystemAccess",
+  "userAgent",
+];
+
 describe("installShakaGlobals", () => {
   const g = globalThis as unknown as Record<string, unknown>;
 
@@ -192,29 +225,18 @@ describe("installShakaGlobals", () => {
       navigator: { product: "ReactNative" },
     };
     await withGlobals(keep, (m) => {
-      const before = new Map(
-        Object.getOwnPropertyNames(g).map((k) => [k, g[k]] as const),
-      );
       const nav = g.navigator as Record<string, unknown>;
-      const navBefore = new Map(Object.entries(nav));
-      m.installShakaGlobals();
-      const changed = Object.getOwnPropertyNames(g)
-        .filter((k) => !Object.is(before.get(k), g[k]))
-        .sort();
+      let navChanged: string[] = [];
+      const changed = changedBy(g, () => {
+        navChanged = changedBy(nav, () => m.installShakaGlobals());
+      });
       expect(changed).toEqual([
         "HTMLMediaElement",
         "MediaSource",
         "VTTCue",
         "document",
       ]);
-      const navChanged = Object.keys(nav)
-        .filter((k) => !Object.is(navBefore.get(k), nav[k]))
-        .sort();
-      expect(navChanged).toEqual([
-        "mediaCapabilities",
-        "requestMediaKeySystemAccess",
-        "userAgent",
-      ]);
+      expect(navChanged).toEqual(NAV_FIELDS);
     });
   });
 
@@ -281,13 +303,12 @@ describe("installShakaGlobals", () => {
         removeEventListener: undefined,
       },
       (m) => {
-        const before = new Map(
-          Object.getOwnPropertyNames(g).map((k) => [k, g[k]] as const),
-        );
-        m.installShakaGlobals();
-        const changed = Object.getOwnPropertyNames(g)
-          .filter((k) => !Object.is(before.get(k), g[k]))
-          .sort();
+        const nav = g.navigator as Record<string, unknown>;
+        let navChanged: string[] = [];
+        const changed = changedBy(g, () => {
+          navChanged = changedBy(nav, () => m.installShakaGlobals());
+        });
+        expect(navChanged).toEqual(NAV_FIELDS);
         expect(changed).toEqual([
           "HTMLMediaElement",
           "MediaSource",
@@ -301,6 +322,7 @@ describe("installShakaGlobals", () => {
         ]);
         const c = g.crypto as Record<string, unknown>;
         expect(Object.keys(c).sort()).toEqual(["randomUUID", "subtle"]);
+        expect(c.getRandomValues).toBeUndefined();
         expect(c.subtle).toEqual({ name: "platformSubtle" });
         expect((c.randomUUID as () => string)()).toBe("uuid");
         expect((g.TextDecoder as { name: string }).name).toBe("TextDecoder");
