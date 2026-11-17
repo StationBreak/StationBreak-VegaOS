@@ -3,8 +3,8 @@ import { platformFetch } from "./platformFetch";
 
 // DEBUG BUILDS ONLY. Plays the player spike's local test stream (vega-player-wt, `spike/player/server.js`, run with
 // `MEDIA_DIR=<dir> node server.js`; ffmpeg's `testsrc2` with a burned-in clock). 10.0.2.2 is the Vega Virtual Device's
-// address for the development host. The stream is the same clip for every item: it shows that the player, the feeder
-// and the retune work, not what the schedule says. It is video-only fMP4 because the virtual device has no audio sink.
+// address for the development host. The stream is the same clip for every item: it shows that the player and the retune
+// work, not what the schedule says. It is video-only fMP4 because the virtual device has no audio sink.
 
 /** The spike's loopback test server, as the virtual device reaches it. */
 export const TEST_STREAM_ORIGIN = "http://10.0.2.2:18741";
@@ -12,8 +12,6 @@ export const TEST_STREAM_ORIGIN = "http://10.0.2.2:18741";
 export const TEST_STREAM_PLAYLIST = `${TEST_STREAM_ORIGIN}/ok/fmp4v/master.m3u8`;
 /** The clip is 240 s long; offsets past it wrap, so every offset has something to show. */
 export const TEST_STREAM_LENGTH_MS = 240_000;
-/** The spike's video-only source buffer type. */
-export const TEST_STREAM_TYPE = 'video/mp4; codecs="avc1.4d401e"';
 
 export class SyntheticPlaybackSource implements PlaybackSource {
   /** `debugBuild` is `DEBUG_BUILD`: false gives nothing to play, so a release build never reaches 10.0.2.2. */
@@ -30,7 +28,6 @@ export class SyntheticPlaybackSource implements PlaybackSource {
       headers: {},
       // Loopback test server, debug builds only: the platform's own fetch, and no header at all.
       fetch: platformFetch,
-      sourceBufferType: TEST_STREAM_TYPE,
       startOffsetMs: start,
     });
   }

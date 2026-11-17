@@ -4,13 +4,13 @@
 // controller never touches Shaka: no Shaka error, no URL and no header can reach it, only an `EngineFailure`, which
 // is numbers and one word.
 
-import type { FeederFetch } from "./hlsFeeder";
+import type { StreamFetch } from "../streamFetch";
 
 /** What one tune needs: the playlist, how to fetch it, and the headers to send (may hold a credential: never log). */
 export interface EngineSource {
   readonly playlistUrl: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly fetch: FeederFetch;
+  readonly fetch: StreamFetch;
 }
 
 /** Why a tune failed, as numbers and a word only: never a message, URL or anything the server said. */

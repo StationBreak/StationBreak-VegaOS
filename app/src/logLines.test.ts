@@ -25,8 +25,14 @@ const REVIEWED: Record<string, string> = {
   '"play:create"': "a fixed word",
   '"play:initfailed", errorClass(e)': "an error's class name",
   '"play:initialized"': "a fixed word",
-  '"play:error", carriesAudio ? "with-audio" : "no-audio", typeof code === "number" ? code : undefined':
-    "fixed words and the player's numeric error code",
+  '"play:error", undefined, typeof code === "number" ? code : undefined':
+    "the player's numeric error code",
+  '"play:enginefailed", failure.kind, failure.code ?? undefined':
+    "an engine failure kind (enum) and Shaka's numeric error code",
+  '"play:load", undefined, Math.round(target.startOffsetMs)':
+    "a start offset in milliseconds",
+  '"play:loadfailed", failure.kind, failure.code ?? undefined':
+    "an engine failure kind (enum) and Shaka's numeric error code",
   '"play:waiting"': "a fixed word",
   '"play:ended"': "a fixed word",
   '"play:timeupdate", undefined, Math.round(player.currentTime)':
@@ -36,15 +42,7 @@ const REVIEWED: Record<string, string> = {
   '"play:buffered", undefined, player.buffered.length':
     "a count of buffered ranges",
   '"play:playing"': "a fixed word",
-  '"play:sourceopen"': "a fixed word",
   '"play:playthrew", errorClass(e)': "an error's class name",
-  '"play:buffer", choice.hasAudio ? "with-audio" : "no-audio"': "fixed words",
-  '"play:bufferrefused", errorClass(e)': "an error's class name",
-  '"play:append", undefined, data.byteLength': "a byte count",
-  '"play:appendthrew", errorClass(e), data.byteLength':
-    "an error's class name and a byte count",
-  '"play:firstsegment", undefined, Math.round(target.startOffsetMs)':
-    "a start offset in milliseconds",
   '"play:seekedto", undefined, atMs':
     "the element's position after the start jump, in milliseconds",
   '"play:bufferend", undefined, endMs':
@@ -56,8 +54,6 @@ const REVIEWED: Record<string, string> = {
   '"kmc", "echo"': "fixed words",
   '"kmc", "ignored"': "fixed words",
   '"kmc", command': "a media control command (enum)",
-  '"play:feedfailed", e instanceof FeederError ? e.kind.toLowerCase() : errorClass(e), e instanceof FeederError && e.status !== null ? e.status : undefined':
-    "an error kind (enum) or class name, and an HTTP status",
   '"screen", screen.kind': "a screen kind (enum)",
   '"load:start", source.kind': "a lineup source kind (enum)",
   '"load:progress", progress.phase, progress.items':

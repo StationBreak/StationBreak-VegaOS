@@ -166,7 +166,7 @@ import shakaBundle from "../../vendor/shaka/shaka-player.hls";
 import { installShakaGlobals, setShakaMediaElement } from "./shakaGlobals";
 import { createShakaEngine, failureOf, shakaErrorFor } from "./shakaEngine";
 import type { ShakaSchemePlugin } from "./shakaFetch";
-import type { FeederFetch, FeederResponse } from "./hlsFeeder";
+import type { StreamFetch, StreamResponse } from "../streamFetch";
 import type { EngineFailure, EngineSource } from "./streamEngine";
 
 /** The playlist every test plays, on a reserved example domain. */
@@ -249,7 +249,7 @@ type Registration = readonly [string, ShakaSchemePlugin, number, boolean];
 
 /** A fetch that answered, and what it was asked for. */
 interface FakeFeeder {
-  readonly fetch: FeederFetch;
+  readonly fetch: StreamFetch;
   readonly calls: Array<{
     readonly url: string;
     readonly headers: Readonly<Record<string, string>>;
@@ -275,19 +275,19 @@ beforeEach(() => {
 /** A fetch that answers 200 with an empty body and records what it was asked for. */
 function fakeFeederFetch(): FakeFeeder {
   const calls: FakeFeeder["calls"] = [];
-  const fetch: FeederFetch = (url, init) => {
+  const fetch: StreamFetch = (url, init) => {
     calls.push({ url, headers: init.headers });
     return Promise.resolve({
       ok: true,
       status: 200,
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-    } as unknown as FeederResponse);
+    } as unknown as StreamResponse);
   };
   return { fetch, calls };
 }
 
 /** A source for the app's own server, fetched with the given fetcher. */
-function sourceWith(fetch: FeederFetch): EngineSource {
+function sourceWith(fetch: StreamFetch): EngineSource {
   return {
     playlistUrl: PLAYLIST_URL,
     headers: { "X-Synthetic": "test" },

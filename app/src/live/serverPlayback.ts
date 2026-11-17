@@ -9,9 +9,8 @@ import {
   type Session,
 } from "@stationbreak/core";
 import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
-import type { FeederFetch, FeederResponse } from "./player/hlsFeeder";
+import type { StreamFetch, StreamResponse } from "./streamFetch";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
-import { sourceBufferChoiceFor } from "./initSegment";
 import { VEGA_CAPABILITIES } from "./vegaCapabilities";
 import { trace } from "../debugTrace";
 
@@ -23,7 +22,7 @@ import { trace } from "../debugTrace";
 const FORCE_TRANSCODE = true;
 
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
-// and the session's own address, and gives the feeder a `fetch` that goes through the Jellyfin client's authorised bytes
+// and the session's own address, and gives the player a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
 // header. The client refuses any URL off the session's origin or off the item's own video path, strips any `api_key`
 // from a URL, and refuses any answer past its size cap.
@@ -32,7 +31,7 @@ const FORCE_TRANSCODE = true;
 // session (sign-out, a new sign-in) sends nothing, and the transcode is not asked to stop with a session that is gone.
 //
 // Privacy: nothing the server says (a URL, a title, an error text) is logged or put in an error; every failure here is a
-// fixed `none` reason or a thrown fixed error for the feeder to turn into fixed text.
+// fixed `none` reason or a thrown fixed error the player reduces to a fixed kind.
 
 /** The slice of the Jellyfin media server this source uses. `JellyfinMediaServer` is one. */
 export interface ServerMedia {
@@ -53,14 +52,10 @@ export interface ServerPlaybackOptions {
   readonly onSessionExpired?: () => void;
 }
 
-/** The most bytes an init segment may be: measured ones are 857 to about 1,400 bytes; 1 MiB is plenty. */
-export const MAX_INIT_SEGMENT_BYTES = 1024 * 1024;
-
 /**
  * The most of one HLS playlist read (8 MiB). Jellyfin's media playlist lists every segment of the whole item, each URL
  * with its full query string: measured 1,404,322 bytes for an 84-minute film (about 830 bytes a segment), over the
- * 1 MiB JSON body cap. 8 MiB holds an item of more than 8 hours at that rate; the feeder's own MAX_SEGMENTS still
- * applies when it is parsed.
+ * 1 MiB JSON body cap. 8 MiB holds an item of more than 8 hours at that rate.
  */
 export const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;
 
@@ -70,17 +65,6 @@ const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["HttpForbidden", 403],
   ["HttpUnauthorized", 401],
 ]);
-
-/** The playlist's bytes as text. A playlist is ASCII (URIs and tags), so each byte is one character; never used for a segment. */
-function playlistText(bytes: Uint8Array): string {
-  // Chunks joined once: a long playlist (up to MAX_PLAYLIST_BYTES) is not rebuilt by repeated appends.
-  const parts: string[] = [];
-  const STEP = 8192;
-  for (let i = 0; i < bytes.length; i += STEP) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, i + STEP)));
-  }
-  return parts.join("");
-}
 
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
   return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
@@ -96,7 +80,7 @@ function isPlaylist(url: string): boolean {
   return url.split("?")[0].toLowerCase().endsWith(".m3u8");
 }
 
-/** Thrown for a failure with no HTTP answer in it; the feeder turns any throw into its fixed "could not be reached". */
+/** Thrown for a failure with no HTTP answer in it; the player turns any throw into a fixed "network" failure. */
 class NoAnswer extends Error {
   constructor() {
     super("No answer.");
@@ -133,7 +117,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
     this.stopPrevious();
     // No start: the playlist covers the whole item and the server rejects a start position on segment requests (ADR-0016),
-    // so the feeder begins at the segment that holds the offset.
+    // so the player starts at the offset itself (Shaka's load takes the start time).
     const info = await this.media.playbackInfo(
       session,
       item,
@@ -166,8 +150,6 @@ export class ServerPlaybackSource implements PlaybackSource {
       playlistUrl,
       headers: {},
       fetch: this.fetchFor(session, info.value.itemId),
-      // The buffer is opened for the tracks the init segment really has (video only, or video and audio).
-      sourceBufferType: sourceBufferChoiceFor,
       startOffsetMs: Math.max(0, offsetMs),
       // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
       report: {
@@ -210,8 +192,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
-  private fetchFor(bound: Session, item: ItemId): FeederFetch {
-    return async (url, init): Promise<FeederResponse> => {
+  private fetchFor(bound: Session, item: ItemId): StreamFetch {
+    return async (url): Promise<StreamResponse> => {
       // Only the session this stream was described for: not a later one, and none after a sign-out.
       if (this.currentSession() !== bound) throw new NoAnswer();
       const playlist = isPlaylist(url);
@@ -219,11 +201,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       try {
         answer = await this.media.authorizedBytes(bound, url, {
           item,
-          maxBytes: playlist
-            ? MAX_PLAYLIST_BYTES
-            : init.initSegment === true
-              ? MAX_INIT_SEGMENT_BYTES
-              : undefined,
+          maxBytes: playlist ? MAX_PLAYLIST_BYTES : undefined,
         });
       } catch (e) {
         trace(
@@ -232,11 +210,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         );
         throw new NoAnswer();
       }
-      const what = playlist
-        ? "playlist"
-        : init.initSegment === true
-          ? "init"
-          : "segment";
+      const what = playlist ? "playlist" : "segment";
       trace(
         `feed:${what}`,
         answer.kind === "failure"
@@ -253,7 +227,6 @@ export class ServerPlaybackSource implements PlaybackSource {
         return {
           ok: false,
           status,
-          text: () => Promise.reject(new NoAnswer()),
           arrayBuffer: () => Promise.reject(new NoAnswer()),
         };
       }
@@ -261,11 +234,6 @@ export class ServerPlaybackSource implements PlaybackSource {
       return {
         ok: true,
         status: 200,
-        // Only a playlist is ever read as text; a segment is only ever handed on as bytes.
-        text: () =>
-          playlist
-            ? Promise.resolve(playlistText(bytes))
-            : Promise.reject(new NoAnswer()),
         arrayBuffer: () => Promise.resolve(bufferOf(bytes)),
       };
     };

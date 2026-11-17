@@ -2,7 +2,7 @@
 // is a fake that records its calls, the abortable operation is a plain object, and the error carries its failure so a
 // test can read it.
 
-import type { FeederFetch, FeederResponse } from "./hlsFeeder";
+import type { StreamFetch, StreamResponse } from "../streamFetch";
 import type {
   ShakaFailure,
   ShakaRequestLike,
@@ -41,31 +41,28 @@ async function rejected(promise: Promise<unknown>): Promise<FailureError> {
 }
 
 /** A 2xx answer carrying `data`. */
-function okResponse(data: ArrayBuffer, status = 200): FeederResponse {
+function okResponse(data: ArrayBuffer, status = 200): StreamResponse {
   return {
     ok: true,
     status,
-    text: () => Promise.resolve(""),
     arrayBuffer: () => Promise.resolve(data),
   };
 }
 
 /** A 2xx answer whose body cannot be read (the connection dropped). Its text names the playlist, as a real one might. */
-function unreadableResponse(): FeederResponse {
+function unreadableResponse(): StreamResponse {
   return {
     ok: true,
     status: 200,
-    text: () => Promise.resolve(""),
     arrayBuffer: () => Promise.reject(new Error(`lost ${PLAYLIST}`)),
   };
 }
 
 /** An answer that is not 2xx. Reading its body is a mistake, so it throws the test. */
-function failureResponse(status: number): FeederResponse {
+function failureResponse(status: number): StreamResponse {
   return {
     ok: false,
     status,
-    text: () => Promise.resolve(""),
     arrayBuffer: () => {
       throw new Error("the body of a failed answer must not be read");
     },
@@ -110,17 +107,16 @@ interface Harness {
  */
 function harness(
   playlistUrl: string,
-  answer: (url: string) => Promise<FeederResponse>,
+  answer: (url: string) => Promise<StreamResponse>,
 ): Harness {
   const calls: FetchCall[] = [];
   let bodyReads = 0;
 
-  const fetchFn: FeederFetch = (url, init) => {
+  const fetchFn: StreamFetch = (url, init) => {
     calls.push({ url, init });
     return answer(url).then((response) => ({
       ok: response.ok,
       status: response.status,
-      text: () => response.text(),
       arrayBuffer: () => {
         bodyReads++;
         return response.arrayBuffer();
@@ -256,7 +252,7 @@ describe("makeShakaFetch", () => {
   });
 
   it("drops a call that was aborted while the fetch was out", async () => {
-    const answer = deferred<FeederResponse>();
+    const answer = deferred<StreamResponse>();
     const h = harness(PLAYLIST, () => answer.promise);
 
     const operation = h.plugin(URI, REQUEST);
@@ -272,7 +268,7 @@ describe("makeShakaFetch", () => {
   });
 
   it("calls a fetch that fails after an abort aborted, not a network failure", async () => {
-    const answer = deferred<FeederResponse>();
+    const answer = deferred<StreamResponse>();
     const h = harness(PLAYLIST, () => answer.promise);
 
     const operation = h.plugin(URI, REQUEST);
@@ -295,8 +291,8 @@ describe("makeShakaFetch", () => {
   });
 
   it("keeps each call's abort to itself", async () => {
-    const first = deferred<FeederResponse>();
-    const second = deferred<FeederResponse>();
+    const first = deferred<StreamResponse>();
+    const second = deferred<StreamResponse>();
     const h = harness(PLAYLIST, (url) =>
       url.endsWith("one.ts") ? first.promise : second.promise,
     );

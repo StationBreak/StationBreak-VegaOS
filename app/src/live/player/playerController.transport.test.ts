@@ -1,64 +1,75 @@
-import type { FeederFetch } from "./hlsFeeder";
+import type { PlaybackTarget } from "../playbackSource";
 import {
   PlayerController,
-  type MediaSourceLike,
   type PlayerErrorKind,
   type PlayerLike,
   type PlayerPlatform,
 } from "./playerController";
-import type { PlaybackTarget } from "../playbackSource";
+import type { EngineFailure, StreamEngine } from "./streamEngine";
 
-// The fakes here take the place of the platform's player and media source, the way playerController.test.ts's do: enough
-// of the shapes to let `start` reach a current player, with the feed failing at once so nothing else happens.
+// The fakes here take the place of the platform's player and engine, the way playerController.test.ts's do: enough of
+// the shapes to let `start` reach a current player, with a load a test can hold pending so the position stays unknown.
 class FakePlayer implements PlayerLike {
   currentTime = 0;
   buffered = { length: 0, end: () => 0 };
   paused = false;
   plays = 0;
-  src = "";
+
   initialize(): Promise<void> {
     return Promise.resolve();
   }
+
   deinitialize(): Promise<void> {
     return Promise.resolve();
   }
+
   pause(): void {
     this.paused = true;
   }
+
   play(): void {
     this.plays += 1;
   }
+
   addEventListener(_type: string, _listener: () => void): void {}
 }
 
-class FakeMediaSource implements MediaSourceLike {
-  readyState = "closed";
-  addEventListener(_type: "sourceopen", _listener: () => void): void {}
-  addSourceBuffer(_type: string): never {
-    throw new Error("the fake feed never appends");
-  }
-  endOfStream(): void {}
+interface LoadConfig {
+  gate: Promise<void> | null;
 }
 
-// The playlist is never there, so the feed stops at once; the controller still holds the player it made.
-const fetchFails: FeederFetch = async () => ({
-  ok: false,
-  status: 404,
-  text: () => Promise.resolve(""),
-  arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-});
+class FakeEngine implements StreamEngine {
+  private readonly listeners: Array<(failure: EngineFailure) => void> = [];
+
+  constructor(private readonly config: LoadConfig) {}
+
+  async load(_startSeconds: number): Promise<EngineFailure | null> {
+    if (this.config.gate !== null) await this.config.gate;
+    return null;
+  }
+
+  onError(listener: (failure: EngineFailure) => void): void {
+    this.listeners.push(listener);
+  }
+
+  destroy(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+type Target = Extract<PlaybackTarget, { kind: "hlsMse" }>;
 
 function setup() {
   const players: FakePlayer[] = [];
   const errors: PlayerErrorKind[] = [];
+  const config: LoadConfig = { gate: null };
   const platform: PlayerPlatform<FakePlayer> = {
     createPlayer: () => {
       const player = new FakePlayer();
       players.push(player);
       return player;
     },
-    createMediaSource: () => new FakeMediaSource(),
-    createObjectUrl: () => "blob:test",
+    createEngine: (_player, _source) => new FakeEngine(config),
   };
   const controller = new PlayerController<FakePlayer>({
     platform,
@@ -67,15 +78,26 @@ function setup() {
     onError: (kind) => errors.push(kind),
     attachDelayMs: 0,
   });
-  const target: Extract<PlaybackTarget, { kind: "hlsMse" }> = {
+  const target: Target = {
     kind: "hlsMse",
     playlistUrl: "http://test.invalid/s/media.m3u8",
     headers: {},
-    fetch: fetchFails,
-    sourceBufferType: 'video/mp4; codecs="avc1.4d401e"',
+    fetch: async () => {
+      throw new Error("the controller must not fetch");
+    },
     startOffsetMs: 0,
   };
-  return { controller, target, players, errors };
+  return {
+    controller,
+    target,
+    players,
+    errors,
+    holdLoad: () => {
+      let release!: () => void;
+      config.gate = new Promise<void>((resolve) => (release = resolve));
+      return release;
+    },
+  };
 }
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
@@ -89,19 +111,22 @@ describe("PlayerController transport controls", () => {
     expect(t.players).toEqual([]);
   });
 
-  it("pauses and plays on the current player; no position before its start jump", async () => {
+  it("pauses and plays on the current player; no position before the load resolves", async () => {
     const t = setup();
+    const releaseLoad = t.holdLoad();
     t.controller.start(t.target);
     await settle();
     const player = t.players[0];
     player.currentTime = 12.3456;
-    // This fake feed never delivers a segment, so the start jump is never made (#132).
+    // This fake load is still pending, so the start jump is never made (#132).
     expect(t.controller.positionMs()).toBeNull();
     t.controller.pause();
     expect(player.paused).toBe(true);
     const before = player.plays;
     t.controller.resume();
     expect(player.plays).toBe(before + 1);
+    releaseLoad();
+    await settle();
   });
 
   it("answers null when the player's position is not a finite number", async () => {

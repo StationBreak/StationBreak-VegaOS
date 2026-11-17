@@ -1,6 +1,6 @@
 // Shaka Player fetches playlists and segments through "scheme plugins": for every URI it wants, it calls the plugin
 // registered for that URI's scheme. This module builds the plugin the app registers for "http" and "https", so that
-// Shaka fetches through the same `FeederFetch` the app's own HLS feeder used (for a signed-in server stream that fetch
+// Shaka fetches through the same `StreamFetch` the app's own HLS feeder used (for a signed-in server stream that fetch
 // carries the token inside the Jellyfin client; the app never holds it).
 //
 // Privacy: nothing is ever sent to any origin but the playlist's own. A URI on another origin is refused before the
@@ -9,7 +9,7 @@
 //
 // Shaka itself is not imported (Jest cannot load it): the abortable operation and the error type are passed in.
 
-import type { FeederFetch, FeederResponse } from "./hlsFeeder";
+import type { StreamFetch, StreamResponse } from "../streamFetch";
 
 /** The part of Shaka's request the plugin reads. */
 export interface ShakaRequestLike {
@@ -46,7 +46,7 @@ export type ShakaFailure =
 
 export interface ShakaFetchDeps {
   /** How to fetch. Only `headers` below are sent; nothing from Shaka's request headers. */
-  readonly fetch: FeederFetch;
+  readonly fetch: StreamFetch;
   readonly headers: Readonly<Record<string, string>>;
   /** The playlist URL Shaka is loading; its origin is the only one requests may go to. */
   readonly playlistUrl: string;
@@ -97,7 +97,7 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
     let aborted = false;
 
     const promise = (async (): Promise<ShakaResponseLike> => {
-      let response: FeederResponse;
+      let response: StreamResponse;
       try {
         // Exactly the app's headers, never Shaka's, and never `initSegment`: Shaka's own fetch decides what to ask for.
         response = await deps.fetch(uri, { headers: deps.headers });
