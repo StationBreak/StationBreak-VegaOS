@@ -26,6 +26,7 @@
     "@amazon-devices/react-native-kepler": "~4.0.0",
     "@amazon-devices/react-native-w3cmedia": "2.3.5",
     "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@2.1.9000000002",
+    "@shopify/flash-list": "2.3.3",
     "base-64": "1.0.0",
     "react": "19.2.0",
     "react-native": "0.83.0"
