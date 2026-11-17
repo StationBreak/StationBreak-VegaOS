@@ -186,7 +186,6 @@ describe("makeShakaFetch", () => {
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].url).toBe(URI);
     expect(h.calls[0].init.headers).toBe(HEADERS);
-    // Exactly one field: Shaka's own request headers and `initSegment` are never passed on.
     // Only the app's headers, and whether it is a playlist (a segment here): nothing of Shaka's request.
     expect(h.calls[0].init).toEqual({ headers: HEADERS, playlist: false });
     expect(h.bodyReads()).toBe(1);
@@ -431,7 +430,7 @@ describe("the playlist limits", () => {
     ).toBe(true);
   });
 
-  it("bounds the variant and rendition tags Shaka multiplies", () => {
+  it("bounds each variant tag Shaka multiplies", () => {
     const master = (tag: string, n: number): string =>
       "#EXTM3U\n" +
       Array.from(
@@ -463,13 +462,9 @@ describe("the playlist limits", () => {
         playlistWithinLimits(bytes(`#EXTM3U\n#EXT-X-MEDIA:${attributes}\n`)),
       ).toBe(false);
     }
-    // The bare tag, and with CRLF line endings.
+    // The bare tag; and one only Shaka-style CR splitting exposes as a tag line.
     expect(playlistWithinLimits(bytes("#EXTM3U\n#EXT-X-MEDIA\n"))).toBe(false);
-    expect(
-      playlistWithinLimits(
-        bytes('#EXTM3U\r\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s"\r\n'),
-      ),
-    ).toBe(false);
+    expect(playlistWithinLimits(bytes("#EXTM3U\r#EXT-X-MEDIA\r"))).toBe(false);
   });
 
   it("allows each header tag once", () => {

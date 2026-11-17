@@ -129,7 +129,7 @@ const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
  *   MAX_DISCONTINUITIES discontinuities, header tags once each, and no value on a tag that takes none;
  * - at most MAX_SEGMENTS segments, each duration (read as Shaka reads it) from 0 to MAX_SEGMENT_DURATION_MS, and at
  *   most one under MIN_SEGMENT_DURATION_MS;
- * - on demand only: a media playlist (one with segments) ends with EXT-X-ENDLIST, and no playlist is of type EVENT,
+ * - on demand only: a media playlist (one with segments) has EXT-X-ENDLIST, and no playlist is of type EVENT,
  *   so Shaka never refreshes it.
  */
 export function playlistWithinLimits(data: ArrayBuffer): boolean {
@@ -233,7 +233,10 @@ export type ShakaFailure =
   | { readonly kind: "status"; readonly status: number }
   /** No answer: no connection, timeout, a body that could not be read. */
   | { readonly kind: "network" }
-  /** Refused: another origin, not http(s) or a byte range (before sending), or a playlist past the limits. */
+  /**
+   * Refused: another origin, not http(s), a byte range, a URI over MAX_REQUEST_URI or a request type other than a
+   * playlist or segment (all before sending), or a playlist past the limits.
+   */
   | { readonly kind: "refused" }
   /** The operation was aborted. */
   | { readonly kind: "aborted" };
