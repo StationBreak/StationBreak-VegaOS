@@ -26,5 +26,6 @@
       "metro.config.js",
       "jest.config.js",
       "package-lock.json",
+      "src/vendor/",
     ],
 }

@@ -180,6 +180,26 @@ describe("the log line guard", () => {
     expect(offenders).toEqual([path.join("app", "src", "debugTrace.ts")]);
   });
 
+  // Vendored JavaScript (the Shaka build in src/vendor) is not scanned above. Shaka's release build printed whole
+  // request objects (URL with token, headers) through its always-on warn/error sinks; those were removed from the build
+  // (src/vendor/shaka/VENDOR.md), and this keeps any `console` from coming back with a rebuild.
+  it("finds no console at all in vendored JavaScript", () => {
+    const js = (dir: string, out: string[] = []): string[] => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) js(full, out);
+        else if (/\.[cm]?js$/.test(entry.name)) out.push(full);
+      }
+      return out;
+    };
+    const files = js(path.join(appSrc, "vendor"));
+    expect(files.length).toBeGreaterThan(0);
+    const offenders = files
+      .filter((f) => /\bconsole\b/.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(repo, f));
+    expect(offenders).toEqual([]);
+  });
+
   it("has every trace call reviewed", () => {
     const found: string[] = [];
     for (const f of sources(appSrc)) {
