@@ -268,7 +268,11 @@ export function LiveScreen(props: LiveScreenProps) {
   const playAir = useCallback(
     (air: OnAir, quiet: boolean) => {
       // Nothing is tuned while a sign-out finishes the session's work, or once the screen has gone.
-      if (signingOut.current || !mountedRef.current) return;
+      if (signingOut.current || !mountedRef.current) {
+        // Debug builds only: why a tune was not made.
+        trace("tune:skipped", signingOut.current ? "signingout" : "unmounted");
+        return;
+      }
       const nowTune = Date.now();
       const number = air.channel;
       const same =
@@ -276,6 +280,8 @@ export function LiveScreen(props: LiveScreenProps) {
         airing.current?.channel === number &&
         airing.current.blockStartMs === air.blockStartMs;
       if (same) {
+        // Debug builds only: a tune of the block already playing (the app's own channel number).
+        trace("tune:same", undefined, number);
         // Already playing this block (a guide Select on the channel that is on): nothing to restart.
         if (!quiet) showBanner(air);
         return;
@@ -389,9 +395,11 @@ export function LiveScreen(props: LiveScreenProps) {
 
   const settler = useRef<FlipSettler | null>(null);
   if (settler.current === null) {
-    settler.current = new FlipSettler(realTimers, SETTLE_MS, (number) =>
-      tune(number),
-    );
+    settler.current = new FlipSettler(realTimers, SETTLE_MS, (number) => {
+      // Debug builds only: a flip that settled, and the channel it settled on (the app's own number).
+      trace("flip:settle", undefined, number);
+      tune(number);
+    });
   }
 
   // The reporting sitting starts once, when the screen opens.
@@ -533,6 +541,8 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     if (guideOpen) {
       if (event.eventKeyAction === 1) keyDown.current = null;
+      // Debug builds only: a flip key the open guide took.
+      if (key === "flipUp" || key === "flipDown") trace("flip:guide");
       return;
     }
     if (key === "stepBack" || key === "stepAhead" || key === "playPause") {
@@ -576,12 +586,22 @@ export function LiveScreen(props: LiveScreenProps) {
     } else {
       const { channel: tuned } = latest.current;
       if (key === "flipUp" || key === "flipDown") {
-        if (tuned === null) return;
+        if (tuned === null) {
+          // Debug builds only: a flip with no channel tuned yet.
+          trace("flip:press", "notuned");
+          return;
+        }
         const current = refreshDays(now);
         const shown = settler.current?.press(
           current,
           tuned,
           key === "flipUp" ? "up" : "down",
+        );
+        // Debug builds only: what a flip press did, and the channel it shows (the app's own number).
+        trace(
+          "flip:press",
+          shown === null || shown === undefined ? "none" : "shown",
+          shown ?? undefined,
         );
         if (shown !== null && shown !== undefined) {
           const air = onAirAt(current, shown, now);
