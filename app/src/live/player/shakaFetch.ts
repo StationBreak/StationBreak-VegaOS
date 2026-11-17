@@ -20,6 +20,8 @@ export interface ShakaRequestLike {
 
 /** Shaka's `shaka.net.NetworkingEngine.RequestType.MANIFEST`: a playlist (HLS master and media playlists alike). */
 export const MANIFEST_REQUEST = 0;
+/** Shaka's `RequestType.SEGMENT`: a media or init segment. */
+export const SEGMENT_REQUEST = 1;
 
 /** The longest segment a playlist may name (a server's target duration is a few seconds; this is generous). */
 export const MAX_SEGMENT_DURATION_MS = 60_000;
@@ -27,31 +29,65 @@ export const MAX_SEGMENT_DURATION_MS = 60_000;
 export const MAX_SEGMENTS = 20_000;
 /** The most lines a playlist may have: a few per segment (#EXTINF, the URI, an odd tag) and a header. */
 export const MAX_PLAYLIST_LINES = 4 * MAX_SEGMENTS + 64;
-
 /** The most of each variant or rendition tag a master playlist may have. Jellyfin's has one variant. */
 export const MAX_VARIANT_TAGS = 16;
+/** The longest tag line ("#EXT..."). Jellyfin's longest, an EXT-X-MAP or EXT-X-STREAM-INF, is a few hundred bytes. */
+export const MAX_TAG_LINE = 4096;
+/**
+ * The most attribute-parsing work a playlist may cost Shaka, as the sum of each tag line's length squared: Shaka's
+ * attribute parser rescans the rest of a line for every attribute, so a line's cost grows with its length squared.
+ * 20 000 segments of a 30-character EXTINF line are 18 million.
+ */
+export const MAX_TAG_WORK = 60_000_000;
 
-/** Tags Shaka multiplies (every audio rendition by every variant), so their count is bounded. */
-const VARIANT_TAGS = [
+/**
+ * The only tags a playlist may carry: those of Jellyfin's master and on-demand media playlists, and a few harmless
+ * standard ones. Shaka reads any line starting "#EXT" as a tag; any other tag (keys, session keys, variables, date
+ * ranges, content steering, parts, skips, ...) makes Shaka fetch, keep or compute more than the playlist's size, so it
+ * is refused. Lines starting "#" without "EXT" are comments, which Shaka ignores.
+ */
+const ALLOWED_TAGS: ReadonlySet<string> = new Set([
+  "#EXTM3U",
+  "#EXT-X-VERSION",
+  "#EXT-X-INDEPENDENT-SEGMENTS",
   "#EXT-X-STREAM-INF",
   "#EXT-X-MEDIA",
   "#EXT-X-I-FRAME-STREAM-INF",
   "#EXT-X-IMAGE-STREAM-INF",
-] as const;
+  "#EXT-X-PLAYLIST-TYPE",
+  "#EXT-X-TARGETDURATION",
+  "#EXT-X-MEDIA-SEQUENCE",
+  "#EXT-X-DISCONTINUITY-SEQUENCE",
+  "#EXT-X-DISCONTINUITY",
+  "#EXT-X-MAP",
+  "#EXTINF",
+  "#EXT-X-ENDLIST",
+]);
 
-/** Exactly what Shaka reads as a segment's duration: the tag's value up to the first "," or "=", untrimmed. */
-const EXTINF = /^#EXTINF:([^,=]*)/;
+/** Tags Shaka multiplies (every audio rendition by every variant), so their count is bounded. */
+const VARIANT_TAGS: ReadonlySet<string> = new Set([
+  "#EXT-X-STREAM-INF",
+  "#EXT-X-MEDIA",
+  "#EXT-X-I-FRAME-STREAM-INF",
+  "#EXT-X-IMAGE-STREAM-INF",
+]);
+
+/** Exactly what Shaka reads as a segment's duration (its `^([^,=]+)(?:,|$)` on the tag's value), lines untrimmed. */
+const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
 
 /**
- * Whether a playlist is within what this app plays: at most MAX_PLAYLIST_LINES lines and MAX_SEGMENTS segments, each
- * segment's duration a number from 0 to MAX_SEGMENT_DURATION_MS (read as Shaka reads it), at most MAX_VARIANT_TAGS of
- * each variant or rendition tag, and no variable definitions. Shaka itself bounds none of these, and a playlist of
- * hundreds of thousands of tiny entries (8 MiB of them fit under the client's cap) would exhaust a 1 GB device.
+ * Whether a playlist is one this app plays, checked before Shaka parses it (Shaka bounds none of this, and a hostile
+ * playlist within the client's 8 MiB cap could otherwise exhaust a 1 GB device or hang the JS thread):
+ * - lines counted as Shaka splits them ("\r\n", a lone "\r" and "\n"): at most MAX_PLAYLIST_LINES;
+ * - only ALLOWED_TAGS; each tag line at most MAX_TAG_LINE long, and all together at most MAX_TAG_WORK of parsing work;
+ * - at most MAX_VARIANT_TAGS of each variant or rendition tag;
+ * - at most MAX_SEGMENTS segments, each duration (read as Shaka reads it) from 0 to MAX_SEGMENT_DURATION_MS;
+ * - on demand only: a media playlist (one with segments) ends with EXT-X-ENDLIST, and no playlist is of type EVENT,
+ *   so Shaka never refreshes it.
  */
 export function playlistWithinLimits(data: ArrayBuffer): boolean {
   const bytes = new Uint8Array(data);
-  // Lines as Shaka's HLS parser sees them: it turns "\r\n" and a lone "\r" into "\n" before it splits. Counted on the
-  // bytes first, so an over-long playlist is refused before it is decoded or split.
+  // Counted on the bytes first, so an over-long playlist is refused before it is decoded or split.
   let lines = 1;
   for (let i = 0; i < bytes.length; i++) {
     const lf = bytes[i] === 10;
@@ -65,28 +101,36 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
     return false;
   }
   let segments = 0;
+  let work = 0;
+  let ended = false;
   const variantTags = new Map<string, number>();
   for (const line of text.replace(/\r\n|\r/g, "\n").split("\n")) {
-    // Variable substitution can turn one short line into gigabytes (each reference is replaced in turn). Jellyfin never
-    // defines variables, so any mention of the tag is refused, in any case.
-    if (line.toUpperCase().includes("EXT-X-DEFINE")) return false;
-    for (const tag of VARIANT_TAGS) {
-      if (!line.startsWith(`${tag}:`) && line !== tag) continue;
+    if (!line.startsWith("#EXT")) continue;
+    if (line.length > MAX_TAG_LINE) return false;
+    work += line.length * line.length;
+    if (work > MAX_TAG_WORK) return false;
+    const colon = line.indexOf(":");
+    const tag = colon === -1 ? line : line.slice(0, colon);
+    if (!ALLOWED_TAGS.has(tag)) return false;
+    if (VARIANT_TAGS.has(tag)) {
       const count = (variantTags.get(tag) ?? 0) + 1;
       if (count > MAX_VARIANT_TAGS) return false;
       variantTags.set(tag, count);
-    }
-    if (!line.startsWith("#EXTINF")) continue;
-    // Lines are not trimmed, as Shaka does not trim them; an EXTINF without its colon has no duration to check.
-    const match = EXTINF.exec(line);
-    if (match === null) return false;
-    if (++segments > MAX_SEGMENTS) return false;
-    const ms = Number(match[1]) * 1000;
-    if (!Number.isFinite(ms) || ms < 0 || ms > MAX_SEGMENT_DURATION_MS) {
-      return false;
+    } else if (tag === "#EXT-X-PLAYLIST-TYPE") {
+      if (line.slice(colon + 1).trim() !== "VOD") return false;
+    } else if (tag === "#EXT-X-ENDLIST") {
+      ended = true;
+    } else if (tag === "#EXTINF") {
+      const match = EXTINF.exec(line);
+      if (match === null) return false;
+      if (++segments > MAX_SEGMENTS) return false;
+      const ms = Number(match[1]) * 1000;
+      if (!Number.isFinite(ms) || ms < 0 || ms > MAX_SEGMENT_DURATION_MS) {
+        return false;
+      }
     }
   }
-  return true;
+  return segments === 0 || ended;
 }
 
 /** Whether Shaka asks for part of a resource. The app's fetch cannot send a range, so such a request is refused. */
@@ -174,6 +218,10 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
     if (allowed === null || httpOrigin(uri) !== allowed) return refuse();
     // A byte range would be fetched as the whole resource, again and again: refused rather than amplified.
     if (asksForRange(request)) return refuse();
+    // Only playlists and segments: keys, licences, content steering and the rest are nothing this app asks for.
+    if (requestType !== MANIFEST_REQUEST && requestType !== SEGMENT_REQUEST) {
+      return refuse();
+    }
 
     // Per call: aborting one request must not touch another.
     let aborted = false;

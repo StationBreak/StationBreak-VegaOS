@@ -545,10 +545,11 @@ describe("with the real client", () => {
       error: (why: ShakaFailure) =>
         Object.assign(new Error("fixed"), { failure: why }),
     });
-    const get = async (uri: string): Promise<ArrayBuffer> =>
-      (await plugin(uri, { uris: [uri] }).promise).data;
+    // Shaka's request types: 0 a playlist, 1 a segment.
+    const get = async (uri: string, type = 1): Promise<ArrayBuffer> =>
+      (await plugin(uri, { uris: [uri] }, type).promise).data;
     const text = async (uri: string): Promise<string> =>
-      new TextDecoder().decode(await get(uri));
+      new TextDecoder().decode(await get(uri, 0));
     const uris = (body: string): string[] =>
       body
         .split("\n")

@@ -193,10 +193,15 @@ const EXPECTED_CONFIG = {
   },
   manifest: {
     retryParameters: { maxAttempts: 3 },
+    ignoreDrmInfo: true,
+    disableThumbnails: true,
+    disableIFrames: true,
+    raiseFatalErrorOnManifestUpdateRequestFailure: true,
     hls: {
       useSafariBehaviorForLive: false,
       disableClosedCaptionsDetection: true,
       sequenceMode: false,
+      ignoreManifestProgramDateTime: true,
     },
   },
 };
@@ -485,7 +490,7 @@ describe("createShakaEngine", () => {
     createShakaEngine(MEDIA_ELEMENT, source);
 
     const uri = "https://media.example/live/segment-0.ts";
-    const response = await pluginFor("http")(uri, { uris: [uri] }).promise;
+    const response = await pluginFor("http")(uri, { uris: [uri] }, 1).promise;
 
     expect(feeder.calls).toEqual([{ url: uri, headers: source.headers }]);
     expect(response.uri).toBe(uri);
@@ -496,7 +501,7 @@ describe("createShakaEngine", () => {
 
     const uri = "https://other.example/live/segment-0.ts";
     await expect(
-      pluginFor("http")(uri, { uris: [uri] }).promise,
+      pluginFor("http")(uri, { uris: [uri] }, 1).promise,
     ).rejects.toMatchObject({ severity: 2, category: 1, code: 1006 });
   });
 

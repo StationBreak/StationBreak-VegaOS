@@ -11,7 +11,10 @@ import type {
 import {
   MAX_PLAYLIST_LINES,
   MAX_SEGMENTS,
+  MAX_TAG_LINE,
+  MAX_TAG_WORK,
   MAX_VARIANT_TAGS,
+  SEGMENT_REQUEST,
   httpOrigin,
   makeShakaFetch,
   playlistWithinLimits,
@@ -102,6 +105,8 @@ interface FetchCall {
 interface Harness {
   /** The plugin under test, as Shaka would call it. */
   readonly plugin: ShakaSchemePlugin;
+  /** The plugin as made, with no default request type. */
+  readonly rawPlugin: ShakaSchemePlugin;
   /** Every call the plugin made to the app's fetch, in order. */
   readonly calls: FetchCall[];
   /** How many times a body was read. */
@@ -139,7 +144,14 @@ function harness(
     error: (failure) => Object.assign(new Error("fixed"), { failure }),
   });
 
-  return { plugin, calls, bodyReads: () => bodyReads };
+  // Shaka always passes a request type; most tests are about a segment.
+  return {
+    plugin: (uri, request, requestType = SEGMENT_REQUEST) =>
+      plugin(uri, request, requestType),
+    rawPlugin: plugin,
+    calls,
+    bodyReads: () => bodyReads,
+  };
 }
 
 describe("httpOrigin", () => {
@@ -341,7 +353,8 @@ describe("the playlist limits", () => {
     Array.from(
       { length: n },
       (_, i) => `#EXTINF:${duration},\nseg${i}.mp4`,
-    ).join("\n");
+    ).join("\n") +
+    "\n#EXT-X-ENDLIST";
 
   it("accepts a playlist within them", () => {
     expect(playlistWithinLimits(bytes(list(3)))).toBe(true);
@@ -366,7 +379,8 @@ describe("the playlist limits", () => {
       Array.from(
         { length: n },
         (_, i) => `#EXTINF:${duration},\rseg${i}.mp4`,
-      ).join("\r");
+      ).join("\r") +
+      "\r#EXT-X-ENDLIST";
     expect(playlistWithinLimits(bytes(cr(3)))).toBe(true);
     expect(playlistWithinLimits(bytes(cr(MAX_SEGMENTS + 1)))).toBe(false);
     expect(playlistWithinLimits(bytes("\r".repeat(MAX_PLAYLIST_LINES)))).toBe(
@@ -395,11 +409,12 @@ describe("the playlist limits", () => {
     expect(
       playlistWithinLimits(bytes('#EXTM3U\n#EXT-X-DEFINE:IMPORT="v"\n')),
     ).toBe(false);
+    // Shaka matches tags case-sensitively: a lower-case line is a comment to it, and so is accepted here.
     expect(
       playlistWithinLimits(
         bytes('#EXTM3U\n#ext-x-define:NAME="v",VALUE="x"\n'),
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("bounds the variant and rendition tags Shaka multiplies", () => {
@@ -439,9 +454,92 @@ describe("the playlist limits", () => {
       false,
     );
     expect(playlistWithinLimits(bytes("#EXTM3U\n#EXTINF\na.mp4"))).toBe(false);
+    // Shaka's regex matches neither an empty value nor one with "=": it would throw, so both are refused.
     expect(
-      playlistWithinLimits(bytes("#EXTM3U\n#EXTINF:6.000000, nodesc\na.mp4")),
+      playlistWithinLimits(bytes("#EXTM3U\n#EXTINF:\na.mp4\n#EXT-X-ENDLIST")),
+    ).toBe(false);
+    expect(
+      playlistWithinLimits(
+        bytes("#EXTM3U\n#EXTINF:4=x\na.mp4\n#EXT-X-ENDLIST"),
+      ),
+    ).toBe(false);
+    expect(
+      playlistWithinLimits(
+        bytes("#EXTM3U\n#EXTINF:6.000000, nodesc\na.mp4\n#EXT-X-ENDLIST"),
+      ),
     ).toBe(true);
+  });
+
+  it("accepts Jellyfin's master and media playlist shapes", () => {
+    const master =
+      "#EXTM3U\n" +
+      '#EXT-X-STREAM-INF:BANDWIDTH=4000000,AVERAGE-BANDWIDTH=4000000,VIDEO-RANGE=SDR,CODECS="avc1.640029,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=23.976\n' +
+      "main.m3u8?DeviceId=d&MediaSourceId=s\n";
+    const media =
+      "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n" +
+      '#EXT-X-MAP:URI="hls1/main/-1.mp4?x=1"\n' +
+      "#EXTINF:6.0000, nodesc\nhls1/main/0.mp4?x=1\n#EXTINF:6.0000, nodesc\nhls1/main/1.mp4?x=1\n#EXT-X-ENDLIST\n";
+    expect(playlistWithinLimits(bytes(master))).toBe(true);
+    expect(playlistWithinLimits(bytes(media))).toBe(true);
+  });
+
+  it("refuses every tag outside the allowed ones", () => {
+    for (const line of [
+      '#EXT-X-KEY:METHOD=AES-128,URI="k"',
+      '#EXT-X-SESSION-KEY:METHOD=AES-128,URI="k0"',
+      '#EXT-X-DATERANGE:ID="a",START-DATE="2026-01-01T00:00:00Z",END-ON-NEXT=YES',
+      '#EXT-X-CONTENT-STEERING:SERVER-URI="s.json"',
+      "#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z",
+      '#EXT-X-PART:DURATION=1,URI="p.mp4"',
+      "#EXT-X-SKIP:SKIPPED-SEGMENTS=1",
+      '#EXT-X-SESSION-DATA:DATA-ID="a",VALUE="b"',
+      "#EXT-X-SOMETHING-NEW",
+    ]) {
+      expect(
+        playlistWithinLimits(bytes(`#EXTM3U\n${line}\n#EXT-X-ENDLIST`)),
+      ).toBe(false);
+    }
+    // A comment (no "EXT") is ignored, as Shaka ignores it.
+    expect(playlistWithinLimits(bytes("#EXTM3U\n# a comment\n"))).toBe(true);
+  });
+
+  it("plays on-demand playlists only: segments need an end, and no EVENT type", () => {
+    const open = "#EXTM3U\n#EXTINF:4,\na.mp4\n";
+    expect(playlistWithinLimits(bytes(open))).toBe(false);
+    expect(playlistWithinLimits(bytes(`${open}#EXT-X-ENDLIST\n`))).toBe(true);
+    expect(
+      playlistWithinLimits(
+        bytes(
+          `#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n${open.slice(8)}#EXT-X-ENDLIST`,
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("bounds tag line length and the parsing work all tag lines cost", () => {
+    const tag = (n: number): string =>
+      "#EXT-X-VERSION:" + "7".repeat(n - "#EXT-X-VERSION:".length);
+    expect(playlistWithinLimits(bytes(`#EXTM3U\n${tag(MAX_TAG_LINE)}`))).toBe(
+      true,
+    );
+    expect(
+      playlistWithinLimits(bytes(`#EXTM3U\n${tag(MAX_TAG_LINE + 1)}`)),
+    ).toBe(false);
+    // Lines each within the length cap, together past the work budget.
+    const count = Math.ceil(MAX_TAG_WORK / (MAX_TAG_LINE * MAX_TAG_LINE)) + 1;
+    const many = Array.from({ length: count }, () => tag(MAX_TAG_LINE)).join(
+      "\n",
+    );
+    expect(playlistWithinLimits(bytes(`#EXTM3U\n${many}`))).toBe(false);
+  });
+
+  it("pins the line limit exactly", () => {
+    expect(
+      playlistWithinLimits(bytes("\n".repeat(MAX_PLAYLIST_LINES - 1))),
+    ).toBe(true);
+    expect(playlistWithinLimits(bytes("\n".repeat(MAX_PLAYLIST_LINES)))).toBe(
+      false,
+    );
   });
 
   it("refuses a manifest answer past the limits, but leaves segments alone", async () => {
@@ -460,6 +558,15 @@ describe("the playlist limits", () => {
         h.plugin(URI, { uris: [URI], headers: { [name]: "bytes=0-99" } })
           .promise,
       );
+      expect(error.failure).toEqual({ kind: "refused" });
+    }
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("refuses any request that is not for a playlist or a segment, before fetching", async () => {
+    const h = harness(PLAYLIST, () => Promise.resolve(okResponse(DATA)));
+    for (const type of [2, 3, 4, 5, 6, 7, 8, 9, undefined]) {
+      const error = await rejected(h.rawPlugin(URI, REQUEST, type).promise);
       expect(error.failure).toEqual({ kind: "refused" });
     }
     expect(h.calls).toHaveLength(0);

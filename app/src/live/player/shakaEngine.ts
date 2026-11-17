@@ -82,10 +82,18 @@ const CONFIG = {
   },
   manifest: {
     retryParameters: { maxAttempts: 3 },
+    // What this app does not use, off so a playlist cannot make Shaka fetch or keep it: DRM and key information,
+    // thumbnail (image) and I-frame streams. A failed playlist refresh is fatal rather than retried forever (the fetch
+    // plugin also only lets on-demand playlists through, which Shaka never refreshes).
+    ignoreDrmInfo: true,
+    disableThumbnails: true,
+    disableIFrames: true,
+    raiseFatalErrorOnManifestUpdateRequestFailure: true,
     hls: {
       useSafariBehaviorForLive: false,
       disableClosedCaptionsDetection: true,
       sequenceMode: false,
+      ignoreManifestProgramDateTime: true,
     },
   },
 };
