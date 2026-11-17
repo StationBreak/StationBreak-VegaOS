@@ -127,11 +127,17 @@ async function withGlobals(
   run: (m: Globals) => void | Promise<void>,
 ): Promise<void> {
   const g = globalThis as unknown as Record<string, unknown>;
-  const names = [...new Set([...INSTALLED, ...Object.keys(overrides)])];
+  // A fresh, React Native shaped navigator unless the test brings one: the host's (Node's) is shared between test
+  // files and has read-only getters.
+  const all: Record<string, unknown> = {
+    navigator: { product: "ReactNative" },
+    ...overrides,
+  };
+  const names = [...new Set([...INSTALLED, ...Object.keys(all)])];
   const saved = names.map(
     (name) => [name, Object.getOwnPropertyDescriptor(g, name)] as const,
   );
-  for (const [name, value] of Object.entries(overrides)) {
+  for (const [name, value] of Object.entries(all)) {
     Object.defineProperty(g, name, {
       value,
       configurable: true,
@@ -249,7 +255,7 @@ describe("installShakaGlobals", () => {
       expect(g.crypto).toBe(appCrypto);
       expect(appCrypto.getRandomValues).toBe(getRandomValues);
       expect(appCrypto.subtle).toEqual({ name: "platformSubtle" });
-      expect(typeof appCrypto.randomUUID).toBe("function");
+      expect((appCrypto.randomUUID as () => string)()).toBe("uuid");
       expect(g.TextDecoder).toBe(AppDecoder);
     });
   });
@@ -275,10 +281,28 @@ describe("installShakaGlobals", () => {
         removeEventListener: undefined,
       },
       (m) => {
+        const before = new Map(
+          Object.getOwnPropertyNames(g).map((k) => [k, g[k]] as const),
+        );
         m.installShakaGlobals();
+        const changed = Object.getOwnPropertyNames(g)
+          .filter((k) => !Object.is(before.get(k), g[k]))
+          .sort();
+        expect(changed).toEqual([
+          "HTMLMediaElement",
+          "MediaSource",
+          "TextDecoder",
+          "VTTCue",
+          "addEventListener",
+          "atob",
+          "crypto",
+          "document",
+          "removeEventListener",
+        ]);
         const c = g.crypto as Record<string, unknown>;
+        expect(Object.keys(c).sort()).toEqual(["randomUUID", "subtle"]);
         expect(c.subtle).toEqual({ name: "platformSubtle" });
-        expect(c.getRandomValues).toBeUndefined();
+        expect((c.randomUUID as () => string)()).toBe("uuid");
         expect((g.TextDecoder as { name: string }).name).toBe("TextDecoder");
         expect((g.atob as (s: string) => string)("aGk=")).toBe("hi");
         expect(typeof g.addEventListener).toBe("function");

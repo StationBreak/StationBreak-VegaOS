@@ -86,7 +86,8 @@ build prints an error there).
   for the whole app. Set outright (no React Native global has them): `document`, `MediaSource`, `VTTCue`,
   `HTMLMediaElement`, and `navigator.requestMediaKeySystemAccess` / `mediaCapabilities` / `userAgent`. Filled only
   when missing: `TextDecoder`, `crypto.subtle`, `crypto.randomUUID` (an existing `crypto` is kept), `atob`, and the
-  window's `addEventListener` / `removeEventListener`. A test pins that list. `document.createElement` hands back the
+  window's `addEventListener` / `removeEventListener`. Tests pin that list, both with the fillable globals present
+  and with them missing (as on the device), and pin the published `crypto` to `subtle` and `randomUUID`. `document.createElement` hands back the
   player only for "video".
 - When Hermes has no `crypto`, the install publishes one with only `subtle` (the platform's: enough for AES-128 HLS)
   and `randomUUID`, and no `getRandomValues`. A library that sees a global `crypto` and calls `getRandomValues` or
