@@ -38,7 +38,12 @@ GitHub CI is `.github/workflows/ci.yml` (root lint, build, test, then app lint, 
 
 ## Rules
 
-- Use the platform's official library or API before writing your own. Prefer the Vega SDK and Kepler APIs (including `@amazon-devices/react-native-w3cmedia`'s `MediaSource.isTypeSupported`, `MediaSource.getMaxSupportedResolution`, and `decodingInfo`), React Native's own APIs, and `@jellyfin/sdk` before a hand-rolled client, parser, player, or capability table. A hand-roll is allowed only when a measured platform gap is written down in `docs/spikes/` (as `packages/jellyfin/src/addressParser.ts` and `packages/core/src/primitives/utf8.ts` do). Do not reimplement an API those libraries already provide.
+- Use the platform's official library or API before writing your own. Prefer the Vega SDK and Kepler APIs (including `@amazon-devices/react-native-w3cmedia`'s `MediaSource.isTypeSupported`, `MediaSource.getMaxSupportedResolution`, and `decodingInfo`), React Native's own APIs, and `@jellyfin/sdk` before a hand-rolled client, parser, player, or capability table. Do not reimplement an API those libraries already provide. A hand-roll is allowed only in one of two cases, each written down in `docs/spikes/`:
+  - **Measured gap:** the platform library lacks something or is too slow or too large, and a measurement shows it (as for `packages/jellyfin/src/addressParser.ts` and `packages/core/src/primitives/utf8.ts`).
+  - **Documented non-fit:** a note names the official option, explains why it does not fit this app, and says when to look at it again (as `docs/spikes/vega-focus.md` and `docs/spikes/vega-navigation.md` do).
+
+  Without one of those, use the official library. Preference is not a reason.
+
 - DRY. One copy of a behaviour. Re-export it. Do not paste it into a second file.
 - No dead code. Do not leave an unused export, file, or branch behind.
 - Small focused pull requests. One change. Do not mix a drive-by refactor into it.
