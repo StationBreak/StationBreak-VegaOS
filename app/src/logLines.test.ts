@@ -64,6 +64,8 @@ const REVIEWED: Record<string, string> = {
     "fixed words, a picture key (enum) and the key action (0 or 1)",
   '"tv:threw", errorClass(e)': "an error's class name",
   '"play:positionthrew", errorClass(e)': "an error's class name",
+  '"caps:probe", outcome, capabilities.videoCodecs.length':
+    "a probe outcome (enum) and a codec count",
   '"kmc", "echo"': "fixed words",
   '"kmc", "ignored"': "fixed words",
   '"kmc", command': "a media control command (enum)",

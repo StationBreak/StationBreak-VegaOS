@@ -5,5 +5,6 @@ export {
   type ServerMedia,
   type ServerPlaybackOptions,
 } from "./serverPlayback";
+export { vegaCapabilities } from "./vegaCapabilities";
 export { SyntheticPlaybackSource } from "./syntheticPlayback";
 export { noDescribe, syntheticDescribe } from "./syntheticDescribe";

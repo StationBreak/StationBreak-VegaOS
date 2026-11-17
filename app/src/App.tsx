@@ -44,6 +44,7 @@ import {
   LiveScreen,
   ServerPlaybackSource,
   SyntheticPlaybackSource,
+  vegaCapabilities,
   type PlaybackSource,
   type ServerMedia,
 } from "./live";
@@ -154,6 +155,7 @@ function playbackFor(
   return run.source === "server"
     ? new ServerPlaybackSource(media, () => holder.current(), {
         onSessionExpired,
+        capabilities: vegaCapabilities,
       })
     : new SyntheticPlaybackSource(DEBUG_BUILD);
 }

@@ -1,6 +1,10 @@
 import {
   AccessToken,
+  Codecs,
   clientIdentity,
+  deviceCapabilities,
+  videoCodecSupport,
+  type DeviceCapabilities,
   itemId,
   mediaSource,
   mediaSourceId,
@@ -31,6 +35,7 @@ import {
   type ServerMedia,
   type ServerPlaybackOptions,
 } from "./serverPlayback";
+import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { MAX_PLAYLIST_BYTES } from "./streamFetch";
 
 const ITEM = "0123456789abcdef0123456789abcdef";
@@ -131,6 +136,45 @@ describe("ServerPlaybackSource.describe", () => {
     expect(q.get("AudioCodec")).toBe("aac");
     expect(q.get("PlaySessionId")).toBe("play-1");
     expect(q.has("StartTimeTicks")).toBe(false);
+  });
+
+  it("sends the device's probed capabilities, or the conservative table without a probe", async () => {
+    const probed = deviceCapabilities(
+      new Set([Codecs.MP4, Codecs.TS]),
+      [
+        videoCodecSupport(
+          Codecs.H264,
+          new Set([Codecs.MAIN, Codecs.HIGH]),
+          42,
+          1920,
+          1080,
+          8,
+          new Set<string>(),
+        ),
+      ],
+      new Set([Codecs.AAC, Codecs.AC3]),
+      new Set<string>(),
+      6,
+      10_000_000,
+    );
+    const sent: DeviceCapabilities[] = [];
+    const { media } = stubMedia();
+    const recording: ServerMedia = {
+      ...media,
+      playbackInfo: (session, item, request) => {
+        sent.push(request.capabilities);
+        return media.playbackInfo(session, item, request);
+      },
+    };
+    const target = await new ServerPlaybackSource(recording, () => SESSION, {
+      capabilities: () => Promise.resolve(probed),
+    }).describe(ITEM, 0);
+    await new ServerPlaybackSource(recording, () => SESSION).describe(ITEM, 0);
+
+    expect(sent).toEqual([probed, FALLBACK_CAPABILITIES]);
+    if (target.kind !== "hlsMse") throw new Error("setup");
+    // The stream URL is built from the same capabilities (the table's own is 2 channels).
+    expect(query(target.playlistUrl).get("MaxAudioChannels")).toBe("6");
   });
 
   it("never asks the player to start before the item's beginning", async () => {
