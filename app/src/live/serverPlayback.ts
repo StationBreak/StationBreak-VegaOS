@@ -1,5 +1,6 @@
 import {
   itemId,
+  type DeviceCapabilities,
   playbackRequest,
   type ItemId,
   type MediaServer,
@@ -15,7 +16,7 @@ import {
   type StreamResponse,
 } from "./streamFetch";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
-import { VEGA_CAPABILITIES } from "./vegaCapabilities";
+import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { trace } from "../debugTrace";
 
 // The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
@@ -54,6 +55,11 @@ export interface ServerPlaybackOptions {
    * wiring signs out through the session service, as it does for an expired session during a load.
    */
   readonly onSessionExpired?: () => void;
+  /**
+   * This device's capabilities for the server's playback request and the stream URL. The wiring passes the platform probe
+   * (`vegaCapabilities`); without it the conservative table is used.
+   */
+  readonly capabilities?: () => Promise<DeviceCapabilities>;
 }
 
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
@@ -108,12 +114,14 @@ export class ServerPlaybackSource implements PlaybackSource {
       return { kind: "none", reason: "noStream" };
     }
     this.stopPrevious();
+    const capabilities = await (this.options.capabilities?.() ??
+      Promise.resolve(FALLBACK_CAPABILITIES));
     // No start: the playlist covers the whole item and the server rejects a start position on segment requests (ADR-0016),
     // so the player starts at the offset itself (Shaka's load takes the start time).
     const info = await this.media.playbackInfo(
       session,
       item,
-      playbackRequest(VEGA_CAPABILITIES, 0n, null, null, FORCE_TRANSCODE),
+      playbackRequest(capabilities, 0n, null, null, FORCE_TRANSCODE),
     );
     if (info.kind !== "ok") {
       if (info.error.kind === "SessionExpired") this.expired();
@@ -133,7 +141,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       session.address,
       info.value.itemId,
       playSessionId,
-    ).hls(source, null, null, VEGA_CAPABILITIES, FORCE_TRANSCODE, {
+    ).hls(source, null, null, capabilities, FORCE_TRANSCODE, {
       // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
       fragmentedMp4: true,
     });
