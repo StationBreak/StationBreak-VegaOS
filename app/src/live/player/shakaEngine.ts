@@ -15,7 +15,7 @@
 // Privacy: the only URL in play is the playlist's, and it is never put into an error. The fetch plugin
 // (shakaFetch.ts) sends the app's own headers, and only to the playlist's origin.
 
-import shaka from "../../vendor/shaka/shaka-player.hls";
+import type shakaBundle from "../../vendor/shaka/shaka-player.hls";
 import {
   installShakaGlobals,
   releaseShakaMediaElement,
@@ -56,9 +56,31 @@ interface NetworkingEngineLike {
   ): void;
 }
 
-/** `shaka.net.NetworkingEngine`, narrowed to the calls above. */
-const networkingEngine = shaka.net
-  .NetworkingEngine as unknown as NetworkingEngineLike;
+/** The vendored Shaka bundle, once loaded (see `shakaLib`). */
+let loadedShaka: typeof shakaBundle | null = null;
+
+/**
+ * The vendored Shaka bundle, loaded on first use and only after the app's Shaka globals are in place. The bundle reads
+ * `navigator.userAgent` (Amazon's Fire TV patch) and `document` while it loads, and Vega has neither until
+ * `installShakaGlobals` sets them: a static import loaded it with this module, before any install, and the first tune
+ * on the stick threw "Cannot read property 'includes' of undefined". The order is explicit here, so it does not
+ * depend on Metro's inline requires.
+ */
+function shakaLib(): typeof shakaBundle {
+  if (loadedShaka === null) {
+    installShakaGlobals();
+    // The bundle copies `shaka`'s members onto `exports` itself (no `default`), which is what the default import of
+    // its type file stands for.
+    loadedShaka =
+      require("../../vendor/shaka/shaka-player.hls") as typeof shakaBundle;
+  }
+  return loadedShaka;
+}
+
+/** `shaka.net.NetworkingEngine`, narrowed to the calls this engine makes. */
+function networkingEngine(): NetworkingEngineLike {
+  return shakaLib().net.NetworkingEngine as unknown as NetworkingEngineLike;
+}
 
 /** The schemes Shaka is made to fetch through: every URI of the playlist goes through the app's own fetcher. */
 const FETCH_SCHEMES = ["http", "https"] as const;
@@ -113,10 +135,18 @@ let prepared = false;
  */
 export function failureOf(e: unknown): EngineFailure {
   const category = readNumber(e, "category");
-  // Shaka's network and manifest categories are the stream's own failures; everything else is the player's.
+  // Shaka's network and manifest categories are the stream's own failures; everything else is the player's. When the
+  // bundle cannot load (it may be what failed), nothing can be a Shaka failure.
+  let shaka: typeof shakaBundle | null = null;
+  try {
+    shaka = shakaLib();
+  } catch {
+    // Reduced below to a player failure; the throw itself is the caller's to report.
+  }
   const stream =
-    category === shaka.util.Error.Category.NETWORK ||
-    category === shaka.util.Error.Category.MANIFEST;
+    shaka !== null &&
+    (category === shaka.util.Error.Category.NETWORK ||
+      category === shaka.util.Error.Category.MANIFEST);
   return { kind: stream ? "stream" : "player", code: readNumber(e, "code") };
 }
 
@@ -125,6 +155,7 @@ export function failureOf(e: unknown): EngineFailure {
  * text the server said. `shaka.util.Error` does not extend `Error`, so it is handed back as one.
  */
 export function shakaErrorFor(failure: ShakaFailure): Error {
+  const shaka = shakaLib();
   if (failure.kind === "status") {
     // Answered, but not 2xx; the status is the only detail worth carrying. A client error other than a timeout or a
     // rate limit (401, 403, 404, ...) will not change on a retry, so it is critical: Shaka's networking does not
@@ -187,7 +218,7 @@ function newOperation<T>(
   promise: Promise<T>,
   onAbort: () => Promise<void>,
 ): AbortableLike<T> {
-  return new shaka.util.AbortableOperation(
+  return new (shakaLib().util.AbortableOperation)(
     promise,
     onAbort,
   ) as unknown as AbortableLike<T>;
@@ -202,8 +233,10 @@ function prepareShaka(player: object): void {
     setShakaMediaElement(player);
     return;
   }
-  // The platform's globals first: the vendored bundle reads them as soon as it is used.
-  installShakaGlobals();
+  // The platform's globals first: the bundle reads them as it loads. The first load installs them (`shakaLib`); a
+  // setup after one that threw part way, with the bundle already loaded, installs them again here.
+  if (loadedShaka !== null) installShakaGlobals();
+  const shaka = shakaLib();
   // Before the polyfills, so their support probes see the real player and not a fresh, inert object.
   setShakaMediaElement(player);
   shaka.polyfill.installAll();
@@ -225,10 +258,11 @@ function registerFetchPlugin(source: EngineSource): void {
   });
   // Registering again replaces the previous tune's plugin, which is what the app wants: one engine plays at a time.
   for (const scheme of FETCH_SCHEMES) {
-    networkingEngine.registerScheme(
+    const engine = networkingEngine();
+    engine.registerScheme(
       scheme,
       plugin,
-      networkingEngine.PluginPriority.APPLICATION,
+      engine.PluginPriority.APPLICATION,
       false,
     );
   }
@@ -245,7 +279,7 @@ export function createShakaEngine(
   let maybePlayer: ShakaPlayerLike | null = null;
   let creationFailure: unknown = null;
   try {
-    maybePlayer = new shaka.Player() as unknown as ShakaPlayerLike;
+    maybePlayer = new (shakaLib().Player)() as unknown as ShakaPlayerLike;
   } catch (e) {
     // The platform refused to make a player: every load fails the same way, and there is nothing to destroy.
     creationFailure = e;

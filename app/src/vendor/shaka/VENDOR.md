@@ -82,6 +82,9 @@ build prints an error there).
   must be caught and reduced to `code`, `category` and `severity` (numbers) before anything else sees it, or React
   Native's own handler for an unhandled rejection or uncaught error would print it whole.
 - With the sinks gone, a bad `configure` key fails silently: check `configure`'s boolean result.
+- Load the bundle only through `shakaLib()` in `shakaEngine.ts`, never with a static import: it reads
+  `navigator.userAgent` and `document` while it loads, and they exist only after `installShakaGlobals()`. A static
+  import loaded it with the engine module and the first tune on the stick threw (`shakaBundle.test.ts` pins the order).
 - `shakaGlobals.ts` sets only names the bundle reads. React Native's `window` is the global object, so each is set
   for the whole app. Set outright (no React Native global has them): `document`, `MediaSource`, `VTTCue`,
   `HTMLMediaElement`, and `navigator.requestMediaKeySystemAccess` / `mediaCapabilities` / `userAgent`. Filled only
