@@ -37,8 +37,9 @@ not edit the files here by hand except as listed under "Local changes"; rebuild 
 | `shaka-player.hls.d.ts` (`dist/`) | `3a923f5ed668dd12a537eb01923c4fe496a05082f63cf58bd27d15d3c5b7240a` | `a3f1aa2cf6fc84c1f3c11798f08c4ded8f52bbdf65f597f4d0604a10904d1802` |
 
 bundle-sha256: a033a01a720557753d63d3993029e5dcb21d93dfcadc05b271cff4a51d2a3adb
+dts-sha256: a3f1aa2cf6fc84c1f3c11798f08c4ded8f52bbdf65f597f4d0604a10904d1802
 
-(The line above is read by `src/live/player/shakaBundle.test.ts`: a bundle that differs from it fails the tests.)
+(The two lines above are read by `src/live/player/shakaBundle.test.ts`: a file that differs fails the tests.)
 
 ## Local changes (exact)
 
@@ -81,6 +82,13 @@ build prints an error there).
   must be caught and reduced to `code`, `category` and `severity` (numbers) before anything else sees it, or React
   Native's own handler for an unhandled rejection or uncaught error would print it whole.
 - With the sinks gone, a bad `configure` key fails silently: check `configure`'s boolean result.
+- `shakaGlobals.ts` fills only gaps: React Native's `window` is the global object, so replacing `crypto` or
+  `TextDecoder` there would change them for the whole app (device ID randomness, streamed UTF-8 decoding in the
+  Jellyfin client). `document.createElement` hands back the player only for "video".
+- The "logs nothing" guarantee stops at the platform package: `@amazon-devices/react-native-w3cmedia` logs through
+  `console` at INFO by default (`dist/LogUtils.js`), and its `TextTrackImpl` constructor logs a text track's URI at that
+  level. Its `LogUtil.setLogLevel` is not exported from the package index. The app must not create text tracks from a
+  URI until that is settled (tracked in an issue).
 - Keep CMCD off (Shaka's default). Shaka stores a `common-access-token` response header per host and sends it back to
   that host; harmless unless the server sends one.
 

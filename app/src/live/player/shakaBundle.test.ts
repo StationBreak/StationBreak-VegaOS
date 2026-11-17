@@ -19,7 +19,7 @@ jest.mock("@amazon-devices/react-native-w3cmedia", () => {
     TextDecoder: { name: "TextDecoder" },
     TextTrackImpl: { name: "TextTrackImpl" },
     VTTCue: { name: "VTTCue" },
-    WebCrypto: { name: "WebCrypto" },
+    WebCrypto: { subtle: { name: "platformSubtle" }, randomUUID: () => "uuid" },
     decodingInfo: () => undefined,
     requestMediaKeySystemAccess: () => undefined,
   };
@@ -45,6 +45,18 @@ describe("the vendored Shaka build", () => {
     const actual = nodeCrypto
       .createHash("sha256")
       .update(fs.readFileSync(bundlePath))
+      .digest("hex");
+    expect(actual).toBe(recorded?.[1]);
+  });
+
+  it("has the type file VENDOR.md records", () => {
+    const recorded = /^dts-sha256: ([0-9a-f]{64})$/m.exec(
+      fs.readFileSync(path.join(vendor, "VENDOR.md"), "utf8"),
+    );
+    expect(recorded).not.toBeNull();
+    const actual = nodeCrypto
+      .createHash("sha256")
+      .update(fs.readFileSync(path.join(vendor, "shaka-player.hls.d.ts")))
       .digest("hex");
     expect(actual).toBe(recorded?.[1]);
   });
@@ -91,42 +103,119 @@ describe("the vendored Shaka build", () => {
   });
 });
 
+type Globals = typeof import("./shakaGlobals");
+
+/** A fresh copy of shakaGlobals (its install-once flag reset), with the given globals swapped in meanwhile. */
+function withGlobals(
+  overrides: Record<string, unknown>,
+  run: (m: Globals) => void,
+): void {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = Object.keys(overrides).map(
+    (name) => [name, Object.getOwnPropertyDescriptor(g, name)] as const,
+  );
+  for (const [name, value] of Object.entries(overrides)) {
+    Object.defineProperty(g, name, {
+      value,
+      configurable: true,
+      writable: true,
+    });
+  }
+  try {
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      run(require("./shakaGlobals") as Globals);
+    });
+  } finally {
+    for (const [name, descriptor] of saved) {
+      if (descriptor !== undefined) Object.defineProperty(g, name, descriptor);
+      else delete g[name];
+    }
+  }
+}
+
 describe("installShakaGlobals", () => {
-  it("installs the names Shaka reads, without a console, and once", () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const globals =
-      require("./shakaGlobals") as typeof import("./shakaGlobals");
-    const g = globalThis as unknown as Record<string, unknown>;
-    const w = g.window as Record<string, unknown>;
-    const consoleBefore = w.console;
+  const g = globalThis as unknown as Record<string, unknown>;
 
-    globals.installShakaGlobals();
+  it("installs the names Shaka reads, once", () => {
+    withGlobals({ document: undefined }, (m) => {
+      m.installShakaGlobals();
+      const w = g.window as Record<string, unknown>;
+      expect((w.MediaSource as { name: string }).name).toBe("MediaSource");
+      expect((g.MediaSource as { name: string }).name).toBe("MediaSource");
+      expect((w.VTTCue as { name: string }).name).toBe("VTTCue");
+      expect(typeof g.atob).toBe("function");
+      const nav = g.navigator as Record<string, unknown>;
+      expect(typeof nav.requestMediaKeySystemAccess).toBe("function");
+      expect(
+        typeof (nav.mediaCapabilities as { decodingInfo: unknown })
+          .decodingInfo,
+      ).toBe("function");
+      const doc = g.document;
+      m.installShakaGlobals();
+      expect(g.document).toBe(doc);
+    });
+  });
 
-    expect((w.MediaSource as { name: string }).name).toBe("MediaSource");
-    expect((g.MediaSource as { name: string }).name).toBe("MediaSource");
-    expect((w.VTTCue as { name: string }).name).toBe("VTTCue");
-    expect((w.TextDecoder as { name: string }).name).toBe("TextDecoder");
-    expect((w.crypto as { name: string }).name).toBe("WebCrypto");
-    expect(typeof g.atob).toBe("function");
-    const nav = g.navigator as Record<string, unknown>;
-    expect(typeof nav.requestMediaKeySystemAccess).toBe("function");
-    expect(
-      typeof (nav.mediaCapabilities as { decodingInfo: unknown }).decodingInfo,
-    ).toBe("function");
-    expect(w.console).toBe(consoleBefore);
+  it("hands Shaka the player only as a video element", () => {
+    withGlobals({ document: undefined }, (m) => {
+      m.installShakaGlobals();
+      const doc = g.document as {
+        createElement(tag: string): unknown;
+        getElementsByTagName(tag: string): unknown[];
+      };
+      expect(doc.getElementsByTagName("video")).toEqual([]);
+      const player = { fake: "player" };
+      m.setShakaMediaElement(player);
+      expect(doc.createElement("video")).toBe(player);
+      expect(doc.createElement("VIDEO")).toBe(player);
+      expect(doc.getElementsByTagName("video")).toEqual([player]);
+      expect(doc.getElementsByTagName("track")).toEqual([]);
+      for (const tag of ["track", "source", "div", "span"]) {
+        const made = doc.createElement(tag) as Record<string, unknown>;
+        expect(made).not.toBe(player);
+        made.src = "https://a.example/subtitles.vtt";
+        expect(player).toEqual({ fake: "player" });
+        // Each is its own object.
+        expect(doc.createElement(tag)).not.toBe(made);
+      }
+      m.setShakaMediaElement(null);
+      expect(doc.createElement("video")).toBeNull();
+      expect(doc.getElementsByTagName("video")).toEqual([]);
+    });
+  });
 
-    const doc = g.document as { createElement(tag: string): unknown };
-    const player = { fake: "player" };
-    globals.setShakaMediaElement(player);
-    expect(doc.createElement("video")).toBe(player);
-    expect(g.gmedia).toBe(player);
-    globals.setShakaMediaElement(null);
-    expect(doc.createElement("video")).toBeNull();
+  it("keeps the app's crypto and TextDecoder, adding only what Shaka needs", () => {
+    const getRandomValues = jest.fn();
+    const appCrypto: Record<string, unknown> = { getRandomValues };
+    class AppDecoder {}
+    withGlobals({ crypto: appCrypto, TextDecoder: AppDecoder }, (m) => {
+      m.installShakaGlobals();
+      expect(g.crypto).toBe(appCrypto);
+      expect(appCrypto.getRandomValues).toBe(getRandomValues);
+      expect(appCrypto.subtle).toEqual({ name: "platformSubtle" });
+      expect(typeof appCrypto.randomUUID).toBe("function");
+      expect(g.TextDecoder).toBe(AppDecoder);
+    });
+  });
 
-    // A second install changes nothing.
-    const docBefore = g.document;
-    globals.installShakaGlobals();
-    expect(g.document).toBe(docBefore);
+  it("does not replace an existing crypto.subtle", () => {
+    const subtle = { name: "appSubtle" };
+    const appCrypto: Record<string, unknown> = { subtle };
+    withGlobals({ crypto: appCrypto }, (m) => {
+      m.installShakaGlobals();
+      expect(appCrypto.subtle).toBe(subtle);
+    });
+  });
+
+  it("fills crypto and TextDecoder only when there are none", () => {
+    withGlobals({ crypto: undefined, TextDecoder: undefined }, (m) => {
+      m.installShakaGlobals();
+      const c = g.crypto as Record<string, unknown>;
+      expect(c.subtle).toEqual({ name: "platformSubtle" });
+      expect(c.getRandomValues).toBeUndefined();
+      expect((g.TextDecoder as { name: string }).name).toBe("TextDecoder");
+    });
   });
 });
 

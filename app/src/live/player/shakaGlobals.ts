@@ -20,11 +20,26 @@ import { decode as decodeBase64 } from "base-64";
 /** The video element Shaka attaches to; Shaka's `document.createElement("video")` must hand back the app's player. */
 let mediaElement: unknown = null;
 
-/** Sets what `document.createElement` answers. Called with the player before a Shaka player is made, and null after. */
+/** Sets the player a "video" element stands for. Called with the player before a Shaka player is made, and null after. */
 export function setShakaMediaElement(player: unknown): void {
   mediaElement = player;
-  // Amazon's integration also reads the player from `global.gmedia`.
-  (globalThis as unknown as { gmedia: unknown }).gmedia = player;
+}
+
+/**
+ * What `document.createElement(tag)` answers. Only "video" is the player; any other tag (Shaka also makes "source",
+ * "track", "div" and "span" elements and sets their `src` and text) gets a fresh, inert object, so nothing Shaka does to
+ * one of those reaches the player.
+ */
+function createElement(tag: string): unknown {
+  if (String(tag).toLowerCase() === "video") return mediaElement;
+  return { tagName: String(tag).toUpperCase(), style: {} };
+}
+
+/** What `document.getElementsByTagName(tag)` answers: a list, holding the player for "video" when there is one. */
+function getElementsByTagName(tag: string): unknown[] {
+  return String(tag).toLowerCase() === "video" && mediaElement !== null
+    ? [mediaElement]
+    : [];
 }
 
 let installed = false;
@@ -44,8 +59,8 @@ export function installShakaGlobals(): void {
 
   // A page's `document` and `Element`, as far as Shaka touches them: it makes and looks up a video element.
   g.document = {
-    createElement: (): unknown => mediaElement,
-    getElementsByTagName: (): unknown => mediaElement,
+    createElement,
+    getElementsByTagName,
     addEventListener: noop,
     removeEventListener: noop,
   };
@@ -70,15 +85,30 @@ export function installShakaGlobals(): void {
     proto.getElementsByTagName = (): unknown[] => [];
   }
 
-  // Text decoding, crypto (AES-128 HLS) and base64, which Hermes may lack.
-  w.TextDecoder = TextDecoder;
-  w.crypto = WebCrypto;
+  // Only gaps are filled here: React Native's `window` is the global object, so anything set on it replaces what the
+  // rest of the app uses. Hermes has a TextDecoder that streams (the Jellyfin client decodes with `stream: true`); the
+  // platform's ignores that, so it is used only when there is none. Of `crypto`, Shaka uses `subtle` (AES-128 HLS)
+  // and `randomUUID`; an existing `crypto` and its `getRandomValues` (the device ID) are kept as they are.
+  if (typeof g.TextDecoder !== "function") both("TextDecoder", TextDecoder);
+  const platformCrypto = WebCrypto as unknown as Record<string, unknown>;
+  if (typeof g.crypto !== "object" || g.crypto === null) {
+    both("crypto", {
+      subtle: platformCrypto.subtle,
+      randomUUID: platformCrypto.randomUUID,
+    });
+  } else {
+    const c = g.crypto as Record<string, unknown>;
+    if (c.subtle === undefined) c.subtle = platformCrypto.subtle;
+    if (typeof c.randomUUID !== "function")
+      c.randomUUID = platformCrypto.randomUUID;
+  }
   if (typeof g.atob !== "function") both("atob", decodeBase64);
   w.fetch = g.fetch;
   w.addEventListener = noop;
   w.removeEventListener = noop;
 
-  // Media capabilities and DRM entry points, and the device string Shaka's platform checks expect on Fire TV.
+  // Media capabilities and DRM entry points. The user agent is the Fire TV model string Amazon's Shaka patch 0014
+  // ("Add AmznFireTV device support") detects; it is not the real device's, and nothing else in the app reads it.
   const nav = (
     typeof g.navigator === "object" && g.navigator !== null
       ? g.navigator
