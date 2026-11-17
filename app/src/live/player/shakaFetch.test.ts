@@ -441,7 +441,6 @@ describe("the playlist limits", () => {
       ).join("\n");
     for (const tag of [
       "#EXT-X-STREAM-INF",
-      "#EXT-X-MEDIA",
       "#EXT-X-I-FRAME-STREAM-INF",
       "#EXT-X-IMAGE-STREAM-INF",
     ]) {
@@ -454,16 +453,17 @@ describe("the playlist limits", () => {
     }
   });
 
-  it("allows renditions for subtitles only", () => {
-    const one = (attributes: string): boolean =>
-      playlistWithinLimits(bytes(`#EXTM3U\n#EXT-X-MEDIA:${attributes}\n`));
-    expect(one('TYPE=SUBTITLES,GROUP-ID="s",NAME="en",URI="s.m3u8"')).toBe(
-      true,
-    );
-    expect(one('GROUP-ID="s",TYPE=SUBTITLES,NAME="en"')).toBe(true);
-    expect(one('TYPE=AUDIO,GROUP-ID="a",NAME="en",URI="a.m3u8"')).toBe(false);
-    expect(one('TYPE=VIDEO,GROUP-ID="v",URI="v.m3u8"')).toBe(false);
-    expect(one('TYPE=AUDIO,NAME="TYPE=SUBTITLES"')).toBe(false);
+  it("refuses any rendition: the app burns subtitles in, so Jellyfin sends none", () => {
+    for (const attributes of [
+      'TYPE=SUBTITLES,GROUP-ID="s",NAME="en",URI="s.m3u8"',
+      'TYPE=AUDIO,GROUP-ID="a",URI="a.m3u8",TYPE=SUBTITLES',
+      'TYPE=AUDIO,GROUP-ID="a",NAME="x,TYPE=SUBTITLES,y",URI="a.m3u8"',
+      'GROUP-ID="s", TYPE=AUDIO',
+    ]) {
+      expect(
+        playlistWithinLimits(bytes(`#EXTM3U\n#EXT-X-MEDIA:${attributes}\n`)),
+      ).toBe(false);
+    }
   });
 
   it("allows each header tag once", () => {
@@ -473,6 +473,8 @@ describe("the playlist limits", () => {
       "#EXT-X-INDEPENDENT-SEGMENTS",
       "#EXT-X-TARGETDURATION:6",
       "#EXT-X-MEDIA-SEQUENCE:0",
+      "#EXT-X-PLAYLIST-TYPE:VOD",
+      "#EXT-X-DISCONTINUITY-SEQUENCE:0",
       "#EXT-X-ENDLIST",
     ]) {
       const base = "#EXTM3U\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST";

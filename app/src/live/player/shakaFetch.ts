@@ -61,8 +61,6 @@ const ONCE_TAGS: ReadonlySet<string> = new Set([
   "#EXT-X-ENDLIST",
 ]);
 
-/** EXT-X-MEDIA is allowed for subtitle renditions only: an audio or video rendition is a second playlist Shaka keeps. */
-const SUBTITLES_RENDITION = /(?:^|,)TYPE=SUBTITLES(?:,|$)/;
 /** The most EXT-X-MAP tags: Shaka resolves and keeps each one at once. Jellyfin's playlist has one. */
 export const MAX_MAP_TAGS = 4;
 /** The most EXT-X-DISCONTINUITY tags. Jellyfin's playlists have none. */
@@ -98,7 +96,6 @@ const ALLOWED_TAGS: ReadonlySet<string> = new Set([
   "#EXT-X-VERSION",
   "#EXT-X-INDEPENDENT-SEGMENTS",
   "#EXT-X-STREAM-INF",
-  "#EXT-X-MEDIA",
   "#EXT-X-I-FRAME-STREAM-INF",
   "#EXT-X-IMAGE-STREAM-INF",
   "#EXT-X-PLAYLIST-TYPE",
@@ -114,7 +111,6 @@ const ALLOWED_TAGS: ReadonlySet<string> = new Set([
 /** Tags Shaka multiplies (every audio rendition by every variant), so their count is bounded. */
 const VARIANT_TAGS: ReadonlySet<string> = new Set([
   "#EXT-X-STREAM-INF",
-  "#EXT-X-MEDIA",
   "#EXT-X-I-FRAME-STREAM-INF",
   "#EXT-X-IMAGE-STREAM-INF",
 ]);
@@ -129,7 +125,7 @@ const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
  * - at most MAX_PLAYLIST_BYTES, and every line at most MAX_LINE long;
  * - only ALLOWED_TAGS, and all tag lines together at most MAX_TAG_WORK of parsing work;
  * - ASCII only;
- * - at most MAX_VARIANT_TAGS of each variant or rendition tag (renditions: subtitles only), MAX_MAP_TAGS maps and
+ * - at most MAX_VARIANT_TAGS of each variant tag (no renditions: the app burns subtitles in), MAX_MAP_TAGS maps and
  *   MAX_DISCONTINUITIES discontinuities, header tags once each, and no value on a tag that takes none;
  * - at most MAX_SEGMENTS segments, each duration (read as Shaka reads it) from 0 to MAX_SEGMENT_DURATION_MS, and at
  *   most one under MIN_SEGMENT_DURATION_MS;
@@ -178,12 +174,6 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
     if (ONCE_TAGS.has(tag)) {
       if (seenOnce.has(tag)) return false;
       seenOnce.add(tag);
-    }
-    if (
-      tag === "#EXT-X-MEDIA" &&
-      !SUBTITLES_RENDITION.test(line.slice(colon + 1))
-    ) {
-      return false;
     }
     if (tag === "#EXT-X-MAP" && ++maps > MAX_MAP_TAGS) return false;
     if (

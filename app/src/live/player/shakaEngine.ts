@@ -79,7 +79,8 @@ export const SHAKA_CONFIG = {
     bufferBehind: 10,
     alwaysStreamText: false,
     retryParameters: { maxAttempts: 3 },
-    // A variant that fails is never set aside for another: the tune fails, rather than Shaka loading every variant.
+    // A variant that fails is not set aside for another: the tune fails, rather than Shaka loading variant after
+    // variant. (Adaptive switching can still load another variant's playlist; there are at most 4.)
     maxDisabledTime: 0,
   },
   manifest: {
