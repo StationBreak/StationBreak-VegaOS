@@ -69,3 +69,6 @@ export * from "./model/deviceCapabilities";
 export * from "./model/playback";
 export * from "./model/languageCodes";
 export * from "./model/trackFlags";
+export * from "./model/libraryAccount";
+export * from "./tracks/trackChoiceStore";
+export * from "./tracks/trackCarry";
