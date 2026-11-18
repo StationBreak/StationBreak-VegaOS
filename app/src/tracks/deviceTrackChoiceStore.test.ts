@@ -9,6 +9,7 @@ import {
   serverId,
   subtitlesOn,
   trackPreferences,
+  type SubtitlePreference,
 } from "@stationbreak/core";
 import type { KeyValueStore } from "../channels/choicesStore";
 import { DeviceTrackChoiceStore } from "./deviceTrackChoiceStore";
@@ -256,6 +257,21 @@ describe("DeviceTrackChoiceStore", () => {
       }),
     );
     expect((await reopened.preferences(account)).subtitles).toBeNull();
+  });
+
+  it("refuses a subtitle choice a read would drop", async () => {
+    const { store } = fixture();
+    const extra = {
+      ...subtitlesOn("en"),
+      extra: 1,
+    } as unknown as SubtitlePreference;
+    expect(await store.saveSubtitles(account, extra)).toBe(false);
+    const notBoolean = {
+      kind: "on",
+      language: "en",
+      hearingImpaired: "yes",
+    } as unknown as SubtitlePreference;
+    expect(await store.saveSubtitles(account, notBoolean)).toBe(false);
   });
 
   it("hands the decision back to the server when saving no subtitle choice", async () => {

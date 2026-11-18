@@ -171,12 +171,12 @@ export class DeviceTrackChoiceStore implements TrackChoiceStore {
     account: LibraryAccount,
     choice: SubtitlePreference | null,
   ): Promise<boolean> {
-    if (choice?.kind === "on" && !isLanguage(choice.language)) {
-      return Promise.resolve(false);
-    }
+    // What is stored is what a read would keep: the same check, so a save never says true for a choice a read drops.
+    const sound = choice === null ? null : subtitlesOf(choice);
+    if (choice !== null && sound === null) return Promise.resolve(false);
     return this.update(account, (record) => ({
       ...record,
-      preferences: trackPreferences(record.preferences.audioLanguage, choice),
+      preferences: trackPreferences(record.preferences.audioLanguage, sound),
     }));
   }
 
