@@ -249,6 +249,40 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["a"]);
   });
 
+  it("releases the source when a block ends into a slate, and tunes the programme after it", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    expect(source.release).not.toHaveBeenCalled();
+
+    // Minute 10 to minute 61: item a ended at 60 and the slate runs to 90. Nothing plays; the transcode of a is freed.
+    act(() => {
+      jest.advanceTimersByTime(51 * MIN);
+    });
+    expect(controller().stop).toHaveBeenCalledTimes(1);
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    // Minute 91: item b is on the air again, and tuning it asks for it as before (it releases nothing).
+    act(() => {
+      jest.advanceTimersByTime(30 * MIN);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+    expect(source.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the source when a block ends into a slate while its stream is still being described", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+    act(() => {
+      jest.advanceTimersByTime(51 * MIN);
+    });
+    // The describe in flight is overtaken at the source by this release; the screen drops its answer by token.
+    expect(source.release).toHaveBeenCalledTimes(1);
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).not.toHaveBeenCalled();
+  });
+
   it("stops the player and releases the source when the screen goes", async () => {
     const { source, pending } = fakePlayback();
     mount(source);

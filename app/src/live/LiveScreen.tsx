@@ -214,8 +214,8 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }
 
-  // Ends what is on the air: the air, its transport and reporting visit, and the player. A block that ends on its own
-  // (off air, a slate) ends only this; `dropTune` adds the rest.
+  // Ends what is on the air: the air, its transport and reporting visit, and the player. The off-air and slate branch of
+  // `playAir` ends only this and releases the source itself; `dropTune` adds the rest.
   const endAir = useCallback(() => {
     airing.current = null;
     onAirNow.current = null;
@@ -349,6 +349,9 @@ export function LiveScreen(props: LiveScreenProps) {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
         // viewer's flip in progress.
         endAir();
+        // Nothing plays here, so the source frees what it holds elsewhere (the last stream's transcode) and overtakes a
+        // describe in flight.
+        latest.current.playback.release?.();
         setStatus({
           kind: "card",
           text: air.kind === "slate" ? CARD_TEXT.slate : CARD_TEXT.offAir,
