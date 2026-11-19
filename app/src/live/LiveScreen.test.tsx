@@ -270,7 +270,7 @@ describe("LiveScreen", () => {
     expect(source.release).toHaveBeenCalledTimes(1);
   });
 
-  it("releases the source when a block ends into a slate while its stream is still being described", () => {
+  it("releases the source when a block ends into a slate while its stream is still being described", async () => {
     const { source, pending } = fakePlayback();
     mount(source);
     expect(pending.map((p) => p.id)).toEqual(["a"]);
@@ -279,6 +279,8 @@ describe("LiveScreen", () => {
     });
     // The describe in flight is overtaken at the source by this release; the screen drops its answer by token.
     expect(source.release).toHaveBeenCalledTimes(1);
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).not.toHaveBeenCalled();
   });
 
   it("stops the player and releases the source when the screen goes", async () => {

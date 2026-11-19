@@ -48,9 +48,11 @@ export interface PlaybackSource {
    */
   describe(itemId: string, offsetMs: number): Promise<PlaybackTarget>;
   /**
-   * Called when the tune ends for good (the app goes to the background, a sign-out begins, the screen goes) and when the
-   * source is replaced by another: frees what the source holds elsewhere (a server's transcode), and overtakes a
-   * `describe` still in flight. A replaced source is released without the screen ending its tune, so a `describe` in flight on it
+   * Called whenever nothing is to play and the source need not hold anything (the app goes to the background, a sign-out
+   * begins, a block ends into a slate or off air, the screen goes) and when the source is replaced by another: frees
+   * what the source holds elsewhere (a server's transcode), and overtakes a `describe` still in flight. It is not final:
+   * a later `describe` must work after it (the same screen describes again when the slate ends or the app returns).
+   * A replaced source is released without the screen ending its tune, so a `describe` in flight on it
    * resolves to `none` under a tune token that is still current; the live screen would then show its nothing-to-play card.
    * That is not reachable today (the app builds the source from stable inputs; see #173), but a caller that swaps sources
    * must end and restart the tune itself. Never throws.
