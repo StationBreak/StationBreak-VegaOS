@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React from "react";
+import { AppState, type AppStateStatus } from "react-native";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { LineupResult } from "../data";
+import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
+import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import { SETTLE_MS } from "./liveTimings";
+import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+
+// A mounted live screen with its platform edges stood in for (the Kepler hooks, the w3cmedia views, the player, the
+// guide) and a fake playback source, so the screen's own wiring is what runs: the tune, the background gate, the
+// unmount. All data is synthetic.
+
+// React 19 asks for this flag in a test that renders.
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const mockAppStateManager = { getComponentInstance: () => ({}) };
+// The screen's remote-key handler, as the (mocked) `useTVEventHandler` was given it last.
+let mockKeyHandler:
+  ((event: { eventType: string; eventKeyAction: number }) => void) | null =
+  null;
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useKeplerAppStateManager: () => mockAppStateManager,
+    useTVEventHandler: (
+      handler: (event: { eventType: string; eventKeyAction: number }) => void,
+    ) => {
+      mockKeyHandler = handler;
+    },
+  }),
+  { virtual: true },
+);
+// The debug trace prints in a test run; the screen's own behaviour is what these tests look at.
+jest.mock("../debugTrace", () => ({
+  trace: jest.fn(),
+  errorClass: () => "error",
+}));
+jest.mock(
+  "@amazon-devices/react-native-w3cmedia",
+  () => ({
+    KeplerMediaControlHandler: class {},
+    KeplerVideoSurfaceView: () => null,
+    KeplerCaptionsView: () => null,
+  }),
+  { virtual: true },
+);
+jest.mock("./player/w3cPlatform", () => ({
+  w3cPlatform: {},
+  setMediaControlTarget: jest.fn(),
+  clearMediaControlTarget: jest.fn(),
+}));
+jest.mock("../guide/Guide", () => ({ Guide: () => null }));
+
+// The player controller is the screen's collaborator under test, not the unit: every one the screen makes is recorded.
+const mockControllers: {
+  start: jest.Mock;
+  stop: jest.Mock;
+}[] = [];
+jest.mock("./player/playerController", () => ({
+  PlayerController: class {
+    start = jest.fn();
+    stop = jest.fn(() => Promise.resolve());
+    pause = jest.fn();
+    resume = jest.fn();
+    positionMs = jest.fn(() => null);
+    attachSurface = jest.fn();
+    detachSurface = jest.fn();
+    attachCaptions = jest.fn();
+    detachCaptions = jest.fn();
+    constructor() {
+      mockControllers.push(this);
+    }
+  },
+}));
+
+// Channel 1: item a to minute 60, a slate to 90, item b after. Channel 2: item c all day. The clock sits at minute 10.
+const DAYS = [dayOf(1, FULL), dayOf(2, [[0, 24 * 60, "c", 0]])];
+const RUN = {
+  days: DAYS,
+  daysAt: () => DAYS,
+  describe: () => null,
+} as unknown as LineupResult;
+
+const TARGET = {
+  kind: "hlsMse",
+  playlistUrl: "https://media.example/stream.m3u8",
+  headers: {},
+  fetch: jest.fn(),
+  startOffsetMs: 0,
+} as unknown as PlaybackTarget;
+
+/** A playback source whose answers wait until the test gives them. */
+function fakePlayback() {
+  const pending: { id: string; answer: (t: PlaybackTarget) => void }[] = [];
+  const source = {
+    describe: jest.fn(
+      (id: string) =>
+        new Promise<PlaybackTarget>((answer) => pending.push({ id, answer })),
+    ),
+    release: jest.fn(),
+  };
+  return { source: source as PlaybackSource & typeof source, pending };
+}
+
+const ORIGINAL_APP_STATE = AppState.currentState;
+
+/** The app's lifecycle: starts as `current`, and the test sends the changes. */
+function fakeAppState(current: AppStateStatus = "active") {
+  let listener: ((state: AppStateStatus) => void) | null = null;
+  Object.defineProperty(AppState, "currentState", {
+    value: current,
+    configurable: true,
+    writable: true,
+  });
+  jest
+    .spyOn(AppState, "addEventListener")
+    .mockImplementation((_type, callback) => {
+      listener = callback as (state: AppStateStatus) => void;
+      return { remove: jest.fn() };
+    });
+  return {
+    send: (state: AppStateStatus) => act(() => listener?.(state)),
+  };
+}
+
+let mounted: ReactTestRenderer | null = null;
+
+function mount(source: PlaybackSource, over: Partial<LiveScreenProps> = {}) {
+  act(() => {
+    mounted = create(
+      <LiveScreen run={RUN} playback={source} onExit={jest.fn()} {...over} />,
+    );
+  });
+}
+
+/** The controller the mounted screen made (it makes one). */
+function controller() {
+  return mockControllers[mockControllers.length - 1];
+}
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: DAY_START + 10 * MIN });
+  mockControllers.length = 0;
+});
+
+afterEach(() => {
+  act(() => mounted?.unmount());
+  mounted = null;
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+  Object.defineProperty(AppState, "currentState", {
+    value: ORIGINAL_APP_STATE,
+    configurable: true,
+    writable: true,
+  });
+});
+
+describe("LiveScreen", () => {
+  it("opens on the first channel: asks the source for its item, then starts the player on the answer", async () => {
+    fakeAppState();
+    const { source, pending } = fakePlayback();
+    mount(source);
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).toHaveBeenCalledTimes(1);
+    expect(controller().start).toHaveBeenCalledWith(TARGET);
+  });
+
+  it("stops the player and releases the source on the way to the background, and tunes the same channel on return", async () => {
+    const app = fakeAppState();
+    const { source, pending } = fakePlayback();
+    mount(source, { startChannel: 2 });
+    await act(async () => pending[0].answer(TARGET));
+    expect(pending.map((p) => p.id)).toEqual(["c"]);
+
+    app.send("background");
+    expect(controller().stop).toHaveBeenCalled();
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    app.send("active");
+    expect(pending.map((p) => p.id)).toEqual(["c", "c"]);
+  });
+
+  it("tunes the channel the viewer flipped to on return, not the one it opened on", async () => {
+    const app = fakeAppState();
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+
+    app.send("background");
+    app.send("active");
+    expect(pending.map((p) => p.id)).toEqual(["a", "c", "c"]);
+  });
+
+  it("tunes nothing when it opens while the app is already in the background, then opens its channel on return", () => {
+    const app = fakeAppState("background");
+    const { source, pending } = fakePlayback();
+    mount(source);
+    expect(pending).toEqual([]);
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    app.send("active");
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+  });
+
+  it("starts no player for an answer that arrives while the app is away", async () => {
+    const app = fakeAppState();
+    const { source, pending } = fakePlayback();
+    mount(source);
+    app.send("background");
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).not.toHaveBeenCalled();
+  });
+
+  it("tunes nothing when a block ends while the app is away", async () => {
+    const app = fakeAppState();
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    app.send("background");
+    // Minute 10 to minute 61: the block of item a ended at 60.
+    act(() => {
+      jest.advanceTimersByTime(51 * MIN);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+    expect(controller().start).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the player and releases the source when the screen goes", async () => {
+    fakeAppState();
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => mounted?.unmount());
+    mounted = null;
+    expect(controller().stop).toHaveBeenCalled();
+    expect(source.release).toHaveBeenCalledTimes(1);
+  });
+});
