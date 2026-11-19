@@ -55,6 +55,7 @@ const REVIEWED: Record<string, string> = {
   '"flip:settle", undefined, number': "a channel number the app assigns",
   '"tune:skipped", signingOut.current ? "signingout" : "unmounted"':
     "fixed words",
+  '"tune:skipped", "background"': "fixed words",
   '"tune:same", undefined, number': "a channel number the app assigns",
   '"flip:guide"': "a fixed word",
   '"flip:press", "notuned"': "fixed words",

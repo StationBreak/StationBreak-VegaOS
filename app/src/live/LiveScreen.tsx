@@ -234,15 +234,15 @@ export function LiveScreen(props: LiveScreenProps) {
   // Amazon's media-app rule: playback resources are released when the app goes to the background (Home, another app, the
   // TV turning off). Returning tunes the channel that was on again, live, so a viewer who was paused or behind comes back
   // to the live picture.
-  const gate = useMemo(
-    () =>
-      new BackgroundGate({
-        dropTune,
-        releaseSource: () => latest.current.playback.release?.(),
-        retune: () => retuneRef.current(),
-      }),
-    [dropTune],
-  );
+  // Held in a ref, like the controller and the settler: it has state, and the settler's first-render `tune` reads it.
+  const gate = useRef<BackgroundGate | null>(null);
+  if (gate.current === null) {
+    gate.current = new BackgroundGate({
+      dropTune,
+      releaseSource: () => latest.current.playback.release?.(),
+      retune: () => retuneRef.current(),
+    });
+  }
 
   // The days to read at `now`: the held ones while they hold the moment, else the rebuilt ones, so a channel never sits
   // on "Off air" for a lineup that has content. Read through `latest`, so a caller sees the new days at once.
@@ -278,7 +278,7 @@ export function LiveScreen(props: LiveScreenProps) {
       source.describe(air.itemId, offsetMs).then(
         (target) => {
           if (tuneToken.current !== token) {
-            gate.staleAnswer();
+            gate.current?.staleAnswer();
             return;
           }
           if (target.kind === "none") {
@@ -299,7 +299,7 @@ export function LiveScreen(props: LiveScreenProps) {
         },
       );
     },
-    [gate],
+    [],
   );
 
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the
@@ -311,7 +311,11 @@ export function LiveScreen(props: LiveScreenProps) {
     (air: OnAir, quiet: boolean) => {
       // Nothing is tuned while the app is in the background: a block timer or a flip that settles then must not start the
       // player again.
-      if (gate.inBackground) return;
+      if (gate.current?.inBackground) {
+        // Debug builds only: why a tune was not made.
+        trace("tune:skipped", "background");
+        return;
+      }
       // Nothing is tuned while a sign-out finishes the session's work, or once the screen has gone.
       if (signingOut.current || !mountedRef.current) {
         // Debug builds only: why a tune was not made.
@@ -339,6 +343,8 @@ export function LiveScreen(props: LiveScreenProps) {
       if (!quiet) showBanner(air);
 
       if (air.kind === "offAir" || air.kind === "slate") {
+        // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
+        // viewer's flip in progress.
         airing.current = null;
         onAirNow.current = null;
         transport.current = null;
@@ -377,7 +383,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }, wait);
       }
     },
-    [showBanner, refreshDays, startAt, gate],
+    [showBanner, refreshDays, startAt],
   );
   playAirRef.current = playAir;
 
@@ -448,7 +454,10 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // Feeds the app's background and foreground changes to the gate. It runs before the screen's first tune (below), so a
   // screen that opens while the app is already in the background enters the gate first and tunes nothing.
-  useEffect(() => watchBackground(gate), [gate]);
+  useEffect(() => {
+    const watched = gate.current;
+    return watched === null ? undefined : watchBackground(watched);
+  }, []);
 
   // The reporting sitting starts once, when the screen opens.
   useEffect(() => {
@@ -483,21 +492,15 @@ export function LiveScreen(props: LiveScreenProps) {
   }, [openChannel]);
 
   // Everything is released when the screen goes: timers, a flip that has not settled, the player and its feed.
-  useEffect(() => {
-    const ctl = controller.current;
-    const flip = settler.current;
-    const token = tuneToken;
-    return () => {
-      token.current++;
+  useEffect(
+    () => () => {
       // Nothing can step or seek from here on (crew:security on #134).
-      transport.current = null;
-      if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+      dropTune();
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
-      flip?.cancel();
-      ctl?.stop();
       reporting.current?.close();
-    };
-  }, []);
+    },
+    [dropTune],
+  );
 
   // What the source holds elsewhere (a server transcode) is freed when the screen goes, or the source is replaced.
   useEffect(
@@ -510,13 +513,13 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     const timer = setInterval(() => {
       // Nothing is drawn while the app is in the background.
-      if (gate.inBackground) return;
+      if (gate.current?.inBackground) return;
       const now = Date.now();
       setNowMs(now);
       refreshDays(now);
     }, CLOCK_TICK_MS);
     return () => clearInterval(timer);
-  }, [refreshDays, gate]);
+  }, [refreshDays]);
 
   // The transport's clock: a step that fell due to settle, and the catch-up when a behind play reaches the block's end.
   useEffect(() => {
