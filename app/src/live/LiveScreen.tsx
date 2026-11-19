@@ -214,8 +214,8 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }
 
-  // Ends what is on the air: the air, its transport and reporting visit, and the player. A block that ends on its own
-  // (off air, a slate) ends only this and releases the source itself; `dropTune` adds the rest.
+  // Ends what is on the air: the air, its transport and reporting visit, and the player. The off-air and slate branch of
+  // `playAir` ends only this and releases the source itself; `dropTune` adds the rest.
   const endAir = useCallback(() => {
     airing.current = null;
     onAirNow.current = null;
