@@ -172,7 +172,8 @@ export class ServerPlaybackSource implements PlaybackSource {
       capabilities,
       FORCE_TRANSCODE,
       {
-        // The media source takes fragmented MP4 only (spike); the server serves it (measured, Jellyfin 12.4).
+        // Fragmented MP4 is the container measured to play through the media source (see hlsUrls.ts); the server serves it
+        // (measured, Jellyfin 12.4).
         fragmentedMp4: true,
       },
     );

@@ -99,8 +99,11 @@ export interface HlsOptions {
   /**
    * Asks for fragmented MP4 segments (`SegmentContainer=mp4`) instead of MPEG-TS. EVIDENCE: measured against a Jellyfin
    * 12.4 server with forced transcode: the master and media playlists come back as asked (VOD, `#EXT-X-VERSION:7`, an
-   * `#EXT-X-MAP` init segment, `hls1/main/<n>.mp4` segments of 3 s, all URIs relative). The Vega media source takes
-   * fragmented MP4 only (docs/spikes/vega-player.md), so the player asks for it. Other server versions are not measured.
+   * `#EXT-X-MAP` init segment, `hls1/main/<n>.mp4` segments of 3 s, all URIs relative). Fragmented MP4 is the container
+   * measured to play through the Vega media source (the player spike on the virtual device: commit 9c821d3, note
+   * docs/spikes/vega-player.md on the unmerged branch issue-9-player-spike). MPEG-TS segments in MSE were not measured
+   * there; Amazon says the platform accepts them, so this is the measured choice, not the only one. Other server
+   * versions are not measured.
    * Audio is always asked for. A source with no audio stream gives a video-only transcode whatever audio parameters are
    * sent (measured: init segment with one H.264 track), so no special request shape is needed. The master's CODECS line
    * is wrong (`avc1.424029` for High 4.1 video): read the codec from the init segment's avcC instead.
