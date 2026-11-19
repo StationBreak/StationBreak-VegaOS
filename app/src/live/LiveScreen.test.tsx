@@ -13,11 +13,6 @@ import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 // guide) and a fake playback source, so the screen's own wiring is what runs: the tune, the background gate, the
 // unmount. All data is synthetic.
 
-// React 19 asks for this flag in a test that renders.
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
-
 const mockAppStateManager = { getComponentInstance: () => ({}) };
 // The screen's remote-key handler, as the (mocked) `useTVEventHandler` was given it last.
 let mockKeyHandler:
@@ -86,12 +81,11 @@ const RUN = {
   describe: () => null,
 } as unknown as LineupResult;
 
-const TARGET = {
+// The controller is mocked, so only that a stream was described (not "none") matters; the tag tells two apart.
+const TARGET = { kind: "hlsMse", tag: "first" } as unknown as PlaybackTarget;
+const NEXT_TARGET = {
   kind: "hlsMse",
-  playlistUrl: "https://media.example/stream.m3u8",
-  headers: {},
-  fetch: jest.fn(),
-  startOffsetMs: 0,
+  tag: "next",
 } as unknown as PlaybackTarget;
 
 /** A playback source whose answers wait until the test gives them. */
@@ -146,6 +140,7 @@ function controller() {
 beforeEach(() => {
   jest.useFakeTimers({ now: DAY_START + 10 * MIN });
   mockControllers.length = 0;
+  mockKeyHandler = null;
 });
 
 afterEach(() => {
@@ -165,6 +160,7 @@ describe("LiveScreen", () => {
     fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
+    expect(mockControllers).toHaveLength(1);
     expect(pending.map((p) => p.id)).toEqual(["a"]);
     await act(async () => pending[0].answer(TARGET));
     expect(controller().start).toHaveBeenCalledTimes(1);
@@ -179,11 +175,17 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["c"]);
 
     app.send("background");
-    expect(controller().stop).toHaveBeenCalled();
+    expect(controller().stop).toHaveBeenCalledTimes(1);
     expect(source.release).toHaveBeenCalledTimes(1);
 
     app.send("active");
     expect(pending.map((p) => p.id)).toEqual(["c", "c"]);
+    // A late answer to the request made before the app left is not played; the answer to the new one is.
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).toHaveBeenCalledTimes(1);
+    await act(async () => pending[1].answer(NEXT_TARGET));
+    expect(controller().start).toHaveBeenCalledTimes(2);
+    expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
   });
 
   it("tunes the channel the viewer flipped to on return, not the one it opened on", async () => {
@@ -223,7 +225,7 @@ describe("LiveScreen", () => {
     expect(controller().start).not.toHaveBeenCalled();
   });
 
-  it("tunes nothing when a block ends while the app is away", async () => {
+  it("cancels the block timer on the way to the background, so a block ending while away tunes nothing", async () => {
     const app = fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
@@ -244,7 +246,7 @@ describe("LiveScreen", () => {
     await act(async () => pending[0].answer(TARGET));
     act(() => mounted?.unmount());
     mounted = null;
-    expect(controller().stop).toHaveBeenCalled();
+    expect(controller().stop).toHaveBeenCalledTimes(1);
     expect(source.release).toHaveBeenCalledTimes(1);
   });
 });
