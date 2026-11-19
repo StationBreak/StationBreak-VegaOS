@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { AppState } from "react-native";
+import type { BackgroundGate } from "./backgroundGate";
 
 /**
- * Calls `onBackground` when the app goes to the background and `onForeground` when it comes back, each once per
- * change; returns the function that stops watching. Amazon's media-app rule: playback resources are released when the
- * Lifecycle Manager pushes the app to the background (Home, another app, TV off), and the app picks up again on return.
+ * Feeds the app's background and foreground changes to `gate`; returns the function that stops watching. A screen that
+ * opens while the app is already in the background (a load that finished after Home) enters the gate at once, as no
+ * change event will say so.
  */
 export function watchBackground(
-  onBackground: () => void,
-  onForeground: () => void,
+  gate: Pick<BackgroundGate, "enter" | "leave">,
 ): () => void {
-  let away = false;
+  if (AppState.currentState === "background") gate.enter();
   const subscription = AppState.addEventListener("change", (state) => {
-    if (state === "background" && !away) {
-      away = true;
-      onBackground();
-    } else if (state === "active" && away) {
-      away = false;
-      onForeground();
-    }
+    if (state === "background") gate.enter();
+    else if (state === "active") gate.leave();
   });
   return () => subscription.remove();
 }

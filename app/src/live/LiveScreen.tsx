@@ -53,6 +53,7 @@ import {
   type LiveCommand,
 } from "./player/liveMediaControls";
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
+import { BackgroundGate } from "./backgroundGate";
 import { watchBackground } from "./watchBackground";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
@@ -168,8 +169,6 @@ export function LiveScreen(props: LiveScreenProps) {
   // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile, and no
   // media command acts (crew:security on #134).
   const signingOut = useRef(false);
-  // True while the app is in the background: no player is made then (Amazon's media-app requirement).
-  const backgrounded = useRef(false);
   // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -184,6 +183,9 @@ export function LiveScreen(props: LiveScreenProps) {
   if (reporting.current === null) {
     reporting.current = new LiveReporting(props.reporter ?? null);
   }
+
+  // The flip settler is made once `tune` exists (below); declared here so the teardown can reach it.
+  const settler = useRef<FlipSettler | null>(null);
 
   const controller = useRef<PlayerController<VideoPlayer> | null>(null);
   if (controller.current === null) {
@@ -211,6 +213,36 @@ export function LiveScreen(props: LiveScreenProps) {
       watchdogMs: debugBuild ? 10000 : undefined,
     });
   }
+
+  // Ends the tune the screen is on: nothing more is started or fed from it. The one copy of that teardown, used when the
+  // app goes to the background and when a sign-out begins; each adds only what is its own.
+  const dropTune = useCallback(() => {
+    tuneToken.current++;
+    if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+    blockTimer.current = null;
+    settler.current?.cancel();
+    airing.current = null;
+    onAirNow.current = null;
+    transport.current = null;
+    reporting.current?.leave();
+    controller.current?.stop();
+  }, []);
+
+  // Tunes again once the app is back; set below, where `tune` exists.
+  const retuneRef = useRef<() => void>(() => undefined);
+
+  // Amazon's media-app rule: playback resources are released when the app goes to the background (Home, another app, the
+  // TV turning off). Returning tunes the channel that was on again, live, so a viewer who was paused or behind comes back
+  // to the live picture.
+  const gate = useMemo(
+    () =>
+      new BackgroundGate({
+        dropTune,
+        releaseSource: () => latest.current.playback.release?.(),
+        retune: () => retuneRef.current(),
+      }),
+    [dropTune],
+  );
 
   // The days to read at `now`: the held ones while they hold the moment, else the rebuilt ones, so a channel never sits
   // on "Off air" for a lineup that has content. Read through `latest`, so a caller sees the new days at once.
@@ -245,7 +277,10 @@ export function LiveScreen(props: LiveScreenProps) {
       setStatus({ kind: "loading" });
       source.describe(air.itemId, offsetMs).then(
         (target) => {
-          if (tuneToken.current !== token) return;
+          if (tuneToken.current !== token) {
+            gate.staleAnswer();
+            return;
+          }
           if (target.kind === "none") {
             airing.current = null;
             transport.current = null;
@@ -264,7 +299,7 @@ export function LiveScreen(props: LiveScreenProps) {
         },
       );
     },
-    [],
+    [gate],
   );
 
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the
@@ -276,7 +311,7 @@ export function LiveScreen(props: LiveScreenProps) {
     (air: OnAir, quiet: boolean) => {
       // Nothing is tuned while the app is in the background: a block timer or a flip that settles then must not start the
       // player again.
-      if (backgrounded.current) return;
+      if (gate.inBackground) return;
       // Nothing is tuned while a sign-out finishes the session's work, or once the screen has gone.
       if (signingOut.current || !mountedRef.current) {
         // Debug builds only: why a tune was not made.
@@ -342,7 +377,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }, wait);
       }
     },
-    [showBanner, refreshDays, startAt],
+    [showBanner, refreshDays, startAt, gate],
   );
   playAirRef.current = playAir;
 
@@ -403,7 +438,6 @@ export function LiveScreen(props: LiveScreenProps) {
     [playAir, refreshDays],
   );
 
-  const settler = useRef<FlipSettler | null>(null);
   if (settler.current === null) {
     settler.current = new FlipSettler(realTimers, SETTLE_MS, (number) => {
       // Debug builds only: a flip that settled, and the channel it settled on (the app's own number).
@@ -412,39 +446,17 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }
 
-  // Amazon's media-app rule: playback resources are released when the app goes to the background (Home, another app, the
-  // TV turning off). Live has no position to keep, so coming back tunes the channel that was on again.
-  useEffect(
-    () =>
-      watchBackground(
-        () => {
-          backgrounded.current = true;
-          tuneToken.current++;
-          if (blockTimer.current !== null) clearTimeout(blockTimer.current);
-          blockTimer.current = null;
-          settler.current?.cancel();
-          airing.current = null;
-          onAirNow.current = null;
-          transport.current = null;
-          reporting.current?.leave();
-          controller.current?.stop();
-        },
-        () => {
-          backgrounded.current = false;
-          const back = latest.current.channel;
-          if (back !== null) tune(back);
-        },
-      ),
-    [tune],
-  );
+  // Feeds the app's background and foreground changes to the gate. It runs before the screen's first tune (below), so a
+  // screen that opens while the app is already in the background enters the gate first and tunes nothing.
+  useEffect(() => watchBackground(gate), [gate]);
 
   // The reporting sitting starts once, when the screen opens.
   useEffect(() => {
     reporting.current?.start();
   }, []);
 
-  // Tune the first channel when the screen opens.
-  useEffect(() => {
+  // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
+  const openChannel = useCallback(() => {
     const wanted = props.startChannel ?? null;
     const onAir =
       wanted !== null && flipOrder(latest.current.days).includes(wanted);
@@ -457,6 +469,18 @@ export function LiveScreen(props: LiveScreenProps) {
     // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune]);
+
+  // Back from the background: the channel that was on, or the opening one when the screen opened while away.
+  retuneRef.current = () => {
+    const back = latest.current.channel;
+    if (back !== null) tune(back);
+    else openChannel();
+  };
+
+  // Tune the first channel when the screen opens.
+  useEffect(() => {
+    openChannel();
+  }, [openChannel]);
 
   // Everything is released when the screen goes: timers, a flip that has not settled, the player and its feed.
   useEffect(() => {
@@ -485,12 +509,14 @@ export function LiveScreen(props: LiveScreenProps) {
 
   useEffect(() => {
     const timer = setInterval(() => {
+      // Nothing is drawn while the app is in the background.
+      if (gate.inBackground) return;
       const now = Date.now();
       setNowMs(now);
       refreshDays(now);
     }, CLOCK_TICK_MS);
     return () => clearInterval(timer);
-  }, [refreshDays]);
+  }, [refreshDays, gate]);
 
   // The transport's clock: a step that fell due to settle, and the catch-up when a behind play reaches the block's end.
   useEffect(() => {
@@ -715,13 +741,8 @@ export function LiveScreen(props: LiveScreenProps) {
         // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
         // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
         // report call starts (one already in flight was started while the session was current).
-        tuneToken.current++;
-        transport.current = null;
         // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
-        if (blockTimer.current !== null) clearTimeout(blockTimer.current);
-        blockTimer.current = null;
-        settler.current?.cancel();
-        controller.current?.stop();
+        dropTune();
         const reports = reporting.current;
         void (async () => {
           try {
@@ -740,7 +761,7 @@ export function LiveScreen(props: LiveScreenProps) {
         onChannels?.();
       }
     },
-    [onSignOut, onChannels, playback],
+    [onSignOut, onChannels, playback, dropTune],
   );
 
   return (
