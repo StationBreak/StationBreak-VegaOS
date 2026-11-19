@@ -43,16 +43,17 @@ export interface PlaybackSource {
   /**
    * What to play for `itemId`, starting `offsetMs` into it. A later `describe`, or a `release`, overtakes one still in
    * flight: that one may resolve to `none` (and a source that holds something elsewhere frees it), so the caller must drop
-   * an answer it has already superseded and never show it. Not every source can overtake: one whose answer has already
-   * resolved keeps it.
+   * an answer it has already superseded and never show it. A source whose `describe` has already resolved (the synthetic
+   * source's does at once) keeps that answer.
    */
   describe(itemId: string, offsetMs: number): Promise<PlaybackTarget>;
   /**
    * Called when the tune ends for good (the app goes to the background, a sign-out begins, the screen goes, or the source
    * is replaced by another): frees what the source holds elsewhere (a server's transcode), and overtakes a `describe`
-   * still in flight. A replaced source is released without the screen ending its tune first, so a `describe` still in
-   * flight on it resolves to `none` while the caller's own token still matches; the caller must drop it all the same.
-   * Never throws.
+   * still in flight. A replaced source is released without the screen ending its tune, so a `describe` in flight on it
+   * resolves to `none` under a tune token that is still current; the live screen would then show its nothing-to-play card.
+   * That is not reachable today (the app builds the source from stable inputs; see #173), but a caller that swaps sources
+   * must end and restart the tune itself. Never throws.
    */
   release?(): void;
 }

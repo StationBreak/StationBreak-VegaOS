@@ -332,6 +332,31 @@ describe("ServerPlaybackSource transcodes", () => {
     expect(stopped).toEqual(["play-1", "play-2"]);
   });
 
+  it("stops the finished stream's transcode once when a describe ends early on an item id that is not one, and nothing more on release", async () => {
+    const { media, stopped } = stubMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    await source.describe(ITEM, 0);
+    expect(await source.describe("not an id!", 0)).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1"]);
+  });
+
+  it("sends no stop for the finished stream once signed out, when a describe ends early on no session, and nothing on release", async () => {
+    const { media, stopped } = stubMedia();
+    let held: Session | null = SESSION;
+    const source = new ServerPlaybackSource(media, () => held);
+    expect((await source.describe(ITEM, 0)).kind).toBe("hlsMse");
+    held = null;
+    expect(await source.describe(ITEM, 0)).toEqual({
+      kind: "none",
+      reason: "noSession",
+    });
+    expect(stopped).toEqual([]);
+    source.release();
+    expect(stopped).toEqual([]);
+  });
+
   it("a stop that fails or throws is ignored", async () => {
     const { media } = stubMedia({
       stopEncoding: () => Promise.reject(new Error("boom")),
@@ -457,27 +482,6 @@ describe("ServerPlaybackSource overlapping describes", () => {
     expect(await source.describe("not an id!", 0)).toEqual(NONE);
     gates[0]();
     expect(await inFlight).toEqual(NONE);
-    expect(stopped).toEqual(["play-1"]);
-    source.release();
-    expect(stopped).toEqual(["play-1"]);
-  });
-
-  it("stops exactly the finished stream's transcode when a describe ends early (an item id that is not one, or no session), and nothing more on release", async () => {
-    const { media, stopped } = stubMedia();
-    let held: Session | null = SESSION;
-    const source = new ServerPlaybackSource(media, () => held);
-    await source.describe(ITEM, 0);
-    expect(await source.describe("not an id!", 0)).toEqual(NONE);
-    expect(stopped).toEqual(["play-1"]);
-    source.release();
-    expect(stopped).toEqual(["play-1"]);
-
-    expect((await source.describe(ITEM, 0)).kind).toBe("hlsMse");
-    held = null;
-    expect(await source.describe(ITEM, 0)).toEqual({
-      kind: "none",
-      reason: "noSession",
-    });
     expect(stopped).toEqual(["play-1"]);
     source.release();
     expect(stopped).toEqual(["play-1"]);
