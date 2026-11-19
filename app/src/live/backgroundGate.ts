@@ -39,12 +39,4 @@ export class BackgroundGate {
     this.away = false;
     this.deps.retune();
   }
-
-  /**
-   * A described stream arrived for a tune that was dropped. Describing it started a transcode on the server that nothing
-   * will play, so it is released now when the app is away (no later tune would stop it).
-   */
-  staleAnswer(): void {
-    if (this.away) this.deps.releaseSource();
-  }
 }

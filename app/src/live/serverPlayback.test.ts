@@ -343,6 +343,171 @@ describe("ServerPlaybackSource transcodes", () => {
   });
 });
 
+// A describe is slow (capabilities, then the playback request), so a newer one, or a release, can come while it is in
+// flight (#168): the source keeps one slot for the last transcode, so it must stop each overtaken describe's own.
+const NONE = { kind: "none", reason: "noStream" } as const;
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** A media whose playback requests answer only when the test lets them, in the order they were made (play-1, play-2...). */
+function gatedMedia() {
+  const gates: (() => void)[] = [];
+  let n = 0;
+  const stub = stubMedia({
+    playbackInfo: (_session, item) => {
+      const play = playSessionId(`play-${++n}`);
+      return new Promise((resolve) => {
+        gates.push(() =>
+          resolve(
+            ok(
+              playbackInfo(
+                item,
+                play,
+                [SOURCE],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          ),
+        );
+      });
+    },
+  });
+  return { ...stub, gates };
+}
+
+describe("ServerPlaybackSource overlapping describes", () => {
+  it("stops the transcode of a describe a newer one overtook (it lands first) and keeps the newer", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const older = source.describe(ITEM, 0);
+    await settle();
+    expect(gates).toHaveLength(1);
+    const newer = source.describe(ITEM, 0);
+    await settle();
+    expect(gates).toHaveLength(2);
+    gates[0]();
+    gates[1]();
+    const [first, second] = await Promise.all([older, newer]);
+    expect(first).toEqual(NONE);
+    expect(second.kind).toBe("hlsMse");
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1", "play-2"]);
+  });
+
+  it("does the same when the newer one lands first", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const older = source.describe(ITEM, 0);
+    await settle();
+    expect(gates).toHaveLength(1);
+    const newer = source.describe(ITEM, 0);
+    await settle();
+    expect(gates).toHaveLength(2);
+    gates[1]();
+    const second = await newer;
+    expect(second.kind).toBe("hlsMse");
+    expect(stopped).toEqual([]);
+    gates[0]();
+    expect(await older).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1", "play-2"]);
+  });
+
+  it("stops a describe's transcode when it lands after a release, and leaves nothing to stop later", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const inFlight = source.describe(ITEM, 0);
+    await settle();
+    source.release();
+    gates[0]();
+    expect(await inFlight).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1"]);
+  });
+
+  it("stops a released describe's transcode when a newer describe lands before it, and keeps the newer", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const released = source.describe(ITEM, 0);
+    await settle();
+    source.release();
+    const newer = source.describe(ITEM, 0);
+    await settle();
+    gates[1]();
+    expect((await newer).kind).toBe("hlsMse");
+    expect(stopped).toEqual([]);
+    gates[0]();
+    expect(await released).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1", "play-2"]);
+  });
+
+  it("is overtaken by a describe that ends early too (an item id that is not one)", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const inFlight = source.describe(ITEM, 0);
+    await settle();
+    expect(await source.describe("not an id!", 0)).toEqual(NONE);
+    gates[0]();
+    expect(await inFlight).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1"]);
+  });
+
+  it("sends no playback request for a describe released before the request was made", async () => {
+    const { media, asked } = stubMedia();
+    let capabilities: () => void = () => undefined;
+    const answer = new Promise<DeviceCapabilities>((resolve) => {
+      capabilities = () => resolve(FALLBACK_CAPABILITIES);
+    });
+    const source = new ServerPlaybackSource(media, () => SESSION, {
+      capabilities: () => answer,
+    });
+    const released = source.describe(ITEM, 0);
+    source.release();
+    capabilities();
+    expect(await released).toEqual(NONE);
+    expect(asked).toEqual([]);
+  });
+
+  it("sends no playback request for a describe a newer one overtook before the request was made", async () => {
+    const { media, asked } = stubMedia();
+    let capabilities: () => void = () => undefined;
+    const answer = new Promise<DeviceCapabilities>((resolve) => {
+      capabilities = () => resolve(FALLBACK_CAPABILITIES);
+    });
+    const source = new ServerPlaybackSource(media, () => SESSION, {
+      capabilities: () => answer,
+    });
+    const older = source.describe(ITEM, 0);
+    const newer = source.describe(ITEM, 0);
+    capabilities();
+    expect(await older).toEqual(NONE);
+    expect((await newer).kind).toBe("hlsMse");
+    expect(asked).toEqual([ITEM]);
+  });
+
+  it("does not ask the server to stop an overtaken transcode once the session is no longer the signed-in one", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    let held: Session | null = SESSION;
+    const source = new ServerPlaybackSource(media, () => held);
+    const inFlight = source.describe(ITEM, 0);
+    await settle();
+    source.release();
+    held = null;
+    gates[0]();
+    expect(await inFlight).toEqual({ kind: "none", reason: "noSession" });
+    expect(stopped).toEqual([]);
+  });
+});
+
 describe("a session that is no longer the signed-in one", () => {
   it("is not fetched with, and its transcode is not asked to stop", async () => {
     const { media, stopped, urls } = stubMedia();

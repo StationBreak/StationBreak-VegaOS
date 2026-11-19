@@ -119,6 +119,10 @@ export class ServerPlaybackSource implements PlaybackSource {
     readonly playSession: PlaySessionId;
   } | null = null;
 
+  // Counts describes and releases, however a describe ends. A describe that finds the count moved on was overtaken (by a
+  // newer describe or a release): its transcode is stopped there and then, as the one slot above holds only the last (#168).
+  private epoch = 0;
+
   private expiredSignalled = false;
 
   /**
@@ -132,6 +136,9 @@ export class ServerPlaybackSource implements PlaybackSource {
   ) {}
 
   async describe(id: string, offsetMs: number): Promise<PlaybackTarget> {
+    // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
+    this.stopPrevious();
+    const mine = ++this.epoch;
     const session = this.currentSession();
     if (session === null) return { kind: "none", reason: "noSession" };
     let item: ItemId;
@@ -140,9 +147,10 @@ export class ServerPlaybackSource implements PlaybackSource {
     } catch {
       return { kind: "none", reason: "noStream" };
     }
-    this.stopPrevious();
     const capabilities = await (this.options.capabilities?.() ??
       Promise.resolve(FALLBACK_CAPABILITIES));
+    // Overtaken while the capabilities were read: no playback request is made, so no transcode is started.
+    if (this.epoch !== mine) return { kind: "none", reason: "noStream" };
     // No start: the playlist covers the whole item and the server rejects a start position on segment requests (ADR-0016),
     // so the player starts at the offset itself (Shaka's load takes the start time).
     const info = await this.media.playbackInfo(
@@ -159,6 +167,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       return { kind: "none", reason: "noSession" };
     }
     const { sources, playSessionId } = info.value;
+    // Overtaken while the server answered: the transcode it just started is stopped now, as nothing will play it.
+    if (this.epoch !== mine) {
+      if (playSessionId !== null) this.stop(session, playSessionId);
+      return { kind: "none", reason: "noStream" };
+    }
     const source = sources.find((s) => s.supportsTranscoding) ?? sources[0];
     if (source === undefined) return { kind: "none", reason: "noStream" };
     if (playSessionId !== null) {
@@ -195,6 +208,8 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   release(): void {
+    // A describe still in flight is overtaken by this: it stops its own transcode when it lands.
+    this.epoch++;
     this.stopPrevious();
   }
 
@@ -215,9 +230,14 @@ export class ServerPlaybackSource implements PlaybackSource {
   private stopPrevious(): void {
     const last = this.lastEncoding;
     this.lastEncoding = null;
-    if (last === null || this.currentSession() !== last.session) return;
+    if (last !== null) this.stop(last.session, last.playSession);
+  }
+
+  /** One transcode's stop: skipped when `session` is no longer the signed-in one, so its token is never used then. */
+  private stop(session: Session, playSession: PlaySessionId): void {
+    if (this.currentSession() !== session) return;
     try {
-      this.media.stopEncoding(last.session, last.playSession).catch(() => {
+      this.media.stopEncoding(session, playSession).catch(() => {
         // Best effort: the server also reaps an idle transcode.
       });
     } catch {
