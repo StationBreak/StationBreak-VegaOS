@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React from "react";
+import { AppState, type AppStateStatus } from "react-native";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { LineupResult } from "../data";
+import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
+import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import { SETTLE_MS } from "./liveTimings";
+import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+
+// A mounted live screen with its platform edges stood in for (the Kepler hooks, the w3cmedia views, the player, the
+// guide) and a fake playback source, so the screen's own wiring is what runs: the tune, the background gate, the
+// unmount. All data is synthetic.
+
+const mockAppStateManager = { getComponentInstance: () => ({}) };
+// The screen's remote-key handler, as the (mocked) `useTVEventHandler` was given it last.
+let mockKeyHandler:
+  ((event: { eventType: string; eventKeyAction: number }) => void) | null =
+  null;
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useKeplerAppStateManager: () => mockAppStateManager,
+    useTVEventHandler: (
+      handler: (event: { eventType: string; eventKeyAction: number }) => void,
+    ) => {
+      mockKeyHandler = handler;
+    },
+  }),
+  { virtual: true },
+);
+// The debug trace prints in a test run; the screen's own behaviour is what these tests look at.
+jest.mock("../debugTrace", () => ({
+  trace: jest.fn(),
+  errorClass: () => "error",
+}));
+jest.mock(
+  "@amazon-devices/react-native-w3cmedia",
+  () => ({
+    KeplerMediaControlHandler: class {},
+    KeplerVideoSurfaceView: () => null,
+    KeplerCaptionsView: () => null,
+  }),
+  { virtual: true },
+);
+jest.mock("./player/w3cPlatform", () => ({
+  w3cPlatform: {},
+  setMediaControlTarget: jest.fn(),
+  clearMediaControlTarget: jest.fn(),
+}));
+jest.mock("../guide/Guide", () => ({ Guide: () => null }));
+
+// The player controller is the screen's collaborator under test, not the unit: every one the screen makes is recorded.
+const mockControllers: {
+  start: jest.Mock;
+  stop: jest.Mock;
+}[] = [];
+jest.mock("./player/playerController", () => ({
+  PlayerController: class {
+    start = jest.fn();
+    stop = jest.fn(() => Promise.resolve());
+    pause = jest.fn();
+    resume = jest.fn();
+    positionMs = jest.fn(() => null);
+    attachSurface = jest.fn();
+    detachSurface = jest.fn();
+    attachCaptions = jest.fn();
+    detachCaptions = jest.fn();
+    constructor() {
+      mockControllers.push(this);
+    }
+  },
+}));
+
+// Channel 1: item a to minute 60, a slate to 90, item b after. Channel 2: item c all day. The clock sits at minute 10.
+const DAYS = [dayOf(1, FULL), dayOf(2, [[0, 24 * 60, "c", 0]])];
+const RUN = {
+  days: DAYS,
+  daysAt: () => DAYS,
+  describe: () => null,
+} as unknown as LineupResult;
+
+// The controller is mocked, so only that a stream was described (not "none") matters; the tag tells two apart.
+const TARGET = { kind: "hlsMse", tag: "first" } as unknown as PlaybackTarget;
+const NEXT_TARGET = {
+  kind: "hlsMse",
+  tag: "next",
+} as unknown as PlaybackTarget;
+
+/** A playback source whose answers wait until the test gives them. */
+function fakePlayback() {
+  const pending: { id: string; answer: (t: PlaybackTarget) => void }[] = [];
+  const source = {
+    describe: jest.fn(
+      (id: string) =>
+        new Promise<PlaybackTarget>((answer) => pending.push({ id, answer })),
+    ),
+    release: jest.fn(),
+  };
+  return { source: source as PlaybackSource & typeof source, pending };
+}
+
+const ORIGINAL_APP_STATE = AppState.currentState;
+
+/** The app's lifecycle: starts as `current`, and the test sends the changes. */
+function fakeAppState(current: AppStateStatus = "active") {
+  let listener: ((state: AppStateStatus) => void) | null = null;
+  Object.defineProperty(AppState, "currentState", {
+    value: current,
+    configurable: true,
+    writable: true,
+  });
+  jest
+    .spyOn(AppState, "addEventListener")
+    .mockImplementation((_type, callback) => {
+      listener = callback as (state: AppStateStatus) => void;
+      return { remove: jest.fn() };
+    });
+  return {
+    send: (state: AppStateStatus) => act(() => listener?.(state)),
+  };
+}
+
+let mounted: ReactTestRenderer | null = null;
+// The faked lifecycle of the test in hand: active at the start; a test that needs the app elsewhere calls fakeAppState.
+let app: ReturnType<typeof fakeAppState>;
+
+function mount(source: PlaybackSource, over: Partial<LiveScreenProps> = {}) {
+  act(() => {
+    mounted = create(
+      <LiveScreen run={RUN} playback={source} onExit={jest.fn()} {...over} />,
+    );
+  });
+}
+
+/** The controller the mounted screen made (it makes one). */
+function controller() {
+  return mockControllers[mockControllers.length - 1];
+}
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: DAY_START + 10 * MIN });
+  mockControllers.length = 0;
+  mockKeyHandler = null;
+  app = fakeAppState();
+});
+
+afterEach(() => {
+  act(() => mounted?.unmount());
+  mounted = null;
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+  Object.defineProperty(AppState, "currentState", {
+    value: ORIGINAL_APP_STATE,
+    configurable: true,
+    writable: true,
+  });
+});
+
+describe("LiveScreen", () => {
+  it("opens on the first channel: asks the source for its item, then starts the player on the answer", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    expect(mockControllers).toHaveLength(1);
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).toHaveBeenCalledTimes(1);
+    expect(controller().start).toHaveBeenCalledWith(TARGET);
+  });
+
+  it("stops the player and releases the source on the way to the background, and on return plays the new answer, not the old one", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source, { startChannel: 2 });
+    expect(pending.map((p) => p.id)).toEqual(["c"]);
+
+    // The first request is still waiting when the app leaves.
+    app.send("background");
+    expect(controller().stop).toHaveBeenCalledTimes(1);
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    app.send("active");
+    expect(pending.map((p) => p.id)).toEqual(["c", "c"]);
+    // The answer to the request made before the app left arrives after the return: it is not played. The new one is.
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).not.toHaveBeenCalled();
+    await act(async () => pending[1].answer(NEXT_TARGET));
+    expect(controller().start).toHaveBeenCalledTimes(1);
+    expect(controller().start).toHaveBeenCalledWith(NEXT_TARGET);
+  });
+
+  it("tunes the channel the viewer flipped to on return, not the one it opened on", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+
+    app.send("background");
+    app.send("active");
+    expect(pending.map((p) => p.id)).toEqual(["a", "c", "c"]);
+  });
+
+  it("tunes nothing when it opens while the app is already in the background, then opens its channel on return", () => {
+    app = fakeAppState("background");
+    const { source, pending } = fakePlayback();
+    mount(source);
+    expect(pending).toEqual([]);
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    app.send("active");
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+  });
+
+  it("starts no player for an answer that arrives while the app is away", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    app.send("background");
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).not.toHaveBeenCalled();
+  });
+
+  it("tunes the next programme when a block ends in the foreground", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    // Minute 10 to minute 91: item a ends at 60, the slate at 90, then item b is on the air. This is the positive
+    // control for the next test: it fails if the fixture stops putting a programme on the air by minute 91.
+    act(() => {
+      jest.advanceTimersByTime(81 * MIN);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+  });
+
+  it("tunes nothing when a block ends while the app is away", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    app.send("background");
+    // The same 81 minutes as above: a timer left running would have tuned item b (the block timer is cancelled on the
+    // way out, and playAir refuses while away; each covers for the other).
+    act(() => {
+      jest.advanceTimersByTime(81 * MIN);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+  });
+
+  it("stops the player and releases the source when the screen goes", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => mounted?.unmount());
+    mounted = null;
+    expect(controller().stop).toHaveBeenCalledTimes(1);
+    expect(source.release).toHaveBeenCalledTimes(1);
+  });
+});
