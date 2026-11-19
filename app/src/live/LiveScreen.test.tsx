@@ -141,6 +141,8 @@ beforeEach(() => {
   jest.useFakeTimers({ now: DAY_START + 10 * MIN });
   mockControllers.length = 0;
   mockKeyHandler = null;
+  // Every test starts with the app active; one that needs another state calls fakeAppState again.
+  fakeAppState();
 });
 
 afterEach(() => {
@@ -167,25 +169,25 @@ describe("LiveScreen", () => {
     expect(controller().start).toHaveBeenCalledWith(TARGET);
   });
 
-  it("stops the player and releases the source on the way to the background, and tunes the same channel on return", async () => {
+  it("stops the player and releases the source on the way to the background, and on return plays the new answer, not the old one", async () => {
     const app = fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source, { startChannel: 2 });
-    await act(async () => pending[0].answer(TARGET));
     expect(pending.map((p) => p.id)).toEqual(["c"]);
 
+    // The first request is still waiting when the app leaves.
     app.send("background");
     expect(controller().stop).toHaveBeenCalledTimes(1);
     expect(source.release).toHaveBeenCalledTimes(1);
 
     app.send("active");
     expect(pending.map((p) => p.id)).toEqual(["c", "c"]);
-    // A late answer to the request made before the app left is not played; the answer to the new one is.
+    // The answer to the request made before the app left arrives after the return: it is not played. The new one is.
     await act(async () => pending[0].answer(TARGET));
-    expect(controller().start).toHaveBeenCalledTimes(1);
+    expect(controller().start).not.toHaveBeenCalled();
     await act(async () => pending[1].answer(NEXT_TARGET));
-    expect(controller().start).toHaveBeenCalledTimes(2);
-    expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+    expect(controller().start).toHaveBeenCalledTimes(1);
+    expect(controller().start).toHaveBeenCalledWith(NEXT_TARGET);
   });
 
   it("tunes the channel the viewer flipped to on return, not the one it opened on", async () => {
@@ -225,15 +227,16 @@ describe("LiveScreen", () => {
     expect(controller().start).not.toHaveBeenCalled();
   });
 
-  it("cancels the block timer on the way to the background, so a block ending while away tunes nothing", async () => {
+  it("tunes nothing when a block ends while the app is away", async () => {
     const app = fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
     await act(async () => pending[0].answer(TARGET));
     app.send("background");
-    // Minute 10 to minute 61: the block of item a ended at 60.
+    // Minute 10 to minute 91: item a ends at 60, the slate at 90, so item b is on the air by now. A timer left running
+    // would have tuned it (the block timer is cancelled on the way out, and playAir refuses while away).
     act(() => {
-      jest.advanceTimersByTime(51 * MIN);
+      jest.advanceTimersByTime(81 * MIN);
     });
     expect(pending.map((p) => p.id)).toEqual(["a"]);
     expect(controller().start).toHaveBeenCalledTimes(1);
