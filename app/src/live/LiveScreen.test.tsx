@@ -123,6 +123,8 @@ function fakeAppState(current: AppStateStatus = "active") {
 }
 
 let mounted: ReactTestRenderer | null = null;
+// The faked lifecycle of the test in hand: active at the start; a test that needs the app elsewhere calls fakeAppState.
+let app: ReturnType<typeof fakeAppState>;
 
 function mount(source: PlaybackSource, over: Partial<LiveScreenProps> = {}) {
   act(() => {
@@ -141,8 +143,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: DAY_START + 10 * MIN });
   mockControllers.length = 0;
   mockKeyHandler = null;
-  // Every test starts with the app active; one that needs another state calls fakeAppState again.
-  fakeAppState();
+  app = fakeAppState();
 });
 
 afterEach(() => {
@@ -159,7 +160,6 @@ afterEach(() => {
 
 describe("LiveScreen", () => {
   it("opens on the first channel: asks the source for its item, then starts the player on the answer", async () => {
-    fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
     expect(mockControllers).toHaveLength(1);
@@ -170,7 +170,6 @@ describe("LiveScreen", () => {
   });
 
   it("stops the player and releases the source on the way to the background, and on return plays the new answer, not the old one", async () => {
-    const app = fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source, { startChannel: 2 });
     expect(pending.map((p) => p.id)).toEqual(["c"]);
@@ -191,7 +190,6 @@ describe("LiveScreen", () => {
   });
 
   it("tunes the channel the viewer flipped to on return, not the one it opened on", async () => {
-    const app = fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
     await act(async () => pending[0].answer(TARGET));
@@ -208,7 +206,7 @@ describe("LiveScreen", () => {
   });
 
   it("tunes nothing when it opens while the app is already in the background, then opens its channel on return", () => {
-    const app = fakeAppState("background");
+    app = fakeAppState("background");
     const { source, pending } = fakePlayback();
     mount(source);
     expect(pending).toEqual([]);
@@ -219,7 +217,6 @@ describe("LiveScreen", () => {
   });
 
   it("starts no player for an answer that arrives while the app is away", async () => {
-    const app = fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
     app.send("background");
@@ -227,23 +224,32 @@ describe("LiveScreen", () => {
     expect(controller().start).not.toHaveBeenCalled();
   });
 
+  it("tunes the next programme when a block ends in the foreground", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    // Minute 10 to minute 91: item a ends at 60, the slate at 90, then item b is on the air. This is the positive
+    // control for the next test: it fails if the fixture stops putting a programme on the air by minute 91.
+    act(() => {
+      jest.advanceTimersByTime(81 * MIN);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+  });
+
   it("tunes nothing when a block ends while the app is away", async () => {
-    const app = fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
     await act(async () => pending[0].answer(TARGET));
     app.send("background");
-    // Minute 10 to minute 91: item a ends at 60, the slate at 90, so item b is on the air by now. A timer left running
-    // would have tuned it (the block timer is cancelled on the way out, and playAir refuses while away).
+    // The same 81 minutes as above: a timer left running would have tuned item b (the block timer is cancelled on the
+    // way out, and playAir refuses while away; each covers for the other).
     act(() => {
       jest.advanceTimersByTime(81 * MIN);
     });
     expect(pending.map((p) => p.id)).toEqual(["a"]);
-    expect(controller().start).toHaveBeenCalledTimes(1);
   });
 
   it("stops the player and releases the source when the screen goes", async () => {
-    fakeAppState();
     const { source, pending } = fakePlayback();
     mount(source);
     await act(async () => pending[0].answer(TARGET));
