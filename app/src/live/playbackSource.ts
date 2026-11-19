@@ -13,7 +13,7 @@ export type NoPlaybackReason =
   | "notAvailableInRelease"
   /** There is no signed-in session to ask the server with. */
   | "noSession"
-  /** The server has no stream the device can play for this item. */
+  /** The server has no stream the device can play for this item, or the describe was overtaken (see `describe`). */
   | "noStream";
 
 export type PlaybackTarget =
@@ -42,13 +42,17 @@ export type PlaybackTarget =
 export interface PlaybackSource {
   /**
    * What to play for `itemId`, starting `offsetMs` into it. A later `describe`, or a `release`, overtakes one still in
-   * flight: that one resolves to `none` (and a source that holds something elsewhere frees it), so the caller must drop an
-   * answer it has already superseded and never show it.
+   * flight: that one may resolve to `none` (and a source that holds something elsewhere frees it), so the caller must drop
+   * an answer it has already superseded and never show it. Not every source can overtake: one whose answer has already
+   * resolved keeps it.
    */
   describe(itemId: string, offsetMs: number): Promise<PlaybackTarget>;
   /**
-   * Called when the tune ends for good (the app goes to the background, a sign-out begins, the screen goes): frees what
-   * the source holds elsewhere (a server's transcode), and overtakes a `describe` still in flight. Never throws.
+   * Called when the tune ends for good (the app goes to the background, a sign-out begins, the screen goes, or the source
+   * is replaced by another): frees what the source holds elsewhere (a server's transcode), and overtakes a `describe`
+   * still in flight. A replaced source is released without the screen ending its tune first, so a `describe` still in
+   * flight on it resolves to `none` while the caller's own token still matches; the caller must drop it all the same.
+   * Never throws.
    */
   release?(): void;
 }

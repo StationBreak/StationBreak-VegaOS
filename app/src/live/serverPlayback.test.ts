@@ -352,12 +352,12 @@ function settle(): Promise<void> {
 }
 
 /** A media whose playback requests answer only when the test lets them, in the order they were made (play-1, play-2...). */
-function gatedMedia() {
+function gatedMedia(withPlaySession = true) {
   const gates: (() => void)[] = [];
   let n = 0;
   const stub = stubMedia({
     playbackInfo: (_session, item) => {
-      const play = playSessionId(`play-${++n}`);
+      const play = withPlaySession ? playSessionId(`play-${++n}`) : null;
       return new Promise((resolve) => {
         gates.push(() =>
           resolve(
@@ -459,6 +459,38 @@ describe("ServerPlaybackSource overlapping describes", () => {
     expect(stopped).toEqual(["play-1"]);
     source.release();
     expect(stopped).toEqual(["play-1"]);
+  });
+
+  it("stops exactly the finished stream's transcode when a describe ends early (an item id that is not one, or no session), and nothing more on release", async () => {
+    const { media, stopped } = stubMedia();
+    let held: Session | null = SESSION;
+    const source = new ServerPlaybackSource(media, () => held);
+    await source.describe(ITEM, 0);
+    expect(await source.describe("not an id!", 0)).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1"]);
+
+    await source.describe(ITEM, 0);
+    held = null;
+    expect(await source.describe(ITEM, 0)).toEqual({
+      kind: "none",
+      reason: "noSession",
+    });
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1"]);
+  });
+
+  it("sends no stop for an overtaken describe whose answer has no play session", async () => {
+    const { media, stopped, gates } = gatedMedia(false);
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const inFlight = source.describe(ITEM, 0);
+    await settle();
+    source.release();
+    gates[0]();
+    expect(await inFlight).toEqual(NONE);
+    expect(stopped).toEqual([]);
   });
 
   it("sends no playback request for a describe released before the request was made", async () => {
