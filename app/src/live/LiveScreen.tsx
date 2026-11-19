@@ -214,19 +214,25 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }
 
-  // Ends the tune the screen is on: nothing more is started or fed from it. The one copy of that teardown, used when the
-  // app goes to the background and when a sign-out begins; each adds only what is its own.
-  const dropTune = useCallback(() => {
-    tuneToken.current++;
-    if (blockTimer.current !== null) clearTimeout(blockTimer.current);
-    blockTimer.current = null;
-    settler.current?.cancel();
+  // Ends what is on the air: the air, its transport and reporting visit, and the player. A block that ends on its own
+  // (off air, a slate) ends only this; `dropTune` adds the rest.
+  const endAir = useCallback(() => {
     airing.current = null;
     onAirNow.current = null;
     transport.current = null;
     reporting.current?.leave();
     controller.current?.stop();
   }, []);
+
+  // Ends the tune the screen is on: nothing more is started or fed from it. The one copy of that teardown, used when the
+  // app goes to the background, when a sign-out begins and when the screen goes; each adds only what is its own.
+  const dropTune = useCallback(() => {
+    tuneToken.current++;
+    if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+    blockTimer.current = null;
+    settler.current?.cancel();
+    endAir();
+  }, [endAir]);
 
   // Tunes again once the app is back; set below, where `tune` exists.
   const retuneRef = useRef<() => void>(() => undefined);
@@ -345,11 +351,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (air.kind === "offAir" || air.kind === "slate") {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
         // viewer's flip in progress.
-        airing.current = null;
-        onAirNow.current = null;
-        transport.current = null;
-        reporting.current?.leave();
-        controller.current?.stop();
+        endAir();
         setStatus({
           kind: "card",
           text: air.kind === "slate" ? CARD_TEXT.slate : CARD_TEXT.offAir,
@@ -383,7 +385,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }, wait);
       }
     },
-    [showBanner, refreshDays, startAt],
+    [showBanner, refreshDays, startAt, endAir],
   );
   playAirRef.current = playAir;
 
@@ -454,10 +456,8 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // Feeds the app's background and foreground changes to the gate. It runs before the screen's first tune (below), so a
   // screen that opens while the app is already in the background enters the gate first and tunes nothing.
-  useEffect(() => {
-    const watched = gate.current;
-    return watched === null ? undefined : watchBackground(watched);
-  }, []);
+  // The gate is made during render, so it is there by the time effects run.
+  useEffect(() => watchBackground(gate.current!), []);
 
   // The reporting sitting starts once, when the screen opens.
   useEffect(() => {
