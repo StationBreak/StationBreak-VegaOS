@@ -61,6 +61,9 @@ function sessionOf(): Session {
 // One session object, as the holder keeps one: the source compares sessions by identity.
 const SESSION = sessionOf();
 
+// What a describe resolves to when it was overtaken, or the server has no stream for it.
+const NONE = { kind: "none", reason: "noStream" } as const;
+
 const SOURCE = mediaSource(
   mediaSourceId("src00001"),
   null,
@@ -353,6 +356,8 @@ describe("ServerPlaybackSource transcodes", () => {
       reason: "noSession",
     });
     expect(stopped).toEqual([]);
+    // Signed in again as the same session: the slot was cleared by the early return, so release has nothing to stop.
+    held = SESSION;
     source.release();
     expect(stopped).toEqual([]);
   });
@@ -370,8 +375,6 @@ describe("ServerPlaybackSource transcodes", () => {
 
 // A describe is slow (capabilities, then the playback request), so a newer one, or a release, can come while it is in
 // flight (#168): the source keeps one slot for the last transcode, so it must stop each overtaken describe's own.
-const NONE = { kind: "none", reason: "noStream" } as const;
-
 function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
