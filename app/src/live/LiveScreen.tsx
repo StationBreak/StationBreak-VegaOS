@@ -53,6 +53,7 @@ import {
   type LiveCommand,
 } from "./player/liveMediaControls";
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
+import { watchBackground } from "./watchBackground";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
 type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
@@ -167,6 +168,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // Set while a guide sign-out finishes the session's work: the guide tunes nothing more meanwhile, and no
   // media command acts (crew:security on #134).
   const signingOut = useRef(false);
+  // True while the app is in the background: no player is made then (Amazon's media-app requirement).
+  const backgrounded = useRef(false);
   // False once the screen has gone: a sign-out still finishing then does not run `onSignOut` for a later screen.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -271,6 +274,9 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const playAir = useCallback(
     (air: OnAir, quiet: boolean) => {
+      // Nothing is tuned while the app is in the background: a block timer or a flip that settles then must not start the
+      // player again.
+      if (backgrounded.current) return;
       // Nothing is tuned while a sign-out finishes the session's work, or once the screen has gone.
       if (signingOut.current || !mountedRef.current) {
         // Debug builds only: why a tune was not made.
@@ -405,6 +411,32 @@ export function LiveScreen(props: LiveScreenProps) {
       tune(number);
     });
   }
+
+  // Amazon's media-app rule: playback resources are released when the app goes to the background (Home, another app, the
+  // TV turning off). Live has no position to keep, so coming back tunes the channel that was on again.
+  useEffect(
+    () =>
+      watchBackground(
+        () => {
+          backgrounded.current = true;
+          tuneToken.current++;
+          if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+          blockTimer.current = null;
+          settler.current?.cancel();
+          airing.current = null;
+          onAirNow.current = null;
+          transport.current = null;
+          reporting.current?.leave();
+          controller.current?.stop();
+        },
+        () => {
+          backgrounded.current = false;
+          const back = latest.current.channel;
+          if (back !== null) tune(back);
+        },
+      ),
+    [tune],
+  );
 
   // The reporting sitting starts once, when the screen opens.
   useEffect(() => {
