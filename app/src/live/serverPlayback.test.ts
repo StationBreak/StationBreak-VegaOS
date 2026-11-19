@@ -383,8 +383,10 @@ describe("ServerPlaybackSource overlapping describes", () => {
     const source = new ServerPlaybackSource(media, () => SESSION);
     const older = source.describe(ITEM, 0);
     await settle();
+    expect(gates).toHaveLength(1);
     const newer = source.describe(ITEM, 0);
     await settle();
+    expect(gates).toHaveLength(2);
     gates[0]();
     gates[1]();
     const [first, second] = await Promise.all([older, newer]);
@@ -400,8 +402,10 @@ describe("ServerPlaybackSource overlapping describes", () => {
     const source = new ServerPlaybackSource(media, () => SESSION);
     const older = source.describe(ITEM, 0);
     await settle();
+    expect(gates).toHaveLength(1);
     const newer = source.describe(ITEM, 0);
     await settle();
+    expect(gates).toHaveLength(2);
     gates[1]();
     const second = await newer;
     expect(second.kind).toBe("hlsMse");
@@ -419,6 +423,37 @@ describe("ServerPlaybackSource overlapping describes", () => {
     const inFlight = source.describe(ITEM, 0);
     await settle();
     source.release();
+    gates[0]();
+    expect(await inFlight).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1"]);
+  });
+
+  it("stops a released describe's transcode when a newer describe lands before it, and keeps the newer", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const released = source.describe(ITEM, 0);
+    await settle();
+    source.release();
+    const newer = source.describe(ITEM, 0);
+    await settle();
+    gates[1]();
+    expect((await newer).kind).toBe("hlsMse");
+    expect(stopped).toEqual([]);
+    gates[0]();
+    expect(await released).toEqual(NONE);
+    expect(stopped).toEqual(["play-1"]);
+    source.release();
+    expect(stopped).toEqual(["play-1", "play-2"]);
+  });
+
+  it("is overtaken by a describe that ends early too (an item id that is not one)", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const inFlight = source.describe(ITEM, 0);
+    await settle();
+    expect(await source.describe("not an id!", 0)).toEqual(NONE);
     gates[0]();
     expect(await inFlight).toEqual(NONE);
     expect(stopped).toEqual(["play-1"]);

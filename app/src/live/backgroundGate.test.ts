@@ -46,20 +46,6 @@ describe("BackgroundGate", () => {
     ]);
   });
 
-  it("releases the source when a stale answer lands while away, and only then", () => {
-    const { gate, calls } = fixture();
-    gate.staleAnswer();
-    expect(calls).toEqual([]);
-    gate.enter();
-    calls.length = 0;
-    gate.staleAnswer();
-    expect(calls).toEqual(["release"]);
-    gate.leave();
-    calls.length = 0;
-    gate.staleAnswer();
-    expect(calls).toEqual([]);
-  });
-
   it("drops before it releases, so the player is stopping when the source is told to stop", () => {
     const { gate, calls } = fixture();
     gate.enter();

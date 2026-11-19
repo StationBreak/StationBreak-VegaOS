@@ -277,10 +277,7 @@ export function LiveScreen(props: LiveScreenProps) {
       setStatus({ kind: "loading" });
       source.describe(air.itemId, offsetMs).then(
         (target) => {
-          if (tuneToken.current !== token) {
-            gate.current?.staleAnswer();
-            return;
-          }
+          if (tuneToken.current !== token) return;
           if (target.kind === "none") {
             airing.current = null;
             transport.current = null;

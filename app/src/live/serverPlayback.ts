@@ -119,7 +119,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     readonly playSession: PlaySessionId;
   } | null = null;
 
-  // Counts describes and releases. A describe that finds the count moved on when its answer lands was overtaken (by a
+  // Counts describes and releases, however a describe ends. A describe that finds the count moved on was overtaken (by a
   // newer describe or a release): its transcode is stopped there and then, as the one slot above holds only the last (#168).
   private epoch = 0;
 
@@ -136,6 +136,9 @@ export class ServerPlaybackSource implements PlaybackSource {
   ) {}
 
   async describe(id: string, offsetMs: number): Promise<PlaybackTarget> {
+    // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
+    this.stopPrevious();
+    const mine = ++this.epoch;
     const session = this.currentSession();
     if (session === null) return { kind: "none", reason: "noSession" };
     let item: ItemId;
@@ -144,8 +147,6 @@ export class ServerPlaybackSource implements PlaybackSource {
     } catch {
       return { kind: "none", reason: "noStream" };
     }
-    this.stopPrevious();
-    const mine = ++this.epoch;
     const capabilities = await (this.options.capabilities?.() ??
       Promise.resolve(FALLBACK_CAPABILITIES));
     // Overtaken while the capabilities were read: no playback request is made, so no transcode is started.

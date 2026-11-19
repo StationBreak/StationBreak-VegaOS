@@ -40,8 +40,15 @@ export type PlaybackTarget =
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
 export interface PlaybackSource {
-  /** What to play for `itemId`, starting `offsetMs` into it. */
+  /**
+   * What to play for `itemId`, starting `offsetMs` into it. A later `describe`, or a `release`, overtakes one still in
+   * flight: that one resolves to `none` (and a source that holds something elsewhere frees it), so the caller must drop an
+   * answer it has already superseded and never show it.
+   */
   describe(itemId: string, offsetMs: number): Promise<PlaybackTarget>;
-  /** Called when the screen goes: frees what the source holds elsewhere (a server's transcode). Never throws. */
+  /**
+   * Called when the tune ends for good (the app goes to the background, a sign-out begins, the screen goes): frees what
+   * the source holds elsewhere (a server's transcode), and overtakes a `describe` still in flight. Never throws.
+   */
   release?(): void;
 }
