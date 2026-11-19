@@ -349,6 +349,8 @@ export function LiveScreen(props: LiveScreenProps) {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
         // viewer's flip in progress.
         endAir();
+        // Nothing plays here, so what the source holds elsewhere (the last stream's transcode, a describe in flight) is freed.
+        latest.current.playback.release?.();
         setStatus({
           kind: "card",
           text: air.kind === "slate" ? CARD_TEXT.slate : CARD_TEXT.offAir,
