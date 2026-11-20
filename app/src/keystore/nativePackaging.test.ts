@@ -13,7 +13,7 @@ import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
 declare const __dirname: string;
 /** Node's Buffer, as far as these tests use it (the app's type-check does not pull in Node's globals). */
 interface Bytes {
-  toString(encoding: "utf8"): string;
+  toString(encoding: "utf8" | "base64" | "latin1"): string;
 }
 interface Json {
   [key: string]: unknown;
@@ -26,6 +26,7 @@ interface Vendor {
   sourceSha256(repoRoot: string, files?: string[]): string;
   trackedSourceFiles(repoRoot: string): string[];
   vendorSums(tarball: string): string;
+  archiveAttributeFiles(repoRoot: string): string[];
 }
 interface FileSystem {
   existsSync(file: string): boolean;
@@ -60,6 +61,19 @@ const SUMS = path.join(VENDOR, "stationbreak-keystore.sha256");
 const DEPENDENCY = "@stationbreak/keystore";
 const REFERENCE = `file:vendor/${vendor.TARBALL_NAME}`;
 const BUDGET_BYTES = 3 * 1024 * 1024;
+const NATIVE = path.join(REPO, "native", "keystore");
+/** What scripts/pack-keystore.sh writes as dist/index.js. */
+const INDEX_STUB = "module.exports = {};\n";
+
+/** Every file the tarball may hold: the six .so, and the package files. Nothing else. */
+const ALLOWED_ENTRIES = [
+  ...vendor.expectedLibraries(),
+  "package/BUILD.json",
+  "package/dist/index.js",
+  "package/dist/kepler/tm-manifest.json",
+  "package/package.json",
+  "package/react-native.config.js",
+];
 
 function readJson(file: string): Json {
   return JSON.parse(fs.readFileSync(file, "utf8")) as Json;
@@ -114,13 +128,18 @@ describe("source hash", () => {
     );
   });
 
-  it("covers the git-tracked native module and the contract file", () => {
+  it("has no tracked source file that git archive would drop or rewrite", () => {
+    expect(vendor.archiveAttributeFiles(REPO)).toEqual([]);
+  });
+
+  it("covers the git-tracked native module, the contract file and the pack script", () => {
     const files = vendor.trackedSourceFiles(REPO);
     expect(files).toContain("native/keystore/CMakeLists.txt");
     expect(files).toContain(
       "native/keystore/kepler/turbo-modules/StationBreakKeystore.cpp",
     );
     expect(files).toContain("app/src/keystore/keystoreContract.ts");
+    expect(files).toContain("scripts/pack-keystore.sh");
     expect(files).toEqual([...files].sort());
   });
 });
@@ -153,13 +172,46 @@ describe("source hash", () => {
     expect(vendor.expectedLibraries()).toHaveLength(6);
   });
 
-  it("holds only package/ entries, with no root binding.gyp", () => {
+  it("holds exactly the allowed files: no extra file, no extra .so, no root binding.gyp", () => {
     const listed = vendor.listTarball(TARBALL);
-    for (const entry of listed) {
-      expect(entry.startsWith("package/")).toBe(true);
-      expect(entry).not.toMatch(/(^|\/)\.\.(\/|$)/);
-    }
+    expect([...listed].sort()).toEqual([...ALLOWED_ENTRIES].sort());
     expect(listed).not.toContain("package/binding.gyp");
+  });
+
+  it("ships the package.json and react-native.config.js of native/keystore, and the stub index.js", () => {
+    for (const file of ["package.json", "react-native.config.js"]) {
+      expect(tgzText(`package/${file}`)).toBe(
+        fs.readFileSync(path.join(NATIVE, file), "utf8"),
+      );
+    }
+    expect(tgzText("package/dist/index.js")).toBe(INDEX_STUB);
+    // The pack script writes that same stub.
+    expect(
+      fs.readFileSync(path.join(REPO, "scripts", "pack-keystore.sh"), "utf8"),
+    ).toContain(`printf 'module.exports = {};\\n' > "$module/dist/index.js"`);
+    const manifest = JSON.parse(
+      tgzText("package/dist/kepler/tm-manifest.json"),
+    ) as {
+      fileSets: {
+        native: { arch: string; variant: string; directoryPath: string }[];
+      };
+    };
+    expect(
+      manifest.fileSets.native.map((set) => set.directoryPath).sort(),
+    ).toEqual(
+      vendor
+        .expectedLibraries()
+        .map((entry) => entry.split("/")[3])
+        .sort(),
+    );
+  });
+
+  it("has no build-machine path (/home/, /Users/) inside any .so", () => {
+    for (const entry of vendor.expectedLibraries()) {
+      const text = vendor.readFromTarball(TARBALL, entry).toString("latin1");
+      expect(text).not.toContain("/home/");
+      expect(text).not.toContain("/Users/");
+    }
   });
 
   it("has a package.json with no install scripts, bin or dependencies", () => {
@@ -205,12 +257,16 @@ describe("source hash", () => {
     expect(fs.readFileSync(SUMS, "utf8")).toBe(vendor.vendorSums(TARBALL));
   });
 
-  it("is what is installed, when it is installed", () => {
-    const installed = path.join(APP, "node_modules", DEPENDENCY, "BUILD.json");
-    if (!fs.existsSync(installed)) return;
-    expect(fs.readFileSync(installed, "utf8")).toBe(
-      tgzText("package/BUILD.json"),
-    );
+  it("is what is installed, when it is installed: every file equal to the tarball's", () => {
+    const installed = path.join(APP, "node_modules", DEPENDENCY);
+    if (!fs.existsSync(path.join(installed, "package.json"))) return;
+    for (const entry of ALLOWED_ENTRIES) {
+      const file = path.join(installed, entry.slice("package/".length));
+      expect(fs.existsSync(file)).toBe(true);
+      expect(fs.readFileSync(file).toString("base64")).toBe(
+        vendor.readFromTarball(TARBALL, entry).toString("base64"),
+      );
+    }
   });
 });
 
