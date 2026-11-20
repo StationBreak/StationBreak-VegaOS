@@ -2,18 +2,23 @@ import * as fs from "fs";
 import * as path from "path";
 
 // What the media package (`@amazon-devices/react-native-w3cmedia`) can print, and why the app's level of NONE
-// (`quietPlatformLogs`, set after every player) is enough (#149). Its logger prints a text track's URI at INFO and every
-// rendered cue's text at WARN, so the app must keep it off. That holds while three things about the package stay true,
-// each checked below against the installed `dist/*.js`: at NONE the logger prints nothing; only two known `console.log`
-// lines bypass the logger (they carry nothing sensitive); and one place resets the level. The package is pinned to the
-// version audited here, so an upgrade fails this test until its logging has been read again.
+// (`quietPlatformLogs`, set after every player) is enough IF it is the logger the player uses (#149). Its logger prints a
+// text track's URI at INFO and every rendered cue's text at WARN, so the app must keep it off. That holds while three
+// things about the package stay true, each checked below against the installed `dist/*.js`: at NONE the logger prints
+// nothing; only two known `console.log` lines bypass the logger (they carry nothing sensitive); and the level is reset
+// in one place only. The package is pinned to the version audited here, so an upgrade fails this test until its logging
+// has been read again.
 //
-// Not covered: the package's Hermes `SystemBundles/`, and the copy of `LogUtils`/`LogLevel`/`LogLevelInitializer` that a
-// stick takes from the OS (the package's SystemModules list), which an OS update can change on its own; the device log
-// must still be checked for `api_key=`, URLs and cue text. Also outside the package's own JavaScript:
-// `keplermediadescriptor` (a dependency of the player) calls `console.debug`/`console.error` with capability queries (mime
-// types, codecs, bitrates; no URL), the level is INFO until the first player is made (only mime and codec strings print
-// then), and native pipeline logs are not JavaScript at all.
+// OPEN, needs a stick: that `LogUtil` is the instance the player uses. The app's read-back proves only the instance the
+// app required. A stick takes `LogUtils`, `LogLevel` and `LogLevelInitializer` from the OS (the package's SystemModules
+// list), which an OS update can change on its own, and a second instance would leave the package logging at INFO/WARN
+// with the read-back still passing. Until a subtitle has been shown on a stick and the device log checked for `api_key=`,
+// URLs and cue text, this is not a guarantee.
+//
+// Also not covered: the package's Hermes `SystemBundles/`; `keplermediadescriptor` (a dependency of the player), which
+// calls `console.debug`/`console.error` with capability queries (mime types, codecs, bitrates; no URL); the level before
+// the first player is made (INFO; only constant strings, ids and mime or codec strings print then); and native pipeline
+// logs, which are not JavaScript at all.
 
 const AUDITED_VERSION = "2.3.5";
 
@@ -45,6 +50,15 @@ function unreadableConsoleUses(files: Files): string[] {
     }
   }
   return out;
+}
+
+/** The files that call `setLogLevel(`, which sets the level (its own definition is in the logger file). */
+function levelSetters(files: Files): string[] {
+  return Object.entries(files)
+    .filter(
+      ([name, text]) => name !== LOGGER_FILE && /\bsetLogLevel\(/.test(text),
+    )
+    .map(([name]) => name);
 }
 
 /** The files that call `initializeLogging(`, which resets the level (its own definition is not a call). */
@@ -79,6 +93,16 @@ describe("the audit's own checks", () => {
           "const c = console; c.log(x); console['log'](y); console.log(z);",
       }).length,
     ).toBe(2);
+  });
+
+  it("finds a call to setLogLevel outside the logger file", () => {
+    expect(
+      levelSetters({
+        "LogUtils.js": "static setLogLevel(level) {}",
+        "a/LogLevelInitializer.js": "LogUtil.setLogLevel(3);",
+        "a/Other.js": "nothing",
+      }),
+    ).toEqual(["a/LogLevelInitializer.js"]);
   });
 
   it("finds a call to initializeLogging and not its definition", () => {
@@ -149,7 +173,8 @@ describe("the installed media package", () => {
     expect(unreadableConsoleUses(files)).toEqual([]);
   });
 
-  it("resets its log level in one place, the player's constructor", () => {
+  it("resets its log level in one place, the player's constructor, through the initializer alone", () => {
     expect(initializers(files)).toEqual(["MediaPlayer.js"]);
+    expect(levelSetters(files)).toEqual(["LogLevelInitializer.js"]);
   });
 });
