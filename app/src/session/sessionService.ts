@@ -578,8 +578,8 @@ export class SessionService {
    * Signs out (design §3): moves past every attempt in flight (a restore among them), drops the held session at once,
    * then clears the stored one and revokes the dropped token side by side: the revoke does not wait for the clear, and
    * runs even if it fails. A stored session the clear removed that is not the dropped one (a restore still in flight, a
-   * kept blob) is revoked too. The platform's cookie jar is emptied side by side with both, held or not (a proxy cookie
-   * outlives a session, and this is also what a change of server goes through). Never rejects, so a caller may leave it
+   * kept blob) is revoked too. The platform's cookie jar is emptied once the revoke has settled, held or not (a proxy
+   * cookie outlives a session, and this is also what a change of server goes through). Never rejects, so a caller may leave it
    * unawaited.
    */
   signOut(): Promise<void> {
@@ -603,7 +603,11 @@ export class SessionService {
         : Promise.resolve()
             .then(() => this.server.revoke(dropped))
             .then((result) => result.kind === "ok");
-    const cookies = this.clearCookies();
+    // After the revoke has settled: behind a login-cookie proxy the revoke may need that cookie to get through.
+    const cookies = revoking.then(
+      () => this.clearCookies(),
+      () => this.clearCookies(),
+    );
     return Promise.allSettled([clearing, revoking, cookies]).then(
       ([clear, revoke]) => {
         const cleared = clear.status === "fulfilled" && clear.value;

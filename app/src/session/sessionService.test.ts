@@ -268,6 +268,45 @@ describe("the cookie jar on sign-out (#52)", () => {
     expect(jar.clear).toHaveBeenCalledTimes(1);
   });
 
+  it("clears only after the token revoke has finished: a proxy may need its cookie to let the revoke through", async () => {
+    const fake = new FakeJellyfin();
+    const server = new JellyfinMediaServer(
+      fake,
+      { deviceId: () => Promise.resolve("synthetic-device") },
+      CLIENT_IDENTITY,
+      { timeoutMs: 1000 },
+    );
+    const holder = new SessionHolder();
+    const events: string[] = [];
+    let finishRevoke: () => void = () => undefined;
+    const real = server.revoke.bind(server);
+    jest.spyOn(server, "revoke").mockImplementation(async (session) => {
+      events.push("revoke:start");
+      await new Promise<void>((resolve) => {
+        finishRevoke = resolve;
+      });
+      const result = await real(session);
+      events.push("revoke:end");
+      return result;
+    });
+    const jar = {
+      clear: jest.fn(() => {
+        events.push("clear");
+        return Promise.resolve();
+      }),
+    };
+    const service = new SessionService(server, holder, inMemoryRepo(server), {
+      cookieJar: jar,
+    });
+    await service.signIn(good);
+    const out = service.signOut();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toEqual(["revoke:start"]);
+    finishRevoke();
+    await out;
+    expect(events).toEqual(["revoke:start", "revoke:end", "clear"]);
+  });
+
   it("clears it when nothing is held too (cookies outlive a session)", async () => {
     const { jar, service } = withJar(() => Promise.resolve());
     await service.signOut();

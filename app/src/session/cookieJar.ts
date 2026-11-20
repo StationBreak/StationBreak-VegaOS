@@ -42,12 +42,16 @@ export function nativeCookieJar(
           resolve();
           return;
         }
+        let settled = false;
         const timer = setTimeout(() => {
+          settled = true;
           trace("cookies", "deadline");
           resolve();
         }, COOKIE_CLEAR_DEADLINE_MS);
         try {
           clearCookies.call(networking, () => {
+            if (settled) return;
+            settled = true;
             clearTimeout(timer);
             trace("cookies", "cleared");
             resolve();

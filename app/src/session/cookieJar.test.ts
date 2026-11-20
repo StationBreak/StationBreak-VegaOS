@@ -30,6 +30,23 @@ describe("the native cookie jar", () => {
     await expect(nativeCookieJar({}).clear()).resolves.toBeUndefined();
   });
 
+  it("a platform that answers after the deadline adds nothing to the trace", async () => {
+    jest.useFakeTimers();
+    try {
+      let late: (removed: boolean) => void = () => undefined;
+      const pending = nativeCookieJar({
+        clearCookies: (done) => {
+          late = done;
+        },
+      }).clear();
+      await jest.advanceTimersByTimeAsync(COOKIE_CLEAR_DEADLINE_MS);
+      await pending;
+      expect(() => late(true)).not.toThrow();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("a platform call that throws still resolves, and says nothing about the error", async () => {
     const jar = nativeCookieJar({
       clearCookies: () => {
