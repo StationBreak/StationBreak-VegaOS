@@ -4,9 +4,7 @@
 // CI has no Vega SDK, so the tarball is built on a workstation and checked in; these tests prove, with no SDK, that it
 // matches the source in this commit and carries nothing it should not.
 //
-// - Tarball absent AND not referenced anywhere: the packaging checks are skipped (one test says so).
-// - Tarball present, or referenced by package.json or the lock: every check runs and any mismatch FAILS.
-// The hash proves the source is fresh, not where the binary came from (docs/native-keystore.md).
+// Every check runs always, and a mismatch, or an absent tarball, FAILS. The hash proves the source is fresh, not where the binary came from (docs/native-keystore.md).
 
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
 
@@ -19,7 +17,12 @@ interface Json {
   [key: string]: unknown;
 }
 interface Vendor {
+  ALLOWED_ENTRIES: string[];
+  BUDGET_BYTES: number;
+  INDEX_STUB: string;
+  SUMS_NAME: string;
   TARBALL_NAME: string;
+  contractVersion(repoRoot: string): number;
   expectedLibraries(): string[];
   listTarball(tarball: string): string[];
   readFromTarball(tarball: string, entry: string): Bytes;
@@ -57,23 +60,10 @@ const vendor = jest.requireActual<Vendor>(
   path.join(REPO, "scripts", "keystoreVendor.js"),
 );
 const TARBALL = path.join(VENDOR, vendor.TARBALL_NAME);
-const SUMS = path.join(VENDOR, "stationbreak-keystore.sha256");
+const SUMS = path.join(VENDOR, vendor.SUMS_NAME);
 const DEPENDENCY = "@stationbreak/keystore";
 const REFERENCE = `file:vendor/${vendor.TARBALL_NAME}`;
-const BUDGET_BYTES = 3 * 1024 * 1024;
 const NATIVE = path.join(REPO, "native", "keystore");
-/** What scripts/pack-keystore.sh writes as dist/index.js. */
-const INDEX_STUB = "module.exports = {};\n";
-
-/** Every file the tarball may hold: the six .so, and the package files. Nothing else. */
-const ALLOWED_ENTRIES = [
-  ...vendor.expectedLibraries(),
-  "package/BUILD.json",
-  "package/dist/index.js",
-  "package/dist/kepler/tm-manifest.json",
-  "package/package.json",
-  "package/react-native.config.js",
-];
 
 function readJson(file: string): Json {
   return JSON.parse(fs.readFileSync(file, "utf8")) as Json;
@@ -84,13 +74,6 @@ const lock = readJson(path.join(APP, "package-lock.json"));
 const lockPackages = lock.packages as Record<string, Json>;
 const lockEntry = lockPackages[`node_modules/${DEPENDENCY}`];
 const lockRoot = lockPackages[""];
-
-const present = fs.existsSync(TARBALL);
-const referenced =
-  (appPackage.dependencies as Record<string, string>)[DEPENDENCY] !==
-    undefined ||
-  lockEntry !== undefined ||
-  (lockRoot.dependencies as Record<string, string>)[DEPENDENCY] !== undefined;
 
 describe("source hash", () => {
   let dir: string;
@@ -132,6 +115,10 @@ describe("source hash", () => {
     expect(vendor.archiveAttributeFiles(REPO)).toEqual([]);
   });
 
+  it("reads the contract version the way the pack script does (keystoreContract.ts)", () => {
+    expect(vendor.contractVersion(REPO)).toBe(KEYSTORE_CONTRACT_VERSION);
+  });
+
   it("covers the git-tracked native module, the contract file and the pack script", () => {
     const files = vendor.trackedSourceFiles(REPO);
     expect(files).toContain("native/keystore/CMakeLists.txt");
@@ -144,12 +131,12 @@ describe("source hash", () => {
   });
 });
 
-(present || referenced ? describe : describe.skip)("vendored tarball", () => {
+describe("vendored tarball", () => {
   const tgzText = (entry: string): string =>
     vendor.readFromTarball(TARBALL, entry).toString("utf8");
 
-  it("exists whenever anything refers to it, and is referenced when it exists", () => {
-    expect(present).toBe(true);
+  it("exists, and package.json and the lock refer to it", () => {
+    expect(fs.existsSync(TARBALL)).toBe(true);
     expect(
       (appPackage.dependencies as Record<string, string>)[DEPENDENCY],
     ).toBe(REFERENCE);
@@ -161,7 +148,7 @@ describe("source hash", () => {
   });
 
   it("is within the 3 MB budget", () => {
-    expect(fs.statSync(TARBALL).size).toBeLessThanOrEqual(BUDGET_BYTES);
+    expect(fs.statSync(TARBALL).size).toBeLessThanOrEqual(vendor.BUDGET_BYTES);
   });
 
   it("holds the .so for each of the three arches, in Debug and Release", () => {
@@ -174,7 +161,7 @@ describe("source hash", () => {
 
   it("holds exactly the allowed files: no extra file, no extra .so, no root binding.gyp", () => {
     const listed = vendor.listTarball(TARBALL);
-    expect([...listed].sort()).toEqual([...ALLOWED_ENTRIES].sort());
+    expect([...listed].sort()).toEqual([...vendor.ALLOWED_ENTRIES].sort());
     expect(listed).not.toContain("package/binding.gyp");
   });
 
@@ -184,11 +171,7 @@ describe("source hash", () => {
         fs.readFileSync(path.join(NATIVE, file), "utf8"),
       );
     }
-    expect(tgzText("package/dist/index.js")).toBe(INDEX_STUB);
-    // The pack script writes that same stub.
-    expect(
-      fs.readFileSync(path.join(REPO, "scripts", "pack-keystore.sh"), "utf8"),
-    ).toContain(`printf 'module.exports = {};\\n' > "$module/dist/index.js"`);
+    expect(tgzText("package/dist/index.js")).toBe(vendor.INDEX_STUB);
     const manifest = JSON.parse(
       tgzText("package/dist/kepler/tm-manifest.json"),
     ) as {
@@ -252,15 +235,14 @@ describe("source hash", () => {
     expect(lockEntry.integrity).toBe(`sha512-${sha512}`);
   });
 
-  it("matches the committed sha256 file (the tarball and each .so)", () => {
+  it("matches the committed sha256 file (each .so)", () => {
     expect(fs.existsSync(SUMS)).toBe(true);
     expect(fs.readFileSync(SUMS, "utf8")).toBe(vendor.vendorSums(TARBALL));
   });
 
-  it("is what is installed, when it is installed: every file equal to the tarball's", () => {
+  it("is what is installed (npm ci, or npm install --ignore-scripts in app/): every file equal to the tarball's", () => {
     const installed = path.join(APP, "node_modules", DEPENDENCY);
-    if (!fs.existsSync(path.join(installed, "package.json"))) return;
-    for (const entry of ALLOWED_ENTRIES) {
+    for (const entry of vendor.ALLOWED_ENTRIES) {
       const file = path.join(installed, entry.slice("package/".length));
       expect(fs.existsSync(file)).toBe(true);
       expect(fs.readFileSync(file).toString("base64")).toBe(
@@ -269,11 +251,3 @@ describe("source hash", () => {
     }
   });
 });
-
-if (!present && !referenced) {
-  describe("vendored tarball", () => {
-    it("is not built yet: packaging checks skipped (scripts/pack-keystore.sh, docs/native-keystore.md)", () => {
-      expect(present).toBe(false);
-    });
-  });
-}

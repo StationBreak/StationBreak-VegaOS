@@ -2,7 +2,9 @@
 
 // The contract cannot drift (docs/design/secret-store.md §5): the C++ in native/keystore/kepler/ must carry the same
 // version, method names and error codes as keystoreContract.ts, and keep the safety rules the design fixes there.
-// These are source checks, so they run in CI with no SDK. Nothing here runs the module; the device checks do.
+// These are regular expressions over the C++ source: they stand in for host unit tests, which cannot run without the
+// SDK headers, so they are kept to the invariants (the contract, no what(), one getter, ACCEPT_SOFTWARE_KEYSTORE, the IV
+// source). Nothing here runs the module; the device checks do.
 
 declare const __dirname: string;
 const fs = jest.requireActual<{
@@ -14,7 +16,10 @@ const path = jest.requireActual<{ join(...parts: string[]): string }>("path");
 import {
   KEYSTORE_CONTRACT_VERSION,
   KEYSTORE_ERROR_CODES,
+  KEYSTORE_METHOD_ARITY,
   KEYSTORE_METHODS,
+  KEYSTORE_RESULT_KEYS,
+  KEYSTORE_STATUS_VALUES,
 } from "./keystoreContract";
 
 const KEPLER = path.join(
@@ -71,12 +76,35 @@ describe("native keystore contract", () => {
     ]);
   });
 
-  it("registers exactly the methods of KEYSTORE_METHODS, each as a Promise", () => {
-    const registered = matches(module_, /addMethod\("(\w+)"/g);
-    expect([...registered].sort()).toEqual([...KEYSTORE_METHODS].sort());
+  it("registers exactly the methods of KEYSTORE_METHODS, with their arity, each as a Promise", () => {
+    const registered = [...module_.matchAll(/addMethod\("(\w+)", (\d+),/g)];
+    expect(registered.map((m) => m[1]).sort()).toEqual(
+      [...KEYSTORE_METHODS].sort(),
+    );
+    for (const [, name, arity] of registered) {
+      expect(Number(arity)).toBe(
+        KEYSTORE_METHOD_ARITY[name as keyof typeof KEYSTORE_METHOD_ARITY],
+      );
+    }
     for (const method of KEYSTORE_METHODS) {
       expect(all).toContain(`Promise ${method}(`);
     }
+  });
+
+  it("resolves available() and seal() with exactly the contract's keys and status values", () => {
+    const bodyOf = (name: string): string => {
+      const start = module_.indexOf(`${name}(`);
+      return module_.slice(start, module_.indexOf("\n}\n", start));
+    };
+    expect(matches(bodyOf("doAvailable"), /result\["(\w+)"\]/g).sort()).toEqual(
+      [...KEYSTORE_RESULT_KEYS.available].sort(),
+    );
+    expect(matches(bodyOf("doSeal"), /result\["(\w+)"\]/g).sort()).toEqual(
+      [...KEYSTORE_RESULT_KEYS.seal].sort(),
+    );
+    expect(
+      matches(bodyOf("doAvailable"), /\bstatus = "(\w+)"/g).sort(),
+    ).toEqual([...KEYSTORE_STATUS_VALUES].sort());
   });
 
   it("defines exactly the error codes of KEYSTORE_ERROR_CODES", () => {

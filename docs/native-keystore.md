@@ -16,40 +16,71 @@ real one. What was checked is listed under "What was and was not checked".
   - `kepler/turbo-modules/StationBreakKeystore.{h,cpp}` is the module; `kepler/AutoLinkInit.cpp` registers it.
   - `react-native.config.js` autolinks `libStationBreakKeystore.so`; `package.json` is the package the tarball ships.
 - `app/src/keystore/keystoreContract.ts` is the contract: version, method names, error codes. The C++ repeats them,
-  and `nativeContract.test.ts` greps the C++ for each one.
-- `scripts/pack-keystore.sh` builds and packs. `scripts/keystoreVendor.js` holds the hashes (one copy, used by the
-  script and by the tests).
+  and `nativeContract.test.ts` greps the C++ for each one (see "What CI checks").
+- `scripts/pack-keystore.sh` builds and packs. `scripts/keystoreVendor.js` holds the hashes and the packaging facts (the
+  budget, the allowlist, the stub; one copy, used by the script and by the tests).
 - `app/vendor/stationbreak-keystore.tgz` and `.sha256` are checked in. `app/package.json` takes the tarball as
   `file:vendor/stationbreak-keystore.tgz`, so every app build autolinks it.
 
-## Build steps
+## Changing the native code
 
-Needs the Vega SDK (`source ~/vega/env`, so `vega` is on `PATH`), node, npm, git and tar.
+Needs the Vega SDK (`source ~/vega/env`, so `vega` is on `PATH`), node, npm, git and tar. Any change under
+`native/keystore/`, to `keystoreContract.ts` or to `scripts/pack-keystore.sh` makes the tarball stale (it changes
+`sourceSha256`), so:
 
-1. Commit your change under `native/keystore/` or to `keystoreContract.ts`. The script builds from `git archive HEAD`
-   and refuses a dirty tree, so `sourceSha256` always describes committed files.
-2. `scripts/pack-keystore.sh`. It builds Debug and Release for aarch64, armv7 and x86_64, drops the `.so.debug`
+1. Commit the source change. The script builds from `git archive HEAD` and refuses a dirty tree, so `sourceSha256`
+   always describes committed files.
+2. Run `scripts/pack-keystore.sh`. It builds Debug and Release for aarch64, armv7 and x86_64, drops the `.so.debug`
    symbol files, writes `BUILD.json`, packs with `npm pack --ignore-scripts`, enforces the 3 MB budget and writes
-   `app/vendor/stationbreak-keystore.tgz` and `.sha256`. `KEYSTORE_BUILDER_LABEL` sets the generic builder label
-   (default `workstation`; never a person's name).
-3. In `app/`: `npm install --ignore-scripts`. It records the new `integrity` in `package-lock.json`.
-4. Commit `app/vendor/*`, `app/package.json` and `app/package-lock.json` together, then run the app's Jest. The
-   packaging tests fail until the source hash, the lock and the `.sha256` file all match the tarball.
-
-To check a tarball without writing anything, run `scripts/pack-keystore.sh --verify`: it rebuilds the same commit and
-compares each `.so`'s sha256 with the committed `.sha256` file (the tarball line is not compared, because `BUILD.json`
-carries the builder label).
+   `app/vendor/stationbreak-keystore.tgz` and `.sha256` (one line per `.so`). `KEYSTORE_BUILDER_LABEL` sets the
+   generic builder label (default `workstation`; never a person's name).
+3. In `app/`: `npm install --ignore-scripts`. It records the new `integrity` in `package-lock.json` and refreshes
+   `node_modules/@stationbreak/keystore`.
+4. Make **one combined commit** of `app/vendor/*`, `app/package.json` (only when the dependency is first added) and
+   `app/package-lock.json`, then run the app's Jest. The packaging tests fail until the source hash, the lock, the
+   `.sha256` file and the installed copy all match the tarball.
 
 The build runs under the fixed path `/tmp/stationbreak-keystore-pack`: the build embeds the source path in the
 binary, so a different path would change every `.so`. With the path fixed, two builds on one machine gave identical
 hashes.
 
+Every rebuild commits a new binary tarball (about 2 MB) to git history; it does not delta-compress. Rebuild when the
+source changes, not on every branch update.
+
+### If the packaging test fails
+
+| Symptom                                                                 | Cause and fix                                                                                          |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `BUILD.json ... sourceSha256` mismatch                                  | The tarball is stale: the source changed after the build. Commit, then `scripts/pack-keystore.sh`.      |
+| "exists" fails, or `npm ci` in `app/` fails with `ENOENT` on the tarball | The tarball is absent: it was not committed, or the dependency was added without it. Pack and commit it. |
+| `integrity` mismatch                                                    | The lock is stale after a re-pack. Run `npm install --ignore-scripts` in `app/` and commit the lock.   |
+| `.sha256` mismatch                                                      | The `.sha256` was not regenerated with the tarball. Re-run the script, commit both together.            |
+| "is what is installed" fails                                            | `app/node_modules` is stale. Run `npm ci` (or `npm install --ignore-scripts`) in `app/`.                |
+| Entry list differs, or a path appears inside a `.so`                    | Something other than the script wrote the tarball. Rebuild with the script; do not edit the tarball.    |
+
+## Release checklist
+
+Before every release that ships the native module, on a **second machine**:
+
+1. Check out the release commit. Install the SDK version named in `BUILD.json` (`sdkVersion`); `--verify` refuses to run
+   with any other.
+2. Run `scripts/pack-keystore.sh --verify`. It rebuilds the commit at the same fixed path and compares each `.so`'s
+   sha256 with `app/vendor/stationbreak-keystore.sha256`. It writes nothing.
+3. Record the result (the commit, the SDK version, "reproducible" or "NOT reproducible") in the release notes.
+
+**A mismatch blocks the release**, unless the owner records an explicit waiver in the release notes, with the reason.
+There is no other way past it. A match shows the binary comes from the source; it does not make the second machine
+trustworthy.
+
 ## What CI checks (no SDK)
 
-`app/src/keystore/nativeContract.test.ts` (always runs):
+`app/src/keystore/nativeContract.test.ts` (always runs). These are regular-expression checks over the C++ **source**.
+They stand in for host unit tests, which cannot run because the module needs the SDK headers, and they are kept to
+the invariants, not to the code's shape:
 
-- the C++ reports the contract version of `keystoreContract.ts`, registers exactly its methods (each returning a
-  `Promise`), and defines exactly its error codes;
+- the C++ reports the contract version of `keystoreContract.ts`, registers exactly its methods with their arity (each
+  returning a `Promise`), sets exactly the result keys and status values of the contract, and defines exactly its error
+  codes;
 - a rejection is a fixed code and nothing else: no `what()`, no other string;
 - every entry point goes through one helper that holds the mutex and has `catch (...)`;
 - `ACCEPT_SOFTWARE_KEYSTORE` is `false` and is enforced by the one function every key call goes through;
@@ -58,19 +89,18 @@ hashes.
 
 `app/src/keystore/nativePackaging.test.ts`:
 
-- always: the source hash ignores line endings and covers the git-tracked native files, the contract file and
+- the source hash ignores line endings and covers the git-tracked native files, the contract file and
   `scripts/pack-keystore.sh`; no tracked source file has `export-ignore` or `export-subst` (the build is from
-  `git archive`);
-- when the tarball exists, or `package.json` or the lock names it, every check runs and a mismatch **fails**: the
-  `.so` for each arch in Debug and Release; `BUILD.json` with the same `sourceSha256` as the files in the commit and
-  the same contract version; the lock's `integrity` equal to the tarball's sha512; `package.json` and the lock naming
-  the same file; the tarball's entry list equal to an exact allowlist (no extra file, no extra `.so`), its
+  `git archive`); the contract version is read from `keystoreContract.ts` the way the pack script reads it;
+- the tarball exists, and `package.json` and the lock name it. Every check below runs always, and a mismatch **fails**
+  (there is no skip): the `.so` for each arch in Debug and Release; `BUILD.json` with the same `sourceSha256` as the
+  files in the commit and the same contract version; the lock's `integrity` equal to the tarball's sha512 (this is
+  what pins the tarball); the tarball's entry list equal to an exact allowlist (no extra file, no extra `.so`), its
   `package.json` and `react-native.config.js` byte-equal to the copies in `native/keystore/`, and `dist/index.js`
   exactly the stub the script writes; no `preinstall`/`install`/`postinstall`/`prepare`, `bin`, `dependencies` or
   `optionalDependencies`; no root `binding.gyp`; at most 3 MB; no `/home/` or `/Users/` path inside any `.so`; the
-  `.sha256` file equal to the real hashes of the tarball and each `.so`; the installed copy (`BUILD.json`,
-  `package.json`, `react-native.config.js`, `dist/index.js` and each `.so`) equal to the tarball;
-- when it does not exist and nothing names it, the checks are skipped and one test says so.
+  `.sha256` file equal to the real hashes of each `.so`; the installed copy (`BUILD.json`, `package.json`,
+  `react-native.config.js`, `dist/index.js` and each `.so`) equal to the tarball.
 
 ## Trade-offs
 
@@ -78,12 +108,10 @@ hashes.
   `sourceSha256` proves the binary was built from the source in the same commit. It does not prove where the binary
   came from: whoever builds it could put anything in it. The controls are review of `app/vendor/**`, the checked-in
   hashes (so a change to the binary is a visible diff), no install scripts, no JS, and the rebuild below.
-- **RELEASE GATE: `scripts/pack-keystore.sh --verify` on a second machine.** Before every release, check out the
-  release commit on another machine (same SDK version) and run it. A match shows the binary comes from the source. If
-  it differs, the release notes record "not reproducible" and say why, if known. The release is not tagged until this
-  has been run and its result recorded.
-- **Proposed `CODEOWNERS`** (not added). It binds only when the owner lands the file **and** turns on branch
-  protection with "require review from code owners"; this PR changes no repo setting:
+- **The release gate** (`--verify` on a second machine, above) is what links the binary back to the source.
+- **Open owner task: `CODEOWNERS`.** Not added by this PR, and no repo setting is changed. The owner must land the
+  file **and** turn on branch protection with "require review from code owners"; until both are done nothing binds.
+  The proposed entries:
 
   ```
   /app/vendor/**               @PCritchfield
@@ -97,7 +125,9 @@ hashes.
   is the JS thread, the fix is to dispatch the work to a worker thread that holds the `shared_ptr<Promise>` and settles
   it from there. Until then this is an open risk, not a handled one.
 - **No `badTag` mapping yet.** The IDL declares no error for a tag failure. Until device check 3 names the type
-  `decrypt` throws, a failed authentication ends as `failed` (transient: nothing is deleted).
+  `decrypt` throws, a failed authentication ends as `failed` (transient: nothing is deleted). So **a corrupt or tampered
+  blob fails as `failed` on every launch, and the restore keeps failing, until the next sign-in overwrites it.** That is
+  accepted for now; the bounded-retry and provisional-mapping options are deferred.
 - **The key's length cannot be read back.** The IDL has no key-length query, so AES-256 is guaranteed by creating the
   key that way, not re-checked on a key found. The spec check on a found key covers its type (`keyInvalid`),
   non-exportability (`keyInvalid` when exportable; `failed` when the key cannot say) and its purposes.
