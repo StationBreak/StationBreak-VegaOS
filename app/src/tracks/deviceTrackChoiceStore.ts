@@ -14,11 +14,8 @@ import {
   type TrackChoiceStore,
   type TrackPreferences,
 } from "@stationbreak/core";
-import {
-  DEVICE_STORE,
-  plannerKey,
-  type KeyValueStore,
-} from "../channels/choicesStore";
+import { plannerKey } from "../channels/choicesStore";
+import { DEVICE_STORE, type KeyValueStore } from "../storage/deviceStore";
 
 // The TrackChoiceStore (core's port, design doc B2.5) on the device: the platform's unencrypted key-value store, one
 // JSON record per signed-in user (the planner-id key rule of choicesStore.ts). It holds languages and IDs the viewer
