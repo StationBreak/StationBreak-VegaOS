@@ -59,7 +59,7 @@ export interface RawTransport {
    * True only for a transport that has been shown, on the device it runs on (name the device class and OS build in the
    * wiring that sets it), to drop the standard `Authorization` header on every cross-origin hop of every redirect it
    * follows and never restore it, and to report the final URL truthfully, so that a followed redirect always reaches
-   * the caller as a redirect. It says nothing about request bodies: a following transport may forward a POST body
+   * the caller as a redirect (this is the bar, not what is measured). It says nothing about request bodies: a following transport may forward a POST body
    * (307/308) to the redirect target, so a secret in a body is not covered by this flag.
    *
    * A chain that ends back at the original URL (A to B to A) looks like no redirect at all unless the platform sets

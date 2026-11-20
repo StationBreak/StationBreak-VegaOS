@@ -102,7 +102,7 @@ function fromResponse(answer: {
   return { kind: "body", text: answer.body };
 }
 
-/** One request to `current`: only `Accept`, never an `Authorization` header and never a cookie. */
+/** One request to `current`: only `Accept`, never an `Authorization` header and no cookie set by the app (the platform's jar may still attach one). */
 async function fetchAnswer(
   transport: RawTransport,
   timeoutMs: number,
