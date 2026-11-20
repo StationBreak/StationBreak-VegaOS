@@ -1,4 +1,4 @@
-# Vega Device Checks: Redirects and Hermes Regex
+# Vega Device Checks
 
 Run on 2026-11-11 on the **Vega Virtual Device** (Vega SDK 2.0.13986, Vega CLI 1.4.9, x86_64), using the SDK's
 `helloWorld` template (React Native 0.83, `@amazon-devices/react-native-kepler` 4.0). This is the emulator, not a Fire
@@ -34,12 +34,13 @@ redirect. Only the standard `Authorization` header is stripped, which is the Fet
 ### What this means
 
 - **`redirect: "manual"` is ignored.** The platform follows every redirect before JavaScript sees anything, so
-  `RawTransport.refusesRedirects` must stay false for the fetch transport. `ApiClient` keeps refusing to build, as
-  designed.
-- **The token in `Authorization` does not leave the origin on a redirect** (seen for a port change in round one and a
-  host change in round two; a scheme change was not run, and on an A to B to A chain it was sent again at the last hop,
-  which is the origin the token belongs to). This holds only while the token is in the
-  standard header and nowhere else: never in a custom header, a query string or a cookie.
+  `RawTransport.refusesRedirects` must stay false for the fetch transport. `ApiClient` therefore refuses, per call and
+  with `TransportUnsafe`, whatever needs a transport that refuses redirects (password and Quick Connect sign-in).
+- **`Authorization` was dropped on a port change (round one) and a host change (round two).** A scheme change and an
+  A to B to C chain were not run, and on an A to B to A chain it was sent again at the last hop (the origin the token
+  belongs to). It holds only while the token is in the standard header: never in a custom header (one was kept), a
+  query string or a cookie. The one query-borne secret, the Quick Connect `Connect` code, is an accepted residual (see
+  the section below).
 - **A 307/308 forwards a POST body to the other origin.** The sign-in call (`AuthenticateByName`) puts the password in
   the body, so a server, or anything between, that answers sign-in with a 307 to another host receives the password.
   Other POST bodies (reports, playback info) hold item ids and positions, not secrets.
@@ -145,6 +146,45 @@ the next request carries it, sign out, and confirm the next request to that host
 stored session the server refuses at launch (revoke its token on the server, relaunch): the jar is emptied there too. Also note what
 the callback reports (true when cookies were removed, false when there were none, on the iOS implementation) and that
 it answers within the 5 s deadline. If it does not clear, the limitation in `docs/known-limitations.md` stands as before.
+
+## What the transport contract rests on (#46)
+
+The single source for the measured facts and the limits of the transport contract; code comments and
+`docs/known-limitations.md` point here. The contract itself is the doc comment on `ApiClient`
+(`packages/jellyfin/src/apiClient.ts`) and on `RawTransport` (`packages/jellyfin/src/rawTransport.ts`).
+
+Two flags, one meaning: `RawTransport.redirectsStripAuthorizationAndAreReported` is the contract (a transport shown to
+drop `Authorization` on every cross-origin hop and to report the final URL truthfully); the wiring sets it through
+`redirectsStripAuthorizationOnDevice` on `createFetchTransport`, and `app/src/session/client.ts` turns it on in debug
+builds only (`__DEV__`).
+
+Measured, on the virtual device only (x86_64, not a stick): `Authorization` dropped on a port change and a host change;
+sent again at the last hop of an A to B to A chain. Not measured: a scheme change, an A to B to C chain, a same-origin
+hop (kept), other headers (a custom one was kept), the query string. So the flag does not meet its own bar yet.
+
+What rides on the flag (`transportAllows`, `refuses || strips`): token calls, credential-free calls, and the Quick
+Connect `Connect` call, whose code travels in the query string and is gated by the flag alone (it says nothing about the
+query, a same-origin hop, or `Referer` and `Origin`). Token calls get the cleartext acknowledgement from the client; the
+credential-free calls do not (their gate is the caller's). The query-secret allowance rests on two assumptions, neither
+measured: a redirect target receives only the URL the redirecting server chose, and the platform does not copy the query
+onto a new target.
+
+Body secrets: password sign-in is refused on a transport that cannot refuse redirects, except through the two debug
+options (`debugPasswordSignInToEmulatorHost`, `debugPasswordSignInToPrivateIpv4`: `http` only, to `10.0.2.2` or a
+private IPv4 literal); Quick Connect likewise, except through `allowBodySecretOverHttpsOnly` (an `https` address plus the
+flag above). The debug options skip the requirement that the transport refuse redirects, on purpose; the after-the-fact
+check still runs, but a 307/308 can already have forwarded the body to any target. These are accepted residuals for debug
+builds only.
+
+Outside the contract: code that calls `fetch` directly (the debug test stream, the debug report to the test machine)
+and the player's own network stack.
+
+Release builds make no `ApiClient` call yet: every one is refused with `TransportUnsafe` (sign-in, a stored session, the
+library, the reports and even the credential-free calls). This rests on `__DEV__` being false in the release bundle, the
+one switch to audit. Only the address probe goes out, and it uses the transport directly. The four options for lifting
+this (a native no-follow module that also reports the `Location`, fetch with limited token calls, fetch with password
+sign-in over https, or over acknowledged http) trade safety against the http to https limit differently, and the choice is
+the owner's; nothing here builds toward one.
 
 ## Open: the redirect and transport measurements for release sign-in (#46)
 

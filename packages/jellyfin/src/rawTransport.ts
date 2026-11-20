@@ -70,9 +70,9 @@ export interface RawTransport {
    * was already sent to the first server; and the platform does not copy the query onto a new target by itself.
    * Absent means not shown.
    *
-   * NOTE: the virtual-device data does not meet this bar ("never restore"): an A to B to A chain sent the header again at
-   * the last hop, and a scheme change and an A to B to C chain were not run (docs/spikes/vega-device-checks.md). The
-   * debug wiring sets the flag anyway, as an accepted residual for debug builds only.
+   * NOTE: the virtual-device data does not meet this bar ("never restore"); what was measured is in
+   * docs/spikes/vega-device-checks.md, "What the transport contract rests on". The debug wiring sets the flag anyway, as
+   * an accepted residual for debug builds only. The two query-secret reasons above are assumed, not measured.
    */
   readonly redirectsStripAuthorizationAndAreReported?: boolean;
 }

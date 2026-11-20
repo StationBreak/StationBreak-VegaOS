@@ -53,8 +53,8 @@ On Vega the app's `fetch` follows every redirect itself and tells the app only t
 was sent to. So the app cannot adopt a redirect the way the reference app does (a typed `http` address that redirects
 to `https`). It reads the final URL instead: any answer whose URL is missing, differs from the one asked for (another
 address or path, an explicit default port, a normalised path), carries `redirected: true`, or has an `X-Request-URL`
-header, is reported as "redirected" and the connection fails. That is intended: the app would otherwise have to trust a
-hop it cannot see.
+header, is reported as "redirected" and the connection fails. This fails closed by design for now: the app would
+otherwise have to trust a hop it cannot see.
 
 What a user can do: type the server's final `https` address.
 
@@ -65,31 +65,7 @@ GET and has none). A chain that ends on exactly the URL asked for is not noticed
 header and no secret the app sets, but the platform's cookie jar may attach a cookie to it (see the cookie section
 above), and a followed hop can carry that cookie before the failure is reported.
 
-For reviewers: what protects a secret is the transport contract in the doc comment on `ApiClient`
-(`packages/jellyfin/src/apiClient.ts`), not this note, and it has limits.
-
-- Token calls and credential-free calls rest on one wiring flag, `redirectsStripAuthorizationOnDevice`. It is true only
-  in debug builds, on virtual-device data that covers the standard `Authorization` header on a port change and a host
-  change (stripped at the other host), and an A to B to A chain (stripped at B, then sent again at the last hop, the
-  origin the token belongs to), and nothing else: not a scheme change, not a chain ending at a third origin (A to B to C), not a
-  same-origin hop (which re-sends it), not other headers (a custom one was kept), not the query string. With it set,
-  those calls go out over a transport that follows redirects, to `http` addresses too. Token calls get the cleartext
-  acknowledgement check from the client; the credential-free calls do not (their gate is the caller's).
-- Password sign-in is refused on a transport that cannot refuse redirects, except through the two debug options
-  (`debugPasswordSignInToEmulatorHost`, `debugPasswordSignInToPrivateIpv4`): `http` only, to `10.0.2.2` or a private
-  IPv4 literal. They skip the requirement that the transport refuse redirects, on purpose; the after-the-fact check still runs, but a
-  307/308 can already have forwarded the password body to any target.
-- Quick Connect sign-in is refused likewise, except through `allowBodySecretOverHttpsOnly`: an `https` address plus the
-  strip flag above. A followed 307/308 can still forward its body.
-- The Quick Connect `Connect` call carries its code in the query string. The contract gates it only by the strip flag,
-  which says nothing about the query, a same-origin hop, or `Referer` and `Origin`. It is on the stick checklist
-  (`docs/spikes/vega-device-checks.md`).
-- The contract covers the `ApiClient`. Code that calls `fetch` directly (the debug test stream, the debug report to the
-  test machine) and the player's own network stack are outside it.
-
-Release builds make no `ApiClient` call yet (this rests on `__DEV__` being false in the release bundle, the one switch
-to audit): every one is refused with `TransportUnsafe` (they cannot sign in, and a
-stored session, the library, the reports and even the credential-free calls are refused). Only the address probe goes
-out, and it uses the transport directly. The choice of how to sign in on Vega is the owner's (issue #46). A native
-transport that refuses redirects and reports the `Location` it refused would lift the http to https limit; none
-exists, and one that only refuses would still fail that case.
+For reviewers: what a followed redirect can still carry, what the transport contract protects and what it does not,
+and the measured facts behind the strip flag are in one place: `docs/spikes/vega-device-checks.md`, section "What the
+transport contract rests on (#46)". Release builds cannot sign in yet, and the choice of how they will is the owner's
+(issue #46).
