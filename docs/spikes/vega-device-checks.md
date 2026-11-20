@@ -36,8 +36,9 @@ redirect. Only the standard `Authorization` header is stripped, which is the Fet
 - **`redirect: "manual"` is ignored.** The platform follows every redirect before JavaScript sees anything, so
   `RawTransport.refusesRedirects` must stay false for the fetch transport. `ApiClient` keeps refusing to build, as
   designed.
-- **The token in `Authorization` does not leave the origin on a redirect** (seen for a port change; scheme and host
-  changes are cross-origin too, by the same rule, but were not run). This holds only while the token is in the
+- **The token in `Authorization` does not leave the origin on a redirect** (seen for a port change in round one and a
+  host change in round two; a scheme change was not run, and on an A to B to A chain it was sent again at the last hop,
+  which is the origin the token belongs to). This holds only while the token is in the
   standard header and nowhere else: never in a custom header, a query string or a cookie.
 - **A 307/308 forwards a POST body to the other origin.** The sign-in call (`AuthenticateByName`) puts the password in
   the body, so a server, or anything between, that answers sign-in with a 307 to another host receives the password.

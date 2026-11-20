@@ -70,7 +70,8 @@ For reviewers: what protects a secret is the transport contract in the doc comme
 
 - Token calls and credential-free calls rest on one wiring flag, `redirectsStripAuthorizationOnDevice`. It is true only
   in debug builds, on virtual-device data that covers the standard `Authorization` header on a port change and a host
-  change, and an A to B to A chain (where it came back at the last hop), and nothing else: not a scheme change, not a
+  change (stripped at the other host), and an A to B to A chain (stripped at B, then sent again at the last hop, the
+  origin the token belongs to), and nothing else: not a scheme change, not a
   same-origin hop (which re-sends it), not other headers (a custom one was kept), not the query string. With it set,
   those calls go out over a transport that follows redirects, to `http` addresses too. Token calls get the cleartext
   acknowledgement check from the client; the credential-free calls do not (their gate is the caller's).
