@@ -36,4 +36,10 @@ Two races remain that the app cannot close:
 - A sign-out that is not awaited may empty the jar late: after the revoke settles (bounded by the request timeout)
   plus up to 5 s. A new sign-in in that window may already have received a proxy cookie, and the clear removes it. The
   clear is kept on purpose: the other choice would let the signed-out user's proxy cookie reach the next user.
+- The clear at launch (below) is not waited for either, so a sign-in in its first 5 s can lose a proxy cookie the same way.
 - A response that was still in flight when the jar was emptied may set a cookie afterwards.
+
+Why a refused stored session empties the jar: a refused token (expired, or another server behind the address) is the
+same end of a session as a sign-out, and a session that expires while the app runs already goes through sign-out. The
+assumption that its proxy cookie is stale too is unproven; the cost if it is wrong is a proxy re-login that the app has
+no screen for, so the user signs in to the proxy elsewhere first. Revisit it when the device check has been run.

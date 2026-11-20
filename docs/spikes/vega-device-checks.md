@@ -118,12 +118,13 @@ above saw no fresh-cache hit without the option. It does not rule out a cache th
 `If-None-Match` or `If-Modified-Since`. Heuristic freshness and 308 were not tried. Repeat on a stick before release,
 logging the conditional headers.
 
-**Cookies are not isolated.** Jellyfin itself uses no cookies, and the client never reads or sets one. But a reverse
+**Cookies are not isolated** (measured before #52 added the clear). Jellyfin itself uses no cookies, and the client never reads or sets one. But a reverse
 proxy in front of Jellyfin may keep its session in a cookie (Authelia, oauth2-proxy, Cloudflare Access and similar).
 That cookie is a credential. The native jar keeps it, sends it to every port on that host, and keeps it after sign-out
 and after a change of server. A service on another port of the same host can also push a cookie into requests to
 Jellyfin. Rule: no credential of this app may ever live in a cookie; cookie-based proxy auth is not isolated on Vega.
-Clearing the jar on sign-out and on a change of server is tracked in an issue.
+Since #52 the app asks the platform to empty the jar on sign-out and when a stored session is refused at launch; whether
+that works is the open check below.
 
 ## Open: does `fetch` cut a request when its signal aborts? (#143)
 
@@ -139,7 +140,8 @@ that never answers, abort its signal after a second, and look for the socket clo
 Sign-out calls `Networking.clearCookies(callback)` (`app/src/session/cookieJar.ts`). It exists in Vega's
 `react-native-kepler` (JS wrapper over `NativeNetworkingKepler.clearCookies`); the native side is not in the package
 sources and Amazon's docs do not mention it. To measure on a stick: have a synthetic server send `Set-Cookie`, confirm
-the next request carries it, sign out, and confirm the next request to that host (any port) does not. Also note what
+the next request carries it, sign out, and confirm the next request to that host (any port) does not. Repeat with a
+stored session the server refuses at launch (revoke its token on the server, relaunch): the jar is emptied there too. Also note what
 the callback reports (true when cookies were removed, false when there were none, on the iOS implementation) and that
 it answers within the 5 s deadline. If it does not clear, the limitation in `docs/known-limitations.md` stands as before.
 

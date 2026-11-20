@@ -35,8 +35,8 @@ export interface AppServiceOverrides {
   readonly native?: KeystoreNative | null;
   readonly transport?: RawTransport;
   readonly debugBuild?: boolean;
-  /** React Native's `Networking` (its cookie jar is emptied on sign-out); undefined here means the real one. */
-  readonly networking?: ClearsCookies;
+  /** React Native's `Networking` (its cookie jar is emptied on sign-out); null: absent; undefined: the real one. */
+  readonly networking?: ClearsCookies | null;
 }
 
 export function createAppServices(
@@ -59,7 +59,11 @@ export function createAppServices(
     holder,
     media,
     service: new SessionService(media, holder, repository, {
-      cookieJar: nativeCookieJar(overrides.networking ?? findNetworking()),
+      cookieJar: nativeCookieJar(
+        overrides.networking === undefined
+          ? findNetworking()
+          : (overrides.networking ?? undefined),
+      ),
     }),
   };
 }
