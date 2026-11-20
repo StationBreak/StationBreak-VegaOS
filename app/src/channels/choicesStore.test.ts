@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { ChoicesStore, choicesKey, type KeyValueStore } from "./choicesStore";
+import type { KeyValueStore } from "../storage/deviceStore";
+import { ChoicesStore, choicesKey } from "./choicesStore";
 import { encodeChoices, type ViewerChoices } from "./viewerChoices";
 
 // The real AsyncStorage is never touched: every store here is given a fake.

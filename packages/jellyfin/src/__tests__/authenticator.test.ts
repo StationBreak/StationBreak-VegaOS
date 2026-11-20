@@ -334,8 +334,11 @@ describe("resume and revoke", () => {
     const t = new Scripted();
     t.on(PROBE_URL, reply(200, publicInfo()));
     t.on(ME_URL, reply(200, JSON.stringify({ Id: "someoneelse" })));
-    const { auth } = build(t);
+    const { auth, api } = build(t);
+    const forget = jest.spyOn(api, "forget");
     expect(kindOf(await auth.resume(stored(secure())))).toBe("ServerMismatch");
+    expect(forget).toHaveBeenCalled();
+    expect(api.isCleared(forget.mock.calls[0][0])).toBe(false);
   });
 
   test("a revoked token is SessionExpired", async () => {
@@ -345,6 +348,27 @@ describe("resume and revoke", () => {
     const { auth } = build(t);
     expect(kindOf(await auth.resume(stored(secure())))).toBe("SessionExpired");
   });
+
+  test.each([
+    ["a server error", reply(500)],
+    ["an unreadable answer", reply(200, "not json")],
+    ["a timeout", { kind: "failure", why: "timeout" } as const],
+    ["a transport failure", { kind: "failure", why: "other" } as const],
+  ])(
+    "a resume whose Users/Me is %s forgets the binding it made",
+    async (_label, answer) => {
+      const t = new Scripted();
+      t.on(PROBE_URL, reply(200, publicInfo()));
+      t.on(ME_URL, answer);
+      const { auth, api } = build(t);
+      const forget = jest.spyOn(api, "forget");
+      const result = await auth.resume(stored(secure()));
+      expect(kindOf(result)).not.toBe("ok");
+      expect(forget).toHaveBeenCalled();
+      const forgotten = forget.mock.calls[0][0];
+      expect(api.isCleared(forgotten)).toBe(false);
+    },
+  );
 
   test("cleartext without confirmation sends nothing on resume", async () => {
     const t = new Scripted();

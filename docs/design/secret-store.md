@@ -1,0 +1,450 @@
+# Design: the session token in secure storage (issue #60)
+
+Owner decision (2026-11-12, #60): option 1. A small native turbo module over the OS keystore seals the session; the
+ciphertext lives in AsyncStorage. No plaintext token at rest, ever. Spike: `docs/spikes/vega-keystore.md` (PR #61).
+Revised after crew:security (CONCERN ×2) and crew:architecture (BLOCK, then CONCERN). Both PRs are labelled
+**unverified on device**.
+
+Reference (pinned `ea9c698`, read only, `git -C ../stationbreaktv show ea9c698:<path>`):
+
+- `data/settings/src/main/kotlin/tv/stationbreak/data/settings/keystore/BlobCodec.kt`
+- `data/settings/src/main/kotlin/tv/stationbreak/data/settings/keystore/KeystoreSecretStore.kt`
+- `data/settings/src/test/kotlin/tv/stationbreak/data/settings/keystore/BlobCodecTest.kt`
+- `core/domain/src/main/kotlin/tv/stationbreak/core/domain/SessionRepository.kt`
+- `core/domain/src/main/kotlin/tv/stationbreak/core/domain/SecretStore.kt`
+
+Native API: SDK 2.0.13986, `KeplerCryptoInterface` `keystore.idl` and `crypto.idl`.
+
+## 0. Two PRs
+
+**PR A: pure TypeScript, CI-tested, coded first.**
+
+- core `SessionRepository` and `storedSessionCodec`, plus the keyless `DeviceIdStore` port;
+- `JellyfinMediaServer.forget(session)` (over `ApiClient.forget`);
+- the `SessionService` changes and guards;
+- the device-store move and device-ID persistence;
+- the App restore flow;
+- the composition root;
+- the session store factory, the TS `KeystoreSessionStore`, `BlobCodec`, the native wrapper and the TS contract file,
+  all tested against a fake module;
+- all their tests.
+
+In production the module is absent, so the factory picks the fallback. That is today's behaviour: a restart signs out.
+
+**PR B: native.**
+
+- `native/keystore/` (C++);
+- the C++ side of the contract test;
+- the pack script and the tarball;
+- the packaging tripwires;
+- `docs/native-keystore.md`;
+- `native/` added to the root `.eslintrc` `ignorePatterns` and to `.prettierignore`.
+
+## 1. Stores
+
+- **The port** is `packages/core/src/ports/secretStore.ts`, the reference `SecretStore`, already in core. It is
+  unchanged.
+- **The plain device store** is `deviceStore()`, `DEVICE_STORE`, `KeyValueStore` and the lazy, guarded AsyncStorage
+  load (#120, #121). They move from `channels/choicesStore.ts` to `app/src/storage/deviceStore.ts`. There is no
+  re-export shim: `choicesStore.ts`, `tracks/deviceTrackChoiceStore.ts`, `channels/choicesStore.test.ts` and
+  `tracks/deviceTrackChoiceStore.test.ts` import from the new path, and the `choicesStore.missing` and `.present`
+  tests update their mock paths.
+- **The device ID** goes in `DEVICE_STORE` in plain text. It is not a secret; it names the device (ADR-0006).
+  `StoredDeviceIdProvider` (core) takes a narrower, keyless port, `DeviceIdStore`, with `loadDeviceId()` and
+  `saveDeviceId(id)`, declared in `ports/deviceId.ts`. Its method names differ, so a `SecretStore` never satisfies it.
+  The core tests pass an in-memory `DeviceIdStore`. The app passes `deviceIdStore(DEVICE_STORE)`, which reads and
+  writes one key only, `stationbreak.device_id`. The ID comes from `crypto.getRandomValues` where the runtime has it.
+  Otherwise it is `Math.random`, as `randomUuid` already does; whether Hermes on a stick has it is device check 11. So
+  the sealed store holds one key, `session`. The device ID never waits on the
+  keystore, and a keystore fault never loses it. `memoryDeviceIds()` stops being the default of
+  `createMediaServer`, whose `deviceIds` parameter becomes required.
+- **The session store** comes from `createSessionStore(nativeOrNull, kv)` in `app/src/keystore/index.ts`, one
+  factory. Its first call decides between keystore and fallback (§4).
+- **Composition root:** `app/src/composition.ts` `createAppServices()` is the one place that wires `DEVICE_STORE`,
+  the device ID provider, `createMediaServer(transport, deviceIds)`, the session store, `SessionRepository`,
+  `SessionHolder` and `SessionService`. `App.tsx` calls it once, from `useMemo`. A test checks that the production
+  wiring uses neither `InMemorySecretStore` nor `memoryDeviceIds`.
+
+## 2. Blob format (`BlobCodec.kt`, unchanged) and store rules (`KeystoreSecretStore.kt`)
+
+- **Blob:** `[1][12][iv][ciphertext + 16-byte tag]`. Decode refuses a wrong version, a wrong IV length, or fewer than
+  30 bytes.
+- **AAD:** `[1][12]` + UTF-8 of `"session"`.
+- **Storage key:** `stationbreak.secret.` + the lowercase hex SHA-256 of `"session"`, a constant tested against
+  Node's `crypto`. Any other key fails. The value is base64.
+- **Where:** `app/src/keystore/blobCodec.ts`, with every `BlobCodecTest` case ported.
+- **The IV** comes only from native code: a fresh random 96-bit IV for every seal, from `ICrypto.getRandom(12)`, never
+  reused or derived (PR B). If it fails, the seal fails and nothing is
+  written.
+
+The rules:
+
+- `save` on a missing key deletes the old blob, then creates the key.
+- A key that is not ours is a key fault.
+- `load` with no blob returns none and never touches the key.
+- A key fault deletes the key and the blob.
+- A blob fault, only while decrypting, deletes the blob.
+- Anything else is transient and deletes nothing.
+- `clear` is `removeItem`. If that fails, it also calls `deleteKey()`, so the leftover blob can't be opened.
+
+**One serialisation chain.** The store has no chain of its own. Its only caller is `SessionRepository`, which runs
+store calls one at a time. The composition root gives the store to nothing else.
+
+**Timeouts.** The TS wrapper races every native call against `NATIVE_TIMEOUT_MS`. Device check 9 sets the value; a
+placeholder is used until then. A timeout is `failed`. A late result is ignored.
+
+## 3. Sessions
+
+`SessionRepository` is ported to core (`packages/core/src/ports/sessionRepository.ts`, exported from the index), with
+tests from `SessionRepositoryTest`. It holds no session; `SessionHolder` does.
+
+```ts
+type PersistOutcome = "saved" | "notSaved" | "skipped";
+class SessionRepository {
+  constructor(store: SecretStore, server: MediaServer);
+  /**
+   * Skipped when the session has an acknowledgement, when checkCleartext(address, null) !== null, or when stillWanted()
+   * is false at write time. `previous` is the stored session it may have replaced (after any write attempt, even a
+   * failed one, since the old blob may be gone), when that has a different token.
+   */
+  save(session: Session, stillWanted: () => boolean): Promise<{ outcome: PersistOutcome; previous: StoredSession | null }>;
+  /** The load runs on the chain, `resume` runs off it, then the guarded write-back or clear goes back on it. */
+  restore(stillWanted: () => boolean): Promise<RestoreOutcome>; // Restored | SignedOut | Rejected | Unavailable
+  /** Unguarded, on the chain. Returns the stored session it removed: read, or else the last one read or written. */
+  clear(): Promise<{ previous: StoredSession | null; cleared: boolean }>;
+}
+```
+
+**One codec:** `packages/core/src/model/storedSessionCodec.ts`, `encodeStoredSession` and `decodeStoredSession`,
+version 1. The JSON fields are `version`, `userId`, `token`, `serverId` and `address` (`encodeStoredAddress`).
+
+- `encodeStoredSession` is the single place in core or app allowed to call `token.reveal()` for sealing. A test scans
+  `packages/core/src` and `app/src` for `.reveal()` outside it and the Jellyfin request code.
+- `decodeStoredSession` rebuilds the session through `decodeStoredAddress` and `checkServerAddress`, plus the
+  `userId`, `serverId` and `AccessToken` constructors, which refuse anything they would refuse from a server. It also
+  refuses any other version.
+- An authenticated payload that fails to decode is a **blob fault**: the repository clears it.
+- `JSON.stringify` is never applied to a `Session` or a `StoredSession`; their `toJSON` redacts.
+
+**Revoking what is replaced.** The repository reads the previous stored session, on the chain, before every `save`
+and `clear`. `SessionService` revokes a returned `previous` as `revokeStored(stored)`: `server.resume(stored)`, then
+`server.revoke(session)`, without waiting. If `resume` fails (expired, offline), there is nothing more it can do,
+which is the accepted residual. This covers:
+
+- a sign-out during a restore, where the clear returns the blob's session;
+- a different user signing in over a blob kept from a timed-out or offline restore.
+
+The same user on the same device is replaced by Jellyfin itself (ADR-0006), and the `previous` token check skips the
+revoke when the token is the same.
+
+The chain is held only across store calls, never across the `resume` network call.
+
+The departures from the reference:
+
+- no `AccountCache`, `verify` or `configured` address. `resume` checks the server ID (R1);
+- a session with an acknowledgement is not saved (an `http` sign-in lives in memory only; the owner can change this).
+  A wanted sign-in that may not be stored still replaces the stored session: the old blob is removed and its token
+  revoked. **Note for the owner (Phil, to confirm):** `http` to an address that needs no cleartext yes (a private LAN
+  address) IS sealed and stored, like `https`.
+
+The core comment at `mediaServer.ts:141` becomes "`SessionRepository.clear`, called by `SessionService.signOut`".
+
+**`resume` mints no token.** `packages/jellyfin/src/authenticator.ts:84-128`:
+
+- It probes `stored.address`, and refuses `ServerMismatch` on a different server ID or binding.
+- It builds a session from **`stored.token`**, `remember`s it, and calls `GET Users/Me` with it.
+- It refuses `ServerMismatch` on a different user, and otherwise returns a session with the same `stored.token`.
+
+So a restore superseded by anything other than sign-out drops its session without a revoke: the blob still holds the
+token for the next launch. A sign-out supersede is covered by the clear returning `previous`. A dropped restore calls
+`server.forget(session)`, a new `JellyfinMediaServer` method over `ApiClient.forget`, so its binding does not outlive
+it. In a release build,
+`tokenCallAllowed` is false (#46), so `resume` returns `TransportUnsafe`, which is not fatal: the blob is kept.
+
+### `SessionService`
+
+- **`repository` is a required constructor parameter.** A test helper, `inMemoryRepo()`
+  (`app/src/session/testing.ts`), serves the 11 test constructions: `attempts.test.ts` ×4, `client.test.ts` ×3,
+  `debugSignIn.test.ts`, `sessionHolder.test.ts`, `sessionService.test.ts` and `noStorage.test.ts`.
+- **Exactly one `holder.set`**, in a private `hold(session, attempt, onStale)`, used by both sign-in and restore.
+- **Save.** After `holder.set`, call `repo.save(session, () => holder.current() === session)`. A `saved` result is
+  recorded as `savedSession = session` only while that is still the held session. The trace words are `saved`,
+  `notsaved` and `skipped`. A returned `previous` is revoked with `revokeStored`.
+- **Restore.**
+  1. `attempt = ++this.attempt`.
+  2. Run `repo.restore(() => this.isCurrent(attempt))` under an overall deadline, `RESTORE_DEADLINE_MS`. When it
+     passes, the attempt is moved on and the result is `Unavailable`.
+  3. A `Restored` result goes through `hold(session, attempt, forgetOnly)`, never the sign-in path that revokes. If
+     the attempt is not current, or `holder.set` throws `SessionAlreadyHeld`, the session is dropped with
+     `server.forget` and no revoke. If it is held, it is marked `savedSession`, because it came from storage.
+- **Sign-out.** `signOut(): Promise<void>` never rejects:
+  1. `attempt++`, which supersedes an in-flight restore.
+  2. `dropped = holder.clear()`, synchronously.
+  3. `savedSession = null`.
+  4. `await Promise.allSettled([repo.clear().then(revokePreviousIfOther), dropped && server.revoke(dropped)])`
+     (`cleared: false` feeds the `signout:incomplete` trace). The
+     revoke of the held session does not wait for the clear. When the clear returns a stored session with another
+     token (a restore in flight, or a kept blob), it is revoked too.
+
+  If all of the clear, `deleteKey` and the revoke fail, that is an accepted residual (trace `signout:incomplete`): the
+  next launch may restore that session. A marker would need the same failed storage. Likewise, when a sign-in replaces
+  a stored session of another token but cannot remove its blob, the trace says `replace:incomplete`; that session is
+  revoked if its server can be reached; otherwise the next launch may restore it (accepted residual).
+- **`close()`** (unmount) drops the in-memory session and moves the attempt on. It revokes
+  only an **unsaved** session; a saved one stays for the next launch. If its save is still pending, the decision
+  waits for that save's outcome. The guard turns false at the drop, so either the blob was already written (no
+  revoke), or the save is skipped (revoke). Late sign-ins are still revoked.
+- **`reopen()`** only sets `closed = false`. Each mount restores, and under a double mount the first restore is
+  superseded and dropped.
+
+**Rewritten `attempts.test.ts` cases.**
+
+- "revokes and drops a session that is already held, once" becomes:
+  - "close revokes an unsaved held session, once";
+  - "close keeps a saved session (no revoke, blob kept)";
+  - "close during a pending save revokes only if the save was skipped".
+- "revokes a password sign-in that answers after the app went away", "holds nothing from a sign-in begun after it",
+  "after reopen takes sign-ins again" and "reopen does not revive an attempt that began before the close" keep their
+  meaning; only the constructor changes.
+
+### App (`App.tsx`, logic only)
+
+- **Startup.** The first screen is `{kind: "loading", progress: null, label: "Signing in..."}`. The existing loading
+  view shows the label text in place of its default; no style changes.
+- **When the restore ends:**
+  - `Restored` → `holder.set` → `watchSessions` → load, as now.
+  - Otherwise → `setScreen({kind: "signin"})`, but only if `mounted.current` and this restore is still the current
+    one (`restoreId`).
+- **A failed restore, offline or timed out included** (no user action), shows the normal sign-in screen with no
+  reason line, which keeps `SignInScreen.tsx` out of PR A. The blob is kept and the next launch retries. Owner
+  decision pending (Phil).
+- **Back on the failed-load screen** (`App.tsx:397`, a user action that lands on sign-in) signs out as it does today:
+  the blob is cleared and the token revoked. Owner decision pending (Phil). `leave.ts` is unchanged, and there is no
+  `dropSession`.
+
+Rollback or replay of an older blob is accepted as low risk: `resume` rejects a revoked token.
+
+## 4. Selection and fallback
+
+The first call decides:
+
+- the module is missing, or `available()` reports another contract version → fallback, plus the debug trace
+  `keystore:module-missing` written as `console.error` (in PR A, production always takes this branch);
+- `unavailable` → fallback. The debug trace names the reason: `no-keystore`, or `software-refused`;
+- `ok` → keystore.
+
+What gets cached:
+
+- Only those decisions are cached.
+- A `failed` or timed-out probe is not cached: that call fails, and the next call probes again.
+
+`available()` probes only `getMostSecurePrivateKeystore`.
+
+**`ACCEPT_SOFTWARE_KEYSTORE = false`** (fail closed, owner decision pending, Phil), enforced in both C++ and TS: the
+app takes the keystore only when `available()` says `ok` at level `tee`; an unknown level is traced `unknown-level`. On a stick with only a software
+keystore, **the feature is inert**: sessions stay in memory, as today, and the trace says `software-refused`.
+
+**Fallback:**
+
+- `load` always returns none and never reads AsyncStorage. `save` keeps no copy: the session lives only in
+  `SessionHolder`, as today (the `sessionHolder.ts` comment is updated to say so).
+- Only an explicit `save` (after a sign-in) or `clear` (after a sign-out) of the session key also calls `removeItem`
+  on the old ciphertext. That needs no key, and it stops an older session coming back.
+- A fallback decision, or a transient probe, never removes it on its own.
+- **Accepted residual:** any save or clear whose read failed and that has nothing known from this launch cannot revoke
+  the older session: a sign-in or sign-out on a fallback launch (it removes an older blob it cannot open), a save after
+  a probe that failed, and the not-storable and not-written branches of `save` in the same state. That token stays
+  valid until revoked on the server (Jellyfin tokens do not expire by default).
+- The device ID is unaffected; it lives in `DEVICE_STORE`.
+- Nothing is ever written in plain text.
+
+## 5. The native module (PR B; its TS side is in PR A)
+
+The module is built from the SDK `idl-turbo-module` template, with the spike's IDL imports. The key alias is a C++
+constant. The key is AES-256-GCM, with encrypt and decrypt purposes and `exportable(false)`. The Promise methods are:
+
+- `available()` → `{contract, status, level}`
+- `seal(plainB64, aadB64)`
+- `open(ivB64, ctB64, aadB64)`
+- `deleteKey()`
+
+**Software keystores:** `ACCEPT_SOFTWARE_KEYSTORE` is enforced in C++ on **every** getter call: in `available()`,
+`seal`, `open` and `deleteKey`, not only at selection. If `seal` returns `unavailable` mid-session (the keystore went
+away, or the level changed), the save is `notSaved`, the session stays in memory, and nothing is written. The blob is
+untouched unless it holds another token: then it is removed (best effort) and that session revoked, as for any write
+that fails over another session. Selection is not redone in that run.
+
+**Concurrency:** a C++ `std::mutex` serialises every entry point. In TS, the raced native promise gets a `.catch`, so a
+late rejection after a timeout is never unhandled. A late `seal` result after a timeout never reaches
+`kv.setItem`.
+
+**Contract:** one TS constants file, `app/src/keystore/keystoreContract.ts`, holds the contract version, the method
+names and the error codes. A PR B test greps `native/keystore/kepler/*.cpp|h` for the same version, method
+registrations and code strings. There is no generator.
+
+**Error surface:** each JSI entry point is one `try { ... } catch (...)`, covering argument checks and base64 too. It
+rejects with a fixed code only. The TS wrapper maps every rejection, thrown value or timeout to the result type, and
+never rethrows, logs or traces it. Plaintext vectors are zeroed in C++. Hermes strings cannot be zeroed, and that is
+accepted.
+
+| Code          | Raised for                                                                                       | Effect                       |
+| ------------- | ------------------------------------------------------------------------------------------------ | ---------------------------- |
+| `unavailable` | `NotSupportedError`, `NoSuchKeystoreError` or `SecurityError` from the getter; a refused software level | fallback                     |
+| `keyMissing`  | `keystore::NoSuchKeyError` from `getKey`                                                         | delete the key and the blob  |
+| `keyInvalid`  | our C++ spec check (not an `ISymmetricKey`, not AES-256, exportable)                             | delete the key and the blob  |
+| `badTag`      | the type that `decrypt` throws on a tag failure. The IDL declares none, so it is empty until device check 3 | delete the blob              |
+| `failed`      | everything else, and a timeout                                                                   | delete nothing; not cached   |
+
+**Packaging** (recorded now, built in PR B):
+
+- `scripts/pack-keystore.sh` (needs the SDK) builds Debug and Release native for aarch64, armv7 and x86_64.
+- It writes the stable file `app/vendor/stationbreak-keystore.tgz`, which is **checked in**, because CI has no SDK.
+  `app/package.json` takes it as `file:vendor/stationbreak-keystore.tgz`, and every build autolinks it.
+- **The manifest inside it (`BUILD.json`):**
+  - the SDK version;
+  - a builder label, generic and never a person's name;
+  - the contract version;
+  - `sourceSha256`: SHA-256 over the sorted `git ls-files native/keystore app/src/keystore/keystoreContract.ts`, each
+    as `path\0` plus its content with LF line endings.
+- **CI checks with no SDK** (an app Jest test that reads the tarball and `node_modules/@stationbreak/keystore`):
+  - `sourceSha256` equals the hash of the committed files;
+  - the tarball lists `libStationBreakKeystore.so` for each of the three arches;
+  - the lock entry has `integrity`;
+  - `package.json` and the lock name the same file;
+  - the tarball's `package.json` has no `preinstall`, `install`, `postinstall` or `prepare` script;
+  - the tarball is at most **3 MB**.
+- **`npm ci`** only unpacks the tarball. The app imports none of its JS, so Jest and typecheck don't depend on it.
+- **Supply chain:**
+  - `app/vendor/stationbreak-keystore.sha256` is committed. It lists the SHA-256 of the tarball and of each `.so`
+    inside it.
+  - CI checks that the lock's `integrity` equals the tarball's actual sha512, and that both match the `.sha256` file.
+  - The tarball's `package.json` may have no `bin`, `dependencies` or `optionalDependencies`, and the tarball has no
+    root `binding.gyp`.
+  - Before a release, the tarball is rebuilt on a second machine and compared. If it differs, the release records "not
+    reproducible".
+  - The PR proposes `CODEOWNERS` for `app/vendor/**`, `native/**` and `scripts/pack-keystore.sh`. The owner sets
+    branch protection; no repo settings are changed. Signing is optional and not planned.
+- **Residual:** the binary is built on a workstation. The hash proves the source is fresh, not where the binary came
+  from.
+
+## 6. Tests
+
+### Core
+
+- `sessionRepository.test.ts` (ported), plus:
+  - the guard is false at write time → no save, write-back or clear;
+  - an acknowledged session → `skipped`;
+  - the chain is not held during `resume`: a `clear` queued while `resume` is pending runs before it returns;
+  - `clear` runs after a queued save.
+- `storedSessionCodec.test.ts`:
+  - the round trip;
+  - each field refused: a bad address, a blank or unsafe token, bad IDs;
+  - another version → none;
+  - a malformed payload → none;
+  - the encoded text is the only `reveal` (the scan).
+- `sessionRepository.test.ts`, more:
+  - `save` and `clear` return `previous` when it has another token, and null when it has the same token;
+  - an undecodable payload is cleared as a blob fault;
+  - an address that needs a cleartext yes → `skipped`.
+- `deviceId.test.ts`: it moves to an in-memory `DeviceIdStore`, with the same cases.
+
+### `app/src/keystore/` (fake native module, fake `KeyValueStore`)
+
+- `BlobCodec` cases.
+- Store:
+  - the round trip;
+  - a missing key on save deletes the leftover first;
+  - a load with no blob makes no key call;
+  - a corrupt header → blob deleted;
+  - `badTag` → blob deleted;
+  - `keyMissing` or `keyInvalid` → key and blob deleted;
+  - `failed` deletes nothing;
+  - a refused seal or RNG → nothing written;
+  - a failed `removeItem` → `deleteKey`;
+  - no call throws;
+  - nothing stored contains the token, its base64 or its UTF-8 bytes.
+- **Native timeout:** a call that never settles → `failed` after `NATIVE_TIMEOUT_MS`. A late result is ignored: a
+  late `seal` never reaches `kv.setItem`, and a late rejection is caught.
+- `unavailable` from `seal` mid-session → `notSaved`, nothing written, the blob untouched unless it holds another
+  token (then removed, best effort, and that session revoked).
+- **Error leak:** a thrown `Error` whose message holds a synthetic token reaches no result, trace, console call or
+  storage call.
+- Selection:
+  - concurrent first calls decide once;
+  - a missing module or a contract mismatch → `console.error`;
+  - `failed` is not cached;
+  - `unavailable` is cached;
+  - `software-refused` is traced;
+  - the fallback never reads the blob;
+  - it removes the blob only on an explicit save or clear;
+  - a transient probe removes nothing;
+  - the fallback's `load` is always none, and its `save` keeps no copy;
+  - the device ID is untouched.
+
+### `sessionService.test.ts`
+
+- Save versus sign-out: a save has started, sign-out runs before it reaches the store, and no blob is left.
+- Sign-out, then an immediate new sign-in: only the new session is stored.
+- **Sign-out while a restore is in flight:** the restore holds and writes nothing, the clear removes the blob, and the
+  stored token is revoked once (through `revokeStored`).
+- **A different user signs in over a blob kept from an offline restore:** the previous stored token is revoked once.
+  The same user, with the same token, causes no revoke.
+- A dropped restore calls `server.forget`.
+- The revoke starts before the clear settles (a clear that never settles still sees the revoke called); the revoke
+  still runs when the clear fails.
+- Clear and revoke both fail → `signout:incomplete`, and no retry.
+- A superseded restore (a sign-in, demo data, `close`, or after `resume` returned but before `hold`)
+  writes, clears, holds and revokes nothing. It is tested for the write-back, the unreadable clear, and the expiry and
+  mismatch clears. A revoke spy fails the test if the path goes through `store()`.
+- A restore that meets `SessionAlreadyHeld` → dropped and forgotten, no revoke.
+- There is exactly one `holder.set` call site (a source scan).
+- `RESTORE_DEADLINE_MS` passes → `Unavailable`, and a late `Restored` is dropped.
+- A double mount (`close` then `reopen`): only the second restore holds.
+- The rewritten `attempts.test.ts` close cases (§3).
+
+### Composition
+
+- Production wiring uses neither `InMemorySecretStore` nor `memoryDeviceIds`; the device ID goes to `DEVICE_STORE`.
+
+### App
+
+- `loading` with "Signing in..." while restore is pending, then sign-in, or the load.
+- No `setScreen` after an unmount or a superseded restore.
+- Back on the failed screen signs out (the blob is cleared).
+
+### `noStorage.test.ts`, exactly
+
+- **End-to-end:**
+  - It wires through `createAppServices`, with a fake native module (keystore path) and a spying fake `KeyValueStore`
+    in place of `DEVICE_STORE`.
+  - It signs in, loads, then runs `await service.signOut()`.
+  - The web-storage spies and the direct AsyncStorage mock are never called.
+  - Every value written to the fake `KeyValueStore` is free of the token, its base64 and its UTF-8 bytes. The device
+    ID entry is allowed.
+  - After sign-out the session key is gone.
+- **Source scan:**
+  - The scan (and the reveal scan) walks all of `app/src` except `types/` and the leftover `app/src/secrets/`, which
+    is excluded by name and never opened.
+  - The banned pattern still applies to all of them, except that the single file `storage/deviceStore.ts` may name
+    AsyncStorage.
+  - `keystore/` must not name it: it reaches storage only through the injected `kv`.
+
+## 7. Device-only checks for #60 (wait for Phil's go)
+
+1. `available()` on a stick, and the level (`tee` or `software`).
+2. Seal then open round-trips a synthetic blob.
+3. A flipped ciphertext byte and a changed AAD are refused, and **which exception type** `decrypt` throws (this fills
+   in `badTag`).
+4. The session restores across an app restart and a device reboot.
+5. After a reinstall: no key, or a restore that fails closed and clears.
+6. Sign-out, then a restart → sign-in, and no blob.
+7. A token revoked on the test server → cleared at the next launch.
+8. The test server offline at launch → sign-in, and the blob survives.
+9. The seal, open and probe times on the floor stick. **These set `NATIVE_TIMEOUT_MS` and check
+   `RESTORE_DEADLINE_MS`.**
+10. A Release vpkg has the module linked. A debug build of the same commit shows no `keystore:module-missing`.
+11. Whether `crypto.getRandomValues` exists on the stick's Hermes (for the device ID).
+12. **Non-export:** the key's exportability reads false, and an export attempt fails.
+13. **Cross-app isolation:** a second test app with another package ID cannot get the key by its alias.
+
+Synthetic or throwaway test-server data only. No token, URL or address is logged.

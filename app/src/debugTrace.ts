@@ -28,3 +28,12 @@ export function trace(stage: string, kind?: string, n?: number): void {
   const line = traceLine(__DEV__, stage, kind, n);
   if (line !== null) console.log(line);
 }
+
+/**
+ * The same line as `trace`, through `console.error`: for a packaging defect a debug build must not hide (the keystore
+ * module missing from the build, docs/design/secret-store.md §4). A release build prints nothing.
+ */
+export function traceError(stage: string, kind?: string): void {
+  const line = traceLine(__DEV__, stage, kind);
+  if (line !== null) console.error(line);
+}

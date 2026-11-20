@@ -3,8 +3,8 @@ import {
   createMediaServer,
   DEBUG_BUILD,
   debugClientOptions,
-  memoryDeviceIds,
 } from "./client";
+import { inMemoryRepo, memoryDeviceIds } from "./testing";
 import {
   FakeJellyfin,
   SYNTHETIC_PASSWORD,
@@ -24,11 +24,14 @@ describe("the app's transport wiring", () => {
     const fetchImpl = jest.fn(() =>
       Promise.reject(new TypeError("no network in tests")),
     );
+    const server = createMediaServer(
+      createAppTransport(fetchImpl as unknown as typeof fetch),
+      memoryDeviceIds(),
+    );
     const service = new SessionService(
-      createMediaServer(
-        createAppTransport(fetchImpl as unknown as typeof fetch),
-      ),
+      server,
       new SessionHolder(),
+      inMemoryRepo(server),
     );
     const outcome = await service.signIn({
       address: "https://media.example",
@@ -112,7 +115,11 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
     for (const address of ADDRESSES) {
       const fake = vega();
       const server = createMediaServer(fake, memoryDeviceIds(), false);
-      const service = new SessionService(server, new SessionHolder());
+      const service = new SessionService(
+        server,
+        new SessionHolder(),
+        inMemoryRepo(server),
+      );
       const outcome = await signInSayingYes(service, address);
       expect(outcome.ok).toBe(false);
       expect(passwordSent(fake)).toBe(false);
@@ -126,7 +133,7 @@ describe("the debug-only sign-in allowances (issue #46)", () => {
       const fake = vega();
       const server = createMediaServer(fake, memoryDeviceIds(), true);
       const holder = new SessionHolder();
-      const service = new SessionService(server, holder);
+      const service = new SessionService(server, holder, inMemoryRepo(server));
       const outcome = await signInSayingYes(service, address);
       const allowed = /^http:\/\/(10\.0\.2\.2|192\.168\.1\.20)(:|$)/.test(
         address,

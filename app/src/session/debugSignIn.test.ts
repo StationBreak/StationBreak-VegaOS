@@ -1,3 +1,4 @@
+import { inMemoryRepo } from "./testing";
 import {
   JellyfinMediaServer,
   type RawRequest,
@@ -35,7 +36,10 @@ function serviceFor(
     },
   });
   const holder = new SessionHolder();
-  return { holder, service: new SessionService(server, holder) };
+  return {
+    holder,
+    service: new SessionService(server, holder, inMemoryRepo(server)),
+  };
 }
 
 const vegaFetch = () =>

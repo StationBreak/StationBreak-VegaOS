@@ -1,3 +1,5 @@
+import { inMemoryRepo } from "./testing";
+import { InMemorySecretStore } from "@stationbreak/core";
 import {
   ok,
   serverAddress,
@@ -12,7 +14,11 @@ import {
 } from "@stationbreak/jellyfin";
 import { CLIENT_IDENTITY } from "./client";
 import { SessionHolder } from "./sessionHolder";
-import { SessionService, type SignInPolicy } from "./sessionService";
+import {
+  SessionService,
+  type SessionBindings,
+  type SignInPolicy,
+} from "./sessionService";
 import { watchSessions } from "./watchSessions";
 import {
   FakeJellyfin,
@@ -51,7 +57,7 @@ class Gated implements RawTransport {
   }
 }
 
-function setup() {
+function setup(store: InMemorySecretStore = new InMemorySecretStore()) {
   const transport = new Gated();
   const server = new JellyfinMediaServer(
     transport,
@@ -60,7 +66,11 @@ function setup() {
     { timeoutMs: 1000 },
   );
   const holder = new SessionHolder();
-  const service = new SessionService(server, holder);
+  const service = new SessionService(
+    server,
+    holder,
+    inMemoryRepo(server, store),
+  );
   const events = { sessions: 0, cleared: 0 };
   const stop = watchSessions(holder, service, {
     wanted: () => true,
@@ -159,9 +169,11 @@ describe("close", () => {
   });
 });
 
-describe("close signs out and can be undone", () => {
-  it("revokes and drops a session that is already held, once", async () => {
-    const { transport, holder, service } = setup();
+describe("close drops the session and can be undone", () => {
+  it("revokes and drops a held session that is not stored, once", async () => {
+    const store = new InMemorySecretStore();
+    store.failSave = true;
+    const { transport, holder, service } = setup(store);
     const pending = service.signIn(input);
     await transport.release();
     await pending;
@@ -170,6 +182,18 @@ describe("close signs out and can be undone", () => {
     await settleRevoke();
     expect(holder.current()).toBeNull();
     expect(logouts(transport)).toBe(1);
+  });
+
+  it("drops a stored session without revoking it: the next launch restores it (issue #60)", async () => {
+    const { transport, holder, service } = setup();
+    const pending = service.signIn(input);
+    await transport.release();
+    await pending;
+    await settleRevoke();
+    service.close();
+    await settleRevoke();
+    expect(holder.current()).toBeNull();
+    expect(logouts(transport)).toBe(0);
   });
 
   it("after reopen takes sign-ins again (a cleanup followed by a mount)", async () => {
@@ -210,9 +234,9 @@ describe("a revoke that throws", () => {
         calls++;
         throw new Error("synchronous failure");
       },
-    } as unknown as MediaServer & SignInPolicy;
+    } as unknown as MediaServer & SignInPolicy & SessionBindings;
     const holder = new SessionHolder();
-    const service = new SessionService(stub, holder);
+    const service = new SessionService(stub, holder, inMemoryRepo(stub));
     holder.set(session);
     expect(() => service.signOut()).not.toThrow();
     await settleRevoke();
@@ -238,12 +262,12 @@ describe("a revoke that throws", () => {
         calls++;
         throw new Error("synchronous failure");
       },
-    } as unknown as MediaServer & SignInPolicy;
+    } as unknown as MediaServer & SignInPolicy & SessionBindings;
     const holder = new SessionHolder();
     holder.set = () => {
       throw new Error("cannot hold");
     };
-    const service = new SessionService(stub, holder);
+    const service = new SessionService(stub, holder, inMemoryRepo(stub));
     expect((await service.signIn(input)).ok).toBe(false);
     await settleRevoke();
     expect(calls).toBe(1);
@@ -279,9 +303,9 @@ describe("a Quick Connect that was cancelled after the package handed over a ses
         revoked.push(s);
         return Promise.resolve(ok(undefined));
       },
-    } as unknown as MediaServer & SignInPolicy;
+    } as unknown as MediaServer & SignInPolicy & SessionBindings;
     const holder = new SessionHolder();
-    const service = new SessionService(stub, holder);
+    const service = new SessionService(stub, holder, inMemoryRepo(stub));
     const run = service.quickConnect({ address: input.address }, () => {});
     // Let it reach the wait for the package's answer.
     await settleRevoke();

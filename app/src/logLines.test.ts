@@ -106,16 +106,33 @@ const REVIEWED: Record<string, string> = {
   '"signin:store", "refused"': "fixed words",
   '"signin:thrown", thrown instanceof Error ? thrown.name.toLowerCase() : typeof thrown':
     "an error's class name or a JavaScript type name",
+  // The session store and the session (issue #60): fixed words and enum kinds only, never a value or an error's text.
+  '"keystore:module-missing", "absent"': "fixed words (through traceError)",
+  '"keystore:module-missing", "contract"': "fixed words (through traceError)",
+  '"keystore:probe", "failed"': "fixed words",
+  '"keystore:unavailable", refusal(level)':
+    "a fixed word from `refusal`, which compares the level and never prints it",
+  '"keystore:ok", level === "tee" ? "tee" : "software"':
+    "fixed words chosen by comparing the level, which is never printed",
+  '"session:persist", outcome.toLowerCase()':
+    "a persist outcome (an enum of three fixed words)",
+  '"restore", "deadline"': "fixed words",
+  '"restore", "thrown"': "fixed words",
+  '"restore", outcome.kind.toLowerCase()':
+    "a restore outcome kind (an enum of four fixed words)",
+  '"signout:incomplete"': "a fixed word",
+  '"replace:incomplete"': "a fixed word",
 };
 
 /** The argument list of every `trace(` call in `text`, whitespace collapsed and a trailing comma dropped. */
 export function traceCalls(text: string): string[] {
   const out: string[] = [];
-  const re = /(^|[^.\w])trace\(/g;
+  // `traceError` prints through console.error, so its calls are reviewed the same way.
+  const re = /(^|[^.\w])trace(?:Error)?\(/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const before = text.slice(Math.max(0, m.index - 12), m.index + m[0].length);
-    if (/function\s+trace\($/.test(before)) continue;
+    if (/function\s+trace(?:Error)?\($/.test(before)) continue;
     let depth = 1;
     let i = m.index + m[0].length;
     let args = "";

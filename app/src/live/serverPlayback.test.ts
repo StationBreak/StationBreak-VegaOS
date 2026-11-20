@@ -1,3 +1,4 @@
+import { memoryDeviceIds } from "../session/testing";
 import {
   AccessToken,
   Codecs,
@@ -1017,7 +1018,7 @@ describe("a release build", () => {
     }) as unknown as typeof fetch;
     const server = createMediaServer(
       createAppTransport(fetchSpy, false),
-      undefined,
+      memoryDeviceIds(),
       false,
     );
     const source = new ServerPlaybackSource(

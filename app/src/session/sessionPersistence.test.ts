@@ -1,0 +1,716 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// Session persistence in SessionService (issue #60, docs/design/secret-store.md §3): save after sign-in, restore at
+// launch, the sign-out order, close, and every race the design names. The store is core's in-memory one with gates; the
+// server is the package client over the fake Jellyfin, with `resume`, `revoke` and `forget` spied on.
+
+declare const __dirname: string;
+const fs = jest.requireActual<{
+  readFileSync(file: string, encoding: "utf8"): string;
+}>("fs");
+const path = jest.requireActual<{ join(...parts: string[]): string }>("path");
+
+import {
+  AccessToken,
+  failure,
+  InMemorySecretStore,
+  ok,
+  serverAddress,
+  SessionRepository,
+  session as makeSession,
+  userId,
+  type MediaServerError,
+  type SecretStoreResult,
+  type Session,
+  type StoredSession,
+} from "@stationbreak/core";
+import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import { CLIENT_IDENTITY } from "./client";
+import { SessionHolder } from "./sessionHolder";
+import { SessionService } from "./sessionService";
+import {
+  FakeJellyfin,
+  SYNTHETIC_PASSWORD,
+  SYNTHETIC_TOKEN,
+  SYNTHETIC_USER,
+} from "../data/testing/fakeJellyfin";
+
+const KEY = SessionRepository.SESSION_KEY;
+const OLD_TOKEN = "synthetic-token-0000";
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+/** The in-memory store, with a gate in front of each kind of call. */
+class GatedStore extends InMemorySecretStore {
+  loadGate: Promise<void> | null = null;
+  saveGate: Promise<void> | null = null;
+  clearGate: Promise<void> | null = null;
+  failClear = false;
+
+  async load(key: string): Promise<SecretStoreResult<string | null>> {
+    if (this.loadGate !== null) await this.loadGate;
+    return super.load(key);
+  }
+
+  async save(key: string, value: string): Promise<SecretStoreResult<void>> {
+    if (this.saveGate !== null) await this.saveGate;
+    return super.save(key, value);
+  }
+
+  async clear(key: string): Promise<SecretStoreResult<void>> {
+    if (this.clearGate !== null) await this.clearGate;
+    if (this.failClear) return { kind: "failure" };
+    return super.clear(key);
+  }
+}
+
+function launch(
+  store = new GatedStore(),
+  options: { restoreDeadlineMs?: number } = {},
+) {
+  const fake = new FakeJellyfin();
+  const server = new JellyfinMediaServer(
+    fake,
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    CLIENT_IDENTITY,
+    { timeoutMs: 1000 },
+  );
+  const revoke = jest.spyOn(server, "revoke");
+  const forget = jest.spyOn(server, "forget");
+  const resume = jest.spyOn(server, "resume");
+  const holder = new SessionHolder();
+  const repository = new SessionRepository(store, server);
+  const service = new SessionService(server, holder, repository, options);
+  return {
+    fake,
+    server,
+    store,
+    holder,
+    repository,
+    service,
+    revoke,
+    forget,
+    resume,
+  };
+}
+
+const input = {
+  address: "https://media.example",
+  username: SYNTHETIC_USER,
+  password: SYNTHETIC_PASSWORD,
+};
+
+/** A session like the fake's, with another token: what an earlier launch (or another user) left in the store. */
+/** Another user on the same server, as a kept blob from an earlier launch would hold. Synthetic. */
+const OTHER_USER = userId("b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0");
+
+function olderSession(
+  like: Session,
+  token = OLD_TOKEN,
+  user = like.userId,
+): Session {
+  return makeSession(
+    user,
+    new AccessToken(token),
+    like.server,
+    like.address,
+    null,
+    false,
+  );
+}
+
+const timeout = { kind: "Timeout", causes: [] } as unknown as MediaServerError;
+const expired = {
+  kind: "SessionExpired",
+  causes: [],
+} as unknown as MediaServerError;
+
+/** Signs in on a first launch and returns the store it saved into. */
+async function storedByEarlierLaunch(): Promise<{
+  store: GatedStore;
+  session: Session;
+}> {
+  const first = launch();
+  expect(await first.service.signIn(input)).toEqual({ ok: true });
+  await settle();
+  const session = first.holder.current();
+  if (session === null) throw new Error("setup");
+  expect(first.store.snapshot().has(KEY)).toBe(true);
+  return { store: first.store, session };
+}
+
+describe("save after sign-in", () => {
+  it("stores the session once the sign-in is held", async () => {
+    const { service, store } = launch();
+    expect(await service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    expect(store.snapshot().get(KEY)).toContain(SYNTHETIC_TOKEN);
+  });
+
+  it("a save that started, then a sign-out before it reached the store, leaves no blob", async () => {
+    const { service, store } = launch();
+    const gate = deferred();
+    store.loadGate = gate.promise; // the save reads the previous session first: held here
+    await service.signIn(input);
+    const out = service.signOut();
+    store.loadGate = null;
+    gate.resolve();
+    await out;
+    await settle();
+    expect(store.snapshot().has(KEY)).toBe(false);
+  });
+
+  it("sign-out then an immediate new sign-in stores only the new session", async () => {
+    const { service, store, holder } = launch();
+    await service.signIn(input);
+    const out = service.signOut();
+    expect(await service.signIn(input)).toEqual({ ok: true });
+    await out;
+    await settle();
+    expect(holder.current()).not.toBeNull();
+    expect(store.snapshot().get(KEY)).toContain(SYNTHETIC_TOKEN);
+  });
+
+  it("a different user signing in over a blob kept from an offline restore revokes the old token once", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const repository = new SessionRepository(store, {
+      resume: () => Promise.resolve(failure(timeout)),
+    });
+    await repository.clear();
+    await repository.save(
+      olderSession(session, OLD_TOKEN, OTHER_USER),
+      () => true,
+    );
+
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(timeout));
+    expect(await next.service.restore()).toBe(false);
+    expect(store.snapshot().get(KEY)).toContain(OLD_TOKEN);
+
+    // revokeStored: resume the replaced session, then revoke it.
+    next.resume.mockImplementation(async (stored: StoredSession) =>
+      ok(olderSession(session, stored.token.reveal(), stored.userId)),
+    );
+    next.revoke.mockResolvedValue(ok(undefined));
+    expect(await next.service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    expect(store.snapshot().get(KEY)).toContain(SYNTHETIC_TOKEN);
+    expect(next.revoke.mock.calls[0]?.[0].userId.value).toBe(OTHER_USER.value);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(
+      next.revoke.mock.calls[0][0].token.equals(new AccessToken(OLD_TOKEN)),
+    ).toBe(true);
+  });
+
+  it("a sign-in whose save fails after the old blob is gone still revokes the old token", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const repository = new SessionRepository(store, {
+      resume: () => Promise.resolve(failure(timeout)),
+    });
+    await repository.clear();
+    await repository.save(olderSession(session), () => true);
+
+    const next = launch(store);
+    // A store that removes the old blob and then fails the write (a key fault, a store that keeps nothing).
+    store.save = async (key: string) => {
+      await InMemorySecretStore.prototype.clear.call(store, key);
+      return { kind: "failure" };
+    };
+    next.resume.mockImplementation(async (stored: StoredSession) =>
+      ok(olderSession(session, stored.token.reveal())),
+    );
+    next.revoke.mockResolvedValue(ok(undefined));
+    expect(await next.service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    expect(store.snapshot().has(KEY)).toBe(false);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(
+      next.revoke.mock.calls[0][0].token.equals(new AccessToken(OLD_TOKEN)),
+    ).toBe(true);
+  });
+
+  it("a sign-in that needs a cleartext yes (never stored) over a kept blob removes it and revokes it once", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const repository = new SessionRepository(store, {
+      resume: () => Promise.resolve(failure(timeout)),
+    });
+    await repository.clear();
+    await repository.save(
+      olderSession(session, OLD_TOKEN, OTHER_USER),
+      () => true,
+    );
+
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(timeout));
+    expect(await next.service.restore()).toBe(false);
+    next.resume.mockImplementation(async (stored: StoredSession) =>
+      ok(olderSession(session, stored.token.reveal(), stored.userId)),
+    );
+    next.revoke.mockResolvedValue(ok(undefined));
+    const http = { ...input, address: "http://media.example:8096" };
+    const first = await next.service.signIn(http);
+    if (first.ok) throw new Error("setup: a yes is needed");
+    const second = await next.service.signIn({
+      ...http,
+      cleartextConfirmation: first.cleartext,
+    });
+    expect(second).toEqual({ ok: true });
+    await settle();
+    expect(next.holder.current()).not.toBeNull();
+    expect(store.snapshot().has(KEY)).toBe(false);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(
+      next.revoke.mock.calls[0][0].token.equals(new AccessToken(OLD_TOKEN)),
+    ).toBe(true);
+  });
+
+  it("a failed save whose removal of another token's blob also fails: replace:incomplete, one resume and revoke of the old token", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const repository = new SessionRepository(store, {
+      resume: () => Promise.resolve(failure(timeout)),
+    });
+    await repository.clear();
+    await repository.save(
+      olderSession(session, OLD_TOKEN, OTHER_USER),
+      () => true,
+    );
+
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(timeout));
+    expect(await next.service.restore()).toBe(false);
+    next.resume.mockClear();
+    next.resume.mockImplementation(async (stored: StoredSession) =>
+      ok(olderSession(session, stored.token.reveal(), stored.userId)),
+    );
+    next.revoke.mockResolvedValue(ok(undefined));
+    store.failSave = true;
+    store.failClear = true;
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      expect(await next.service.signIn(input)).toEqual({ ok: true });
+      await settle();
+      expect(log).toHaveBeenCalledWith("[sb-debug] replace:incomplete");
+    } finally {
+      log.mockRestore();
+    }
+    expect(store.snapshot().get(KEY)).toContain(OLD_TOKEN);
+    const oldToken = new AccessToken(OLD_TOKEN);
+    expect(
+      next.resume.mock.calls.filter(([s]) => s.token.equals(oldToken)),
+    ).toHaveLength(1);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(next.revoke.mock.calls[0][0].token.equals(oldToken)).toBe(true);
+  });
+
+  it("the same user with the same token causes no revoke", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(timeout));
+    await next.service.restore();
+    await next.service.signIn(input);
+    await settle();
+    expect(next.revoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("sign-out", () => {
+  it("clears the holder synchronously, then the store, and revokes the dropped token", async () => {
+    const { service, holder, store, fake } = launch();
+    await service.signIn(input);
+    await settle();
+    const out = service.signOut();
+    expect(holder.current()).toBeNull();
+    await out;
+    await settle();
+    expect(store.snapshot().has(KEY)).toBe(false);
+    expect(fake.paths.filter((p) => p === "/Sessions/Logout")).toHaveLength(1);
+  });
+
+  it("the revoke does not wait for the clear", async () => {
+    const { service, store, revoke } = launch();
+    await service.signIn(input);
+    await settle();
+    store.clearGate = new Promise(() => undefined); // never settles
+    service.signOut();
+    await settle();
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("the revoke still runs when the clear fails", async () => {
+    const { service, store, revoke } = launch();
+    await service.signIn(input);
+    await settle();
+    store.failClear = true;
+    await service.signOut();
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed clear and a failed revoke are traced as incomplete, and nothing is retried", async () => {
+    const { service, store, revoke } = launch();
+    await service.signIn(input);
+    await settle();
+    store.failClear = true;
+    revoke.mockResolvedValue(failure(timeout));
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      await service.signOut();
+      await settle();
+      expect(log).toHaveBeenCalledWith("[sb-debug] signout:incomplete");
+      expect(revoke).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("never rejects, even when the store throws", async () => {
+    const { service, store } = launch();
+    await service.signIn(input);
+    await settle();
+    store.clear = () => Promise.reject(new Error("synthetic"));
+    await expect(service.signOut()).resolves.toBeUndefined();
+  });
+
+  it("during a restore: the restore holds and writes nothing, the blob is cleared, and its token revoked once", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const next = launch(store);
+    const gate = deferred<void>();
+    next.resume.mockImplementationOnce(async () => {
+      await gate.promise;
+      return ok(session);
+    });
+    next.resume.mockImplementation(async () => ok(session));
+    next.revoke.mockResolvedValue(ok(undefined));
+    const restoring = next.service.restore();
+    await settle();
+    const out = next.service.signOut();
+    gate.resolve();
+    expect(await restoring).toBe(false);
+    await out;
+    await settle();
+    expect(next.holder.current()).toBeNull();
+    expect(store.snapshot().has(KEY)).toBe(false);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("restore", () => {
+  it("holds a confirmed stored session", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    expect(await next.service.restore()).toBe(true);
+    expect(next.holder.current()).not.toBeNull();
+  });
+
+  it("an offline restore keeps the blob and holds nothing", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(timeout));
+    expect(await next.service.restore()).toBe(false);
+    expect(next.holder.current()).toBeNull();
+    expect(store.snapshot().has(KEY)).toBe(true);
+  });
+
+  it("an expired stored session is cleared", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(expired));
+    expect(await next.service.restore()).toBe(false);
+    expect(store.snapshot().has(KEY)).toBe(false);
+  });
+
+  describe("superseded", () => {
+    async function superseded(
+      act: (next: ReturnType<typeof launch>) => void,
+      answer: (session: Session) => ReturnType<JellyfinMediaServer["resume"]>,
+      seed?: (store: GatedStore) => Promise<void>,
+    ) {
+      const { store, session } = await storedByEarlierLaunch();
+      if (seed !== undefined) await seed(store);
+      const next = launch(store);
+      const before = new Map(store.snapshot());
+      const gate = deferred<void>();
+      next.resume.mockImplementationOnce(async () => {
+        await gate.promise;
+        return answer(session);
+      });
+      const restoring = next.service.restore();
+      await settle();
+      act(next);
+      gate.resolve();
+      expect(await restoring).toBe(false);
+      await settle();
+      return { next, store, before, session };
+    }
+
+    const acts: [string, (n: ReturnType<typeof launch>) => void][] = [
+      ["demo data", (n) => n.service.abandonAttempts()],
+      ["close", (n) => n.service.close()],
+      [
+        "a sign-in",
+        (n) => {
+          n.service.signIn(input);
+        },
+      ],
+    ];
+
+    it.each(acts)(
+      "by %s: an expired answer clears nothing",
+      async (_label, act) => {
+        const { next, store } = await superseded(act, async () =>
+          failure(expired),
+        );
+        expect(store.snapshot().has(KEY)).toBe(true);
+        expect(next.revoke).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(acts.slice(0, 2))(
+      "by %s: a confirmed answer is dropped, forgotten, never held or revoked, and writes nothing",
+      async (_label, act) => {
+        const { next, store, before, session } = await superseded(
+          act,
+          async (s) => ok(s),
+        );
+        expect(next.holder.current()).toBeNull();
+        expect(next.revoke).not.toHaveBeenCalled();
+        expect(next.forget).toHaveBeenCalledWith(session);
+        expect(store.snapshot()).toEqual(before);
+      },
+    );
+
+    it("by a sign-in: a confirmed answer is forgotten and not revoked; the sign-in's session is held", async () => {
+      const { next, session } = await superseded(
+        (n) => {
+          n.service.signIn(input);
+        },
+        async (s) => ok(s),
+      );
+      await settle();
+      expect(next.forget).toHaveBeenCalledWith(session);
+      expect(next.revoke).not.toHaveBeenCalledWith(session);
+      expect(next.holder.current()).not.toBe(session);
+      expect(next.holder.current()).not.toBeNull();
+    });
+
+    it.each(acts.slice(0, 2))(
+      "by %s: an answer with an upgraded address writes nothing back",
+      async (_label, act) => {
+        const { store, before } = await superseded(act, async (s) =>
+          ok(
+            makeSession(
+              s.userId,
+              s.token,
+              s.server,
+              serverAddress("Https", "upgraded.example", 443),
+              null,
+              false,
+            ),
+          ),
+        );
+        expect(store.snapshot()).toEqual(before);
+      },
+    );
+
+    it("by demo data: an unreadable blob is not cleared", async () => {
+      const store = new GatedStore();
+      await store.save(KEY, "{ not json");
+      const next = launch(store);
+      const gate = deferred();
+      store.loadGate = gate.promise;
+      const restoring = next.service.restore();
+      next.service.abandonAttempts();
+      store.loadGate = null;
+      gate.resolve();
+      expect(await restoring).toBe(false);
+      expect(store.snapshot().get(KEY)).toBe("{ not json");
+    });
+
+    it("after resume answered but before it is held: dropped and forgotten, not revoked", async () => {
+      const { store, session } = await storedByEarlierLaunch();
+      const next = launch(store);
+      next.resume.mockImplementationOnce(async () => {
+        next.service.abandonAttempts();
+        return ok(session);
+      });
+      expect(await next.service.restore()).toBe(false);
+      expect(next.holder.current()).toBeNull();
+      expect(next.revoke).not.toHaveBeenCalled();
+      expect(next.forget).toHaveBeenCalledWith(session);
+    });
+  });
+
+  it("a session already held: the restored one is dropped and forgotten, not revoked", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const next = launch(store);
+    const held = olderSession(session, "synthetic-token-0002");
+    next.holder.set(held);
+    next.resume.mockResolvedValueOnce(ok(session));
+    expect(await next.service.restore()).toBe(false);
+    expect(next.holder.current()).toBe(held);
+    expect(next.revoke).not.toHaveBeenCalled();
+    expect(next.forget).toHaveBeenCalledWith(session);
+  });
+
+  it("past its deadline: no session, and a late answer is forgotten, not held", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const next = launch(store, { restoreDeadlineMs: 5 });
+    const gate = deferred<void>();
+    next.resume.mockImplementationOnce(async () => {
+      await gate.promise;
+      return ok(session);
+    });
+    expect(await next.service.restore()).toBe(false);
+    gate.resolve();
+    await settle();
+    expect(next.holder.current()).toBeNull();
+    expect(next.forget).toHaveBeenCalledWith(session);
+    expect(next.revoke).not.toHaveBeenCalled();
+    expect(store.snapshot().has(KEY)).toBe(true);
+  });
+
+  it("a stale restore that finishes after the winning one holds the same token does not unbind it", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    const gate = deferred<void>();
+    const real = JellyfinMediaServer.prototype.resume;
+    next.resume.mockImplementationOnce(async function (
+      this: JellyfinMediaServer,
+      stored: StoredSession,
+    ) {
+      await gate.promise;
+      return real.call(next.server, stored);
+    });
+    const first = next.service.restore();
+    next.service.close();
+    next.service.reopen();
+    expect(await next.service.restore()).toBe(true);
+    const held = next.holder.current();
+    gate.resolve();
+    expect(await first).toBe(false);
+    expect(next.holder.current()).toBe(held);
+    expect(next.forget).not.toHaveBeenCalled();
+    // The held session is still bound: its token call goes straight out, with no fresh server check first.
+    const probesBefore = next.fake.paths.filter(
+      (p) => p === "/System/Info/Public",
+    ).length;
+    if (held === null) throw new Error("setup");
+    await next.server.libraries(held);
+    expect(
+      next.fake.paths.filter((p) => p === "/System/Info/Public").length,
+    ).toBe(probesBefore);
+  });
+
+  it("a session already held with the same token: the restored one is dropped without unbinding it", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const next = launch(store);
+    const held = olderSession(session, SYNTHETIC_TOKEN);
+    next.holder.set(held);
+    next.resume.mockResolvedValueOnce(ok(session));
+    expect(await next.service.restore()).toBe(false);
+    expect(next.holder.current()).toBe(held);
+    expect(next.forget).not.toHaveBeenCalled();
+    expect(next.revoke).not.toHaveBeenCalled();
+  });
+
+  it("a subscriber that closes the service inside the restore's hold notification: no revoke, blob kept", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.holder.subscribe((s) => {
+      if (s !== null) next.service.close();
+    });
+    await next.service.restore();
+    await settle();
+    expect(next.holder.current()).toBeNull();
+    expect(next.revoke).not.toHaveBeenCalled();
+    expect(store.snapshot().has(KEY)).toBe(true);
+  });
+
+  it("a double mount (close, reopen): only the second restore holds", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    const first = next.service.restore();
+    next.service.close();
+    next.service.reopen();
+    const second = next.service.restore();
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(next.holder.current()).not.toBeNull();
+    expect(next.revoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("close", () => {
+  it("revokes an unsaved held session, once", async () => {
+    const { service, store, revoke } = launch();
+    store.failSave = true;
+    await service.signIn(input);
+    await settle();
+    service.close();
+    await settle();
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a saved session: no revoke, blob kept", async () => {
+    const { service, store, revoke } = launch();
+    await service.signIn(input);
+    await settle();
+    service.close();
+    await settle();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(store.snapshot().has(KEY)).toBe(true);
+  });
+
+  it("keeps a restored session: no revoke", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    await next.service.restore();
+    next.service.close();
+    await settle();
+    expect(next.revoke).not.toHaveBeenCalled();
+  });
+
+  it("during a save that already passed its guard: the save lands and nothing is revoked", async () => {
+    const { service, store, revoke } = launch();
+    const gate = deferred();
+    store.saveGate = gate.promise;
+    await service.signIn(input);
+    await settle();
+    service.close();
+    store.saveGate = null;
+    gate.resolve();
+    await settle();
+    expect(store.snapshot().has(KEY)).toBe(true);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("during a save that has not reached its guard: the save is skipped and the session revoked", async () => {
+    const { service, store, revoke } = launch();
+    const gate = deferred();
+    store.loadGate = gate.promise;
+    await service.signIn(input);
+    service.close();
+    store.loadGate = null;
+    gate.resolve();
+    await settle();
+    expect(store.snapshot().has(KEY)).toBe(false);
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("there is exactly one holder.set call in SessionService", () => {
+  const text = fs.readFileSync(
+    path.join(__dirname, "sessionService.ts"),
+    "utf8",
+  );
+  expect(text.match(/holder\.set\(/g)).toHaveLength(1);
+});

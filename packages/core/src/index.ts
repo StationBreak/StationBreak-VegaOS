@@ -37,6 +37,9 @@ export * from "./ports/mediaServer";
 export * from "./ports/mediaServerError";
 export * from "./ports/serverResult";
 export * from "./ports/deviceId";
+export * from "./ports/secretStore";
+export * from "./ports/sessionRepository";
+export * from "./model/storedSessionCodec";
 export * from "./model/ids";
 export {
   isWhitespace,

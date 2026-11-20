@@ -417,6 +417,31 @@ describe("every port method reaches its call", () => {
   });
 });
 
+describe("forget (issue #60)", () => {
+  test("forget drops the binding, so the next token call verifies the server again", async () => {
+    const t = transport();
+    const { server, session } = await signedIn(t);
+    t.on(`${BASE}UserViews?userId=user0001`, reply(200, '{"Items":[]}'));
+    const probes = () =>
+      t.requests.filter((r) => new URL(r.url).pathname === `/${PROBE_ENDPOINT}`)
+        .length;
+
+    await server.libraries(session);
+    const boundProbes = probes();
+    server.forget(session);
+    await server.libraries(session);
+    expect(probes()).toBe(boundProbes + 1);
+  });
+
+  test("forget sends nothing", async () => {
+    const t = transport();
+    const { server, session } = await signedIn(t);
+    const before = t.requests.length;
+    server.forget(session);
+    expect(t.requests.length).toBe(before);
+  });
+});
+
 describe("arguments are passed on", () => {
   test("series and collections take the changed-since moment, and a stop carries its failed flag", async () => {
     const t = transport();

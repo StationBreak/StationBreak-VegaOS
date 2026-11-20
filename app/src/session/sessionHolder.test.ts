@@ -1,3 +1,4 @@
+import { inMemoryRepo } from "./testing";
 import {
   AccessToken,
   serverAddress,
@@ -59,6 +60,14 @@ describe("SessionHolder.set", () => {
     expect(holder.current()).toBe(s);
   });
 
+  it("clear returns the session it dropped, and null when there was none", async () => {
+    const holder = new SessionHolder();
+    const s = await oneSession();
+    holder.set(s);
+    expect(holder.clear()).toBe(s);
+    expect(holder.clear()).toBeNull();
+  });
+
   it("says nothing about a token in its error", () => {
     expect(new SessionAlreadyHeld().message).not.toContain(SYNTHETIC_TOKEN);
   });
@@ -74,7 +83,7 @@ describe("watchSessions", () => {
       { timeoutMs: 1000 },
     );
     const holder = new SessionHolder();
-    const service = new SessionService(server, holder);
+    const service = new SessionService(server, holder, inMemoryRepo(server));
     const events: string[] = [];
     let wanted = true;
     watchSessions(holder, service, {

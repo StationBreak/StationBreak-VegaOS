@@ -11,7 +11,7 @@ import {
   trackPreferences,
   type SubtitlePreference,
 } from "@stationbreak/core";
-import type { KeyValueStore } from "../channels/choicesStore";
+import type { KeyValueStore } from "../storage/deviceStore";
 import { DeviceTrackChoiceStore } from "./deviceTrackChoiceStore";
 
 // The real AsyncStorage is never touched: every store here is given a fake.
