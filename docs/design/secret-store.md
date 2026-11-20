@@ -25,7 +25,7 @@ Native API: SDK 2.0.13986, `KeplerCryptoInterface` `keystore.idl` and `crypto.id
 - the device-store move and device-ID persistence;
 - the App restore flow;
 - the composition root;
-- the session store factory, the TS `KeystoreSecretStore`, `BlobCodec`, the native wrapper and the TS contract file,
+- the session store factory, the TS `KeystoreSessionStore`, `BlobCodec`, the native wrapper and the TS contract file,
   all tested against a fake module;
 - all their tests.
 
@@ -58,7 +58,7 @@ In production the module is absent, so the factory picks the fallback. That is t
   the sealed store holds one key, `session`. The device ID never waits on the
   keystore, and a keystore fault never loses it. `memoryDeviceIds()` stops being the default of
   `createMediaServer`, whose `deviceIds` parameter becomes required.
-- **The session store** comes from `createSessionSecretStore(nativeOrNull, kv)` in `app/src/secrets/index.ts`, one
+- **The session store** comes from `createSessionStore(nativeOrNull, kv)` in `app/src/keystore/index.ts`, one
   factory. Its first call decides between keystore and fallback (§4).
 - **Composition root:** `app/src/composition.ts` `createAppServices()` is the one place that wires `DEVICE_STORE`,
   the device ID provider, `createMediaServer(transport, deviceIds)`, the session store, `SessionRepository`,
@@ -72,7 +72,7 @@ In production the module is absent, so the factory picks the fallback. That is t
 - **AAD:** `[1][12]` + UTF-8 of `"session"`.
 - **Storage key:** `stationbreak.secret.` + the lowercase hex SHA-256 of `"session"`, a constant tested against
   Node's `crypto`. Any other key fails. The value is base64.
-- **Where:** `app/src/secrets/blobCodec.ts`, with every `BlobCodecTest` case ported.
+- **Where:** `app/src/keystore/blobCodec.ts`, with every `BlobCodecTest` case ported.
 - **The IV** comes only from native code: `ICrypto.getRandom(12)`. If it fails, the seal fails and nothing is
   written.
 
@@ -264,7 +264,7 @@ untouched. Selection is not redone in that run.
 late rejection after a timeout is never unhandled. A late `seal` result after a timeout never reaches
 `kv.setItem`.
 
-**Contract:** one TS constants file, `app/src/secrets/keystoreContract.ts`, holds the contract version, the method
+**Contract:** one TS constants file, `app/src/keystore/keystoreContract.ts`, holds the contract version, the method
 names and the error codes. A PR B test greps `native/keystore/kepler/*.cpp|h` for the same version, method
 registrations and code strings. There is no generator.
 
@@ -290,7 +290,7 @@ accepted.
   - the SDK version;
   - a builder label, generic and never a person's name;
   - the contract version;
-  - `sourceSha256`: SHA-256 over the sorted `git ls-files native/keystore app/src/secrets/keystoreContract.ts`, each
+  - `sourceSha256`: SHA-256 over the sorted `git ls-files native/keystore app/src/keystore/keystoreContract.ts`, each
     as `path\0` plus its content with LF line endings.
 - **CI checks with no SDK** (an app Jest test that reads the tarball and `node_modules/@stationbreak/keystore`):
   - `sourceSha256` equals the hash of the committed files;
@@ -334,7 +334,7 @@ accepted.
   - an address that needs a cleartext yes → `skipped`.
 - `deviceId.test.ts`: it moves to an in-memory `DeviceIdStore`, with the same cases.
 
-### `app/src/secrets/` (fake native module, fake `KeyValueStore`)
+### `app/src/keystore/` (fake native module, fake `KeyValueStore`)
 
 - `BlobCodec` cases.
 - Store:
@@ -408,10 +408,10 @@ accepted.
     ID entry is allowed.
   - After sign-out the session key is gone.
 - **Source scan:**
-  - The roots become `session`, `signin`, `data`, `secrets` and `storage`, plus `App.tsx` and `composition.ts`.
+  - The roots become `session`, `signin`, `data`, `keystore` and `storage`, plus `App.tsx` and `composition.ts`.
   - The banned pattern still applies to all of them, except that the single file `storage/deviceStore.ts` may name
     AsyncStorage.
-  - `secrets/` must not name it: it reaches storage only through the injected `kv`.
+  - `keystore/` must not name it: it reaches storage only through the injected `kv`.
 
 ## 7. Device-only checks for #60 (wait for Phil's go)
 
