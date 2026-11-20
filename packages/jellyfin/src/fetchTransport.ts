@@ -326,7 +326,7 @@ export interface FetchTransportOptions {
  * "fix" that by reading an error message.
  *
  * On a following transport the answer's `Location` is always null (see `interpret`), so the probe's redirect adoption
- * (R9) can never happen: a redirect is `Redirected`. That fail-closed behaviour is intended, and a server that sits
+ * (R9) can never happen: a redirect is `Redirected`. That fail-closed behaviour is by design for now, and a server that sits
  * behind an http to https redirect fails to connect until it is given at its https address.
  *
  * The one implementation of [RawTransport]: `fetch` with redirects left alone, a whole-call timeout, and a cap on how

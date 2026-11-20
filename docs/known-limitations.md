@@ -46,3 +46,26 @@ it costs a proxy re-login that the app has no screen for; the user signs in to t
 refused because another server now answers at that address (`ServerMismatch`) is the case that most needs the clear.
 The app does not tell the two apart here: it chose not leaving a proxy credential behind over that availability cost.
 This is a decision for the owner to confirm; revisit it when the device check has been run.
+
+## A server behind an http to https redirect fails to connect (issue #46)
+
+On Vega the app's `fetch` follows every redirect itself and tells the app only the final answer, never the `Location` it
+was sent to. So the app cannot adopt a redirect the way the reference app does (a typed `http` address that redirects
+to `https`). It reads the final URL instead: any answer whose URL is missing, differs from the one asked for (another
+address or path, an explicit default port, a normalised path), carries `redirected: true`, or has an `X-Request-URL`
+header, is reported as "redirected" and the connection fails. This fails closed by design for now: the app would
+otherwise have to trust a hop it cannot see.
+
+What a user can do: type the server's final `https` address.
+
+This is a safety net, not a safety guarantee. The app notices a redirect only afterwards, so the platform has already
+sent the follow-up request when the connection is failed (for a sign-in POST a 307/308 forwards its body; the probe is a
+GET and has none). A chain that ends on exactly the URL asked for is not noticed at all, and the check rests on
+`response.url` being honest, which has been measured on the virtual device only. The probe sends no `Authorization`
+header and no secret the app sets, but the platform's cookie jar may attach a cookie to it (see the cookie section
+above), and a followed hop can carry that cookie before the failure is reported.
+
+For reviewers: what a followed redirect can still carry, what the transport contract protects and what it does not,
+and the measured facts behind the strip flag are in one place: `docs/spikes/vega-device-checks.md`, section "What the
+transport contract rests on (#46)". Release builds cannot sign in yet, and the choice of how they will is the owner's
+(issue #46).

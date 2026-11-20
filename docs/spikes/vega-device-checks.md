@@ -1,4 +1,4 @@
-# Vega Device Checks: Redirects and Hermes Regex
+# Vega Device Checks
 
 Run on 2026-11-11 on the **Vega Virtual Device** (Vega SDK 2.0.13986, Vega CLI 1.4.9, x86_64), using the SDK's
 `helloWorld` template (React Native 0.83, `@amazon-devices/react-native-kepler` 4.0). This is the emulator, not a Fire
@@ -34,15 +34,17 @@ redirect. Only the standard `Authorization` header is stripped, which is the Fet
 ### What this means
 
 - **`redirect: "manual"` is ignored.** The platform follows every redirect before JavaScript sees anything, so
-  `RawTransport.refusesRedirects` must stay false for the fetch transport. `ApiClient` keeps refusing to build, as
-  designed.
-- **The token in `Authorization` does not leave the origin on a redirect** (seen for a port change; scheme and host
-  changes are cross-origin too, by the same rule, but were not run). This holds only while the token is in the
-  standard header and nowhere else: never in a custom header, a query string or a cookie.
+  `RawTransport.refusesRedirects` must stay false for the fetch transport. `ApiClient` therefore refuses, per call and
+  with `TransportUnsafe`, whatever needs a transport that refuses redirects (password and Quick Connect sign-in).
+- **`Authorization` was dropped on a port change (round one) and a host change (round two).** A scheme change and an
+  A to B to C chain were not run, and on an A to B to A chain it was sent again at the last hop (the origin the token
+  belongs to). It holds only while the token is in the standard header: never in a custom header (one was kept), a
+  query string or a cookie. The one query-borne secret, the Quick Connect `Connect` code, is an accepted residual (see
+  the section below).
 - **A 307/308 forwards a POST body to the other origin.** The sign-in call (`AuthenticateByName`) puts the password in
   the body, so a server, or anything between, that answers sign-in with a 307 to another host receives the password.
   Other POST bodies (reports, playback info) hold item ids and positions, not secrets.
-- **A same-origin redirect keeps the header** (not tested here; it is the Fetch rule). Same origin means the same
+- **A same-origin redirect keeps the header** (not tested in the first round; the second round measured it: kept). Same origin means the same
   server, so this matches the redirect policy's intent only loosely: the policy also pins the subpath.
 
 What the transport may then rely on is a security decision, tracked in an issue. It is not settled by this spike.
@@ -144,4 +146,93 @@ the next request carries it, sign out, and confirm the next request to that host
 stored session the server refuses at launch (revoke its token on the server, relaunch): the jar is emptied there too. Also note what
 the callback reports (true when cookies were removed, false when there were none, on the iOS implementation) and that
 it answers within the 5 s deadline. If it does not clear, the limitation in `docs/known-limitations.md` stands as before.
+
+## What the transport contract rests on (#46)
+
+The single source for the measured facts and the limits of the transport contract; code comments and
+`docs/known-limitations.md` point here. The contract itself is the doc comment on `ApiClient`
+(`packages/jellyfin/src/apiClient.ts`) and on `RawTransport` (`packages/jellyfin/src/rawTransport.ts`).
+
+Two flags, one meaning: `RawTransport.redirectsStripAuthorizationAndAreReported` is the contract (a transport shown to
+drop `Authorization` on every cross-origin hop and to report the final URL truthfully); the wiring sets it through
+`redirectsStripAuthorizationOnDevice` on `createFetchTransport`, and `app/src/session/client.ts` turns it on in debug
+builds only (`__DEV__`).
+
+Measured, on the virtual device only (x86_64, not a stick): `Authorization` dropped on a port change and a host change;
+sent again at the last hop of an A to B to A chain. Not measured: a scheme change, an A to B to C chain, a same-origin
+hop (kept), other headers (a custom one was kept), the query string. So the flag does not meet its own bar yet.
+
+What rides on the flag (`transportAllows`, `refuses || strips`): token calls, credential-free calls, and the Quick
+Connect `Connect` call, whose code travels in the query string and is gated by the flag alone (it says nothing about the
+query, a same-origin hop, or `Referer` and `Origin`). Token calls get the cleartext acknowledgement from the client; the
+credential-free calls do not (their gate is the caller's). The query-secret allowance rests on two assumptions, neither
+measured: a redirect target receives only the URL the redirecting server chose, and the platform does not copy the query
+onto a new target.
+
+Body secrets: password sign-in is refused on a transport that cannot refuse redirects, except through the two debug
+options (`debugPasswordSignInToEmulatorHost`, `debugPasswordSignInToPrivateIpv4`: `http` only, to `10.0.2.2` or a
+private IPv4 literal); Quick Connect likewise, except through `allowBodySecretOverHttpsOnly` (an `https` address plus the
+flag above). The debug options skip the requirement that the transport refuse redirects, on purpose; the after-the-fact
+check still runs, but a 307/308 can already have forwarded the body to any target. These are accepted residuals for debug
+builds only.
+
+Outside the contract: code that calls `fetch` directly (the debug test stream, the debug report to the test machine)
+and the player's own network stack.
+
+Release builds make no `ApiClient` call yet: every one is refused with `TransportUnsafe` (sign-in, a stored session, the
+library, the reports and even the credential-free calls). This rests on `__DEV__` being false in the release bundle, the
+one switch to audit. Only the address probe goes out, and it uses the transport directly. The four options for lifting
+this (a native no-follow module that also reports the `Location`, fetch with limited token calls, fetch with password
+sign-in over https, or over acknowledged http) trade safety against the http to https limit differently, and the choice is
+the owner's; nothing here builds toward one.
+
+## Open: the redirect and transport measurements for release sign-in (#46)
+
+All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Release builds cannot
+sign in until the owner picks an option and these exist. Run each on a stick against a synthetic server; record only
+status, which header names and whether a body arrived, and whether `response.url` equals the URL asked for (plus its
+shape: scheme, port, a synthetic path). Never a real host, address, token or password; use synthetic credentials throughout.
+
+- [ ] Repeat the redirect matrix of the first round on the stick (301, 302, 307, 308, GET, POST and DELETE, port, host and
+      scheme changes): does the standard `Authorization` header still drop on every cross-origin hop? Record the names
+      of every header that arrives (a custom header, such as an `X-Emby-*` one if the app ever sent one, was kept).
+- [ ] An https to http downgrade: is the redirect followed, is `Authorization` dropped, is a 307/308 POST body forwarded?
+- [ ] http to https on the same host: is it followed, and is the certificate validated on the second hop (use an
+      untrusted test certificate)?
+- [ ] A same-origin 3xx: the stripping flag does not cover it. Is `Authorization` re-sent to the same origin before the
+      app can tell, and does a same-origin 307/308 re-send a POST body (the password or Quick Connect secret)? (The
+      call is failed as redirected afterwards, but the request went out.) Also from an `https` start: does the hop go
+      out over `http`?
+- [ ] A multi-hop A to B to A: does `Authorization` come back at the last hop (it did on the virtual device)? And an
+      A to B to C chain ending at a third origin, for a GET and a 307 POST: is it stripped at B and at C, or rebuilt from
+      the original request? Record the header names at each hop.
+- [ ] Is `response.url` honest on every hop, including a chain that ends on exactly the URL asked for (the transport
+      cannot notice that one)?
+- [ ] A 401 or a synthetic `user:pass@host` credential in the URL: does the platform inject credentials the app did not
+      set?
+- [ ] A redirect loop (does the platform stop, after how many hops) and a redirect to a non-http scheme.
+- [ ] A system HTTP proxy configured on the stick: does `fetch` use it, and does it see `Authorization`? Record only
+      whether the proxy saw it, never the proxy's address.
+- [ ] Cookies on followed hops: a cookie set by the synthetic server, then a same-host http to https and an https to
+      http hop (is a `Secure` cookie held back?) and a cross-host hop: which of them carry the cookie? Every call goes
+      through the same `fetch` and its cookie jar, so test a GET and a 307/308 POST hop to a cross-host or `http`
+      target, which can carry both the body and the cookie.
+- [ ] A secret in the query string (the Quick Connect `Connect` call carries its code there; `api_key` is the other
+      use): does a followed hop (same-origin 3xx, scheme change) re-send the original query to the target, or add a
+      `Referer` or `Origin` header? Does the platform or a system proxy log full URLs? Use a synthetic value and record
+      only whether it appeared, never a real one.
+- [ ] For a plain 200 with no redirect: is `response.url` present and the same form as the requested URL (default
+      port, path, percent-encoding, an uppercase host, an IPv6 host)? The app reads any difference as a redirect and fails the connection. Also: does the platform set
+      `response.redirected` or `type` on a followed redirect (the first round saw `redirected` as `undefined`)?
+- [ ] The player's own network stack (Shaka, the media pipeline) and any image fetch: does it follow a redirect on a
+      media URL, and does it carry a secret in the query (`api_key`) or a cookie to the target? These are outside
+      `ApiClient`'s contract.
+- [ ] 301 and 308 caching, logging `If-None-Match` and `If-Modified-Since` at the server (heuristic freshness and 308
+      were not tried).
+- [ ] Does `fetch` honour `Accept-Encoding: identity`? The transport's body-size cap depends on it
+      (`fetchTransport.ts` marks it "to be measured").
+- [ ] Whether a native no-follow transport is feasible (a Vega native module with redirects off and the app's TLS
+      trust): the spike note does not exist yet. Needed only if the owner picks that option.
+
+The owner's choice of option is on the issue; nothing here is built toward any option until it is made.
 

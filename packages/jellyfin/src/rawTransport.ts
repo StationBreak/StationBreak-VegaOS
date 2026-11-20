@@ -59,7 +59,7 @@ export interface RawTransport {
    * True only for a transport that has been shown, on the device it runs on (name the device class and OS build in the
    * wiring that sets it), to drop the standard `Authorization` header on every cross-origin hop of every redirect it
    * follows and never restore it, and to report the final URL truthfully, so that a followed redirect always reaches
-   * the caller as a redirect. It says nothing about request bodies: a following transport may forward a POST body
+   * the caller as a redirect (this is the bar, not what is measured). It says nothing about request bodies: a following transport may forward a POST body
    * (307/308) to the redirect target, so a secret in a body is not covered by this flag.
    *
    * A chain that ends back at the original URL (A to B to A) looks like no redirect at all unless the platform sets
@@ -69,6 +69,10 @@ export interface RawTransport {
    * #46, relying on exactly this: a redirect target receives only the URL the redirecting server chose; the poll's secret
    * was already sent to the first server; and the platform does not copy the query onto a new target by itself.
    * Absent means not shown.
+   *
+   * NOTE: the virtual-device data does not meet this bar ("never restore"); what was measured is in
+   * docs/spikes/vega-device-checks.md, "What the transport contract rests on". The debug wiring sets the flag anyway, as
+   * an accepted residual for debug builds only. The two query-secret reasons above are assumed, not measured.
    */
   readonly redirectsStripAuthorizationAndAreReported?: boolean;
 }

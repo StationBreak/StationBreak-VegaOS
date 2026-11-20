@@ -313,7 +313,8 @@ function isAborted(signal: AbortSignal | undefined): boolean {
  * Transport contract, checked per call BEFORE anything is sent (a failure is `TransportUnsafe`, naming no address and
  * no secret), by where the call's secret lives ([Endpoint.secret]):
  * - `none`, `authHeader`, `query`: the transport must refuse redirects ([RawTransport.refusesRedirects]) or have been
- *   shown to strip the `Authorization` header on every cross-origin hop and report redirects
+ *   shown to strip the `Authorization` header on every cross-origin hop and report redirects (the bar; see the note on
+ *   that flag for how far the data reaches)
  *   ([RawTransport.redirectsStripAuthorizationAndAreReported]).
  * - `body`, password sign-in: only a transport that refuses redirects. Nothing else makes it safe. The one exception is
  *   the DEBUG-ONLY `debugPasswordSignInToEmulatorHost` option: the exact `Users/AuthenticateByName` call, over `http`, to
@@ -511,8 +512,9 @@ export class ApiClient {
    * - a 3xx answer, or one the transport reports as ended elsewhere, is `Redirected` and the binding is forgotten as
    *   for any token call. LIMIT, and a release blocker with issue #46: this is noticed AFTER the fact. A transport that
    *   follows redirects natively (Vega's `fetch` ignores `redirect: "manual"`) has already sent the next request, and
-   *   a same-origin redirect re-sends `Authorization` to wherever the server pointed, which is the server's own say. Only
-   *   a cross-origin hop is known to drop the header, and only on the virtual device (see `createAppTransport`). So the
+   *   a same-origin redirect re-sends `Authorization` to wherever the server pointed, which is the server's own say. What
+   *   is known about dropping the header is limited, and only from the virtual device (docs/spikes/vega-device-checks.md,
+   *   "What the transport contract rests on"). So the
    *   token is protected from a foreign origin by the transport contract, not by this method, which is why a release
    *   build keeps refusing token calls until a transport that refuses redirects, or a stick measurement, exists.
    * - at most `min(options.maxBytes, MAX_SEGMENT_BYTES)` bytes are read; more is `ServerError`. The call is cut off after

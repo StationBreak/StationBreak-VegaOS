@@ -102,7 +102,7 @@ function fromResponse(answer: {
   return { kind: "body", text: answer.body };
 }
 
-/** One request to `current`: only `Accept`, never an `Authorization` header and never a cookie. */
+/** One request to `current`: only `Accept`, never an `Authorization` header and no cookie set by the app (the platform's jar may still attach one). */
 async function fetchAnswer(
   transport: RawTransport,
   timeoutMs: number,
@@ -129,7 +129,7 @@ async function fetchAnswer(
 /**
  * R9 redirect adoption needs the answer's `Location`. A transport that follows redirects itself (see
  * `createFetchTransport`) reports `location: null` on every redirect, so there nothing is ever adopted and a redirect
- * is `Redirected`. That fail-closed behaviour is intended: a server behind an http to https redirect fails to connect
+ * is `Redirected`. That fail-closed behaviour is by design for now: a server behind an http to https redirect fails to connect
  * until it is reached at its https address.
  */
 async function follow(
