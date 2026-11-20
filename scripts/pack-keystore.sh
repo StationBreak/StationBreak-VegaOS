@@ -5,8 +5,9 @@
 #   scripts/pack-keystore.sh --verify   rebuild the same commit and compare each .so's sha256 with the committed
 #                                       app/vendor/stationbreak-keystore.sha256; writes nothing. Exit 1 on a difference.
 #
-# --verify is the RELEASE GATE: run it on a second machine before a release (docs/native-keystore.md). The tarball
-# line is not compared (BUILD.json carries the builder label, which differs by machine); the binaries are.
+# --verify is the RELEASE GATE: run it on a second machine before a release (docs/native-keystore.md). It refuses to
+# run with an SDK other than the one in the committed BUILD.json. Only the binaries are compared: BUILD.json carries
+# the builder label, which differs by machine.
 #
 # Needs the Vega SDK (`vega` on PATH: `source ~/vega/env`), node, npm, git and tar. CI has no SDK, so the tarball is
 # checked in and CI only checks it (app/src/keystore/nativePackaging.test.ts).
@@ -24,8 +25,6 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && git rev-parse --show-toplevel)"
 vendor="$repo/app/vendor"
-name="stationbreak-keystore"
-budget=$((3 * 1024 * 1024))
 
 mode="build"
 case "${1:-}" in
@@ -39,6 +38,21 @@ for tool in vega node npm git tar; do
 done
 
 cd "$repo"
+vendorjs="scripts/keystoreVendor.js"
+tarball_name="$(node "$vendorjs" get tarball)"
+sums_name="$(node "$vendorjs" get sums)"
+budget="$(node "$vendorjs" get budget)"
+
+sdk="$(vega --version 2>/dev/null | sed -n 's/^Active SDK Version: *//p' | head -n 1)"
+[ -n "$sdk" ] || { echo "pack-keystore: cannot read the SDK version from 'vega --version'" >&2; exit 1; }
+if [ "$mode" = "verify" ]; then
+  built_with="$(node "$vendorjs" build-field "$vendor/$tarball_name" sdkVersion)"
+  if [ "$sdk" != "$built_with" ]; then
+    echo "pack-keystore: --verify needs SDK $built_with (the committed BUILD.json), but 'vega --version' says $sdk; install that SDK" >&2
+    exit 1
+  fi
+fi
+
 if [ -n "$(git status --porcelain -- native/keystore app/src/keystore/keystoreContract.ts scripts/pack-keystore.sh)" ]; then
   echo "pack-keystore: uncommitted changes under native/keystore, the contract file or this script; commit them first" >&2
   exit 1
@@ -64,15 +78,12 @@ done
 # The debug symbols are several MB each and not needed on a device.
 find "$module/dist" -name '*.so.debug' -delete
 # The package has no JS of its own (the app talks to the turbo module through the registry); `main` still needs a file.
-printf 'module.exports = {};\n' > "$module/dist/index.js"
+node "$vendorjs" write-index-stub "$module/dist/index.js"
 
-contract="$(sed -n 's/^export const KEYSTORE_CONTRACT_VERSION = \([0-9][0-9]*\);$/\1/p' app/src/keystore/keystoreContract.ts)"
-[ -n "$contract" ] || { echo "pack-keystore: cannot read the contract version" >&2; exit 1; }
-sdk="$(vega --version 2>/dev/null | sed -n 's/^Active SDK Version: *//p' | head -n 1)"
-[ -n "$sdk" ] || { echo "pack-keystore: cannot read the SDK version from 'vega --version'" >&2; exit 1; }
+contract="$(node "$vendorjs" contract-version "$repo")"
 
 SDK="$sdk" CONTRACT="$contract" LABEL="${KEYSTORE_BUILDER_LABEL:-workstation}" \
-  SOURCE_SHA="$(node scripts/keystoreVendor.js source-sha "$repo")" \
+  SOURCE_SHA="$(node "$vendorjs" source-sha "$repo")" \
   node -e '
     const e = process.env;
     const build = { sdkVersion: e.SDK, builder: e.LABEL, contractVersion: Number(e.CONTRACT), sourceSha256: e.SOURCE_SHA };
@@ -89,16 +100,16 @@ size="$(wc -c < "${packed[0]}")"
 [ "$size" -le "$budget" ] || { echo "pack-keystore: tarball is $size bytes, over the 3 MB budget" >&2; exit 1; }
 
 if [ "$mode" = "verify" ]; then
-  node scripts/keystoreVendor.js sums "${packed[0]}" > "$stage/out/rebuilt.sha256"
-  if diff <(grep ' package/' "$vendor/$name.sha256") <(grep ' package/' "$stage/out/rebuilt.sha256"); then
-    echo "verify: every .so matches app/vendor/$name.sha256 (reproducible)"
+  node "$vendorjs" sums "${packed[0]}" > "$stage/out/rebuilt.sha256"
+  if diff "$vendor/$sums_name" "$stage/out/rebuilt.sha256"; then
+    echo "verify: every .so matches app/vendor/$sums_name (reproducible)"
     exit 0
   fi
-  echo "verify: the rebuilt .so differ from app/vendor/$name.sha256 (NOT reproducible); record it in the release notes" >&2
+  echo "verify: the rebuilt .so differ from app/vendor/$sums_name (NOT reproducible): the release is blocked unless the owner records a waiver (docs/native-keystore.md)" >&2
   exit 1
 fi
 
-cp "${packed[0]}" "$vendor/$name.tgz"
-node scripts/keystoreVendor.js sums "$vendor/$name.tgz" > "$vendor/$name.sha256"
-echo "wrote app/vendor/$name.tgz ($size bytes) and app/vendor/$name.sha256"
+cp "${packed[0]}" "$vendor/$tarball_name"
+node "$vendorjs" sums "$vendor/$tarball_name" > "$vendor/$sums_name"
+echo "wrote app/vendor/$tarball_name ($size bytes) and app/vendor/$sums_name"
 echo "next: commit them, then run 'npm install --ignore-scripts' in app/ to update package-lock.json"

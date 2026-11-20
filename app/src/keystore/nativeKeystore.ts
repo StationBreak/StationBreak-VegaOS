@@ -5,6 +5,7 @@ import { TurboModuleRegistry } from "@amazon-devices/keplerscript-turbomodule-ap
 import {
   KEYSTORE_ERROR_CODES,
   KEYSTORE_MODULE_NAME,
+  KEYSTORE_STATUS_VALUES,
   type KeystoreErrorCode,
 } from "./keystoreContract";
 
@@ -14,7 +15,7 @@ import {
 /** What `available()` reports: the contract version it speaks, whether a usable keystore is there, and its level. */
 export interface KeystoreAvailability {
   readonly contract: number;
-  readonly status: "ok" | "unavailable";
+  readonly status: (typeof KEYSTORE_STATUS_VALUES)[number];
   /** A fixed word: "tee", "software" or "none". */
   readonly level: string;
 }

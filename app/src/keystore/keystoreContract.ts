@@ -15,6 +15,23 @@ export const KEYSTORE_METHODS = [
   "deleteKey",
 ] as const;
 
+/** How many arguments each method takes (the native `addMethod` arity). */
+export const KEYSTORE_METHOD_ARITY = {
+  available: 0,
+  seal: 2,
+  open: 3,
+  deleteKey: 0,
+} as const satisfies Record<(typeof KEYSTORE_METHODS)[number], number>;
+
+/** The values `available()` reports as `status`. */
+export const KEYSTORE_STATUS_VALUES = ["ok", "unavailable"] as const;
+
+/** The keys of what `available()` and `seal()` resolve with. The native module sets exactly these. */
+export const KEYSTORE_RESULT_KEYS = {
+  available: ["contract", "status", "level"],
+  seal: ["ivB64", "ctB64", "created"],
+} as const;
+
 /**
  * The only things a native call may reject with (as the rejection's message). Anything else, a timeout included, is
  * read as `failed`.

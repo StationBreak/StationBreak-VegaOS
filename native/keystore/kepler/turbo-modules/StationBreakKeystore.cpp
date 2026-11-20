@@ -49,6 +49,10 @@ namespace {
 // on every getter call, in available(), seal(), open() and deleteKey(): a software level is `unavailable`.
 constexpr bool ACCEPT_SOFTWARE_KEYSTORE = false;
 
+// The key's purposes, as the keystore names them.
+constexpr const char* PURPOSE_ENCRYPT = "ENCRYPT";
+constexpr const char* PURPOSE_DECRYPT = "DECRYPT";
+
 // The one key's name. Fixed, never derived from input.
 constexpr const char* KEY_ALIAS = "tv.stationbreak.session.v1";
 
@@ -231,7 +235,7 @@ void createKey(const Opened& opened) {
     builder->addBlockMode(ks::BlockMode::GCM);
     builder->algorithm(aes256(opened));
     builder->bits(256);
-    builder->purposes(std::vector<apmf::detail::String>{apmf::detail::String("ENCRYPT"), apmf::detail::String("DECRYPT")});
+    builder->purposes(std::vector<apmf::detail::String>{apmf::detail::String(PURPOSE_ENCRYPT), apmf::detail::String(PURPOSE_DECRYPT)});
     builder->exportable(false);
     builder->buildGenerated();
 }
@@ -249,8 +253,8 @@ apmf::Ptr<cr::ISymmetricKey> checkedKey(const apmf::Ptr<ks::IKeystoreKey>& found
     // Like exportability: a key that cannot state its purposes cannot be shown to have only ours.
     auto purposes = found.TryQueryInterface<cr::IKeyWithPurpose>();
     if (!purposes) throw Fail{ERR_FAILED};
-    if (!purposes->hasPurpose(apmf::detail::String("ENCRYPT")) ||
-        !purposes->hasPurpose(apmf::detail::String("DECRYPT"))) {
+    if (!purposes->hasPurpose(apmf::detail::String(PURPOSE_ENCRYPT)) ||
+        !purposes->hasPurpose(apmf::detail::String(PURPOSE_DECRYPT))) {
         throw Fail{ERR_KEY_INVALID};
     }
     return key;
