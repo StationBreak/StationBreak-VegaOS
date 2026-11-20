@@ -12,12 +12,15 @@ export interface DeviceIdProvider {
   deviceId(): Promise<string>;
 }
 
-/** One random UUID v4, with no hardware identifier and no Node-only API. */
 /** A device ID goes into the `Authorization` header and into Jellyfin's per-device token records: plain characters only. */
 function isValidDeviceId(text: string): boolean {
   return /^[A-Za-z0-9._-]{1,64}$/.test(text);
 }
 
+/**
+ * One random UUID v4, with no hardware identifier and no Node-only API. From `crypto.getRandomValues` where the runtime
+ * has it, else `Math.random` (whether Hermes on a stick has it is device check 11, docs/design/secret-store.md §7).
+ */
 function randomUuid(): string {
   const bytes = new Uint8Array(16);
   const secure = (

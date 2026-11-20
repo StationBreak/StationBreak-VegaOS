@@ -424,7 +424,7 @@ export class SessionService {
   private hold(session: Session, attempt: number, onStale: OnStale): boolean {
     const stale = () => {
       if (onStale === "revoke") this.revokeQuietly(session);
-      else this.server.forget(session);
+      else this.forgetUnheld(session);
     };
     if (!this.isCurrent(attempt)) {
       stale();
@@ -439,22 +439,55 @@ export class SessionService {
     return true;
   }
 
+  /**
+   * Drops the client's binding of a restored session the app did not hold. The client binds by token, so when the held
+   * session carries the same token (a second restore of the same blob that won, after a double mount) nothing is
+   * dropped: that would unbind the live session. The narrow case left, a stale forget landing between the winning
+   * restore's `resume` and its hold, costs one extra server check on the next token call, never a failed call.
+   */
+  private forgetUnheld(session: Session): void {
+    const held = this.holder.current();
+    if (held !== null && held.token.equals(session.token)) return;
+    this.server.forget(session);
+  }
+
+  /**
+   * Records whether `session` is stored BEFORE it reaches the holder, since `holder.set` tells its subscribers at once
+   * and one of them may close the service; restores the previous record when the hold fails.
+   */
+  private holdRecorded(
+    session: Session,
+    attempt: number,
+    onStale: OnStale,
+    stored: Promise<boolean>,
+  ): boolean {
+    const prior = this.persisted;
+    this.persisted = { session, stored };
+    if (this.hold(session, attempt, onStale)) return true;
+    this.persisted = prior;
+    return false;
+  }
+
   /** Holds a fresh sign-in's session for `attempt` and starts storing it. */
   private store(session: Session, attempt: number): boolean {
-    if (!this.hold(session, attempt, "revoke")) return false;
-    const stored = this.repository
+    let settle: (stored: boolean) => void = () => undefined;
+    const stored = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    if (!this.holdRecorded(session, attempt, "revoke", stored)) return false;
+    this.repository
       .save(session, () => this.holder.current() === session)
       .then(
         ({ outcome, previous }) => {
           trace("session:persist", outcome.toLowerCase());
-          // The session this one replaced in the store, when it had another token (another user, or a blob kept
-          // from a restore that could not reach the server): nothing will restore it now, so it is signed out.
+          // The session this one may have replaced in the store, when it had another token (another user, or a blob
+          // kept from a restore that could not reach the server): nothing will restore it now, so it is signed out.
           if (previous !== null) this.revokeStored(previous);
           return outcome === "saved";
         },
         () => false,
-      );
-    this.persisted = { session, stored };
+      )
+      .then(settle);
     return true;
   }
 
@@ -485,7 +518,7 @@ export class SessionService {
       if (this.attempt === attempt) this.attempt++;
       restoring.then(
         (late) => {
-          if (late.kind === "Restored") this.server.forget(late.session);
+          if (late.kind === "Restored") this.forgetUnheld(late.session);
         },
         () => undefined,
       );
@@ -498,10 +531,13 @@ export class SessionService {
     }
     trace("restore", outcome.kind.toLowerCase());
     if (outcome.kind !== "Restored") return false;
-    const session = outcome.session;
-    if (!this.hold(session, attempt, "forget")) return false;
-    this.persisted = { session, stored: Promise.resolve(true) };
-    return true;
+    // A restored session is stored: it came from the store.
+    return this.holdRecorded(
+      outcome.session,
+      attempt,
+      "forget",
+      Promise.resolve(true),
+    );
   }
 
   /**

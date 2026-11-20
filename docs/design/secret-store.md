@@ -110,7 +110,7 @@ class SessionRepository {
   /** The load runs on the chain, `resume` runs off it, then the guarded write-back or clear goes back on it. */
   restore(stillWanted: () => boolean): Promise<RestoreOutcome>; // Restored | SignedOut | Rejected | Unavailable
   /** Unguarded, on the chain. Returns the stored session it removed: read, or else the last one read or written. */
-  clear(): Promise<StoredSession | null>;
+  clear(): Promise<{ previous: StoredSession | null; cleared: boolean }>;
 }
 ```
 
@@ -177,7 +177,8 @@ it. In a release build,
   1. `attempt++`, which supersedes an in-flight restore.
   2. `dropped = holder.clear()`, synchronously.
   3. `savedSession = null`.
-  4. `await Promise.allSettled([repo.clear().then(revokeStoredIfOther), dropped && server.revoke(dropped)])`. The
+  4. `await Promise.allSettled([repo.clear().then(revokePreviousIfOther), dropped && server.revoke(dropped)])`
+     (`cleared: false` feeds the `signout:incomplete` trace). The
      revoke of the held session does not wait for the clear. When the clear returns a stored session with another
      token (a restore in flight, or a kept blob), it is revoked too.
 

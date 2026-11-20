@@ -493,6 +493,50 @@ describe("restore", () => {
     expect(store.snapshot().has(KEY)).toBe(true);
   });
 
+  it("a stale restore that finishes after the winning one holds the same token does not unbind it", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    const gate = deferred<void>();
+    const real = JellyfinMediaServer.prototype.resume;
+    next.resume.mockImplementationOnce(async function (
+      this: JellyfinMediaServer,
+      stored: StoredSession,
+    ) {
+      await gate.promise;
+      return real.call(next.server, stored);
+    });
+    const first = next.service.restore();
+    next.service.close();
+    next.service.reopen();
+    expect(await next.service.restore()).toBe(true);
+    const held = next.holder.current();
+    gate.resolve();
+    expect(await first).toBe(false);
+    expect(next.holder.current()).toBe(held);
+    expect(next.forget).not.toHaveBeenCalled();
+    // The held session is still bound: its token call goes straight out, with no fresh server check first.
+    const probesBefore = next.fake.paths.filter(
+      (p) => p === "/System/Info/Public",
+    ).length;
+    if (held === null) throw new Error("setup");
+    await next.server.libraries(held);
+    expect(
+      next.fake.paths.filter((p) => p === "/System/Info/Public").length,
+    ).toBe(probesBefore);
+  });
+
+  it("a session already held with the same token: the restored one is dropped without unbinding it", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const next = launch(store);
+    const held = olderSession(session, SYNTHETIC_TOKEN);
+    next.holder.set(held);
+    next.resume.mockResolvedValueOnce(ok(session));
+    expect(await next.service.restore()).toBe(false);
+    expect(next.holder.current()).toBe(held);
+    expect(next.forget).not.toHaveBeenCalled();
+    expect(next.revoke).not.toHaveBeenCalled();
+  });
+
   it("a double mount (close, reopen): only the second restore holds", async () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);

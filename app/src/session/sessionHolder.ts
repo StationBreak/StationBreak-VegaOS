@@ -4,7 +4,7 @@ import type { Session } from "@stationbreak/core";
 //
 // The signed-in session (server, user id, token) is held in this one field for the life of the process: no copy in a
 // React state or context, no global that outlives sign-out, and never in a log, an error message, a report or on
-// screen. Between launches it is kept only sealed, by the session store (secrets/, issue #60, docs/design/secret-store.md),
+// screen. Between launches it is kept only sealed, by the session store (keystore/, issue #60, docs/design/secret-store.md),
 // through `SessionService`; when the keystore is unavailable nothing is kept and a restart signs out. `clear` drops it.
 //
 // `Session` conceals its token from `toString`, `toJSON` and spreading; keep it that way: pass the `Session` itself, and

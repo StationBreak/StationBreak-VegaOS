@@ -79,13 +79,7 @@ export class SessionRepository {
     return this.exclusive(async () => {
       const previous = await this.read();
       if (!stillWanted()) return { outcome: "skipped", previous: null };
-      const stored = session.toStored();
-      const result = await this.store.save(
-        SessionRepository.SESSION_KEY,
-        encodeStoredSession(stored),
-      );
-      const saved = isSecretStoreSuccess(result);
-      if (saved) this.known = stored;
+      const saved = await this.write(session.toStored());
       return {
         outcome: saved ? "saved" : "notSaved",
         previous:
@@ -105,7 +99,8 @@ export class SessionRepository {
         return null;
       }
       const stored = decodeStoredSession(result.value);
-      this.known = stored;
+      // An undecodable blob that stays in place (a superseded restore leaves it) says nothing new about what is known.
+      if (stored !== null) this.known = stored;
       // An authenticated payload that does not decode is a blob fault.
       if (stored === null && stillWanted()) await this.removeBlob();
       return stored;
@@ -120,14 +115,7 @@ export class SessionRepository {
         storable(session)
       ) {
         await this.exclusive(async () => {
-          if (stillWanted()) {
-            const stored = session.toStored();
-            const result = await this.store.save(
-              SessionRepository.SESSION_KEY,
-              encodeStoredSession(stored),
-            );
-            if (isSecretStoreSuccess(result)) this.known = stored;
-          }
+          if (stillWanted()) await this.write(session.toStored());
         });
       }
       return { kind: "Restored", session };
@@ -162,6 +150,17 @@ export class SessionRepository {
     const stored = decodeStoredSession(result.value);
     if (stored !== null) this.known = stored;
     return stored ?? this.known;
+  }
+
+  /** Writes `stored` and, when that succeeds, records it as known. */
+  private async write(stored: StoredSession): Promise<boolean> {
+    const result = await this.store.save(
+      SessionRepository.SESSION_KEY,
+      encodeStoredSession(stored),
+    );
+    const saved = isSecretStoreSuccess(result);
+    if (saved) this.known = stored;
+    return saved;
   }
 
   private async removeBlob(): Promise<boolean> {
