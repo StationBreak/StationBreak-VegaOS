@@ -364,3 +364,72 @@ describe("markPlayed", () => {
     expect(t.requests.length).toBe(before);
   });
 });
+
+// The reporter gives up on a call that takes too long (#143): the caller's AbortSignal reaches the transport for every
+// call it can be given to, and a call already given up on sends nothing at all, not even the binding probe.
+describe("an abort signal from the caller", () => {
+  const USER_DATA_URL = `${BASE}UserItems/${ITEM}/UserData`;
+  const PLAYED_URL = `${BASE}UserPlayedItems/${ITEM}`;
+
+  test("every report-path call hands it to the transport", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Sessions/Playing`, reply(204));
+    t.on(`${BASE}Sessions/Playing/Progress`, reply(204));
+    t.on(`${BASE}Sessions/Playing/Stopped`, reply(204));
+    t.on(USER_DATA_URL, reply(200, JSON.stringify({})));
+    t.on(PLAYED_URL, reply(200));
+    const calls: [string, (signal: AbortSignal) => Promise<unknown>][] = [
+      ["reportStart", (s) => media.reportStart(session, report(), s)],
+      ["reportProgress", (s) => media.reportProgress(session, report(), s)],
+      [
+        "reportStopped",
+        (s) => media.reportStopped(session, report(), false, s),
+      ],
+      ["userData", (s) => media.userData(session, itemId(ITEM), s)],
+      ["markPlayed", (s) => media.markPlayed(session, itemId(ITEM), s)],
+    ];
+    for (const [name, call] of calls) {
+      const signal = new AbortController().signal;
+      await call(signal);
+      expect([name, t.requests.at(-1)?.signal]).toEqual([name, signal]);
+    }
+  });
+
+  test("a call given no signal sends none", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Sessions/Playing`, reply(204));
+    await media.reportStart(session, report());
+    expect(t.requests.at(-1)?.signal).toBeUndefined();
+  });
+
+  test("a call already given up on sends nothing, not even the binding probe, and ends as a timeout", async () => {
+    const t = new Scripted();
+    const { session } = await signedIn(t);
+    // A client that has not bound this session yet: it would probe the server before sending.
+    const fresh = new MediaCalls(
+      new ApiClient(
+        t,
+        createProbe(t, 1000),
+        { deviceId: () => Promise.resolve("synthetic-device") },
+        clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
+        1000,
+      ),
+    );
+    const before = t.requests.length;
+    const gone = new AbortController();
+    gone.abort();
+    const calls: (() => Promise<ServerResult<unknown>>)[] = [
+      () => fresh.reportStart(session, report(), gone.signal),
+      () => fresh.reportProgress(session, report(), gone.signal),
+      () => fresh.reportStopped(session, report(), true, gone.signal),
+      () => fresh.userData(session, itemId(ITEM), gone.signal),
+      () => fresh.markPlayed(session, itemId(ITEM), gone.signal),
+    ];
+    for (const call of calls) {
+      expect(kindOf(await call())).toBe("Timeout");
+    }
+    expect(t.requests.length).toBe(before);
+  });
+});

@@ -365,8 +365,8 @@ export class ReportWorker {
     let state: UserItemState | null = null;
     if (v.userDataTries < this.config.userDataAttempts) {
       v.userDataTries++;
-      state = await this.calls.call(() =>
-        this.server.userData(this.session, v.key.itemId),
+      state = await this.calls.call((signal) =>
+        this.server.userData(this.session, v.key.itemId, signal),
       );
     }
     if (state !== null) {
@@ -383,15 +383,19 @@ export class ReportWorker {
     const position = v.safePosition(this.ledger.isMarked(v.key));
     if (v.started && !v.needsFreshStart) {
       const paused = v.pausedAt !== null;
-      const sent = await this.calls.call(() =>
-        this.server.reportProgress(this.session, v.report(position, paused)),
+      const sent = await this.calls.call((signal) =>
+        this.server.reportProgress(
+          this.session,
+          v.report(position, paused),
+          signal,
+        ),
       );
       if (sent !== null) {
         this.log(`report progress ${paused ? "paused=1 " : ""}pos=${position}`);
       }
     } else {
-      const sent = await this.calls.call(() =>
-        this.server.reportStart(this.session, v.report(position)),
+      const sent = await this.calls.call((signal) =>
+        this.server.reportStart(this.session, v.report(position), signal),
       );
       if (sent !== null) {
         v.started = true;
@@ -411,8 +415,13 @@ export class ReportWorker {
       if (!this.calls.halted) await this.markIfDue(v, at);
       if (!this.calls.halted && v.started) {
         const position = v.safePosition(this.ledger.isMarked(v.key));
-        const sent = await this.calls.call(() =>
-          this.server.reportStopped(this.session, v.report(position), true),
+        const sent = await this.calls.call((signal) =>
+          this.server.reportStopped(
+            this.session,
+            v.report(position),
+            true,
+            signal,
+          ),
         );
         if (sent !== null) this.log(`report stop pos=${position}`);
       }
@@ -422,8 +431,8 @@ export class ReportWorker {
   private async markIfDue(v: OpenVisit, at: number): Promise<void> {
     if (!v.userPlayed && this.ledger.markDue(v.key, v.target.runtime, at)) {
       const done =
-        (await this.calls.call(() =>
-          this.server.markPlayed(this.session, v.key.itemId),
+        (await this.calls.call((signal) =>
+          this.server.markPlayed(this.session, v.key.itemId, signal),
         )) !== null;
       this.ledger.markResult(v.key, done);
       if (done) this.log("report played");

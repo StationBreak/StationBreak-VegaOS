@@ -63,6 +63,9 @@ export class RecordingServer implements ReportServer {
 
   readonly calls: Call[] = [];
 
+  /** The signal each call was given, in the order of [calls] (undefined when the caller gave none). */
+  readonly signals: (AbortSignal | undefined)[] = [];
+
   /** Results handed back by `userData`, oldest first; once empty, [userDataResult] answers. */
   readonly userDataQueue: ServerResult<UserItemState>[] = [];
 
@@ -87,7 +90,9 @@ export class RecordingServer implements ReportServer {
   async reportStart(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
+    this.signals.push(signal);
     this.calls.push(
       new Call(
         "start",
@@ -102,7 +107,9 @@ export class RecordingServer implements ReportServer {
   async reportProgress(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
+    this.signals.push(signal);
     this.calls.push(
       new Call(
         "progress",
@@ -121,7 +128,9 @@ export class RecordingServer implements ReportServer {
     session: Session,
     report: PlaybackReport,
     failed?: boolean,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
+    this.signals.push(signal);
     this.calls.push(
       new Call(
         "stopped",
@@ -138,13 +147,20 @@ export class RecordingServer implements ReportServer {
   async userData(
     session: Session,
     id: ItemId,
+    signal?: AbortSignal,
   ): Promise<ServerResult<UserItemState>> {
+    this.signals.push(signal);
     this.calls.push(new Call("userdata", this.now(), id.value));
     if (this.userDataThrows) throw new Error("boom");
     return this.userDataQueue.shift() ?? this.userDataResult;
   }
 
-  async markPlayed(session: Session, id: ItemId): Promise<ServerResult<void>> {
+  async markPlayed(
+    session: Session,
+    id: ItemId,
+    signal?: AbortSignal,
+  ): Promise<ServerResult<void>> {
+    this.signals.push(signal);
     this.calls.push(new Call("played", this.now(), id.value));
     if (this.playedHangs) await new Promise<never>(() => {});
     return ok(undefined);

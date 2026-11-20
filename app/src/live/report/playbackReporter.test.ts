@@ -164,6 +164,30 @@ describe("PlaybackReporter", () => {
     expect(rig.calls.every((call) => call.kind !== "played")).toBe(true);
   });
 
+  it("every server call is given an abort signal, so a call the reporter gives up on can be cut (#143)", async () => {
+    const rig = new Rig();
+    rig.server.set(userItemState(11_000n, false));
+    rig.reporter.sittingStarted(1);
+    rig.visit(1, "a", { runtime: 100_000 });
+    await rig.at(30_000);
+    await rig.at(60_000);
+    await rig.at(90_000);
+    rig.reporter.leave();
+    await rig.at(123_000);
+    // All five kinds were made, and none without a signal.
+    expect([...new Set(rig.kinds())].sort()).toEqual([
+      "played",
+      "progress",
+      "start",
+      "stopped",
+      "userdata",
+    ]);
+    expect(rig.server.signals).toHaveLength(rig.calls.length);
+    expect(rig.server.signals.every((s) => s instanceof AbortSignal)).toBe(
+      true,
+    );
+  });
+
   it("at 90 percent watched the item is marked played once and later reports use position 0", async () => {
     const rig = new Rig();
     rig.server.set(userItemState(11_000n, false));

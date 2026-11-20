@@ -290,16 +290,24 @@ export interface MediaServer {
     playSession: PlaySessionId,
   ): Promise<ServerResult<void>>;
 
+  // The five calls below (`reportStart`, `reportProgress`, `reportStopped`, `userData`, `markPlayed`) take an optional
+  // trailing `signal`: the caller's way to give up on a call that takes too long. A call whose signal is already aborted
+  // sends nothing; one aborted while it runs is cut. Either way it ends as a `Timeout` result and does not throw, and a
+  // POST that was cut may or may not have run on the server (its outcome is unknown, as with a timeout). Only the fact
+  // that the signal aborted is used, never its `reason`.
+
   /** Tells the server playback of `report`'s item began (`POST /Sessions/Playing`). */
   reportStart(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>>;
 
   /** Tells the server how far playback has got (`POST /Sessions/Playing/Progress`). */
   reportProgress(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>>;
 
   /**
@@ -310,12 +318,14 @@ export interface MediaServer {
     session: Session,
     report: PlaybackReport,
     failed?: boolean,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>>;
 
   /** The signed-in user's resume position and played flag for `itemId` (`GET /UserItems/{itemId}/UserData`). */
   userData(
     session: Session,
     itemId: ItemId,
+    signal?: AbortSignal,
   ): Promise<ServerResult<UserItemState>>;
 
   /**
@@ -329,5 +339,9 @@ export interface MediaServer {
   ): Promise<ServerResult<ItemDetails>>;
 
   /** Marks `itemId` played for the signed-in user (`POST /UserPlayedItems/{itemId}`). */
-  markPlayed(session: Session, itemId: ItemId): Promise<ServerResult<void>>;
+  markPlayed(
+    session: Session,
+    itemId: ItemId,
+    signal?: AbortSignal,
+  ): Promise<ServerResult<void>>;
 }

@@ -452,23 +452,31 @@ export class ApiClient {
   /**
    * Sends `endpoint` with `session`'s token, once the transport contract, the gate and the binding allow it. A
    * `Redirected` answer to a POST or DELETE means the outcome is unknown (it may have run at another address); it is
-   * never retried here.
+   * never retried here. `signal` is the caller's way to give up: one already aborted sends nothing (not even the
+   * binding probe) and ends as a `Timeout`; one aborted later cuts the request, whose outcome is then unknown too.
    */
   async sendAuthorized(
     session: Session,
     endpoint: Endpoint,
+    signal?: AbortSignal,
   ): Promise<ServerResult<string>> {
     // First, before the binding's probe can send anything.
     if (!this.transportAllows(session.address, endpoint)) {
       return failed({ kind: "TransportUnsafe", causes: [] });
     }
+    if (signal?.aborted === true) return failed(mapTransportFailure("timeout"));
     const gate = checkCleartext(session.address, session.acknowledgement);
     const blocked: MediaServerError | null =
       gate !== null
         ? { kind: "CleartextNotConfirmed", causes: [] }
         : await this.ensureBound(session);
     if (blocked !== null) return failed(blocked);
-    const answer = await this.send(session.address, endpoint, session.token);
+    const answer = await this.send(
+      session.address,
+      endpoint,
+      session.token,
+      signal,
+    );
     if (
       answer.kind === "failure" &&
       (answer.error.kind === "SessionExpired" ||
@@ -618,6 +626,7 @@ export class ApiClient {
     address: ServerAddress,
     endpoint: Endpoint,
     token: AccessToken | null,
+    signal?: AbortSignal,
   ): Promise<ServerResult<string>> {
     const url = urlFor(address, endpoint);
     if (url === null) return failed({ kind: "InvalidAddress", causes: [] });
@@ -644,6 +653,7 @@ export class ApiClient {
         body,
         timeoutMs: this.timeoutMs,
         maxBodyBytes: MAX_BODY_BYTES,
+        ...(signal === undefined ? {} : { signal }),
       });
     } catch {
       // A provider or transport that throws: its message could hold a URL or a value, so none is kept.

@@ -18,6 +18,12 @@ export interface RawRequest {
    * and never decoded as text. The cap applies to bytes either way.
    */
   readonly as?: "text" | "bytes";
+  /**
+   * The caller's way to give up on the call: when it aborts, the request is cut and the call ends as a `timeout`
+   * failure; one already aborted sends nothing. Only the fact that it aborted is used, never its `reason`, which can
+   * carry text.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /**
