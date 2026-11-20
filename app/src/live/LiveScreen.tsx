@@ -186,6 +186,8 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // The flip settler is made once `tune` exists (below); declared here so the teardown can reach it.
   const settler = useRef<FlipSettler | null>(null);
+  // The background gate is made once `dropTune` exists (below); declared here so the player's failure can ask it.
+  const gate = useRef<BackgroundGate | null>(null);
 
   const controller = useRef<PlayerController<VideoPlayer> | null>(null);
   if (controller.current === null) {
@@ -204,6 +206,16 @@ export function LiveScreen(props: LiveScreenProps) {
         airing.current = null;
         reporting.current?.failed();
         setStatus(cardFor(kind));
+        // Nothing plays now, so the source frees what it holds elsewhere (the failed stream's transcode), as it does when
+        // a block ends into a slate. Not while the app is away, a sign-out is under way or the screen has gone: those
+        // release the source themselves, and a late failure of a tune they ended must not release it again.
+        if (
+          !gate.current?.inBackground &&
+          !signingOut.current &&
+          mountedRef.current
+        ) {
+          latest.current.playback.release?.();
+        }
       },
       onPlaying: () => {
         reporting.current?.playing();
@@ -241,7 +253,6 @@ export function LiveScreen(props: LiveScreenProps) {
   // TV turning off). Returning tunes the channel that was on again, live, so a viewer who was paused or behind comes back
   // to the live picture.
   // Held in a ref, like the controller and the settler: it has state, and the settler's first-render `tune` reads it.
-  const gate = useRef<BackgroundGate | null>(null);
   if (gate.current === null) {
     gate.current = new BackgroundGate({
       dropTune,
