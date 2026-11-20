@@ -480,14 +480,23 @@ export class MediaCalls {
   reportStart(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
-    return this.report(session, "Sessions/Playing", report, true, false);
+    return this.report(
+      session,
+      "Sessions/Playing",
+      report,
+      true,
+      false,
+      signal,
+    );
   }
 
   /** `POST Sessions/Playing/Progress`: how far playback has got. */
   reportProgress(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
     return this.report(
       session,
@@ -495,6 +504,7 @@ export class MediaCalls {
       report,
       true,
       false,
+      signal,
     );
   }
 
@@ -503,6 +513,7 @@ export class MediaCalls {
     session: Session,
     report: PlaybackReport,
     failed = false,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
     return this.report(
       session,
@@ -510,6 +521,7 @@ export class MediaCalls {
       report,
       false,
       failed,
+      signal,
     );
   }
 
@@ -517,12 +529,14 @@ export class MediaCalls {
   async userData(
     session: Session,
     item: ItemId,
+    signal?: AbortSignal,
   ): Promise<ServerResult<UserItemState>> {
     const normal = normaliseId(item.value);
     if (normal === null) throw new RangeError("item is not an id");
     const answer = await this.api.sendAuthorized(
       session,
       getEndpoint(`UserItems/${normal}/UserData`),
+      signal,
     );
     return answer.kind === "ok" ? decodeUserData(answer.value) : answer;
   }
@@ -531,12 +545,14 @@ export class MediaCalls {
   async markPlayed(
     session: Session,
     item: ItemId,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
     const normal = normaliseId(item.value);
     if (normal === null) throw new RangeError("item is not an id");
     const answer = await this.api.sendAuthorized(
       session,
       postEndpoint(`UserPlayedItems/${normal}`),
+      signal,
     );
     return answer.kind === "ok" ? ok(undefined) : answer;
   }
@@ -567,10 +583,12 @@ export class MediaCalls {
     report: PlaybackReport,
     withPaused: boolean,
     failed: boolean,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
     const answer = await this.api.sendAuthorized(
       session,
       postEndpoint(path, reportBody(report, withPaused, failed)),
+      signal,
     );
     return answer.kind === "ok" ? ok(undefined) : answer;
   }

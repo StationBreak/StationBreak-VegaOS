@@ -124,3 +124,12 @@ That cookie is a credential. The native jar keeps it, sends it to every port on 
 and after a change of server. A service on another port of the same host can also push a cookie into requests to
 Jellyfin. Rule: no credential of this app may ever live in a cookie; cookie-based proxy auth is not isolated on Vega.
 Clearing the jar on sign-out and on a change of server is tracked in an issue.
+
+## Open: does `fetch` cut a request when its signal aborts? (#143)
+
+The reporter gives each report call an `AbortSignal` and aborts it when its own timeout wins; the fetch transport passes it
+on to `fetch` (`fetchTransport.ts`). Whether the Vega `fetch` honours `init.signal` and closes the connection has not been
+measured (the same `fetch` ignores `redirect: "manual"`). If it does not, the request runs on under the transport's own
+15 s timeout and only the reporter's race ends the wait; nothing else is lost, and no new request starts after the
+reporter has given up (that is checked before the request is made). To measure on a stick: send a request to a server
+that never answers, abort its signal after a second, and look for the socket closing on the server side.

@@ -316,30 +316,34 @@ export class JellyfinMediaServer implements MediaServer {
   reportStart(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
-    return this.media.reportStart(session, report);
+    return this.media.reportStart(session, report, signal);
   }
 
   reportProgress(
     session: Session,
     report: PlaybackReport,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
-    return this.media.reportProgress(session, report);
+    return this.media.reportProgress(session, report, signal);
   }
 
   reportStopped(
     session: Session,
     report: PlaybackReport,
     failed = false,
+    signal?: AbortSignal,
   ): Promise<ServerResult<void>> {
-    return this.media.reportStopped(session, report, failed);
+    return this.media.reportStopped(session, report, failed, signal);
   }
 
   userData(
     session: Session,
     itemId: ItemId,
+    signal?: AbortSignal,
   ): Promise<ServerResult<UserItemState>> {
-    return this.media.userData(session, itemId);
+    return this.media.userData(session, itemId, signal);
   }
 
   itemDetails(
@@ -349,7 +353,11 @@ export class JellyfinMediaServer implements MediaServer {
     return this.media.itemDetails(session, itemId);
   }
 
-  markPlayed(session: Session, itemId: ItemId): Promise<ServerResult<void>> {
-    return this.media.markPlayed(session, itemId);
+  markPlayed(
+    session: Session,
+    itemId: ItemId,
+    signal?: AbortSignal,
+  ): Promise<ServerResult<void>> {
+    return this.media.markPlayed(session, itemId, signal);
   }
 }

@@ -500,3 +500,88 @@ describe("as bytes on a platform with no body stream", () => {
     });
   });
 });
+
+// An abort signal from the caller (the reporter gives up on a call, #143): it ends the call as a timeout, leaves no
+// request running, and never carries a reason into the result. A double for `fetch` records the signal it is given.
+describe("an abort signal from the caller", () => {
+  interface Seen {
+    signals: AbortSignal[];
+    calls: number;
+  }
+
+  /** A `fetch` that never answers and rejects with an AbortError when the signal it was given aborts. */
+  function hangingFetch(): { fetchImpl: typeof fetch; seen: Seen } {
+    const seen: Seen = { signals: [], calls: 0 };
+    const fetchImpl = ((_url: unknown, init?: RequestInit) => {
+      seen.calls += 1;
+      const signal = init?.signal as AbortSignal;
+      seen.signals.push(signal);
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          const error = new Error(
+            "synthetic abort with https://media.example/x?api_key=secret",
+          );
+          error.name = "AbortError";
+          reject(error);
+        });
+      });
+    }) as typeof fetch;
+    return { fetchImpl, seen };
+  }
+
+  function withSignal(signal: AbortSignal): RawRequest {
+    return { ...request("/slow", 60_000), signal };
+  }
+
+  test("aborting it aborts the request fetch was given, and the call ends as a timeout with no message", async () => {
+    const { fetchImpl, seen } = hangingFetch();
+    const caller = new AbortController();
+    const pending = createFetchTransport(fetchImpl).send(
+      withSignal(caller.signal),
+    );
+    await Promise.resolve();
+    expect(seen.signals[0].aborted).toBe(false);
+    caller.abort();
+    expect(seen.signals[0].aborted).toBe(true);
+    expect(await pending).toEqual({ kind: "failure", why: "timeout" });
+  });
+
+  test("an already-aborted signal sends nothing", async () => {
+    const { fetchImpl, seen } = hangingFetch();
+    const caller = new AbortController();
+    caller.abort();
+    const result = await createFetchTransport(fetchImpl).send(
+      withSignal(caller.signal),
+    );
+    expect(seen.calls).toBe(0);
+    expect(result).toEqual({ kind: "failure", why: "timeout" });
+  });
+
+  test("its listener is removed once the call is over, so a long-lived signal collects none", async () => {
+    const caller = new AbortController();
+    let added = 0;
+    let removed = 0;
+    const add = caller.signal.addEventListener.bind(caller.signal);
+    const remove = caller.signal.removeEventListener.bind(caller.signal);
+    caller.signal.addEventListener = ((...args: Parameters<typeof add>) => {
+      added += 1;
+      add(...args);
+    }) as typeof add;
+    caller.signal.removeEventListener = ((
+      ...args: Parameters<typeof remove>
+    ) => {
+      removed += 1;
+      remove(...args);
+    }) as typeof remove;
+    const answers = (() =>
+      Promise.resolve(
+        new Response("ok", { status: 200 }),
+      )) as unknown as typeof fetch;
+    const result = await createFetchTransport(answers).send(
+      withSignal(caller.signal),
+    );
+    expect(result.kind).toBe("response");
+    expect(added).toBeGreaterThan(0);
+    expect(removed).toBe(added);
+  });
+});

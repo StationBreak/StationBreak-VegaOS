@@ -343,10 +343,19 @@ export function createFetchTransport(
     redirectsStripAuthorizationAndAreReported:
       options.redirectsStripAuthorizationOnDevice === true,
     async send(request: RawRequest): Promise<RawResponse> {
+      // A call the caller has already given up on sends nothing, whatever the platform's `fetch` does with an aborted signal.
+      if (request.signal?.aborted === true) {
+        return { kind: "failure", why: "timeout" };
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => {
         controller.abort();
       }, request.timeoutMs);
+      // The caller's signal cuts the request through the controller `fetch` was given; no reason is passed on.
+      const onCallerAbort = (): void => {
+        controller.abort();
+      };
+      request.signal?.addEventListener("abort", onCallerAbort);
       try {
         const response = await fetchImpl(request.url, {
           method: request.method,
@@ -381,6 +390,7 @@ export function createFetchTransport(
         return { kind: "failure", why: whyOf(error) };
       } finally {
         clearTimeout(timer);
+        request.signal?.removeEventListener("abort", onCallerAbort);
       }
     },
   });

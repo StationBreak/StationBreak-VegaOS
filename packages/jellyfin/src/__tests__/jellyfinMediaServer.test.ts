@@ -374,6 +374,44 @@ describe("every port method reaches its call", () => {
     }
   });
 
+  test("the report-path calls hand the caller's abort signal on to the transport (#143)", async () => {
+    const t = transport();
+    const { server, session } = await signedIn(t);
+    const calls: [string, string, (s: AbortSignal) => Promise<unknown>][] = [
+      [
+        "reportStart",
+        "Sessions/Playing",
+        (s) => server.reportStart(session, report(), s),
+      ],
+      [
+        "reportProgress",
+        "Sessions/Playing/Progress",
+        (s) => server.reportProgress(session, report(), s),
+      ],
+      [
+        "reportStopped",
+        "Sessions/Playing/Stopped",
+        (s) => server.reportStopped(session, report(), true, s),
+      ],
+      [
+        "userData",
+        `UserItems/${ITEM}/UserData`,
+        (s) => server.userData(session, itemId(ITEM), s),
+      ],
+      [
+        "markPlayed",
+        `UserPlayedItems/${ITEM}`,
+        (s) => server.markPlayed(session, itemId(ITEM), s),
+      ],
+    ];
+    for (const [name, path, call] of calls) {
+      t.on(`${BASE}${path}`, reply(200, "{}"));
+      const signal = new AbortController().signal;
+      await call(signal);
+      expect([name, t.requests.at(-1)?.signal]).toEqual([name, signal]);
+    }
+  });
+
   test("the paging and changed-since arguments are passed on", async () => {
     const t = transport();
     const { server, session } = await signedIn(t);
