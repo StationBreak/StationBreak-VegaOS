@@ -4,42 +4,54 @@ import * as path from "path";
 // An upgrade gate for what the media package (`@amazon-devices/react-native-w3cmedia`) can print (#149). The app turns
 // the package's level down to NONE (release) or ERROR (debug) after every player (platformLogging.ts), which holds only
 // while three things about the package stay true: it prints through `LogUtil` (so the level governs it) except for a few
-// lines known to carry nothing sensitive; every VALUE an ERROR line prints has been read and judged to carry no URL, URI
-// or cue text; and one place resets the level. The package is pinned to the version audited here, so an upgrade fails this
-// test until its logging has been read again.
+// lines known to carry nothing sensitive; every VALUE an ERROR line prints, in each file, has been read and judged to
+// carry no URL, URI or cue text; and one place resets the level. The package is pinned to the version audited here, so an
+// upgrade fails this test until its logging has been read again.
 //
-// What this covers is the npm copy under node_modules. On a stick the player's `LogUtils`, `LogLevel` and
-// `LogLevelInitializer` come from the OS (the package's SystemModules list), which an OS update can change on its own, so
-// the device check (VENDOR.md) must still confirm that no `api_key=`, URL or cue text reaches the device log.
+// Deliberately NOT audited: the WARN, INFO, DEBUG and VERBOSE calls (`LogUtil.warn/info/debug/verbose/printStack`). At
+// the level the app leaves (ERROR or lower) they print nothing, so they depend entirely on the runtime check in
+// `quietPlatformLogs` (the level is read back after it is set). They do carry URIs and cue text (TextTrackImpl,
+// TimeMarchesOnAlgo, MediaElementEventRouter).
+//
+// What this covers is the package's `dist/*.js` as installed under node_modules. It does not read `SystemBundles/` (the
+// package's Hermes bundles) and on a stick the player's `LogUtils`, `LogLevel` and `LogLevelInitializer` come from the OS
+// (the package's SystemModules list), which an OS update can change on its own. The device check (VENDOR.md) must still
+// confirm that no `api_key=`, URL or cue text reaches the device log.
 
 const AUDITED_VERSION = "2.3.5";
 
-/** Every value an ERROR line prints in 2.3.5, each read and judged to carry no URL, URI or cue text. */
+/**
+ * Every value an ERROR line prints in 2.3.5, as "file: value", each read and judged to carry no URL, URI or cue text. By
+ * file, so that a name judged safe in one place is not taken as safe in another.
+ */
 const REVIEWED_ERROR_VALUES: readonly string[] = [
-  // Fixed tags, numbers and ids.
-  "DEBUG_TAG", // a constant tag string
-  "_pitchMultiplier", // a number
-  "fields.length", // a number
-  "ret", // an append result code
-  "this.sourceBufferId", // a numeric id
-  "onCloseCallback.result.error_code", // a numeric error code
-  "onCloseCallback.result.mpb_error", // a numeric error code
+  // Fixed tags, numbers, ids and error codes.
+  "EncryptedMediaImpl.js: DEBUG_TAG", // a constant tag string
+  "EncryptedMediaImpl.js: onCloseCallback.result.error_code", // a numeric code
+  "EncryptedMediaImpl.js: onCloseCallback.result.mpb_error", // a numeric code
+  "MediaPlayer.js: _pitchMultiplier", // a number
+  "SourceBufferImpl.js: ret", // an append result code
+  "SourceBufferImpl.js: this.sourceBufferId", // a numeric id
+  "mimeparser/CodecProfileLevelParser.js: fields.length", // a number
   // Mime types, codecs and capability configuration values: container and codec names, never a location.
-  "codec",
-  "mimeType",
-  "mimeType.essence",
-  "mimeType.type",
-  "this.mimeType.type",
-  "type",
-  "configuration.audio.contentType",
-  "configuration.video.contentType",
-  "configuration.video.colorGamut",
-  "configuration.video.hdrMetadataType",
-  "configuration.video.transferFunction",
-  // Error objects: from mime parsing and capability checks (W3CMediaCapabilitiesImpl) and from the native player-session
-  // calls (PlayerSessionClient). Read for 2.3.5 and judged not to carry the playback URL; the one value here that is not a
-  // fixed kind of text, so the device check looks for it first.
-  "error",
+  "SourceBufferImpl.js: mimeType",
+  "SourceBufferImpl.js: this.mimeType.type",
+  "W3CMediaCapabilitiesImpl.js: configuration.audio.contentType",
+  "W3CMediaCapabilitiesImpl.js: configuration.video.colorGamut",
+  "W3CMediaCapabilitiesImpl.js: configuration.video.contentType",
+  "W3CMediaCapabilitiesImpl.js: configuration.video.hdrMetadataType",
+  "W3CMediaCapabilitiesImpl.js: configuration.video.transferFunction",
+  "constants/MimeTypeRegistry.js: codec",
+  "constants/MimeTypeRegistry.js: mimeType",
+  "constants/MimeTypeRegistry.js: mimeType.essence",
+  "interface/MediaSource.js: mimeType.type",
+  "interface/MediaSource.js: type",
+  // Error objects: from the capability check's catch (W3CMediaCapabilitiesImpl, around an async call, so close to dead) and
+  // from the native player-session calls (PlayerSessionClient: setPlaybackState, destroy). Read for 2.3.5 and judged not
+  // to carry the playback URL; the native exception text cannot be seen from JavaScript, so the device check looks here
+  // first.
+  "W3CMediaCapabilitiesImpl.js: error",
+  "playersessionclient/PlayerSessionClient.js: error",
 ];
 
 /** A source file's name and text. */
@@ -49,11 +61,14 @@ type Files = Readonly<Record<string, string>>;
 // quote is part of it), so stripping one kind cannot cut into another.
 const LITERAL = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
 
+// The one file that defines the logger and so may name `console` and `LogUtil` freely (its path inside dist/).
+const LOGGER_FILE = "LogUtils.js";
+
 /** Lines with a direct `console.` call outside LogUtils.js: they ignore the package's level. */
 function directConsoleLines(files: Files): string[] {
   const out: string[] = [];
   for (const [name, text] of Object.entries(files)) {
-    if (name.endsWith("LogUtils.js")) continue;
+    if (name === LOGGER_FILE) continue;
     for (const line of text.split("\n")) {
       if (/\bconsole\./.test(line)) out.push(`${name}: ${line.trim()}`);
     }
@@ -91,15 +106,48 @@ function printedValues(args: string): string[] {
   return [...values, ...topLevelParts(args.replace(LITERAL, ""))];
 }
 
-/** The distinct values the `LogUtil.error(...)` statements print, sorted. */
+/**
+ * The distinct "file: value" pairs the `LogUtil.error(...)` statements print, sorted. A comment inside a statement is
+ * reported as a value of its own: a quote in a comment can confuse the literal reading, so it must be looked at.
+ */
 function errorValues(files: Files): string[] {
   const seen = new Set<string>();
-  for (const text of Object.values(files)) {
+  for (const [name, text] of Object.entries(files)) {
     for (const match of text.matchAll(/LogUtil\.error\(([\s\S]*?)\);/g)) {
-      for (const value of printedValues(match[1])) seen.add(value);
+      if (/\/\/|\/\*/.test(match[1]))
+        seen.add(`${name}: <comment in the statement>`);
+      for (const value of printedValues(match[1]))
+        seen.add(`${name}: ${value}`);
     }
   }
   return [...seen].sort();
+}
+
+// The only ways `LogUtil` is used: a call of one of these. ERROR is audited above; the rest print nothing at ERROR or lower.
+const LOG_METHODS =
+  "error|warn|info|debug|verbose|printStack|setLogLevel|getLogLevel|getCurrentLogLevelName";
+
+/** Uses of `LogUtil` that are not a call of a known method (an alias, `.call`, a bracket access), which the audit cannot read. */
+function unreadableLogUtilUses(files: Files): string[] {
+  const out: string[] = [];
+  const unknown = new RegExp(`\\bLogUtil\\b(?!\\.(?:${LOG_METHODS})\\()`, "g");
+  for (const [name, text] of Object.entries(files)) {
+    if (name === LOGGER_FILE) continue;
+    for (const match of text.matchAll(unknown))
+      out.push(`${name}@${match.index}`);
+  }
+  return out;
+}
+
+/** Uses of `console` that are not a member access (an alias or a bracket access) outside LogUtils.js. */
+function unreadableConsoleUses(files: Files): string[] {
+  const out: string[] = [];
+  for (const [name, text] of Object.entries(files)) {
+    if (name === LOGGER_FILE) continue;
+    for (const match of text.matchAll(/\bconsole\b(?!\.)/g))
+      out.push(`${name}@${match.index}`);
+  }
+  return out;
 }
 
 /** The files that call `initializeLogging(`, which resets the level (its own definition is not a call). */
@@ -114,28 +162,75 @@ function initializers(files: Files): string[] {
 }
 
 describe("the audit's own checks", () => {
-  it("finds a direct console call outside LogUtils.js, and nothing inside it", () => {
+  it("finds a direct console call outside LogUtils.js, and nothing inside the logger file itself", () => {
     expect(
       directConsoleLines({
-        "a/LogUtils.js": "console.log(x)",
+        "LogUtils.js": "console.log(x)",
+        "a/LogUtils.js": "console.log(y)",
         "a/B.js": "ok\n  console.log(`uri ${u}`)",
       }),
-    ).toEqual(["a/B.js: console.log(`uri ${u}`)"]);
+    ).toEqual([
+      "a/LogUtils.js: console.log(y)",
+      "a/B.js: console.log(`uri ${u}`)",
+    ]);
   });
 
-  it("reads the values a statement prints: interpolations and non-literal arguments, over several lines", () => {
+  it("reads the values a statement prints, by file: interpolations and non-literal arguments, over several lines", () => {
     expect(
       errorValues({
         "a/B.js":
           "LogUtil.error(`bad ${this.src_} in ${mediaUrl}`);\nLogUtil.error('x',\n  this.uri, fn(a, b));",
       }),
-    ).toEqual(["fn(a, b)", "mediaUrl", "this.src_", "this.uri"]);
+    ).toEqual([
+      "a/B.js: fn(a, b)",
+      "a/B.js: mediaUrl",
+      "a/B.js: this.src_",
+      "a/B.js: this.uri",
+    ]);
+  });
+
+  it("keeps the same name in two files apart", () => {
+    expect(
+      errorValues({
+        "a/B.js": "LogUtil.error('x', type);",
+        "a/C.js": "LogUtil.error('x', type);",
+      }),
+    ).toEqual(["a/B.js: type", "a/C.js: type"]);
   });
 
   it("does not let an apostrophe inside a double-quoted message hide a value", () => {
     expect(
       errorValues({ "a/B.js": `LogUtil.error("can't", this.uri, 'x');` }),
-    ).toEqual(["this.uri"]);
+    ).toEqual(["a/B.js: this.uri"]);
+  });
+
+  it("does not let an apostrophe in a comment hide a value: a comment in a statement is itself reported", () => {
+    expect(
+      errorValues({
+        "a/B.js": "LogUtil.error('a', // don't\n  uri, 'b');",
+      }),
+    ).toContain("a/B.js: <comment in the statement>");
+  });
+
+  it("finds a use of LogUtil or console that is not a plain member call, and not a plain one", () => {
+    expect(
+      unreadableLogUtilUses({
+        "a/B.js":
+          "const log = LogUtils_1.LogUtil.error; LogUtils_1.LogUtil.warn('x'); LogUtil.error.call(null, u); LogUtil['error'](u);",
+      }).length,
+    ).toBe(3);
+    expect(
+      unreadableLogUtilUses({
+        "a/B.js": "LogUtil.info(a); LogUtil.printStack(s); LogUtil.error(`x`);",
+        "LogUtils.js": "class LogUtil {} exports.LogUtil = LogUtil;",
+      }),
+    ).toEqual([]);
+    expect(
+      unreadableConsoleUses({
+        "a/B.js":
+          "const c = console; c.log(x); console['log'](y); console.log(z);",
+      }).length,
+    ).toBe(2);
   });
 
   it("reads fixed text as printing nothing", () => {
@@ -191,8 +286,14 @@ describe("the installed media package", () => {
   });
 
   it("prints in its ERROR lines only values that were read and judged to carry no URL, URI or cue text", () => {
-    // A new or changed value fails this: read it, then add it to REVIEWED_ERROR_VALUES with the reason it is safe.
+    // A new or changed value, or a reviewed name used in another file, fails this: read it, then add it to
+    // REVIEWED_ERROR_VALUES with the reason it is safe.
     expect(errorValues(files)).toEqual([...REVIEWED_ERROR_VALUES].sort());
+  });
+
+  it("logs only through calls of LogUtil and console members that this audit can read", () => {
+    expect(unreadableLogUtilUses(files)).toEqual([]);
+    expect(unreadableConsoleUses(files)).toEqual([]);
   });
 
   it("resets its log level in one place, the player's constructor", () => {

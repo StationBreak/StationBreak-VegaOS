@@ -41,8 +41,8 @@ same show on channel 5 at 8 pm. So:
   (INFO) a text track's URI and, at WARN, every rendered cue's text. The app sets its level to NONE (release) or ERROR
   (debug) after every player (`live/player/platformLogging.ts`, #149) and adds a subtitle only when that holds. The
   package is pinned, and `w3cmediaLogging.audit.test.ts` fails on an upgrade until its logging has been read again; it
-  covers the npm copy, not the OS-provided one a stick runs, so the device log must be checked for `api_key=`, URLs and
-  cue text too.
+  covers the package's `dist/*.js` ERROR lines, not its Hermes `SystemBundles/` nor the OS-provided copy a stick runs, so
+  the device log must be checked for `api_key=`, URLs and cue text too.
 - Tokens live only in the platform's secure storage.
 
 ## Jellyfin

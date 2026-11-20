@@ -122,8 +122,11 @@ build prints an error there).
   player-session calls); none was found to carry a URL, URI or cue text, so ERROR is safe in a debug build, and the
   `error` objects are the first thing the device check looks for. Two `console.log` lines in `MediaPlayer` bypass the
   level (the autoplay cache and the pitch multiplier) and carry nothing sensitive. `w3cmediaLogging.audit.test.ts` pins
-  that reading to the package version and to the exact list of printed values: an upgrade or a new value fails it until
-  the logging has been read again. Residuals: the audit covers the npm copy, while on a stick `LogUtils`, `LogLevel` and
+  that reading to the package version and to the exact list of values printed, per file: an upgrade, a new value, a
+  reviewed name used in another file, or a way of logging the test cannot read fails it until the logging has been read
+  again. Not audited: the WARN/INFO/DEBUG/VERBOSE calls (they print nothing at the level the app leaves, so they rest
+  entirely on the runtime check in `quietPlatformLogs`; they do carry URIs and cue text) and the package's Hermes
+  `SystemBundles/`. Residuals: the audit covers the npm copy, while on a stick `LogUtils`, `LogLevel` and
   `LogLevelInitializer` come from the OS (the package's SystemModules list) and an OS update can change them on its own;
   `keplermediadescriptor` (a dependency of the player) calls `console.debug`/`console.error` directly with capability
   queries (mime types, codecs, bitrates; no URL) and ignores the level; until the first player is made the level is INFO
