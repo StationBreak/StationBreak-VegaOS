@@ -313,7 +313,8 @@ function isAborted(signal: AbortSignal | undefined): boolean {
  * Transport contract, checked per call BEFORE anything is sent (a failure is `TransportUnsafe`, naming no address and
  * no secret), by where the call's secret lives ([Endpoint.secret]):
  * - `none`, `authHeader`, `query`: the transport must refuse redirects ([RawTransport.refusesRedirects]) or have been
- *   shown to strip the `Authorization` header on every cross-origin hop and report redirects
+ *   shown to strip the `Authorization` header on every cross-origin hop and report redirects (the bar; see the note on
+ *   that flag for how far the data reaches)
  *   ([RawTransport.redirectsStripAuthorizationAndAreReported]).
  * - `body`, password sign-in: only a transport that refuses redirects. Nothing else makes it safe. The one exception is
  *   the DEBUG-ONLY `debugPasswordSignInToEmulatorHost` option: the exact `Users/AuthenticateByName` call, over `http`, to

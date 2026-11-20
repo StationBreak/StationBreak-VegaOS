@@ -163,7 +163,9 @@ shape: scheme, port, a synthetic path). Never a real host, address, token or pas
       app can tell, and does a same-origin 307/308 re-send a POST body (the password or Quick Connect secret)? (The
       call is failed as redirected afterwards, but the request went out.) Also from an `https` start: does the hop go
       out over `http`?
-- [ ] A multi-hop A to B to A: does `Authorization` come back at the last hop (it did on the virtual device)?
+- [ ] A multi-hop A to B to A: does `Authorization` come back at the last hop (it did on the virtual device)? And an
+      A to B to C chain ending at a third origin, for a GET and a 307 POST: is it stripped at B and at C, or rebuilt from
+      the original request? Record the header names at each hop.
 - [ ] Is `response.url` honest on every hop, including a chain that ends on exactly the URL asked for (the transport
       cannot notice that one)?
 - [ ] A 401 or a synthetic `user:pass@host` credential in the URL: does the platform inject credentials the app did not

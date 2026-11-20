@@ -69,6 +69,10 @@ export interface RawTransport {
    * #46, relying on exactly this: a redirect target receives only the URL the redirecting server chose; the poll's secret
    * was already sent to the first server; and the platform does not copy the query onto a new target by itself.
    * Absent means not shown.
+   *
+   * NOTE: the virtual-device data does not meet this bar ("never restore"): an A to B to A chain sent the header again at
+   * the last hop, and a scheme change and an A to B to C chain were not run (docs/spikes/vega-device-checks.md). The
+   * debug wiring sets the flag anyway, as an accepted residual for debug builds only.
    */
   readonly redirectsStripAuthorizationAndAreReported?: boolean;
 }
