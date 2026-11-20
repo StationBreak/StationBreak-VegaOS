@@ -37,12 +37,8 @@ same show on channel 5 at 8 pm. So:
   item IDs from a real server in code, tests, fixtures, commits, issues or logs. Test data is synthetic only
   (the reference's `SyntheticLibrary` and the doc vectors are fine).
 - Never log a playback URL: Jellyfin playlists can carry `api_key=` (reference ADR-0016).
-- The Vega media package (`@amazon-devices/react-native-w3cmedia`) logs through `console` too: at its release level
-  (INFO) a text track's URI and, at WARN, every rendered cue's text. The app sets its level to NONE (release) or ERROR
-  (debug) after every player (`live/player/platformLogging.ts`, #149) and adds a subtitle only when that holds. The
-  package is pinned, and `w3cmediaLogging.audit.test.ts` fails on an upgrade until its logging has been read again; it
-  covers the package's `dist/*.js` ERROR lines, not its Hermes `SystemBundles/` nor the OS-provided copy a stick runs, so
-  the device log must be checked for `api_key=`, URLs and cue text too.
+- The Vega media package logs a text track's URI and every cue's text through `console`; the app keeps its level at NONE
+  (`live/player/platformLogging.ts`, #149; scope and limits in `w3cmediaLogging.audit.test.ts`).
 - Tokens live only in the platform's secure storage.
 
 ## Jellyfin

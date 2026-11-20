@@ -24,19 +24,19 @@ const { LogUtil } = jest.requireActual<{
   readonly LogUtil: { getLogLevel(): number; setLogLevel(level: number): void };
 }>("@amazon-devices/react-native-w3cmedia/dist/LogUtils");
 
-const ERROR = 1;
+const NONE = 0;
 
 describe("w3cPlatform.createPlayer", () => {
   beforeEach(() => LogUtil.setLogLevel(3));
 
-  it("leaves the media package's logging at ERROR or lower once the player is made (#149)", () => {
+  it("leaves the media package's logging off once the player is made (#149)", () => {
     w3cPlatform.createPlayer();
-    expect(LogUtil.getLogLevel()).toBeLessThanOrEqual(ERROR);
+    expect(LogUtil.getLogLevel()).toBe(NONE);
   });
 
   it("does it again for every player, since each constructor resets the level", () => {
     w3cPlatform.createPlayer();
     w3cPlatform.createPlayer();
-    expect(LogUtil.getLogLevel()).toBeLessThanOrEqual(ERROR);
+    expect(LogUtil.getLogLevel()).toBe(NONE);
   });
 });
