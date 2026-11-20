@@ -55,3 +55,13 @@ GitHub CI is `.github/workflows/ci.yml` (root lint, build, test, then app lint, 
 `.claude/settings.json` runs a Stop hook, `.claude/hooks/check.sh`. It runs root `npm run lint` and `npm run build`, and, when `app/node_modules` is present, app `npm run lint` and `npm run typecheck`. It does not write files, does not pass `--fix`, and does not run Jest. The full suite needs the reference checkout and is the CI job, not a hook.
 
 Ponytail (`ponytail@ponytail` from `DietrichGebert/ponytail`) is enabled in `.claude/settings.json`. Its rules come from the plugin. They are not copied into this file.
+
+## Model routing and session hygiene
+- The orchestrator (opus) plans, delegates and reviews. It does not edit code directly.
+- Every Task/subagent spawn sets an explicit model. Never inherit.
+  - haiku: read-only work (search, grep, file reading, log and CI triage, summaries).
+  - sonnet: writing code, tests and docs, normal PR work.
+  - opus: only when the issue is labeled `needs-opus`, or after a sonnet attempt failed twice.
+- Mechanical edits (renames, string or format sweeps, boilerplate) go to aider/qwen when it is available.
+- One issue per session, in its own git worktree (`git worktree add ../<repo>-<issue> -b issue-<n>`). Start a fresh session for the next issue instead of continuing a long one.
+- Standing rules: merge on green CI, and always work in your own worktree. They live here, so prompts don't need to repeat them.
