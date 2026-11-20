@@ -46,3 +46,17 @@ it costs a proxy re-login that the app has no screen for; the user signs in to t
 refused because another server now answers at that address (`ServerMismatch`) is the case that most needs the clear.
 The app does not tell the two apart here: it chose not leaving a proxy credential behind over that availability cost.
 This is a decision for the owner to confirm; revisit it when the device check has been run.
+
+## A server behind an http to https redirect fails to connect (issue #46)
+
+On Vega the app's `fetch` follows every redirect itself and tells the app only the final answer, never the `Location` it
+was sent to. So the app cannot adopt a redirect the way the reference app does (a typed `http` address that redirects
+to `https`): any redirect on a sign-in or probe call is reported as "redirected" and the connection fails. This is
+intended: the app would otherwise have to trust a hop it cannot see.
+
+What a user can do: type the server's final `https` address. A server reached through a different address or path than
+the one typed fails the same way.
+
+For reviewers: the same limit is why release builds cannot sign in yet (the choice of how to sign in on Vega is the
+owner's, issue #46). A native transport that refuses redirects would lift this limit; none exists.
+

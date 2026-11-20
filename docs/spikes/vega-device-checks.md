@@ -145,3 +145,28 @@ stored session the server refuses at launch (revoke its token on the server, rel
 the callback reports (true when cookies were removed, false when there were none, on the iOS implementation) and that
 it answers within the 5 s deadline. If it does not clear, the limitation in `docs/known-limitations.md` stands as before.
 
+## Open: the redirect and transport measurements for release sign-in (#46)
+
+All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Release builds cannot
+sign in until the owner picks an option and these exist. Run each on a stick against a synthetic server; record only
+status, whether a header or body arrived, and the final `response.url`. Never a real address, token or password.
+
+- [ ] Repeat the redirect matrix of the first round on the stick (301, 302, 307, 308, GET and POST, port, host and
+      scheme changes): does the standard `Authorization` header still drop on every cross-origin hop?
+- [ ] An https to http downgrade: is the redirect followed, is `Authorization` dropped, is a 307/308 POST body forwarded?
+- [ ] http to https on the same host: is it followed, and is the certificate validated on the second hop (use an
+      untrusted test certificate)?
+- [ ] A same-origin 3xx: the stripping flag does not cover it. Is `Authorization` re-sent to the same origin before the
+      app can tell? (The call is failed as redirected afterwards, but the request went out.)
+- [ ] A multi-hop A to B to A: does `Authorization` come back at the last hop (it did on the virtual device)?
+- [ ] Is `response.url` honest on every hop, including a chain that ends on exactly the URL asked for (the transport
+      cannot notice that one)?
+- [ ] A 401 or `user:pass@host` credential in the URL: does the platform inject credentials the app did not set?
+- [ ] A system HTTP proxy configured on the stick: does `fetch` use it, and does it see `Authorization`?
+- [ ] 301 and 308 caching, logging `If-None-Match` and `If-Modified-Since` at the server (heuristic freshness and 308
+      were not tried).
+- [ ] Whether a native no-follow transport is feasible (a Vega native module with redirects off and the app's TLS
+      trust): the spike note does not exist yet. Needed only if the owner picks that option.
+
+The owner's choice of option is on the issue; nothing here is built toward any option until it is made.
+
