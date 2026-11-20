@@ -1,18 +1,22 @@
 # Known limitations
 
-## Cookies are shared and cannot be cleared (issue #52)
+## Cookies are shared and cannot be read or switched off (issue #52)
 
-On Vega the app's network calls go through a native cookie jar. The app cannot clear it, read it, or
-stop it from sending cookies. `credentials: "omit"` is ignored, an empty or overriding `Cookie`
-header is ignored, and there is no working clear call from JavaScript. This was measured on the Vega
-Virtual Device (`docs/spikes/vega-device-checks.md`).
+On Vega the app's network calls go through a native cookie jar. The app cannot read it or
+stop it from sending cookies: `credentials: "omit"` is ignored, and so is an empty or overriding `Cookie`
+header. This was measured on the Vega Virtual Device (`docs/spikes/vega-device-checks.md`).
+
+What the app does: on every sign-out (which is also how a change of server happens) it calls React Native's
+`Networking.clearCookies`, which Vega's `react-native-kepler` ships. That API is not in Amazon's docs, and whether
+the native side really empties the jar has not been measured on a device. Treat it as best effort until the check in
+`docs/spikes/vega-device-checks.md` has been run.
 
 Jellyfin itself uses no cookies, and StationBreak never reads or sets one. So a plain Jellyfin server
 is not affected.
 
 It matters only when a reverse proxy in front of Jellyfin keeps its own login in a cookie, for
 example Authelia, oauth2-proxy or Cloudflare Access. That cookie stays in the jar after sign-out and
-after switching servers, and is sent to every port on that host.
+after switching servers (if the clear call does not work), and is sent to every port on that host.
 
 What a user can do: end the proxy session from the proxy's side (for example, sign out of it elsewhere)
 before handing the device to someone else. Whether Vega's device settings can clear one app's data
@@ -20,5 +24,25 @@ has not been checked.
 
 Rule for contributors: no credential of this app may ever live in a cookie.
 
-The owner decided on 2026-11-12 to accept and document this. A native way to clear the jar stays open
-as a follow-up.
+The owner decided on 2026-11-12 to accept and document this. The clear call on sign-out was added later (#52).
+
+The jar is emptied on a sign-out (after the token revoke has settled, so a proxy can still let the revoke through) and
+when the server refuses a stored session at launch. It is not emptied on a sign-in (a proxy login may be needed to
+reach the server) nor on closing the app (the stored session stays for the next launch; one that was never stored is
+revoked without it).
+
+Three races remain that the app cannot close:
+
+- A sign-out that is not awaited may empty the jar late: after the revoke settles (bounded by the request timeout)
+  plus up to 5 s. A new sign-in in that window may already have received a proxy cookie, and the clear removes it. The
+  clear is kept on purpose: the other choice would let the signed-out user's proxy cookie reach the next user.
+- The clear at launch is not waited for either, so a sign-in in its first 5 s can lose a proxy cookie the same way.
+- A response that was still in flight when the jar was emptied may set a cookie afterwards.
+
+Why a refused stored session empties the jar: a refused token is the same end of a session as a sign-out, and a session
+that expires while the app runs already goes through sign-out (so it already empties the jar). Be clear about the
+evidence: an expired token (401) came through the proxy, so the proxy cookie was most likely still valid, and emptying
+it costs a proxy re-login that the app has no screen for; the user signs in to the proxy elsewhere first. A token
+refused because another server now answers at that address (`ServerMismatch`) is the case that most needs the clear.
+The app does not tell the two apart here: it chose not leaving a proxy credential behind over that availability cost.
+This is a decision for the owner to confirm; revisit it when the device check has been run.

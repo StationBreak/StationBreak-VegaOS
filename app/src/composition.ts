@@ -7,8 +7,11 @@ import type { KeystoreNative } from "./keystore/nativeKeystore";
 import {
   createMediaServer,
   DEBUG_BUILD,
+  findNetworking,
+  nativeCookieJar,
   SessionHolder,
   SessionService,
+  type ClearsCookies,
 } from "./session";
 import { deviceIdStore } from "./session/deviceIdStore";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
@@ -30,6 +33,8 @@ export interface AppServiceOverrides {
   readonly native?: KeystoreNative | null;
   readonly transport?: RawTransport;
   readonly debugBuild?: boolean;
+  /** React Native's `Networking` (its cookie jar is emptied on sign-out); null: absent; undefined: the real one. */
+  readonly networking?: ClearsCookies | null;
 }
 
 export function createAppServices(
@@ -51,6 +56,12 @@ export function createAppServices(
   return {
     holder,
     media,
-    service: new SessionService(media, holder, repository),
+    service: new SessionService(media, holder, repository, {
+      cookieJar: nativeCookieJar(
+        overrides.networking === undefined
+          ? findNetworking()
+          : (overrides.networking ?? undefined),
+      ),
+    }),
   };
 }

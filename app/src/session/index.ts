@@ -13,4 +13,10 @@ export {
   type SignInOutcome,
 } from "./sessionService";
 export { createMediaServer, DEBUG_BUILD } from "./client";
+export {
+  findNetworking,
+  nativeCookieJar,
+  type ClearsCookies,
+  type CookieJar,
+} from "./cookieJar";
 export { errorText } from "./errorText";

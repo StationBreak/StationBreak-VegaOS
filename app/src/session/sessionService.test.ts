@@ -241,3 +241,102 @@ describe("SessionHolder", () => {
     expect(seen).toEqual([]);
   });
 });
+
+describe("the cookie jar on sign-out (#52)", () => {
+  function withJar(clear: () => Promise<void>) {
+    const fake = new FakeJellyfin();
+    const server = new JellyfinMediaServer(
+      fake,
+      { deviceId: () => Promise.resolve("synthetic-device") },
+      CLIENT_IDENTITY,
+      { timeoutMs: 1000 },
+    );
+    const holder = new SessionHolder();
+    const jar = { clear: jest.fn(clear) };
+    const service = new SessionService(server, holder, inMemoryRepo(server), {
+      cookieJar: jar,
+    });
+    return { holder, jar, service };
+  }
+
+  it("clears the jar once when the user signs out", async () => {
+    const { holder, jar, service } = withJar(() => Promise.resolve());
+    await service.signIn(good);
+    expect(jar.clear).not.toHaveBeenCalled();
+    await service.signOut();
+    expect(holder.current()).toBeNull();
+    expect(jar.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears only after the token revoke has finished: a proxy may need its cookie to let the revoke through", async () => {
+    const fake = new FakeJellyfin();
+    const server = new JellyfinMediaServer(
+      fake,
+      { deviceId: () => Promise.resolve("synthetic-device") },
+      CLIENT_IDENTITY,
+      { timeoutMs: 1000 },
+    );
+    const holder = new SessionHolder();
+    const events: string[] = [];
+    let finishRevoke: () => void = () => undefined;
+    const real = server.revoke.bind(server);
+    jest.spyOn(server, "revoke").mockImplementation(async (session) => {
+      events.push("revoke:start");
+      await new Promise<void>((resolve) => {
+        finishRevoke = resolve;
+      });
+      const result = await real(session);
+      events.push("revoke:end");
+      return result;
+    });
+    const jar = {
+      clear: jest.fn(() => {
+        events.push("clear");
+        return Promise.resolve();
+      }),
+    };
+    const service = new SessionService(server, holder, inMemoryRepo(server), {
+      cookieJar: jar,
+    });
+    await service.signIn(good);
+    const out = service.signOut();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toEqual(["revoke:start"]);
+    finishRevoke();
+    await out;
+    expect(events).toEqual(["revoke:start", "revoke:end", "clear"]);
+  });
+
+  it("clears it when nothing is held too (cookies outlive a session)", async () => {
+    const { jar, service } = withJar(() => Promise.resolve());
+    await service.signOut();
+    expect(jar.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("a jar that fails does not stop the sign-out, and the next server starts clean", async () => {
+    const { holder, jar, service } = withJar(() =>
+      Promise.reject(new Error("synthetic")),
+    );
+    await service.signIn(good);
+    await expect(service.signOut()).resolves.toBeUndefined();
+    expect(holder.current()).toBeNull();
+    // A new sign-in after the sign-out is allowed, and signing out of it clears the jar again.
+    await service.signIn(good);
+    await service.signOut();
+    expect(jar.clear).toHaveBeenCalledTimes(2);
+  });
+
+  it("a sign-in does not touch the jar: a proxy login may be needed to reach the server", async () => {
+    const { jar, service } = withJar(() => Promise.resolve());
+    await service.signIn(good);
+    await service.signIn({ ...good, password: "wrong" }).catch(() => undefined);
+    expect(jar.clear).not.toHaveBeenCalled();
+  });
+
+  it("without a jar, sign-out works as before", async () => {
+    const { holder, service } = setup();
+    await service.signIn(good);
+    await service.signOut();
+    expect(holder.current()).toBeNull();
+  });
+});
