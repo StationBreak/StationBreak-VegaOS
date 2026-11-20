@@ -72,7 +72,7 @@ export const MAX_PAGE_SIZE = 200;
 /**
  * The port to a media server (ADR-0005). Only domain types cross it: no SDK or HTTP type, no `Error` and no URL in an
  * error. Methods return a [ServerResult] and don't throw for server problems; cancellation is the one exception and
- * propagates as usual.
+ * propagates as usual, except that a caller's own `AbortSignal` (the report calls below) ends as a `Timeout` result.
  *
  * Constraint for requests that are not API calls (images, streams; who supplies their `Authorization` is open until
  * F0.5/F1.x): the header goes on the shared client, never into a URL or query string, because URLs leak through proxy
@@ -297,14 +297,14 @@ export interface MediaServer {
   // that the signal aborted is used, never its `reason`. Cutting a running request is best effort (it depends on the
   // platform's `fetch`); not starting one after the caller has given up is not.
 
-  /** Tells the server playback of `report`'s item began (`POST /Sessions/Playing`). */
+  /** Tells the server playback of `report`'s item began (`POST /Sessions/Playing`). `signal`: see the note above. */
   reportStart(
     session: Session,
     report: PlaybackReport,
     signal?: AbortSignal,
   ): Promise<ServerResult<void>>;
 
-  /** Tells the server how far playback has got (`POST /Sessions/Playing/Progress`). */
+  /** Tells the server how far playback has got (`POST /Sessions/Playing/Progress`). `signal`: see the note above. */
   reportProgress(
     session: Session,
     report: PlaybackReport,
@@ -313,7 +313,7 @@ export interface MediaServer {
 
   /**
    * Tells the server playback ended at `report`'s position (`POST /Sessions/Playing/Stopped`), which is what stores a
-   * resume point. `failed` marks an end caused by an error; it is sent on this call only.
+   * resume point. `failed` marks an end caused by an error; it is sent on this call only. `signal`: see the note above.
    */
   reportStopped(
     session: Session,
@@ -322,7 +322,7 @@ export interface MediaServer {
     signal?: AbortSignal,
   ): Promise<ServerResult<void>>;
 
-  /** The signed-in user's resume position and played flag for `itemId` (`GET /UserItems/{itemId}/UserData`). */
+  /** The signed-in user's resume position and played flag for `itemId` (`GET /UserItems/{itemId}/UserData`). `signal`: see the note above. */
   userData(
     session: Session,
     itemId: ItemId,
@@ -339,7 +339,7 @@ export interface MediaServer {
     itemId: ItemId,
   ): Promise<ServerResult<ItemDetails>>;
 
-  /** Marks `itemId` played for the signed-in user (`POST /UserPlayedItems/{itemId}`). */
+  /** Marks `itemId` played for the signed-in user (`POST /UserPlayedItems/{itemId}`). `signal`: see the note above. */
   markPlayed(
     session: Session,
     itemId: ItemId,

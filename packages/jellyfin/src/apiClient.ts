@@ -298,6 +298,11 @@ function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
   return `${serverAddressBaseUrl(address)}/${path}${query === "" ? "" : `?${query}`}`;
 }
 
+/** Read through a function: TypeScript narrows a second `signal?.aborted` to false, but it can flip across an await. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 /**
  * The one choke point every credential- or token-bearing call goes through (R1, R7), a port of `Transport.kt` and
  * `AuthorizedCall.kt`. Before a token is sent it checks, in order: the cleartext gate for the session's own address and
@@ -327,11 +332,6 @@ function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
  * again. A `Redirected` POST or DELETE has an UNKNOWN outcome: on a following transport it may have run at another
  * address, and this client never repeats one automatically.
  */
-/** Read through a function: a plain `signal?.aborted` check is narrowed to false by TypeScript after an earlier one, but it can flip across an await. */
-function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal?.aborted === true;
-}
-
 export class ApiClient {
   private readonly bound: Binding[] = [];
 
