@@ -121,6 +121,7 @@ const REVIEWED: Record<string, string> = {
   '"restore", outcome.kind.toLowerCase()':
     "a restore outcome kind (an enum of four fixed words)",
   '"signout:incomplete"': "a fixed word",
+  '"replace:incomplete"': "a fixed word",
 };
 
 /** The argument list of every `trace(` call in `text`, whitespace collapsed and a trailing comma dropped. */

@@ -114,7 +114,13 @@ export class Authenticator {
       getEndpoint("Users/Me"),
     );
     const me = flatMap(answer, decodeUserMe);
-    if (me.kind === "ok" && me.value.id !== stored.userId.value) {
+    // The binding was recorded only so `Users/Me` could carry the token: a token the server did not confirm, for
+    // whatever reason, is no longer cleared.
+    if (me.kind !== "ok") {
+      this.api.forget(unchecked);
+      return me;
+    }
+    if (me.value.id !== stored.userId.value) {
       this.api.forget(unchecked);
       return failure({ kind: "ServerMismatch", causes: [] });
     }

@@ -187,7 +187,9 @@ it. In a release build,
      token (a restore in flight, or a kept blob), it is revoked too.
 
   If all of the clear, `deleteKey` and the revoke fail, that is an accepted residual (trace `signout:incomplete`): the
-  next launch may restore that session. A marker would need the same failed storage.
+  next launch may restore that session. A marker would need the same failed storage. Likewise, when a sign-in replaces
+  a stored session of another token but cannot remove its blob, the trace says `replace:incomplete`; that session is
+  still revoked, so the blob it leaves is refused at the next launch.
 - **`close()`** (unmount) drops the in-memory session and moves the attempt on. It revokes
   only an **unsaved** session; a saved one stays for the next launch. If its save is still pending, the decision
   waits for that save's outcome. The guard turns false at the drop, so either the blob was already written (no
@@ -249,9 +251,10 @@ keystore, **the feature is inert**: sessions stay in memory, as today, and the t
 - Only an explicit `save` (after a sign-in) or `clear` (after a sign-out) of the session key also calls `removeItem`
   on the old ciphertext. That needs no key, and it stops an older session coming back.
 - A fallback decision, or a transient probe, never removes it on its own.
-- **Accepted residual:** a sign-in or sign-out on a fallback launch removes an older blob it cannot open (no key on
-  this launch), so it cannot revoke that blob's token; the token stays valid on the server until it expires or is
-  revoked there. The same holds for a save after a probe that failed: nothing was read, so nothing is known to revoke.
+- **Accepted residual:** any save or clear whose read failed and that has nothing known from this launch cannot revoke
+  the older session: a sign-in or sign-out on a fallback launch (it removes an older blob it cannot open), a save after
+  a probe that failed, and the not-storable and not-written branches of `save` in the same state. That token stays
+  valid until revoked on the server (Jellyfin tokens do not expire by default).
 - The device ID is unaffected; it lives in `DEVICE_STORE`.
 - Nothing is ever written in plain text.
 
@@ -267,8 +270,9 @@ constant. The key is AES-256-GCM, with encrypt and decrypt purposes and `exporta
 
 **Software keystores:** `ACCEPT_SOFTWARE_KEYSTORE` is enforced in C++ on **every** getter call: in `available()`,
 `seal`, `open` and `deleteKey`, not only at selection. If `seal` returns `unavailable` mid-session (the keystore went
-away, or the level changed), the save is `notSaved`, the session stays in memory, nothing is written, and the blob is
-untouched. Selection is not redone in that run.
+away, or the level changed), the save is `notSaved`, the session stays in memory, and nothing is written. The blob is
+untouched unless it holds another token: then it is removed (best effort) and that session revoked, as for any write
+that fails over another session. Selection is not redone in that run.
 
 **Concurrency:** a C++ `std::mutex` serialises every entry point. In TS, the raced native promise gets a `.catch`, so a
 late rejection after a timeout is never unhandled. A late `seal` result after a timeout never reaches
@@ -361,7 +365,8 @@ accepted.
   - nothing stored contains the token, its base64 or its UTF-8 bytes.
 - **Native timeout:** a call that never settles → `failed` after `NATIVE_TIMEOUT_MS`. A late result is ignored: a
   late `seal` never reaches `kv.setItem`, and a late rejection is caught.
-- `unavailable` from `seal` mid-session → `notSaved`, nothing written, the blob untouched.
+- `unavailable` from `seal` mid-session → `notSaved`, nothing written, the blob untouched unless it holds another
+  token (then removed, best effort, and that session revoked).
 - **Error leak:** a thrown `Error` whose message holds a synthetic token reaches no result, trace, console call or
   storage call.
 - Selection:

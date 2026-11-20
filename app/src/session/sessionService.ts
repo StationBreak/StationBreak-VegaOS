@@ -478,8 +478,10 @@ export class SessionService {
     this.repository
       .save(session, () => this.holder.current() === session)
       .then(
-        ({ outcome, previous }) => {
+        ({ outcome, previous, removalFailed }) => {
           trace("session:persist", outcome.toLowerCase());
+          // The older blob could not be removed: it may come back at the next launch, its token revoked by then.
+          if (removalFailed) trace("replace:incomplete");
           // The session this one may have replaced in the store, when it had another token (another user, or a blob
           // kept from a restore that could not reach the server): nothing will restore it now, so it is signed out.
           if (previous !== null) this.revokeStored(previous);

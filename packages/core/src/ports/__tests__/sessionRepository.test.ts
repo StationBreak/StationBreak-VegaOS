@@ -243,7 +243,11 @@ describe("SessionRepository", () => {
       await repository.save(makeSession("synthetic-token-old"), yes);
       const http = serverAddress("Http", "media.example", 8096);
       const result = await repository.save(makeSession(TOKEN, http), no);
-      expect(result).toEqual({ outcome: "skipped", previous: null });
+      expect(result).toEqual({
+        outcome: "skipped",
+        previous: null,
+        removalFailed: false,
+      });
       expect(blob()).toContain("synthetic-token-old");
     });
 
@@ -328,7 +332,49 @@ describe("SessionRepository", () => {
       await repository.save(makeSession(), yes);
       store.failSave = true;
       const result = await repository.save(makeSession(), yes);
-      expect(result).toEqual({ outcome: "notSaved", previous: null });
+      expect(result).toEqual({
+        outcome: "notSaved",
+        previous: null,
+        removalFailed: false,
+      });
+    });
+
+    test("a failed save over another token's blob removes that blob and returns it", async () => {
+      await repository.save(makeSession("synthetic-token-old"), yes);
+      store.failSave = true;
+      const result = await repository.save(makeSession(), yes);
+      expect(result.outcome).toBe("notSaved");
+      expect(
+        result.previous?.token.equals(new AccessToken("synthetic-token-old")),
+      ).toBe(true);
+      expect(result.removalFailed).toBe(false);
+      expect(store.snapshot().has(KEY)).toBe(false);
+    });
+
+    test("a failed save over the same token leaves the blob: it is this session", async () => {
+      await repository.save(makeSession(), yes);
+      store.failSave = true;
+      await repository.save(makeSession(), yes);
+      expect(store.snapshot().has(KEY)).toBe(true);
+    });
+
+    test("a removal that fails is reported, and the replaced session still returned", async () => {
+      await repository.save(makeSession("synthetic-token-old"), yes);
+      const stuck = new SessionRepository(
+        {
+          load: (k) => store.load(k),
+          save: async () => ({ kind: "failure" }),
+          clear: async () => ({ kind: "failure" }),
+        },
+        server,
+      );
+      const notSaved = await stuck.save(makeSession(), yes);
+      expect(notSaved.removalFailed).toBe(true);
+      expect(notSaved.previous).not.toBeNull();
+      const http = serverAddress("Http", "media.example", 8096);
+      const skipped = await stuck.save(makeSession(TOKEN, http), yes);
+      expect(skipped.removalFailed).toBe(true);
+      expect(skipped.previous).not.toBeNull();
     });
 
     test("a clear whose read fails (a key fault already removed the blob) returns the last session it wrote", async () => {

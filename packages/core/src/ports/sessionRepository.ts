@@ -22,6 +22,11 @@ export interface SaveResult {
    * fault, a new key whose write then failed). Null when nothing was attempted.
    */
   readonly previous: StoredSession | null;
+  /**
+   * True when the stored session was to be removed (this one may not be stored, or could not be written over it) and
+   * the removal failed: the older blob may still be there for the next launch. The caller revokes `previous` anyway.
+   */
+  readonly removalFailed: boolean;
 }
 
 export interface ClearResult {
@@ -77,7 +82,9 @@ export class SessionRepository {
   ): Promise<SaveResult> {
     return this.exclusive(async () => {
       const previous = await this.read();
-      if (!stillWanted()) return { outcome: "skipped", previous: null };
+      if (!stillWanted()) {
+        return { outcome: "skipped", previous: null, removalFailed: false };
+      }
       const replaced =
         previous !== null && !previous.token.equals(session.token)
           ? previous
@@ -85,11 +92,24 @@ export class SessionRepository {
       if (!storable(session)) {
         // A wanted session that may not be stored (it needs a cleartext yes) still replaces the stored one: nothing
         // must restore the older session after this sign-in, so it is removed and handed back to be revoked.
-        await this.removeBlob();
-        return { outcome: "skipped", previous: replaced };
+        const removed = await this.removeBlob();
+        return {
+          outcome: "skipped",
+          previous: replaced,
+          removalFailed: !removed,
+        };
       }
-      const saved = await this.write(session.toStored());
-      return { outcome: saved ? "saved" : "notSaved", previous: replaced };
+      if (await this.write(session.toStored())) {
+        return { outcome: "saved", previous: replaced, removalFailed: false };
+      }
+      // Not written: an older session of another token must not come back at the next launch either, so it is
+      // removed (best effort) and handed back to be revoked. One with this token is left: it is this session.
+      const removed = replaced === null ? true : await this.removeBlob();
+      return {
+        outcome: "notSaved",
+        previous: replaced,
+        removalFailed: !removed,
+      };
     });
   }
 
