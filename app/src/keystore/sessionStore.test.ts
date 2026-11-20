@@ -92,20 +92,36 @@ describe("the native module's TS side", () => {
     }
   });
 
-  it("a call that never settles is failed after the timeout, and a late rejection is caught", async () => {
-    const native = new FakeNative();
-    let fail: (e: Error) => void = () => undefined;
-    native.open = () =>
-      new Promise<string>((_resolve, rejectLate) => {
-        fail = rejectLate;
+  it("a call that never settles is failed after the timeout, and a late rejection is caught (never unhandled)", async () => {
+    const unhandled = jest.fn();
+    const proc = (
+      globalThis as unknown as {
+        process: {
+          on(e: string, f: (...a: unknown[]) => void): void;
+          off(e: string, f: (...a: unknown[]) => void): void;
+        };
+      }
+    ).process;
+    proc.on("unhandledRejection", unhandled);
+    try {
+      const native = new FakeNative();
+      let fail: (e: Error) => void = () => undefined;
+      native.open = () =>
+        new Promise<string>((_resolve, rejectLate) => {
+          fail = rejectLate;
+        });
+      const calls = new KeystoreCalls(native, 5);
+      expect(await calls.open("", "", "")).toEqual({
+        kind: "error",
+        code: "failed",
       });
-    const calls = new KeystoreCalls(native, 5);
-    expect(await calls.open("", "", "")).toEqual({
-      kind: "error",
-      code: "failed",
-    });
-    fail(new Error("badTag"));
-    await flush();
+      fail(new Error("badTag"));
+      await flush();
+      await flush();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      proc.off("unhandledRejection", unhandled);
+    }
   });
 
   it("only a message that is exactly a contract code is kept; anything else is failed", async () => {
@@ -397,6 +413,42 @@ describe("selection", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it.each([
+    ["software", "software-refused"],
+    ["hsm", "unknown-level"],
+    ["", "unknown-level"],
+  ])(
+    "an ok keystore at level %j is not used: the fallback, traced %s",
+    async (level, word) => {
+      const log = jest
+        .spyOn(console, "log")
+        .mockImplementation(() => undefined);
+      try {
+        const native = new FakeNative();
+        native.availability = {
+          contract: KEYSTORE_CONTRACT_VERSION,
+          status: "ok",
+          level,
+        };
+        const { store, kv } = setup(native);
+        expect(await store.save(KEY, VALUE)).toEqual({ kind: "failure" });
+        expect(native.sealCalls).toBe(0);
+        expect(kv.written).toEqual([]);
+        expect(log).toHaveBeenCalledWith(
+          `[sb-debug] keystore:unavailable kind=${word}`,
+        );
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  it("an ok keystore at the TEE level is used", async () => {
+    const { store, native } = setup();
+    expect((await store.save(KEY, VALUE)).kind).toBe("success");
+    expect(present(native).sealCalls).toBe(1);
   });
 
   describe("the fallback", () => {

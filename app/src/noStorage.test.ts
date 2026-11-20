@@ -156,23 +156,24 @@ describe("no plaintext storage", () => {
   });
 
   it("only the device store's file names a storage API", () => {
-    const roots = ["session", "signin", "data", "keystore", "storage"].map(
-      (d) => path.join(__dirname, d),
-    );
-    const files: string[] = [
-      path.join(__dirname, "App.tsx"),
-      path.join(__dirname, "composition.ts"),
-    ];
-    const walk = (dir: string): void => {
+    // Every app source file but type-only declarations and the leftover `app/src/secrets/` folder, which is excluded
+    // by name and never opened (it is not part of the source tree; the owner removes it).
+    const skipped = new Set(["types", "secrets"]);
+    const files: string[] = [];
+    const walk = (dir: string, skip: ReadonlySet<string>): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(full);
-        else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name))
+        if (entry.isDirectory()) {
+          if (!skip.has(entry.name)) walk(full, new Set());
+        } else if (
+          /\.(ts|tsx)$/.test(entry.name) &&
+          !/\.test\./.test(entry.name)
+        )
           files.push(full);
       }
     };
-    roots.forEach(walk);
-    expect(files.length).toBeGreaterThan(12);
+    walk(__dirname, skipped);
+    expect(files.length).toBeGreaterThan(60);
     const allowed = path.join(__dirname, "storage", "deviceStore.ts");
     expect(files).toContain(allowed);
     const banned =

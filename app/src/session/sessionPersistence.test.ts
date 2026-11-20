@@ -15,6 +15,7 @@ import {
   failure,
   InMemorySecretStore,
   ok,
+  serverAddress,
   SessionRepository,
   session as makeSession,
   type MediaServerError,
@@ -199,6 +200,33 @@ describe("save after sign-in", () => {
     ).toBe(true);
   });
 
+  it("a sign-in whose save fails after the old blob is gone still revokes the old token", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const repository = new SessionRepository(store, {
+      resume: () => Promise.resolve(failure(timeout)),
+    });
+    await repository.clear();
+    await repository.save(olderSession(session), () => true);
+
+    const next = launch(store);
+    // A store that removes the old blob and then fails the write (a key fault, a store that keeps nothing).
+    store.save = async (key: string) => {
+      await InMemorySecretStore.prototype.clear.call(store, key);
+      return { kind: "failure" };
+    };
+    next.resume.mockImplementation(async (stored: StoredSession) =>
+      ok(olderSession(session, stored.token.reveal())),
+    );
+    next.revoke.mockResolvedValue(ok(undefined));
+    expect(await next.service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    expect(store.snapshot().has(KEY)).toBe(false);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(
+      next.revoke.mock.calls[0][0].token.equals(new AccessToken(OLD_TOKEN)),
+    ).toBe(true);
+  });
+
   it("the same user with the same token causes no revoke", async () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);
@@ -371,6 +399,39 @@ describe("restore", () => {
         expect(next.holder.current()).toBeNull();
         expect(next.revoke).not.toHaveBeenCalled();
         expect(next.forget).toHaveBeenCalledWith(session);
+        expect(store.snapshot()).toEqual(before);
+      },
+    );
+
+    it("by a sign-in: a confirmed answer is forgotten and not revoked; the sign-in's session is held", async () => {
+      const { next, session } = await superseded(
+        (n) => {
+          n.service.signIn(input);
+        },
+        async (s) => ok(s),
+      );
+      await settle();
+      expect(next.forget).toHaveBeenCalledWith(session);
+      expect(next.revoke).not.toHaveBeenCalledWith(session);
+      expect(next.holder.current()).not.toBe(session);
+      expect(next.holder.current()).not.toBeNull();
+    });
+
+    it.each(acts.slice(0, 2))(
+      "by %s: an answer with an upgraded address writes nothing back",
+      async (_label, act) => {
+        const { store, before } = await superseded(act, async (s) =>
+          ok(
+            makeSession(
+              s.userId,
+              s.token,
+              s.server,
+              serverAddress("Https", "upgraded.example", 443),
+              null,
+              false,
+            ),
+          ),
+        );
         expect(store.snapshot()).toEqual(before);
       },
     );

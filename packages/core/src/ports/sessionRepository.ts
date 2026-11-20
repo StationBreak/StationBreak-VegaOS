@@ -16,12 +16,19 @@ export type PersistOutcome = "saved" | "notSaved" | "skipped";
 
 export interface SaveResult {
   readonly outcome: PersistOutcome;
-  /** The stored session this save replaced, when it held another token; null otherwise. */
+  /**
+   * The stored session this save may have replaced, when it held another token: after any attempt to write, whether
+   * the write succeeded or not (a failed write can still have removed the old blob: a store that keeps nothing, a key
+   * fault, a new key whose write then failed). Null when nothing was attempted.
+   */
   readonly previous: StoredSession | null;
 }
 
 export interface ClearResult {
-  /** The stored session the clear removed, if one was there and readable. */
+  /**
+   * The stored session the clear removed: read from the store, or, when it can no longer be read (a key fault already
+   * deleted it), the last one this repository read or wrote.
+   */
   readonly previous: StoredSession | null;
   /** False when the store could not remove it. */
   readonly cleared: boolean;
@@ -55,6 +62,10 @@ export class SessionRepository {
 
   private chain: Promise<unknown> = Promise.resolve();
 
+  // The stored session as this repository last read or wrote it: what a failed read can no longer tell, so a caller
+  // can still revoke a session whose blob a fault removed. Null once cleared or found empty.
+  private known: StoredSession | null = null;
+
   constructor(
     private readonly store: SecretStore,
     private readonly server: Pick<MediaServer, "resume">,
@@ -68,15 +79,15 @@ export class SessionRepository {
     return this.exclusive(async () => {
       const previous = await this.read();
       if (!stillWanted()) return { outcome: "skipped", previous: null };
+      const stored = session.toStored();
       const result = await this.store.save(
         SessionRepository.SESSION_KEY,
-        encodeStoredSession(session.toStored()),
+        encodeStoredSession(stored),
       );
-      if (!isSecretStoreSuccess(result)) {
-        return { outcome: "notSaved", previous: null };
-      }
+      const saved = isSecretStoreSuccess(result);
+      if (saved) this.known = stored;
       return {
-        outcome: "saved",
+        outcome: saved ? "saved" : "notSaved",
         previous:
           previous !== null && !previous.token.equals(session.token)
             ? previous
@@ -88,8 +99,13 @@ export class SessionRepository {
   async restore(stillWanted: () => boolean): Promise<RestoreOutcome> {
     const loaded = await this.exclusive(async () => {
       const result = await this.store.load(SessionRepository.SESSION_KEY);
-      if (!isSecretStoreSuccess(result) || result.value === null) return null;
+      if (!isSecretStoreSuccess(result)) return null;
+      if (result.value === null) {
+        this.known = null;
+        return null;
+      }
       const stored = decodeStoredSession(result.value);
+      this.known = stored;
       // An authenticated payload that does not decode is a blob fault.
       if (stored === null && stillWanted()) await this.removeBlob();
       return stored;
@@ -105,10 +121,12 @@ export class SessionRepository {
       ) {
         await this.exclusive(async () => {
           if (stillWanted()) {
-            await this.store.save(
+            const stored = session.toStored();
+            const result = await this.store.save(
               SessionRepository.SESSION_KEY,
-              encodeStoredSession(session.toStored()),
+              encodeStoredSession(stored),
             );
+            if (isSecretStoreSuccess(result)) this.known = stored;
           }
         });
       }
@@ -133,15 +151,24 @@ export class SessionRepository {
     });
   }
 
+  /** The stored session, or, when the store cannot be read or decoded now, the last one known. Null when empty. */
   private async read(): Promise<StoredSession | null> {
     const result = await this.store.load(SessionRepository.SESSION_KEY);
-    if (!isSecretStoreSuccess(result) || result.value === null) return null;
-    return decodeStoredSession(result.value);
+    if (!isSecretStoreSuccess(result)) return this.known;
+    if (result.value === null) {
+      this.known = null;
+      return null;
+    }
+    const stored = decodeStoredSession(result.value);
+    if (stored !== null) this.known = stored;
+    return stored ?? this.known;
   }
 
   private async removeBlob(): Promise<boolean> {
     const result = await this.store.clear(SessionRepository.SESSION_KEY);
-    return isSecretStoreSuccess(result);
+    const cleared = isSecretStoreSuccess(result);
+    if (cleared) this.known = null;
+    return cleared;
   }
 
   private exclusive<T>(action: () => Promise<T>): Promise<T> {

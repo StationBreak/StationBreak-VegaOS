@@ -110,8 +110,8 @@ const REVIEWED: Record<string, string> = {
   '"keystore:module-missing", "absent"': "fixed words (through traceError)",
   '"keystore:module-missing", "contract"': "fixed words (through traceError)",
   '"keystore:probe", "failed"': "fixed words",
-  '"keystore:unavailable", level === "software" ? "software-refused" : "no-keystore"':
-    "fixed words chosen by comparing the level, which is never printed",
+  '"keystore:unavailable", refusal(level)':
+    "a fixed word from `refusal`, which compares the level and never prints it",
   '"keystore:ok", level === "tee" ? "tee" : "software"':
     "fixed words chosen by comparing the level, which is never printed",
   '"session:persist", outcome.toLowerCase()':

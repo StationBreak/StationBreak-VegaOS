@@ -283,6 +283,60 @@ describe("SessionRepository", () => {
       });
     });
 
+    test("a failed save still returns the replaced session: the old blob may be gone", async () => {
+      await repository.save(makeSession("synthetic-token-old"), yes);
+      // A store that removes the old blob and then fails the write: a store that keeps nothing, a key fault on seal,
+      // or a new key whose write failed after the leftover was removed.
+      const removingThenFailing = new SessionRepository(
+        {
+          load: (k) => store.load(k),
+          save: async (k) => {
+            await store.clear(k);
+            return { kind: "failure" };
+          },
+          clear: (k) => store.clear(k),
+        },
+        server,
+      );
+      const result = await removingThenFailing.save(makeSession(), yes);
+      expect(result.outcome).toBe("notSaved");
+      expect(
+        result.previous?.token.equals(new AccessToken("synthetic-token-old")),
+      ).toBe(true);
+    });
+
+    test("a failed save over the same token returns none", async () => {
+      await repository.save(makeSession(), yes);
+      store.failSave = true;
+      const result = await repository.save(makeSession(), yes);
+      expect(result).toEqual({ outcome: "notSaved", previous: null });
+    });
+
+    test("a clear whose read fails (a key fault already removed the blob) returns the last session it wrote", async () => {
+      await repository.save(makeSession(), yes);
+      store.failLoad = true;
+      const { previous, cleared } = await repository.clear();
+      expect(cleared).toBe(true);
+      expect(previous?.token.equals(new AccessToken(TOKEN))).toBe(true);
+    });
+
+    test("a clear whose read fails returns the session the restore loaded", async () => {
+      await repository.save(makeSession(), yes);
+      const fresh = new SessionRepository(store, server);
+      server.resumeResult = failure(error("Timeout"));
+      await fresh.restore(yes);
+      store.failLoad = true;
+      const { previous } = await fresh.clear();
+      expect(previous?.token.equals(new AccessToken(TOKEN))).toBe(true);
+    });
+
+    test("after a clear nothing is known any more", async () => {
+      await repository.save(makeSession(), yes);
+      await repository.clear();
+      store.failLoad = true;
+      expect((await repository.clear()).previous).toBeNull();
+    });
+
     test("a clear whose store fails says so", async () => {
       await repository.save(makeSession(), yes);
       const failing = new SessionRepository(

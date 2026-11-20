@@ -20,6 +20,21 @@ import {
 export { findKeystoreNative } from "./nativeKeystore";
 
 /**
+ * Whether a software (REE) keystore may seal the session. FALSE until the owner decides (Phil; docs/design/secret-store.md
+ * §4): only a TEE-backed keystore is used, and on a stick with only a software one the feature is inert (the session
+ * stays in memory, as before). The native module enforces the same rule on every getter call (PR B); this is the app's
+ * own check, so a module that reports a software level as `ok` is still refused.
+ */
+const ACCEPT_SOFTWARE_KEYSTORE: boolean = false;
+
+/** The trace word for a keystore that is not used, from its reported level. Fixed words only: the level is never printed. */
+function refusal(level: string): string {
+  if (level === "software") return "software-refused";
+  if (level === "tee" || level === "none") return "no-keystore";
+  return "unknown-level";
+}
+
+/**
  * The store used when there is no usable keystore (docs/design/secret-store.md §4): it keeps nothing. `load` is always
  * none and never reads storage; `save` keeps no copy and reports not stored (the session lives only in the holder, and
  * `close` revokes it). An explicit save or clear of the session key also removes the old ciphertext, which needs no
@@ -65,8 +80,10 @@ class FallbackSessionStore implements SecretStore {
  * The session's store (design §1, §4). Its first call decides, once, between the keystore and the fallback:
  * - no module, or one that speaks another contract version: a packaging defect, so the fallback, and a debug build
  *   says so through `console.error` (`keystore:module-missing`);
- * - `available()` says `unavailable`: the fallback (the trace names why: `software-refused` or `no-keystore`);
- * - `ok`: the keystore.
+ * - `available()` says `unavailable`, or `ok` at a level this app does not accept (a software level while
+ *   `ACCEPT_SOFTWARE_KEYSTORE` is false, or a level it does not know): the fallback (the trace names why:
+ *   `software-refused`, `no-keystore` or `unknown-level`);
+ * - `ok` at the TEE level: the keystore.
  * A probe that fails or times out decides nothing: that call fails, and the next call probes again. A fallback decision
  * never removes anything by itself.
  */
@@ -94,11 +111,11 @@ export function createSessionStore(
       traceError("keystore:module-missing", "contract");
       return new FallbackSessionStore(kv);
     }
-    if (status !== "ok") {
-      trace(
-        "keystore:unavailable",
-        level === "software" ? "software-refused" : "no-keystore",
-      );
+    const usable =
+      status === "ok" &&
+      (level === "tee" || (level === "software" && ACCEPT_SOFTWARE_KEYSTORE));
+    if (!usable) {
+      trace("keystore:unavailable", refusal(level));
       return new FallbackSessionStore(kv);
     }
     trace("keystore:ok", level === "tee" ? "tee" : "software");

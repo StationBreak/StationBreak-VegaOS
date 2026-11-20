@@ -103,12 +103,13 @@ class SessionRepository {
   constructor(store: SecretStore, server: MediaServer);
   /**
    * Skipped when the session has an acknowledgement, when checkCleartext(address, null) !== null, or when stillWanted()
-   * is false at write time. `previous` is the stored session it replaced, when that has a different token.
+   * is false at write time. `previous` is the stored session it may have replaced (after any write attempt, even a
+   * failed one, since the old blob may be gone), when that has a different token.
    */
   save(session: Session, stillWanted: () => boolean): Promise<{ outcome: PersistOutcome; previous: StoredSession | null }>;
   /** The load runs on the chain, `resume` runs off it, then the guarded write-back or clear goes back on it. */
   restore(stillWanted: () => boolean): Promise<RestoreOutcome>; // Restored | SignedOut | Rejected | Unavailable
-  /** Unguarded, on the chain. Returns the stored session it removed, if one was readable. */
+  /** Unguarded, on the chain. Returns the stored session it removed: read, or else the last one read or written. */
   clear(): Promise<StoredSession | null>;
 }
 ```
@@ -232,7 +233,8 @@ What gets cached:
 
 `available()` probes only `getMostSecurePrivateKeystore`.
 
-**`ACCEPT_SOFTWARE_KEYSTORE = false`** (fail closed, owner decision pending, Phil). On a stick with only a software
+**`ACCEPT_SOFTWARE_KEYSTORE = false`** (fail closed, owner decision pending, Phil), enforced in both C++ and TS: the
+app takes the keystore only when `available()` says `ok` at level `tee`; an unknown level is traced `unknown-level`. On a stick with only a software
 keystore, **the feature is inert**: sessions stay in memory, as today, and the trace says `software-refused`.
 
 **Fallback:**
@@ -408,7 +410,8 @@ accepted.
     ID entry is allowed.
   - After sign-out the session key is gone.
 - **Source scan:**
-  - The roots become `session`, `signin`, `data`, `keystore` and `storage`, plus `App.tsx` and `composition.ts`.
+  - The scan (and the reveal scan) walks all of `app/src` except `types/` and the leftover `app/src/secrets/`, which
+    is excluded by name and never opened.
   - The banned pattern still applies to all of them, except that the single file `storage/deviceStore.ts` may name
     AsyncStorage.
   - `keystore/` must not name it: it reaches storage only through the injected `kv`.

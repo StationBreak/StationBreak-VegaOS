@@ -23,36 +23,30 @@ const path = jest.requireActual<{
 const REPO = path.join(__dirname, "..", "..");
 
 const ALLOWED = [
+  // The definitions of `reveal()` on the secret types.
+  "packages/core/src/model/secrets.ts",
   "packages/core/src/model/storedSessionCodec.ts",
   "packages/jellyfin/src/authHeader.ts",
   "packages/jellyfin/src/quickConnect.ts",
   "packages/jellyfin/src/wire.ts",
 ];
 
-// The app's own source folders and top-level files (vendored and type-only code excluded), and both packages.
-const ROOTS = [
-  "packages/core/src",
-  "packages/jellyfin/src",
-  ...[
-    "channels",
-    "data",
-    "guide",
-    "keystore",
-    "live",
-    "session",
-    "signin",
-    "storage",
-    "tracks",
-  ].map((d) => `app/src/${d}`),
-];
+// Not scanned: type-only declarations, and the leftover `app/src/secrets/` folder, which is excluded by name and never
+// opened (it is not part of the source tree; the owner removes it).
+const SKIPPED_APP_DIRS = new Set(["types", "secrets"]);
+
+// A call or a definition (`reveal(`), or a computed access (`["reveal"]`, `['reveal']`).
+const REVEAL = /reveal\s*\(|\[\s*["']reveal/;
 
 function sources(): string[] {
   const out: string[] = [];
-  const walk = (dir: string): void => {
+  const walk = (dir: string, skip: ReadonlySet<string>): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name !== "__tests__") walk(full);
+        if (entry.name !== "__tests__" && !skip.has(entry.name)) {
+          walk(full, new Set());
+        }
       } else if (
         /\.(ts|tsx)$/.test(entry.name) &&
         !/\.test\.tsx?$/.test(entry.name)
@@ -61,20 +55,13 @@ function sources(): string[] {
       }
     }
   };
-  ROOTS.forEach((root) => walk(path.join(REPO, root)));
-  for (const entry of fs.readdirSync(__dirname, { withFileTypes: true })) {
-    if (
-      !entry.isDirectory() &&
-      /\.(ts|tsx)$/.test(entry.name) &&
-      !/\.test\./.test(entry.name)
-    ) {
-      out.push(path.join(__dirname, entry.name));
-    }
-  }
+  walk(path.join(REPO, "packages", "core", "src"), new Set());
+  walk(path.join(REPO, "packages", "jellyfin", "src"), new Set());
+  walk(__dirname, SKIPPED_APP_DIRS);
   return out;
 }
 
-it("only the request code and the stored-session codec call .reveal()", () => {
+it("only the request code and the stored-session codec read a secret's raw value", () => {
   const files = sources();
   expect(files.length).toBeGreaterThan(100);
   const callers = files
@@ -82,10 +69,7 @@ it("only the request code and the stored-session codec call .reveal()", () => {
       fs
         .readFileSync(file, "utf8")
         .split("\n")
-        .some(
-          (line) =>
-            !/^\s*(\/\/|\*|\/\*)/.test(line) && /\.reveal\(\)/.test(line),
-        ),
+        .some((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && REVEAL.test(line)),
     )
     .map((file) => path.relative(REPO, file))
     .sort();
