@@ -116,12 +116,20 @@ build prints an error there).
   subtitle only when that level is confirmed. Shaka's own text displayer adds tracks with no URI. There is no supported
   way to set the level (`W3CMEDIA_LOG_LEVEL` in `dist/LogLevel.js` is a compile-time constant, 3 = INFO, and
   `initializeLogging` in the `MediaPlayer` constructor is the only place that resets the level), so the app sets it after
-  each player is made (`w3cPlatform.createPlayer`, in that order: `w3cPlatform.test.ts`). Read for #149 at 2.3.5: every
-  `LogUtil.error` line prints fixed text, mime types, codecs or error codes (no URL, URI or cue text), so ERROR is safe in
-  a debug build; two `console.log` lines in `MediaPlayer` bypass the level (the autoplay cache and the pitch multiplier)
-  and carry nothing sensitive. `w3cmediaLogging.audit.test.ts` pins that reading to the package version: an upgrade
-  fails it until the package's logging has been read again. Still to check on a device: what the real `VideoPlayer` path
-  prints at the default level (device verification waits for Phil's go).
+  each player is made (`w3cPlatform.createPlayer`, in that order: `w3cPlatform.test.ts`). Read for #149 at 2.3.5: the
+  values the `LogUtil.error` lines print are fixed tags, numbers, ids, error codes, mime types, codecs and capability
+  configuration values, plus three `error` objects (from mime parsing and capability checks, and from the native
+  player-session calls); none was found to carry a URL, URI or cue text, so ERROR is safe in a debug build, and the
+  `error` objects are the first thing the device check looks for. Two `console.log` lines in `MediaPlayer` bypass the
+  level (the autoplay cache and the pitch multiplier) and carry nothing sensitive. `w3cmediaLogging.audit.test.ts` pins
+  that reading to the package version and to the exact list of printed values: an upgrade or a new value fails it until
+  the logging has been read again. Residuals: the audit covers the npm copy, while on a stick `LogUtils`, `LogLevel` and
+  `LogLevelInitializer` come from the OS (the package's SystemModules list) and an OS update can change them on its own;
+  `keplermediadescriptor` (a dependency of the player) calls `console.debug`/`console.error` directly with capability
+  queries (mime types, codecs, bitrates; no URL) and ignores the level; until the first player is made the level is INFO
+  (only mime and codec strings print then); native pipeline logs are outside JavaScript. Still to check on a device: what
+  the real `VideoPlayer` path prints at the default level, and that no `api_key=`, URL or cue text reaches the device log
+  (device verification waits for Phil's go).
 - Keep CMCD off (Shaka's default). Shaka stores a `common-access-token` response header per host and sends it back to
   that host; harmless unless the server sends one.
 

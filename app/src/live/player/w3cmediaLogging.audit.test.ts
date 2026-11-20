@@ -4,13 +4,50 @@ import * as path from "path";
 // An upgrade gate for what the media package (`@amazon-devices/react-native-w3cmedia`) can print (#149). The app turns
 // the package's level down to NONE (release) or ERROR (debug) after every player (platformLogging.ts), which holds only
 // while three things about the package stay true: it prints through `LogUtil` (so the level governs it) except for a few
-// lines known to carry nothing sensitive; no ERROR line carries a URL, URI or cue text; and one place resets the level.
-// The package is pinned to the version audited here, so an upgrade fails this test until its logging has been read again.
+// lines known to carry nothing sensitive; every VALUE an ERROR line prints has been read and judged to carry no URL, URI
+// or cue text; and one place resets the level. The package is pinned to the version audited here, so an upgrade fails this
+// test until its logging has been read again.
+//
+// What this covers is the npm copy under node_modules. On a stick the player's `LogUtils`, `LogLevel` and
+// `LogLevelInitializer` come from the OS (the package's SystemModules list), which an OS update can change on its own, so
+// the device check (VENDOR.md) must still confirm that no `api_key=`, URL or cue text reaches the device log.
 
 const AUDITED_VERSION = "2.3.5";
 
+/** Every value an ERROR line prints in 2.3.5, each read and judged to carry no URL, URI or cue text. */
+const REVIEWED_ERROR_VALUES: readonly string[] = [
+  // Fixed tags, numbers and ids.
+  "DEBUG_TAG", // a constant tag string
+  "_pitchMultiplier", // a number
+  "fields.length", // a number
+  "ret", // an append result code
+  "this.sourceBufferId", // a numeric id
+  "onCloseCallback.result.error_code", // a numeric error code
+  "onCloseCallback.result.mpb_error", // a numeric error code
+  // Mime types, codecs and capability configuration values: container and codec names, never a location.
+  "codec",
+  "mimeType",
+  "mimeType.essence",
+  "mimeType.type",
+  "this.mimeType.type",
+  "type",
+  "configuration.audio.contentType",
+  "configuration.video.contentType",
+  "configuration.video.colorGamut",
+  "configuration.video.hdrMetadataType",
+  "configuration.video.transferFunction",
+  // Error objects: from mime parsing and capability checks (W3CMediaCapabilitiesImpl) and from the native player-session
+  // calls (PlayerSessionClient). Read for 2.3.5 and judged not to carry the playback URL; the one value here that is not a
+  // fixed kind of text, so the device check looks for it first.
+  "error",
+];
+
 /** A source file's name and text. */
 type Files = Readonly<Record<string, string>>;
+
+// One pass over the quoted parts: a string literal in any of the three quote styles (a quote inside another kind of
+// quote is part of it), so stripping one kind cannot cut into another.
+const LITERAL = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
 
 /** Lines with a direct `console.` call outside LogUtils.js: they ignore the package's level. */
 function directConsoleLines(files: Files): string[] {
@@ -24,27 +61,45 @@ function directConsoleLines(files: Files): string[] {
   return out;
 }
 
-/** What a log statement prints that is not fixed text: its `${...}` parts and the arguments that are not string literals. */
-function valuesOf(args: string): string {
-  const interpolated = [...args.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]);
-  const rest = args
-    .replace(/`[^`]*`/g, "")
-    .replace(/'[^']*'/g, "")
-    .replace(/"[^"]*"/g, "");
-  return [...interpolated, rest].join(" ");
-}
-
-/** The text of every `LogUtil.error(...)` statement that prints a value named like a URL, URI, src or cue. */
-function sensitiveErrorLines(files: Files): string[] {
-  const out: string[] = [];
-  for (const [name, text] of Object.entries(files)) {
-    for (const match of text.matchAll(/LogUtil\.error\(([\s\S]*?)\);/g)) {
-      if (/\b(uri|url|src)\b|cue/i.test(valuesOf(match[1]))) {
-        out.push(`${name}: ${match[1].trim()}`);
-      }
+/** The comma-separated parts of `text` that are not inside brackets, trimmed and without empties. */
+function topLevelParts(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth === 0) {
+      parts.push(text.slice(from, i));
+      from = i + 1;
     }
   }
-  return out;
+  parts.push(text.slice(from));
+  return parts.map((p) => p.trim()).filter((p) => p !== "");
+}
+
+/** What a log statement's arguments print that is not fixed text: the `${...}` parts of template literals and every argument that is not a literal. */
+function printedValues(args: string): string[] {
+  const values: string[] = [];
+  for (const literal of args.match(LITERAL) ?? []) {
+    if (!literal.startsWith("`")) continue;
+    for (const part of literal.matchAll(/\$\{([^}]*)\}/g)) {
+      values.push(part[1].trim());
+    }
+  }
+  return [...values, ...topLevelParts(args.replace(LITERAL, ""))];
+}
+
+/** The distinct values the `LogUtil.error(...)` statements print, sorted. */
+function errorValues(files: Files): string[] {
+  const seen = new Set<string>();
+  for (const text of Object.values(files)) {
+    for (const match of text.matchAll(/LogUtil\.error\(([\s\S]*?)\);/g)) {
+      for (const value of printedValues(match[1])) seen.add(value);
+    }
+  }
+  return [...seen].sort();
 }
 
 /** The files that call `initializeLogging(`, which resets the level (its own definition is not a call). */
@@ -68,22 +123,26 @@ describe("the audit's own checks", () => {
     ).toEqual(["a/B.js: console.log(`uri ${u}`)"]);
   });
 
-  it("finds an ERROR statement that prints a URL-like value, even over several lines", () => {
+  it("reads the values a statement prints: interpolations and non-literal arguments, over several lines", () => {
     expect(
-      sensitiveErrorLines({
-        "a/B.js": "LogUtil.error(`bad`);\nLogUtil.error('x',\n  this.uri);",
+      errorValues({
+        "a/B.js":
+          "LogUtil.error(`bad ${this.src_} in ${mediaUrl}`);\nLogUtil.error('x',\n  this.uri, fn(a, b));",
       }),
-    ).toEqual(["a/B.js: 'x',\n  this.uri"]);
-    expect(
-      sensitiveErrorLines({ "a/B.js": "LogUtil.error(`bad ${this.src}`);" }),
-    ).toEqual(["a/B.js: `bad ${this.src}`"]);
+    ).toEqual(["fn(a, b)", "mediaUrl", "this.src_", "this.uri"]);
   });
 
-  it("does not flag fixed text that merely contains the words, nor values that are not URL-like", () => {
+  it("does not let an apostrophe inside a double-quoted message hide a value", () => {
     expect(
-      sensitiveErrorLines({
+      errorValues({ "a/B.js": `LogUtil.error("can't", this.uri, 'x');` }),
+    ).toEqual(["this.uri"]);
+  });
+
+  it("reads fixed text as printing nothing", () => {
+    expect(
+      errorValues({
         "a/B.js":
-          "LogUtil.error('addCue failed, only VTTCue is supported');\nLogUtil.error(`codec:${codec} in ${this.sourceBufferId}`);",
+          "LogUtil.error('addCue failed, only VTTCue is supported');\nLogUtil.error(`MediaSource: type is empty`);",
       }),
     ).toEqual([]);
   });
@@ -131,8 +190,9 @@ describe("the installed media package", () => {
     ]);
   });
 
-  it("has no ERROR line that names a URL, URI, src or cue", () => {
-    expect(sensitiveErrorLines(files)).toEqual([]);
+  it("prints in its ERROR lines only values that were read and judged to carry no URL, URI or cue text", () => {
+    // A new or changed value fails this: read it, then add it to REVIEWED_ERROR_VALUES with the reason it is safe.
+    expect(errorValues(files)).toEqual([...REVIEWED_ERROR_VALUES].sort());
   });
 
   it("resets its log level in one place, the player's constructor", () => {

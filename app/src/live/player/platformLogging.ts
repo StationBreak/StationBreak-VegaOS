@@ -1,7 +1,7 @@
 // The Vega media package's own logging, turned down (#88, #149). Its release level is INFO (`W3CMEDIA_LOG_LEVEL`), at
-// which `TextTrackImpl` logs a text track's URI; at DEBUG it logs every subtitle cue with its text (TimeMarchesOnAlgo,
-// VTTCue, TextTrackCueListImpl), and a debug build starts at DEBUG. None of its ERROR lines carries a URL or cue text,
-// so ERROR is the most it may keep. That is the library's text, which the app never logs (CONVENTIONS.md). Its level lives in `LogUtil`, which every
+// which `TextTrackImpl` logs a text track's URI and the caption timing (TimeMarchesOnAlgo) logs every rendered cue with
+// its text at WARN; at DEBUG more cue lines follow (VTTCue, TextTrackCueListImpl), and a debug build starts at DEBUG. None of the values its ERROR lines print was found to
+// carry a URL or cue text (w3cmediaLogging.audit.test.ts), so ERROR is the most it may keep. That is the library's text, which the app never logs (CONVENTIONS.md). Its level lives in `LogUtil`, which every
 // new player resets in its constructor (`initializeLogging`), so it is set again after each player is made.
 //
 // `dist/LogUtils` is not in the package's index, but it is one of the system modules the OS bundle provides
