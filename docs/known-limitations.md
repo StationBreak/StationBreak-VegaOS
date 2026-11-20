@@ -69,13 +69,15 @@ For reviewers: what protects a secret is the transport contract in the doc comme
 (`packages/jellyfin/src/apiClient.ts`), not this note, and it has limits.
 
 - Token calls and credential-free calls rest on one wiring flag, `redirectsStripAuthorizationOnDevice`. It is true only
-  in debug builds, on virtual-device data that covers the standard `Authorization` header on a cross-origin hop and
-  nothing else: not a same-origin hop (which re-sends it), not other headers (a custom one was kept), not other
-  schemes, not the query string. With it set, those calls go out over a transport that follows redirects, to `http`
-  addresses too (subject to the cleartext acknowledgement).
+  in debug builds, on virtual-device data that covers the standard `Authorization` header on a port change and a host
+  change, and an A to B to A chain (where it came back at the last hop), and nothing else: not a scheme change, not a
+  same-origin hop (which re-sends it), not other headers (a custom one was kept), not the query string. With it set,
+  those calls go out over a transport that follows redirects, to `http` addresses too. Token calls get the cleartext
+  acknowledgement check from the client; the credential-free calls do not (their gate is the caller's).
 - Password sign-in is refused on a transport that cannot refuse redirects, except through the two debug options
   (`debugPasswordSignInToEmulatorHost`, `debugPasswordSignInToPrivateIpv4`): `http` only, to `10.0.2.2` or a private
-  IPv4 literal. They skip the redirect check on purpose, so a 307/308 can forward the password body to any target.
+  IPv4 literal. They skip the requirement that the transport refuse redirects, on purpose; the after-the-fact check still runs, but a
+  307/308 can already have forwarded the password body to any target.
 - Quick Connect sign-in is refused likewise, except through `allowBodySecretOverHttpsOnly`: an `https` address plus the
   strip flag above. A followed 307/308 can still forward its body.
 - The Quick Connect `Connect` call carries its code in the query string. The contract gates it only by the strip flag,
@@ -84,7 +86,8 @@ For reviewers: what protects a secret is the transport contract in the doc comme
 - The contract covers the `ApiClient`. Code that calls `fetch` directly (the debug test stream, the debug report to the
   test machine) and the player's own network stack are outside it.
 
-Release builds make no `ApiClient` call yet: every one is refused with `TransportUnsafe` (they cannot sign in, and a
+Release builds make no `ApiClient` call yet (this rests on `__DEV__` being false in the release bundle, the one switch
+to audit): every one is refused with `TransportUnsafe` (they cannot sign in, and a
 stored session, the library, the reports and even the credential-free calls are refused). Only the address probe goes
 out, and it uses the transport directly. The choice of how to sign in on Vega is the owner's (issue #46). A native
 transport that refuses redirects and reports the `Location` it refused would lift the http to https limit; none

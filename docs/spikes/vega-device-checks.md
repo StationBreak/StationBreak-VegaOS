@@ -42,7 +42,7 @@ redirect. Only the standard `Authorization` header is stripped, which is the Fet
 - **A 307/308 forwards a POST body to the other origin.** The sign-in call (`AuthenticateByName`) puts the password in
   the body, so a server, or anything between, that answers sign-in with a 307 to another host receives the password.
   Other POST bodies (reports, playback info) hold item ids and positions, not secrets.
-- **A same-origin redirect keeps the header** (not tested here; it is the Fetch rule). Same origin means the same
+- **A same-origin redirect keeps the header** (not tested in the first round; the second round measured it: kept). Same origin means the same
   server, so this matches the redirect policy's intent only loosely: the policy also pins the subpath.
 
 What the transport may then rely on is a security decision, tracked in an issue. It is not settled by this spike.
@@ -152,7 +152,7 @@ sign in until the owner picks an option and these exist. Run each on a stick aga
 status, which header names and whether a body arrived, and whether `response.url` equals the URL asked for (plus its
 shape: scheme, port, a synthetic path). Never a real host, address, token or password; use synthetic credentials throughout.
 
-- [ ] Repeat the redirect matrix of the first round on the stick (301, 302, 307, 308, GET and POST, port, host and
+- [ ] Repeat the redirect matrix of the first round on the stick (301, 302, 307, 308, GET, POST and DELETE, port, host and
       scheme changes): does the standard `Authorization` header still drop on every cross-origin hop? Record the names
       of every header that arrives (a custom header, such as an `X-Emby-*` one if the app ever sent one, was kept).
 - [ ] An https to http downgrade: is the redirect followed, is `Authorization` dropped, is a 307/308 POST body forwarded?
@@ -186,6 +186,8 @@ shape: scheme, port, a synthetic path). Never a real host, address, token or pas
       `ApiClient`'s contract.
 - [ ] 301 and 308 caching, logging `If-None-Match` and `If-Modified-Since` at the server (heuristic freshness and 308
       were not tried).
+- [ ] Does `fetch` honour `Accept-Encoding: identity`? The transport's body-size cap depends on it
+      (`fetchTransport.ts` marks it "to be measured").
 - [ ] Whether a native no-follow transport is feasible (a Vega native module with redirects off and the app's TLS
       trust): the spike note does not exist yet. Needed only if the owner picks that option.
 
