@@ -155,6 +155,9 @@ export function LiveScreen(props: LiveScreenProps) {
   const latest = useRef({ days, playback, describe, channel });
   latest.current = { ...latest.current, playback, describe, channel };
   const tuneToken = useRef(0);
+  // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
+  // equals `tuneToken`.
+  const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
@@ -200,10 +203,15 @@ export function LiveScreen(props: LiveScreenProps) {
       // before it is dropped, instead of a new view per player.
       onPlayer: () => undefined,
       onError: (kind) => {
+        // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
+        // that player fails, and acting on it would undo the describe that is about to recover.
+        if (playerToken.current !== tuneToken.current) return;
         // Tuning the same channel again is a retry.
         airing.current = null;
         reporting.current?.failed();
         setStatus(cardFor(kind));
+        // Nothing plays now, so the source frees the failed stream's transcode, as for a slate.
+        latest.current.playback.release?.();
       },
       onPlaying: () => {
         reporting.current?.playing();
@@ -291,6 +299,7 @@ export function LiveScreen(props: LiveScreenProps) {
             setStatus({ kind: "card", text: CARD_TEXT.none });
           } else {
             reporting.current?.described(target.report);
+            playerToken.current = token;
             controller.current?.start(target);
           }
         },

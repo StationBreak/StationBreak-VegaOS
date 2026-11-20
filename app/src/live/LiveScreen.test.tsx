@@ -55,6 +55,8 @@ jest.mock("../guide/Guide", () => ({ Guide: () => null }));
 const mockControllers: {
   start: jest.Mock;
   stop: jest.Mock;
+  // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
+  deps: { onError: (kind: string) => void };
 }[] = [];
 jest.mock("./player/playerController", () => ({
   PlayerController: class {
@@ -67,7 +69,9 @@ jest.mock("./player/playerController", () => ({
     detachSurface = jest.fn();
     attachCaptions = jest.fn();
     detachCaptions = jest.fn();
-    constructor() {
+    deps: { onError: (kind: string) => void };
+    constructor(deps: { onError: (kind: string) => void }) {
+      this.deps = deps;
       mockControllers.push(this);
     }
   },
@@ -281,6 +285,93 @@ describe("LiveScreen", () => {
     expect(source.release).toHaveBeenCalledTimes(1);
     await act(async () => pending[0].answer(TARGET));
     expect(controller().start).not.toHaveBeenCalled();
+  });
+
+  it("releases the source when the player fails, and shows the failure card", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    expect(source.release).not.toHaveBeenCalled();
+
+    act(() => controller().deps.onError("stream"));
+    expect(JSON.stringify(mounted?.toJSON())).toContain("can't be played");
+    expect(source.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases nothing for a failure that arrives after the app left, or after the screen went", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    app.send("background");
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    // A late failure of the tune the app left: the background already released the source.
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    app.send("active");
+    act(() => mounted?.unmount());
+    mounted = null;
+    expect(source.release).toHaveBeenCalledTimes(2);
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not release for the old player's failure while the next describe is in flight, so that tune can recover", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    // A flip to channel 2 starts a describe; asking for it stops the transcode the old player is reading, so that player
+    // fails. Releasing then would overtake the describe that is about to recover.
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).not.toHaveBeenCalled();
+    expect(JSON.stringify(mounted?.toJSON())).not.toContain("can't be played");
+
+    await act(async () => pending[1].answer(NEXT_TARGET));
+    expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+  });
+
+  it("releases the source when the player of a seek fails, since the seek's own player is the current one", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    // Back 10 s: the transport seeks, which describes the item again from the new place.
+    act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+
+    await act(async () => pending[1].answer(NEXT_TARGET));
+    expect(source.release).not.toHaveBeenCalled();
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not release again for a second failure of a tune once a retry has started", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    // The viewer tunes again; then a duplicate failure of the dead player arrives. It must not touch the retry's describe.
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(1);
   });
 
   it("stops the player and releases the source when the screen goes", async () => {
