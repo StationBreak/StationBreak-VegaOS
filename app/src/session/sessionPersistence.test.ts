@@ -18,6 +18,7 @@ import {
   serverAddress,
   SessionRepository,
   session as makeSession,
+  userId,
   type MediaServerError,
   type SecretStoreResult,
   type Session,
@@ -110,9 +111,16 @@ const input = {
 };
 
 /** A session like the fake's, with another token: what an earlier launch (or another user) left in the store. */
-function olderSession(like: Session, token = OLD_TOKEN): Session {
+/** Another user on the same server, as a kept blob from an earlier launch would hold. Synthetic. */
+const OTHER_USER = userId("b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0");
+
+function olderSession(
+  like: Session,
+  token = OLD_TOKEN,
+  user = like.userId,
+): Session {
   return makeSession(
-    like.userId,
+    user,
     new AccessToken(token),
     like.server,
     like.address,
@@ -179,7 +187,10 @@ describe("save after sign-in", () => {
       resume: () => Promise.resolve(failure(timeout)),
     });
     await repository.clear();
-    await repository.save(olderSession(session), () => true);
+    await repository.save(
+      olderSession(session, OLD_TOKEN, OTHER_USER),
+      () => true,
+    );
 
     const next = launch(store);
     next.resume.mockResolvedValueOnce(failure(timeout));
@@ -188,12 +199,13 @@ describe("save after sign-in", () => {
 
     // revokeStored: resume the replaced session, then revoke it.
     next.resume.mockImplementation(async (stored: StoredSession) =>
-      ok(olderSession(session, stored.token.reveal())),
+      ok(olderSession(session, stored.token.reveal(), stored.userId)),
     );
     next.revoke.mockResolvedValue(ok(undefined));
     expect(await next.service.signIn(input)).toEqual({ ok: true });
     await settle();
     expect(store.snapshot().get(KEY)).toContain(SYNTHETIC_TOKEN);
+    expect(next.revoke.mock.calls[0]?.[0].userId.value).toBe(OTHER_USER.value);
     expect(next.revoke).toHaveBeenCalledTimes(1);
     expect(
       next.revoke.mock.calls[0][0].token.equals(new AccessToken(OLD_TOKEN)),
@@ -220,6 +232,41 @@ describe("save after sign-in", () => {
     next.revoke.mockResolvedValue(ok(undefined));
     expect(await next.service.signIn(input)).toEqual({ ok: true });
     await settle();
+    expect(store.snapshot().has(KEY)).toBe(false);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(
+      next.revoke.mock.calls[0][0].token.equals(new AccessToken(OLD_TOKEN)),
+    ).toBe(true);
+  });
+
+  it("a sign-in that needs a cleartext yes (never stored) over a kept blob removes it and revokes it once", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const repository = new SessionRepository(store, {
+      resume: () => Promise.resolve(failure(timeout)),
+    });
+    await repository.clear();
+    await repository.save(
+      olderSession(session, OLD_TOKEN, OTHER_USER),
+      () => true,
+    );
+
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(timeout));
+    expect(await next.service.restore()).toBe(false);
+    next.resume.mockImplementation(async (stored: StoredSession) =>
+      ok(olderSession(session, stored.token.reveal(), stored.userId)),
+    );
+    next.revoke.mockResolvedValue(ok(undefined));
+    const http = { ...input, address: "http://media.example:8096" };
+    const first = await next.service.signIn(http);
+    if (first.ok) throw new Error("setup: a yes is needed");
+    const second = await next.service.signIn({
+      ...http,
+      cleartextConfirmation: first.cleartext,
+    });
+    expect(second).toEqual({ ok: true });
+    await settle();
+    expect(next.holder.current()).not.toBeNull();
     expect(store.snapshot().has(KEY)).toBe(false);
     expect(next.revoke).toHaveBeenCalledTimes(1);
     expect(
@@ -535,6 +582,19 @@ describe("restore", () => {
     expect(next.holder.current()).toBe(held);
     expect(next.forget).not.toHaveBeenCalled();
     expect(next.revoke).not.toHaveBeenCalled();
+  });
+
+  it("a subscriber that closes the service inside the restore's hold notification: no revoke, blob kept", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.holder.subscribe((s) => {
+      if (s !== null) next.service.close();
+    });
+    await next.service.restore();
+    await settle();
+    expect(next.holder.current()).toBeNull();
+    expect(next.revoke).not.toHaveBeenCalled();
+    expect(store.snapshot().has(KEY)).toBe(true);
   });
 
   it("a double mount (close, reopen): only the second restore holds", async () => {

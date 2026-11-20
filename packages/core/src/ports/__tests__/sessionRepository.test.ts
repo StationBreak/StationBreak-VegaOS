@@ -228,6 +228,25 @@ describe("SessionRepository", () => {
       expect(store.snapshot().size).toBe(0);
     });
 
+    test("a wanted session that may not be stored removes the stored one and returns it", async () => {
+      await repository.save(makeSession("synthetic-token-old"), yes);
+      const http = serverAddress("Http", "media.example", 8096);
+      const result = await repository.save(makeSession(TOKEN, http), yes);
+      expect(result.outcome).toBe("skipped");
+      expect(
+        result.previous?.token.equals(new AccessToken("synthetic-token-old")),
+      ).toBe(true);
+      expect(store.snapshot().has(KEY)).toBe(false);
+    });
+
+    test("an unwanted session that may not be stored touches nothing", async () => {
+      await repository.save(makeSession("synthetic-token-old"), yes);
+      const http = serverAddress("Http", "media.example", 8096);
+      const result = await repository.save(makeSession(TOKEN, http), no);
+      expect(result).toEqual({ outcome: "skipped", previous: null });
+      expect(blob()).toContain("synthetic-token-old");
+    });
+
     test("the chain is not held while the server is asked", async () => {
       await repository.save(makeSession(), yes);
       let release = () => undefined as void;

@@ -55,9 +55,16 @@ jest.mock("./data", () => {
     },
   };
 });
+// Every render of the sign-in screen, so a test can see that none happened.
+const mockSignInRenders = { count: 0 };
 jest.mock("./signin", () => {
   const { Text: T } = jest.requireActual("react-native");
-  return { SignInScreen: () => <T>sign-in screen</T> };
+  return {
+    SignInScreen: () => {
+      mockSignInRenders.count++;
+      return <T>sign-in screen</T>;
+    },
+  };
 });
 jest.mock("./live", () => ({
   LiveScreen: () => null,
@@ -118,6 +125,7 @@ describe("App launch", () => {
     mockService.signOut.mockClear();
     mockService.close.mockClear();
     mockLoads.length = 0;
+    mockSignInRenders.count = 0;
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -210,22 +218,16 @@ describe("App launch", () => {
     act(() => tree.unmount());
   });
 
-  it("a restore that settles after the unmount sets nothing", async () => {
+  it("a restore that settles after the unmount sets nothing: the sign-in screen is never rendered", async () => {
+    // React 18 no longer warns about a state update after an unmount, so what is checked is that nothing renders.
     const restore = deferred<boolean>();
     mockRestore.mockReturnValue(restore.promise);
-    const error = jest
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    try {
-      const tree = await mount(<App />);
-      act(() => tree.unmount());
-      await act(async () => {
-        restore.resolve(false);
-      });
-      expect(mockService.close).toHaveBeenCalled();
-      expect(error).not.toHaveBeenCalled();
-    } finally {
-      error.mockRestore();
-    }
+    const tree = await mount(<App />);
+    act(() => tree.unmount());
+    await act(async () => {
+      restore.resolve(false);
+    });
+    expect(mockService.close).toHaveBeenCalled();
+    expect(mockSignInRenders.count).toBe(0);
   });
 });

@@ -75,18 +75,21 @@ export class SessionRepository {
     session: Session,
     stillWanted: () => boolean,
   ): Promise<SaveResult> {
-    if (!storable(session)) return { outcome: "skipped", previous: null };
     return this.exclusive(async () => {
       const previous = await this.read();
       if (!stillWanted()) return { outcome: "skipped", previous: null };
+      const replaced =
+        previous !== null && !previous.token.equals(session.token)
+          ? previous
+          : null;
+      if (!storable(session)) {
+        // A wanted session that may not be stored (it needs a cleartext yes) still replaces the stored one: nothing
+        // must restore the older session after this sign-in, so it is removed and handed back to be revoked.
+        await this.removeBlob();
+        return { outcome: "skipped", previous: replaced };
+      }
       const saved = await this.write(session.toStored());
-      return {
-        outcome: saved ? "saved" : "notSaved",
-        previous:
-          previous !== null && !previous.token.equals(session.token)
-            ? previous
-            : null,
-      };
+      return { outcome: saved ? "saved" : "notSaved", previous: replaced };
     });
   }
 

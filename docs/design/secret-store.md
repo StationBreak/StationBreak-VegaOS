@@ -73,7 +73,8 @@ In production the module is absent, so the factory picks the fallback. That is t
 - **Storage key:** `stationbreak.secret.` + the lowercase hex SHA-256 of `"session"`, a constant tested against
   Node's `crypto`. Any other key fails. The value is base64.
 - **Where:** `app/src/keystore/blobCodec.ts`, with every `BlobCodecTest` case ported.
-- **The IV** comes only from native code: `ICrypto.getRandom(12)`. If it fails, the seal fails and nothing is
+- **The IV** comes only from native code: a fresh random 96-bit IV for every seal, from `ICrypto.getRandom(12)`, never
+  reused or derived (PR B). If it fails, the seal fails and nothing is
   written.
 
 The rules:
@@ -142,6 +143,9 @@ The departures from the reference:
 
 - no `AccountCache`, `verify` or `configured` address. `resume` checks the server ID (R1);
 - a session with an acknowledgement is not saved (an `http` sign-in lives in memory only; the owner can change this).
+  A wanted sign-in that may not be stored still replaces the stored session: the old blob is removed and its token
+  revoked. **Note for the owner (Phil, to confirm):** `http` to an address that needs no cleartext yes (a private LAN
+  address) IS sealed and stored, like `https`.
 
 The core comment at `mediaServer.ts:141` becomes "`SessionRepository.clear`, called by `SessionService.signOut`".
 
@@ -245,6 +249,9 @@ keystore, **the feature is inert**: sessions stay in memory, as today, and the t
 - Only an explicit `save` (after a sign-in) or `clear` (after a sign-out) of the session key also calls `removeItem`
   on the old ciphertext. That needs no key, and it stops an older session coming back.
 - A fallback decision, or a transient probe, never removes it on its own.
+- **Accepted residual:** a sign-in or sign-out on a fallback launch removes an older blob it cannot open (no key on
+  this launch), so it cannot revoke that blob's token; the token stays valid on the server until it expires or is
+  revoked there. The same holds for a save after a probe that failed: nothing was read, so nothing is known to revoke.
 - The device ID is unaffected; it lives in `DEVICE_STORE`.
 - Nothing is ever written in plain text.
 
