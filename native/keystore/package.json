@@ -1,0 +1,19 @@
+{
+  "name": "@stationbreak/keystore",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore",
+  "description": "Native keystore turbo module for StationBreak (docs/native-keystore.md). Built by scripts/pack-keystore.sh.",
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "react-native.config.js",
+    "BUILD.json"
+  ],
+  "kepler": {
+    "projectType": "turbomodule",
+    "targets": [
+      "tv"
+    ]
+  }
+}

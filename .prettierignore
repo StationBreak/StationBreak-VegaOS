@@ -7,3 +7,4 @@ app/node_modules/
 app/buildinfo.json
 app/generated/
 app/src/vendor/
+native/
