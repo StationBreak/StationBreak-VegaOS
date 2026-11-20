@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { isSecretStoreSuccess, type SecretStore } from "./secretStore";
+import {
+  isSecretStoreSuccess,
+  SECRET_STORE_FAILURE,
+  secretStoreSuccess,
+  type SecretStoreResult,
+} from "./secretStore";
 
 /** Where the adapter gets the Jellyfin device ID (R13). A port, so Phase 5's per-profile policy changes this. */
 export interface DeviceIdProvider {
@@ -43,7 +48,46 @@ function randomUuid(): string {
 }
 
 /**
- * One random UUID per install, kept under its own key in the [SecretStore] and never cleared by sign-out, so signing
+ * Where the one device ID is kept. Keyless, and named apart from `SecretStore` on purpose: the ID is not a secret (it
+ * names the device to the server, ADR-0006), so the app may keep it in plain device storage, and a store of this kind
+ * can never be handed to code that expects a secret store (issue #60).
+ */
+export interface DeviceIdStore {
+  /** A successful result with null when no ID is kept. */
+  loadDeviceId(): Promise<SecretStoreResult<string | null>>;
+  saveDeviceId(id: string): Promise<SecretStoreResult<void>>;
+}
+
+/** The test double: one value in memory, with switches for a load or save fault. `writes` counts successful saves. */
+export class InMemoryDeviceIdStore implements DeviceIdStore {
+  private value: string | null = null;
+
+  writes = 0;
+
+  failLoad = false;
+
+  failSave = false;
+
+  async loadDeviceId(): Promise<SecretStoreResult<string | null>> {
+    if (this.failLoad) return SECRET_STORE_FAILURE;
+    return secretStoreSuccess(this.value);
+  }
+
+  async saveDeviceId(id: string): Promise<SecretStoreResult<void>> {
+    if (this.failSave) return SECRET_STORE_FAILURE;
+    this.value = id;
+    this.writes++;
+    return secretStoreSuccess(undefined);
+  }
+
+  /** What is kept now, for tests. */
+  peek(): string | null {
+    return this.value;
+  }
+}
+
+/**
+ * One random UUID per install, kept in its own [DeviceIdStore] and never cleared by sign-out, so signing
  * in again replaces the token an earlier failed logout left behind (Jellyfin revokes the earlier token for the same
  * user and device, ADR-0006). Not derived from `ANDROID_ID` or any hardware identifier.
  *
@@ -54,7 +98,7 @@ function randomUuid(): string {
  * and it is saved once.
  */
 export class StoredDeviceIdProvider implements DeviceIdProvider {
-  private readonly store: SecretStore;
+  private readonly store: DeviceIdStore;
 
   private readonly newId: () => string;
 
@@ -62,7 +106,7 @@ export class StoredDeviceIdProvider implements DeviceIdProvider {
 
   private cached: string | null;
 
-  constructor(store: SecretStore, newId: () => string = randomUuid) {
+  constructor(store: DeviceIdStore, newId: () => string = randomUuid) {
     this.store = store;
     this.newId = newId;
     this.lock = Promise.resolve();
@@ -73,14 +117,14 @@ export class StoredDeviceIdProvider implements DeviceIdProvider {
     return this.runExclusive(async () => {
       if (this.cached !== null) return this.cached;
 
-      const loaded = await this.store.load(StoredDeviceIdProvider.KEY);
+      const loaded = await this.store.loadDeviceId();
       let id: string;
       if (isSecretStoreSuccess(loaded)) {
         if (loaded.value !== null && isValidDeviceId(loaded.value)) {
           id = loaded.value;
         } else {
           id = this.freshId();
-          await this.store.save(StoredDeviceIdProvider.KEY, id);
+          await this.store.saveDeviceId(id);
         }
       } else {
         id = this.freshId();
@@ -106,6 +150,4 @@ export class StoredDeviceIdProvider implements DeviceIdProvider {
     );
     return run;
   }
-
-  static readonly KEY = "device_id";
 }

@@ -156,6 +156,15 @@ export class JellyfinMediaServer implements MediaServer {
     return this.authenticator.resume(stored);
   }
 
+  /**
+   * Drops this client's binding of `session`'s token without telling the server: for a resumed session the app
+   * decided not to hold (issue #60, a superseded restore). The token stays valid on the server and in the store; a
+   * later call with it verifies the server again first. Sends nothing.
+   */
+  forget(session: Session): void {
+    this.api.forget(session);
+  }
+
   quickConnect(
     address: ServerAddress,
     acknowledgement: CleartextAcknowledgement | null = null,

@@ -138,7 +138,7 @@ export interface MediaServer {
   /**
    * Asks the server to forget `session`'s token (`POST /Sessions/Logout`) with a short timeout. A failure here means the
    * token is orphaned on the server until this device signs in again; it never means the TV still holds it. Callers
-   * clear the stored session first (`SessionRepository.signOut`).
+   * clear the stored session (`SessionRepository.clear`, called by the app's `SessionService.signOut`).
    */
   revoke(session: Session): Promise<ServerResult<void>>;
 
