@@ -68,16 +68,24 @@ above), and a followed hop can carry that cookie before the failure is reported.
 For reviewers: what protects a secret is the transport contract in the doc comment on `ApiClient`
 (`packages/jellyfin/src/apiClient.ts`), not this note, and it has limits.
 
-- A password or Quick Connect body is refused on a transport that cannot refuse redirects, except in debug builds. The
-  debug allowances skip the redirect check on purpose: a 307/308 can forward the password body (or the Quick Connect
-  body) to any target, and a password may go over `http` to a private LAN address.
-- The Quick Connect `Connect` call carries its code in the query string. The contract gates it only by the
-  `Authorization`-strip flag, which says nothing about the query, a same-origin hop, or `Referer` and `Origin`. It is
-  on the stick checklist (`docs/spikes/vega-device-checks.md`).
-- The contract covers the `ApiClient`. Code that calls `fetch` directly (the debug test stream) and the player's own
-  network stack are outside it.
+- Token calls and credential-free calls rest on one wiring flag, `redirectsStripAuthorizationOnDevice`. It is true only
+  in debug builds, on virtual-device data that covers the standard `Authorization` header on a cross-origin hop and
+  nothing else: not a same-origin hop (which re-sends it), not other headers (a custom one was kept), not other
+  schemes, not the query string. With it set, those calls go out over a transport that follows redirects, to `http`
+  addresses too (subject to the cleartext acknowledgement).
+- Password sign-in is refused on a transport that cannot refuse redirects, except through the two debug options
+  (`debugPasswordSignInToEmulatorHost`, `debugPasswordSignInToPrivateIpv4`): `http` only, to `10.0.2.2` or a private
+  IPv4 literal. They skip the redirect check on purpose, so a 307/308 can forward the password body to any target.
+- Quick Connect sign-in is refused likewise, except through `allowBodySecretOverHttpsOnly`: an `https` address plus the
+  strip flag above. A followed 307/308 can still forward its body.
+- The Quick Connect `Connect` call carries its code in the query string. The contract gates it only by the strip flag,
+  which says nothing about the query, a same-origin hop, or `Referer` and `Origin`. It is on the stick checklist
+  (`docs/spikes/vega-device-checks.md`).
+- The contract covers the `ApiClient`. Code that calls `fetch` directly (the debug test stream, the debug report to the
+  test machine) and the player's own network stack are outside it.
 
-Release builds make no `ApiClient` call except the address probe yet (they cannot sign in, and a stored session, the
-library, the reports and even the credential-free calls are refused with `TransportUnsafe`). The choice of how to sign
-in on Vega is the owner's (issue #46). A native transport that refuses redirects and reports the `Location` it refused
-would lift the http to https limit; none exists, and one that only refuses would still fail that case.
+Release builds make no `ApiClient` call yet: every one is refused with `TransportUnsafe` (they cannot sign in, and a
+stored session, the library, the reports and even the credential-free calls are refused). Only the address probe goes
+out, and it uses the transport directly. The choice of how to sign in on Vega is the owner's (issue #46). A native
+transport that refuses redirects and reports the `Location` it refused would lift the http to https limit; none
+exists, and one that only refuses would still fail that case.
