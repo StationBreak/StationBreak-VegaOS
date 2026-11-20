@@ -171,8 +171,15 @@ shape: scheme, port, a synthetic path). Never a real host, address, token or pas
 - [ ] A system HTTP proxy configured on the stick: does `fetch` use it, and does it see `Authorization`? Record only
       whether the proxy saw it, never the proxy's address.
 - [ ] Cookies on followed hops: a cookie set by the synthetic server, then a same-host http to https and an https to
-      http hop (is a `Secure` cookie held back?) and a cross-host hop: which of them carry the cookie? The probe is the
-      one call that follows redirects and may carry one.
+      http hop (is a `Secure` cookie held back?) and a cross-host hop: which of them carry the cookie? Every call goes
+      through the same `fetch` and its cookie jar, so test a GET and a 307/308 POST hop to a cross-host or `http`
+      target, which can carry both the body and the cookie.
+- [ ] A secret in the query string (the Quick Connect `Connect` call carries its code there; `api_key` is the other
+      use): does a followed hop (same-origin 3xx, scheme change) re-send the original query to the target, or add a
+      `Referer` or `Origin` header? Does the platform or a system proxy log full URLs? Use a synthetic value and record
+      only whether it appeared, never a real one.
+- [ ] For a plain 200 with no redirect: is `response.url` present and the same form as the requested URL (default
+      port, path)? The app reads any difference as a redirect and fails the connection.
 - [ ] 301 and 308 caching, logging `If-None-Match` and `If-Modified-Since` at the server (heuristic freshness and 308
       were not tried).
 - [ ] Whether a native no-follow transport is feasible (a Vega native module with redirects off and the app's TLS
