@@ -76,7 +76,10 @@ class GatedStore extends InMemorySecretStore {
 
 function launch(
   store = new GatedStore(),
-  options: { restoreDeadlineMs?: number } = {},
+  options: {
+    restoreDeadlineMs?: number;
+    cookieJar?: { clear(): Promise<void> };
+  } = {},
 ) {
   const fake = new FakeJellyfin();
   const server = new JellyfinMediaServer(
@@ -418,6 +421,51 @@ describe("restore", () => {
     expect(await next.service.restore()).toBe(false);
     expect(next.holder.current()).toBeNull();
     expect(store.snapshot().has(KEY)).toBe(true);
+  });
+
+  describe("the cookie jar (#52)", () => {
+    const jarOf = () => ({ clear: jest.fn(() => Promise.resolve()) });
+
+    it("a stored session the server refuses empties the jar once: its proxy cookie goes with it", async () => {
+      const { store } = await storedByEarlierLaunch();
+      const cookieJar = jarOf();
+      const next = launch(store, { cookieJar });
+      next.resume.mockResolvedValueOnce(failure(expired));
+      expect(await next.service.restore()).toBe(false);
+      expect(cookieJar.clear).toHaveBeenCalledTimes(1);
+    });
+
+    it("a restore that holds, finds nothing or cannot reach the server leaves the jar alone", async () => {
+      const { store } = await storedByEarlierLaunch();
+      const cookieJar = jarOf();
+      const held = launch(store, { cookieJar });
+      expect(await held.service.restore()).toBe(true);
+      const offline = launch(store, { cookieJar });
+      offline.resume.mockResolvedValueOnce(failure(timeout));
+      expect(await offline.service.restore()).toBe(false);
+      const empty = launch(new GatedStore(), { cookieJar });
+      expect(await empty.service.restore()).toBe(false);
+      expect(cookieJar.clear).not.toHaveBeenCalled();
+    });
+
+    it("a refusal that arrives after a newer sign-in or sign-out took over does not touch the jar", async () => {
+      const { store } = await storedByEarlierLaunch();
+      const cookieJar = jarOf();
+      const next = launch(store, { cookieJar });
+      let refuse: (
+        r: Awaited<ReturnType<typeof next.server.resume>>,
+      ) => void = () => undefined;
+      next.resume.mockReturnValueOnce(
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+      );
+      const restoring = next.service.restore();
+      next.service.abandonAttempts();
+      refuse(failure(expired));
+      await restoring;
+      expect(cookieJar.clear).not.toHaveBeenCalled();
+    });
   });
 
   it("an expired stored session is cleared", async () => {

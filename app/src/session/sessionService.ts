@@ -540,6 +540,11 @@ export class SessionService {
       return false;
     }
     trace("restore", outcome.kind.toLowerCase());
+    // The server refused the stored session, so it has ended without a sign-out: its proxy cookie goes too, unless a
+    // newer sign-in or sign-out already took over (its cookies are not this session's). Not waited for: the launch goes on.
+    if (outcome.kind === "Rejected" && this.isCurrent(attempt)) {
+      this.clearCookies().catch(() => undefined);
+    }
     if (outcome.kind !== "Restored") return false;
     // A restored session is stored: it came from the store.
     return this.holdRecorded(
@@ -562,6 +567,11 @@ export class SessionService {
         resumed.kind === "ok" ? this.server.revoke(resumed.value) : undefined,
       )
       .catch(() => undefined);
+  }
+
+  /** Empties the platform's cookie jar, if one is wired. A synchronous throw becomes a rejection. */
+  private clearCookies(): Promise<void> {
+    return Promise.resolve().then(() => this.cookieJar?.clear());
   }
 
   /**
@@ -593,7 +603,7 @@ export class SessionService {
         : Promise.resolve()
             .then(() => this.server.revoke(dropped))
             .then((result) => result.kind === "ok");
-    const cookies = Promise.resolve().then(() => this.cookieJar?.clear());
+    const cookies = this.clearCookies();
     return Promise.allSettled([clearing, revoking, cookies]).then(
       ([clear, revoke]) => {
         const cleared = clear.status === "fulfilled" && clear.value;
