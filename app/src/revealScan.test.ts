@@ -4,6 +4,8 @@
 // Jellyfin request code (the header, the Quick Connect body and query) and by core's `encodeStoredSession`, the single
 // place that reads the token to seal it. Everything else passes the secret types along unread.
 
+export {};
+
 declare const __dirname: string;
 interface Dirent {
   name: string;
