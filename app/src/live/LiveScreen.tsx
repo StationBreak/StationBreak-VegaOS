@@ -155,6 +155,9 @@ export function LiveScreen(props: LiveScreenProps) {
   const latest = useRef({ days, playback, describe, channel });
   latest.current = { ...latest.current, playback, describe, channel };
   const tuneToken = useRef(0);
+  // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
+  // equals `tuneToken`.
+  const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
@@ -186,8 +189,6 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // The flip settler is made once `tune` exists (below); declared here so the teardown can reach it.
   const settler = useRef<FlipSettler | null>(null);
-  // The background gate is made once `dropTune` exists (below); declared here so the player's failure can ask it.
-  const gate = useRef<BackgroundGate | null>(null);
 
   const controller = useRef<PlayerController<VideoPlayer> | null>(null);
   if (controller.current === null) {
@@ -207,13 +208,12 @@ export function LiveScreen(props: LiveScreenProps) {
         reporting.current?.failed();
         setStatus(cardFor(kind));
         // Nothing plays now, so the source frees what it holds elsewhere (the failed stream's transcode), as it does when
-        // a block ends into a slate. Not while the app is away, a sign-out is under way or the screen has gone: those
-        // release the source themselves, and a late failure of a tune they ended must not release it again.
-        if (
-          !gate.current?.inBackground &&
-          !signingOut.current &&
-          mountedRef.current
-        ) {
+        // a block ends into a slate. Only for the player of the tune that is still current: asking for the next stream
+        // (a flip, a seek, a retry) stops the transcode the old player is reading, so that player fails, and a release
+        // then would overtake the describe that is about to recover; and a duplicate failure of a dead player must not
+        // touch a retry. The background, a sign-out and the screen going all move the token on (`dropTune`) and release
+        // the source themselves.
+        if (playerToken.current === tuneToken.current) {
           latest.current.playback.release?.();
         }
       },
@@ -253,6 +253,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // TV turning off). Returning tunes the channel that was on again, live, so a viewer who was paused or behind comes back
   // to the live picture.
   // Held in a ref, like the controller and the settler: it has state, and the settler's first-render `tune` reads it.
+  const gate = useRef<BackgroundGate | null>(null);
   if (gate.current === null) {
     gate.current = new BackgroundGate({
       dropTune,
@@ -302,6 +303,7 @@ export function LiveScreen(props: LiveScreenProps) {
             setStatus({ kind: "card", text: CARD_TEXT.none });
           } else {
             reporting.current?.described(target.report);
+            playerToken.current = token;
             controller.current?.start(target);
           }
         },

@@ -317,6 +317,44 @@ describe("LiveScreen", () => {
     expect(source.release).toHaveBeenCalledTimes(2);
   });
 
+  it("does not release for the old player's failure while the next describe is in flight, so that tune can recover", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    // A flip to channel 2 starts a describe; asking for it stops the transcode the old player is reading, so that player
+    // fails. Releasing then would overtake the describe that is about to recover.
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).not.toHaveBeenCalled();
+
+    await act(async () => pending[1].answer(NEXT_TARGET));
+    expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+  });
+
+  it("does not release again for a second failure of a tune once a retry has started", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(1);
+
+    // The viewer tunes again; then a duplicate failure of the dead player arrives. It must not touch the retry's describe.
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(1);
+  });
+
   it("stops the player and releases the source when the screen goes", async () => {
     const { source, pending } = fakePlayback();
     mount(source);
