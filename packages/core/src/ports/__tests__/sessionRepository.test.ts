@@ -351,6 +351,18 @@ describe("SessionRepository", () => {
       expect(store.snapshot().has(KEY)).toBe(false);
     });
 
+    test("a failed save after a failed read, with nothing known, removes the unknown blob", async () => {
+      await repository.save(makeSession("synthetic-token-old"), yes);
+      const fresh = new SessionRepository(store, server);
+      store.failLoad = true;
+      store.failSave = true;
+      const result = await fresh.save(makeSession(), yes);
+      expect(result.outcome).toBe("notSaved");
+      expect(result.previous).toBeNull();
+      expect(result.removalFailed).toBe(false);
+      expect(store.snapshot().has(KEY)).toBe(false);
+    });
+
     test("a failed save over the same token leaves the blob: it is this session", async () => {
       await repository.save(makeSession(), yes);
       store.failSave = true;

@@ -480,7 +480,8 @@ export class SessionService {
       .then(
         ({ outcome, previous, removalFailed }) => {
           trace("session:persist", outcome.toLowerCase());
-          // The older blob could not be removed: it may come back at the next launch, its token revoked by then.
+          // The older blob could not be removed. Its session is revoked if its server can be reached; otherwise the
+          // next launch may restore it (accepted residual, design §3).
           if (removalFailed) trace("replace:incomplete");
           // The session this one may have replaced in the store, when it had another token (another user, or a blob
           // kept from a restore that could not reach the server): nothing will restore it now, so it is signed out.

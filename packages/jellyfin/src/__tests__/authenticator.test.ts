@@ -334,8 +334,11 @@ describe("resume and revoke", () => {
     const t = new Scripted();
     t.on(PROBE_URL, reply(200, publicInfo()));
     t.on(ME_URL, reply(200, JSON.stringify({ Id: "someoneelse" })));
-    const { auth } = build(t);
+    const { auth, api } = build(t);
+    const forget = jest.spyOn(api, "forget");
     expect(kindOf(await auth.resume(stored(secure())))).toBe("ServerMismatch");
+    expect(forget).toHaveBeenCalled();
+    expect(api.isCleared(forget.mock.calls[0][0])).toBe(false);
   });
 
   test("a revoked token is SessionExpired", async () => {
@@ -349,7 +352,8 @@ describe("resume and revoke", () => {
   test.each([
     ["a server error", reply(500)],
     ["an unreadable answer", reply(200, "not json")],
-    ["a revoked token", reply(401)],
+    ["a timeout", { kind: "failure", why: "timeout" } as const],
+    ["a transport failure", { kind: "failure", why: "other" } as const],
   ])(
     "a resume whose Users/Me is %s forgets the binding it made",
     async (_label, answer) => {

@@ -189,7 +189,7 @@ it. In a release build,
   If all of the clear, `deleteKey` and the revoke fail, that is an accepted residual (trace `signout:incomplete`): the
   next launch may restore that session. A marker would need the same failed storage. Likewise, when a sign-in replaces
   a stored session of another token but cannot remove its blob, the trace says `replace:incomplete`; that session is
-  still revoked, so the blob it leaves is refused at the next launch.
+  revoked if its server can be reached; otherwise the next launch may restore it (accepted residual).
 - **`close()`** (unmount) drops the in-memory session and moves the attempt on. It revokes
   only an **unsaved** session; a saved one stays for the next launch. If its save is still pending, the decision
   waits for that save's outcome. The guard turns false at the drop, so either the blob was already written (no

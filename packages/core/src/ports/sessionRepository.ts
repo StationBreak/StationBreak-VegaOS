@@ -81,7 +81,7 @@ export class SessionRepository {
     stillWanted: () => boolean,
   ): Promise<SaveResult> {
     return this.exclusive(async () => {
-      const previous = await this.read();
+      const { stored: previous, readable } = await this.read();
       if (!stillWanted()) {
         return { outcome: "skipped", previous: null, removalFailed: false };
       }
@@ -103,8 +103,12 @@ export class SessionRepository {
         return { outcome: "saved", previous: replaced, removalFailed: false };
       }
       // Not written: an older session of another token must not come back at the next launch either, so it is
-      // removed (best effort) and handed back to be revoked. One with this token is left: it is this session.
-      const removed = replaced === null ? true : await this.removeBlob();
+      // removed (best effort) and handed back to be revoked. One with this token is left: it is this session. When
+      // the store could not even be read and nothing is known, what is stored is unknown, so it is removed too (a
+      // blob of this token cannot be lost that way: this repository would know it).
+      const unknownBlob = !readable && previous === null;
+      const removed =
+        replaced === null && !unknownBlob ? true : await this.removeBlob();
       return {
         outcome: "notSaved",
         previous: replaced,
@@ -156,23 +160,32 @@ export class SessionRepository {
   /** Removes the stored session, unguarded, on the chain. Returns what it removed, so the caller can revoke it. */
   clear(): Promise<ClearResult> {
     return this.exclusive(async () => {
-      const previous = await this.read();
+      const { stored: previous } = await this.read();
       const cleared = await this.removeBlob();
       return { previous, cleared };
     });
   }
 
   /** The stored session, or, when the store cannot be read or decoded now, the last one known. Null when empty. */
-  private async read(): Promise<StoredSession | null> {
+  /**
+   * The stored session, or, when the store cannot be read or decoded now, the last one known (null when empty).
+   * `readable` is false when the store could not be read: then whatever is stored is unknown unless `known` says.
+   */
+  private async read(): Promise<{
+    stored: StoredSession | null;
+    readable: boolean;
+  }> {
     const result = await this.store.load(SessionRepository.SESSION_KEY);
-    if (!isSecretStoreSuccess(result)) return this.known;
+    if (!isSecretStoreSuccess(result)) {
+      return { stored: this.known, readable: false };
+    }
     if (result.value === null) {
       this.known = null;
-      return null;
+      return { stored: null, readable: true };
     }
     const stored = decodeStoredSession(result.value);
     if (stored !== null) this.known = stored;
-    return stored ?? this.known;
+    return { stored: stored ?? this.known, readable: true };
   }
 
   /** Writes `stored` and, when that succeeds, records it as known. */

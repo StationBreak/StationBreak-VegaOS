@@ -274,6 +274,44 @@ describe("save after sign-in", () => {
     ).toBe(true);
   });
 
+  it("a failed save whose removal of another token's blob also fails: replace:incomplete, one resume and revoke of the old token", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const repository = new SessionRepository(store, {
+      resume: () => Promise.resolve(failure(timeout)),
+    });
+    await repository.clear();
+    await repository.save(
+      olderSession(session, OLD_TOKEN, OTHER_USER),
+      () => true,
+    );
+
+    const next = launch(store);
+    next.resume.mockResolvedValueOnce(failure(timeout));
+    expect(await next.service.restore()).toBe(false);
+    next.resume.mockClear();
+    next.resume.mockImplementation(async (stored: StoredSession) =>
+      ok(olderSession(session, stored.token.reveal(), stored.userId)),
+    );
+    next.revoke.mockResolvedValue(ok(undefined));
+    store.failSave = true;
+    store.failClear = true;
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      expect(await next.service.signIn(input)).toEqual({ ok: true });
+      await settle();
+      expect(log).toHaveBeenCalledWith("[sb-debug] replace:incomplete");
+    } finally {
+      log.mockRestore();
+    }
+    expect(store.snapshot().get(KEY)).toContain(OLD_TOKEN);
+    const oldToken = new AccessToken(OLD_TOKEN);
+    expect(
+      next.resume.mock.calls.filter(([s]) => s.token.equals(oldToken)),
+    ).toHaveLength(1);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(next.revoke.mock.calls[0][0].token.equals(oldToken)).toBe(true);
+  });
+
   it("the same user with the same token causes no revoke", async () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);
