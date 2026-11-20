@@ -327,6 +327,11 @@ function urlFor(address: ServerAddress, endpoint: Endpoint): string | null {
  * again. A `Redirected` POST or DELETE has an UNKNOWN outcome: on a following transport it may have run at another
  * address, and this client never repeats one automatically.
  */
+/** Read through a function: a plain `signal?.aborted` check is narrowed to false by TypeScript after an earlier one, but it can flip across an await. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 export class ApiClient {
   private readonly bound: Binding[] = [];
 
@@ -453,7 +458,9 @@ export class ApiClient {
    * Sends `endpoint` with `session`'s token, once the transport contract, the gate and the binding allow it. A
    * `Redirected` answer to a POST or DELETE means the outcome is unknown (it may have run at another address); it is
    * never retried here. `signal` is the caller's way to give up: one already aborted sends nothing (not even the
-   * binding probe) and ends as a `Timeout`; one aborted later cuts the request, whose outcome is then unknown too.
+   * binding probe) and ends as a `Timeout`; one aborted while the binding probe runs lets the probe finish (it is
+   * credential-free and has its own timeout) and sends nothing after it; one aborted later cuts the request, whose
+   * outcome is then unknown too (the cut is as good as the transport's: see `RawRequest.signal`).
    */
   async sendAuthorized(
     session: Session,
@@ -464,13 +471,15 @@ export class ApiClient {
     if (!this.transportAllows(session.address, endpoint)) {
       return failed({ kind: "TransportUnsafe", causes: [] });
     }
-    if (signal?.aborted === true) return failed(mapTransportFailure("timeout"));
+    if (isAborted(signal)) return failed(mapTransportFailure("timeout"));
     const gate = checkCleartext(session.address, session.acknowledgement);
     const blocked: MediaServerError | null =
       gate !== null
         ? { kind: "CleartextNotConfirmed", causes: [] }
         : await this.ensureBound(session);
     if (blocked !== null) return failed(blocked);
+    // Given up on during the probe: no token-bearing request starts, whatever the transport does with a signal.
+    if (isAborted(signal)) return failed(mapTransportFailure("timeout"));
     const answer = await this.send(
       session.address,
       endpoint,

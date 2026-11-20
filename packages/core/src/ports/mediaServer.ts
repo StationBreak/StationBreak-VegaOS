@@ -294,7 +294,8 @@ export interface MediaServer {
   // trailing `signal`: the caller's way to give up on a call that takes too long. A call whose signal is already aborted
   // sends nothing; one aborted while it runs is cut. Either way it ends as a `Timeout` result and does not throw, and a
   // POST that was cut may or may not have run on the server (its outcome is unknown, as with a timeout). Only the fact
-  // that the signal aborted is used, never its `reason`.
+  // that the signal aborted is used, never its `reason`. Cutting a running request is best effort (it depends on the
+  // platform's `fetch`); not starting one after the caller has given up is not.
 
   /** Tells the server playback of `report`'s item began (`POST /Sessions/Playing`). */
   reportStart(

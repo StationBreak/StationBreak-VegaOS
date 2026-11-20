@@ -432,4 +432,38 @@ describe("an abort signal from the caller", () => {
     }
     expect(t.requests.length).toBe(before);
   });
+
+  test("a call given up on DURING the binding probe sends nothing after it, even over a transport that ignores the signal", async () => {
+    const gone = new AbortController();
+    // A transport that never looks at `signal` (RawTransport is an open interface) and aborts the call while the probe is
+    // in flight.
+    class AbortsDuringProbe extends Scripted {
+      armed = false;
+
+      override send(request: RawRequest): Promise<RawResponse> {
+        if (request.url === PROBE_URL && this.armed) gone.abort();
+        return super.send(request);
+      }
+    }
+    const t = new AbortsDuringProbe();
+    const { session } = await signedIn(t);
+    const fresh = new MediaCalls(
+      new ApiClient(
+        t,
+        createProbe(t, 1000),
+        { deviceId: () => Promise.resolve("synthetic-device") },
+        clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
+        1000,
+      ),
+    );
+    t.on(PROBE_URL, reply(200, publicInfo()));
+    t.on(`${BASE}Sessions/Playing`, reply(204));
+    t.armed = true;
+    const before = t.requests.length;
+    expect(
+      kindOf(await fresh.reportStart(session, report(), gone.signal)),
+    ).toBe("Timeout");
+    // The probe went out (it was already running when the call was given up on); the token-bearing POST did not.
+    expect(t.requests.slice(before).map((r) => r.url)).toEqual([PROBE_URL]);
+  });
 });

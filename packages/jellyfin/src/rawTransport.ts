@@ -21,7 +21,8 @@ export interface RawRequest {
   /**
    * The caller's way to give up on the call: when it aborts, the request is cut and the call ends as a `timeout`
    * failure; one already aborted sends nothing. Only the fact that it aborted is used, never its `reason`, which can
-   * carry text.
+   * carry text. Best effort: it relies on the platform's `fetch` honouring the signal it is given, which is unmeasured on
+   * Vega (docs/spikes/vega-device-checks.md); the reporter's own timeout still ends the wait either way.
    */
   readonly signal?: AbortSignal;
 }
