@@ -299,8 +299,9 @@ async function showSubtitle(
   shakaPlayer: ShakaPlayerLike,
   subtitle: TextSubtitle,
 ): Promise<void> {
-  // The media package would print every cue's text to the device log unless its logging is turned down; when that
-  // cannot be confirmed, no subtitle is shown (platformLogging.ts).
+  // The media package would print every cue's text to the device log unless its logging is turned down; no subtitle
+  // is shown unless the app's copy of its logger holds NONE (platformLogging.ts; whether it is the player's own copy is
+  // an open device check, #164).
   if (!quietPlatformLogs()) {
     trace("play:subtitleskipped");
     return;

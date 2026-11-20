@@ -109,10 +109,9 @@ build prints an error there).
 - The "logs nothing" guarantee stops at the platform package: `@amazon-devices/react-native-w3cmedia` logs through
   `console` at INFO by default (a text track's URI) and at WARN (every rendered cue's text), and its level is a
   compile-time constant that every new player resets in its constructor. `live/player/platformLogging.ts` sets it to NONE
-  after each player is made (`w3cPlatform.createPlayer`) and the engine adds a subtitle only when that is confirmed
-  (#88, #149). `w3cmediaLogging.audit.test.ts` holds what was read in 2.3.5, what it does not cover (SystemBundles, the
-  OS copy, `keplermediadescriptor`, native logs) and fails on an upgrade until the logging has been read again. Check the
-  device log for `api_key=`, URLs and cue text.
+  after each player is made (`w3cPlatform.createPlayer`) and the engine adds a subtitle only when the app's copy holds
+  NONE (#88, #149). What was read in 2.3.5, what it does not cover and the open device check are in the header of
+  `w3cmediaLogging.audit.test.ts`, which fails on an upgrade until the logging has been read again.
 - Keep CMCD off (Shaka's default). Shaka stores a `common-access-token` response header per host and sends it back to
   that host; harmless unless the server sends one.
 

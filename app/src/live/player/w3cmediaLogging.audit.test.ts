@@ -2,23 +2,14 @@ import * as fs from "fs";
 import * as path from "path";
 
 // What the media package (`@amazon-devices/react-native-w3cmedia`) can print, and why the app's level of NONE
-// (`quietPlatformLogs`, set after every player) is enough IF it is the logger the player uses (#149). Its logger prints a
-// text track's URI at INFO and every rendered cue's text at WARN, so the app must keep it off. That holds while three
-// things about the package stay true, each checked below against the installed `dist/*.js`: at NONE the logger prints
-// nothing; only two known `console.log` lines bypass the logger (they carry nothing sensitive); and the level is reset
-// in one place only. The package is pinned to the version audited here, so an upgrade fails this test until its logging
-// has been read again.
+// (`quietPlatformLogs`, set after every player) is enough IF it is the logger the player uses (#149). Checked below
+// against the installed `dist/*.js`: at NONE the logger prints nothing; only two known `console.log` lines bypass it; the
+// level is reset in one place. Pinned to the audited version, so an upgrade fails until its logging has been read again.
 //
-// OPEN, needs a stick: that `LogUtil` is the instance the player uses. The app's read-back proves only the instance the
-// app required. A stick takes `LogUtils`, `LogLevel` and `LogLevelInitializer` from the OS (the package's SystemModules
-// list), which an OS update can change on its own, and a second instance would leave the package logging at INFO/WARN
-// with the read-back still passing. Until a subtitle has been shown on a stick and the device log checked for `api_key=`,
-// URLs and cue text, this is not a guarantee.
-//
-// Also not covered: the package's Hermes `SystemBundles/`; `keplermediadescriptor` (a dependency of the player), which
-// calls `console.debug`/`console.error` with capability queries (mime types, codecs, bitrates; no URL); the level before
-// the first player is made (INFO; only constant strings, ids and mime or codec strings print then); and native pipeline
-// logs, which are not JavaScript at all.
+// Not covered: the Hermes `SystemBundles/`; `keplermediadescriptor` (direct `console` capability queries, no URL); the
+// INFO level before the first player; native logs; and the OS-provided `LogUtils`/`LogLevel`/`LogLevelInitializer` a
+// stick runs. OPEN, tracked in the #164 device batch: that the app's `LogUtil` is the player's instance (the read-back
+// proves only the app's copy); show a subtitle on a stick and check the device log for `api_key=`, URLs and cue text.
 
 const AUDITED_VERSION = "2.3.5";
 

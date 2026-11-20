@@ -9,7 +9,7 @@ import { quietPlatformLogs } from "./platformLogging";
 import { createShakaEngine } from "./shakaEngine";
 
 // The one place that touches `@amazon-devices/react-native-w3cmedia` (2.3.5; MSE mode, as measured in the
-// player spike, commit 9c821d3 on branch issue-9-player-spike) and Shaka. Compiled only: it needs the device or the virtual device to run.
+// player spike, commit 9c821d3 on branch issue-9-player-spike) and Shaka. Only the real `VideoPlayer` and Shaka need the device or the virtual device to run.
 
 let installed = false;
 
