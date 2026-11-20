@@ -31,15 +31,18 @@ when the server refuses a stored session at launch. It is not emptied on a sign-
 reach the server) nor on closing the app (the stored session stays for the next launch; one that was never stored is
 revoked without it).
 
-Two races remain that the app cannot close:
+Three races remain that the app cannot close:
 
 - A sign-out that is not awaited may empty the jar late: after the revoke settles (bounded by the request timeout)
   plus up to 5 s. A new sign-in in that window may already have received a proxy cookie, and the clear removes it. The
   clear is kept on purpose: the other choice would let the signed-out user's proxy cookie reach the next user.
-- The clear at launch (below) is not waited for either, so a sign-in in its first 5 s can lose a proxy cookie the same way.
+- The clear at launch is not waited for either, so a sign-in in its first 5 s can lose a proxy cookie the same way.
 - A response that was still in flight when the jar was emptied may set a cookie afterwards.
 
-Why a refused stored session empties the jar: a refused token (expired, or another server behind the address) is the
-same end of a session as a sign-out, and a session that expires while the app runs already goes through sign-out. The
-assumption that its proxy cookie is stale too is unproven; the cost if it is wrong is a proxy re-login that the app has
-no screen for, so the user signs in to the proxy elsewhere first. Revisit it when the device check has been run.
+Why a refused stored session empties the jar: a refused token is the same end of a session as a sign-out, and a session
+that expires while the app runs already goes through sign-out (so it already empties the jar). Be clear about the
+evidence: an expired token (401) came through the proxy, so the proxy cookie was most likely still valid, and emptying
+it costs a proxy re-login that the app has no screen for; the user signs in to the proxy elsewhere first. A token
+refused because another server now answers at that address (`ServerMismatch`) is the case that most needs the clear.
+The app does not tell the two apart here: it chose not leaving a proxy credential behind over that availability cost.
+This is a decision for the owner to confirm; revisit it when the device check has been run.

@@ -3,17 +3,15 @@
 import { SessionRepository, StoredDeviceIdProvider } from "@stationbreak/core";
 import type { RawTransport } from "@stationbreak/jellyfin";
 import { createSessionStore, findKeystoreNative } from "./keystore";
-import {
-  findNetworking,
-  nativeCookieJar,
-  type ClearsCookies,
-} from "./session/cookieJar";
 import type { KeystoreNative } from "./keystore/nativeKeystore";
 import {
   createMediaServer,
   DEBUG_BUILD,
+  findNetworking,
+  nativeCookieJar,
   SessionHolder,
   SessionService,
+  type ClearsCookies,
 } from "./session";
 import { deviceIdStore } from "./session/deviceIdStore";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
