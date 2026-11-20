@@ -149,19 +149,25 @@ it answers within the 5 s deadline. If it does not clear, the limitation in `doc
 
 All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Release builds cannot
 sign in until the owner picks an option and these exist. Run each on a stick against a synthetic server; record only
-status, whether a header or body arrived, and the final `response.url`. Never a real address, token or password.
+status, which header names and whether a body arrived, and whether `response.url` equals the URL asked for (plus its
+shape: scheme, port, path). Never a real host, address, token or password; use synthetic credentials throughout.
 
 - [ ] Repeat the redirect matrix of the first round on the stick (301, 302, 307, 308, GET and POST, port, host and
-      scheme changes): does the standard `Authorization` header still drop on every cross-origin hop?
+      scheme changes): does the standard `Authorization` header still drop on every cross-origin hop? Record the names
+      of every header that arrives (a custom header, such as an `X-Emby-*` one if the app ever sent one, was kept).
 - [ ] An https to http downgrade: is the redirect followed, is `Authorization` dropped, is a 307/308 POST body forwarded?
 - [ ] http to https on the same host: is it followed, and is the certificate validated on the second hop (use an
       untrusted test certificate)?
 - [ ] A same-origin 3xx: the stripping flag does not cover it. Is `Authorization` re-sent to the same origin before the
-      app can tell? (The call is failed as redirected afterwards, but the request went out.)
+      app can tell, and does a same-origin 307/308 re-send a POST body (the password or Quick Connect secret)? (The
+      call is failed as redirected afterwards, but the request went out.) Also from an `https` start: does the hop go
+      out over `http`?
 - [ ] A multi-hop A to B to A: does `Authorization` come back at the last hop (it did on the virtual device)?
 - [ ] Is `response.url` honest on every hop, including a chain that ends on exactly the URL asked for (the transport
       cannot notice that one)?
-- [ ] A 401 or `user:pass@host` credential in the URL: does the platform inject credentials the app did not set?
+- [ ] A 401 or a synthetic `user:pass@host` credential in the URL: does the platform inject credentials the app did not
+      set?
+- [ ] A redirect loop (does the platform stop, after how many hops) and a redirect to a non-http scheme.
 - [ ] A system HTTP proxy configured on the stick: does `fetch` use it, and does it see `Authorization`?
 - [ ] 301 and 308 caching, logging `If-None-Match` and `If-Modified-Since` at the server (heuristic freshness and 308
       were not tried).

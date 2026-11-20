@@ -51,12 +51,19 @@ This is a decision for the owner to confirm; revisit it when the device check ha
 
 On Vega the app's `fetch` follows every redirect itself and tells the app only the final answer, never the `Location` it
 was sent to. So the app cannot adopt a redirect the way the reference app does (a typed `http` address that redirects
-to `https`): any redirect on a sign-in or probe call is reported as "redirected" and the connection fails. This is
-intended: the app would otherwise have to trust a hop it cannot see.
+to `https`): a redirect that ends at a different URL than the one asked for is reported as "redirected" and the
+connection fails. This is intended: the app would otherwise have to trust a hop it cannot see.
+
+What this does not promise, so nobody reads it as a safety guarantee: the app notices a redirect only afterwards, so the
+platform has already sent the follow-up request when the connection is failed (on a 307/308 it forwards a POST body); a
+chain that ends on exactly the URL asked for is not noticed at all; and the check rests on `response.url` being honest,
+which has been measured on the virtual device only. The probe carries no secret, so for it this is harmless. Password
+and Quick Connect secrets are protected by the transport contract on `ApiClient` (no sign-in on a transport that cannot
+refuse redirects, except the debug-only allowances), not by this limitation.
 
 What a user can do: type the server's final `https` address. A server reached through a different address or path than
 the one typed fails the same way.
 
-For reviewers: the same limit is why release builds cannot sign in yet (the choice of how to sign in on Vega is the
+For reviewers (the contract is in the doc comment on `ApiClient` in `packages/jellyfin/src/apiClient.ts`): the same limit is why release builds cannot sign in yet (the choice of how to sign in on Vega is the
 owner's, issue #46). A native transport that refuses redirects would lift this limit; none exists.
 
