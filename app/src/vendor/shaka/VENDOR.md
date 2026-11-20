@@ -113,7 +113,15 @@ build prints an error there).
   `renderActiveCues`) also prints every rendered cue, with its text, at WARN. Settled for #88/#149 by
   `live/player/platformLogging.ts`: after every new player (each constructor resets the level) the level is set to NONE
   (release) or ERROR (debug) through `dist/LogUtils`, one of the package's system modules, and the engine adds a
-  subtitle only when that level is confirmed. Shaka's own text displayer adds tracks with no URI.
+  subtitle only when that level is confirmed. Shaka's own text displayer adds tracks with no URI. There is no supported
+  way to set the level (`W3CMEDIA_LOG_LEVEL` in `dist/LogLevel.js` is a compile-time constant, 3 = INFO, and
+  `initializeLogging` in the `MediaPlayer` constructor is the only place that resets the level), so the app sets it after
+  each player is made (`w3cPlatform.createPlayer`, in that order: `w3cPlatform.test.ts`). Read for #149 at 2.3.5: every
+  `LogUtil.error` line prints fixed text, mime types, codecs or error codes (no URL, URI or cue text), so ERROR is safe in
+  a debug build; two `console.log` lines in `MediaPlayer` bypass the level (the autoplay cache and the pitch multiplier)
+  and carry nothing sensitive. `w3cmediaLogging.audit.test.ts` pins that reading to the package version: an upgrade
+  fails it until the package's logging has been read again. Still to check on a device: what the real `VideoPlayer` path
+  prints at the default level (device verification waits for Phil's go).
 - Keep CMCD off (Shaka's default). Shaka stores a `common-access-token` response header per host and sends it back to
   that host; harmless unless the server sends one.
 
