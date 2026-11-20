@@ -150,7 +150,7 @@ it answers within the 5 s deadline. If it does not clear, the limitation in `doc
 All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Release builds cannot
 sign in until the owner picks an option and these exist. Run each on a stick against a synthetic server; record only
 status, which header names and whether a body arrived, and whether `response.url` equals the URL asked for (plus its
-shape: scheme, port, path). Never a real host, address, token or password; use synthetic credentials throughout.
+shape: scheme, port, a synthetic path). Never a real host, address, token or password; use synthetic credentials throughout.
 
 - [ ] Repeat the redirect matrix of the first round on the stick (301, 302, 307, 308, GET and POST, port, host and
       scheme changes): does the standard `Authorization` header still drop on every cross-origin hop? Record the names
@@ -168,7 +168,11 @@ shape: scheme, port, path). Never a real host, address, token or password; use s
 - [ ] A 401 or a synthetic `user:pass@host` credential in the URL: does the platform inject credentials the app did not
       set?
 - [ ] A redirect loop (does the platform stop, after how many hops) and a redirect to a non-http scheme.
-- [ ] A system HTTP proxy configured on the stick: does `fetch` use it, and does it see `Authorization`?
+- [ ] A system HTTP proxy configured on the stick: does `fetch` use it, and does it see `Authorization`? Record only
+      whether the proxy saw it, never the proxy's address.
+- [ ] Cookies on followed hops: a cookie set by the synthetic server, then a same-host http to https and an https to
+      http hop (is a `Secure` cookie held back?) and a cross-host hop: which of them carry the cookie? The probe is the
+      one call that follows redirects and may carry one.
 - [ ] 301 and 308 caching, logging `If-None-Match` and `If-Modified-Since` at the server (heuristic freshness and 308
       were not tried).
 - [ ] Whether a native no-follow transport is feasible (a Vega native module with redirects off and the app's TLS

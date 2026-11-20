@@ -57,13 +57,19 @@ connection fails. This is intended: the app would otherwise have to trust a hop 
 What this does not promise, so nobody reads it as a safety guarantee: the app notices a redirect only afterwards, so the
 platform has already sent the follow-up request when the connection is failed (on a 307/308 it forwards a POST body); a
 chain that ends on exactly the URL asked for is not noticed at all; and the check rests on `response.url` being honest,
-which has been measured on the virtual device only. The probe carries no secret, so for it this is harmless. Password
-and Quick Connect secrets are protected by the transport contract on `ApiClient` (no sign-in on a transport that cannot
-refuse redirects, except the debug-only allowances), not by this limitation.
+which has been measured on the virtual device only. The probe sends no `Authorization` header and no secret the app
+sets, but the platform's cookie jar may attach a cookie to it (see the cookie section above), and a followed hop can
+carry that cookie before the failure is reported. Password and Quick Connect secrets are protected by the transport
+contract on `ApiClient` (no sign-in on a transport that cannot refuse redirects), not by this limitation. The
+debug-only allowances are the exception: they accept the residual (a 307/308 forwarding a Quick Connect body; a
+password over `http` to a private LAN address) and exist only in debug builds.
 
 What a user can do: type the server's final `https` address. A server reached through a different address or path than
 the one typed fails the same way.
 
-For reviewers (the contract is in the doc comment on `ApiClient` in `packages/jellyfin/src/apiClient.ts`): the same limit is why release builds cannot sign in yet (the choice of how to sign in on Vega is the
-owner's, issue #46). A native transport that refuses redirects would lift this limit; none exists.
+For reviewers (the contract is in the doc comment on `ApiClient` in `packages/jellyfin/src/apiClient.ts`): the same limit is why a release build can make no
+token call at all yet: it cannot sign in, and a stored session, the library and the reports are refused too
+(`TransportUnsafe`). The choice of how to sign in on Vega is the owner's (issue #46). A native transport that refuses
+redirects and reports the `Location` it refused would lift the http to https limit; none exists, and one that only
+refuses would still fail that case.
 
