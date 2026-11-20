@@ -37,6 +37,8 @@ same show on channel 5 at 8 pm. So:
   item IDs from a real server in code, tests, fixtures, commits, issues or logs. Test data is synthetic only
   (the reference's `SyntheticLibrary` and the doc vectors are fine).
 - Never log a playback URL: Jellyfin playlists can carry `api_key=` (reference ADR-0016).
+- The Vega media package logs a text track's URI and every cue's text through `console`; the app keeps its level at NONE
+  (`live/player/platformLogging.ts`, #149; scope and limits in `w3cmediaLogging.audit.test.ts`).
 - Tokens live only in the platform's secure storage.
 
 ## Jellyfin

@@ -107,13 +107,11 @@ build prints an error there).
   `document.createElement("video")`, which is the real player here. Install only the polyfills needed, or check
   that one cannot run on Vega.
 - The "logs nothing" guarantee stops at the platform package: `@amazon-devices/react-native-w3cmedia` logs through
-  `console` at INFO by default (`dist/LogUtils.js`), and its `TextTrackImpl` constructor logs a text track's URI at that
-  level (and `MediaPlayer` logs an added text track's URI and label at DEBUG, off by default). Its
-  `LogUtil.setLogLevel` is not exported from the package index. Its caption timing (`TimeMarchesOnAlgo`,
-  `renderActiveCues`) also prints every rendered cue, with its text, at WARN. Settled for #88/#149 by
-  `live/player/platformLogging.ts`: after every new player (each constructor resets the level) the level is set to NONE
-  (release) or ERROR (debug) through `dist/LogUtils`, one of the package's system modules, and the engine adds a
-  subtitle only when that level is confirmed. Shaka's own text displayer adds tracks with no URI.
+  `console` at INFO by default (a text track's URI) and at WARN (every rendered cue's text), and its level is a
+  compile-time constant that every new player resets in its constructor. `live/player/platformLogging.ts` sets it to NONE
+  after each player is made (`w3cPlatform.createPlayer`) and the engine adds a subtitle only when the app's copy holds
+  NONE (#88, #149). What was read in 2.3.5, what it does not cover and the open device check are in the header of
+  `w3cmediaLogging.audit.test.ts`, which fails on an upgrade until the logging has been read again.
 - Keep CMCD off (Shaka's default). Shaka stores a `common-access-token` response header per host and sends it back to
   that host; harmless unless the server sends one.
 

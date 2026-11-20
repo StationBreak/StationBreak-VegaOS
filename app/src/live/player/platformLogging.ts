@@ -1,12 +1,11 @@
-// The Vega media package's own logging, turned down (#88, #149). Its release level is INFO (`W3CMEDIA_LOG_LEVEL`), at
-// which `TextTrackImpl` logs a text track's URI; at DEBUG it logs every subtitle cue with its text (TimeMarchesOnAlgo,
-// VTTCue, TextTrackCueListImpl), and a debug build starts at DEBUG. None of its ERROR lines carries a URL or cue text,
-// so ERROR is the most it may keep. That is the library's text, which the app never logs (CONVENTIONS.md). Its level lives in `LogUtil`, which every
-// new player resets in its constructor (`initializeLogging`), so it is set again after each player is made.
+// The Vega media package's own logging, turned off (#88, #149). Its release level is INFO (`W3CMEDIA_LOG_LEVEL`), at which
+// `TextTrackImpl` logs a text track's URI and the caption timing (TimeMarchesOnAlgo) logs every rendered cue's text at
+// WARN. That is the library's text, which the app never logs (CONVENTIONS.md), so the level is NONE in every build.
 //
-// `dist/LogUtils` is not in the package's index, but it is one of the system modules the OS bundle provides
-// (SystemModules/amzn__react-native-w3cmedia-2.modules.txt), so this is the instance the package itself uses. If it
-// cannot be loaded or does not take the level, `quietPlatformLogs` says so and the caller shows no subtitle.
+// The level lives in `LogUtil`, which every new player resets in its constructor (`initializeLogging`), so it is set
+// again after each player is made. What the package prints, what the audit covers and the open device check (is this
+// the player's own copy of the logger?) are in `w3cmediaLogging.audit.test.ts`. If `LogUtils` cannot be loaded or does
+// not take the level, `quietPlatformLogs` says so and the caller shows no subtitle.
 
 /** The part of the package's `LogUtil` used here. */
 interface PlatformLogUtil {
@@ -14,22 +13,18 @@ interface PlatformLogUtil {
   getLogLevel(): number;
 }
 
-// The package's `LogLevel` values: NONE 0, ERROR 1 (WARN is 2).
+// The package's `LogLevel` value NONE.
 const NONE = 0;
-const ERROR = 1;
 
-/**
- * Sets the media package's log level to NONE in release builds and ERROR in debug builds, and answers whether it holds
- * (at most ERROR, so no line with a URI or cue text is printed). Never throws.
- */
-export function quietPlatformLogs(debugBuild: boolean = __DEV__): boolean {
+/** Sets the app's copy of the media package's log level to NONE and answers whether it holds (the level read back). Never throws. */
+export function quietPlatformLogs(): boolean {
   try {
     const { LogUtil } =
       require("@amazon-devices/react-native-w3cmedia/dist/LogUtils") as {
         readonly LogUtil: PlatformLogUtil;
       };
-    LogUtil.setLogLevel(debugBuild ? ERROR : NONE);
-    return LogUtil.getLogLevel() <= ERROR;
+    LogUtil.setLogLevel(NONE);
+    return LogUtil.getLogLevel() === NONE;
   } catch {
     return false;
   }
