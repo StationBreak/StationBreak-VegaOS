@@ -1,3 +1,4 @@
+import { inMemoryRepo } from "./testing";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { CLIENT_IDENTITY } from "./client";
 import { SessionHolder } from "./sessionHolder";
@@ -19,7 +20,11 @@ function setup(options: FakeOptions = {}) {
     { timeoutMs: 1000 },
   );
   const holder = new SessionHolder();
-  return { fake, holder, service: new SessionService(server, holder) };
+  return {
+    fake,
+    holder,
+    service: new SessionService(server, holder, inMemoryRepo(server)),
+  };
 }
 
 const good: SignInInput = {

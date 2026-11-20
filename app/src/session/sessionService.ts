@@ -10,6 +10,8 @@ import {
   type MediaServerErrorKind,
   type ServerAddress,
   type Session,
+  type SessionRepository,
+  type StoredSession,
 } from "@stationbreak/core";
 import {
   candidateAt,
@@ -82,6 +84,20 @@ export interface SignInPolicy {
   signInAllowed(address: ServerAddress, kind: SignInKind): boolean;
 }
 
+/** The client's `forget`: drop a token's binding without telling the server (a restore the app did not hold). */
+export interface SessionBindings {
+  forget(session: Session): void;
+}
+
+/**
+ * The longest a launch waits for a stored session to be confirmed before it shows sign-in. A placeholder until the
+ * device check measures the probe and `Users/Me` on the floor stick (docs/design/secret-store.md §7, check 9).
+ */
+export const RESTORE_DEADLINE_MS = 20_000;
+
+/** What happens to a session that reached a holder too late: a fresh sign-in's is revoked, a restored one forgotten. */
+type OnStale = "revoke" | "forget";
+
 /** What the sign-in screen may offer for the address typed so far. */
 export interface SignInAvailability {
   readonly password: boolean;
@@ -114,9 +130,10 @@ const NONE_AVAILABLE =
   "Signing in is not available for this address yet: it waits for measurements on a real Vega stick (issue #46).";
 
 /**
- * Sign-in and sign-out over the package's `MediaServer`, holding the result in a `SessionHolder` (in memory only, see
- * there and issue #60). Quick Connect runs through the package's `quickConnect` flow; whether a sign-in is allowed at
- * all is the client's answer (`signInAllowed`), so the screen offers only what the client will carry.
+ * Sign-in, restore and sign-out over the package's `MediaServer`, holding the result in a `SessionHolder` and keeping it
+ * between launches through a `SessionRepository` (sealed, or not at all: issue #60, docs/design/secret-store.md §3).
+ * Quick Connect runs through the package's `quickConnect` flow; whether a sign-in is allowed at all is the client's
+ * answer (`signInAllowed`), so the screen offers only what the client will carry.
  */
 export class SessionService {
   // Which sign-in attempt may still store its session. Starting an attempt, abandoning them or closing the service moves
@@ -124,11 +141,20 @@ export class SessionService {
   // and any load, are left alone.
   private attempt = 0;
   private closed = false;
+  // The held session and whether it is stored: settled true once its save landed (or it came from storage), false when
+  // the save failed or was skipped. `close` keeps a stored session for the next launch and revokes one that is not.
+  private persisted: { session: Session; stored: Promise<boolean> } | null =
+    null;
+  private readonly restoreDeadlineMs: number;
 
   constructor(
-    readonly server: MediaServer & SignInPolicy,
+    readonly server: MediaServer & SignInPolicy & SessionBindings,
     readonly holder: SessionHolder,
-  ) {}
+    private readonly repository: SessionRepository,
+    options: { readonly restoreDeadlineMs?: number } = {},
+  ) {
+    this.restoreDeadlineMs = options.restoreDeadlineMs ?? RESTORE_DEADLINE_MS;
+  }
 
   /**
    * Ends interest in every sign-in still in flight (the user took the demo data, or went back): one that answers
@@ -139,13 +165,29 @@ export class SessionService {
   }
 
   /**
-   * The app is going away. Signs out (the held session, if any, is dropped and revoked, once) and, until `reopen`, holds
-   * no session: one obtained afterwards is revoked on the server and reported as not stored.
+   * The app is going away. Drops the held session from memory and, until `reopen`, holds no session: one obtained
+   * afterwards is revoked on the server and reported as not stored. A dropped session that is stored stays, for the
+   * next launch; one that is not stored (its save failed or was skipped) is revoked, once. If its save is still
+   * pending, that save's outcome decides: the save's guard is false from here on, so it either landed already or is
+   * skipped.
    */
   close(): void {
     this.closed = true;
     this.attempt++;
-    this.signOut();
+    const dropped = this.holder.clear();
+    const persisted = this.persisted;
+    this.persisted = null;
+    if (dropped === null) return;
+    const stored =
+      persisted !== null && persisted.session === dropped
+        ? persisted.stored
+        : Promise.resolve(false);
+    stored.then(
+      (isStored) => {
+        if (!isStored) this.revokeQuietly(dropped);
+      },
+      () => this.revokeQuietly(dropped),
+    );
   }
 
   /**
@@ -373,33 +415,141 @@ export class SessionService {
   }
 
   /**
-   * Holds `session` for `attempt`. If that attempt is no longer the current one (abandoned, replaced, or the service is
-   * closed), or the holder cannot hold it, the token just issued is revoked on the server, once and without waiting,
-   * and dropped, with the holder untouched: nothing may be left signed in that the app does not hold.
+   * Holds `session` for `attempt`: the ONE place a session reaches the holder. If that attempt is no longer the current
+   * one (abandoned, replaced, signed out, or the service is closed), or the holder cannot take it, the session is
+   * dropped with the holder untouched. A fresh sign-in's token is revoked then (`onStale` "revoke"): nothing may be left
+   * signed in that the app does not hold. A restored one is only forgotten by the client ("forget"): its token is the
+   * stored one, which stays for the next launch.
    */
-  private store(session: Session, attempt: number): boolean {
+  private hold(session: Session, attempt: number, onStale: OnStale): boolean {
+    const stale = () => {
+      if (onStale === "revoke") this.revokeQuietly(session);
+      else this.server.forget(session);
+    };
     if (!this.isCurrent(attempt)) {
-      this.revokeQuietly(session);
+      stale();
       return false;
     }
     try {
       this.holder.set(session);
-      return true;
     } catch {
-      this.revokeQuietly(session);
+      stale();
       return false;
     }
+    return true;
+  }
+
+  /** Holds a fresh sign-in's session for `attempt` and starts storing it. */
+  private store(session: Session, attempt: number): boolean {
+    if (!this.hold(session, attempt, "revoke")) return false;
+    const stored = this.repository
+      .save(session, () => this.holder.current() === session)
+      .then(
+        ({ outcome, previous }) => {
+          trace("session:persist", outcome.toLowerCase());
+          // The session this one replaced in the store, when it had another token (another user, or a blob kept
+          // from a restore that could not reach the server): nothing will restore it now, so it is signed out.
+          if (previous !== null) this.revokeStored(previous);
+          return outcome === "saved";
+        },
+        () => false,
+      );
+    this.persisted = { session, stored };
+    return true;
   }
 
   /**
-   * Drops the session now, then asks the server to forget the token, once and without waiting. The answer is ignored:
-   * the app no longer holds the token either way.
+   * Restores the stored session at launch, if the server confirms it within the deadline: true when it is held (the
+   * holder's subscribers then start the load). Anything else is false and the caller shows sign-in: no session stored,
+   * an unreadable or refused one (cleared), the server not reachable (kept for the next launch), the deadline passed,
+   * or a sign-in, demo data, sign-out or close that came first. Never throws.
    */
-  signOut(): void {
-    const session = this.holder.current();
-    this.holder.clear();
-    if (session !== null) {
-      this.revokeQuietly(session);
+  async restore(): Promise<boolean> {
+    const attempt = ++this.attempt;
+    const current = () => this.isCurrent(attempt);
+    const restoring = this.repository.restore(current);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<"deadline">((resolve) => {
+      timer = setTimeout(() => resolve("deadline"), this.restoreDeadlineMs);
+    });
+    let outcome: Awaited<typeof restoring> | "deadline" | "thrown";
+    try {
+      outcome = await Promise.race([restoring, deadline]);
+    } catch {
+      outcome = "thrown";
+    } finally {
+      clearTimeout(timer);
     }
+    if (outcome === "deadline") {
+      // Too late from here on: a late answer may neither write, clear nor be held.
+      if (this.attempt === attempt) this.attempt++;
+      restoring.then(
+        (late) => {
+          if (late.kind === "Restored") this.server.forget(late.session);
+        },
+        () => undefined,
+      );
+      trace("restore", "deadline");
+      return false;
+    }
+    if (outcome === "thrown") {
+      trace("restore", "thrown");
+      return false;
+    }
+    trace("restore", outcome.kind.toLowerCase());
+    if (outcome.kind !== "Restored") return false;
+    const session = outcome.session;
+    if (!this.hold(session, attempt, "forget")) return false;
+    this.persisted = { session, stored: Promise.resolve(true) };
+    return true;
+  }
+
+  /**
+   * Signs out a stored session the app does not hold (one a save replaced or a clear removed): the client must confirm
+   * it with the server before it can send its token anywhere, then asks the server to forget it. Without waiting; if
+   * the server cannot be reached the token stays valid there (the accepted residual, design §3).
+   */
+  private revokeStored(stored: StoredSession): void {
+    Promise.resolve()
+      .then(() => this.server.resume(stored))
+      .then((resumed) =>
+        resumed.kind === "ok" ? this.server.revoke(resumed.value) : undefined,
+      )
+      .catch(() => undefined);
+  }
+
+  /**
+   * Signs out (design §3): moves past every attempt in flight (a restore among them), drops the held session at once,
+   * then clears the stored one and revokes the dropped token side by side: the revoke does not wait for the clear, and
+   * runs even if it fails. A stored session the clear removed that is not the dropped one (a restore still in flight, a
+   * kept blob) is revoked too. Never rejects, so a caller may leave it unawaited.
+   */
+  signOut(): Promise<void> {
+    this.attempt++;
+    const dropped = this.holder.clear();
+    this.persisted = null;
+    const clearing = Promise.resolve()
+      .then(() => this.repository.clear())
+      .then(({ previous, cleared }) => {
+        if (
+          previous !== null &&
+          (dropped === null || !previous.token.equals(dropped.token))
+        ) {
+          this.revokeStored(previous);
+        }
+        return cleared;
+      });
+    const revoking =
+      dropped === null
+        ? Promise.resolve(false)
+        : Promise.resolve()
+            .then(() => this.server.revoke(dropped))
+            .then((result) => result.kind === "ok");
+    return Promise.allSettled([clearing, revoking]).then(([clear, revoke]) => {
+      const cleared = clear.status === "fulfilled" && clear.value;
+      const revoked = revoke.status === "fulfilled" && revoke.value;
+      // Nothing more can be done: the next launch may restore that session (the accepted residual, design §3).
+      if (!cleared && !revoked) trace("signout:incomplete");
+    });
   }
 }

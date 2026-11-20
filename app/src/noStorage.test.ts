@@ -11,20 +11,36 @@ const fs = jest.requireActual<{
 const path = jest.requireActual<{
   join(...parts: string[]): string;
   basename(p: string): string;
+  relative(from: string, to: string): string;
 }>("path");
-import { JellyfinMediaServer } from "@stationbreak/jellyfin";
-import { CLIENT_IDENTITY } from "./session/client";
-import { SessionHolder } from "./session/sessionHolder";
-import { SessionService } from "./session/sessionService";
+
+const mockRegistryGet = jest.fn((_name: string): unknown => null);
+jest.mock("@amazon-devices/keplerscript-turbomodule-api", () => ({
+  TurboModuleRegistry: { get: (name: string) => mockRegistryGet(name) },
+}));
+
+import { createAppServices } from "./composition";
 import { ServerLineupSource } from "./data/serverSource";
 import {
   FakeJellyfin,
   SYNTHETIC_PASSWORD,
+  SYNTHETIC_TOKEN,
   SYNTHETIC_USER,
 } from "./data/testing/fakeJellyfin";
+import { SESSION_STORAGE_KEY } from "./keystore/blobCodec";
+import {
+  b64,
+  FakeNative,
+  unb64,
+  utf8Bytes,
+  utf8Text,
+} from "./keystore/testing";
+import { DEVICE_ID_STORAGE_KEY } from "./session/deviceIdStore";
+import type { KeyValueStore } from "./storage/deviceStore";
 
-// The token is held in memory only until issue #60 decides where it lives. Two checks: a whole sign-in, load and
-// sign-out touches no storage API, and the code that handles the session does not even mention one.
+// Where the token may go (issue #60, docs/design/secret-store.md §6): into the device's key-value store only sealed,
+// and only through the session store. Two checks: a whole sign-in, load and sign-out writes no plaintext token anywhere
+// and calls no storage API directly, and only the device store's file even names one.
 
 const mockGetItem = jest.fn();
 const mockSetItem = jest.fn();
@@ -44,8 +60,32 @@ jest.mock(
   { virtual: true },
 );
 
-describe("no storage", () => {
-  it("a sign-in, a load and a sign-out call no storage API", async () => {
+/** A key-value store standing in for the device's, recording every write. */
+class SpyKv implements KeyValueStore {
+  readonly values = new Map<string, string>();
+  readonly writes: [string, string][] = [];
+  async getItem(key: string) {
+    return this.values.get(key) ?? null;
+  }
+  async setItem(key: string, value: string) {
+    this.writes.push([key, value]);
+    this.values.set(key, value);
+  }
+  async removeItem(key: string) {
+    this.values.delete(key);
+  }
+}
+
+function holdsToken(value: string): boolean {
+  return (
+    value.includes(SYNTHETIC_TOKEN) ||
+    value.includes(b64(utf8Bytes(SYNTHETIC_TOKEN))) ||
+    utf8Text(unb64(value)).includes(SYNTHETIC_TOKEN)
+  );
+}
+
+describe("no plaintext storage", () => {
+  it("a sign-in, a load and a sign-out write the token only sealed, and call no storage API directly", async () => {
     const webStorage = {
       getItem: jest.fn(),
       setItem: jest.fn(),
@@ -58,36 +98,48 @@ describe("no storage", () => {
     for (const n of names) {
       Object.defineProperty(g, n, { value: webStorage, configurable: true });
     }
+    const kv = new SpyKv();
     try {
-      const server = new JellyfinMediaServer(
-        new FakeJellyfin(),
-        { deviceId: () => Promise.resolve("synthetic-device") },
-        CLIENT_IDENTITY,
-        { timeoutMs: 1000 },
-      );
-      const service = new SessionService(server, new SessionHolder());
+      const { service, media, holder } = createAppServices({
+        kv,
+        native: new FakeNative(),
+        transport: new FakeJellyfin(),
+        debugBuild: false,
+      });
       const outcome = await service.signIn({
         address: "https://media.example",
         username: SYNTHETIC_USER,
         password: SYNTHETIC_PASSWORD,
       });
       expect(outcome.ok).toBe(true);
-      const session = service.holder.current();
+      const session = holder.current();
       if (session === null) throw new Error("setup");
-      const loaded = await new ServerLineupSource(server, session).load({
+      const loaded = await new ServerLineupSource(media, session).load({
         nowMs: 1_794_427_200_000n,
         offsetMinutes: 0,
         clock: () => 0,
       });
       expect(loaded.kind).toBe("ok");
-      service.signOut();
-      expect(service.holder.current()).toBeNull();
+      // The save runs after the sign-in returns: let it land, so it is checked too.
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(true);
+
+      await service.signOut();
+      expect(holder.current()).toBeNull();
+      expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(false);
     } finally {
       names.forEach((n, i) => {
         const d = before[i];
         if (d === undefined) delete (g as Record<string, unknown>)[n];
         else Object.defineProperty(g, n, d);
       });
+    }
+    const keys = new Set(kv.writes.map(([key]) => key));
+    expect([...keys].sort()).toEqual(
+      [DEVICE_ID_STORAGE_KEY, SESSION_STORAGE_KEY].sort(),
+    );
+    for (const [key, value] of kv.writes) {
+      expect({ key, token: holdsToken(value) }).toEqual({ key, token: false });
     }
     for (const spy of [
       webStorage.getItem,
@@ -103,11 +155,14 @@ describe("no storage", () => {
     }
   });
 
-  it("the session, sign-in and data code names no storage API", () => {
-    const roots = ["session", "signin", "data"].map((d) =>
-      path.join(__dirname, d),
+  it("only the device store's file names a storage API", () => {
+    const roots = ["session", "signin", "data", "keystore", "storage"].map(
+      (d) => path.join(__dirname, d),
     );
-    const files: string[] = [path.join(__dirname, "App.tsx")];
+    const files: string[] = [
+      path.join(__dirname, "App.tsx"),
+      path.join(__dirname, "composition.ts"),
+    ];
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
@@ -117,20 +172,24 @@ describe("no storage", () => {
       }
     };
     roots.forEach(walk);
-    expect(files.length).toBeGreaterThan(8);
+    expect(files.length).toBeGreaterThan(12);
+    const allowed = path.join(__dirname, "storage", "deviceStore.ts");
+    expect(files).toContain(allowed);
     const banned =
       /AsyncStorage|localStorage|sessionStorage|SecureStore|Keychain|MMKV|SharedPreferences|react-native-fs|RNFS|from "fs"|require\("fs"\)|writeFile|IndexedDB|document\.cookie/;
     for (const file of files) {
+      if (file === allowed) continue;
       const text = fs.readFileSync(file, "utf8");
-      // The word may appear in the comment that says it is not used; code lines may not.
+      // The word may appear in a comment; code lines may not.
       const code = text
         .split("\n")
         .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
         .join("\n");
-      expect({
-        file: path.basename(file),
-        hit: banned.exec(code)?.[0],
-      }).toEqual({ file: path.basename(file), hit: undefined });
+      const name = path.relative(__dirname, file);
+      expect({ file: name, hit: banned.exec(code)?.[0] }).toEqual({
+        file: name,
+        hit: undefined,
+      });
     }
   });
 });

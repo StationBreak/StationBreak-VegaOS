@@ -15,13 +15,8 @@ import {
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { errorText } from "./session/errorText";
-import {
-  createMediaServer,
-  DEBUG_BUILD,
-  SessionHolder,
-  SessionService,
-  watchSessions,
-} from "./session";
+import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
+import { createAppServices } from "./composition";
 import { SignInScreen } from "./signin";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
@@ -60,7 +55,8 @@ const DEBUG_PRESET_RAW: unknown = __DEV__
   : null;
 
 // A plain, TV-safe shell: sign in (or take the demo data), load the lineup, list the channels. Not the guide design.
-// The session lives in memory only (issue #60 decides where a token may be kept); sign-out drops it.
+// The session is held in memory and kept between launches only sealed, through the session store (issue #60,
+// docs/design/secret-store.md); a launch restores it while "Signing in..." shows, and sign-out clears it.
 
 const LIBRARY_SIZE = 5000;
 // Sizes the debug report also times; 15000 is the core size test's library.
@@ -162,9 +158,21 @@ function playbackFor(
 
 const ms = (value: number) => `${value.toFixed(1)} ms`;
 
+/** The first screen: a stored session is being restored (issue #60). One object, so the App can tell it is still up. */
+const RESTORING = {
+  kind: "loading",
+  progress: null,
+  label: "Signing in...",
+} as const;
+
 type Screen =
   | { readonly kind: "signin" }
-  | { readonly kind: "loading"; readonly progress: LoadProgress | null }
+  | {
+      readonly kind: "loading";
+      readonly progress: LoadProgress | null;
+      /** Text in place of the load's own, while a stored session is being restored at launch. */
+      readonly label?: string;
+    }
   // `results` is the timings screen, reachable in debug builds only; otherwise a loaded lineup shows the live screen.
   | {
       readonly kind: "channels";
@@ -207,14 +215,10 @@ async function reportRuns(first: LineupResult): Promise<void> {
 const CHOICES_STORE = new ChoicesStore();
 
 export const App = () => {
-  const holder = useMemo(() => new SessionHolder(), []);
-  // One client for sign-in, the library calls and the stream: the token is held inside it and in the holder, nowhere else.
-  const media = useMemo(() => createMediaServer(), []);
-  const service = useMemo(
-    () => new SessionService(media, holder),
-    [media, holder],
-  );
-  const [screen, setScreen] = useState<Screen>({ kind: "signin" });
+  // The one composition root (composition.ts): the holder, the client and the service, made once.
+  const { holder, media, service } = useMemo(() => createAppServices(), []);
+  // A launch first tries the stored session; sign-in shows only once that has settled without one.
+  const [screen, setScreen] = useState<Screen>(RESTORING);
   // Debug builds: which screen is shown, so a device test can see the guide replace "Loading...".
   useEffect(() => {
     trace("screen", screen.kind);
@@ -222,10 +226,18 @@ export const App = () => {
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
   const mounted = useRef(true);
+  const restoreId = useRef(0);
   useEffect(() => {
     mounted.current = true;
     // Undoes a `close` from a cleanup that was followed by a mount with this same service (Fast Refresh, StrictMode).
     service.reopen();
+    // Restore the stored session. A held one reaches `watchSessions` below, which starts the load; anything else shows
+    // sign-in, but only if this mount and this restore are still the current ones and nothing has moved the screen on.
+    const mine = ++restoreId.current;
+    service.restore().then((held) => {
+      if (held || !mounted.current || restoreId.current !== mine) return;
+      setScreen((now) => (now === RESTORING ? { kind: "signin" } : now));
+    });
     return () => {
       mounted.current = false;
       // Signs out, and a sign-in that answers after this is revoked, not held. A load still running sees `current()`
@@ -255,6 +267,7 @@ export const App = () => {
         if (!current()) return;
         if (result.kind === "failure") {
           trace("load:failed", result.error.kind.toLowerCase());
+          // signOut never rejects: nothing to wait for or catch here.
           if (result.error.kind === "SessionExpired") service.signOut();
           setScreen({
             kind: "failed",
@@ -311,7 +324,9 @@ export const App = () => {
 
   // An expired session while a stream plays signs out through the service, the same as an expiry during a load; the
   // holder's notice then returns to the sign-in screen. Stable, so the playback source is not rebuilt.
-  const onSessionExpired = useCallback(() => service.signOut(), [service]);
+  const onSessionExpired = useCallback(() => {
+    service.signOut();
+  }, [service]);
 
   const leave = (kind: LineupKind) => {
     // Any sign-in still in flight is no longer wanted.
@@ -386,7 +401,9 @@ export const App = () => {
     <View style={styles.screen}>
       <Text style={styles.title}>StationBreak</Text>
       {screen.kind === "loading" && (
-        <Text style={styles.text}>{loadingText(screen.progress)}</Text>
+        <Text style={styles.text}>
+          {screen.label ?? loadingText(screen.progress)}
+        </Text>
       )}
       {screen.kind === "failed" && (
         <>

@@ -1,14 +1,14 @@
 import type { Session } from "@stationbreak/core";
 
-// THE TOKEN LIVES HERE, IN MEMORY, AND NOWHERE ELSE.
+// THE ONE IN-MEMORY HOLDER OF THE SESSION.
 //
-// Where a session token is kept between launches is undecided (issue #60: the Vega keystore through an IDL turbo
-// module, or something else). Until that is settled the session (server, user id, token) is held in this one field for
-// the life of the process: no AsyncStorage, no file, no global that outlives sign-out, no copy in a React state or
-// context, and never in a log, an error message, a report or on screen. `clear` drops it. A restart signs out.
+// The signed-in session (server, user id, token) is held in this one field for the life of the process: no copy in a
+// React state or context, no global that outlives sign-out, and never in a log, an error message, a report or on
+// screen. Between launches it is kept only sealed, by the session store (secrets/, issue #60, docs/design/secret-store.md),
+// through `SessionService`; when the keystore is unavailable nothing is kept and a restart signs out. `clear` drops it.
 //
 // `Session` conceals its token from `toString`, `toJSON` and spreading; keep it that way: pass the `Session` itself, and
-// never read `session.token.reveal()` outside the package's request code.
+// never read `session.token.reveal()` outside the package's request code and core's `encodeStoredSession`.
 
 export type SessionListener = (session: Session | null) => void;
 
@@ -39,11 +39,16 @@ export class SessionHolder {
     this.notify();
   }
 
-  /** Drops the session (sign-out) and tells the subscribers. A no-op, silently, when there is none. */
-  clear(): void {
-    if (this.held === null) return;
+  /**
+   * Drops the session (sign-out) and tells the subscribers; returns the session it dropped, so the caller can revoke
+   * that one. A no-op, silently, returning null, when there is none.
+   */
+  clear(): Session | null {
+    const dropped = this.held;
+    if (dropped === null) return null;
     this.held = null;
     this.notify();
+    return dropped;
   }
 
   /** Calls `listener` with the new session (or null) on every change; returns the way to stop. */

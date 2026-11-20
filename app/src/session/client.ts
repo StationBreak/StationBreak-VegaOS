@@ -1,9 +1,4 @@
-import {
-  clientIdentity,
-  StoredDeviceIdProvider,
-  type DeviceIdProvider,
-} from "@stationbreak/core";
-import { InMemorySecretStore } from "@stationbreak/core/src/ports/secretStore";
+import { clientIdentity, type DeviceIdProvider } from "@stationbreak/core";
 import {
   createFetchTransport,
   JellyfinMediaServer,
@@ -83,17 +78,10 @@ export function createAppTransport(
   });
 }
 
-/**
- * One random device id for this run, held in memory: the same provider the package uses, over a store that keeps
- * nothing past the process (issue #60 decides what does). Until then each launch is a new device to the server.
- */
-export function memoryDeviceIds(): DeviceIdProvider {
-  return new StoredDeviceIdProvider(new InMemorySecretStore());
-}
-
+/** The client, with the device ID provider the composition root hands it (`composition.ts`: kept on the device). */
 export function createMediaServer(
-  transport?: RawTransport,
-  deviceIds: DeviceIdProvider = memoryDeviceIds(),
+  transport: RawTransport | undefined,
+  deviceIds: DeviceIdProvider,
   debugBuild: boolean = DEBUG_BUILD,
 ): JellyfinMediaServer {
   return new JellyfinMediaServer(
