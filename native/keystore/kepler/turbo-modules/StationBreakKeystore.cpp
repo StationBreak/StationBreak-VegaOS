@@ -78,7 +78,8 @@ void wipe(void* data, size_t size) {
     while (size-- > 0) *p++ = 0;
 }
 
-// Plaintext lives here, and is zeroed when it goes out of scope.
+// Plaintext lives here, and is zeroed when it goes out of scope. Best effort: copies in the APMF marshalling and IPC
+// buffers and in std::string copies made by the runtime are out of reach, and are accepted (design section 5).
 struct Secret {
     Bytes bytes;
     Secret() = default;
@@ -236,7 +237,8 @@ void createKey(const Opened& opened) {
 }
 
 // Our own spec check on a key found under the alias. IKeyWithExportability is how a key says it is non-exportable; a
-// key that does not answer cannot be shown to be, so it is refused (`failed`, nothing deleted, nothing sealed). The
+// key that does not answer cannot be shown to be, so it is refused (`failed`, nothing deleted, nothing sealed); the
+// same for IKeyWithPurpose. The
 // IDL has no key-length query, so AES-256 is guaranteed by createKey, not re-checked here.
 apmf::Ptr<cr::ISymmetricKey> checkedKey(const apmf::Ptr<ks::IKeystoreKey>& found) {
     auto key = found.TryQueryInterface<cr::ISymmetricKey>();
@@ -244,11 +246,12 @@ apmf::Ptr<cr::ISymmetricKey> checkedKey(const apmf::Ptr<ks::IKeystoreKey>& found
     auto exportability = found.TryQueryInterface<cr::IKeyWithExportability>();
     if (!exportability) throw Fail{ERR_FAILED};
     if (exportability->isExportable()) throw Fail{ERR_KEY_INVALID};
-    if (auto purposes = found.TryQueryInterface<cr::IKeyWithPurpose>()) {
-        if (!purposes->hasPurpose(apmf::detail::String("ENCRYPT")) ||
-            !purposes->hasPurpose(apmf::detail::String("DECRYPT"))) {
-            throw Fail{ERR_KEY_INVALID};
-        }
+    // Like exportability: a key that cannot state its purposes cannot be shown to have only ours.
+    auto purposes = found.TryQueryInterface<cr::IKeyWithPurpose>();
+    if (!purposes) throw Fail{ERR_FAILED};
+    if (!purposes->hasPurpose(apmf::detail::String("ENCRYPT")) ||
+        !purposes->hasPurpose(apmf::detail::String("DECRYPT"))) {
+        throw Fail{ERR_KEY_INVALID};
     }
     return key;
 }
@@ -294,6 +297,8 @@ kt::JSObject doSeal(const std::string& plainB64, const std::string& aadB64) {
     Bytes aad;
     b64decode(plainB64, MAX_PLAIN_BYTES, plain.bytes);
     b64decode(aadB64, MAX_AAD_BYTES, aad);
+    // The app always binds a header and the key name; an empty AAD is a caller bug, not something to seal under.
+    if (aad.empty()) throw Fail{ERR_FAILED};
 
     Opened opened = requireKeystore();
     bool created = false;
@@ -324,7 +329,7 @@ std::string doOpen(const std::string& ivB64, const std::string& ctB64, const std
     b64decode(ivB64, IV_BYTES, iv);
     b64decode(ctB64, MAX_PLAIN_BYTES + TAG_BYTES, ct);
     b64decode(aadB64, MAX_AAD_BYTES, aad);
-    if (iv.size() != IV_BYTES || ct.size() < TAG_BYTES) throw Fail{ERR_FAILED};
+    if (iv.size() != IV_BYTES || ct.size() < TAG_BYTES || aad.empty()) throw Fail{ERR_FAILED};
 
     Opened opened = requireKeystore();
     apmf::Ptr<ks::IKeystoreKey> found;

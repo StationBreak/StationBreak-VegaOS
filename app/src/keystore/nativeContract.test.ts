@@ -135,6 +135,19 @@ describe("native keystore contract", () => {
     }
   });
 
+  it("refuses a key that cannot state its exportability or purposes, and an empty AAD", () => {
+    // Both interfaces must answer: a missing one is `failed`, not skipped.
+    expect(module_).toMatch(
+      /TryQueryInterface<cr::IKeyWithExportability>\(\);\s*if \(!exportability\) throw Fail\{ERR_FAILED\};/,
+    );
+    expect(module_).toMatch(
+      /TryQueryInterface<cr::IKeyWithPurpose>\(\);\s*if \(!purposes\) throw Fail\{ERR_FAILED\};/,
+    );
+    expect(
+      matches(module_, /(aad\.empty\(\)\) throw Fail\{ERR_FAILED\})/g),
+    ).toHaveLength(2);
+  });
+
   it("uses only the pinned getter", () => {
     for (const other of [
       "getPrivateKeystore",

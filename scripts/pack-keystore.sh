@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Builds the native keystore module and packs it as app/vendor/stationbreak-keystore.tgz (docs/native-keystore.md).
 #
-#   scripts/pack-keystore.sh
+#   scripts/pack-keystore.sh            build and write app/vendor/stationbreak-keystore.tgz and .sha256
+#   scripts/pack-keystore.sh --verify   rebuild the same commit and compare each .so's sha256 with the committed
+#                                       app/vendor/stationbreak-keystore.sha256; writes nothing. Exit 1 on a difference.
+#
+# --verify is the RELEASE GATE: run it on a second machine before a release (docs/native-keystore.md). The tarball
+# line is not compared (BUILD.json carries the builder label, which differs by machine); the binaries are.
 #
 # Needs the Vega SDK (`vega` on PATH: `source ~/vega/env`), node, npm, git and tar. CI has no SDK, so the tarball is
 # checked in and CI only checks it (app/src/keystore/nativePackaging.test.ts).
@@ -22,13 +27,20 @@ vendor="$repo/app/vendor"
 name="stationbreak-keystore"
 budget=$((3 * 1024 * 1024))
 
+mode="build"
+case "${1:-}" in
+  "") ;;
+  --verify) mode="verify" ;;
+  *) echo "usage: scripts/pack-keystore.sh [--verify]" >&2; exit 2 ;;
+esac
+
 for tool in vega node npm git tar; do
   command -v "$tool" >/dev/null 2>&1 || { echo "pack-keystore: '$tool' not found (the Vega SDK: source ~/vega/env)" >&2; exit 1; }
 done
 
 cd "$repo"
-if [ -n "$(git status --porcelain -- native/keystore app/src/keystore/keystoreContract.ts)" ]; then
-  echo "pack-keystore: uncommitted changes under native/keystore or the contract file; commit them first" >&2
+if [ -n "$(git status --porcelain -- native/keystore app/src/keystore/keystoreContract.ts scripts/pack-keystore.sh)" ]; then
+  echo "pack-keystore: uncommitted changes under native/keystore, the contract file or this script; commit them first" >&2
   exit 1
 fi
 
@@ -42,6 +54,10 @@ trap 'rm -rf "$stage"' EXIT
 
 git archive HEAD native/keystore | tar -x -C "$stage"
 module="$stage/native/keystore"
+# `git archive` honours export-ignore and export-subst; the build must be of exactly the files the hash covers.
+git ls-files -z native/keystore | while IFS= read -r -d '' file; do
+  cmp -s "$file" "$stage/$file" || { echo "pack-keystore: $file differs in the archive (export-ignore or export-subst?)" >&2; exit 1; }
+done
 
 (cd "$module" && vega build -b Debug && vega build -b Release)
 
@@ -71,6 +87,16 @@ packed=("$stage"/out/*.tgz)
 
 size="$(wc -c < "${packed[0]}")"
 [ "$size" -le "$budget" ] || { echo "pack-keystore: tarball is $size bytes, over the 3 MB budget" >&2; exit 1; }
+
+if [ "$mode" = "verify" ]; then
+  node scripts/keystoreVendor.js sums "${packed[0]}" > "$stage/out/rebuilt.sha256"
+  if diff <(grep ' package/' "$vendor/$name.sha256") <(grep ' package/' "$stage/out/rebuilt.sha256"); then
+    echo "verify: every .so matches app/vendor/$name.sha256 (reproducible)"
+    exit 0
+  fi
+  echo "verify: the rebuilt .so differ from app/vendor/$name.sha256 (NOT reproducible); record it in the release notes" >&2
+  exit 1
+fi
 
 cp "${packed[0]}" "$vendor/$name.tgz"
 node scripts/keystoreVendor.js sums "$vendor/$name.tgz" > "$vendor/$name.sha256"

@@ -10,10 +10,11 @@ const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-/** What `sourceSha256` covers: the native module and the TS contract it must match. */
+/** What `sourceSha256` covers: the native module, the TS contract it must match, and the script that builds it. */
 const SOURCE_PATHS = [
   "native/keystore",
   "app/src/keystore/keystoreContract.ts",
+  "scripts/pack-keystore.sh",
 ];
 
 /** The tarball's stable name, and the module's path inside it. */
@@ -43,6 +44,28 @@ function trackedSourceFiles(repoRoot) {
     .split("\0")
     .filter((name) => name !== "")
     .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+}
+
+/**
+ * The tracked source files that carry an `export-ignore` or `export-subst` attribute. `git archive` (which the pack
+ * script builds from) would drop or rewrite them, so the binary would not be of the source the hash covers.
+ */
+function archiveAttributeFiles(repoRoot, files = trackedSourceFiles(repoRoot)) {
+  if (files.length === 0) return [];
+  const out = execFileSync(
+    "git",
+    ["check-attr", "-z", "export-ignore", "export-subst", "--", ...files],
+    {
+      cwd: repoRoot,
+    },
+  )
+    .toString("utf8")
+    .split("\0");
+  const offending = new Set();
+  for (let i = 0; i + 2 < out.length; i += 3) {
+    if (out[i + 2] !== "unspecified") offending.add(out[i]);
+  }
+  return [...offending];
 }
 
 /** A file's bytes with CRLF turned into LF, so a Windows checkout hashes the same. Other bytes are untouched. */
@@ -103,6 +126,7 @@ module.exports = {
   SOURCE_PATHS,
   TARBALL_NAME,
   VARIANTS,
+  archiveAttributeFiles,
   expectedLibraries,
   listTarball,
   lfNormalised,
