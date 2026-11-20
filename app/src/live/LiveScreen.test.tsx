@@ -332,9 +332,28 @@ describe("LiveScreen", () => {
 
     act(() => controller().deps.onError("stream"));
     expect(source.release).not.toHaveBeenCalled();
+    expect(JSON.stringify(mounted?.toJSON())).not.toContain("can't be played");
 
     await act(async () => pending[1].answer(NEXT_TARGET));
     expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+  });
+
+  it("releases the source when the player of a seek fails, since the seek's own player is the current one", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    // Back 10 s: the transport seeks, which describes the item again from the new place.
+    act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+
+    await act(async () => pending[1].answer(NEXT_TARGET));
+    expect(source.release).not.toHaveBeenCalled();
+    act(() => controller().deps.onError("stream"));
+    expect(source.release).toHaveBeenCalledTimes(1);
   });
 
   it("does not release again for a second failure of a tune once a retry has started", async () => {

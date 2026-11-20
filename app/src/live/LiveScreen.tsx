@@ -203,19 +203,15 @@ export function LiveScreen(props: LiveScreenProps) {
       // before it is dropped, instead of a new view per player.
       onPlayer: () => undefined,
       onError: (kind) => {
+        // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
+        // that player fails, and acting on it would undo the describe that is about to recover.
+        if (playerToken.current !== tuneToken.current) return;
         // Tuning the same channel again is a retry.
         airing.current = null;
         reporting.current?.failed();
         setStatus(cardFor(kind));
-        // Nothing plays now, so the source frees what it holds elsewhere (the failed stream's transcode), as it does when
-        // a block ends into a slate. Only for the player of the tune that is still current: asking for the next stream
-        // (a flip, a seek, a retry) stops the transcode the old player is reading, so that player fails, and a release
-        // then would overtake the describe that is about to recover; and a duplicate failure of a dead player must not
-        // touch a retry. The background, a sign-out and the screen going all move the token on (`dropTune`) and release
-        // the source themselves.
-        if (playerToken.current === tuneToken.current) {
-          latest.current.playback.release?.();
-        }
+        // Nothing plays now, so the source frees the failed stream's transcode, as for a slate.
+        latest.current.playback.release?.();
       },
       onPlaying: () => {
         reporting.current?.playing();
