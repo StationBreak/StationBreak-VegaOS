@@ -76,4 +76,21 @@ describe("the composition root", () => {
       error.mockRestore();
     }
   });
+
+  it("signing out clears the platform's cookie jar (#52)", async () => {
+    const clearCookies = jest.fn((done: (cleared: boolean) => void) =>
+      done(true),
+    );
+    const { service } = createAppServices({
+      kv: {
+        getItem: async () => null,
+        setItem: async () => undefined,
+        removeItem: async () => undefined,
+      },
+      native: null,
+      networking: { clearCookies },
+    });
+    await service.signOut();
+    expect(clearCookies).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,18 +1,22 @@
 # Known limitations
 
-## Cookies are shared and cannot be cleared (issue #52)
+## Cookies are shared and cannot be read or switched off (issue #52)
 
-On Vega the app's network calls go through a native cookie jar. The app cannot clear it, read it, or
-stop it from sending cookies. `credentials: "omit"` is ignored, an empty or overriding `Cookie`
-header is ignored, and there is no working clear call from JavaScript. This was measured on the Vega
-Virtual Device (`docs/spikes/vega-device-checks.md`).
+On Vega the app's network calls go through a native cookie jar. The app cannot read it or
+stop it from sending cookies: `credentials: "omit"` is ignored, and so is an empty or overriding `Cookie`
+header. This was measured on the Vega Virtual Device (`docs/spikes/vega-device-checks.md`).
+
+What the app does: on every sign-out (which is also how a change of server happens) it calls React Native's
+`Networking.clearCookies`, which Vega's `react-native-kepler` ships. That API is not in Amazon's docs, and whether
+the native side really empties the jar has not been measured on a device. Treat it as best effort until the check in
+`docs/spikes/vega-device-checks.md` has been run.
 
 Jellyfin itself uses no cookies, and StationBreak never reads or sets one. So a plain Jellyfin server
 is not affected.
 
 It matters only when a reverse proxy in front of Jellyfin keeps its own login in a cookie, for
 example Authelia, oauth2-proxy or Cloudflare Access. That cookie stays in the jar after sign-out and
-after switching servers, and is sent to every port on that host.
+after switching servers (if the clear call does not work), and is sent to every port on that host.
 
 What a user can do: end the proxy session from the proxy's side (for example, sign out of it elsewhere)
 before handing the device to someone else. Whether Vega's device settings can clear one app's data
@@ -20,5 +24,4 @@ has not been checked.
 
 Rule for contributors: no credential of this app may ever live in a cookie.
 
-The owner decided on 2026-11-12 to accept and document this. A native way to clear the jar stays open
-as a follow-up.
+The owner decided on 2026-11-12 to accept and document this. The clear call on sign-out was added later (#52).

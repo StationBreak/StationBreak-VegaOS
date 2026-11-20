@@ -18,6 +18,7 @@ import {
   parseAddress,
   type SignInKind,
 } from "@stationbreak/jellyfin";
+import type { CookieJar } from "./cookieJar";
 import { errorText } from "./errorText";
 import type { SessionHolder } from "./sessionHolder";
 
@@ -146,14 +147,20 @@ export class SessionService {
   private persisted: { session: Session; stored: Promise<boolean> } | null =
     null;
   private readonly restoreDeadlineMs: number;
+  private readonly cookieJar: CookieJar | null;
 
   constructor(
     readonly server: MediaServer & SignInPolicy & SessionBindings,
     readonly holder: SessionHolder,
     private readonly repository: SessionRepository,
-    options: { readonly restoreDeadlineMs?: number } = {},
+    options: {
+      readonly restoreDeadlineMs?: number;
+      /** Emptied on every sign-out (#52): a proxy's login cookie may sit in the platform's jar. */
+      readonly cookieJar?: CookieJar;
+    } = {},
   ) {
     this.restoreDeadlineMs = options.restoreDeadlineMs ?? RESTORE_DEADLINE_MS;
+    this.cookieJar = options.cookieJar ?? null;
   }
 
   /**
@@ -561,7 +568,9 @@ export class SessionService {
    * Signs out (design §3): moves past every attempt in flight (a restore among them), drops the held session at once,
    * then clears the stored one and revokes the dropped token side by side: the revoke does not wait for the clear, and
    * runs even if it fails. A stored session the clear removed that is not the dropped one (a restore still in flight, a
-   * kept blob) is revoked too. Never rejects, so a caller may leave it unawaited.
+   * kept blob) is revoked too. The platform's cookie jar is emptied side by side with both, held or not (a proxy cookie
+   * outlives a session, and this is also what a change of server goes through). Never rejects, so a caller may leave it
+   * unawaited.
    */
   signOut(): Promise<void> {
     this.attempt++;
@@ -584,11 +593,14 @@ export class SessionService {
         : Promise.resolve()
             .then(() => this.server.revoke(dropped))
             .then((result) => result.kind === "ok");
-    return Promise.allSettled([clearing, revoking]).then(([clear, revoke]) => {
-      const cleared = clear.status === "fulfilled" && clear.value;
-      const revoked = revoke.status === "fulfilled" && revoke.value;
-      // Nothing more can be done: the next launch may restore that session (the accepted residual, design §3).
-      if (!cleared && !revoked) trace("signout:incomplete");
-    });
+    const cookies = Promise.resolve().then(() => this.cookieJar?.clear());
+    return Promise.allSettled([clearing, revoking, cookies]).then(
+      ([clear, revoke]) => {
+        const cleared = clear.status === "fulfilled" && clear.value;
+        const revoked = revoke.status === "fulfilled" && revoke.value;
+        // Nothing more can be done: the next launch may restore that session (the accepted residual, design §3).
+        if (!cleared && !revoked) trace("signout:incomplete");
+      },
+    );
   }
 }

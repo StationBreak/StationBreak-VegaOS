@@ -116,6 +116,10 @@ const REVIEWED: Record<string, string> = {
     "fixed words chosen by comparing the level, which is never printed",
   '"session:persist", outcome.toLowerCase()':
     "a persist outcome (an enum of three fixed words)",
+  '"cookies", "unavailable"': "fixed words",
+  '"cookies", "deadline"': "fixed words",
+  '"cookies", "cleared"': "fixed words",
+  '"cookies", "thrown"': "fixed words",
   '"restore", "deadline"': "fixed words",
   '"restore", "thrown"': "fixed words",
   '"restore", outcome.kind.toLowerCase()':

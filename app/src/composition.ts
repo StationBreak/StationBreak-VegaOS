@@ -3,6 +3,11 @@
 import { SessionRepository, StoredDeviceIdProvider } from "@stationbreak/core";
 import type { RawTransport } from "@stationbreak/jellyfin";
 import { createSessionStore, findKeystoreNative } from "./keystore";
+import {
+  findNetworking,
+  nativeCookieJar,
+  type ClearsCookies,
+} from "./session/cookieJar";
 import type { KeystoreNative } from "./keystore/nativeKeystore";
 import {
   createMediaServer,
@@ -30,6 +35,8 @@ export interface AppServiceOverrides {
   readonly native?: KeystoreNative | null;
   readonly transport?: RawTransport;
   readonly debugBuild?: boolean;
+  /** React Native's `Networking` (its cookie jar is emptied on sign-out); undefined here means the real one. */
+  readonly networking?: ClearsCookies;
 }
 
 export function createAppServices(
@@ -51,6 +58,8 @@ export function createAppServices(
   return {
     holder,
     media,
-    service: new SessionService(media, holder, repository),
+    service: new SessionService(media, holder, repository, {
+      cookieJar: nativeCookieJar(overrides.networking ?? findNetworking()),
+    }),
   };
 }

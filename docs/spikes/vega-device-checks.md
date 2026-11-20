@@ -133,3 +133,13 @@ measured (the same `fetch` ignores `redirect: "manual"`). If it does not, the re
 15 s timeout and only the reporter's race ends the wait; nothing else is lost, and no new request starts after the
 reporter has given up (that is checked before the request is made). To measure on a stick: send a request to a server
 that never answers, abort its signal after a second, and look for the socket closing on the server side.
+
+## Open: does `Networking.clearCookies` empty the jar? (#52)
+
+Sign-out calls `Networking.clearCookies(callback)` (`app/src/session/cookieJar.ts`). It exists in Vega's
+`react-native-kepler` (JS wrapper over `NativeNetworkingKepler.clearCookies`); the native side is not in the package
+sources and Amazon's docs do not mention it. To measure on a stick: have a synthetic server send `Set-Cookie`, confirm
+the next request carries it, sign out, and confirm the next request to that host (any port) does not. Also note what
+the callback reports (true when cookies were removed, false when there were none, on the iOS implementation) and that
+it answers within the 5 s deadline. If it does not clear, the limitation in `docs/known-limitations.md` stands as before.
+
