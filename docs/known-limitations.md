@@ -24,8 +24,16 @@ has not been checked.
 
 Rule for contributors: no credential of this app may ever live in a cookie.
 
-The owner decided on 2026-11-12 to accept and document this. The clear call on sign-out was added later (#52). The jar is emptied on a sign-out and when the server refuses a stored
-session at launch, never on a sign-in (a proxy login may be needed to reach the server) and not on closing the app (the
-stored session stays for the next launch, and one that was never stored is revoked without it). Two races remain that the app cannot close: a sign-out that is not awaited
-may empty the jar up to 5 s later, after a new sign-in has already received a proxy cookie, and a response that was
-still in flight when the jar was emptied may set a cookie afterwards.
+The owner decided on 2026-11-12 to accept and document this. The clear call on sign-out was added later (#52).
+
+The jar is emptied on a sign-out (after the token revoke has settled, so a proxy can still let the revoke through) and
+when the server refuses a stored session at launch. It is not emptied on a sign-in (a proxy login may be needed to
+reach the server) nor on closing the app (the stored session stays for the next launch; one that was never stored is
+revoked without it).
+
+Two races remain that the app cannot close:
+
+- A sign-out that is not awaited may empty the jar late: after the revoke settles (bounded by the request timeout)
+  plus up to 5 s. A new sign-in in that window may already have received a proxy cookie, and the clear removes it. The
+  clear is kept on purpose: the other choice would let the signed-out user's proxy cookie reach the next user.
+- A response that was still in flight when the jar was emptied may set a cookie afterwards.

@@ -57,6 +57,7 @@ export function nativeCookieJar(
             resolve();
           });
         } catch {
+          settled = true;
           clearTimeout(timer);
           trace("cookies", "thrown");
           resolve();
