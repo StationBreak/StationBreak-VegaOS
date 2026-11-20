@@ -179,7 +179,11 @@ shape: scheme, port, a synthetic path). Never a real host, address, token or pas
       `Referer` or `Origin` header? Does the platform or a system proxy log full URLs? Use a synthetic value and record
       only whether it appeared, never a real one.
 - [ ] For a plain 200 with no redirect: is `response.url` present and the same form as the requested URL (default
-      port, path)? The app reads any difference as a redirect and fails the connection.
+      port, path)? The app reads any difference as a redirect and fails the connection. Also: does the platform set
+      `response.redirected` or `type` on a followed redirect (the first round saw `redirected` as `undefined`)?
+- [ ] The player's own network stack (Shaka, the media pipeline) and any image fetch: does it follow a redirect on a
+      media URL, and does it carry a secret in the query (`api_key`) or a cookie to the target? These are outside
+      `ApiClient`'s contract.
 - [ ] 301 and 308 caching, logging `If-None-Match` and `If-Modified-Since` at the server (heuristic freshness and 308
       were not tried).
 - [ ] Whether a native no-follow transport is feasible (a Vega native module with redirects off and the app's TLS

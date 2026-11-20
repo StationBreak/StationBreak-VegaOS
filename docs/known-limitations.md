@@ -51,27 +51,33 @@ This is a decision for the owner to confirm; revisit it when the device check ha
 
 On Vega the app's `fetch` follows every redirect itself and tells the app only the final answer, never the `Location` it
 was sent to. So the app cannot adopt a redirect the way the reference app does (a typed `http` address that redirects
-to `https`): a redirect that ends at a different URL than the one asked for is reported as "redirected" and the
-connection fails. This is intended: the app would otherwise have to trust a hop it cannot see.
+to `https`). It reads the final URL instead: any answer whose URL is missing, differs from the one asked for (another
+address or path, an explicit default port, a normalised path), carries `redirected: true`, or has an `X-Request-URL`
+header, is reported as "redirected" and the connection fails. That is intended: the app would otherwise have to trust a
+hop it cannot see.
 
-What this does not promise, so nobody reads it as a safety guarantee: the app notices a redirect only afterwards, so the
-platform has already sent the follow-up request when the connection is failed (for a sign-in POST, a 307/308 forwards its
-body; the probe is a GET and has none); a
-chain that ends on exactly the URL asked for is not noticed at all; and the check rests on `response.url` being honest,
-which has been measured on the virtual device only. The probe sends no `Authorization` header and no secret the app
-sets, but the platform's cookie jar may attach a cookie to it (see the cookie section above), and a followed hop can
-carry that cookie before the failure is reported. Password and Quick Connect secrets are protected by the transport
-contract on `ApiClient` (no sign-in on a transport that cannot refuse redirects), not by this limitation. The
-debug-only allowances are the exception: they accept the residual (a 307/308 forwarding a Quick Connect body; a
-password over `http` to a private LAN address) and exist only in debug builds.
+What a user can do: type the server's final `https` address.
 
-What a user can do: type the server's final `https` address. A server reached through a different address or path than
-the one typed fails the same way, and so does an answer whose final URL the platform reports with no value or in another
-form (an explicit default port, a normalised path): the app reads any difference as a redirect.
+This is a safety net, not a safety guarantee. The app notices a redirect only afterwards, so the platform has already
+sent the follow-up request when the connection is failed (for a sign-in POST a 307/308 forwards its body; the probe is a
+GET and has none). A chain that ends on exactly the URL asked for is not noticed at all, and the check rests on
+`response.url` being honest, which has been measured on the virtual device only. The probe sends no `Authorization`
+header and no secret the app sets, but the platform's cookie jar may attach a cookie to it (see the cookie section
+above), and a followed hop can carry that cookie before the failure is reported.
 
-For reviewers (the contract is in the doc comment on `ApiClient` in `packages/jellyfin/src/apiClient.ts`): the same limit is why a release build makes no
-call except the address probe yet: it cannot sign in, and a stored session, the library, the reports and even the
-credential-free calls are refused (`TransportUnsafe`). The choice of how to sign in on Vega is the owner's (issue #46). A native transport that refuses
-redirects and reports the `Location` it refused would lift the http to https limit; none exists, and one that only
-refuses would still fail that case.
+For reviewers: what protects a secret is the transport contract in the doc comment on `ApiClient`
+(`packages/jellyfin/src/apiClient.ts`), not this note, and it has limits.
 
+- A password or Quick Connect body is refused on a transport that cannot refuse redirects, except in debug builds. The
+  debug allowances skip the redirect check on purpose: a 307/308 can forward the password body (or the Quick Connect
+  body) to any target, and a password may go over `http` to a private LAN address.
+- The Quick Connect `Connect` call carries its code in the query string. The contract gates it only by the
+  `Authorization`-strip flag, which says nothing about the query, a same-origin hop, or `Referer` and `Origin`. It is
+  on the stick checklist (`docs/spikes/vega-device-checks.md`).
+- The contract covers the `ApiClient`. Code that calls `fetch` directly (the debug test stream) and the player's own
+  network stack are outside it.
+
+Release builds make no `ApiClient` call except the address probe yet (they cannot sign in, and a stored session, the
+library, the reports and even the credential-free calls are refused with `TransportUnsafe`). The choice of how to sign
+in on Vega is the owner's (issue #46). A native transport that refuses redirects and reports the `Location` it refused
+would lift the http to https limit; none exists, and one that only refuses would still fail that case.
