@@ -285,7 +285,8 @@ registrations and code strings. There is no generator.
 **Error surface:** each JSI entry point is one `try { ... } catch (...)`, covering argument checks and base64 too. It
 rejects with a fixed code only. The TS wrapper maps every rejection, thrown value or timeout to the result type, and
 never rethrows, logs or traces it. Plaintext vectors are zeroed in C++. Hermes strings cannot be zeroed, and that is
-accepted.
+accepted. So are the copies the C++ cannot reach: those in the APMF marshalling and IPC buffers, and in `std::string`
+copies the runtime makes (small-string storage included).
 
 | Code          | Raised for                                                                                       | Effect                       |
 | ------------- | ------------------------------------------------------------------------------------------------ | ---------------------------- |
