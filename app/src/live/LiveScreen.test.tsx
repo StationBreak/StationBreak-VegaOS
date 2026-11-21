@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
@@ -50,7 +50,17 @@ jest.mock("./player/w3cPlatform", () => ({
   setMediaControlTarget: jest.fn(),
   clearMediaControlTarget: jest.fn(),
 }));
-jest.mock("../guide/Guide", () => ({ Guide: () => null }));
+// The guide is stood in for, but its props are kept: a test opens it (Back) and takes its menu, as the viewer would.
+let mockGuideProps: {
+  onMenu: (item: "channels" | "signOut") => void;
+  onClose: () => void;
+} | null = null;
+jest.mock("../guide/Guide", () => ({
+  Guide: (props: typeof mockGuideProps) => {
+    mockGuideProps = props;
+    return null;
+  },
+}));
 
 // The player controller is the screen's collaborator under test, not the unit: every one the screen makes is recorded.
 const mockControllers: {
@@ -172,6 +182,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: DAY_START + 10 * MIN });
   mockControllers.length = 0;
   mockKeyHandler = null;
+  mockGuideProps = null;
   app = fakeAppState();
 });
 
@@ -794,6 +805,128 @@ describe("LiveScreen", () => {
       press("fastforward");
       expect(s.seeking).not.toHaveBeenCalled();
       expect(s.paused).not.toHaveBeenCalled();
+    });
+  });
+
+  it("tunes nothing when a flip settles while the app is away", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    // The viewer leaves before the flip settles: nothing may tune when the settle time passes.
+    app.send("background");
+    const asked = pending.length;
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending.length).toBe(asked);
+    expect(controller().start).toHaveBeenCalledTimes(1);
+  });
+
+  describe("sign-out from the guide (#167)", () => {
+    /** The hardware Back handler the screen registers when it mounts: install this BEFORE mounting. */
+    let pressBack: () => boolean = () => false;
+    beforeEach(() => {
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_event, handler) => {
+          pressBack = handler as () => boolean;
+          return { remove: jest.fn() } as unknown as ReturnType<
+            typeof BackHandler.addEventListener
+          >;
+        });
+    });
+    /** Opens the guide with the hardware Back key, as the viewer does. */
+    function openGuide() {
+      act(() => {
+        pressBack();
+      });
+      expect(mockGuideProps).not.toBeNull();
+    }
+    let mountedProps: LiveScreenProps;
+    const signOutProps = (
+      source: PlaybackSource,
+      onSignOut: () => void,
+    ): LiveScreenProps => ({
+      run: RUN,
+      playback: source,
+      onExit: jest.fn(),
+      onSignOut,
+    });
+
+    it("stops the player, releases the source, then signs out, in that order, once", async () => {
+      const order: string[] = [];
+      const { source, pending } = fakePlayback();
+      source.release.mockImplementation(() => order.push("release"));
+      const onSignOut = jest.fn(() => order.push("signOut"));
+      mountedProps = signOutProps(source, onSignOut);
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      await act(async () => mockGuideProps?.onMenu("signOut"));
+      await act(async () => mockGuideProps?.onMenu("signOut"));
+      expect(controller().stop).toHaveBeenCalled();
+      expect(order).toEqual(["release", "signOut"]);
+      expect(onSignOut).toHaveBeenCalledTimes(1);
+    });
+
+    it("tunes nothing if the app goes away and comes back while the sign-out finishes", async () => {
+      const { source, pending } = fakePlayback();
+      const onSignOut = jest.fn();
+      mountedProps = signOutProps(source, onSignOut);
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      app.send("background");
+      app.send("active");
+      await act(async () => undefined);
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      expect(controller().start).toHaveBeenCalledTimes(1);
+    });
+
+    it("a screen that has gone before the sign-out finishes does not run onSignOut", async () => {
+      const { source, pending } = fakePlayback();
+      const onSignOut = jest.fn();
+      mountedProps = signOutProps(source, onSignOut);
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+        mounted?.unmount();
+      });
+      mounted = null;
+      await act(async () => undefined);
+      expect(onSignOut).not.toHaveBeenCalled();
+    });
+
+    it("with no sign-out handler the menu item does nothing", async () => {
+      const { source, pending } = fakePlayback();
+      mountedProps = {
+        run: RUN,
+        playback: source,
+        onExit: jest.fn(),
+      };
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      expect(controller().stop).not.toHaveBeenCalled();
+      expect(source.release).not.toHaveBeenCalled();
     });
   });
 });
