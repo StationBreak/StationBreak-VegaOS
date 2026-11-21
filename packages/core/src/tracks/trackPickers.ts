@@ -53,7 +53,7 @@ export interface PlayingTracks {
   /** The audio stream index that plays; null when the server's default does. */
   readonly audioIndex: number | null;
   readonly subtitle: SubtitleCarry;
-  /** True when the server re-encodes the video (every stream the app plays today): the Version chip says so. */
+  /** True when the server re-encodes the video (every stream the app plays today): a pass-through to `TrackPickers.transcoding`, for the UI to word. */
   readonly transcoding: boolean;
 }
 
@@ -104,6 +104,7 @@ export type ChipValue =
   | { readonly kind: "unknown" };
 
 export interface TrackPickerChip {
+  /** Which chip this is: an identifier, the UI owns the word it shows. */
   readonly label: "Audio" | "Subtitles" | "Version";
   readonly value: ChipValue;
   /** A button with a picker over it; false when there is nothing to choose between. */
@@ -121,7 +122,7 @@ export interface TrackPickers {
   readonly audio: TrackPicker;
   readonly subtitles: TrackPicker;
   readonly version: TrackPicker;
-  /** True when the server re-encodes the video: the Version chip reads "Transcoding" before the picture. */
+  /** True when the server re-encodes the video: the UI puts its own word for that before the Version chip's text. */
   readonly transcoding: boolean;
 }
 
@@ -298,6 +299,7 @@ function subtitlePicker(
         text: Codecs.isTextSubtitle(stream.codec),
       }),
     ),
+    // An action, never current: the chip and the focus show the track it resolves to (or Off), so the UI adds no mark here.
     row("subtitle:default", "Server default", false, {
       kind: "subtitleServerDefault",
     }),
