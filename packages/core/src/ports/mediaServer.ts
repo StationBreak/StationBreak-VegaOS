@@ -312,8 +312,11 @@ export interface MediaServer {
   ): Promise<ServerResult<void>>;
 
   /**
-   * Tells the server playback ended at `report`'s position (`POST /Sessions/Playing/Stopped`), which is what stores a
-   * resume point. `failed` marks an end caused by an error; it is sent on this call only. `signal`: see the note above.
+   * Tells the server playback ended at `report`'s position (`POST /Sessions/Playing/Stopped`). Left alone, the server
+   * stores that position as the resume point (or marks the item played). `failed` sends `Failed=true`, which the server
+   * answers by leaving the user data alone; it is for an end caused by an error, and the live reporter also sends it on a
+   * normal leave on purpose, since it reports a safe position and marks played itself (#192, ADR-0018 of the reference
+   * app). It is sent on this call only. `signal`: see the note above.
    */
   reportStopped(
     session: Session,

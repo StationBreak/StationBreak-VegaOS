@@ -508,7 +508,10 @@ export class MediaCalls {
     );
   }
 
-  /** `POST Sessions/Playing/Stopped`: playback ended at the report's position, which stores the resume point. */
+  /**
+   * `POST Sessions/Playing/Stopped`: playback ended at the report's position. The server stores it as the resume point
+   * unless `failed` is set, when it leaves the user data alone (see `MediaServer.reportStopped`).
+   */
   reportStopped(
     session: Session,
     report: PlaybackReport,
