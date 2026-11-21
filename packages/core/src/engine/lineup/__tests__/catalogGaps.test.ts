@@ -110,7 +110,7 @@ describe("CatalogGaps", () => {
         out: true,
       });
     }
-    // Comedy County's twist genres stay out of Laugh Track (102), or it would take Comedy County's (528) ties.
+    // Oddly Funny's twist genres stay out of Laugh Track (102), or it would take Oddly Funny's (528) ties.
     const twists = comedyCounty.filters?.genres ?? [];
     expect(twists.length).toBeGreaterThan(0);
     expect(twists.filter((g) => !excluded.has(g))).toEqual([]);

@@ -108,7 +108,7 @@ const ANIME_EXCLUSIONS: readonly Source[] = [
 ];
 
 /**
- * The genres Comedy County (528) needs one of: the "twist" a comedy takes. Laugh Track (102) leaves them out, so it does
+ * The genres Oddly Funny (528) needs one of: the "twist" a comedy takes. Laugh Track (102) leaves them out, so it does
  * not take Comedy County's titles on ties; Comedy County is the channel to watch when this list changes.
  */
 const COMEDY_TWIST_GENRES: readonly string[] = [
@@ -582,7 +582,7 @@ const generalBand: readonly Recipe[] = [
     band: "general",
     n: 110,
     key: "rabbit-ears",
-    name: "Rabbit Ears",
+    name: "Vertical Hold",
     says: "Fuzzy pictures from the fifties and sixties; adjust the antenna.",
     sources: years(1950, 1969),
   }),
@@ -723,8 +723,8 @@ const generalBand: readonly Recipe[] = [
     band: "general",
     n: 166,
     key: "open-road",
-    name: "Open Road",
-    says: "Road trips, travel diaries and a very long highway.",
+    name: "Riding Shotgun",
+    says: "The passenger seat, a long highway, and a map on the dash.",
     sources: [
       ...genres("Travel"),
       ...tags("road trip", "road-trip", "travel", "road movie"),
@@ -837,8 +837,8 @@ const dramaBand: readonly Recipe[] = [
     band: "drama",
     n: 220,
     key: "silver-screen",
-    name: "Silver Screen",
-    says: "Old Hollywood in black and white, the glamour intact.",
+    name: "Golden Age Matinee",
+    says: "Golden-age matinees, in black and white, glamour intact.",
     sources: [...tags("classic film", "classic movie"), ...years(1920, 1949)],
     anchors: collections(
       containsMatcher("Starring Cary Grant"),
@@ -903,7 +903,7 @@ const dramaBand: readonly Recipe[] = [
     band: "drama",
     n: 232,
     key: "kung-fu-theater",
-    name: "Kung Fu Theater",
+    name: "Fists & Fury",
     says: "Fists, flying kicks and dubbing that's slightly out of sync.",
     sources: [
       ...genres("Martial Arts"),
@@ -1496,8 +1496,8 @@ const premiumBand: readonly Recipe[] = [
     band: "premium",
     n: 528,
     key: "satire-desk",
-    name: "Comedy County",
-    says: "Comedy with a twist of something else.",
+    name: "Oddly Funny",
+    says: "Comedy with a twist, a little off, and that's the point.",
     sources: genres("Comedy"),
     filters: filters({
       genres: COMEDY_TWIST_GENRES,
