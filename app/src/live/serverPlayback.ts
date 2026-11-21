@@ -1,8 +1,13 @@
 import {
   itemId,
   LanguageCodes,
+  libraryAccount,
+  TrackCarry,
+  trackPreferences,
   type DeviceCapabilities,
   type MediaSource,
+  type MediaSourceId,
+  type MediaStreamInfo,
   playbackRequest,
   type ItemId,
   type MediaServer,
@@ -10,6 +15,9 @@ import {
   type PlaySessionId,
   type ServerResult,
   type Session,
+  type SubtitleCarry,
+  type TrackChoiceStore,
+  type TrackPreferences,
 } from "@stationbreak/core";
 import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
 import {
@@ -64,6 +72,12 @@ export interface ServerPlaybackOptions {
    * (`vegaCapabilities`); without it the conservative table is used.
    */
   readonly capabilities?: () => Promise<DeviceCapabilities>;
+  /**
+   * The device's record of what the viewer chose (#88, design doc B2.5): the audio and subtitle language that carries from
+   * one programme to the next, and the version remembered per item. Read, never written, when a stream is described; a
+   * read that fails is no choices. Without it the server's own defaults play.
+   */
+  readonly tracks?: TrackChoiceStore;
 }
 
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
@@ -91,19 +105,31 @@ class NoAnswer extends Error {
 }
 
 /**
- * The source's default subtitle as a separate WebVTT file (#88): the server's own choice, shown as the reference shows
- * it until the viewer picks another. Only a text track the server delivers separately has a URL (`HlsUrls.subtitle`,
- * built from ids, never from a URL the server sent); any other default (none, embedded, a picture subtitle the
- * transcode burns in) adds nothing here.
+ * The subtitle to show over the picture (#88) as a separate WebVTT file: the carried choice when there is one, else the
+ * server's own default, as the reference shows it until the viewer picks another. Only a text track the server delivers
+ * separately has a URL (`HlsUrls.subtitle`, built from ids, never from a URL the server sent); any other (none, off,
+ * embedded, a picture subtitle the transcode burns in) adds nothing here.
  */
-function defaultSubtitle(
+function subtitleFor(
   urls: HlsUrls,
   source: MediaSource,
+  carried: SubtitleCarry,
 ): { readonly subtitle?: TextSubtitle } {
+  if (carried.kind === "off") return {};
+  const wanted =
+    carried.kind === "track" ? carried.index : source.defaultSubtitleIndex;
   const stream = source.streams.find(
-    (s) => s.kind === "SUBTITLE" && s.index === source.defaultSubtitleIndex,
+    (s) => s.kind === "SUBTITLE" && s.index === wanted,
   );
   if (stream === undefined) return {};
+  return textSubtitle(urls, source, stream);
+}
+
+function textSubtitle(
+  urls: HlsUrls,
+  source: MediaSource,
+  stream: MediaStreamInfo,
+): { readonly subtitle?: TextSubtitle } {
   const url = urls.subtitle(source.id, stream);
   // The language is server text: only its canonical ISO code goes to the player (anything else is none).
   return url === null
@@ -151,6 +177,13 @@ export class ServerPlaybackSource implements PlaybackSource {
       Promise.resolve(FALLBACK_CAPABILITIES));
     // Overtaken while the capabilities were read: no playback request is made, so no transcode is started.
     if (this.epoch !== mine) return { kind: "none", reason: "noStream" };
+    // What the viewer chose before (#88): read before the server is asked, so a describe overtaken while it is read starts
+    // no transcode.
+    const choices = await this.readChoices(session, item);
+    if (this.epoch !== mine) return { kind: "none", reason: "noStream" };
+    if (this.currentSession() !== session) {
+      return { kind: "none", reason: "noSession" };
+    }
     // No start: the playlist covers the whole item and the server rejects a start position on segment requests (ADR-0016),
     // so the player starts at the offset itself (Shaka's load takes the start time).
     const info = await this.media.playbackInfo(
@@ -172,15 +205,23 @@ export class ServerPlaybackSource implements PlaybackSource {
       if (playSessionId !== null) this.stop(session, playSessionId);
       return { kind: "none", reason: "noStream" };
     }
-    const source = sources.find((s) => s.supportsTranscoding) ?? sources[0];
+    // The remembered version, while the item still offers it (silently the server's default otherwise).
+    const remembered = TrackCarry.version(choices.version, sources);
+    const source =
+      sources.find(
+        (s) => remembered !== null && s.id.value === remembered.value,
+      ) ??
+      sources.find((s) => s.supportsTranscoding) ??
+      sources[0];
     if (source === undefined) return { kind: "none", reason: "noStream" };
+    const carried = TrackCarry.tracksFor(choices.preferences, source);
     if (playSessionId !== null) {
       this.lastEncoding = { session, playSession: playSessionId };
     }
     const urls = new HlsUrls(session.address, info.value.itemId, playSessionId);
     const playlistUrl = urls.hls(
       source,
-      null,
+      carried.audioIndex,
       null,
       capabilities,
       FORCE_TRANSCODE,
@@ -196,7 +237,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       headers: {},
       fetch: this.fetchFor(session, info.value.itemId),
       startOffsetMs: Math.max(0, offsetMs),
-      ...defaultSubtitle(urls, source),
+      ...subtitleFor(urls, source, carried.subtitles),
       // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
       report: {
         sourceId: source.id,
@@ -205,6 +246,30 @@ export class ServerPlaybackSource implements PlaybackSource {
         runtime: source.runtime === null ? null : Number(source.runtime),
       },
     };
+  }
+
+  /** The carried preferences and the item's remembered version for `session`'s user; none when there is no store or it fails. */
+  private async readChoices(
+    session: Session,
+    item: ItemId,
+  ): Promise<{
+    readonly preferences: TrackPreferences;
+    readonly version: MediaSourceId | null;
+  }> {
+    const store = this.options.tracks;
+    const none = { preferences: trackPreferences(), version: null };
+    if (store === undefined) return none;
+    try {
+      const account = libraryAccount(session.server.id, session.userId);
+      const [preferences, version] = await Promise.all([
+        store.preferences(account),
+        store.version(account, item),
+      ]);
+      return { preferences, version };
+    } catch {
+      // A store fault is no choices: the stream plays with the server's defaults. Nothing about it is logged.
+      return none;
+    }
   }
 
   release(): void {

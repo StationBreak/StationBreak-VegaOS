@@ -22,6 +22,7 @@ import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
 import { ChoicesStore } from "./channels/choicesStore";
+import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
@@ -153,6 +154,7 @@ function playbackFor(
     ? new ServerPlaybackSource(media, () => holder.current(), {
         onSessionExpired,
         capabilities: vegaCapabilities,
+        tracks: TRACK_CHOICES,
       })
     : new SyntheticPlaybackSource(DEBUG_BUILD);
 }
@@ -214,6 +216,9 @@ async function reportRuns(first: LineupResult): Promise<void> {
 
 /** Where the viewer's channel choices are kept on this device. */
 const CHOICES_STORE = new ChoicesStore();
+
+/** Where the viewer's audio, subtitle and version choices are kept on this device (#88); read when a stream is described. */
+const TRACK_CHOICES = new DeviceTrackChoiceStore();
 
 export const App = () => {
   // The one composition root (composition.ts): the holder, the client and the service, made once.
