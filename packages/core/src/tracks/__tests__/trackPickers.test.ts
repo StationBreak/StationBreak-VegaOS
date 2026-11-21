@@ -7,7 +7,7 @@ import {
   type MediaSource,
   type MediaStreamInfo,
 } from "../../model/playback";
-import { switchCost, trackPickers, type PlayingTracks } from "../trackPickers";
+import { trackPickers, type PlayingTracks } from "../trackPickers";
 
 // Synthetic streams and sources only: languages are codes, titles are made-up words.
 
@@ -122,20 +122,6 @@ const playing = (over: Partial<PlayingTracks> = {}): PlayingTracks => ({
   subtitle: { kind: "off" },
   transcoding: true,
   ...over,
-});
-
-describe("switchCost (#88)", () => {
-  it("is a re-tune for every kind of choice: the app forces a transcode, and a subtitle is a separate file", () => {
-    for (const kind of [
-      "audio",
-      "subtitle",
-      "subtitleOff",
-      "subtitleServerDefault",
-      "version",
-    ] as const) {
-      expect(switchCost(kind)).toBe("retune");
-    }
-  });
 });
 
 describe("the Audio picker", () => {
@@ -317,7 +303,10 @@ describe("the Subtitles picker", () => {
     const shown = trackPickers(
       playing({ subtitle: { kind: "track", index: 5 } }),
     ).subtitles.chip;
-    expect(shown.value).toEqual({ kind: "text", text: "Spanish · SDH" });
+    expect(shown.value).toEqual({
+      kind: "text",
+      text: "Spanish · SDH · Text",
+    });
     const none = source("src00005", [video(0, "h264", 720), audio(1, "eng")]);
     const empty = trackPickers(
       playing({ sources: [none], sourceId: none.id, audioIndex: 1 }),
@@ -373,7 +362,7 @@ describe("the Version picker", () => {
     const all = trackPickers(both);
     expect(all.version.chip).toEqual({
       label: "Version",
-      value: { kind: "text", text: "720p · H264" },
+      value: { kind: "text", text: "720p · H264 · Theatrical cut" },
       focusable: true,
     });
     expect(all.transcoding).toBe(true);
@@ -483,9 +472,9 @@ describe("a version that is not in the list", () => {
   });
 });
 
-describe("what plays when the server's default subtitle shows", () => {
-  it("the playback source resolves it to a track: the picker then marks that track current", () => {
-    const withDefault = mediaSource(
+describe("a carried subtitle of serverDefault", () => {
+  const withDefault = (defaultIndex: number | null) =>
+    mediaSource(
       MOVIE.id,
       null,
       "mkv",
@@ -495,30 +484,67 @@ describe("what plays when the server's default subtitle shows", () => {
       true,
       MOVIE.streams,
       1,
-      5,
+      defaultIndex,
     );
+
+  it("shows the version's own default subtitle: the picker resolves it, the caller passes the carry result as it is", () => {
     const shown = trackPickers(
       playing({
-        sources: [withDefault],
-        subtitle: {
-          kind: "track",
-          index: withDefault.defaultSubtitleIndex ?? -1,
-        },
+        sources: [withDefault(5)],
+        subtitle: { kind: "serverDefault" },
       }),
     ).subtitles;
     expect(shown.rows[shown.focusRow].label).toBe("Spanish · SDH · Text");
-    expect(shown.chip.value).toEqual({ kind: "text", text: "Spanish · SDH" });
+    expect(shown.chip.value).toEqual({
+      kind: "text",
+      text: "Spanish · SDH · Text",
+    });
+  });
+
+  it("is Off when the version has no default subtitle, or its default is not a track of it", () => {
+    for (const none of [null, 99]) {
+      const off = trackPickers(
+        playing({
+          sources: [withDefault(none)],
+          subtitle: { kind: "serverDefault" },
+        }),
+      ).subtitles;
+      expect(off.chip.value).toEqual({ kind: "off" });
+      expect(off.rows[off.focusRow].choice).toEqual({ kind: "subtitleOff" });
+    }
+  });
+});
+
+describe("states the chips word themselves", () => {
+  it("an item with no audio stream is none, not unknown", () => {
+    const silent = source("src00040", [video(0, "h264", 720)]);
+    const all = trackPickers(
+      playing({ sources: [silent], sourceId: silent.id, audioIndex: null }),
+    );
+    expect(all.audio.chip).toEqual({
+      label: "Audio",
+      value: { kind: "none" },
+      focusable: false,
+    });
+  });
+
+  it("a version with no picture facts and no name reads like its position, not a made-up word", () => {
+    const bare = source("src00041", [audio(1, "eng")]);
+    const all = trackPickers(
+      playing({ sources: [bare], sourceId: bare.id, audioIndex: 1 }),
+    );
+    expect(all.version.chip.value).toEqual({ kind: "text", text: "Version 1" });
   });
 });
 
 describe("interrupting rows", () => {
-  it("every row carries the cost of its choice, from the one function", () => {
+  it("every row says it needs a re-tune: the app forces a transcode, and a subtitle is a separate file", () => {
     const p = trackPickers(playing({ subtitle: { kind: "off" } }));
-    for (const picker of [p.audio, p.subtitles, p.version]) {
-      for (const r of picker.rows) {
-        expect(r.cost).toBe(switchCost(r.choice.kind));
-      }
-    }
+    const costs = [p.audio, p.subtitles, p.version].flatMap((picker) =>
+      picker.rows.map((r) => r.cost),
+    );
+    expect(costs.length).toBeGreaterThan(0);
+    expect(costs.every((cost) => cost === "retune")).toBe(true);
   });
 });
 
