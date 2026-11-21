@@ -192,7 +192,12 @@ import {
   releaseShakaMediaElement,
   setShakaMediaElement,
 } from "./shakaGlobals";
-import { createShakaEngine, failureOf, shakaErrorFor } from "./shakaEngine";
+import {
+  createShakaEngine,
+  failureOf,
+  SHAKA_CONFIG,
+  shakaErrorFor,
+} from "./shakaEngine";
 import type { ShakaSchemePlugin } from "./shakaFetch";
 import type { StreamFetch, StreamResponse } from "../streamFetch";
 import type { EngineFailure, EngineSource } from "./streamEngine";
@@ -759,5 +764,13 @@ describe("a subtitle (#88)", () => {
     const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
     await engine.load(0);
     expect(state.steps.some((s) => s.startsWith("addText"))).toBe(false);
+  });
+
+  // #182: LiveScreen stops the player when the engine reports a failure, because Shaka does not retry an on-demand
+  // stream after an error event: its default streaming.failureCallback retries only a LIVE manifest (read in the vendored
+  // build). A retrying failureCallback of our own would change that, and the stop with it.
+  it("sets no failureCallback of its own, so Shaka's default (retry live only) applies to this on-demand app", () => {
+    expect(SHAKA_CONFIG.streaming).not.toHaveProperty("failureCallback");
+    expect(SHAKA_CONFIG.manifest).not.toHaveProperty("failureCallback");
   });
 });

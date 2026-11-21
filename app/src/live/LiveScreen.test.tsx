@@ -618,4 +618,39 @@ describe("LiveScreen", () => {
       expect(old.pending.map((p) => p.id)).toEqual(["a"]);
     });
   });
+
+  describe("a failure of the current tune's player (#182)", () => {
+    // Shaka retries a failed stream only for a live manifest (its default failureCallback); this app plays on-demand HLS,
+    // so after an error event the picture is stopped for good. The player would sit there holding the decoder, so the
+    // screen stops it with the card, as every other path that ends a tune does.
+    it("stops the failed player, releases the source, reports the failed play and shows the card", async () => {
+      const failed = jest.spyOn(LiveReporting.prototype, "failed");
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().stop).not.toHaveBeenCalled();
+
+      act(() => controller().deps.onError("player"));
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(source.release).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain("player stopped");
+    });
+
+    it("an old player's failure while the next describe is in flight stops nothing: that tune is about to recover", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      const stopsBefore = controller().stop.mock.calls.length;
+      act(() => controller().deps.onError("stream"));
+      expect(controller().stop.mock.calls.length).toBe(stopsBefore);
+      expect(source.release).not.toHaveBeenCalled();
+    });
+  });
 });
