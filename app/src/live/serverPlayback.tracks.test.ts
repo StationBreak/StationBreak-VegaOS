@@ -20,7 +20,11 @@ import {
 } from "@stationbreak/core";
 import { InMemoryTrackChoiceStore } from "@stationbreak/core/src/testing/inMemoryTrackChoiceStore";
 import { HlsUrls } from "@stationbreak/jellyfin";
-import { ServerPlaybackSource, type ServerMedia } from "./serverPlayback";
+import {
+  CHOICES_READ_LIMIT_MS,
+  ServerPlaybackSource,
+  type ServerMedia,
+} from "./serverPlayback";
 
 // Carried audio and subtitle language, and the remembered version, applied when a stream is described (#88, design doc
 // B2.5 and B2.6): the viewer's choices come from the device's TrackChoiceStore, and nothing is ever written back.
@@ -245,6 +249,33 @@ describe("carried tracks and the remembered version (#88)", () => {
     };
     const target = await describeWith(broken);
     expect(query(target.playlistUrl).get("AudioStreamIndex")).toBe("1");
+  });
+
+  it("a store read that never answers is no choices after the limit: the tune is not held up for good", async () => {
+    jest.useFakeTimers();
+    try {
+      const hangs: TrackChoiceStore = {
+        ...new InMemoryTrackChoiceStore(),
+        preferences: () => new Promise<TrackPreferences>(() => undefined),
+        version: () => new Promise(() => undefined),
+      } as unknown as TrackChoiceStore;
+      const source = new ServerPlaybackSource(
+        mediaOf([version("src00001")]),
+        () => SESSION,
+        { tracks: hangs },
+      );
+      let target: Awaited<ReturnType<typeof source.describe>> | null = null;
+      const pending = source.describe(ITEM, 0).then((t) => {
+        target = t;
+      });
+      await jest.advanceTimersByTimeAsync(CHOICES_READ_LIMIT_MS - 1);
+      expect(target).toBeNull();
+      await jest.advanceTimersByTimeAsync(1);
+      await pending;
+      expect((target as unknown as { kind: string }).kind).toBe("hlsMse");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("a describe overtaken while the store is read asks the server for nothing", async () => {

@@ -61,6 +61,9 @@ export interface ServerMedia {
   ): Promise<ServerResult<Uint8Array>>;
 }
 
+/** How long a tune waits for the device's track choices before playing with the server's defaults (#88). */
+export const CHOICES_READ_LIMIT_MS = 1000;
+
 export interface ServerPlaybackOptions {
   /**
    * Called (at most once) when the server says the session has expired, while describing a stream or fetching one. The
@@ -259,16 +262,23 @@ export class ServerPlaybackSource implements PlaybackSource {
     const store = this.options.tracks;
     const none = { preferences: trackPreferences(), version: null };
     if (store === undefined) return none;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const account = libraryAccount(session.server.id, session.userId);
-      const [preferences, version] = await Promise.all([
+      const read = Promise.all([
         store.preferences(account),
         store.version(account, item),
-      ]);
-      return { preferences, version };
+      ]).then(([preferences, version]) => ({ preferences, version }));
+      // A read that never answers must not hold a tune: after the limit it is no choices.
+      const limit = new Promise<typeof none>((resolve) => {
+        timer = setTimeout(() => resolve(none), CHOICES_READ_LIMIT_MS);
+      });
+      return await Promise.race([read, limit]);
     } catch {
       // A store fault is no choices: the stream plays with the server's defaults. Nothing about it is logged.
       return none;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
