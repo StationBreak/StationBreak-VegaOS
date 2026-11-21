@@ -145,6 +145,24 @@ describe("Selection", () => {
     expect(picked.shelf).toEqual(new Map([[broad.id, "belowCap"]]));
   });
 
+  // A real library (not a script): a niche lane of four 2-hour films is chosen; a standard one of the same shelf is
+  // shelved too thin. (Dropping a channel only adds homes to the rest, so a niche lane that qualifies in round one
+  // cannot fail in a later one; the property test covers that for every lane.)
+  it("aNicheLaneOfFourFilmsIsChosenAndAStandardOneIsShelved", () => {
+    const lib = new Library();
+    const films = Array.from({ length: 4 }, () =>
+      lib.film({ genres: ["Western"] }),
+    );
+    const items = lib.itemsOf(films);
+    const niche = channel("niche", 200, ["Western"], items, { bar: "niche" });
+    const plain = channel("plain", 201, ["Western"], items);
+    const onlyNiche = Selection.select(lib.snapshot(), [niche], none, none, 5);
+    expect(onlyNiche.on).toEqual(new Set([niche.id]));
+    const onlyPlain = Selection.select(lib.snapshot(), [plain], none, none, 5);
+    expect(onlyPlain.on).toEqual(new Set());
+    expect(onlyPlain.shelf.get(plain.id)).toBe("tooThin");
+  });
+
   it("theTopFortyEightAreChosenTiesByNumber", () => {
     const lib = new Library();
     const channels = Array.from({ length: 50 }, (_, i) =>

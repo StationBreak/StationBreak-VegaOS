@@ -9,19 +9,30 @@ import {
 
 /**
  * The catalog's version. It goes up with any change to what a recipe airs (sources, exclusions, collection hints,
- * ordering), its ceiling or opt-in, or a recipe or leftovers recipe added or removed. The frozen manifests in the
- * tests hold the catalog to that.
+ * ordering), its ceiling or opt-in, what it needs to qualify (`qualifyingBar`), or a recipe or leftovers recipe added
+ * or removed. The frozen manifests in the tests hold the catalog to that.
  *
  * Version 2: every recipe outside the Kids band excludes every spelling of the kids' genres the kid hold knows
  * (`KIDS_GENRES`), so kids' shows stop airing on grown-up channels.
  *
  * Version 3 (spec 23): the themed, programmed recipes (`CATALOG_V3_RECIPES`), every key, number, band, ceiling and
  * opt-in kept. A lineup moves to it from the next day boundary (the planner keeps today's rules, D1).
+ *
+ * Version 5 (the catalog gaps, #786): every key, number, band, ceiling and opt-in kept, and no rules format or hold
+ * version changes. Cartoons After Dark takes the Animation genre (not Family); Laugh Track leaves out only the genres
+ * that mean "not a sitcom" and Comedy County's twist genres (Comedy County is the channel to watch); the single lanes
+ * of a niche theme carry a lower qualifying bar (`"niche"`: 6 usable hours, 4 titles). Unedited starters take it at
+ * the next boundary, as for any catalog update.
+ *
+ * Trade-off of the Family exclusion: an adult cartoon that reaches Cartoons After Dark through a tag or an anchor (not
+ * the genre) AND carries the Family genre was on it at catalog 4 and is off it at catalog 5. It then falls to another
+ * lane, or to Odds & Ends. That is accepted: Family is the signal that keeps PG family animation, which the grown-up
+ * hold passes, off a channel for grown-ups.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 4;
+const VERSION = 5;
 
 /** The first catalog version whose starters the planner selects by identity (spec 23). */
 const SELECTS_BY_IDENTITY_FROM = 3;

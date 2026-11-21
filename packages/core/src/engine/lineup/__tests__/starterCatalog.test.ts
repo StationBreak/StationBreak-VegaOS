@@ -63,9 +63,9 @@ describe("StarterCatalog", () => {
   it("theCatalogHasSeventyToAHundredRecipes", () => {
     expect(recipes.length).toBeGreaterThanOrEqual(70);
     expect(recipes.length).toBeLessThanOrEqual(100);
-    expect(StarterCatalog.VERSION).toBe(4);
-    expect(StarterCatalog.version).toBe(4);
-    // Catalog 3's recipes are the live ones (catalog 4 changed none).
+    expect(StarterCatalog.VERSION).toBe(5);
+    expect(StarterCatalog.version).toBe(5);
+    // The CATALOG_V3_RECIPES list is the live one (catalog 5 edits it).
     expect(recipes).toEqual(CATALOG_V3_RECIPES);
   });
 

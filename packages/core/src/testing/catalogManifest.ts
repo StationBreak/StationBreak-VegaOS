@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { fnv1a64 } from "../primitives/fnv1a64";
-import type {
-  LeftoversRecipe,
-  Band,
-  Recipe,
-  StarterCatalogView,
+import {
+  QUALIFYING_BAR,
+  type LeftoversRecipe,
+  type Band,
+  type Recipe,
+  type StarterCatalogView,
 } from "../engine/lineup/recipe";
 import type { NameMatcher, Theme } from "../engine/lineup/theme";
 import type { JsonValue } from "../rules/strictJson";
@@ -99,6 +100,12 @@ export function fingerprintOf(recipe: Recipe): string {
   }
   if (recipe.theme !== null) {
     canonical += "theme[" + canonicalOfTheme(recipe.theme) + "]";
+  }
+  // Catalog 5: only a lower bar is written, so a recipe at the standard one keeps its earlier fingerprint. The values
+  // are in it, so changing what the lower bar means needs a newer catalog.
+  if (recipe.qualifyingBar !== "standard") {
+    const bar = QUALIFYING_BAR[recipe.qualifyingBar];
+    canonical += `bar[${bar.usableMs},${bar.titles}]`;
   }
   return hashOf(canonical);
 }

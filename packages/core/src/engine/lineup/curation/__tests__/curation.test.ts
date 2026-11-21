@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import type { QualifyingBar } from "../../recipe";
 import type { ChannelId } from "../../../../model/channelId";
 import {
   titleCapOf,
@@ -473,7 +474,11 @@ describe("Curation", () => {
     expect(titleWeightOf(pool.weights, guest)).toBe(1);
   });
 
-  function statsFor(hours: readonly bigint[], kid = false): ChannelStats {
+  function statsFor(
+    hours: readonly bigint[],
+    kid = false,
+    bar?: QualifyingBar,
+  ): ChannelStats {
     const lib = new Library();
     const titles = hours.map((h) =>
       lib.show(Number(h / HOUR), { genres: ["Kids"], rating: "TV-Y" }),
@@ -481,6 +486,7 @@ describe("Curation", () => {
     const all = lib.itemsOf(titles);
     const c = channel(kid ? "kid-a" : "ch-a", kid ? 10 : 200, ["Kids"], all, {
       kid,
+      bar,
     });
     return Curation.homes(lib.snapshot(), [c]).stats(c.id);
   }
@@ -500,6 +506,29 @@ describe("Curation", () => {
     expect(statsFor(repeatOf(4, 3n * HOUR), true).qualifies).toBe(true);
     expect(statsFor(repeatOf(3, 4n * HOUR), true).qualifies).toBe(false);
     expect(statsFor(repeatOf(4, 2n * HOUR), true).qualifies).toBe(false);
+  });
+
+  // A recipe's own bar (the catalog's single lane of a niche theme) is six usable hours and four titles.
+  it("aNicheRecipeQualifiesOnSixUsableHoursAndFourTitles", () => {
+    const niche = "niche";
+    // 4 titles, 8 hours.
+    expect(statsFor(repeatOf(4, 2n * HOUR), false, niche).qualifies).toBe(true);
+    expect(statsFor(repeatOf(6, 2n * HOUR), false, niche).qualifies).toBe(true);
+    // 3 titles.
+    expect(statsFor(repeatOf(3, 4n * HOUR), false, niche).qualifies).toBe(
+      false,
+    );
+    // 4 hours.
+    expect(statsFor(repeatOf(4, HOUR), false, niche).qualifies).toBe(false);
+    // The share cap counts: 7 hours, a quarter (1.75) at most from a title, is 6.25 usable; 6 hours is 5.
+    expect(
+      statsFor([2n * HOUR, 2n * HOUR, 2n * HOUR, HOUR], false, niche).qualifies,
+    ).toBe(true);
+    expect(
+      statsFor([2n * HOUR, 2n * HOUR, HOUR, HOUR], false, niche).qualifies,
+    ).toBe(false);
+    // The same shelves do not qualify a standard recipe.
+    expect(statsFor(repeatOf(4, 2n * HOUR)).qualifies).toBe(false);
   });
 
   interface World {

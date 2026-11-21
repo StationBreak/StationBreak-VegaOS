@@ -8,7 +8,12 @@ import {
   type Filters,
   type Source,
 } from "../../rules/types";
-import { createRecipe, type Band, type Recipe } from "./recipe";
+import {
+  createRecipe,
+  type Band,
+  type QualifyingBar,
+  type Recipe,
+} from "./recipe";
 import {
   containsMatcher,
   exactMatcher,
@@ -18,7 +23,6 @@ import {
   type FormatPromise,
   type NameMatcher,
 } from "./theme";
-import { TMDB_GENRES } from "./tmdbGenres";
 
 // The catalog-3 recipes (spec 23): a themed, curated version of every starter channel, with the same key, number,
 // band, ceiling and opt-in as catalog version 2. They are the live catalog's recipes (`StarterCatalog` version 3).
@@ -57,11 +61,6 @@ function titles(...matchers: NameMatcher[]): Anchor[] {
 
 function studios(...matchers: NameMatcher[]): Anchor[] {
   return matchers.map((match) => ({ kind: "studio", match }));
-}
-
-/** The TMDB genres, in their order, but the ones named. */
-function genresExcept(...names: string[]): string[] {
-  return [...TMDB_GENRES].filter((genre) => !names.includes(genre));
 }
 
 interface FilterInput {
@@ -108,6 +107,42 @@ const ANIME_EXCLUSIONS: readonly Source[] = [
   ...tags("anime"),
 ];
 
+/**
+ * The genres Comedy County (528) needs one of: the "twist" a comedy takes. Laugh Track (102) leaves them out, so it does
+ * not take Comedy County's titles on ties; Comedy County is the channel to watch when this list changes.
+ */
+const COMEDY_TWIST_GENRES: readonly string[] = [
+  "Crime",
+  "Action",
+  "Mystery",
+  "Fantasy",
+  "Science Fiction",
+  "Music",
+  "Action & Adventure",
+  "Sci-Fi & Fantasy",
+];
+
+/**
+ * The genres Laugh Track leaves out (catalog 5): the ones that mean "not a sitcom" (animation, documentary, reality,
+ * news, talk, soaps) plus `COMEDY_TWIST_GENRES`. Before catalog 5 it left out every TMDB genre but Comedy, Family and
+ * Romance, so a sitcom with one more genre (Drama, Adventure, History, War, Western) had no home. The kids' genre needs
+ * no entry (every grown-up recipe excludes it) and "TV Movie" does nothing under `kind = Episode`.
+ *
+ * Horror and Thriller go beyond the spec's example list (Animation, Documentary, Reality, News, Talk): they are kept out
+ * as a tone, not a form, and are flagged for the owner's sign-off.
+ */
+const NOT_A_SITCOM_GENRES: readonly string[] = [
+  "Animation",
+  "Documentary",
+  "Reality",
+  "News",
+  "Talk",
+  "Soap",
+  "Horror",
+  "Thriller",
+  ...COMEDY_TWIST_GENRES,
+];
+
 interface RecipeArgs {
   readonly band: Band;
   readonly n: number;
@@ -122,6 +157,7 @@ interface RecipeArgs {
   readonly filters?: Filters;
   readonly format?: FormatPromise;
   readonly animeOnly?: boolean;
+  readonly bar?: QualifyingBar;
 }
 
 function exclusionsOf(a: RecipeArgs): readonly Source[] {
@@ -150,6 +186,7 @@ function recipe(a: RecipeArgs): Recipe {
       format: a.format ?? null,
       animeOnly: a.animeOnly ?? false,
     },
+    qualifyingBar: a.bar,
   });
 }
 
@@ -447,7 +484,7 @@ const generalBand: readonly Recipe[] = [
     filters: filters({
       kind: "episode",
       maxRuntime: 35,
-      notGenres: genresExcept("Comedy", "Family", "Romance"),
+      notGenres: NOT_A_SITCOM_GENRES,
     }),
     format: "shortSeries",
   }),
@@ -525,6 +562,7 @@ const generalBand: readonly Recipe[] = [
       ...genres("Reality"),
       ...tags("reality", "reality-tv", "reality tv"),
     ],
+    bar: "niche",
   }),
   recipe({
     band: "general",
@@ -544,6 +582,7 @@ const generalBand: readonly Recipe[] = [
       ...genres("Talk"),
       ...tags("talk show", "chat show", "late night"),
     ],
+    bar: "niche",
   }),
   recipe({
     band: "general",
@@ -552,6 +591,7 @@ const generalBand: readonly Recipe[] = [
     name: "Matinee Tears",
     says: "Long-running soaps with secrets, slaps and plot twists.",
     sources: [...genres("Soap"), ...tags("soap opera", "telenovela")],
+    bar: "niche",
   }),
   recipe({
     band: "general",
@@ -632,6 +672,7 @@ const generalBand: readonly Recipe[] = [
       ...genres("Music"),
       ...tags("concert", "live music", "music documentary", "music video"),
     ],
+    bar: "niche",
   }),
   recipe({
     band: "general",
@@ -801,6 +842,7 @@ const dramaBand: readonly Recipe[] = [
       ...titles(prefixMatcher("M*A*S*H")),
       ...collections(containsMatcher("Top Gun")),
     ],
+    bar: "niche",
   }),
   recipe({
     band: "drama",
@@ -813,6 +855,7 @@ const dramaBand: readonly Recipe[] = [
       ...tags("western", "cowboys", "spaghetti western"),
     ],
     anchors: collections(exactMatcher("Westerns")),
+    bar: "niche",
   }),
   recipe({
     band: "drama",
@@ -939,6 +982,7 @@ const genreBand: readonly Recipe[] = [
       containsMatcher("Evil Dead"),
       containsMatcher("Blair Witch"),
     ),
+    bar: "niche",
   }),
   recipe({
     band: "genre",
@@ -1120,6 +1164,7 @@ const worldBand: readonly Recipe[] = [
     says: "Anime of every stripe, from the bell to bedtime.",
     sources: [...genres("Anime"), ...tags("anime")],
     animeOnly: true,
+    bar: "niche",
   }),
   recipe({
     band: "world",
@@ -1258,7 +1303,10 @@ const premiumBand: readonly Recipe[] = [
     key: "cartoons-after-dark",
     name: "Cartoons After Dark",
     says: "Animation made for adults, with grown-up language.",
-    sources: tags("adult animation", "adult cartoon", "animated sitcom"),
+    sources: [
+      ...genres("Animation"),
+      ...tags("adult animation", "adult cartoon", "animated sitcom"),
+    ],
     anchors: [
       ...studios(
         containsMatcher("Adult Swim"),
@@ -1276,7 +1324,11 @@ const premiumBand: readonly Recipe[] = [
       exactMatcher("FXX"),
       prefixMatcher("FX Productions"),
     ],
-    filters: filters({ genres: ["Animation"] }),
+    // The grown-up hold drops only what is made for kids and passes PG, so a PG animated family film from a studio off
+    // the kid list would come in on the Animation genre: Family stays out. No minimum rating (that would be rules
+    // format 6).
+    filters: filters({ genres: ["Animation"], notGenres: ["Family"] }),
+    bar: "niche",
   }),
   recipe({
     band: "premium",
@@ -1302,16 +1354,7 @@ const premiumBand: readonly Recipe[] = [
     says: "Comedy with a twist of something else.",
     sources: genres("Comedy"),
     filters: filters({
-      genres: [
-        "Crime",
-        "Action",
-        "Mystery",
-        "Fantasy",
-        "Science Fiction",
-        "Music",
-        "Action & Adventure",
-        "Sci-Fi & Fantasy",
-      ],
+      genres: COMEDY_TWIST_GENRES,
       kind: "episode",
       maxRuntime: 35,
       notGenres: ["Animation"],

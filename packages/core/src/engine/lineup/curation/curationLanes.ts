@@ -10,7 +10,7 @@ import {
 } from "../../../model/types";
 import type { Source } from "../../../rules/types";
 import { SourceMatcher } from "../../sourceMatcher";
-import type { Recipe } from "../recipe";
+import type { QualifyingBar, Recipe } from "../recipe";
 import {
   foldMatcherName,
   matcherMatches,
@@ -67,14 +67,22 @@ export interface Lane {
   readonly candMs: bigint;
   readonly kid: boolean;
   readonly guestOnly: boolean;
+  /**
+   * The recipe's qualifying bar. A kid lane still needs only `CurationDefaults.MIN_TITLES_KIDS` titles (see
+   * `Curation.statsOf`), whatever its bar says; a kid recipe always has the standard one.
+   */
+  readonly bar: QualifyingBar;
 }
 
 /** The `Lane` of its parts, with `kid` and `guestOnly` taken from the channel. */
-export function createLane(input: Omit<Lane, "kid" | "guestOnly">): Lane {
+export function createLane(
+  input: Omit<Lane, "kid" | "guestOnly" | "bar">,
+): Lane {
   return {
     ...input,
     kid: input.channel.kid,
     guestOnly: input.channel.recipe.guestOnly,
+    bar: input.channel.recipe.qualifyingBar,
   };
 }
 
