@@ -80,6 +80,7 @@ function snapshotOf(gen: SeededGen): RuleSnapshot {
     tags: someNames(gen),
     studios: [],
     name: null,
+    providerIds: new Map(),
   }));
   // One series is sometimes missing from the map though episodes point to it.
   const held = gen.chance(30) ? series.slice(1) : series;

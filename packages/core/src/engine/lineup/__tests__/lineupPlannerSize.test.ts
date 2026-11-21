@@ -67,6 +67,7 @@ function snapshotOf(library: SyntheticLibrary): RuleSnapshot {
       tags: m.tags,
       studios: [],
       name: null,
+      providerIds: new Map(),
     });
   }
   return {

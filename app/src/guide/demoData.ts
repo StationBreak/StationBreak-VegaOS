@@ -86,6 +86,7 @@ function snapshotOf(library: SyntheticLibrary): {
         tags: m.tags,
         studios: [],
         name: null,
+        providerIds: new Map(),
       });
     }
   }

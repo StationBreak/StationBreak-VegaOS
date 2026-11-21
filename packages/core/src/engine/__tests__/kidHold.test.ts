@@ -482,15 +482,15 @@ describe("KidHold", () => {
     expect(isSeriesMadeForKids(show(null, { genres: ["Drama"] }))).toBe(false);
   });
 
-  it("theVersionIsKidHoldSix", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
+  it("theVersionIsKidHoldSeven", () => {
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-7");
   });
 
   // --- the frozen manifest ---
 
   // A change to either list is a new version name: the hold's behaviour is versioned by it.
   it("theManifestIsFrozenUnderItsVersionName", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-7");
     expect(KIDS_GENRES).toEqual([
       "Children",
       "Children's",
@@ -600,8 +600,8 @@ describe("KidHold", () => {
 
   // The signal's lists are frozen under both hold versions: a change is a new version name of each.
   it("theAnimatedFamilyListsAreFrozenUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-5");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-7");
+    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-6");
     expect(GENRE_ANIMATION).toBe("animation");
     expect(GENRE_FAMILY).toBe("family");
     expect(ANIMATED_FAMILY_RATINGS).toEqual(
@@ -614,13 +614,13 @@ describe("KidHold", () => {
   it("theHoldVersionNamesMoveTogether", () => {
     expect(
       new Map([[KID_HOLD_VERSION_NAME, GROWN_UP_HOLD_VERSION_NAME]]),
-    ).toEqual(new Map([["kid-hold-6", "grown-up-hold-5"]]));
+    ).toEqual(new Map([["kid-hold-7", "grown-up-hold-6"]]));
   });
 
   // The gate's behaviour is pinned under both version names: a change to any vector is a new version of each hold.
   it("theGrownUpGateIsPinnedUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-5");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-7");
+    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-6");
     const animated = ["Animation", "Family"];
     const drops = new Map<string, [RuleItem, boolean]>([
       ["G animated family", [film("G", { genres: animated }), true]],

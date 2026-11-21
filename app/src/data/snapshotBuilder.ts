@@ -14,6 +14,7 @@ import {
   type ScheduleItem,
   type SeriesInfo,
 } from "@stationbreak/core/src/model/types";
+import { PROVIDER_ID_KEYS_ENGINE } from "@stationbreak/core/src/engine/providerIdKeys";
 
 // Turns what the server sent into the engine's `RuleSnapshot`, as the reference does
 // (`data/library/.../ScheduleInputs.kt`, `RuleItemMapper` and `RuleInputs`): which items are usable, in canonical-ID
@@ -194,6 +195,12 @@ export function buildSnapshot(input: SnapshotInput): BuiltSnapshot {
       tags: info.tags,
       studios: info.studios,
       name: info.name,
+      // Only the keys the engine reads (the kid hold's bump list, ADR-0029); the rest stay on the client's page.
+      providerIds: new Map(
+        [...info.providerIds].filter(([key]) =>
+          PROVIDER_ID_KEYS_ENGINE.has(key),
+        ),
+      ),
     });
   }
 

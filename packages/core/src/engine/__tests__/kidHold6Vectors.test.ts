@@ -32,6 +32,7 @@ interface SeriesRow {
   readonly genres?: readonly string[];
   readonly tags?: readonly string[];
   readonly studios?: readonly string[];
+  readonly providerIds?: Readonly<Record<string, string>>;
 }
 
 interface VectorRow {
@@ -50,16 +51,16 @@ interface VectorRow {
   readonly seriesRating?: string | null;
 }
 
+// kid-hold-7.json has the same shape and only 'tier' rows, so every section is optional.
 interface KidHold6VectorFile {
-  readonly ratingMap: readonly VectorRow[];
-  readonly tier: readonly VectorRow[];
-  readonly passesKidCeiling: readonly VectorRow[];
-  readonly customCeiling: readonly VectorRow[];
+  readonly ratingMap?: readonly VectorRow[];
+  readonly tier?: readonly VectorRow[];
+  readonly passesKidCeiling?: readonly VectorRow[];
+  readonly customCeiling?: readonly VectorRow[];
 }
 
 const showId = idOf(0x600);
 const MIN_ROWS = 100;
-const file = loadVectorFile<KidHold6VectorFile>("kid-hold-6.json");
 
 function flag(value: boolean | string | undefined): boolean {
   return typeof value === "boolean" ? value : String(value) === "true";
@@ -89,6 +90,7 @@ function entryOf(row: VectorRow): [RuleItem, RuleSeries | null] {
           genres: s.genres ?? [],
           tags: s.tags ?? [],
           studios: s.studios ?? [],
+          providerIds: s.providerIds ?? {},
         }),
       ];
     }
@@ -119,39 +121,55 @@ function customCeilingPasses(row: VectorRow): boolean {
   return evaluatePool(channel, library, policy).items.length > 0;
 }
 
-describe("KidHold6 vector", () => {
-  it.each(file.ratingMap)("ratingMap: [$rating]", (row) => {
-    expect(ratingLevelOf(row.rating ?? null)).toBe(row.level ?? null);
-  });
+function check(fileName: string, minRows: number): void {
+  const file = loadVectorFile<KidHold6VectorFile>(fileName);
+  const ratingMap = file.ratingMap ?? [];
+  const tiers = file.tier ?? [];
+  const ceilings = file.passesKidCeiling ?? [];
+  const custom = file.customCeiling ?? [];
 
-  it.each(file.tier)("tier: $name", (row) => {
-    const [entry, show] = entryOf(row);
-    const tier = ratingTierOf(entry, show);
-    expect(tier).toBe(row.tier);
-    expect(admits(entry, show)).toBe(tier === "kids");
-    expect(dropsFromGrownUp(entry, show)).toBe(tier === "kids");
-  });
+  describe(`${fileName} vector`, () => {
+    // `it.each` refuses an empty table, and kid-hold-7.json has only 'tier' rows.
+    if (ratingMap.length > 0) {
+      it.each(ratingMap)("ratingMap: [$rating]", (row) => {
+        expect(ratingLevelOf(row.rating ?? null)).toBe(row.level ?? null);
+      });
+    }
 
-  it.each(file.passesKidCeiling)("passesKidCeiling: $name", (row) => {
-    const film = movie(idOf(1), {
-      rating: row.rating ?? null,
-      genres: ["Kids"],
+    it.each(tiers)("tier: $name", (row) => {
+      const [entry, show] = entryOf(row);
+      const tier = ratingTierOf(entry, show);
+      expect(tier).toBe(row.tier);
+      expect(admits(entry, show)).toBe(tier === "kids");
+      expect(dropsFromGrownUp(entry, show)).toBe(tier === "kids");
     });
-    expect(passesKidCeiling(film, null, row.ceiling ?? null)).toBe(
-      flag(row.passes),
-    );
-  });
 
-  it.each(file.customCeiling)("customCeiling: $name", (row) => {
-    expect(customCeilingPasses(row)).toBe(flag(row.passes));
-  });
+    if (ceilings.length > 0) {
+      it.each(ceilings)("passesKidCeiling: $name", (row) => {
+        const film = movie(idOf(1), {
+          rating: row.rating ?? null,
+          genres: ["Kids"],
+        });
+        expect(passesKidCeiling(film, null, row.ceiling ?? null)).toBe(
+          flag(row.passes),
+        );
+      });
+    }
 
-  it("theVectorHasRows", () => {
-    const rows =
-      file.ratingMap.length +
-      file.tier.length +
-      file.passesKidCeiling.length +
-      file.customCeiling.length;
-    expect(rows).toBeGreaterThanOrEqual(MIN_ROWS);
+    if (custom.length > 0) {
+      it.each(custom)("customCeiling: $name", (row) => {
+        expect(customCeilingPasses(row)).toBe(flag(row.passes));
+      });
+    }
+
+    it("theVectorHasRows", () => {
+      const rows =
+        ratingMap.length + tiers.length + ceilings.length + custom.length;
+      expect(rows).toBeGreaterThanOrEqual(minRows);
+    });
   });
-});
+}
+
+check("kid-hold-6.json", MIN_ROWS);
+// kid-hold-7.json is a delta of 'tier' rows on kid-hold-6.json (ADR-0029); kid-hold-7 passes both.
+check("kid-hold-7.json", 30);

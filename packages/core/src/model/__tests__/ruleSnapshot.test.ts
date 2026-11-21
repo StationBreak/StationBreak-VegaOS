@@ -79,6 +79,7 @@ function series(
     tags: [],
     studios: o.studios ?? [],
     name: o.name ?? null,
+    providerIds: new Map(),
   };
 }
 
