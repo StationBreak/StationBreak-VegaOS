@@ -28,11 +28,17 @@ import {
  * the genre) AND carries the Family genre was on it at catalog 4 and is off it at catalog 5. It then falls to another
  * lane, or to Odds & Ends. That is accepted: Family is the signal that keeps PG family animation, which the grown-up
  * hold passes, off a channel for grown-ups.
+ *
+ * Version 6 (the kids recipes stop copying Saturday Morning, #591): every key, number, band and opt-in kept, no rules
+ * format or hold version changes. Once Upon drops Fantasy, Backyard Fort and Giggle Garage drop the Kids genre and the
+ * `children` tag, Robot Factory drops the Kids genre, Little Spirits drops Animation, Little Farm adds the Preschool and
+ * Pre-school genres, and Small Sleuths' ceiling goes from PG to TV-Y7 (still kid-safe, so `EVER_KID_SAFE_KEYS` holds it).
+ * Unedited starters take it at the next boundary, as for any catalog update.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 5;
+const VERSION = 6;
 
 /** The first catalog version whose starters the planner selects by identity (spec 23). */
 const SELECTS_BY_IDENTITY_FROM = 3;

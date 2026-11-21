@@ -38,6 +38,28 @@ const animeOnlyKeys = new Set([
 
 const HEX = 16;
 
+// Catalog 6 (#591): Small Sleuths' ceiling drops from PG to TV-Y7 (still kid-safe), and Little Farm takes the preschool
+// genres. The guards of catalog 3 against catalog 2 allow exactly these.
+const CEILINGS_LOWERED_AT_6: ReadonlyMap<string, string> = new Map([
+  ["small-sleuths", "TV-Y7"],
+]);
+const GENRES_GAINED_AT_6: ReadonlyMap<string, readonly Source[]> = new Map([
+  [
+    "little-farm",
+    [
+      { kind: "genre", name: "Preschool", extras: NO_EXTRAS },
+      { kind: "genre", name: "Pre-school", extras: NO_EXTRAS },
+    ],
+  ],
+]);
+
+// Not TMDB genres: anime, and the preschool shelf scrapers file under their own genre (Little Farm, #591).
+const SCRAPER_GENRES: ReadonlySet<string> = new Set([
+  "Anime",
+  "Preschool",
+  "Pre-school",
+]);
+
 function recipe(key: string): Recipe {
   const found = v3.find((r) => r.key === key);
   if (found === undefined) throw new Error(`no recipe ${key}`);
@@ -224,7 +246,7 @@ describe("CatalogV3", () => {
         expect({
           key: r.key,
           name,
-          ok: TMDB_GENRES.has(name) || name === "Anime",
+          ok: TMDB_GENRES.has(name) || SCRAPER_GENRES.has(name),
         }).toEqual({ key: r.key, name, ok: true });
       }
     }
@@ -417,7 +439,7 @@ describe("CatalogV3", () => {
       });
       expect({ key: now.key, maxRating: now.maxRating }).toEqual({
         key: now.key,
-        maxRating: old?.maxRating,
+        maxRating: CEILINGS_LOWERED_AT_6.get(now.key) ?? old?.maxRating,
       });
       expect({ key: now.key, optIn: now.optIn }).toEqual({
         key: now.key,
@@ -474,14 +496,17 @@ describe("CatalogV3", () => {
       expect(old).toHaveLength(1);
       expect({ key: now.key, maxRating: now.maxRating }).toEqual({
         key: now.key,
-        maxRating: old[0].maxRating,
+        maxRating: CEILINGS_LOWERED_AT_6.get(now.key) ?? old[0].maxRating,
       });
       expect({
         key: now.key,
         themeStudios: themeOf(now).themeStudios,
       }).toEqual({ key: now.key, themeStudios: [] });
-      // No kid recipe gains a genre source its live recipe did not have.
-      const oldGenres = old[0].sources.filter((s) => s.kind === "genre");
+      // No kid recipe gains a genre source its live recipe did not have (but Little Farm at catalog 6, #591).
+      const oldGenres = [
+        ...old[0].sources.filter((s) => s.kind === "genre"),
+        ...(GENRES_GAINED_AT_6.get(now.key) ?? []),
+      ];
       for (const g of now.sources.filter((s) => s.kind === "genre")) {
         expect({
           key: now.key,
