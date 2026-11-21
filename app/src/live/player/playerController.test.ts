@@ -130,6 +130,7 @@ function setup(
   const engines: FakeEngine[] = [];
   const drawn: (FakePlayer | null)[] = [];
   const errors: PlayerErrorKind[] = [];
+  const focus: string[] = [];
   let plays = 0;
   let engineThrows = false;
   const config: FakeConfig = {
@@ -163,6 +164,7 @@ function setup(
       log.push(player === null ? "onPlayer null" : `onPlayer p${player.id}`);
     },
     onError: (kind) => errors.push(kind),
+    onAudioFocus: (event) => focus.push(event),
     onPlaying: () => {
       plays += 1;
     },
@@ -185,6 +187,7 @@ function setup(
     engines,
     drawn,
     errors,
+    focus,
     plays: () => plays,
     breakEngine: (broken: boolean) => {
       engineThrows = broken;
@@ -302,6 +305,49 @@ describe("PlayerController", () => {
     expect(failing.errors).toEqual(["player"]);
     expect(failing.engines).toEqual([]);
     expect(failing.drawn).toEqual([]);
+  });
+
+  describe("audio focus (#199)", () => {
+    it("reports the player's audiofocus events as paused, granted and lost, in order", async () => {
+      const t = setup();
+      t.controller.start(t.target());
+      await settle();
+      t.players[0].emit("audiofocuspaused");
+      t.players[0].emit("audiofocusgranted");
+      t.players[0].emit("audiofocuslost");
+      expect(t.focus).toEqual(["paused", "granted", "lost"]);
+    });
+
+    it("takes the listeners back on stop and reports nothing after it", async () => {
+      const t = setup();
+      t.controller.start(t.target());
+      await settle();
+      const player = t.players[0];
+      await t.controller.stop();
+      expect(player.listenerCount()).toBe(0);
+      player.emit("audiofocuslost");
+      expect(t.focus).toEqual([]);
+    });
+
+    it("reports nothing from a player the next tune has replaced", async () => {
+      const t = setup();
+      t.controller.start(t.target());
+      await settle();
+      const old = t.players[0];
+      t.controller.start(t.target());
+      await settle();
+      old.emit("audiofocuslost");
+      expect(t.focus).toEqual([]);
+      t.players[1].emit("audiofocuslost");
+      expect(t.focus).toEqual(["lost"]);
+    });
+
+    it("an app that gives no handler still works", async () => {
+      const t = setup();
+      t.controller.start(t.target());
+      await settle();
+      expect(() => t.players[0].emit("audiofocuslost")).not.toThrow();
+    });
   });
 
   it("on stop, removes the listeners, hides the player, pauses, destroys the engine, then deinitialises", async () => {
