@@ -1,3 +1,6 @@
+// This file is a module (it exports nothing, but the empty export keeps `__dirname` below out of the global scope).
+export {};
+
 // Node's `fs` and `path` are used through `requireActual`, so the app's type-check does not pull in Node's globals.
 declare const __dirname: string;
 interface Dirent {

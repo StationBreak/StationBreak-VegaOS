@@ -240,12 +240,22 @@ describe("KidStatus", () => {
   });
 
   it("aFamilyNumberedChannelIsNoKidChannelUnlessItsKeyIsAKidKey", () => {
-    expect(isKidChannel(starter("once-upon", 36))).toBe(false);
-    expect(isKidChannel(starter("prime-time-pals", 60))).toBe(false);
-    expect(isKidChannel(starter("little-farm", 2))).toBe(true);
+    // The rules are any rules: only the key and the number matter here (the key's own recipe is a kid one in General).
+    const keyed = (key: string, number: number) =>
+      channel(
+        number,
+        starterSource({
+          recipeKey: key,
+          edited: false,
+          rules: rulesOf("alpha"),
+        }),
+      );
+    expect(isKidChannel(keyed("once-upon", 36))).toBe(false);
+    expect(isKidChannel(keyed("prime-time-pals", 60))).toBe(false);
+    expect(isKidChannel(keyed("little-farm", 2))).toBe(true);
     // Kept outside the Kids band by number, still kids-only.
-    expect(isKidChannel(starter("tall-tales-club", 72))).toBe(true);
-    expect(isKidChannel(starter("lights-out", 44))).toBe(true);
+    expect(isKidChannel(keyed("tall-tales-club", 72))).toBe(true);
+    expect(isKidChannel(keyed("lights-out", 44))).toBe(true);
     expect(isKidChannel(channel(20, customSource(rulesOf("alpha"))))).toBe(
       true,
     );
