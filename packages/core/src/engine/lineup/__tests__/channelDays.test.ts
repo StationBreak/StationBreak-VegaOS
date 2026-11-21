@@ -292,6 +292,22 @@ describe("Ceilings", () => {
     ).toBe("R");
   });
 
+  // A deliberate divergence from the reference (#221, #222): before catalog 8 a custom channel numbered 34 to 99 was a kid
+  // channel by number. The port stores none, but one in that range is still held to PG until CatalogRenumbering ports.
+  it("holdsACustomChannelNumberedWhereTheKidsBandWasToPg", () => {
+    for (const n of [34, 50, 99]) {
+      expect({
+        n,
+        ceiling: ceilings.of(custom(`custom:${n}`, n, rules("Comedy", "R"))),
+      }).toEqual({ n, ceiling: "PG" });
+    }
+    expect(ceilings.of(custom("custom:o", 50, rules("Comedy", "G")))).toBe("G");
+    // Outside 34 to 99 a custom channel keeps what it stored.
+    expect(ceilings.of(custom("custom:g", 100, rules("Comedy", "R")))).toBe(
+      "R",
+    );
+  });
+
   it("takesALeftoversChannelsCeilingFromTheCatalog", () => {
     expect(ceilings.of(leftovers("kids-odds-and-ends", 99))).toBe("PG");
     expect(ceilings.of(leftovers("odds-and-ends", 199))).toBeNull();

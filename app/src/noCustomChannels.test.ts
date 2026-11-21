@@ -21,37 +21,72 @@ const path = jest.requireActual<{
 // CatalogRenumbering (the reference's move of installed lineups onto the young-band numbers; the old Kids band 1 to 99
 // is Kids, Family and Teen now). This test fails the moment the app starts to create or store one, so that step is not
 // skipped by accident.
-describe("custom channels (issue #222)", () => {
-  it("nothing in the app creates a custom channel", () => {
-    const files: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          if (entry.name !== "vendor" && entry.name !== "node_modules") {
-            walk(full);
-          }
-        } else if (
-          /\.(ts|tsx)$/.test(entry.name) &&
-          !/\.test\./.test(entry.name) &&
-          !/\.d\.ts$/.test(entry.name)
-        ) {
-          files.push(full);
+const WHY =
+  "Custom channels and stored lineups need CatalogRenumbering first (issue #222).";
+
+// The app's own source: no tests, no vendored code, no type declarations.
+function appSources(): string[] {
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "vendor" && entry.name !== "node_modules") {
+          walk(full);
         }
+      } else if (
+        /\.(ts|tsx)$/.test(entry.name) &&
+        !/\.test\./.test(entry.name) &&
+        !/\.d\.ts$/.test(entry.name)
+      ) {
+        files.push(full);
       }
-    };
-    walk(__dirname);
-    expect(files.length).toBeGreaterThan(60);
-    const banned = /\baddCustom\b|\bcustomSource\b/;
-    const offenders = files
-      .filter((file) => banned.test(fs.readFileSync(file, "utf8")))
-      .map((file) => path.relative(__dirname, file));
+    }
+  };
+  walk(__dirname);
+  expect(files.length).toBeGreaterThan(60);
+  return files;
+}
+
+function filesMatching(files: readonly string[], pattern: RegExp): string[] {
+  return files
+    .filter((file) => pattern.test(fs.readFileSync(file, "utf8")))
+    .map((file) => path.relative(__dirname, file))
+    .sort();
+}
+
+describe("custom channels (issue #222)", () => {
+  // addCustomEdit, replaceCustomEdit and the edit kinds, whatever the suffix: `\baddCustom\b` would miss the factory.
+  it("nothing in the app creates or replaces a custom channel", () => {
+    const banned = /\baddCustom\w*|\breplaceCustom\w*|\bcustomSource\b/;
     expect({
-      offenders,
-      why: "Custom channels and stored lineups need CatalogRenumbering first (issue #222).",
-    }).toEqual({
-      offenders: [],
-      why: "Custom channels and stored lineups need CatalogRenumbering first (issue #222).",
-    });
+      offenders: filesMatching(appSources(), banned),
+      why: WHY,
+    }).toEqual({ offenders: [], why: WHY });
+  });
+
+  // A custom channel's kind written out. guide/channelBox.ts names it only to describe a row it is given (a UI file that
+  // shows the kind of an existing channel, and builds none), so it is the one allowed place; any other file is new.
+  it("the custom kind appears only where a row is described", () => {
+    expect({
+      offenders: filesMatching(appSources(), /kind:\s*["']custom["']/),
+      why: WHY,
+    }).toEqual({ offenders: ["guide/channelBox.ts"], why: WHY });
+  });
+
+  // The persisted set stays exactly the known stores: the session (keystore), the device id, the channel choices and the
+  // track choices (and the store wrapper they share). A new write is a new place a lineup or a channel could be stored.
+  it("nothing but the known stores writes to storage", () => {
+    const known = [
+      "channels/choicesStore.ts",
+      "keystore/keystoreSessionStore.ts",
+      "session/deviceIdStore.ts",
+      "storage/deviceStore.ts",
+      "tracks/deviceTrackChoiceStore.ts",
+    ];
+    expect({
+      writers: filesMatching(appSources(), /\bsetItem\b/),
+      why: WHY,
+    }).toEqual({ writers: known, why: WHY });
   });
 });
