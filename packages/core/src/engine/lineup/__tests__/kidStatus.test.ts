@@ -22,7 +22,13 @@ import {
   type LineupChannel,
 } from "../lineup";
 import { createLineupDay, lineupDayStartingAt } from "../lineupDay";
-import { basePolicyOf, policyOfChannel, policyOfRecipe } from "../kidStatus";
+import {
+  basePolicyOf,
+  isKidChannel,
+  isKidRecipe,
+  policyOfChannel,
+  policyOfRecipe,
+} from "../kidStatus";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
 
@@ -198,5 +204,63 @@ describe("KidStatus", () => {
         ids: [idOf(2)],
       });
     }
+  });
+
+  // Catalog 8 (#1002): four ex-kids recipes are Family recipes now. Still held to PG (ever kid-safe), but not kid channels.
+  it("aRecipeThatMovedToFamilyIsNoKidRecipeButKidsOnlyOnesStayKid", () => {
+    const recipe = (key: string) => {
+      const found = StarterCatalog.recipe(key);
+      if (found === null) throw new Error(`no recipe ${key}`);
+      return found;
+    };
+    for (const key of StarterCatalog.KIDS_KEYS_NOW_FAMILY) {
+      expect({ key, kid: isKidRecipe(recipe(key)) }).toEqual({
+        key,
+        kid: false,
+      });
+      expect(policyOfRecipe(recipe(key))).toBe(POOL_GROWN_UP);
+      expect(StarterCatalog.EVER_KID_SAFE_KEYS.has(key)).toBe(true);
+    }
+    // The Kids band, and the three kids recipes kept outside it by number (until #995 and #996).
+    for (const key of [
+      "little-farm",
+      "small-sleuths",
+      "lights-out",
+      "tall-tales-club",
+      "tiny-chefs",
+    ]) {
+      expect({ key, kid: isKidRecipe(recipe(key)) }).toEqual({
+        key,
+        kid: true,
+      });
+      expect(policyOfRecipe(recipe(key))).toBe(POOL_KIDS_ONLY);
+    }
+    // A family recipe that is new at catalog 8 is not a kid recipe either.
+    expect(isKidRecipe(recipe("prime-time-pals"))).toBe(false);
+  });
+
+  it("aFamilyNumberedChannelIsNoKidChannelUnlessItsKeyIsAKidKey", () => {
+    // The rules are any rules: only the key and the number matter here (the key's own recipe is a kid one in General).
+    const keyed = (key: string, number: number) =>
+      channel(
+        number,
+        starterSource({
+          recipeKey: key,
+          edited: false,
+          rules: rulesOf("alpha"),
+        }),
+      );
+    expect(isKidChannel(keyed("once-upon", 36))).toBe(false);
+    expect(isKidChannel(keyed("prime-time-pals", 60))).toBe(false);
+    expect(isKidChannel(keyed("little-farm", 2))).toBe(true);
+    // Kept outside the Kids band by number, still kids-only.
+    expect(isKidChannel(keyed("tall-tales-club", 72))).toBe(true);
+    expect(isKidChannel(keyed("lights-out", 44))).toBe(true);
+    expect(isKidChannel(channel(20, customSource(rulesOf("alpha"))))).toBe(
+      true,
+    );
+    expect(isKidChannel(channel(40, customSource(rulesOf("alpha"))))).toBe(
+      false,
+    );
   });
 });

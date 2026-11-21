@@ -93,22 +93,33 @@ function isKidLeftoversOn(channel: LineupChannel): boolean {
   );
 }
 
-/** A kid recipe: in the Kids band, or a key that was ever kid-safe. */
+/**
+ * A kid recipe: kids-only (the Kids band, or one of the kids recipes kept outside it), or a key that was ever kid-safe and
+ * is not a Family recipe now.
+ */
 export function isKidRecipe(recipe: Recipe): boolean {
-  const everKidSafe = StarterCatalog.EVER_KID_SAFE_KEYS.has(recipe.key);
-  return recipe.band === "kids" || everKidSafe;
+  return recipe.kidSafe || isKidKey(recipe.key);
+}
+
+// Ever kid-safe, and not one of the keys that moved to the Family band at catalog 8.
+function isKidKey(key: string): boolean {
+  return (
+    StarterCatalog.EVER_KID_SAFE_KEYS.has(key) &&
+    !StarterCatalog.KIDS_KEYS_NOW_FAMILY.has(key)
+  );
 }
 
 /** A kid channel: numbered in the Kids band, or a key that was ever kid-safe (whatever its number or edit). */
 export function isKidChannel(channel: LineupChannel): boolean {
   const number = channelNumber(channel);
+  // By number (the Kids band, 1 to 33) or by key. Before catalog 8 the Kids band was 1 to 99, so a custom channel or a stored
+  // lineup numbered 34 to 99 was a kid channel by number. The port stores no lineup and creates no custom channel, so none
+  // exists; before either does, CatalogRenumbering must move them (issue #222, guarded by app/src/noCustomChannels.test.ts).
   const inKidsBand = number !== null && inRange(BAND_NUMBERS.kids, number);
   const source = channel.source;
   const key =
     source.kind === "starter" || source.kind === "leftovers"
       ? source.recipeKey
       : null;
-  return (
-    inKidsBand || (key !== null && StarterCatalog.EVER_KID_SAFE_KEYS.has(key))
-  );
+  return inKidsBand || (key !== null && isKidKey(key));
 }

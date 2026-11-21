@@ -565,7 +565,7 @@ describe("the copy", () => {
   });
 
   it("says what a refused key left undone", () => {
-    expect(kidsBandText()).toBe("Numbers 1 to 99 are for kids channels.");
+    expect(kidsBandText()).toBe("Numbers 1 to 33 are for kids channels.");
     expect(lastOnText()).toBe("At least one channel stays on.");
     expect(noNumberText()).toBe("There is no free number for this channel.");
     expect(failedText()).toBe("Something went wrong. Nothing was changed.");
@@ -975,7 +975,7 @@ describe("channelsKey changing a number", () => {
       5,
     );
     expect(asked.effects).toEqual([]);
-    expect(asked.screen.message).toBe("Numbers 1 to 99 are for kids channels.");
+    expect(asked.screen.message).toBe("Numbers 1 to 33 are for kids channels.");
     expect(asked.screen.panel).toBeNull();
     expect(rowOfScreen(asked.screen, "leftovers:one").number).toBe(100);
   });

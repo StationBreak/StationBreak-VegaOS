@@ -2,6 +2,7 @@
 import { fnv1a64 } from "../primitives/fnv1a64";
 import {
   QUALIFYING_BAR,
+  bandOf,
   type LeftoversRecipe,
   type Band,
   type Recipe,
@@ -120,15 +121,21 @@ export function manifestProblems(
   manifest: CatalogManifest,
 ): string[] {
   const problems: string[] = [];
+  const shippedRecipes = new Map(
+    [...manifest.recipes].map(([key, shipped]): [string, ManifestRecipe] => [
+      key,
+      inTodaysBands(shipped, manifest.version),
+    ]),
+  );
   const recipes = new Map(catalog.recipes.map((r) => [r.key, r]));
   const leftovers = new Map(catalog.leftovers.map((l) => [l.key, l]));
-  for (const [key, shipped] of manifest.recipes) {
+  for (const [key, shipped] of shippedRecipes) {
     const recipe = recipes.get(key);
     if (recipe === undefined) {
       problems.push(...retirementProblems(catalog, key, shipped.number));
     } else if (
-      recipe.number !== shipped.number ||
-      recipe.band !== shipped.band
+      (recipe.number !== shipped.number || recipe.band !== shipped.band) &&
+      !waived(catalog, manifest, key, recipe.number)
     ) {
       problems.push(
         `${key} moved from ${shipped.number} (${shipped.band}) to ${recipe.number} (${recipe.band})`,
@@ -139,7 +146,10 @@ export function manifestProblems(
     const recipe = leftovers.get(key);
     if (recipe === undefined) {
       problems.push(...retirementProblems(catalog, key, shipped.number));
-    } else if (recipe.number !== shipped.number) {
+    } else if (
+      recipe.number !== shipped.number &&
+      !waived(catalog, manifest, key, recipe.number)
+    ) {
       problems.push(
         `leftovers ${key} moved from ${shipped.number} to ${recipe.number}`,
       );
@@ -152,8 +162,8 @@ export function manifestProblems(
         manifestRecipeOf(r),
       ]),
     );
-    const changed = [...new Set([...now.keys(), ...manifest.recipes.keys()])]
-      .filter((k) => !manifestRecipeEquals(now.get(k), manifest.recipes.get(k)))
+    const changed = [...new Set([...now.keys(), ...shippedRecipes.keys()])]
+      .filter((k) => !manifestRecipeEquals(now.get(k), shippedRecipes.get(k)))
       .sort(compareText);
     if (changed.length > 0) {
       problems.push(
@@ -186,6 +196,57 @@ export function manifestProblems(
     }
   }
   return problems;
+}
+
+/**
+ * The one owner-approved exception to "a shipped number never changes" (pre-release only, #1002, see `starterCatalog.ts`):
+ * the keys catalog 8 moved, with the number each took. A catalog at version 8 or later may have these keys at these numbers
+ * (and in their new bands) against any earlier manifest; any other move still fails. The never-reuse rule resumes after v1.
+ */
+export const NUMBERS_WAIVED_AT_8: ReadonlyMap<string, number> = new Map([
+  ["little-farm", 2],
+  ["sing-along-station", 4],
+  ["saturday-morning", 6],
+  ["backyard-fort", 8],
+  ["critter-channel", 10],
+  ["robot-factory", 12],
+  ["hey-science", 14],
+  ["pocket-heroes", 16],
+  ["flipbook", 18],
+  ["snowglobe", 20],
+  ["giggle-garage", 22],
+  ["wheels-and-whistles", 24],
+  ["small-sleuths", 26],
+  ["once-upon", 36],
+  ["rainy-day-matinee", 39],
+  ["little-spirits", 42],
+  ["spooky-sleepover", 45],
+  ["kids-odds-and-ends", 33],
+]);
+
+function waived(
+  catalog: StarterCatalogView,
+  manifest: CatalogManifest,
+  key: string,
+  number: number,
+): boolean {
+  return (
+    manifest.version < 8 &&
+    catalog.version >= 8 &&
+    NUMBERS_WAIVED_AT_8.get(key) === number
+  );
+}
+
+// The Kids band was 1 to 99 before catalog 8; a manifest of an earlier version says kids for every number in it, and the
+// number tells the band it is in today (kids, family or teen). Manifests are never edited, so this reads them.
+function inTodaysBands(
+  shipped: ManifestRecipe,
+  version: number,
+): ManifestRecipe {
+  if (version >= 8 || shipped.band !== "kids") return shipped;
+  const band = bandOf(shipped.number);
+  if (band === null) throw new Error("Required value was null.");
+  return { ...shipped, band };
 }
 
 function retirementProblems(

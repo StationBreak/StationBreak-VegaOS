@@ -68,7 +68,12 @@ import {
   type LineupDay,
 } from "./lineupDay";
 import { householdFor, rulesFor } from "./lineupRoll";
-import type { LeftoversRecipe, Recipe, StarterCatalogView } from "./recipe";
+import {
+  BAND_NUMBERS,
+  type LeftoversRecipe,
+  type Recipe,
+  type StarterCatalogView,
+} from "./recipe";
 import { RecipeResolver } from "./recipeResolver";
 import { StarterCatalog } from "./starterCatalog";
 
@@ -424,6 +429,26 @@ function lineupDayOf(settings: SchedulerSettings, atMs: bigint): LineupDay {
 /** The most a kids' channel may air: the Kids band's maximum. */
 const KIDS_MAX_RATING = "PG";
 
+// A kid channel, or a Family channel that was kid-safe before catalog 8 (an ever-kid-safe key): held to PG always.
+//
+// Also a custom channel numbered 34 to 99: before catalog 8 that was the Kids band, so such a channel was a kid channel by
+// number. A deliberate divergence from the reference, narrowing only (#222): the port stores no custom channel today, and
+// this belt-and-braces line can be deleted when CatalogRenumbering ports and moves them.
+function isPgCapped(channel: LineupChannel): boolean {
+  if (isKidChannel(channel)) return true;
+  const source = channel.source;
+  if (source.kind === "starter") {
+    return StarterCatalog.EVER_KID_SAFE_KEYS.has(source.recipeKey);
+  }
+  const number = channelNumber(channel);
+  return (
+    source.kind === "custom" &&
+    number !== null &&
+    number >= BAND_NUMBERS.family.first &&
+    number <= BAND_NUMBERS.teen.last
+  );
+}
+
 /**
  * The rating ceiling a channel is scheduled under, which never comes from the stored lineup alone (`Ceilings.kt`). A
  * leftovers channel takes the catalog's ceiling while its key is in the catalog; an unedited starter of a kid-safe
@@ -439,9 +464,7 @@ export class Ceilings {
   /** The ceiling `channel` is scheduled under, or null for none. */
   of(channel: LineupChannel): string | null {
     const stored = this.storedCeiling(channel.source);
-    return isKidChannel(channel) && !atMostPg(stored)
-      ? KIDS_MAX_RATING
-      : stored;
+    return isPgCapped(channel) && !atMostPg(stored) ? KIDS_MAX_RATING : stored;
   }
 
   private storedCeiling(source: ChannelSource): string | null {

@@ -34,11 +34,29 @@ import {
  * `children` tag, Robot Factory drops the Kids genre, Little Spirits drops Animation, Little Farm adds the Preschool and
  * Pre-school genres, and Small Sleuths' ceiling goes from PG to TV-Y7 (still kid-safe, so `EVER_KID_SAFE_KEYS` holds it).
  * Unedited starters take it at the next boundary, as for any catalog update.
+ *
+ * Version 8 (the young bands, #1002, ADR-0030): Kids 1 to 33, Family 34 to 66, Teen 67 to 99, each ending in its own
+ * Odds & Ends (33, 66, 99). Thirteen kids channels take new Kids numbers; Once Upon, Rainy Day Matinee, Little Spirits and
+ * Spooky Sleepover move to Family (PG ceiling, no longer kids-only, still held to PG by `EVER_KID_SAFE_KEYS`); Kids' Odds &
+ * Ends moves from 99 to 33 and keeps a kid ceiling (PG); Family and Teen leftovers cap at PG and TV-14. New: Big Screen
+ * Toons, Popcorn Matinee, Starship Sunday, Prime Time Pals (Family), Homeroom, Mask & Mantle, Level Up, Popcorn Epic,
+ * Nervous Laughter (Teen). Lights Out, Tall Tales Club and Tiny Chefs keep their numbers (44, 72, 80) and stay kids-only
+ * until #995 and #996 merge or cut them. Little Spirits becomes anime-only (a Family channel that is not drops anime). No
+ * rules format or hold version changes.
+ *
+ * NEVER-REUSE WAIVER (owner-approved, pre-release only): the rule above, a shipped key or number never changes and is
+ * never reused, is waived once, for the renumbering of version 8 ("bypass the veto, this is a pre release change", owner,
+ * 2026-11-19). The waiver covers only this move; the rule resumes after v1 and applies to version 8's numbers as shipped.
+ * An installed lineup takes the new numbers at the next refresh (the renumbering is a separate port step); the frozen
+ * manifests V1 to V7 stay as they were and `catalogManifest.test.ts` names the waived keys.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 7;
+const VERSION = 8;
+
+/** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
+const YOUNG_BANDS_VERSION = 8;
 
 /** The first catalog version whose starters the planner selects by identity (spec 23). */
 const SELECTS_BY_IDENTITY_FROM = 3;
@@ -50,8 +68,24 @@ const LEFTOVERS: readonly LeftoversRecipe[] = [
     name: "Kids' Odds & Ends",
     personality:
       "Whatever the other kids' channels didn't take, still safe to watch.",
-    number: 99,
+    number: 33,
     maxRating: "PG",
+  }),
+  createLeftoversRecipe({
+    key: "family-odds-and-ends",
+    name: "Family Odds & Ends",
+    personality:
+      "Whatever the other family channels didn't take, still fine for everyone.",
+    number: 66,
+    maxRating: "PG",
+  }),
+  createLeftoversRecipe({
+    key: "teen-odds-and-ends",
+    name: "Teen Odds & Ends",
+    personality:
+      "Whatever the other teen channels didn't take, nothing past PG-13.",
+    number: 99,
+    maxRating: "TV-14",
   }),
   createLeftoversRecipe({
     key: "odds-and-ends",
@@ -69,15 +103,29 @@ const LEFTOVERS: readonly LeftoversRecipe[] = [
 const RETIRED_KID_SAFE_KEYS: readonly string[] = [];
 
 /**
+ * The keys that were kids-only until catalog 8 and are Family recipes now. They are still held to PG (they are in
+ * `EVER_KID_SAFE_KEYS`) but are not kid channels: they air family titles, not the kids tier.
+ */
+const KIDS_KEYS_NOW_FAMILY: ReadonlySet<string> = new Set([
+  "once-upon",
+  "rainy-day-matinee",
+  "little-spirits",
+  "spooky-sleepover",
+]);
+
+/**
  * Every recipe and leftovers key that has ever been kid-safe (a rating ceiling of PG or lower) in any released
  * catalog, retired or not. A stored channel with one of these keys is held to PG whatever its number or `edited`
  * flag, so renumbering it out of the Kids band, or retiring its recipe, never lifts its ceiling. Keys are only ever
- * added here, never removed; the catalog tests hold it to every frozen manifest.
+ * added here, never removed; the catalog tests hold it to every frozen manifest. A Family or Teen key that is new at
+ * catalog 8 is not in it.
  */
 const EVER_KID_SAFE_KEYS: ReadonlySet<string> = new Set([
   ...CATALOG_V3_RECIPES.filter((r) => r.kidSafe).map((r) => r.key),
+  ...KIDS_KEYS_NOW_FAMILY,
   ...RETIRED_KID_SAFE_KEYS,
-  ...LEFTOVERS.filter((l) => l.maxRating !== null).map((l) => l.key),
+  // The kids leftovers, by key: it is a kid channel wherever its number sits.
+  "kids-odds-and-ends",
 ]);
 
 /**
@@ -93,6 +141,8 @@ const EVER_KID_SAFE_KEYS: ReadonlySet<string> = new Set([
 export interface StarterCatalogObject extends StarterCatalogView {
   readonly VERSION: number;
   readonly SELECTS_BY_IDENTITY_FROM: number;
+  readonly YOUNG_BANDS_VERSION: number;
+  readonly KIDS_KEYS_NOW_FAMILY: ReadonlySet<string>;
   readonly EVER_KID_SAFE_KEYS: ReadonlySet<string>;
   /** The recipe with this key, or null. */
   recipe(key: string): Recipe | null;
@@ -102,6 +152,8 @@ export const StarterCatalog: StarterCatalogObject = {
   VERSION,
   version: VERSION,
   SELECTS_BY_IDENTITY_FROM,
+  YOUNG_BANDS_VERSION,
+  KIDS_KEYS_NOW_FAMILY,
   selectsByIdentity: VERSION >= SELECTS_BY_IDENTITY_FROM,
   recipes: CATALOG_V3_RECIPES,
   leftovers: LEFTOVERS,

@@ -40,7 +40,7 @@ export const TEST_LEFTOVERS: readonly LeftoversRecipe[] = [
     key: "kids-odds",
     name: "Kids Odds",
     personality: "Synthetic.",
-    number: 99,
+    number: 33,
     maxRating: "PG",
   }),
   createLeftoversRecipe({
@@ -99,7 +99,8 @@ export function recipeOf(
       { kind: "genre", name: key, extras: NO_EXTRAS },
     ],
     exclusions: [],
-    maxRating: band === "kids" ? "G" : null,
+    maxRating:
+      band === "kids" || band === "family" || band === "teen" ? "G" : null,
     ordering: null,
     collectionHints: options.hints ?? [],
   });

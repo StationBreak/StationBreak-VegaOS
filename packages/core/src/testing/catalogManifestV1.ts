@@ -6,6 +6,7 @@ import { CATALOG_MANIFEST_V4 } from "./catalogManifestV4";
 import { CATALOG_MANIFEST_V5 } from "./catalogManifestV5";
 import { CATALOG_MANIFEST_V6 } from "./catalogManifestV6";
 import { CATALOG_MANIFEST_V7 } from "./catalogManifestV7";
+import { CATALOG_MANIFEST_V8 } from "./catalogManifestV8";
 
 /**
  * The starter catalog as it shipped at version 1, frozen. Never edit it: a key or number that shipped here is kept or
@@ -983,4 +984,5 @@ export const CATALOG_MANIFESTS: readonly CatalogManifest[] = [
   CATALOG_MANIFEST_V5,
   CATALOG_MANIFEST_V6,
   CATALOG_MANIFEST_V7,
+  CATALOG_MANIFEST_V8,
 ];

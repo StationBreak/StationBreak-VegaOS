@@ -30,6 +30,7 @@ import {
 } from "../../../../testing/curationFixtures";
 import { KotlinRandom, shuffled } from "../../../../testing/kotlinRandom";
 import { CurationTables } from "../../curationTables";
+import { StarterCatalog } from "../../starterCatalog";
 import { containsMatcher, exactMatcher, type Theme } from "../../theme";
 import {
   Curation,
@@ -272,6 +273,27 @@ describe("Curation", () => {
     expect(titlesOfPool(poolOf(pools, animeOnly))).toEqual(new Set([anime]));
     // Alone, the grown-up channel still drops anime.
     expect(Curation.homes(snap, [grownUp]).homeOf(anime)).toBeNull();
+  });
+
+  // Catalog 8: Little Spirits moved from the Kids band to Family, where a channel that is not anime-only drops anime.
+  it("littleSpiritsStillFillsWithTheGrownUpAnimeRuleOn", () => {
+    const lib = new Library();
+    const anime = lib.show(3, { genres: ["Anime"], rating: "PG" });
+    const recipe = StarterCatalog.recipe("little-spirits");
+    if (recipe === null || recipe.theme === null) {
+      throw new Error("no themed little-spirits");
+    }
+    const theme = recipe.theme;
+    const spirits = channel("ls", 300, ["Anime"], lib.itemsOf([anime]), {
+      theme,
+    });
+    const pools = Curation.pools(lib.snapshot(), [spirits]);
+    expect(titlesOfPool(poolOf(pools, spirits))).toEqual(new Set([anime]));
+    // Without the flag it would be empty, as any grown-up channel is of anime.
+    const without = channel("ls2", 300, ["Anime"], lib.itemsOf([anime]), {
+      theme: { ...theme, animeOnly: false },
+    });
+    expect(Curation.homes(lib.snapshot(), [without]).homeOf(anime)).toBeNull();
   });
 
   it("anAnimeTitleStaysOnAKidChannel", () => {

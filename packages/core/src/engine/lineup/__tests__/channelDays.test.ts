@@ -19,6 +19,7 @@ import {
   customSource,
   leftoversSource,
   LineupIds,
+  starterSource,
   type ChannelState,
   type Lineup,
   type LineupChannel,
@@ -259,12 +260,52 @@ describe("Ceilings", () => {
   const ceilings = new Ceilings(StarterCatalog);
 
   it("holdsAChannelInTheKidsBandToPg", () => {
-    expect(ceilings.of(custom("custom:k", 50, rules("Comedy")))).toBe("PG");
-    expect(ceilings.of(custom("custom:k", 50, rules("Comedy", "R")))).toBe(
+    expect(ceilings.of(custom("custom:k", 20, rules("Comedy")))).toBe("PG");
+    expect(ceilings.of(custom("custom:k", 20, rules("Comedy", "R")))).toBe(
       "PG",
     );
-    expect(ceilings.of(custom("custom:k", 50, rules("Comedy", "G")))).toBe("G");
+    expect(ceilings.of(custom("custom:k", 20, rules("Comedy", "G")))).toBe("G");
     expect(ceilings.of(custom("custom:g", 150, rules("Comedy")))).toBeNull();
+  });
+
+  // A Family recipe that was kid-safe before catalog 8 is no kid channel, but an edited one never leaves PG (#1002).
+  it("holdsAnEverKidSafeFamilyStarterToPgWhateverItsStoredCeiling", () => {
+    const edited = (key: string, number: number, r: ChannelRules) =>
+      createLineupChannel({
+        id: LineupIds.starter(key),
+        defaultNumber: number,
+        numberOverride: null,
+        nameOverride: null,
+        state: "on",
+        source: starterSource({ recipeKey: key, edited: true, rules: r }),
+        onSinceMs: 0n,
+      });
+    expect(ceilings.of(edited("once-upon", 36, rules("Comedy", "R")))).toBe(
+      "PG",
+    );
+    expect(ceilings.of(edited("once-upon", 36, rules("Comedy", "G")))).toBe(
+      "G",
+    );
+    // A Family starter that is new at catalog 8 is not ever kid-safe: its stored ceiling stands.
+    expect(
+      ceilings.of(edited("prime-time-pals", 60, rules("Comedy", "R"))),
+    ).toBe("R");
+  });
+
+  // A deliberate divergence from the reference (#221, #222): before catalog 8 a custom channel numbered 34 to 99 was a kid
+  // channel by number. The port stores none, but one in that range is still held to PG until CatalogRenumbering ports.
+  it("holdsACustomChannelNumberedWhereTheKidsBandWasToPg", () => {
+    for (const n of [34, 50, 99]) {
+      expect({
+        n,
+        ceiling: ceilings.of(custom(`custom:${n}`, n, rules("Comedy", "R"))),
+      }).toEqual({ n, ceiling: "PG" });
+    }
+    expect(ceilings.of(custom("custom:o", 50, rules("Comedy", "G")))).toBe("G");
+    // Outside 34 to 99 a custom channel keeps what it stored.
+    expect(ceilings.of(custom("custom:g", 100, rules("Comedy", "R")))).toBe(
+      "R",
+    );
   });
 
   it("takesALeftoversChannelsCeilingFromTheCatalog", () => {

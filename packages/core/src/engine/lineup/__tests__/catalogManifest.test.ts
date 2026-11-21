@@ -2,7 +2,10 @@
 
 import { KIDS_GENRES } from "../../kidHold";
 import { NO_EXTRAS, type Filters, type Source } from "../../../rules/types";
-import { CATALOG_V2_RECIPES } from "../../../testing/catalogV2Recipes";
+import {
+  CATALOG_V2_LEFTOVERS,
+  CATALOG_V2_RECIPES,
+} from "../../../testing/catalogV2Recipes";
 import {
   copyRecipe,
   recipeOf,
@@ -19,11 +22,19 @@ import { CATALOG_MANIFEST_V4 } from "../../../testing/catalogManifestV4";
 import { CATALOG_MANIFEST_V5 } from "../../../testing/catalogManifestV5";
 import { CATALOG_MANIFEST_V6 } from "../../../testing/catalogManifestV6";
 import { CATALOG_MANIFEST_V7 } from "../../../testing/catalogManifestV7";
+import { CATALOG_MANIFEST_V8 } from "../../../testing/catalogManifestV8";
 import {
+  NUMBERS_WAIVED_AT_8,
   fingerprintOf,
   manifestProblems,
 } from "../../../testing/catalogManifest";
-import type { LeftoversRecipe, Recipe, StarterCatalogView } from "../recipe";
+import {
+  BAND_NUMBERS,
+  type LeftoversRecipe,
+  type Recipe,
+  type StarterCatalogView,
+} from "../recipe";
+import { inRange } from "../lineupDefaults";
 import { StarterCatalog } from "../starterCatalog";
 import { exactMatcher, type Anchor } from "../theme";
 
@@ -67,7 +78,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 7,
+    version: 8,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -78,7 +89,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V7);
+  return manifestProblems(view, CATALOG_MANIFEST_V8);
 }
 
 function keysOf(manifest: {
@@ -106,7 +117,7 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V7.recipes.size,
+      CATALOG_MANIFEST_V8.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
@@ -115,6 +126,7 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V5.version).toBe(5);
     expect(CATALOG_MANIFEST_V6.version).toBe(6);
     expect(CATALOG_MANIFEST_V7.version).toBe(7);
+    expect(CATALOG_MANIFEST_V8.version).toBe(8);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -165,7 +177,7 @@ describe("CatalogManifest", () => {
 
   // The bar joins the fingerprint only when it is not the standard one, so every earlier manifest still holds.
   it("theQualifyingBarIsInTheFingerprintOnlyWhenItIsNotTheStandardOne", () => {
-    const grownUp = CATALOG_V2_RECIPES.find((r) => r.band !== "kids");
+    const grownUp = CATALOG_V2_RECIPES.find((r) => r.maxRating === null);
     if (grownUp === undefined) throw new Error("no grown-up recipe");
     const standard = fingerprintOf(grownUp);
     expect(
@@ -174,6 +186,92 @@ describe("CatalogManifest", () => {
     expect(
       fingerprintOf(copyRecipe(grownUp, { qualifyingBar: "niche" })),
     ).not.toBe(standard);
+  });
+
+  // Catalog 8 (the young bands, #1002) changes no fingerprint but Little Spirits': every recipe of catalog 7 airs what it
+  // aired. It moves the 17 recipes and the leftovers recipe of NUMBERS_WAIVED_AT_8 (the owner's pre-release waiver of the
+  // never-reuse rule), and adds nine recipes and two leftovers recipes; nothing else.
+  it("versionEightMovesOnlyTheWaivedNumbersAndAddsTheNewChannels", () => {
+    const before = CATALOG_MANIFEST_V7.recipes;
+    const after = CATALOG_MANIFEST_V8.recipes;
+    const added = [...after.keys()].filter((k) => !before.has(k));
+    expect(new Set(added)).toEqual(NEW_AT_8);
+    expect(new Set([...after.keys()].filter((k) => before.has(k)))).toEqual(
+      new Set(before.keys()),
+    );
+    for (const [key, old] of before) {
+      const now = after.get(key);
+      // Little Spirits is the one recipe that changes: it is anime-only, as Family is not the Kids band.
+      expect({ key, same: old.fingerprint === now?.fingerprint }).toEqual({
+        key,
+        same: key !== "little-spirits",
+      });
+      expect({ key, optIn: now?.optIn, maxRating: now?.maxRating }).toEqual({
+        key,
+        optIn: old.optIn,
+        maxRating: old.maxRating,
+      });
+      expect({ key, number: now?.number }).toEqual({
+        key,
+        number: NUMBERS_WAIVED_AT_8.get(key) ?? old.number,
+      });
+    }
+    // Lights Out keeps its number (44) but is in the Family band by it; it is still a kids-only recipe.
+    const movedToFamily = new Set(
+      [...after]
+        .filter(
+          ([k, v]) => v.band === "family" && before.get(k)?.band === "kids",
+        )
+        .map(([k]) => k),
+    );
+    expect(movedToFamily).toEqual(
+      new Set([
+        "once-upon",
+        "rainy-day-matinee",
+        "little-spirits",
+        "lights-out",
+        "spooky-sleepover",
+      ]),
+    );
+    const l7 = CATALOG_MANIFEST_V7.leftovers;
+    const l8 = CATALOG_MANIFEST_V8.leftovers;
+    expect(new Set([...l8.keys()].filter((k) => !l7.has(k)))).toEqual(
+      new Set(["family-odds-and-ends", "teen-odds-and-ends"]),
+    );
+    expect(l8.get("kids-odds-and-ends")?.number).toBe(33);
+    expect(l8.get("family-odds-and-ends")?.maxRating).toBe("PG");
+    expect(l8.get("teen-odds-and-ends")?.maxRating).toBe("TV-14");
+    expect(l8.get("odds-and-ends")?.number).toBe(199);
+  });
+
+  // The waiver is named, per key. A move of any other key, or to any other number, is still a problem at catalog 8.
+  it("theWaiverCoversOnlyTheNamedKeysAtTheirNewNumbers", () => {
+    for (const manifest of CATALOG_MANIFESTS.filter((m) => m.version < 8)) {
+      expect({
+        v: manifest.version,
+        problems: manifestProblems(StarterCatalog, manifest),
+      }).toEqual({ v: manifest.version, problems: [] });
+      const other = shipped.map((x) =>
+        x.key === "critter-channel" ? copyRecipe(x, { number: 11 }) : x,
+      );
+      expect(manifestProblems(catalog(other), manifest).length).toBeGreaterThan(
+        0,
+      );
+      const grownUp = shipped.map((x) =>
+        x.key === "prestige" ? copyRecipe(x, { number: 205 }) : x,
+      );
+      expect(
+        manifestProblems(catalog(grownUp), manifest).length,
+      ).toBeGreaterThan(0);
+    }
+    expect(NUMBERS_WAIVED_AT_8.size).toBe(18);
+    const old = shipped.map((x) =>
+      x.key === "critter-channel" ? copyRecipe(x, { number: 24 }) : x,
+    );
+    expect(
+      manifestProblems(catalog(old, { version: 7 }), CATALOG_MANIFEST_V7)
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   // Catalog 7 (the recipe pack: #994, #997 to #999, #1000) keeps every key, number, band, opt-in flag, ceiling and the
@@ -417,7 +515,7 @@ describe("CatalogManifest", () => {
     // Catalog 2's recipes as kept in the code are still what manifest V2 froze.
     const v2 = testCatalog(CATALOG_V2_RECIPES, {
       version: 2,
-      leftovers: StarterCatalog.leftovers,
+      leftovers: CATALOG_V2_LEFTOVERS,
     });
     expect(manifestProblems(v2, CATALOG_MANIFEST_V2)).toEqual([]);
   });
@@ -453,7 +551,7 @@ describe("CatalogManifest", () => {
       extras: NO_EXTRAS,
     }));
     for (const recipe of CATALOG_V2_RECIPES) {
-      if (recipe.band === "kids") {
+      if (recipe.maxRating !== null) {
         expect({ key: recipe.key, exclusions: recipe.exclusions }).toEqual({
           key: recipe.key,
           exclusions: [],
@@ -569,11 +667,9 @@ describe("CatalogManifest", () => {
 
   it("everKidSafeKeysHoldEveryKidSafeKeyOfTheCatalogAndEveryManifest", () => {
     const current = [
-      ...StarterCatalog.recipes
-        .filter((r) => r.maxRating !== null)
-        .map((r) => r.key),
+      ...StarterCatalog.recipes.filter((r) => r.kidSafe).map((r) => r.key),
       ...StarterCatalog.leftovers
-        .filter((l: LeftoversRecipe) => l.maxRating !== null)
+        .filter((l: LeftoversRecipe) => inRange(BAND_NUMBERS.kids, l.number))
         .map((l) => l.key),
     ];
     expect(current.length).toBeGreaterThan(0);
@@ -581,7 +677,24 @@ describe("CatalogManifest", () => {
       expect(StarterCatalog.EVER_KID_SAFE_KEYS.has(key)).toBe(true);
     }
     for (const manifest of CATALOG_MANIFESTS) {
-      for (const key of keysOf(manifest)) {
+      // From catalog 8 a ceiling no longer means kid-safe: Family and Teen channels have one too.
+      const kept = [
+        ...[...manifest.recipes]
+          .filter(
+            ([, v]) =>
+              v.maxRating !== null &&
+              (manifest.version < 8 || v.band === "kids"),
+          )
+          .map(([k]) => k),
+        ...[...manifest.leftovers]
+          .filter(
+            ([, v]) =>
+              v.maxRating !== null &&
+              (manifest.version < 8 || inRange(BAND_NUMBERS.kids, v.number)),
+          )
+          .map(([k]) => k),
+      ];
+      for (const key of kept) {
         expect({
           version: manifest.version,
           key,
@@ -624,34 +737,34 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 8 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 9 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
-      l.number === 99 ? { ...l, maxRating: "G" } : l,
+      l.number === 33 ? { ...l, maxRating: "G" } : l,
     );
     expect(
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 8 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 9 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 8 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 9 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 8 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 9 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 8,
+      version: 9,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 8,
+      version: 9,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -661,17 +774,30 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 8 })).length,
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 9 })).length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 8 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 9 }))
         .length,
     ).toBeGreaterThan(0);
   });
 });
+
+// The recipes catalog 8 adds (#1002).
+const NEW_AT_8: ReadonlySet<string> = new Set([
+  "big-screen-toons",
+  "popcorn-matinee",
+  "starship-sunday",
+  "prime-time-pals",
+  "homeroom",
+  "mask-and-mantle",
+  "level-up",
+  "popcorn-epic",
+  "nervous-laughter",
+]);
 
 // The recipes catalog 7 changes (#994, #997 to #1000).
 const PACK_AT_7: ReadonlySet<string> = new Set([

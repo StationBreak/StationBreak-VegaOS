@@ -12,7 +12,12 @@ import {
   TEST_LEFTOVERS,
   testCatalog,
 } from "../../../testing/catalogFixtures";
-import { BANDS, BAND_NUMBERS, type StarterCatalogView } from "../recipe";
+import {
+  BANDS,
+  BAND_NUMBERS,
+  KIDS_NUMBERED_OUTSIDE_BAND,
+  type StarterCatalogView,
+} from "../recipe";
 import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
@@ -21,6 +26,8 @@ import { StarterCatalog } from "../starterCatalog";
 // aRecipeNeedsAValidKeyANumberInItsBandAndAPortableSource, aRecipeIsKidSafeExactlyWhenItHasACeiling,
 // aKidRecipeCeilingIsOnTheLadderAndNoHigherThanPg, aNonPortableExclusionIsRejected and
 // leftoversAreStrictAboutNumberAndCeiling; lineupDefaultsAreTheDecidedValues is in lineupLeaves.test.ts.
+
+const YOUNG: ReadonlySet<string> = new Set(["kids", "family", "teen"]);
 
 const recipes = StarterCatalog.recipes;
 const leftovers = StarterCatalog.leftovers;
@@ -62,9 +69,9 @@ function allNumbers(): number[] {
 describe("StarterCatalog", () => {
   it("theCatalogHasSeventyToAHundredRecipes", () => {
     expect(recipes.length).toBeGreaterThanOrEqual(70);
-    expect(recipes.length).toBeLessThanOrEqual(100);
-    expect(StarterCatalog.VERSION).toBe(7);
-    expect(StarterCatalog.version).toBe(7);
+    expect(recipes.length).toBeLessThanOrEqual(110);
+    expect(StarterCatalog.VERSION).toBe(8);
+    expect(StarterCatalog.version).toBe(8);
     // The CATALOG_V3_RECIPES list is the live one (catalog 5 edits it).
     expect(recipes).toEqual(CATALOG_V3_RECIPES);
   });
@@ -135,10 +142,13 @@ describe("StarterCatalog", () => {
   it("kidRecipesCarryACeilingNoHigherThanPg", () => {
     const pg = ratingRank("PG");
     expect(pg).not.toBeNull();
-    const kids = recipes.filter((r) => r.band === "kids");
+    const kids = recipes.filter((r) => r.kidSafe);
     expect(kids.length).toBeGreaterThan(0);
+    // The Kids band, and the three kids recipes kept outside it until #995 and #996.
+    expect(
+      new Set(kids.filter((r) => r.band !== "kids").map((r) => r.key)),
+    ).toEqual(KIDS_NUMBERED_OUTSIDE_BAND);
     for (const r of kids) {
-      expect(r.kidSafe).toBe(true);
       const rank = ratingRank(r.maxRating);
       expect({ key: r.key, valid: rank !== null }).toEqual({
         key: r.key,
@@ -152,13 +162,59 @@ describe("StarterCatalog", () => {
   });
 
   it("grownUpRecipesCarryNoCeiling", () => {
-    for (const r of recipes.filter((x) => x.band !== "kids")) {
+    for (const r of recipes.filter((x) => !YOUNG.has(x.band))) {
       expect(r.kidSafe).toBe(false);
       expect({ key: r.key, maxRating: r.maxRating }).toEqual({
         key: r.key,
         maxRating: null,
       });
     }
+  });
+
+  // The young bands (#1002, ADR-0028): Kids 1 to 33 and Family 34 to 66 are capped at PG, Teen 67 to 99 at TV-14.
+  it("theYoungBandsAreAgeOrderedAndCapped", () => {
+    expect(BAND_NUMBERS.kids).toEqual({ first: 1, last: 33 });
+    expect(BAND_NUMBERS.family).toEqual({ first: 34, last: 66 });
+    expect(BAND_NUMBERS.teen).toEqual({ first: 67, last: 99 });
+    expect(BAND_NUMBERS.general).toEqual({ first: 100, last: 199 });
+    for (const r of recipes.filter((x) => x.band === "family" && !x.kidSafe)) {
+      expect({ key: r.key, maxRating: r.maxRating }).toEqual({
+        key: r.key,
+        maxRating: "PG",
+      });
+    }
+    for (const r of recipes.filter((x) => x.band === "teen" && !x.kidSafe)) {
+      expect({ key: r.key, maxRating: r.maxRating }).toEqual({
+        key: r.key,
+        maxRating: "TV-14",
+      });
+    }
+    expect(new Set(leftovers.map((l) => l.number))).toEqual(
+      new Set([33, 66, 99, 199]),
+    );
+    expect(
+      [...leftovers]
+        .sort((a, b) => a.number - b.number)
+        .map((l) => l.maxRating),
+    ).toEqual(["PG", "PG", "TV-14", null]);
+    const newFamily = recipes
+      .filter(
+        (x) =>
+          x.band === "family" &&
+          !StarterCatalog.EVER_KID_SAFE_KEYS.has(x.key) &&
+          x.key !== "lights-out",
+      )
+      .map((x) => x.key);
+    expect(new Set(newFamily)).toEqual(
+      new Set([
+        "big-screen-toons",
+        "popcorn-matinee",
+        "starship-sunday",
+        "prime-time-pals",
+      ]),
+    );
+    // Paper Lantern (54) is dropped (#1002).
+    expect(recipes.some((x) => x.number === 54)).toBe(false);
   });
 
   it("everyRecipeResolvesWithinTheRulesListLimits", () => {
@@ -185,8 +241,8 @@ describe("StarterCatalog", () => {
     const grownUps = leftovers.filter((l) => l.key === "odds-and-ends");
     expect(kids).toHaveLength(1);
     expect(grownUps).toHaveLength(1);
-    expect(leftovers).toHaveLength(2);
-    expect(kids[0].number).toBe(99);
+    expect(leftovers).toHaveLength(4);
+    expect(kids[0].number).toBe(33);
     expect(kids[0].maxRating).toBe("PG");
     expect(grownUps[0].number).toBe(199);
     expect(grownUps[0].maxRating).toBeNull();

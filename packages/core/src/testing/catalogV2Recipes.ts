@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { KIDS_GENRES } from "../engine/kidHold";
-import { createRecipe, type Band, type Recipe } from "../engine/lineup/recipe";
+import {
+  bandOf,
+  createRecipe,
+  type Band,
+  type LeftoversRecipe,
+  type Recipe,
+} from "../engine/lineup/recipe";
 import { NO_EXTRAS, checkSource, type Source } from "../rules/types";
 import type { OrderingMode } from "../rules/vocabulary";
 
@@ -50,7 +56,8 @@ function recipe(a: RecipeArgs): Recipe {
     key: a.key,
     name: a.name,
     personality: a.says,
-    band: a.band,
+    // Catalog 2's Kids band was 1 to 99; since catalog 8 a number from 34 on is in the Family or Teen band.
+    band: a.band === "kids" ? (bandOf(a.n) ?? a.band) : a.band,
     number: a.n,
     optIn: a.optIn ?? false,
     sources: a.sources,
@@ -1054,4 +1061,22 @@ export const CATALOG_V2_RECIPES: readonly Recipe[] = [
   ...genreBand,
   ...worldBand,
   ...premiumBand,
+];
+
+/** Catalog 2's leftovers: the kids one at 99 (the Kids band was 1 to 99 then), the grown-up one at 199. */
+export const CATALOG_V2_LEFTOVERS: readonly LeftoversRecipe[] = [
+  {
+    key: "kids-odds-and-ends",
+    name: "Kids' Odds & Ends",
+    personality: "Synthetic.",
+    number: 99,
+    maxRating: "PG",
+  },
+  {
+    key: "odds-and-ends",
+    name: "Odds & Ends",
+    personality: "Synthetic.",
+    number: 199,
+    maxRating: null,
+  },
 ];

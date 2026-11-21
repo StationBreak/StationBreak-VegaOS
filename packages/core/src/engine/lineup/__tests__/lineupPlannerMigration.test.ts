@@ -21,7 +21,10 @@ import {
   recipeOf,
   testCatalog,
 } from "../../../testing/catalogFixtures";
-import { CATALOG_V2_RECIPES } from "../../../testing/catalogV2Recipes";
+import {
+  CATALOG_V2_LEFTOVERS,
+  CATALOG_V2_RECIPES,
+} from "../../../testing/catalogV2Recipes";
 import { rules } from "../../../testing/curationFixtures";
 import {
   QUALIFYING_ITEMS,
@@ -220,7 +223,7 @@ function leftoversOf(lineup: Lineup): LineupChannel[] {
 // Catalog 2 as it shipped, for a lineup chosen before the swap.
 const real2: StarterCatalogView = testCatalog(CATALOG_V2_RECIPES, {
   version: 2,
-  leftovers: StarterCatalog.leftovers,
+  leftovers: CATALOG_V2_LEFTOVERS,
 });
 
 // Thirty half-hour films of every TMDB genre, rated in turn G, PG, R, TV-Y and TV-14, and thirty animated family films
@@ -347,10 +350,9 @@ describe("LineupPlanner migration", () => {
     const byId = new Map(lineup.channels.map((c) => [c.id.value, c] as const));
     let held = 0;
     for (const channel of next.channels) {
+      // The channels catalog 8 adds (the new young ones and the Family and Teen leftovers) join at the swap.
       const old = byId.get(channel.id.value);
-      if (old === undefined) {
-        throw new Error(`no channel joins at this swap: ${channel.id.value}`);
-      }
+      if (old === undefined) continue;
       const onToday = old.state === "on";
       const nowOn = channel.state === "on" && channel.onSinceMs <= noon;
       // `${channel.id} is on the air today exactly as before`
@@ -373,7 +375,13 @@ describe("LineupPlanner migration", () => {
     // `starters on the air, hidden or opt-in: ${held}`
     expect(held).toBeGreaterThan(10);
     // "the leftovers channels are as they were"
-    expect(leftoversOf(next)).toEqual(leftoversOf(lineup));
+    const asTheyWere = (list: readonly LineupChannel[]) =>
+      new Map(list.map((c) => [c.id.value, [c.source, c.state]] as const));
+    const oldLeftovers = asTheyWere(leftoversOf(lineup));
+    const nowLeftovers = asTheyWere(
+      leftoversOf(next).filter((c) => oldLeftovers.has(c.id.value)),
+    );
+    expect(nowLeftovers).toEqual(oldLeftovers);
   });
 
   // To the current catalog (4: catalog 3's recipes, starters at format 5).
@@ -384,9 +392,34 @@ describe("LineupPlanner migration", () => {
 
     expect(next.catalogVersion).toBe(StarterCatalog.VERSION);
     expect(next.viewerChoicesKnown).toBe(true);
-    expect(new Set(next.channels.map((c) => c.id.value))).toEqual(
-      new Set(lineup.channels.map((c) => c.id.value)),
+    // Catalog 8 adds the nine young channels and the Family and Teen leftovers; every old channel stays.
+    const joined = new Set(
+      next.channels
+        .map((c) => c.id.value)
+        .filter((id) => !lineup.channels.some((c) => c.id.value === id)),
     );
+    expect(joined).toEqual(
+      new Set([
+        ...[
+          "big-screen-toons",
+          "popcorn-matinee",
+          "starship-sunday",
+          "prime-time-pals",
+          "homeroom",
+          "mask-and-mantle",
+          "level-up",
+          "popcorn-epic",
+          "nervous-laughter",
+        ].map((k) => `starter:${k}`),
+        "leftovers:family-odds-and-ends",
+        "leftovers:teen-odds-and-ends",
+      ]),
+    );
+    // No live number is shared. (Installed lineups keep their numbers until the renumbering step, a separate change.)
+    const numbers = next.channels
+      .map((c) => channelNumber(c))
+      .filter((n): n is number => n !== null);
+    expect(numbers.length).toBe(new Set(numbers).size);
     const byId = new Map(next.channels.map((c) => [c.id.value, c] as const));
     for (const old of lineup.channels) {
       const now = byId.get(old.id.value) as LineupChannel;

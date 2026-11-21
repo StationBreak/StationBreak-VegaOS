@@ -37,7 +37,7 @@ const PERCENT = 100;
 const numbers: readonly number[] = Array.from(
   { length: 598 },
   (_, i) => i + 1,
-).filter((n) => n !== 99 && n !== 199);
+).filter((n) => n !== 33 && n !== 199);
 
 // How many edited, custom or unusable channels were compared across a plan.
 let untouchedChecks = 0;
