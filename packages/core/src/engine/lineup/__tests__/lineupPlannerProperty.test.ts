@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { recipeOf, testCatalog } from "../../../testing/catalogFixtures";
+import {
+  copyRecipe,
+  recipeOf,
+  testCatalog,
+} from "../../../testing/catalogFixtures";
 import {
   QUALIFYING_ITEMS,
   libraryOf,
+  nextDayStart,
   planOf,
 } from "../../../testing/plannerFixtures";
 import { forAllCases, type SeededGen } from "../../../testing/seededGen";
@@ -19,19 +24,28 @@ import {
   type LineupChannel,
 } from "../lineup";
 import { LineupDefaults } from "../lineupDefaults";
+import {
+  LineupEdits,
+  setNumberEdit,
+  switchOnEdit,
+  type LineupEdit,
+} from "../lineupEdits";
 import type { Recipe, StarterCatalogView } from "../recipe";
+import type { Theme } from "../theme";
 
 // Ported from LineupPlannerPropertyTest.kt: the planner over 500 seeded histories: a first plan, then refreshes with
 // changing fills, user changes in between (hiding, renumbering, editing a starter, making it custom, a channel that
 // could not be read) and sometimes a newer catalog that drops a recipe and adds others, possibly at a dropped recipe's
 // number. Every result must be the same for the same inputs, keep every channel's number, keep the switched-on count
-// within the cap, never switch on an opt-in recipe, never change a hidden or switched-on channel's state, never touch
+// within the cap (a ranked catalog) or the planner's own picks within `PLANNER_PICKS` (a catalog that selects by
+// identity), never switch on an opt-in recipe, never change a hidden or switched-on channel's state, never touch
 // an edited, custom or unusable channel, and leave a newer catalog waiting while collections are not synced.
 
 const CASES = 500;
 const ROUNDS = 4;
 const BIG_PERCENT = 8;
 const PERCENT = 100;
+const PIN_PERCENT = 4;
 
 // Numbers recipes may take: every band except the leftovers numbers.
 const numbers: readonly number[] = Array.from(
@@ -41,6 +55,9 @@ const numbers: readonly number[] = Array.from(
 
 // How many edited, custom or unusable channels were compared across a plan.
 let untouchedChecks = 0;
+
+// How many switch-ons and renumbers the generated viewer made.
+let pinsMade = 0;
 
 // Kotlin's `List.shuffledBy` of the test: Fisher-Yates from the last index down to the first, drawing `nextInt(i + 1)`
 // at each, the first included.
@@ -55,7 +72,26 @@ function shuffledBy<T>(list: readonly T[], gen: SeededGen): T[] {
   return copy;
 }
 
-function catalogOf(gen: SeededGen): StarterCatalogView {
+// A catalog that selects by identity holds only themed recipes, as a shipped one must.
+function catalogFrom(
+  recipes: readonly Recipe[],
+  version: number,
+  selecting: boolean,
+): StarterCatalogView {
+  if (!selecting) return testCatalog(recipes, { version });
+  const theme: Theme = {
+    anchors: [],
+    themeStudios: [],
+    format: null,
+    animeOnly: false,
+  };
+  const themed = recipes.map((r) =>
+    copyRecipe(r, { ordering: "curated", theme }),
+  );
+  return testCatalog(themed, { version, selectsByIdentity: true });
+}
+
+function catalogOf(gen: SeededGen, selecting: boolean): StarterCatalogView {
   // A few catalogs are big enough to reach the cap; the rest are small, so the test stays quick.
   const count = gen.chance(BIG_PERCENT)
     ? gen.nextIntIn(55, 65)
@@ -65,12 +101,13 @@ function catalogOf(gen: SeededGen): StarterCatalogView {
   picked.forEach((n, i) => {
     recipes.push(recipeOf(`k${i}`, n, { optIn: gen.chance(5) }));
   });
-  return testCatalog(recipes);
+  return catalogFrom(recipes, 1, selecting);
 }
 
 function newerCatalog(
   gen: SeededGen,
   catalog: StarterCatalogView,
+  selecting: boolean,
 ): StarterCatalogView {
   const version = catalog.version + 1;
   const kept = catalog.recipes.filter(
@@ -98,7 +135,7 @@ function newerCatalog(
       return true;
     })
     .filter((r) => !keptNumbers.has(r.number));
-  return testCatalog([...kept, ...added], { version });
+  return catalogFrom([...kept, ...added], version, selecting);
 }
 
 function fillsOf(
@@ -137,7 +174,50 @@ function sourceChange(gen: SeededGen, source: ChannelSource): ChannelSource {
   return source;
 }
 
-function userChanges(gen: SeededGen, lineup: Lineup): Lineup {
+// The viewer's own edits, through the real edit code, so `chosenByViewer` pins occur: a switch-on of a shelved starter (an
+// opt-in one, confirmed, now and then) and a renumber of any starter. A refused edit changes nothing.
+function viewerEdits(
+  gen: SeededGen,
+  lineup: Lineup,
+  catalog: StarterCatalogView,
+  now: bigint,
+): Lineup {
+  let edited = lineup;
+  const boundary = nextDayStart(now, lineup.utcOffsetMinutes);
+  const taken = new Set<number>();
+  for (const c of lineup.channels) {
+    if (c.defaultNumber !== null) taken.add(c.defaultNumber);
+    if (c.numberOverride !== null) taken.add(c.numberOverride);
+  }
+  for (const channel of lineup.channels) {
+    const source = channel.source;
+    let edit: LineupEdit | null = null;
+    if (source.kind !== "starter" || source.edited) {
+      edit = null;
+    } else if (channel.state === "shelf" && gen.chance(PIN_PERCENT)) {
+      edit = switchOnEdit(channel.id, gen.chance(PERCENT / 2));
+    } else if (channel.state === "on" && gen.chance(PIN_PERCENT)) {
+      let number = 700;
+      while (taken.has(number)) number++;
+      taken.add(number);
+      edit = setNumberEdit(channel.id, number);
+    }
+    if (edit === null) continue;
+    const outcome = LineupEdits.apply(edited, edit, now, boundary, catalog);
+    if (outcome.kind === "applied") {
+      edited = outcome.lineup;
+      pinsMade++;
+    }
+  }
+  return edited;
+}
+
+function userChanges(
+  gen: SeededGen,
+  lineup: Lineup,
+  catalog: StarterCatalogView,
+  now: bigint,
+): Lineup {
   if (!lineup.finalised) return lineup;
   const taken = new Set<number>();
   for (const c of lineup.channels) {
@@ -158,12 +238,24 @@ function userChanges(gen: SeededGen, lineup: Lineup): Lineup {
     } else {
       placed = channel;
     }
-    return createLineupChannel({
-      ...placed,
-      source: sourceChange(gen, placed.source),
-    });
+    const source = sourceChange(gen, placed.source);
+    // A channel that is no longer a starter has no day to leave on and no shelf reason (`Lineup` holds it to that); a
+    // selecting planner sets both on a starter, so the user's change clears them.
+    return source.kind === "starter"
+      ? createLineupChannel({ ...placed, source })
+      : createLineupChannel({
+          ...placed,
+          source,
+          leavesAtMs: null,
+          shelfReason: null,
+        });
   });
-  return createLineup({ ...lineup, channels: changed });
+  return viewerEdits(
+    gen,
+    createLineup({ ...lineup, channels: changed }),
+    catalog,
+    now,
+  );
 }
 
 // A source the planner must never change: an edited starter (it may only be frozen as custom when its recipe leaves the
@@ -186,17 +278,53 @@ function checkUntouched(old: LineupChannel, now: LineupChannel): void {
   }
 }
 
-function checkAlways(lineup: Lineup, catalog: StarterCatalogView): void {
+function checkAlways(
+  lineup: Lineup,
+  catalog: StarterCatalogView,
+  selecting: boolean,
+): void {
   const on = lineup.channels.filter((c) => c.state === "on");
-  // `on: ${on.size}`
-  expect(on.length).toBeLessThanOrEqual(LineupDefaults.CAP);
+  if (selecting) {
+    // The seat rule: the planner's free picks plus the pinned starters inside the top are at most PLANNER_PICKS. Which
+    // pins are inside the top is not visible here, so the free picks (untouched, not chosen by the viewer, not leaving)
+    // are held to the bound, which the in-top pins only tighten. Custom and edited channels and the pins outside the
+    // top sit on top and are not counted.
+    const free = on.filter(
+      (c) =>
+        c.source.kind === "starter" &&
+        !c.source.edited &&
+        !c.chosenByViewer &&
+        c.leavesAtMs === null,
+    ).length;
+    // `the planner's free picks: ${free}`
+    expect(free).toBeLessThanOrEqual(LineupDefaults.PLANNER_PICKS);
+    // Every pin stays on, and never leaves.
+    for (const pin of lineup.channels) {
+      if (
+        pin.chosenByViewer &&
+        pin.source.kind === "starter" &&
+        pin.state === "on" &&
+        !pin.source.edited
+      ) {
+        // `${pin.id} pinned yet leaving`
+        expect(pin.leavesAtMs).toBeNull();
+      }
+    }
+  } else {
+    // The viewer's switch-ons may go past the cap (they are never refused); the ranked planner's own may not.
+    const own = on.filter((c) => !c.chosenByViewer).length;
+    // `on: ${own}`
+    expect(own).toBeLessThanOrEqual(LineupDefaults.CAP);
+  }
   const optIn = new Set(
     catalog.recipes
       .filter((r) => r.optIn)
       .map((r) => LineupIds.starter(r.key).value),
   );
-  // "an opt-in recipe is on"
-  expect(on.filter((c) => optIn.has(c.id.value)).length).toBe(0);
+  // "the planner switched an opt-in recipe on"
+  expect(
+    on.filter((c) => optIn.has(c.id.value) && !c.chosenByViewer).length,
+  ).toBe(0);
   const nums = lineup.channels
     .map((c) => channelNumber(c))
     .filter((n): n is number => n !== null);
@@ -210,6 +338,7 @@ function check(
   before: Lineup,
   after: Lineup,
   collectionsSynced: boolean,
+  selectingAt: bigint | null,
 ): void {
   if (!before.finalised) return;
   expect(after.utcOffsetMinutes).toBe(before.utcOffsetMinutes);
@@ -229,8 +358,15 @@ function check(
     expect(now.defaultNumber).toBe(old.defaultNumber);
     // `${old.id} number`
     expect(channelNumber(now)).toBe(channelNumber(old));
+    // A selecting planner puts a starter that never aired (chosen for a boundary still ahead, `onSinceMs`) back on the shelf
+    // when a later plan no longer picks it; any other channel keeps its state.
+    const neverAired =
+      selectingAt !== null && old.state === "on" && old.onSinceMs > selectingAt;
+    const backOnShelf = neverAired && now.state === "shelf";
     // `${old.id} state`
-    if (old.state !== "shelf") expect(now.state).toBe(old.state);
+    if (old.state !== "shelf" && !backOnShelf) {
+      expect(now.state).toBe(old.state);
+    }
     // `${old.id} added`
     if (old.state === "on") expect(now.onSinceMs).toBe(old.onSinceMs);
     // Without a full collection pass nothing is resolved again, except a starter that is switched on.
@@ -249,12 +385,16 @@ describe("LineupPlanner property", () => {
     let finalisedCases = 0;
     let newerCatalogs = 0;
     let deferredCatalogs = 0;
+    let selectingCases = 0;
     forAllCases("lineup", 0x4c494e45n, CASES, (gen) => {
-      let current: StarterCatalogView = catalogOf(gen);
+      // Half the histories run a catalog that selects by identity (the seat rule), half a ranked one (old rule).
+      const selecting = gen.chance(50);
+      if (selecting) selectingCases++;
+      let current: StarterCatalogView = catalogOf(gen, selecting);
       let lineup: Lineup | null = null;
       for (let round = 0; round < ROUNDS; round++) {
         if (round > 0 && gen.chance(30)) {
-          current = newerCatalog(gen, current);
+          current = newerCatalog(gen, current, selecting);
           newerCatalogs++;
         }
         // A kid recipe fills only with items made for children, so its items carry the Kids genre.
@@ -281,25 +421,32 @@ describe("LineupPlanner property", () => {
           ).toEqual(next);
         }
         if (lineup !== null) {
-          check(lineup, next, snapshot.collectionsSynced);
+          check(
+            lineup,
+            next,
+            snapshot.collectionsSynced,
+            selecting ? now : null,
+          );
           const waits =
             lineup.finalised &&
             !snapshot.collectionsSynced &&
             current.version > lineup.catalogVersion;
           if (waits) deferredCatalogs++;
         }
-        checkAlways(next, current);
+        checkAlways(next, current, selecting);
         if (
           next.channels.filter((c) => c.state === "on").length ===
           LineupDefaults.CAP
         ) {
           capped++;
         }
-        lineup = userChanges(gen, next);
+        lineup = userChanges(gen, next, current, now);
       }
       if (lineup?.finalised === true) finalisedCases++;
     });
     // The generators must reach every path, or the checks prove little about them.
+    // `histories on a selecting catalog: ${selectingCases}`
+    expect(selectingCases).toBeGreaterThan(200);
     // `plans that reached the cap: ${capped}`
     expect(capped).toBeGreaterThan(40);
     // `finalised cases: ${finalisedCases}`
@@ -310,5 +457,7 @@ describe("LineupPlanner property", () => {
     expect(deferredCatalogs).toBeGreaterThan(30);
     // `edited, custom or unusable channels checked: ${untouchedChecks}`
     expect(untouchedChecks).toBeGreaterThan(300);
+    // `viewer pins made through the edits: ${pinsMade}`
+    expect(pinsMade).toBeGreaterThan(300);
   }, 300_000);
 });

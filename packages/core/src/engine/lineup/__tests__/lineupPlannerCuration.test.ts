@@ -370,13 +370,24 @@ describe("LineupPlanner curation", () => {
 
   it("shelvedStartersCarryTheirReason", () => {
     const late = themed(recipeOf("late", 520, { optIn: true }));
+    // 44 more filling starters, numbered after "charlie" and before "delta", fill the planner's 48 picks with the four
+    // that come first: "delta" and "echo" qualify but wait behind them.
+    const fillers = Array.from({ length: 44 }, (_, i) =>
+      themed(recipeOf(`f${i}`, 220 + i)),
+    );
     const withMore = selecting([
       ...catalog.recipes,
       themed(recipeOf("foxtrot", 130)),
       late,
+      ...fillers,
     ]);
-    const library = libraryOf(fills({ late: QUALIFYING_ITEMS }));
-    // 44 of the viewer's own channels and the two leftovers leave room for four starters.
+    const library = libraryOf(
+      fills({
+        late: QUALIFYING_ITEMS,
+        ...Object.fromEntries(fillers.map((f) => [f.key, QUALIFYING_ITEMS])),
+      }),
+    );
+    // The viewer's own channels cost the planner no seat (#785).
     const kept = Array.from({ length: 44 }, (_, i) => custom(i));
 
     const lineup = firstAround(kept, library, withMore);
@@ -384,7 +395,15 @@ describe("LineupPlanner curation", () => {
     const starterKeys = new Set(withMore.recipes.map((r) => r.key));
     expect(
       new Set([...onKeys(lineup)].filter((k) => starterKeys.has(k))),
-    ).toEqual(new Set(["tots", "alpha", "bravo", "charlie"]));
+    ).toEqual(
+      new Set([
+        "tots",
+        "alpha",
+        "bravo",
+        "charlie",
+        ...fillers.map((f) => f.key),
+      ]),
+    );
     expect(reasonOf(lineup, "delta")).toBe("belowCap");
     expect(reasonOf(lineup, "echo")).toBe("belowCap");
     expect(reasonOf(lineup, "dup")).toBe("tooThin");
@@ -401,8 +420,9 @@ describe("LineupPlanner curation", () => {
     expect(reasonOf(next, "delta")).toBe("belowCap");
   });
 
-  it("theCapCountsPinnedAndCustomChannels", () => {
-    // 50 - 2 leftovers - 44 own channels - 1 pinned (alpha) leaves room for three untouched starters.
+  // The seat rule (#785): 44 own channels and a pinned starter inside the top take no seat from the planner's picks. The
+  // old rule (50 - 2 leftovers - 44 - 1 pinned) left room for three and shelved delta and echo.
+  it("customAndPinnedChannelsTakeNoSeatFromThePlannersPicks", () => {
     const lineup = withChannel(withCustoms(first(), 44), "alpha", (c) =>
       copyChannel(c, { chosenByViewer: true }),
     );
@@ -413,12 +433,10 @@ describe("LineupPlanner curation", () => {
     const stay = ["tots", "bravo", "charlie", "delta", "echo"].filter((k) =>
       staying(next, k),
     );
-    // "the room, ties to the lower number"
-    expect(stay).toEqual(["tots", "bravo", "charlie"]);
-    for (const key of ["delta", "echo"]) {
-      expect(channelOf(next, key).leavesAtMs).toBe(boundary);
-      expect(reasonOf(next, key)).toBe("belowCap");
-    }
+    expect(stay).toEqual(["tots", "bravo", "charlie", "delta", "echo"]);
+    expect(
+      next.channels.every((c) => c.shelfReason === null || c.state === "shelf"),
+    ).toBe(true);
   });
 
   it("aPinnedOptInStarterIsACandidate", () => {
@@ -442,9 +460,10 @@ describe("LineupPlanner curation", () => {
     expect(reasonOf(next, "latest")).toBe("tooThin");
   });
 
-  it("aLeavingChannelDoesNotTakeRoom", () => {
-    // 50 - 2 leftovers - 45 own channels leaves room for three. "alpha" is leaving (and now empty); delta and echo
-    // wait on the shelf.
+  // The seat rule (#785): the room is the planner's picks whatever else is on or leaving, so with 45 own channels, "alpha"
+  // leaving (and now empty) and delta and echo waiting on the shelf, both waiting ones start at the boundary. The old rule
+  // left room for three: delta and echo stayed on the shelf as BelowCap.
+  it("aLeavingChannelAndOwnChannelsLeaveThePlannersRoomWhole", () => {
     let lineup = withCustoms(first(), 45);
     lineup = withChannel(lineup, "alpha", (c) =>
       copyChannel(c, { leavesAtMs: boundary, shelfReason: "empty" }),
@@ -460,9 +479,10 @@ describe("LineupPlanner curation", () => {
 
     expect(
       stayingOf(next, "tots", "bravo", "charlie", "delta", "echo"),
-    ).toEqual(["tots", "bravo", "charlie"]);
+    ).toEqual(["tots", "bravo", "charlie", "delta", "echo"]);
     expect(channelOf(next, "alpha").leavesAtMs).toBe(boundary);
-    expect(reasonOf(next, "delta")).toBe("belowCap");
+    expect(startsAtTheBoundary(channelOf(next, "delta"))).toBe(true);
+    expect(startsAtTheBoundary(channelOf(next, "echo"))).toBe(true);
   });
 
   it("thePlannerSetsTheBasisWhenTheOnSetChanges", () => {
@@ -484,9 +504,10 @@ describe("LineupPlanner curation", () => {
     });
   });
 
-  it("thePreviousRulesStayWithinTheCap", () => {
-    // 60 starters, every one switched on by the viewer: more than the cap are on.
-    const keys = keyed(60);
+  it("thePreviousRulesStayWithinTheKeeperBound", () => {
+    // 70 starters, every one switched on by the viewer: more than the keeper bound (60) are on. The bound was the cap (50)
+    // before the seat rule gave the keepers their own.
+    const keys = keyed(70);
     const v1 = selecting(keys.map((k, i) => themed(recipeOf(k, 200 + i))));
     const library = libraryOf(
       new Map(keys.map((k) => [k, QUALIFYING_ITEMS] as const)),
@@ -519,14 +540,14 @@ describe("LineupPlanner curation", () => {
       const on = planned.channels.filter(
         (c) => c.state === "on" && c.source.kind === "starter",
       );
-      expect(on.length).toBe(60);
+      expect(on.length).toBe(70);
       const copies = planned.channels.filter(
         (c) => c.source.kind === "starter" && c.source.previousRules !== null,
       ).length;
       // `${copies} previous copies`
-      expect(copies <= LineupDefaults.CAP).toBe(true);
-      // The keepers keep today's rules; a starter beyond the cap holds no copy and takes the new rules at once (the
-      // documented edge of more than the cap on).
+      expect(copies <= LineupDefaults.KEEPER_COPIES).toBe(true);
+      // The keepers keep today's rules; a starter beyond the keeper bound holds no copy and takes the new rules at once
+      // (the documented edge of more than the bound on).
       for (const key of keys.slice(0, 10)) {
         expect(starterOf(channelOf(lineup, key)).rules).toEqual(
           rulesFor(starterOf(channelOf(planned, key)), noon),
@@ -848,7 +869,9 @@ describe("LineupPlanner curation, household and reasons", () => {
     expect(startsAtTheBoundary(channelOf(selected, "delta"))).toBe(true);
   });
 
-  it("noRoomShelvesEveryUntouchedStarterAtTheBoundary", () => {
+  // The seat rule (#785): a custom channel costs the planner no seat, however many there are. The old rule left no room for
+  // any starter once the customs filled the cap, and shelved every untouched one at the boundary.
+  it("noNumberOfCustomChannelsShelvesAnUntouchedStarterAtTheBoundary", () => {
     for (const customs of [LineupDefaults.CAP - 2, LineupDefaults.CAP + 5]) {
       const next = replan(withCustoms(first(), customs), libraryOf(fills()));
       for (const key of [
@@ -860,8 +883,9 @@ describe("LineupPlanner curation, household and reasons", () => {
         "echo",
       ]) {
         // `${customs}: ${key}`
-        expect(channelOf(next, key).leavesAtMs).toBe(boundary);
-        expect(reasonOf(next, key)).toBe("belowCap");
+        expect(channelOf(next, key).leavesAtMs).toBeNull();
+        expect(reasonOf(next, key)).toBeNull();
+        expect(staying(next, key)).toBe(true);
       }
     }
   });

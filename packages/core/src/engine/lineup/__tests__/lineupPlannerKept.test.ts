@@ -5,6 +5,7 @@ import {
   NO_NAMES,
   SERVER,
   USER,
+  copyRecipe,
   recipeOf,
   testCatalog,
 } from "../../../testing/catalogFixtures";
@@ -27,7 +28,8 @@ import {
 } from "../lineup";
 import { LineupDefaults } from "../lineupDefaults";
 import { LineupPlanner } from "../lineupPlanner";
-import { BAND_NUMBERS, type StarterCatalogView } from "../recipe";
+import { BAND_NUMBERS, type Recipe, type StarterCatalogView } from "../recipe";
+import type { Theme } from "../theme";
 
 // Ported from LineupPlannerKeptTest.kt: a first choice made around kept channels (a reset keeps the viewer's own):
 // spec 22, rulings 23 and 24.
@@ -202,7 +204,7 @@ describe("LineupPlanner kept channels", () => {
     ).toBe(true);
   });
 
-  it("keptOnChannelsCountTowardTheCapAndTheBestRankedStartersStayOn", () => {
+  it("withARankedCatalogKeptOnChannelsCountTowardTheCapAndTheBestRankedStartersStayOn", () => {
     const keys = keyed(60);
     const many = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
     const mine = range(0, 39).map((i) => kept(`m${i}`, 600 + i));
@@ -227,7 +229,7 @@ describe("LineupPlanner kept channels", () => {
     expect(new Set(starters)).toEqual(new Set(keys.slice(-8)));
   });
 
-  it("theLeftoversChannelsAreExemptFromTheCapAndKeptChannelsAreNeverShelved", () => {
+  it("withARankedCatalogTheLeftoversChannelsAreExemptFromTheCapAndKeptChannelsAreNeverShelved", () => {
     const keys = keyed(60);
     const many = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
     const mine = range(0, 49).map((i) => kept(`m${i}`, 600 + i));
@@ -256,7 +258,7 @@ describe("LineupPlanner kept channels", () => {
     );
   });
 
-  it("keptOffChannelsDoNotCount", () => {
+  it("withARankedCatalogKeptOffChannelsDoNotCount", () => {
     const mine = range(0, 9).map((i) => kept(`m${i}`, 600 + i, "userHidden"));
     const keys = keyed(60);
     const many = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
@@ -293,5 +295,72 @@ describe("LineupPlanner kept channels", () => {
       lineup.channels.filter((c) => c.id.value === "starter:alpha").length,
     ).toBe(1);
     expect(lineup.channels).toContainEqual(retired);
+  });
+
+  function selecting(keys: readonly string[]): StarterCatalogView {
+    const theme: Theme = {
+      anchors: [],
+      themeStudios: [],
+      format: null,
+      animeOnly: false,
+    };
+    const themed: Recipe[] = keys.map((k, i) =>
+      copyRecipe(recipeOf(k, 200 + i), { ordering: "curated", theme }),
+    );
+    return testCatalog(themed, { selectsByIdentity: true });
+  }
+
+  // The seat rule (#785), a catalog that selects by identity: the kept channels and the leftovers sit on top and cost the
+  // planner no place, so a reset keeps its 48 picks whatever it keeps. (A ranked catalog keeps the cap of 50 with
+  // everything counted: the tests above.)
+  it("withASelectingCatalogKeptChannelsCostThePlannerNoPlace", () => {
+    const keys = keyed(60);
+    const mine = range(0, 39).map((i) => kept(`m${i}`, 600 + i));
+
+    const lineup = plan(
+      mine,
+      selecting(keys),
+      new Map(keys.map((k) => [k, QUALIFYING_ITEMS] as const)),
+    );
+
+    const on = lineup.channels.filter((c) => c.state === "on");
+    expect(on.length).toBe(LineupDefaults.PLANNER_PICKS + 40 + 2);
+    expect(
+      mine.every((m) =>
+        lineup.channels.some((c) => c === m && c.state === "on"),
+      ),
+    ).toBe(true);
+    expect(on.filter((c) => c.source.kind === "starter").length).toBe(
+      LineupDefaults.PLANNER_PICKS,
+    );
+  });
+
+  it("withASelectingCatalogEvenFiftyKeptChannelsLeaveEveryPlannerPick", () => {
+    const keys = keyed(60);
+    const mine = range(0, 49).map((i) => kept(`m${i}`, 600 + i));
+
+    const lineup = plan(
+      mine,
+      selecting(keys),
+      new Map(keys.map((k) => [k, QUALIFYING_ITEMS] as const)),
+    );
+
+    // "kept all On"
+    expect(
+      mine.every((m) =>
+        lineup.channels.some((c) => c === m && c.state === "on"),
+      ),
+    ).toBe(true);
+    const picked = new Set(
+      lineup.channels
+        .filter((c) => c.state === "on" && c.source.kind === "starter")
+        .map((c) => c.id.value.slice(c.id.value.indexOf(":") + 1)),
+    );
+    expect(picked).toEqual(
+      new Set(keys.slice(0, LineupDefaults.PLANNER_PICKS)),
+    );
+    expect(lineup.channels.filter((c) => c.state === "on").length).toBe(
+      LineupDefaults.PLANNER_PICKS + 50 + 2,
+    );
   });
 });

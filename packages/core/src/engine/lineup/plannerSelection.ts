@@ -22,7 +22,7 @@ import {
   type LineupChannel,
   type ShelfReason,
 } from "./lineup";
-import { leavesBy, lineupDayStartingAt, startsAfter } from "./lineupDay";
+import { startsAfter } from "./lineupDay";
 import { LineupDefaults } from "./lineupDefaults";
 import { copyRules, type Planning } from "./planning";
 import type { Recipe } from "./recipe";
@@ -203,7 +203,9 @@ function shelfValues(selected: Selected): Map<string, ShelfReason> {
 }
 
 /**
- * The first choice: the non-opt-in recipes with a number are the candidates (none is pinned), with `room` places.
+ * The first choice: the non-opt-in recipes with a number are the candidates (none is pinned), with
+ * `LineupDefaults.PLANNER_PICKS` places: the channels kept around it (a reset's custom channels) and the leftovers
+ * cost none.
  * `shelf` holds the reason of every recipe left off: an opt-in one is off for being opt-in (N12), one with no number
  * has no room to air (BelowCap). `qualifying` counts the candidates that would be on with room enough, for the
  * finalise threshold. `numbers` is `Planning.numbersAround`'s answer.
@@ -213,7 +215,6 @@ function firstChoice(
   recipes: readonly Recipe[],
   numbers: ReadonlyMap<string, number | null>,
   rules: ReadonlyMap<string, ChannelRules>,
-  room: number,
 ): Choice {
   const candidates: CurationChannel[] = [];
   for (const recipe of recipes) {
@@ -239,7 +240,7 @@ function firstChoice(
     candidates,
     new Set(),
     new Set(),
-    room,
+    LineupDefaults.PLANNER_PICKS,
   );
   const selectedShelf = shelfValues(selected);
   let belowCap = 0;
@@ -273,7 +274,10 @@ function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K): V {
  * - An untouched shelved starter the selection picks under the boundary's household flag and today's switches on now;
  *   an untouched starter on the air it leaves out leaves at the boundary (a time already set stays); one it picks
  *   again stays.
- * - A starter the viewer switched on is pinned: on, and never leaving.
+ * - A starter the viewer switched on is pinned: on, and never leaving. The planner's own picks are capped at
+ *   `LineupDefaults.PLANNER_PICKS` (the seat rule, ADR-0023): a pinned starter inside the top of the selection's one
+ *   order of free and pinned starters takes one of those seats; the leftovers, own channels, edited starters, opt-in
+ *   starters and a pinned starter outside the top (or with no score) take none.
  * - Every starter left on the shelf gets its current reason: the selection's; opt-in (N12); no room to air for one
  *   with no number; and for one the viewer chose or edited (never switched on by the planner) what the homing
  *   alongside the selected channels gives it.
@@ -294,11 +298,8 @@ function refreshed(
     const role = roleOf(channel, p);
     if (role !== undefined) roles.set(channel.id.value, role);
   }
-  const room =
-    LineupDefaults.CAP -
-    channels.filter((c) => takesRoom(c, roles.get(c.id.value), p)).length;
   // Selected under the boundary's flag: a starter the selection switches on starts at the boundary.
-  const atBoundary = select(lineup, channels, roles, p, p.household, room);
+  const atBoundary = select(lineup, channels, roles, p, p.household);
   const kept = keptReasons(lineup, channels, roles, p, atBoundary);
   const picked = onValues(atBoundary.selected);
   const shelf = shelfValues(atBoundary.selected);
@@ -343,40 +344,24 @@ function roleOfPlanned(channel: LineupChannel, recipe: Recipe): Role {
   return "free";
 }
 
-// A channel that holds a place for the days after the boundary: a pinned one, and any other channel on and not leaving
-// that is not an untouched candidate (the leftovers, own channels, edited starters). A leaving channel goes at the
-// boundary (`leavesBy` the day that starts there), so it holds no place in the selection after it.
-function takesRoom(
-  channel: LineupChannel,
-  role: Role | undefined,
-  p: Planning,
-): boolean {
-  if (channel.state !== "on") return false;
-  switch (role) {
-    case "pinned":
-      return true;
-    case "free":
-    case "optIn":
-      return false;
-    default:
-      return !leavesBy(channel, lineupDayStartingAt(p.boundaryMs));
-  }
-}
-
 function select(
   lineup: Lineup,
   channels: readonly LineupChannel[],
   roles: ReadonlyMap<string, Role>,
   p: Planning,
   household: boolean,
-  room: number,
 ): Run {
   const candidates: CurationChannel[] = [];
   const pinnedIds = new Set<ChannelId>();
+  const optInIds = new Set<ChannelId>();
   for (const channel of channels) {
     const role = roles.get(channel.id.value);
     if (role !== "pinned" && role !== "free") continue;
-    if (role === "pinned") pinnedIds.add(channel.id);
+    if (role === "pinned") {
+      pinnedIds.add(channel.id);
+      // A pinned opt-in starter takes part in the homing but never in the ranking.
+      if (recipeOfStarter(p, channel).optIn) optInIds.add(channel.id);
+    }
     candidates.push(curationOf(channel, lineup, p, household));
   }
   return {
@@ -385,8 +370,8 @@ function select(
       p.snapshot,
       candidates,
       pinnedIds,
-      new Set(),
-      room,
+      optInIds,
+      LineupDefaults.PLANNER_PICKS,
     ),
   };
 }

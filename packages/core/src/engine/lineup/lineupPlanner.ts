@@ -180,14 +180,16 @@ function chosen(
     const number = numbers.get(LineupIds.leftovers(l.key).value) ?? null;
     return p.leftoversChannel(l, number, number !== null ? "on" : "shelf");
   });
-  const taken =
-    kept.filter((c) => c.state === "on").length +
-    leftovers.filter((c) => c.state === "on").length;
-  const room = Math.max(LineupDefaults.CAP - taken, 0);
   let choice: Choice;
   if (p.catalog.selectsByIdentity) {
-    choice = PlannerSelection.firstChoice(p, recipes, numbers, rules, room);
+    // The planner's picks are capped; the channels kept around them and the leftovers sit on top.
+    choice = PlannerSelection.firstChoice(p, recipes, numbers, rules);
   } else {
+    // The ranked rule: the switched-on kept channels and the leftovers count toward the cap.
+    const taken =
+      kept.filter((c) => c.state === "on").length +
+      leftovers.filter((c) => c.state === "on").length;
+    const room = Math.max(LineupDefaults.CAP - taken, 0);
     const candidates: RankCandidate[] = [];
     for (const recipe of recipes) {
       const number = numbers.get(LineupIds.starter(recipe.key).value) ?? null;
@@ -344,7 +346,7 @@ function refreshedChannel(
       const rules = reResolved(p, recipe, source);
       // Only a keeper (see `previousKeepers`) keeps today's rules until the boundary; any other takes them at once and
       // the file holds no second copy of it. A protected starter that is not a keeper exists only with more than the
-      // cap protected (see the known effects).
+      // `KEEPER_COPIES` (60) protected, which a day of heavy churn can still reach (see the known effects).
       const next = keeper
         ? withNewRules(source, rules, p.nowMs, p.boundaryMs)
         : starterWithRulesNow(source, rules);
@@ -402,13 +404,12 @@ function added(
     taken.add(n);
     return n;
   };
-  let on = channels.filter((c) => c.state === "on").length;
   const leftovers = p.catalog.leftovers
     .filter((l) => !ids.has(LineupIds.leftovers(l.key).value))
     .map((l) => {
       const number = takeNumber(l.number);
-      const state = number !== null && on < LineupDefaults.CAP ? "on" : "shelf";
-      if (state === "on") on++;
+      // A leftovers channel is always on, whatever else is (no seat of the planner's picks, no cap).
+      const state = number !== null ? "on" : "shelf";
       return p.leftoversChannel(l, number, state);
     });
   const starters = p.catalog.recipes
@@ -419,7 +420,9 @@ function added(
   return [...leftovers, ...starters];
 }
 
-// Shelved, unedited, numbered, non-opt-in starters that fill are switched on while there is room, best first.
+// Shelved, unedited, numbered, non-opt-in starters that fill are switched on while there is room, best first. The
+// ranked rule, for a catalog that does not select by identity (`SelectionMode` "rank"): everything on counts toward
+// `LineupDefaults.CAP`, as in `withInferredChoices`.
 function switchedOn(
   channels: readonly LineupChannel[],
   p: Planning,
@@ -537,12 +540,13 @@ function oldTopCandidate(
 
 // The starters that may keep previous rules: first every `protectedIds` starter (today's curation reads its rules for
 // today, so they stay until the boundary, whether the starter is still on or not), then the switched-on starters, the
-// two together at most `LineupDefaults.CAP`; then, up to `keeperRoom` in all, the starters whose rules for today decide
+// two together at most `LineupDefaults.KEEPER_COPIES`; then, up to `keeperRoom` in all, the starters whose rules for today decide
 // what the leftovers withhold today (spec 23, D1: an unedited hidden one, and an unedited opt-in one not on;
 // `LineupDays` withholds their pools under their rules for the day), opt-in ones first. Every keeper's rules fit the
 // per-copy budget. Each group by number, then recipe key. Only a keeper is ever given a previous copy: the bound on the
-// file's previous copies rests on this. (Beyond the cap, or the room, a holder can drop its copy and a starter takes
-// new rules at once: the documented edges of more than the cap on, and of more hidden starters than the room.) A
+// file's previous copies rests on this. (Beyond the keeper bound, or the room, a holder can drop its copy and a starter
+// takes new rules at once: the documented edges of more than `KEEPER_COPIES` on, and of more hidden starters than the
+// room.) A
 // starter that starts at the boundary (`onSinceMs` after now) airs nothing today, so it needs no copy and is never a
 // keeper: it takes new rules at once. On the air today is the shared rule (`isOnAirOn`). Returns the keepers' ID texts.
 function previousKeepers(
@@ -590,8 +594,10 @@ function previousKeepers(
   };
   // Every protected starter first, whether or not it holds previous rules now: a re-resolve of one later today (from a
   // newer catalog, say, after the viewer switched it off) then keeps its rules for today too.
-  keep(LineupDefaults.CAP, byNumber, (c) => protectedIds.has(c.id.value));
-  keep(LineupDefaults.CAP, byNumber, (c) => isOnAirOn(c, p.today));
+  keep(LineupDefaults.KEEPER_COPIES, byNumber, (c) =>
+    protectedIds.has(c.id.value),
+  );
+  keep(LineupDefaults.KEEPER_COPIES, byNumber, (c) => isOnAirOn(c, p.today));
   keep(keeperRoom(channels, p, newer), optInFirst, (c) => withholds(c, p));
   return keepers;
 }
@@ -626,10 +632,10 @@ function withholds(channel: LineupChannel, p: Planning): boolean {
 }
 
 // How many starters of `channels` may hold previous rules: the copies the lineup file is sized for
-// (`RecipeResolver.STARTER_RULES_BUDGET_BYTES`: `MAX_CATALOG_STARTERS` + `LineupDefaults.CAP` copies of a starter's rules
-// in all) less the own rules of every starter the plan ends with (those of `channels`, and with a `newer` catalog every
-// recipe of it, which `added` turns into a starter), one copy each; never fewer than `LineupDefaults.CAP`. The protected
-// and switched-on keepers stay within `LineupDefaults.CAP`; the room above it is for the withholding ones only.
+// (`RecipeResolver.STARTER_RULES_BUDGET_BYTES`: `MAX_CATALOG_STARTERS` + `LineupDefaults.KEEPER_COPIES` copies of a
+// starter's rules in all) less the own rules of every starter the plan ends with (those of `channels`, and with a `newer` catalog every
+// recipe of it, which `added` turns into a starter), one copy each; never fewer than `LineupDefaults.KEEPER_COPIES`. The
+// protected and switched-on keepers stay within `LineupDefaults.KEEPER_COPIES`; the room above it is for the withholding ones only.
 function keeperRoom(
   channels: readonly LineupChannel[],
   p: Planning,
@@ -643,10 +649,9 @@ function keeperRoom(
     for (const r of p.catalog.recipes)
       starters.add(LineupIds.starter(r.key).value);
   }
-  return Math.max(
-    LineupDefaults.CAP,
-    RecipeResolver.MAX_CATALOG_STARTERS + LineupDefaults.CAP - starters.size,
-  );
+  const copies =
+    RecipeResolver.MAX_CATALOG_STARTERS + LineupDefaults.KEEPER_COPIES;
+  return Math.max(LineupDefaults.KEEPER_COPIES, copies - starters.size);
 }
 
 function starterOf(channel: LineupChannel): ChannelSourceStarter {
@@ -656,8 +661,9 @@ function starterOf(channel: LineupChannel): ChannelSourceStarter {
 // The starters today's curation reads (D1): every member of a pending basis's on-set, and today's curated on-set
 // (`curatedOn`: the unedited starters on the air today, started, leaving or not, whose rules for today are programmed),
 // the one the day build reads. The ones that hold previous rules are keepers first, so they never drop them before the
-// boundary; a protected starter that is not a keeper (more than the cap protected) takes new rules at once (a known
-// effect). Returns the IDs' texts.
+// boundary; a protected starter that is not a keeper (more than `KEEPER_COPIES` protected, which a day of heavy
+// churn can still reach: the on-air ones, those of a pending basis and those that left today) takes new rules at once (a
+// known effect). Returns the IDs' texts.
 function protectedStarters(lineup: Lineup, p: Planning): Set<string> {
   const out = new Set<string>(
     [...curatedOn(lineup, p.today, p.recipeKeys)].map((id) => id.value),

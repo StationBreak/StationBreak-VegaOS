@@ -165,7 +165,10 @@ export const SHELF_REASONS = [
   "empty",
   /** Too little fits once every show has its best home. */
   "tooThin",
-  /** It fits, but stronger channels filled the lineup. */
+  /**
+   * It fits but is not on: the planner's own picks (`LineupDefaults.PLANNER_PICKS`) are stronger, it has no free number,
+   * or it is one the viewer chose and switched off.
+   */
   "belowCap",
   /** It is opt-in: only on if the viewer switches it on. */
   "optIn",

@@ -15,8 +15,18 @@ export function inRange(range: IntRange, value: number): boolean {
 export const LineupDefaults = {
   /** A recipe qualifies when its whole pool holds this much airable runtime: 12 hours, in milliseconds. */
   MIN_AIRABLE_RUNTIME_MS: 43_200_000n,
-  /** The most channels switched on at once; the leftovers channels count. */
+  /**
+   * The legacy rule's cap on channels switched on at once, the leftovers counted. Only the ranked paths (a catalog that
+   * does not select by identity) and the inference of an older file's choices still use it.
+   */
   CAP: 50,
+  /**
+   * The seat rule (ADR-0023): the most starters the planner picks by itself. A custom channel, an edited starter, an
+   * opt-in starter, the leftovers and a pinned starter outside the top cost no seat, so the lineup is the picks plus those.
+   */
+  PLANNER_PICKS: 48,
+  /** The most previous-rules copies kept for the protected and switched-on starters (the bound of the lineup file). */
+  KEEPER_COPIES: 60,
   /** Fewer qualifying recipes than this and the first choice is not finalised yet. */
   FINALISE_THRESHOLD: 5,
   /** The broadcast day starts at this wall-clock time. */

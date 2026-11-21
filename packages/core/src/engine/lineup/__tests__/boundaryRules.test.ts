@@ -127,8 +127,8 @@ function copyStarter(
   return starterSource({ ...source, ...changes });
 }
 
-// Today's catalog has 97 starters.
-const VIEWER_ON = 97;
+// Today's catalog has 98 starters.
+const VIEWER_ON = 98;
 
 describe("BoundaryRules", () => {
   it("aRulesChangeAppliesFromTheBoundary", () => {
@@ -271,9 +271,10 @@ describe("BoundaryRules", () => {
     expect(channelOf(dropped, "alpha").leavesAtMs).toBe(given);
   });
 
-  // The viewer can switch on past the cap; the file is sized for LineupDefaults.CAP previous copies. Only the first CAP
-  // switched-on starters by number (override, else default; then recipe key) keep previous rules.
-  it("withMoreThanTheCapOnOnlyTheLowestNumberedKeepPreviousRules", () => {
+  // The viewer can switch on past the keeper bound; the file is sized for LineupDefaults.KEEPER_COPIES previous copies.
+  // Only the first KEEPER_COPIES switched-on starters by number (override, else default; then recipe key) keep previous
+  // rules.
+  it("withMoreThanTheKeeperBoundOnOnlyTheLowestNumberedKeepPreviousRules", () => {
     const recipes = Array.from({ length: VIEWER_ON }, (_, i) =>
       recipeOf(`r${String(i).padStart(2, "0")}`, 101 + i),
     );
@@ -301,7 +302,7 @@ describe("BoundaryRules", () => {
     const lowest = new Set(
       [...starters]
         .sort((a, b) => numberOf(a) - numberOf(b))
-        .slice(0, LineupDefaults.CAP)
+        .slice(0, LineupDefaults.KEEPER_COPIES)
         .map((c) => c.id.value),
     );
     expect(lowest.has(lastId)).toBe(true);
@@ -320,7 +321,7 @@ describe("BoundaryRules", () => {
     // "every starter takes the new rules"
     for (const s of startersOf(next)) expect(s.rules.sources).toEqual(genreNew);
 
-    // Every plan drops previous rules beyond the cap, even one that resolves nothing again.
+    // Every plan drops previous rules beyond the keeper bound, even one that resolves nothing again.
     const stale = rulesOf("r00");
     const allStale = createLineup({
       ...allOn,

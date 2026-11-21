@@ -11,6 +11,7 @@ import {
 } from "../../../../testing/curationFixtures";
 import { KotlinRandom, shuffled } from "../../../../testing/kotlinRandom";
 import {
+  CHANNEL_ORDER,
   Curation,
   Homes,
   type ChannelStats,
@@ -256,6 +257,39 @@ describe("Selection", () => {
     expect(picked.shelf.get(c.id)).toBe("belowCap");
   });
 
+  // The pin moves between rounds (scripted, as a real library cannot drop a channel): round one, the pin p sits outside
+  // the top two and costs no place; the best free channel a then fails the re-homing and is dropped; round two re-homes
+  // without a, p now scores into the top, takes a place, and the next free channel c is not picked.
+  it("aPinnedChannelLiftedIntoTheTopBetweenRoundsTakesThePlaceOfTheNextFreeChannel", () => {
+    const a = bareChannel("a", 100);
+    const b = bareChannel("b", 101);
+    const c = bareChannel("c", 102);
+    const p = bareChannel("p", 103);
+    const script = new Script((call, channels) =>
+      associate(channels, (ch) => {
+        let hours: bigint;
+        if (ch.id.value === a.id.value) hours = 70n;
+        else if (ch.id.value === b.id.value) hours = 60n;
+        else if (ch.id.value === c.id.value) hours = 50n;
+        else hours = call < 2 ? 30n : 65n;
+        return stats(6, hours, 0, !(call === 1 && ch.id.value === a.id.value));
+      }),
+    );
+    const picked = Selection.select(
+      emptySnapshot,
+      [a, b, c, p],
+      new Set([p.id]),
+      none,
+      2,
+      script.factory,
+    );
+    expect(picked.on).toEqual(new Set([b.id, p.id]));
+    expect(picked.shelf.get(a.id)).toBe("tooThin");
+    expect(picked.shelf.get(c.id)).toBe("belowCap");
+    // two rounds: all and chosen, then all but a and chosen
+    expect(script.calls.length).toBe(4);
+  });
+
   it("itStopsAfterSixRounds", () => {
     const channels = Array.from({ length: 8 }, (_, i) =>
       bareChannel(`ch-${i}`, 100 + i),
@@ -360,6 +394,216 @@ describe("Selection", () => {
     const picked = Selection.select(lib.snapshot(), channels, none, none, 48);
     expect(picked.on).toEqual(new Set(channels.map((c) => c.id)));
     expect(picked.shelf.size).toBe(0);
+  });
+
+  // Five channels in genres of their own that fill, the earlier the stronger: 10, 9, 8, 7 and 6 titles.
+  const ranked = (lib: Library): CurationChannel[] =>
+    Array.from({ length: 5 }, (_, i) =>
+      channel(`c${i}`, 100 + i, [`G${i}`], qualifying(lib, `G${i}`, 10 - i)),
+    );
+
+  // The seat rule (#785): pinned channels are ranked with the free ones. One in the top room uses a place; one outside it,
+  // or one that does not qualify, is on and costs none.
+  it("aPinnedChannelInsideTheTopUsesAPlace", () => {
+    const lib = new Library();
+    const c = ranked(lib);
+    const picked = Selection.select(
+      lib.snapshot(),
+      c,
+      new Set([c[1].id]),
+      none,
+      3,
+    );
+    expect(picked.on).toEqual(new Set([c[0].id, c[1].id, c[2].id]));
+    expect(new Set(picked.shelf.keys())).toEqual(new Set([c[3].id, c[4].id]));
+  });
+
+  it("aPinnedChannelOutsideTheTopCostsNoPlace", () => {
+    const lib = new Library();
+    const c = ranked(lib);
+    const picked = Selection.select(
+      lib.snapshot(),
+      c,
+      new Set([c[4].id]),
+      none,
+      3,
+    );
+    // the three best free ones and the pin
+    expect(picked.on).toEqual(new Set([c[0].id, c[1].id, c[2].id, c[4].id]));
+    expect(new Set(picked.shelf.keys())).toEqual(new Set([c[3].id]));
+  });
+
+  it("aPinnedChannelThatDoesNotQualifyCostsNoPlace", () => {
+    const lib = new Library();
+    const c = ranked(lib);
+    const thin = channel("thin", 110, ["Thin"], qualifying(lib, "Thin", 2));
+    const picked = Selection.select(
+      lib.snapshot(),
+      [...c, thin],
+      new Set([thin.id]),
+      none,
+      3,
+    );
+    expect(picked.on).toEqual(new Set([c[0].id, c[1].id, c[2].id, thin.id]));
+  });
+
+  it("aPinnedOptInChannelTakesPartInTheHomingButNeverInTheRanking", () => {
+    const lib = new Library();
+    const c = ranked(lib);
+    // It heads every order (20 titles), so were it ranked it would take one of the three places.
+    const opt = channel("opt", 110, ["Opt"], qualifying(lib, "Opt", 20));
+    const picked = Selection.select(
+      lib.snapshot(),
+      [...c, opt],
+      new Set([opt.id]),
+      new Set([opt.id]),
+      3,
+    );
+    // the pin sits on top, the places stay free
+    expect(picked.on).toEqual(new Set([c[0].id, c[1].id, c[2].id, opt.id]));
+
+    // It takes part in the homing: it holds every title of a free channel's genre and leaves it too thin.
+    const shows = Array.from({ length: 6 }, () =>
+      lib.show(3, { genres: ["Drama"] }),
+    );
+    const plain = channel("plain", 120, ["Drama"], lib.itemsOf(shows));
+    const holder = channel("holder", 115, ["Drama"], lib.itemsOf(shows), {
+      anchors: shows.map(sourceSeries),
+    });
+    const thinned = Selection.select(
+      lib.snapshot(),
+      [plain, holder],
+      new Set([holder.id]),
+      new Set([holder.id]),
+      3,
+    );
+    expect(thinned.on).toEqual(new Set([holder.id]));
+    expect(thinned.shelf.get(plain.id)).toBe("tooThin");
+  });
+
+  // A homing that counts how often it is asked, to see how many rounds a selection took.
+  class CountingHoming implements Homing {
+    calls = 0;
+
+    private readonly inner: Homing;
+
+    constructor(inner: Homing) {
+      this.inner = inner;
+    }
+
+    homes(channels: ReadonlySet<ChannelId> | null): Homes {
+      this.calls++;
+      return this.inner.homes(channels);
+    }
+  }
+
+  // The ranking oracle (a one-round check: it reuses channelScore and CHANNEL_ORDER, so it pins the ranking rule, not the
+  // settling of the rounds, which the scripted test above covers): with the homing never dropping a channel (the property
+  // below), the result is the pinned channels plus the free ones in the top room of one order of every qualifying
+  // channel, pinned and free alike, the pinned opt-in ones left out of it. Seeded, over generated libraries and pin sets.
+  it("theResultMatchesOneOrderOfPinnedAndFreeChannelsAndIsDeterministic", () => {
+    let inTopCases = 0;
+    let outsideCases = 0;
+    for (let seed = 1; seed <= 120; seed++) {
+      const random = new KotlinRandom(seed);
+      const lib = new Library();
+      const genres = ["Drama", "Comedy", "Mystery", "Crime"];
+      const shows = Array.from({ length: 40 }, () =>
+        lib.show(1 + random.nextInt(3), {
+          genres: [genres[random.nextInt(4)] as string],
+        }),
+      );
+      const channels = Array.from({ length: 9 }, (_, i) => {
+        const chosen = shows
+          .filter(() => random.nextInt(3) !== 0)
+          .slice(0, 2 + random.nextInt(30));
+        return channel(
+          `ch-${i}`,
+          100 + i,
+          [genres[i % genres.length] as string],
+          lib.itemsOf([...new Set(chosen)]),
+        );
+      });
+      const snap = lib.snapshot();
+      const pinned = new Set(
+        channels.filter(() => random.nextInt(3) === 0).map((c) => c.id),
+      );
+      const optIn = new Set(
+        channels
+          .filter((c) => pinned.has(c.id) && random.nextBoolean())
+          .map((c) => c.id),
+      );
+      const room = random.nextInt(1, 4);
+
+      const countings: CountingHoming[] = [];
+      const got = Selection.select(
+        snap,
+        channels,
+        pinned,
+        optIn,
+        room,
+        (s, c) => {
+          const counting = new CountingHoming(Curation.homing(s, c));
+          countings.push(counting);
+          return counting;
+        },
+      );
+      // One round: the homing over everything and, unless everything was chosen, over the chosen set.
+      assertTrue(
+        (countings[0] as CountingHoming).calls <= 2,
+        `seed ${seed}: more than one round`,
+      );
+
+      const homes = Curation.homes(snap, channels);
+      const order = channels
+        .filter((c) => !optIn.has(c.id) && homes.stats(c.id).qualifies)
+        .sort((a, b) => {
+          const scoreA = Selection.channelScore(homes.stats(a.id));
+          const scoreB = Selection.channelScore(homes.stats(b.id));
+          if (scoreB !== scoreA) return scoreB < scoreA ? -1 : 1;
+          return CHANNEL_ORDER(a, b);
+        });
+      const top = new Set(order.slice(0, room).map((c) => c.id.value));
+      const pinnedValues = new Set([...pinned].map((id) => id.value));
+      const expected = new Set([
+        ...pinnedValues,
+        ...[...top].filter((v) => !pinnedValues.has(v)),
+      ]);
+      expect({ seed, on: new Set([...got.on].map((id) => id.value)) }).toEqual({
+        seed,
+        on: expected,
+      });
+      const inTopPins = [...top].filter((v) => pinnedValues.has(v)).length;
+      if (inTopPins > 0) inTopCases++;
+      if (order.slice(room).some((c) => pinnedValues.has(c.id.value))) {
+        outsideCases++;
+      }
+      const freePicks = [...got.on].filter((id) => !pinned.has(id)).length;
+      assertTrue(
+        freePicks + inTopPins <= room,
+        `seed ${seed}: free picks and in-top pins in the room`,
+      );
+      for (let shuffle = 1; shuffle <= 3; shuffle++) {
+        const again = Selection.select(
+          snap,
+          shuffled(channels, new KotlinRandom(seed * 31 + shuffle)),
+          pinned,
+          optIn,
+          room,
+        );
+        expect(again.on).toEqual(got.on); // seed: deterministic
+        expect(again.shelf).toEqual(got.shelf);
+      }
+    }
+    // The generator must reach both sides of the top, or the oracle proves little.
+    assertTrue(
+      inTopCases > 10,
+      `seeds with a pinned channel in the top: ${inTopCases}`,
+    );
+    assertTrue(
+      outsideCases > 10,
+      `seeds with a pinned channel outside the top: ${outsideCases}`,
+    );
   });
 
   it("aGuestOnlyChannelCanBeSelected", () => {
