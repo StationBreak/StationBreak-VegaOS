@@ -107,6 +107,30 @@ export class LiveReporting {
     );
   }
 
+  /**
+   * The viewer paused (#87, ADR-0021). Check-ins say so for `pauseReportMax`, then go silent; the time is not watched
+   * time. `positionMs` is the player's position, for the watched-time ledger only: the server is only ever told the safe
+   * position (ADR-0018).
+   */
+  paused(positionMs: number | null): void {
+    this.visiting.paused(positionMs);
+  }
+
+  /** The viewer played on after a pause: after the silence a fresh Playing goes out. */
+  unpaused(): void {
+    this.visiting.unpaused();
+  }
+
+  /** A seek began from `positionMs` (the player's, when known): the time until `seeked` is not watched time. */
+  seeking(positionMs: number | null): void {
+    this.visiting.seeking(positionMs);
+  }
+
+  /** The seek landed at media position `toMs`: watched time runs on from there. */
+  seeked(toMs: number): void {
+    this.visiting.seeked(toMs);
+  }
+
   /** The play failed: the time until it plays again is not watched time. */
   failed(): void {
     this.visiting.failedPlay();

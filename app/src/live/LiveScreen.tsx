@@ -157,6 +157,9 @@ export function LiveScreen(props: LiveScreenProps) {
   const latest = useRef({ days, playback, describe, channel });
   latest.current = { ...latest.current, playback, describe, channel };
   const tuneToken = useRef(0);
+  // A seek the transport made that has not landed yet: where it was aimed, and whether the transport was paused (the new
+  // player plays either way). Reported to the reporter when the new picture plays (#87).
+  const pendingSeek = useRef<{ toMs: number; wasPaused: boolean } | null>(null);
   // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
   // equals `tuneToken`.
   const playerToken = useRef(-1);
@@ -215,6 +218,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (playerToken.current !== tuneToken.current) return;
         // Tuning the same channel again is a retry.
         airing.current = null;
+        pendingSeek.current = null;
         reporting.current?.failed();
         setStatus(cardFor(kind));
         // Nothing plays now: the failed player is stopped (Shaka does not retry an on-demand stream after an error event,
@@ -225,6 +229,13 @@ export function LiveScreen(props: LiveScreenProps) {
       },
       onPlaying: () => {
         reporting.current?.playing();
+        // The picture of a seek is up: the pause (if there was one) is over, and watched time runs on from the landing.
+        const seek = pendingSeek.current;
+        if (seek !== null) {
+          pendingSeek.current = null;
+          if (seek.wasPaused) reporting.current?.unpaused();
+          reporting.current?.seeked(seek.toMs);
+        }
         setStatus({ kind: "playing" });
       },
       attachDelayMs: SURFACE_ATTACH_MS,
@@ -236,6 +247,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // `playAir` ends only this and releases the source itself; `dropTune` adds the rest.
   const endAir = useCallback(() => {
     airing.current = null;
+    // A seek that had not landed ends with its tune: the next play is not its landing (#87).
+    pendingSeek.current = null;
     onAirNow.current = null;
     transport.current = null;
     reporting.current?.leave();
@@ -325,6 +338,7 @@ export function LiveScreen(props: LiveScreenProps) {
           if (target.kind === "none") {
             airing.current = null;
             transport.current = null;
+            pendingSeek.current = null;
             reporting.current?.failed();
             controller.current?.stop();
             setStatus({ kind: "card", text: CARD_TEXT.none });
@@ -340,6 +354,7 @@ export function LiveScreen(props: LiveScreenProps) {
           // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
           airing.current = null;
           transport.current = null;
+          pendingSeek.current = null;
           reporting.current?.failed();
           controller.current?.stop();
           source.release?.();
@@ -386,6 +401,8 @@ export function LiveScreen(props: LiveScreenProps) {
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       blockTimer.current = null;
       const token = ++tuneToken.current;
+      // A new tune: a seek that had not landed is over (#87).
+      pendingSeek.current = null;
       setChannel(number);
       setTransportLine("");
       if (!quiet) showBanner(air);
@@ -446,15 +463,25 @@ export function LiveScreen(props: LiveScreenProps) {
         );
         switch (action.kind) {
           case "pause":
+            // The player's position goes to the ledger only; the server is told the safe position (ADR-0018).
+            reporting.current?.paused(controller.current?.positionMs() ?? null);
             controller.current?.pause();
             break;
           case "resume":
+            reporting.current?.unpaused();
             controller.current?.resume();
             break;
           case "seek": {
             const air = onAirNow.current;
             if (air === null) break;
             const token = ++tuneToken.current;
+            reporting.current?.seeking(
+              controller.current?.positionMs() ?? null,
+            );
+            pendingSeek.current = {
+              toMs: action.toMs,
+              wasPaused: transport.current?.paused === true,
+            };
             startAt(air, action.toMs, token);
             break;
           }
