@@ -2,6 +2,8 @@ import {
   itemId,
   LanguageCodes,
   libraryAccount,
+  subtitlesOn,
+  SUBTITLES_OFF,
   TrackCarry,
   trackPreferences,
   type DeviceCapabilities,
@@ -13,10 +15,12 @@ import {
   type MediaServer,
   type MediaServerError,
   type PlaySessionId,
+  type PlayingTracks,
   type ServerResult,
   type Session,
   type SubtitleCarry,
   type TrackChoiceStore,
+  type TrackPickerChoice,
   type TrackPreferences,
 } from "@stationbreak/core";
 import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
@@ -26,7 +30,11 @@ import {
   type StreamFetch,
   type StreamResponse,
 } from "./streamFetch";
-import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+import type {
+  ChooseResult,
+  PlaybackSource,
+  PlaybackTarget,
+} from "./playbackSource";
 import type { TextSubtitle } from "./player/streamEngine";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { trace } from "../debugTrace";
@@ -63,6 +71,9 @@ export interface ServerMedia {
 
 /** How long a tune waits for the device's track choices before playing with the server's defaults (#88). */
 export const CHOICES_READ_LIMIT_MS = 1000;
+
+/** How long a choice waits for the device to keep it before it counts as not kept (#88). */
+export const CHOICE_SAVE_LIMIT_MS = 3000;
 
 export interface ServerPlaybackOptions {
   /**
@@ -117,7 +128,8 @@ function subtitleFor(
   urls: HlsUrls,
   source: MediaSource,
   carried: SubtitleCarry,
-): { readonly subtitle?: TextSubtitle } {
+  chosen: boolean,
+): { readonly subtitle?: TextSubtitle; readonly burnIn?: number } {
   if (carried.kind === "off") return {};
   const wanted =
     carried.kind === "track" ? carried.index : source.defaultSubtitleIndex;
@@ -125,7 +137,11 @@ function subtitleFor(
     (s) => s.kind === "SUBTITLE" && s.index === wanted,
   );
   if (stream === undefined) return {};
-  return textSubtitle(urls, source, stream);
+  const shown = textSubtitle(urls, source, stream);
+  // A track the viewer chose that cannot be a separate file (a picture one, or one inside the stream) is burned in by the
+  // transcode instead; a carried or default one that cannot is shown as nothing, as before.
+  if (chosen && shown.subtitle === undefined) return { burnIn: stream.index };
+  return shown;
 }
 
 function textSubtitle(
@@ -154,6 +170,27 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   private expiredSignalled = false;
 
+  // What plays now, for the pickers (#88): set when a describe completes, none while one is in flight or after a release.
+  private programme: {
+    readonly item: ItemId;
+    readonly session: Session;
+    readonly sources: readonly MediaSource[];
+    readonly source: MediaSource;
+    readonly audioIndex: number | null;
+    readonly subtitle: SubtitleCarry;
+  } | null = null;
+
+  // What the viewer chose for the programme on air (#88): the exact version, audio track and subtitle, for the next describe
+  // of this item. It belongs to one session, one item and one version, and ends with any of them: the next programme gets
+  // the carried language, not the track.
+  private chosen: {
+    readonly item: ItemId;
+    readonly session: Session;
+    readonly sourceId: MediaSourceId;
+    readonly audioIndex?: number;
+    readonly subtitle?: SubtitleCarry;
+  } | null = null;
+
   /**
    * `currentSession` is asked for the session at every call, so a sign-out is seen at once: a fetch after it gets nothing
    * and fails.
@@ -168,6 +205,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
     this.stopPrevious();
     const mine = ++this.epoch;
+    this.programme = null;
     const session = this.currentSession();
     if (session === null) return { kind: "none", reason: "noSession" };
     let item: ItemId;
@@ -175,6 +213,13 @@ export class ServerPlaybackSource implements PlaybackSource {
       item = itemId(id);
     } catch {
       return { kind: "none", reason: "noStream" };
+    }
+    // A choice ends with its item (the next programme gets the language) and with its session.
+    if (
+      this.chosen !== null &&
+      (this.chosen.session !== session || this.chosen.item.value !== item.value)
+    ) {
+      this.chosen = null;
     }
     const capabilities = await (this.options.capabilities?.() ??
       Promise.resolve(FALLBACK_CAPABILITIES));
@@ -209,23 +254,40 @@ export class ServerPlaybackSource implements PlaybackSource {
       return { kind: "none", reason: "noStream" };
     }
     // The remembered version, while the item still offers it (silently the server's default otherwise).
+    // The version the viewer chose for this programme comes first, then the remembered one.
+    const choice = this.chosen;
     const remembered = TrackCarry.version(choices.version, sources);
     const source =
+      sources.find(
+        (s) => choice !== null && s.id.value === choice.sourceId.value,
+      ) ??
       sources.find(
         (s) => remembered !== null && s.id.value === remembered.value,
       ) ??
       sources.find((s) => s.supportsTranscoding) ??
       sources[0];
     if (source === undefined) return { kind: "none", reason: "noStream" };
-    const carried = TrackCarry.tracksFor(choices.preferences, source);
+    const carried = withChoice(
+      TrackCarry.tracksFor(choices.preferences, source),
+      choice !== null && choice.sourceId.value === source.id.value
+        ? choice
+        : null,
+      source,
+    );
     if (playSessionId !== null) {
       this.lastEncoding = { session, playSession: playSessionId };
     }
     const urls = new HlsUrls(session.address, info.value.itemId, playSessionId);
+    const shown = subtitleFor(
+      urls,
+      source,
+      carried.tracks.subtitles,
+      carried.subtitleChosen,
+    );
     const playlistUrl = urls.hls(
       source,
-      carried.audioIndex,
-      null,
+      carried.tracks.audioIndex,
+      shown.burnIn ?? null,
       capabilities,
       FORCE_TRANSCODE,
       {
@@ -234,13 +296,21 @@ export class ServerPlaybackSource implements PlaybackSource {
         fragmentedMp4: true,
       },
     );
+    this.programme = {
+      item,
+      session,
+      sources,
+      source,
+      audioIndex: carried.tracks.audioIndex,
+      subtitle: carried.tracks.subtitles,
+    };
     return {
       kind: "hlsMse",
       playlistUrl,
       headers: {},
       fetch: this.fetchFor(session, info.value.itemId),
       startOffsetMs: Math.max(0, offsetMs),
-      ...subtitleFor(urls, source, carried.subtitles),
+      ...(shown.subtitle === undefined ? {} : { subtitle: shown.subtitle }),
       // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
       report: {
         sourceId: source.id,
@@ -282,7 +352,84 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
+  playing(): PlayingTracks | null {
+    const now = this.programme;
+    if (now === null || this.currentSession() !== now.session) return null;
+    return {
+      sources: now.sources,
+      sourceId: now.source.id,
+      audioIndex: now.audioIndex,
+      subtitle: now.subtitle,
+      // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
+      transcoding: FORCE_TRANSCODE,
+    };
+  }
+
+  async choose(choice: TrackPickerChoice): Promise<ChooseResult> {
+    const now = this.programme;
+    if (now === null || this.currentSession() !== now.session) return "stale";
+    const verdict = judge(choice, now);
+    if (verdict !== "go") return verdict;
+    // From here on the next describe of this item plays it, whatever the device manages to keep.
+    const base =
+      this.chosen !== null &&
+      this.chosen.session === now.session &&
+      this.chosen.item.value === now.item.value &&
+      this.chosen.sourceId.value === now.source.id.value
+        ? this.chosen
+        : { item: now.item, session: now.session, sourceId: now.source.id };
+    this.chosen = choiceOf(choice, base);
+    const kept = await this.keep(choice, now.session, now.item);
+    return kept ? "applied" : "appliedUnsaved";
+  }
+
+  /** Keeps what the choice carries to the next programme on the device; true when it did (or there was nothing to keep). */
+  private async keep(
+    choice: TrackPickerChoice,
+    session: Session,
+    item: ItemId,
+  ): Promise<boolean> {
+    const store = this.options.tracks;
+    if (store === undefined) return true;
+    const account = libraryAccount(session.server.id, session.userId);
+    let write: Promise<boolean> | null = null;
+    try {
+      if (choice.kind === "audio") {
+        write = store.saveAudioLanguage(account, choice.language);
+      } else if (choice.kind === "subtitle") {
+        // Only a track with a language that is text carries: a picture track is burned in, which turns nothing it needs.
+        if (choice.text && choice.language !== null) {
+          write = store.saveSubtitles(
+            account,
+            subtitlesOn(choice.language, choice.hearingImpaired),
+          );
+        }
+      } else if (choice.kind === "subtitleOff") {
+        write = store.saveSubtitles(account, SUBTITLES_OFF);
+      } else if (choice.kind === "subtitleServerDefault") {
+        write = store.saveSubtitles(account, null);
+      } else {
+        write = store.saveVersion(account, item, choice.sourceId);
+      }
+    } catch {
+      return false;
+    }
+    if (write === null) return true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const limit = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), CHOICE_SAVE_LIMIT_MS);
+      });
+      return await Promise.race([write.then((saved) => saved === true), limit]);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   release(): void {
+    this.programme = null;
     // A describe still in flight is overtaken by this: it stops its own transcode when it lands.
     this.epoch++;
     this.stopPrevious();
@@ -371,5 +518,136 @@ export class ServerPlaybackSource implements PlaybackSource {
         arrayBuffer: () => Promise.resolve(bufferOf(bytes)),
       };
     };
+  }
+}
+
+/** What the carried tracks become once a choice for this programme is laid over them. */
+interface ChosenTracks {
+  readonly tracks: ReturnType<typeof TrackCarry.tracksFor>;
+  /** True when the subtitle is the viewer's choice for this programme, not the carried one. */
+  readonly subtitleChosen: boolean;
+}
+
+/**
+ * `carried` with the viewer's choice for this programme laid over it (`chosen` is one that belongs to `source`): the
+ * exact audio track and subtitle, where the version has them. A choice naming a stream the version lacks is ignored.
+ */
+function withChoice(
+  carried: ReturnType<typeof TrackCarry.tracksFor>,
+  chosen: {
+    readonly audioIndex?: number;
+    readonly subtitle?: SubtitleCarry;
+  } | null,
+  source: MediaSource,
+): ChosenTracks {
+  const has = (kind: "AUDIO" | "SUBTITLE", index: number): boolean =>
+    source.streams.some((s) => s.kind === kind && s.index === index);
+  const audioIndex =
+    chosen?.audioIndex !== undefined && has("AUDIO", chosen.audioIndex)
+      ? chosen.audioIndex
+      : carried.audioIndex;
+  const wanted = chosen?.subtitle;
+  const usable =
+    wanted !== undefined &&
+    (wanted.kind !== "track" || has("SUBTITLE", wanted.index));
+  return {
+    tracks: { audioIndex, subtitles: usable ? wanted : carried.subtitles },
+    subtitleChosen: usable,
+  };
+}
+
+/** The subtitle stream index that shows under `carried` in `source`, or null for none. */
+function shownIndex(
+  carried: SubtitleCarry,
+  source: MediaSource,
+): number | null {
+  const wanted =
+    carried.kind === "track"
+      ? carried.index
+      : carried.kind === "serverDefault"
+        ? source.defaultSubtitleIndex
+        : null;
+  return source.streams.some((s) => s.kind === "SUBTITLE" && s.index === wanted)
+    ? wanted
+    : null;
+}
+
+/**
+ * Whether a choice from the pickers is for what plays now: `stale` when it names another version, a stream this version
+ * does not have or of another kind, or a version the item did not offer; `unchanged` when it is what already plays;
+ * `go` otherwise.
+ */
+function judge(
+  choice: TrackPickerChoice,
+  now: {
+    readonly sources: readonly MediaSource[];
+    readonly source: MediaSource;
+    readonly audioIndex: number | null;
+    readonly subtitle: SubtitleCarry;
+  },
+): "go" | "stale" | "unchanged" {
+  const here = now.source;
+  const has = (kind: "AUDIO" | "SUBTITLE", index: number): boolean =>
+    here.streams.some((s) => s.kind === kind && s.index === index);
+  switch (choice.kind) {
+    case "audio":
+      if (choice.sourceId.value !== here.id.value) return "stale";
+      if (!has("AUDIO", choice.index)) return "stale";
+      return choice.index === (now.audioIndex ?? here.defaultAudioIndex)
+        ? "unchanged"
+        : "go";
+    case "subtitle":
+      if (choice.sourceId.value !== here.id.value) return "stale";
+      if (!has("SUBTITLE", choice.index)) return "stale";
+      return choice.index === shownIndex(now.subtitle, here)
+        ? "unchanged"
+        : "go";
+    case "subtitleOff":
+      return shownIndex(now.subtitle, here) === null &&
+        now.subtitle.kind !== "serverDefault"
+        ? "unchanged"
+        : "go";
+    case "subtitleServerDefault":
+      return now.subtitle.kind === "serverDefault" ? "unchanged" : "go";
+    case "version":
+      if (!now.sources.some((s) => s.id.value === choice.sourceId.value)) {
+        return "stale";
+      }
+      return choice.sourceId.value === here.id.value ? "unchanged" : "go";
+  }
+}
+
+/** The programme's choice with `choice` added: a version choice names no track, so it drops the track ones. */
+function choiceOf(
+  choice: TrackPickerChoice,
+  base: {
+    readonly item: ItemId;
+    readonly session: Session;
+    readonly sourceId: MediaSourceId;
+    readonly audioIndex?: number;
+    readonly subtitle?: SubtitleCarry;
+  },
+): {
+  readonly item: ItemId;
+  readonly session: Session;
+  readonly sourceId: MediaSourceId;
+  readonly audioIndex?: number;
+  readonly subtitle?: SubtitleCarry;
+} {
+  switch (choice.kind) {
+    case "audio":
+      return { ...base, audioIndex: choice.index };
+    case "subtitle":
+      return { ...base, subtitle: { kind: "track", index: choice.index } };
+    case "subtitleOff":
+      return { ...base, subtitle: { kind: "off" } };
+    case "subtitleServerDefault":
+      return { ...base, subtitle: { kind: "serverDefault" } };
+    case "version":
+      return {
+        item: base.item,
+        session: base.session,
+        sourceId: choice.sourceId,
+      };
   }
 }

@@ -1,3 +1,4 @@
+import type { PlayingTracks, TrackPickerChoice } from "@stationbreak/core";
 import type { ReportFacts } from "./report/liveReporting";
 // What the player is told to play for a programme. The one seam between "which item, how far in" (the schedule) and
 // "which bytes" (a test stream, or the server). No React or Vega imports.
@@ -39,6 +40,13 @@ export type PlaybackTarget =
     }
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
+/**
+ * What a choice from the pickers came to: `applied` (it plays from the next `describe`, and its language or version is
+ * kept on the device), `appliedUnsaved` (the same, but the device could not keep it), `unchanged` (it is what already
+ * plays: nothing to do), or `stale` (it names a version or a stream that is not what plays now: nothing was done).
+ */
+export type ChooseResult = "applied" | "appliedUnsaved" | "unchanged" | "stale";
+
 export interface PlaybackSource {
   /**
    * What to play for `itemId`, starting `offsetMs` into it. A later `describe`, or a `release`, overtakes one still in
@@ -60,4 +68,15 @@ export interface PlaybackSource {
    * and restart the tune itself. Never throws.
    */
   release?(): void;
+  /**
+   * What plays now, for the Audio / Subtitles / Version pickers (`trackPickers`); null when nothing does. Only a source
+   * that has versions and tracks to choose from has it.
+   */
+  playing?(): PlayingTracks | null;
+  /**
+   * Chooses a row of a picker for the programme on air (#88): the exact track or version applies to the next `describe`
+   * of this item, and its language or version is kept on the device for the next programme. Never written to the server.
+   * The caller re-describes at the current position to make it play. A choice that is not what plays now is `stale`.
+   */
+  choose?(choice: TrackPickerChoice): Promise<ChooseResult>;
 }
