@@ -30,6 +30,12 @@ export const CurationDefaults = {
   /** The fewest titles a grown-up channel needs. */
   MIN_TITLES: 6,
 
+  /** The least a `niche` recipe (the catalog's single lane of a niche theme) must air: 6 hours. */
+  MIN_USABLE_MS_NICHE: 21_600_000n,
+
+  /** The fewest titles a niche recipe needs. */
+  MIN_TITLES_NICHE: 4,
+
   /** The fewest titles a kid channel needs. */
   MIN_TITLES_KIDS: 4,
 

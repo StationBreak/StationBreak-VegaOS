@@ -14,7 +14,7 @@ import type {
 } from "../../../model/types";
 import type { ChannelRules } from "../../../rules/types";
 import { CurationTables } from "../curationTables";
-import type { Recipe } from "../recipe";
+import { QUALIFYING_BAR, type Recipe } from "../recipe";
 import { CurationDefaults, minLong, wrapLong } from "./curationDefaults";
 import { LaneBuilder, TONES, type Lane } from "./curationLanes";
 import { lateOnPool, type LateOnPool } from "./lateOnPool";
@@ -366,9 +366,9 @@ class CurationRun {
     }
     const minTitles = lane.kid
       ? CurationDefaults.MIN_TITLES_KIDS
-      : CurationDefaults.MIN_TITLES;
+      : QUALIFYING_BAR[lane.bar].titles;
     const qualifies =
-      capped >= CurationDefaults.MIN_USABLE_MS && count >= minTitles;
+      capped >= QUALIFYING_BAR[lane.bar].usableMs && count >= minTitles;
     return {
       titles: count,
       totalMs: total,

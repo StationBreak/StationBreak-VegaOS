@@ -120,6 +120,7 @@ export function copyRecipe(
       | "key"
       | "number"
       | "maxRating"
+      | "qualifyingBar"
     >
   >,
 ): Recipe {

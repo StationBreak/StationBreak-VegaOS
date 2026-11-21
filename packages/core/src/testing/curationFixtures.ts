@@ -4,7 +4,11 @@ import {
   createCurationChannel,
   type CurationChannel,
 } from "../engine/lineup/curation/curation";
-import { bandOf, createRecipe } from "../engine/lineup/recipe";
+import {
+  bandOf,
+  createRecipe,
+  type QualifyingBar,
+} from "../engine/lineup/recipe";
 import type { FormatPromise, Theme } from "../engine/lineup/theme";
 import { schedulerSettingsFromRules } from "../engine/schedulerSettingsFromRules";
 import { channelId } from "../model/channelId";
@@ -226,6 +230,7 @@ export interface ChannelOptions {
   readonly anchors?: readonly Source[];
   readonly theme?: Theme;
   readonly extraSources?: readonly Source[];
+  readonly bar?: QualifyingBar;
 }
 
 /** A curated channel whose recipe is about `genres`; `anchors` join its rules, as the resolver puts them there. */
@@ -257,6 +262,7 @@ export function channel(
     ordering: "curated",
     collectionHints: [],
     theme: o.theme ?? NO_THEME,
+    qualifyingBar: o.bar,
   });
   const channelRules = rules([...recipe.sources, ...(o.anchors ?? [])], {
     formatVersion: 3,

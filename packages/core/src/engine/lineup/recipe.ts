@@ -3,6 +3,7 @@ import { isValidRecipeKey } from "../../primitives/seeds";
 import { ratingRank } from "../../rules/rating";
 import type { Filters, Source } from "../../rules/types";
 import { RATINGS, type OrderingMode } from "../../rules/vocabulary";
+import { CurationDefaults } from "./curation/curationDefaults";
 import { inRange, type IntRange } from "./lineupDefaults";
 import type { Theme } from "./theme";
 
@@ -34,10 +35,36 @@ export function bandOf(number: number): Band | null {
 }
 
 /**
+ * What a starter must hold to qualify as a channel (catalog 5, #786). It is recipe data, frozen in the catalog manifest,
+ * so it depends on the catalog and the library only, never on which channels are on, and the selection rounds still
+ * settle. `standard` is the global bar (12 usable hours, 6 titles; a kid channel 4 titles). `niche` is 6 usable hours
+ * and 4 titles, so a thin shelf of a niche theme still gets a channel. Which recipes carry it is a judgement call,
+ * recorded by name in the catalog (the `bar: "niche"` recipes of `catalogV3Recipes.ts`) and pinned in
+ * `catalogGaps.test.ts`; no rule derives it. A kid recipe never has it. An edited starter is not selected by the
+ * planner, and keeps its recipe's bar wherever the planner reads its stats.
+ */
+export type QualifyingBar = "standard" | "niche";
+
+/** The usable airtime and the titles a channel of each `QualifyingBar` needs (`usableMs` is a Kotlin `Long`). */
+export const QUALIFYING_BAR: Readonly<
+  Record<QualifyingBar, { readonly usableMs: bigint; readonly titles: number }>
+> = {
+  standard: {
+    usableMs: CurationDefaults.MIN_USABLE_MS,
+    titles: CurationDefaults.MIN_TITLES,
+  },
+  niche: {
+    usableMs: CurationDefaults.MIN_USABLE_MS_NICHE,
+    titles: CurationDefaults.MIN_TITLES_NICHE,
+  },
+};
+
+/**
  * A themed channel the catalog can fill from a library. `sources` and `exclusions` are portable (genre, tag, year
  * range); `collectionHints` are collection names turned into collection sources by ID, from the collections the server
  * has now. A kid-safe recipe (the Kids band) carries a `maxRating`, a rating-ladder name no higher than PG; a grown-up
- * recipe carries none. Build one with `createRecipe`, which holds the Kotlin `init` checks.
+ * recipe carries none. `qualifyingBar` is the standard one unless the catalog names the recipe as the single lane of a
+ * niche theme; a kid recipe always has the standard bar. Build one with `createRecipe`, which holds the Kotlin `init` checks.
  */
 export interface Recipe {
   readonly key: string;
@@ -53,6 +80,7 @@ export interface Recipe {
   readonly collectionHints: readonly string[];
   readonly filters: Filters | null;
   readonly theme: Theme | null;
+  readonly qualifyingBar: QualifyingBar;
   /** True for the Kids band. */
   readonly kidSafe: boolean;
   /** True when the channel is programmed: its order is curated. */
@@ -70,6 +98,7 @@ export type RecipeInput = Omit<
   Recipe,
   | "filters"
   | "theme"
+  | "qualifyingBar"
   | "kidSafe"
   | "curated"
   | "guestOnly"
@@ -78,6 +107,7 @@ export type RecipeInput = Omit<
 > & {
   readonly filters?: Filters | null;
   readonly theme?: Theme | null;
+  readonly qualifyingBar?: QualifyingBar;
 };
 
 function distinct(values: readonly string[]): readonly string[] {
@@ -115,6 +145,10 @@ export function createRecipe(input: RecipeInput): Recipe {
   if (![...input.sources, ...input.exclusions].every(isPortable)) {
     throw new RangeError("A recipe uses genre, tag, studio, year range");
   }
+  const qualifyingBar = input.qualifyingBar ?? "standard";
+  if (kidSafe && qualifyingBar !== "standard") {
+    throw new RangeError("A kid recipe has the standard qualifying bar");
+  }
   if (theme !== null) {
     if (input.ordering !== "curated") {
       throw new RangeError("A themed recipe is programmed (curated)");
@@ -145,6 +179,7 @@ export function createRecipe(input: RecipeInput): Recipe {
     collectionHints: input.collectionHints,
     filters,
     theme,
+    qualifyingBar,
     kidSafe,
     curated: input.ordering === "curated",
     guestOnly: input.sources.some((s) => s.kind === "yearRange"),

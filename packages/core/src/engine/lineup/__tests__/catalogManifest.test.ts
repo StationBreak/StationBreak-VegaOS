@@ -16,6 +16,7 @@ import {
 import { CATALOG_MANIFEST_V2 } from "../../../testing/catalogManifestV2";
 import { CATALOG_MANIFEST_V3 } from "../../../testing/catalogManifestV3";
 import { CATALOG_MANIFEST_V4 } from "../../../testing/catalogManifestV4";
+import { CATALOG_MANIFEST_V5 } from "../../../testing/catalogManifestV5";
 import {
   fingerprintOf,
   manifestProblems,
@@ -64,7 +65,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 4,
+    version: 5,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -75,7 +76,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V4);
+  return manifestProblems(view, CATALOG_MANIFEST_V5);
 }
 
 function keysOf(manifest: {
@@ -103,12 +104,13 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V4.recipes.size,
+      CATALOG_MANIFEST_V5.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
     expect(CATALOG_MANIFEST_V3.version).toBe(3);
     expect(CATALOG_MANIFEST_V4.version).toBe(4);
+    expect(CATALOG_MANIFEST_V5.version).toBe(5);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -117,6 +119,57 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V3.leftovers).toEqual(
       CATALOG_MANIFEST_V4.leftovers,
     );
+  });
+
+  // Catalog 5 (#786, the catalog gaps) keeps every key, number, band, opt-in flag and ceiling and the leftovers. It
+  // changes what exactly the recipes named below air or need: Cartoons After Dark (the Animation genre, not Family),
+  // Laugh Track (its narrower notGenres) and the single lanes of a niche theme (a lower qualifying bar).
+  it("versionFiveChangesOnlyTheRecipesTheCatalogGapsNames", () => {
+    expect(new Set(CATALOG_MANIFEST_V5.recipes.keys())).toEqual(
+      new Set(CATALOG_MANIFEST_V4.recipes.keys()),
+    );
+    expect(CATALOG_MANIFEST_V5.leftovers).toEqual(
+      CATALOG_MANIFEST_V4.leftovers,
+    );
+    for (const [key, old] of CATALOG_MANIFEST_V4.recipes) {
+      const now = CATALOG_MANIFEST_V5.recipes.get(key);
+      expect({ key, number: now?.number, band: now?.band }).toEqual({
+        key,
+        number: old.number,
+        band: old.band,
+      });
+      expect({ key, optIn: now?.optIn, maxRating: now?.maxRating }).toEqual({
+        key,
+        optIn: old.optIn,
+        maxRating: old.maxRating,
+      });
+    }
+    const changed = [...CATALOG_MANIFEST_V4.recipes.keys()].filter(
+      (key) =>
+        CATALOG_MANIFEST_V4.recipes.get(key)?.fingerprint !==
+        CATALOG_MANIFEST_V5.recipes.get(key)?.fingerprint,
+    );
+    const named = [
+      "cartoons-after-dark",
+      "laugh-track",
+      ...StarterCatalog.recipes
+        .filter((r) => r.qualifyingBar === "niche")
+        .map((r) => r.key),
+    ];
+    expect(new Set(changed)).toEqual(new Set(named));
+  });
+
+  // The bar joins the fingerprint only when it is not the standard one, so every earlier manifest still holds.
+  it("theQualifyingBarIsInTheFingerprintOnlyWhenItIsNotTheStandardOne", () => {
+    const grownUp = CATALOG_V2_RECIPES.find((r) => r.band !== "kids");
+    if (grownUp === undefined) throw new Error("no grown-up recipe");
+    const standard = fingerprintOf(grownUp);
+    expect(
+      fingerprintOf(copyRecipe(grownUp, { qualifyingBar: "standard" })),
+    ).toBe(standard);
+    expect(
+      fingerprintOf(copyRecipe(grownUp, { qualifyingBar: "niche" })),
+    ).not.toBe(standard);
   });
 
   // The catalog swap (spec 23) keeps every promise but what the recipes air: the same keys, numbers, bands, opt-in
@@ -354,7 +407,7 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 5 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 6 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
       l.number === 99 ? { ...l, maxRating: "G" } : l,
@@ -363,25 +416,25 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 5 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 6 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 5 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 6 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 5 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 6 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 5,
+      version: 6,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 5,
+      version: 6,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -391,13 +444,13 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 5 })).length,
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 6 })).length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 5 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 6 }))
         .length,
     ).toBeGreaterThan(0);
   });

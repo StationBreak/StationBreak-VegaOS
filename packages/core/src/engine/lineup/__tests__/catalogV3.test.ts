@@ -284,12 +284,20 @@ describe("CatalogV3", () => {
       tag("sitcom"),
       tag("situation comedy"),
     ]);
-    const expected = new Set(
-      [...TMDB_GENRES].filter(
-        (g) => !["Comedy", "Family", "Romance"].includes(g),
-      ),
+    // Catalog 5 (#786) narrowed this from every TMDB genre but Comedy, Family and Romance (catalogGaps.test.ts).
+    const notASitcom = [
+      "Animation",
+      "Documentary",
+      "Reality",
+      "News",
+      "Talk",
+      "Soap",
+    ];
+    const twists = recipe("satire-desk").filters?.genres ?? [];
+    const shape = ["Horror", "Thriller"];
+    expect(new Set(laugh.filters?.notGenres)).toEqual(
+      new Set([...notASitcom, ...shape, ...twists]),
     );
-    expect(new Set(laugh.filters?.notGenres)).toEqual(expected);
     const county = recipe("satire-desk");
     expect(county.name).toBe("Comedy County");
     expect(county.personality).toBe("Comedy with a twist of something else.");
