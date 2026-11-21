@@ -939,11 +939,13 @@ describe("LiveScreen", () => {
       });
       act(() => mounted?.unmount());
       mounted = null;
+      // The unmount released the source once; the sign-out's own release is still to come, after the report.
+      const afterUnmount = source.release.mock.calls.length;
       await act(async () => {
         finishReport();
       });
-      // The report finished and the source was released (the unmount also releases it); onSignOut is not run for a gone screen.
-      expect(source.release).toHaveBeenCalled();
+      expect(source.release).toHaveBeenCalledTimes(afterUnmount + 1);
+      // A screen that has gone has nothing left to sign out.
       expect(onSignOut).not.toHaveBeenCalled();
     });
 
