@@ -23,8 +23,8 @@ export interface ReportFacts {
 interface Block {
   readonly key: AiringKey;
   readonly item: ItemId;
-  readonly offsetMs: number;
-  readonly tunedAt: number;
+  offsetMs: number;
+  tunedAt: number;
   facts: ReportFacts | null;
 }
 
@@ -121,8 +121,19 @@ export class LiveReporting {
     this.visiting.unpaused();
   }
 
-  /** A seek began from `positionMs` (the player's, when known): the time until `seeked` is not watched time. */
-  seeking(positionMs: number | null): void {
+  /**
+   * A seek aimed at `toMs` began from `positionMs` (the player's, when known): the time until `seeked` is not watched
+   * time. Before the first picture has played there is no visit to act on, so the seek moves where the block counts from
+   * instead: the picture then plays from `toMs`, not from the schedule's position.
+   */
+  seeking(positionMs: number | null, toMs: number): void {
+    if (!this.visiting.isOpen) {
+      if (this.block !== null) {
+        this.block.offsetMs = Math.max(0, toMs);
+        this.block.tunedAt = this.now();
+      }
+      return;
+    }
     this.visiting.seeking(positionMs);
   }
 

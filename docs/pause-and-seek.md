@@ -23,10 +23,15 @@ watched-time ledger and nowhere else.
   the new place (the new player starts playing), where the reference stays paused. The reporter is told the truth (the
   resume is reported before the landing), and the transport's own "paused" state is the part that still disagrees.
 
+Also covered: a seek made before the first picture has played (no visit is open yet) moves where the block counts from, so
+the ledger stays in the player's coordinates; and a pause by the platform's audio focus (#199) is a pause for the ledger,
+so those minutes are not watched time.
+
 Known gaps in the reporting, all on the under-counting side (so they cannot mark an item played too early): a pause pressed
 before the first picture of a visit has played is dropped by the reporter (no open visit yet); a `Resumed` after a failed
 play takes its start position from the original tune, so a seek that failed and was retried counts from the retry's
-landing (tested), not from where the failed one was aimed.
+landing (tested), not from where the failed one was aimed; `seeked` uses the position the seek was aimed at, not the one
+the player really landed on (a segment's worth at most).
 
 ## Not built
 

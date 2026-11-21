@@ -698,6 +698,15 @@ describe("LiveScreen", () => {
       expect(s.unpaused).toHaveBeenCalledTimes(1);
     });
 
+    it("a platform audio focus pause is a pause for the ledger, so the paused minutes are not watched time", async () => {
+      const s = spies();
+      await playing();
+      act(() => controller().deps.onAudioFocus("paused"));
+      expect(s.paused).toHaveBeenCalledTimes(1);
+      act(() => controller().deps.onAudioFocus("lost"));
+      expect(s.paused).toHaveBeenCalledTimes(1);
+    });
+
     it("a seek reports its start at once and its landing when the new picture plays, at the seek's target", async () => {
       const s = spies();
       const { pending } = await playing();

@@ -211,7 +211,14 @@ export function LiveScreen(props: LiveScreenProps) {
       // before it is dropped, instead of a new view per player.
       onPlayer: () => undefined,
       // The platform's player paused or lost the audio focus, or got it back (#199).
-      onAudioFocus: (event) => focusPolicy.current?.handle(event),
+      onAudioFocus: (event) => {
+        // A pause by the platform is a pause for the ledger too: the paused minutes are not watched time (#87). The grant
+        // that follows tunes the channel again, which ends this visit.
+        if (event === "paused") {
+          reporting.current?.paused(controller.current?.positionMs() ?? null);
+        }
+        focusPolicy.current?.handle(event);
+      },
       onError: (kind) => {
         // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
         // that player fails, and acting on it would undo the describe that is about to recover.
@@ -479,6 +486,7 @@ export function LiveScreen(props: LiveScreenProps) {
             const token = ++tuneToken.current;
             reporting.current?.seeking(
               controller.current?.positionMs() ?? null,
+              action.toMs,
             );
             pendingSeek.current = action.toMs;
             startAt(air, action.toMs, token);

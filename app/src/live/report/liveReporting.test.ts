@@ -218,7 +218,7 @@ describe("LiveReporting", () => {
     it("a seek that never lands counts nothing for the gap", async () => {
       const { rig, live } = started(100_000);
       await rig.at(30_000);
-      live.seeking(30_000);
+      live.seeking(30_000, 0);
       await rig.at(300_000);
       live.leave();
       await rig.at(301_000);
@@ -228,7 +228,7 @@ describe("LiveReporting", () => {
     it("the time after a seek counts from where it landed, and a rewatch is not counted twice", async () => {
       const { rig, live } = started(100_000);
       await rig.at(30_000);
-      live.seeking(30_000);
+      live.seeking(30_000, 0);
       await rig.at(31_000);
       live.seeked(0);
       await rig.at(126_000);
@@ -241,7 +241,7 @@ describe("LiveReporting", () => {
     it("a seek that lands only up to 60 s after going back does not reach the 90% line", async () => {
       const { rig, live } = started(100_000);
       await rig.at(30_000);
-      live.seeking(30_000);
+      live.seeking(30_000, 0);
       await rig.at(31_000);
       live.seeked(0);
       await rig.at(91_000);
@@ -253,11 +253,11 @@ describe("LiveReporting", () => {
     it("a seek that failed and was tried again still counts the play after the second landing", async () => {
       const { rig, live } = started(100_000);
       await rig.at(30_000);
-      live.seeking(30_000);
+      live.seeking(30_000, 0);
       await rig.at(31_000);
       live.failed();
       await rig.at(40_000);
-      live.seeking(null);
+      live.seeking(null, 0);
       await rig.at(41_000);
       // The screen's onPlaying: the play is reported first, then the landing.
       live.playing();
@@ -268,12 +268,31 @@ describe("LiveReporting", () => {
       expect(rig.calls.filter((c) => c.kind === "played")).toHaveLength(1);
     });
 
+    it("a seek made before the first picture moves where the block counts from, so the ledger is in the player's coordinates", async () => {
+      const rig = new Rig();
+      const live = new LiveReporting(rig.reporter);
+      live.start();
+      live.tuned(7, 0, ITEM, 0);
+      live.described(facts());
+      await rig.at(5_000);
+      // No picture yet, so no visit is open: the seek is aimed at 60 s of the item.
+      live.seeking(null, 60_000);
+      await rig.at(6_000);
+      live.playing();
+      live.seeked(60_000);
+      await rig.at(16_000);
+      const spans = rig.reporter.snapshot()?.spans ?? [];
+      expect(spans).toHaveLength(1);
+      expect(spans[0].startMs).toBeGreaterThanOrEqual(60_000);
+      expect(spans[0].endMs).toBeLessThanOrEqual(71_000);
+    });
+
     it("pause, seek and resume with no open visit do nothing", async () => {
       const rig = new Rig();
       const live = new LiveReporting(rig.reporter);
       live.start();
       live.paused(null);
-      live.seeking(null);
+      live.seeking(null, 0);
       live.seeked(0);
       live.unpaused();
       await rig.at(100_000);
