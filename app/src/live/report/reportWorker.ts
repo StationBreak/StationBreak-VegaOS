@@ -415,6 +415,8 @@ export class ReportWorker {
       if (!this.calls.halted) await this.markIfDue(v, at);
       if (!this.calls.halted && v.started) {
         const position = v.safePosition(this.ledger.isMarked(v.key));
+        // Failed=true on purpose, though nothing failed (ADR-0018): the position is the safe one, and the server must not
+        // store it as a resume point or mark the item played from this stop. The app marks played itself (`markIfDue`).
         const sent = await this.calls.call((signal) =>
           this.server.reportStopped(
             this.session,

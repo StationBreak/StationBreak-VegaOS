@@ -65,6 +65,27 @@ describe("PlaybackReporter", () => {
     );
   });
 
+  // #192: Failed=true on a normal leave is deliberate, not an error report. The reference app does it (ADR-0018, report
+  // a safe position; ReportWorker.kt `reportStopped(..., failed = true)`), because Jellyfin's OnPlaybackStopped returns
+  // before touching user data when Failed is set (Emby.Server.Implementations/Session/SessionManager.cs, as the ADR
+  // records): the live sitting reports a safe position, and the app marks the item played itself, so the server must not
+  // store the resume point or mark played from the stop. The other calls never carry it.
+  it("every normal leave sends Stopped with Failed=true at the safe position, and no other call is marked failed", async () => {
+    const rig = new Rig();
+    rig.server.set(userItemState(7_000n, false));
+    rig.reporter.sittingStarted(1);
+    rig.visit(1, "a");
+    await rig.at(30_000);
+    await rig.at(60_000);
+    rig.reporter.leave();
+    await rig.at(61_000);
+    const stopped = rig.calls.filter((call) => call.kind === "stopped");
+    expect(stopped).toEqual([new Call("stopped", 60_000, "a", 7_000, true)]);
+    expect(
+      rig.calls.filter((call) => call.kind !== "stopped").map((c) => c.failed),
+    ).not.toContain(true);
+  });
+
   it("an unwatched item reports position 0", async () => {
     const rig = new Rig();
     rig.reporter.sittingStarted(1);
