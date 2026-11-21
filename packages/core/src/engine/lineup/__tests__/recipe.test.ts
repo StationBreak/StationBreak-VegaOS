@@ -150,24 +150,21 @@ describe("Recipe", () => {
     );
   });
 
-  // A deliberate divergence from the reference (#221): its createRecipe only holds a young-band recipe to the band's
-  // limit, so a kid-safe key kept outside the Kids band could carry TV-14 (Teen) or, in General, none. Here a kid-safe
-  // recipe always has a ceiling of PG or lower, wherever its number sits.
-  it("aKidSafeKeyOutsideTheKidsBandStillNeedsACeilingOfPgOrLower", () => {
-    const keep = (
-      key: string,
-      band: Band,
-      number: number,
-      maxRating: string | null,
-    ) => sample({ key, band, number, maxRating });
-    const limit = new RangeError(
-      "A kid-safe recipe has a ceiling of PG or lower",
+  // Catalog 10 cut Tiny Chefs, the last kid recipe kept outside the Kids band: kid-safe means the Kids band alone, whose
+  // band limit already holds the ceiling to PG.
+  it("kidSafeIsTheKidsBandAndItsCeilingIsNoHigherThanPg", () => {
+    expect(sample({ band: "kids", number: 5, maxRating: "G" }).kidSafe).toBe(
+      true,
     );
-    expect(() => keep("tiny-chefs", "teen", 80, "TV-14")).toThrow(limit);
-    expect(() => keep("tiny-chefs", "general", 150, null)).toThrow(limit);
-    // As shipped: a PG or lower ceiling in the Family and Teen bands.
-    expect(keep("tiny-chefs", "teen", 80, "G").kidSafe).toBe(true);
-    expect(keep("tiny-chefs", "teen", 80, "PG").kidSafe).toBe(true);
+    expect(sample({ band: "family", number: 40, maxRating: "G" }).kidSafe).toBe(
+      false,
+    );
+    expect(sample({ band: "teen", number: 80, maxRating: "G" }).kidSafe).toBe(
+      false,
+    );
+    expect(() =>
+      sample({ band: "kids", number: 5, maxRating: "TV-14" }),
+    ).toThrow(new RangeError("The ceiling is above the band's limit"));
   });
 
   it("aKidRecipeCeilingIsOnTheLadderAndNoHigherThanPg", () => {
