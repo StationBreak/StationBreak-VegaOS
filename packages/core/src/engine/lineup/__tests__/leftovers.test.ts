@@ -92,8 +92,9 @@ describe("Leftovers", () => {
     });
     const pool = leftoversPool(snap, new Set([idOf(4)]), "PG", POOL_KIDS_ONLY);
     expect(ids(pool)).toEqual([idOf(1)]);
-    expect(pool.counts.heldOut).toBe(1);
-    expect(pool.counts.blockedByCeiling).toBe(1);
+    // kid-hold-6: a TV-PG kids film is family, not kids, so it is held out, not blocked.
+    expect(pool.counts.heldOut).toBe(2);
+    expect(pool.counts.blockedByCeiling).toBe(0);
     const unheld = leftoversPool(snap, new Set([idOf(4)]), "PG", POOL_OPEN);
     expect(unheld.counts.heldOut).toBe(0);
     expect(ids(unheld)).toEqual([idOf(1), idOf(2), idOf(3)]);
@@ -110,7 +111,7 @@ describe("Leftovers", () => {
   it("aGrownUpLeftoversPolicyDropsChildrensRatedItemsAndCountsThemApart", () => {
     const snap = snapshot({
       items: [
-        movie(idOf(1), { rating: "TV-Y" }),
+        movie(idOf(1), { rating: "TV-Y", genres: ["Kids"] }),
         movie(idOf(2), { rating: "PG" }),
         movie(idOf(3), { rating: null }),
       ],
@@ -124,7 +125,7 @@ describe("Leftovers", () => {
   it("theGrownUpLeftoversDropsOnlyWhatAKidChannelCouldTake", () => {
     const snap = snapshot({
       items: [
-        movie(idOf(1), { rating: "PG", studios: ["Pixar"] }),
+        movie(idOf(1), { rating: "G", studios: ["Pixar"] }),
         movie(idOf(2), { rating: "PG-13", genres: ["Kids"] }),
         movie(idOf(3), { rating: "G", genres: ["Animation", "Family"] }),
         movie(idOf(4), { rating: "PG", genres: ["Family", "Comedy"] }),

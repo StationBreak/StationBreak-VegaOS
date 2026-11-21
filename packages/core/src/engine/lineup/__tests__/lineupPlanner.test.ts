@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { CollectionNames, type RuleSnapshot } from "../../../model/types";
+import {
+  CollectionNames,
+  type RuleItem,
+  type RuleSnapshot,
+} from "../../../model/types";
 import type { ChannelRules } from "../../../rules/types";
 import {
   NO_LIBRARY,
@@ -996,13 +1000,18 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     const tvY: RuleSnapshot = {
       ...lib,
       items: lib.items.map((it) =>
-        it.genres.includes("Kids") ? it : { ...it, officialRating: "TV-Y" },
+        it.genres.includes("Kids") ? it : kidRated(it),
       ),
     };
     // Only "tots" qualifies, so the lineup does not finalise; with G ratings the same library finalises.
     expect(planOf(null, tvY, four).finalised).toBe(false);
     expect(planOf(null, libraryOf(fills({}, four)), four).finalised).toBe(true);
   });
+
+  // kid-hold-6: a TV-Y rating alone is family; a kids tag next to it makes the item kids tier.
+  function kidRated(item: RuleItem): RuleItem {
+    return { ...item, officialRating: "TV-Y", tags: [...item.tags, "kids"] };
+  }
 
   function rankedFor(snap: RuleSnapshot): string[] {
     const planning = new Planning({
@@ -1025,7 +1034,7 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     const tvY: RuleSnapshot = {
       ...rated,
       items: rated.items.map((it) =>
-        it.genres.includes("Kids") ? it : { ...it, officialRating: "TV-Y" },
+        it.genres.includes("Kids") ? it : kidRated(it),
       ),
     };
     expect(rankedFor(tvY)).toEqual(["tots"]);

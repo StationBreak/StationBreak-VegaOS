@@ -3,9 +3,10 @@
 // studio fold 2 key, against `docs/rules-format/vectors/kid-hold-4.json`. Invented names only.
 //
 // The `kidHold4` and `grownUpHold3Drops` answers are asserted against the CURRENT isMadeForKids and dropsFromGrownUp
-// (`kid-hold-5`, `grown-up-hold-4`), on purpose: those versions keep studio fold 2 unchanged, and no row here has an
+// (`kid-hold-6`, `grown-up-hold-5`), on purpose: those versions keep studio fold 2 unchanged, and no row here has an
 // episode whose own rating differs from its series', so the series-rating rule of `kid-hold-5` cannot change an
-// answer.
+// answer. `kid-hold-6` (ADR-0028) narrows the grown-up drop to the kids tier, so `grownUpHold3Drops` holds only for a row
+// whose rating is a kid one (ALL or 7); a made-for-kids row rated PG or TV-PG is family now and is kept.
 
 import { foldStudioNames } from "../../model/nameFold";
 import { studioKey2 } from "../../model/studioFold2";
@@ -17,6 +18,7 @@ import {
 } from "../../model/types";
 import { episode, idOf, movie, series } from "../../testing/snapshots";
 import { loadVectorFile } from "../../testing/vectors";
+import { isKidRated } from "../episodeRating";
 import { dropsFromGrownUp } from "../grownUpHold";
 import {
   KID_STUDIOS,
@@ -107,7 +109,8 @@ describe("KidHold4", () => {
     );
     expect(kidHold3(entry, show)).toBe(kase.kidHold3);
     expect(isMadeForKids(entry, show)).toBe(kase.kidHold4);
-    expect(dropsFromGrownUp(entry, show)).toBe(kase.grownUpHold3Drops);
+    const drops = kase.grownUpHold3Drops && isKidRated(entry, show);
+    expect(dropsFromGrownUp(entry, show)).toBe(drops);
   });
 
   // A series that holds the look-alike counts for the curation's tone too.

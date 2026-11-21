@@ -569,12 +569,12 @@ describe("PoolEvaluator", () => {
       heldSnapshot(),
       POOL_KIDS_ONLY,
     );
-    // The TV-Y episode counts as made for kids by its children's rating, whatever its series' genre.
-    expect(pool.items.map((it) => it.id)).toEqual([idOf(1), idOf(6)]);
-    // The Fantasy movie and the episode of an unknown series (rated G, a Drama) are not made for kids.
-    expect(pool.counts.heldOut).toBe(2);
-    // The TV-PG kids episode and the Approved kids movie are refused by the kid table.
-    expect(pool.counts.blockedByCeiling).toBe(2);
+    // kid-hold-6: only the G kids movie is in the kids tier. The TV-Y Drama episode has a kid rating but no evidence
+    // (family); the TV-PG kids episode is family; the Approved kids movie is unrated (adult); the Fantasy movie and the
+    // episode of an unknown series are not kids either. All five are held out, none blocked.
+    expect(pool.items.map((it) => it.id)).toEqual([idOf(1)]);
+    expect(pool.counts.heldOut).toBe(5);
+    expect(pool.counts.blockedByCeiling).toBe(0);
     expect(pool.counts.excluded).toBe(0);
   });
 
@@ -588,14 +588,14 @@ describe("PoolEvaluator", () => {
     expect(pool.counts.blockedByCeiling).toBe(0);
   });
 
-  it("anEpisodeOfAMissingSeriesThatPassesTheGateOnItsOwnNamesIsCountedUnknownAndBlocked", () => {
+  it("anEpisodeOfAMissingSeriesIsAdultEvenWithKidsNamesSoItIsHeldOut", () => {
     const ep = episode(idOf(1), goneShow, { rating: "G", genres: ["Kids"] });
     const snap = snapshot({ items: [ep] });
     const pool = evaluatePool(libraryRules(null, "PG"), snap, POOL_KIDS_ONLY);
     expect(pool.items).toEqual([]);
-    expect(pool.counts.heldOut).toBe(0);
-    expect(pool.counts.episodesWithUnknownSeries).toBe(1);
-    expect(pool.counts.blockedByCeiling).toBe(1);
+    expect(pool.counts.heldOut).toBe(1);
+    expect(pool.counts.episodesWithUnknownSeries).toBe(0);
+    expect(pool.counts.blockedByCeiling).toBe(0);
   });
 
   it("exclusionsComeBeforeTheHold", () => {
@@ -603,8 +603,9 @@ describe("PoolEvaluator", () => {
     const pool = evaluatePool(r, heldSnapshot(), POOL_KIDS_ONLY);
     // The Fantasy movie, and the episode whose series is missing (a genre exclusion fails closed on it).
     expect(pool.counts.excluded).toBe(2);
-    // Nothing else is held out: the TV-Y episode is made for kids by its rating.
-    expect(pool.counts.heldOut).toBe(0);
+    // kid-hold-6: the TV-PG kids episode (family), the Approved movie (unrated) and the TV-Y Drama episode (no evidence)
+    // are held out.
+    expect(pool.counts.heldOut).toBe(3);
   });
 
   it("aHeldPoolsCountsAddUpToWhatMatched", () => {
@@ -630,16 +631,16 @@ describe("PoolEvaluator", () => {
   function grownUpSnapshot(): RuleSnapshot {
     return snapshot({
       items: [
-        movie(idOf(1), { rating: "TV-Y" }),
+        movie(idOf(1), { rating: "TV-Y", genres: ["Kids"] }),
         movie(idOf(2), { rating: "PG" }),
         movie(idOf(3), { rating: "TV-PG" }),
         movie(idOf(4), { rating: null }),
         episode(idOf(5), kidsSeries, { rating: "TV-PG" }),
         episode(idOf(6), pgSeries, { rating: "TV-PG" }),
-        movie(idOf(7), { rating: "TV-Y7-FV" }),
+        movie(idOf(7), { rating: "TV-Y7-FV", genres: ["Kids"] }),
       ],
       series: [
-        series(kidsSeries, { rating: "TV-Y7" }),
+        series(kidsSeries, { rating: "TV-Y7", genres: ["Kids"] }),
         series(pgSeries, { rating: "TV-PG" }),
       ],
     });
@@ -661,7 +662,7 @@ describe("PoolEvaluator", () => {
     const ep = episode(idOf(1), kidsSeries, { rating: "TV-PG" });
     const snap = snapshot({
       items: [ep],
-      series: [series(kidsSeries, { rating: "TV-Y7" })],
+      series: [series(kidsSeries, { rating: "TV-Y7", genres: ["Kids"] })],
     });
     const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
     expect(pool.items).toEqual([]);

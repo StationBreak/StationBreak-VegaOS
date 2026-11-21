@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { RuleItem, RuleSeries } from "../model/types";
+import { ratingLevelOf } from "./ratingMap";
 
 /**
  * Kid hold only; open and grown-up channels use the rating eligibility of rules-format rule 4. Which rating counts for
@@ -34,4 +35,32 @@ export function decisiveRating(
   return isRatingAbsent(series.officialRating)
     ? entry.officialRating
     : series.officialRating;
+}
+
+/** The highest level of a kid rating on the shared ladder (`RATING_LEVELS`): ALL is 0, 7 is 1. */
+export const KID_LEVEL = 1;
+
+/**
+ * The rating level (`ratingLevelOf`) that decides for `entry`: a movie's or a series-less episode's own; for an episode of
+ * a known `series`, the series' when present, else the episode's own (`decisiveRating`, `kid-hold-5`). Null when unknown,
+ * unrated, or the episode's series is missing from the snapshot (`series` is null for an episode that has a series ID).
+ */
+export function decisiveLevel(
+  entry: RuleItem,
+  series: RuleSeries | null,
+): number | null {
+  const item = entry.item;
+  if (item.kind === "Movie" || item.seriesId === null) {
+    return ratingLevelOf(entry.officialRating);
+  }
+  if (series === null) return null;
+  return ratingLevelOf(decisiveRating(entry, series));
+}
+
+/** Whether `entry`'s decisive rating is a kid one (ALL or 7). */
+export function isKidRated(
+  entry: RuleItem,
+  series: RuleSeries | null,
+): boolean {
+  return (decisiveLevel(entry, series) ?? Number.MAX_SAFE_INTEGER) <= KID_LEVEL;
 }

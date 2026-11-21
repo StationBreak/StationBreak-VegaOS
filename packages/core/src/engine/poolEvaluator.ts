@@ -12,10 +12,11 @@ import { RULES_VOCABULARY } from "../rules/vocabulary";
 import { passesCeiling } from "./ceilingCheck";
 import { dropsFromGrownUp } from "./grownUpHold";
 import { ItemFilters } from "./itemFilters";
-import { isMadeForKids, passesKidCeiling } from "./kidHold";
+import { passesKidCeiling } from "./kidHold";
 import type { Pool } from "./pool";
 import type { PoolPolicy } from "./poolPolicy";
 import { POOL_OPEN } from "./poolPolicy";
+import { admits } from "./ratingTier";
 import { SourceMatcher } from "./sourceMatcher";
 
 const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
@@ -33,11 +34,11 @@ const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
  *    rating to pass: `passesCeiling`, with no series for an episode with no series ID and the snapshot's series
  *    otherwise.
  *
- * **Policies.** Under `kidsOnly` (a kid channel, spec 18), an item that survives the exclusions must also be made for
- * kids (`isMadeForKids`) and passes the kid rating table (`passesKidCeiling`) in place of the ladder (ADR-0019). Under
- * `grownUp` it must not be something a kid channel could take (`dropsFromGrownUp`: made for kids and passing the widest
- * kid ceiling); the ladder applies as usual (ADR-0020). This is the app's narrowing, not rules-format behaviour:
- * rules format v1 knows nothing of it, and `open` is exactly the evaluation above.
+ * **Policies.** Under `kidsOnly` (a kid channel, spec 18), an item that survives the exclusions must also be in the kids
+ * tier (`admits`, ADR-0028) and within the kid ceiling (`passesKidCeiling`) in place of the ladder (ADR-0019). Under
+ * `grownUp` it must not be something a kid channel could take (`dropsFromGrownUp`: the kids tier); the ladder applies as
+ * usual (ADR-0020). This is the app's narrowing, not rules-format behaviour: rules format v1 knows nothing of it, and
+ * `open` is exactly the evaluation above.
  *
  * **Filters.** The `genres`, `tags`, `studios`, `notGenres`, `years` and `kind` parts of `rules.filters` apply to what
  * remains after the exclusions and the policy hold, before the ceiling (`ItemFilters`). The `runtime` part is the
@@ -182,12 +183,13 @@ class Pass {
   private applyPolicy(entry: RuleItem, series: RuleSeries | null): void {
     const policy = this.policy;
     switch (policy.kind) {
-      case "open": {
+      case "open":
+      case "custom": {
         this.admit(entry, series);
         return;
       }
       case "kidsOnly": {
-        if (isMadeForKids(entry, series)) this.admit(entry, series);
+        if (admits(entry, series)) this.admit(entry, series);
         else this.heldOut++;
         return;
       }
@@ -217,7 +219,12 @@ class Pass {
     const passes =
       this.policy.kind === "kidsOnly"
         ? passesKidCeiling(entry, series, this.maxRating)
-        : passesCeiling(entry, series, this.maxRating);
+        : passesCeiling(
+            entry,
+            series,
+            this.maxRating,
+            this.policy.kind !== "open",
+          );
     if (passes) this.kept.push(item);
     else this.blocked++;
   }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import {
+  POOL_CUSTOM,
   POOL_GROWN_UP,
   POOL_KIDS_ONLY,
-  POOL_OPEN,
   type PoolPolicy,
 } from "../poolPolicy";
 import { channelNumber, type Lineup, type LineupChannel } from "./lineup";
@@ -24,7 +24,7 @@ export function policyOfRecipe(recipe: Recipe): PoolPolicy {
 /**
  * The policy of `channel` on its own (ADR-0019, ADR-0020): a kid channel (the kids leftovers included) is
  * kids-only; any other starter, edited or not, and the grown-up leftovers channel are grown-up; a custom channel
- * is open. It ignores the grown-up leftovers fallback, so it is wrong for a leftovers channel: every pool and
+ * is `custom` (open, with `Approved` unrated under a ceiling; ADR-0028). It ignores the grown-up leftovers fallback, so it is wrong for a leftovers channel: every pool and
  * every inputs key must use `policyOfChannel` with the lineup. Safe on its own only for a starter or custom channel.
  */
 export function basePolicyOf(channel: LineupChannel): PoolPolicy {
@@ -35,19 +35,19 @@ export function basePolicyOf(channel: LineupChannel): PoolPolicy {
   ) {
     return POOL_GROWN_UP;
   }
-  return POOL_OPEN;
+  return POOL_CUSTOM;
 }
 
 /**
  * The policy `channel`'s pool is evaluated under in `lineup`: `basePolicyOf` (the channel), except that the grown-up
- * leftovers is open, not grown-up, while no kid leftovers channel is switched on in `lineup` (ADR-0020). Nothing
+ * leftovers is `custom` (no hold, `Approved` still unrated under a ceiling; ADR-0028), not grown-up, while no kid leftovers channel is switched on in `lineup` (ADR-0020). Nothing
  * then takes the made-for-kids items the kid starters do not match, so the grown-up leftovers keeps them (under its
  * own ceiling) and the holds leave nothing airing nowhere. Grown-up starters keep the hold either way.
  *
  * Without `day` it is not day-scoped: it counts a kid leftovers channel that starts later as on, for what spans every
  * day (the inputs key). With the `LineupDay` it is for the holds of `day` (D1, #623): a kid leftovers channel that
  * starts after `day` airs nothing and claims nothing on it (#620), and one that has left by `day` airs nothing, so
- * neither counts as on: the grown-up leftovers is open for the day. From its boundary it counts again. For one day's
+ * neither counts as on: the grown-up leftovers is `custom` for the day. From its boundary it counts again. For one day's
  * holds (a pool, a play key) pass the day.
  */
 export function policyOfChannel(
@@ -70,7 +70,7 @@ function policyGivenKidLeftovers(
   const policy = basePolicyOf(channel);
   const grownUpLeftovers =
     policy.kind === "grownUp" && channel.source.kind === "leftovers";
-  return grownUpLeftovers && !kidLeftoversOn ? POOL_OPEN : policy;
+  return grownUpLeftovers && !kidLeftoversOn ? POOL_CUSTOM : policy;
 }
 
 /**

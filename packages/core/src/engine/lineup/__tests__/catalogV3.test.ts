@@ -83,7 +83,10 @@ function assertAnchorsPassTheKidHold(r: Recipe): void {
       rating: "G",
       genres: ["Drama"],
     });
-    const kid = movie(idOf(0x101 + 3 * i), { rating: "TV-Y" });
+    const kid = movie(idOf(0x101 + 3 * i), {
+      rating: "TV-Y",
+      genres: ["Kids"],
+    });
     grownUp.add(adult.item.id);
     grownUp.add(plain.item.id);
     kids.add(kid.item.id);
