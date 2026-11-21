@@ -477,6 +477,34 @@ describe("a choice made while an earlier one is still being kept", () => {
   });
 });
 
+describe("after a version choice that has not played yet", () => {
+  it("a track of the new version is never 'unchanged': its tracks come from what is carried, which the choice cannot see", async () => {
+    const { source } = await started([
+      version("src00001"),
+      version("src00002"),
+    ]);
+    await source.choose(trackPickers(source.playing()!).version.rows[1].choice);
+    // Index 1 is the server's default audio of the new version: still a choice to make, not a no-op.
+    expect(
+      await source.choose({
+        kind: "audio",
+        sourceId: mediaSourceId("src00002"),
+        index: 1,
+        language: "en",
+      }),
+    ).toBe("applied");
+    // And a track of the version still playing is stale now: the programme is turning into the other one.
+    expect(
+      await source.choose({
+        kind: "audio",
+        sourceId: mediaSourceId("src00001"),
+        index: 3,
+        language: "es",
+      }),
+    ).toBe("stale");
+  });
+});
+
 describe("what is kept comes from the stream, not from the caller", () => {
   it("a choice that names a stream of another language, or the wrong kind of subtitle, is kept as the stream is", async () => {
     const store = new InMemoryTrackChoiceStore();
