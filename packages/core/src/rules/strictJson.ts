@@ -231,49 +231,13 @@ export function parseStrictJson(text: string): JsonValue {
   return value;
 }
 
-/** True when `bytes` are well-formed UTF-8: no overlong form, no surrogate, nothing above U+10FFFF, nothing cut short. */
-export function isValidUtf8(bytes: Uint8Array): boolean {
-  const cont = (i: number, lo = 0x80, hi = 0xbf): boolean =>
-    i < bytes.length && bytes[i] >= lo && bytes[i] <= hi;
-  let i = 0;
-  while (i < bytes.length) {
-    const b = bytes[i];
-    if (b < 0x80) i += 1;
-    else if (b >= 0xc2 && b <= 0xdf) {
-      if (!cont(i + 1)) return false;
-      i += 2;
-    } else if (b === 0xe0) {
-      if (!cont(i + 1, 0xa0) || !cont(i + 2)) return false;
-      i += 3;
-    } else if ((b >= 0xe1 && b <= 0xec) || b === 0xee || b === 0xef) {
-      if (!cont(i + 1) || !cont(i + 2)) return false;
-      i += 3;
-    } else if (b === 0xed) {
-      if (!cont(i + 1, 0x80, 0x9f) || !cont(i + 2)) return false;
-      i += 3;
-    } else if (b === 0xf0) {
-      if (!cont(i + 1, 0x90) || !cont(i + 2) || !cont(i + 3)) return false;
-      i += 4;
-    } else if (b >= 0xf1 && b <= 0xf3) {
-      if (!cont(i + 1) || !cont(i + 2) || !cont(i + 3)) return false;
-      i += 4;
-    } else if (b === 0xf4) {
-      if (!cont(i + 1, 0x80, 0x8f) || !cont(i + 2) || !cont(i + 3))
-        return false;
-      i += 4;
-    } else return false;
-  }
-  return true;
-}
-
 export function parseStrictJsonBytes(bytes: Uint8Array): JsonValue {
   if (bytes.length > MAX_BYTES) fail("The file is over 256 KiB");
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     fail("The file starts with a byte-order mark");
   }
-  // Validate the bytes ourselves: a runtime whose TextDecoder ignores `fatal` would turn invalid bytes into U+FFFD and
-  // could make two different names collapse into one.
-  if (!isValidUtf8(bytes)) fail("The file is not valid UTF-8");
+  // `decodeUtf8Strict` is our own validator, not `TextDecoder`'s `fatal` (which a runtime may ignore and turn invalid
+  // bytes into U+FFFD, collapsing two different names into one).
   const text = decodeUtf8Strict(bytes);
   if (text === null) return fail("The file is not valid UTF-8");
   return parseStrictJson(text);

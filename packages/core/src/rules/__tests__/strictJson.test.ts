@@ -2,7 +2,6 @@ import {
   parseStrictJson,
   parseStrictJsonBytes,
   isWholeNumber,
-  isValidUtf8,
   RulesJsonError,
   MAX_BYTES,
   MAX_DEPTH,
@@ -314,35 +313,82 @@ describe("hardening", () => {
     expect(parseStrictJson('"\\ud83d\\ude00"')).toBe("😀");
   });
 
-  test("malformed UTF-8 is refused by our own validator", () => {
-    const bad: number[][] = [
-      [0xc0, 0x80],
-      [0xc1, 0xbf],
-      [0xe0, 0x80, 0x80],
-      [0xed, 0xa0, 0x80],
-      [0xf0, 0x80, 0x80, 0x80],
-      [0xf4, 0x90, 0x80, 0x80],
-      [0xf5, 0x80, 0x80, 0x80],
-      [0xc3],
-      [0xe2, 0x82],
-      [0x80],
-      [0xff],
+  describe("UTF-8 in bytes (the one validator is decodeUtf8Strict)", () => {
+    // A JSON string around the bytes, so a valid sequence also parses.
+    const quoted = (b: number[]) => new Uint8Array([0x22, ...b, 0x22]);
+    const bad: [string, number[]][] = [
+      ["overlong 2-byte", [0xc0, 0x80]],
+      ["overlong 2-byte, upper edge", [0xc1, 0xbf]],
+      ["overlong 3-byte", [0xe0, 0x80, 0x80]],
+      ["overlong 4-byte", [0xf0, 0x80, 0x80, 0x80]],
+      ["lone surrogate (U+D800)", [0xed, 0xa0, 0x80]],
+      ["above U+10FFFF", [0xf4, 0x90, 0x80, 0x80]],
+      ["lead byte F5", [0xf5, 0x80, 0x80, 0x80]],
+      ["truncated 2-byte", [0xc3]],
+      ["truncated 3-byte", [0xe2, 0x82]],
+      ["stray continuation", [0x80]],
+      ["invalid byte FF", [0xff]],
     ];
-    const good: number[][] = [
-      [0x41],
-      [0xc3, 0xa9],
-      [0xe2, 0x82, 0xac],
-      [0xf0, 0x9f, 0x98, 0x80],
-      [0xf4, 0x8f, 0xbf, 0xbf],
+    const good: [string, number[], string][] = [
+      ["ASCII", [0x41], "A"],
+      ["2-byte", [0xc3, 0xa9], "\u00e9"],
+      ["3-byte", [0xe2, 0x82, 0xac], "\u20ac"],
+      ["4-byte", [0xf0, 0x9f, 0x98, 0x80], "\u{1F600}"],
+      ["first 4-byte code point", [0xf0, 0x90, 0x80, 0x80], "\u{10000}"],
     ];
-    const failures: string[] = [];
-    for (const b of bad)
-      if (isValidUtf8(new Uint8Array(b)))
-        failures.push(`accepted ${b.join(",")}`);
-    for (const g of good)
-      if (!isValidUtf8(new Uint8Array(g)))
-        failures.push(`refused ${g.join(",")}`);
-    expect(failures).toEqual([]);
+
+    // A runtime whose TextDecoder ignores `fatal` (or throws on it) must change nothing: the check is our own.
+    const withTextDecoder = (decoder: unknown, run: () => void) => {
+      const saved = Object.getOwnPropertyDescriptor(globalThis, "TextDecoder");
+      Object.defineProperty(globalThis, "TextDecoder", {
+        value: decoder,
+        configurable: true,
+        writable: true,
+      });
+      try {
+        run();
+      } finally {
+        if (saved === undefined)
+          Reflect.deleteProperty(globalThis, "TextDecoder");
+        else Object.defineProperty(globalThis, "TextDecoder", saved);
+      }
+    };
+    class IgnoresFatal {
+      decode(bytes: Uint8Array): string {
+        return Array.from(bytes, (b) => String.fromCharCode(b)).join("");
+      }
+    }
+    class ThrowsOnFatal {
+      constructor() {
+        throw new TypeError("fatal is not supported");
+      }
+    }
+
+    test.each(bad)("refuses %s", (_name, bytes) => {
+      expect(() => parseStrictJsonBytes(quoted(bytes))).toThrow(
+        "The file is not valid UTF-8",
+      );
+    });
+
+    test.each(good)("still parses %s", (_name, bytes, text) => {
+      expect(parseStrictJsonBytes(quoted(bytes))).toBe(text);
+    });
+
+    test.each([
+      ["ignores fatal", IgnoresFatal],
+      ["throws on fatal", ThrowsOnFatal],
+    ])("with a TextDecoder that %s", (_name, decoder) => {
+      withTextDecoder(decoder, () => {
+        for (const [, bytes] of bad) {
+          expect(() => parseStrictJsonBytes(quoted(bytes))).toThrow(
+            "The file is not valid UTF-8",
+          );
+        }
+        for (const [, bytes, text] of good) {
+          expect(parseStrictJsonBytes(quoted(bytes))).toBe(text);
+        }
+      });
+    });
   });
 
   test("a long string of escapes still parses in a sane time", () => {
