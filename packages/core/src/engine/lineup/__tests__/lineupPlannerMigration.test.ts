@@ -15,7 +15,6 @@ import {
 import { filterExtras } from "../../extrasFilter";
 import { isMadeForKids, KID_HOLD_VERSION_NAME } from "../../kidHold";
 import { evaluatePool } from "../../poolEvaluator";
-import { POOL_KIDS_ONLY } from "../../poolPolicy";
 import {
   copyRecipe,
   recipeOf,
@@ -54,6 +53,8 @@ import { policyOfChannel, policyOfRecipe } from "../kidStatus";
 import type { Recipe, StarterCatalogView } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
+import { basePolicyOf, isKidChannel } from "../kidStatus";
+import { POOL_KIDS_ONLY } from "../../poolPolicy";
 import type { Theme } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
 
@@ -1005,6 +1006,52 @@ describe("LineupPlanner migration", () => {
       if (previous === null) throw new Error("a previous copy");
       // `${source.recipeKey} keeps the higher`
       expect(source.rules.formatVersion >= previous.formatVersion).toBe(true);
+    }
+  });
+
+  // Catalog 9 retires Lights Out and Tall Tales Club (#995). The planner turns a stored copy into a keyless custom channel
+  // on its number; the result must still be a kid channel (a deliberate divergence from the reference, see kidStatus.ts).
+  it("aMigratedRetiredKidChannelKeepsItsKidHold", () => {
+    const lineup = before(real2, realLibrary());
+    for (const [key, shipped] of [
+      ["lights-out", 44],
+      ["tall-tales-club", 72],
+    ] as const) {
+      for (const number of [shipped, 20, 150]) {
+        const old = lineup.channels.find(
+          (c) => c.id.value === `starter:${key}`,
+        );
+        if (old === undefined) throw new Error(`no ${key} in the lineup`);
+        const moved = createLineup({
+          ...lineup,
+          channels: lineup.channels
+            .filter((c) => c.id.value !== old.id.value)
+            .filter((c) => channelNumber(c) !== number)
+            .concat(
+              createLineupChannel({
+                ...old,
+                defaultNumber: number,
+                numberOverride: null,
+              }),
+            ),
+        });
+        const next = swap(moved, realLibrary(), StarterCatalog);
+        const now = next.channels.find((c) => c.id.value === old.id.value);
+        if (now === undefined) throw new Error("the channel vanished");
+        expect({
+          key,
+          number,
+          source: now.source.kind,
+          kid: isKidChannel(now),
+          policy: basePolicyOf(now),
+        }).toEqual({
+          key,
+          number,
+          source: "custom",
+          kid: true,
+          policy: POOL_KIDS_ONLY,
+        });
+      }
     }
   });
 });

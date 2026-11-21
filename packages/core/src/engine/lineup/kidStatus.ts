@@ -120,6 +120,21 @@ export function isKidChannel(channel: LineupChannel): boolean {
   const key =
     source.kind === "starter" || source.kind === "leftovers"
       ? source.recipeKey
-      : null;
+      : customKidKeyOf(channel);
   return inKidsBand || (key !== null && isKidKey(key));
+}
+
+// A deliberate divergence from the reference, narrowing only (#224, deletable with #222): its isKidChannel reads the key only
+// from a starter or leftovers source. A retired kid recipe (catalog 9) migrates to a keyless custom channel that keeps its ID
+// (`starter:<key>`), which would then be a kid channel only by number. A custom channel is read by that ID instead: a
+// parsed `starter:` or `leftovers:` prefix and the rest taken whole as the key, which isKidKey then matches exactly. Any
+// other prefix, a missing or extra part, or a foreign ID gives null. A viewer's own custom channel is `custom:<n>`.
+function customKidKeyOf(channel: LineupChannel): string | null {
+  if (channel.source.kind !== "custom") return null;
+  const id = channel.id.value;
+  const colon = id.indexOf(":");
+  if (colon < 0) return null;
+  const kind = id.slice(0, colon);
+  if (kind !== "starter" && kind !== "leftovers") return null;
+  return id.slice(colon + 1);
 }

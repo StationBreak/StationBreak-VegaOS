@@ -282,4 +282,64 @@ describe("KidStatus", () => {
       });
     }
   });
+
+  // A retired kid recipe migrates to a keyless custom channel that keeps its ID (`starter:<key>`). A deliberate divergence
+  // from the reference (its isKidChannel reads the key only from a starter or leftovers source), narrowing only: such a
+  // channel is a kid channel by that ID, whatever its number. Deletable with #222.
+  const customWithId = (id: string, number: number | null) =>
+    createLineupChannel({
+      id: channelId(id),
+      defaultNumber: number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: customSource(rulesOf("alpha")),
+      onSinceMs: 0n,
+    });
+
+  it("aCustomChannelThatKeepsAKidKeyIdIsAKidChannelAtAnyNumber", () => {
+    for (const id of [
+      "starter:lights-out",
+      "starter:tall-tales-club",
+      "starter:little-farm",
+      "leftovers:kids-odds-and-ends",
+    ]) {
+      for (const number of [2, 44, 72, 150, 700]) {
+        const c = customWithId(id, number);
+        expect({ id, number, kid: isKidChannel(c) }).toEqual({
+          id,
+          number,
+          kid: true,
+        });
+        expect(basePolicyOf(c)).toBe(POOL_KIDS_ONLY);
+      }
+    }
+    // Numberless (shelved) too.
+    expect(isKidChannel(customWithId("starter:lights-out", null))).toBe(true);
+  });
+
+  it("aCustomChannelWithAnyOtherIdIsNoKidChannelOutsideTheKidsBand", () => {
+    for (const id of [
+      // A key that moved to Family at catalog 8, and a grown-up key.
+      "starter:once-upon",
+      "starter:western",
+      // Not exactly a kid key: a prefix or suffix, another separator, an extra part.
+      "starter:lights-out-2",
+      "starter:lights",
+      "starter:lights-out:x",
+      "xstarter:lights-out",
+      "starter-lights-out",
+      "starter:",
+      "starter",
+      "lights-out",
+      // Another kind of id, even with a kid key after it.
+      "custom:lights-out",
+      "custom:1",
+      "other:tall-tales-club",
+    ]) {
+      const c = customWithId(id, 150);
+      expect({ id, kid: isKidChannel(c) }).toEqual({ id, kid: false });
+      expect(basePolicyOf(c)).toBe(POOL_CUSTOM);
+    }
+  });
 });
