@@ -9,56 +9,60 @@ import { trimWhitespace } from "./kotlinText";
  * in the same language when their canonical codes are equal.
  */
 
-/** The languages worth folding: two-letter code, then every three-letter spelling of it. */
-const FOLDED: ReadonlyMap<string, readonly string[]> = new Map<
+/** The languages worth folding: two-letter code, its English name, then every three-letter spelling of it. */
+const FOLDED: ReadonlyMap<
   string,
-  readonly string[]
->([
-  ["ar", ["ara"]],
-  ["bg", ["bul"]],
-  ["ca", ["cat"]],
-  ["cs", ["cze", "ces"]],
-  ["da", ["dan"]],
-  ["de", ["ger", "deu"]],
-  ["el", ["gre", "ell"]],
-  ["en", ["eng"]],
-  ["es", ["spa"]],
-  ["et", ["est"]],
-  ["fa", ["per", "fas"]],
-  ["fi", ["fin"]],
-  ["fr", ["fre", "fra"]],
-  ["he", ["heb"]],
-  ["hi", ["hin"]],
-  ["hr", ["hrv"]],
-  ["hu", ["hun"]],
-  ["id", ["ind"]],
-  ["is", ["ice", "isl"]],
-  ["it", ["ita"]],
-  ["ja", ["jpn"]],
-  ["ko", ["kor"]],
-  ["lt", ["lit"]],
-  ["lv", ["lav"]],
-  ["nl", ["dut", "nld"]],
-  ["no", ["nor", "nob", "nb"]],
-  ["pl", ["pol"]],
-  ["pt", ["por"]],
-  ["ro", ["rum", "ron"]],
-  ["ru", ["rus"]],
-  ["sk", ["slo", "slk"]],
-  ["sl", ["slv"]],
-  ["sr", ["srp"]],
-  ["sv", ["swe"]],
-  ["th", ["tha"]],
-  ["tr", ["tur"]],
-  ["uk", ["ukr"]],
-  ["vi", ["vie"]],
-  ["zh", ["chi", "zho"]],
-]);
+  { readonly name: string; readonly threes: readonly string[] }
+> = new Map(
+  (
+    [
+      ["ar", "Arabic", ["ara"]],
+      ["bg", "Bulgarian", ["bul"]],
+      ["ca", "Catalan", ["cat"]],
+      ["cs", "Czech", ["cze", "ces"]],
+      ["da", "Danish", ["dan"]],
+      ["de", "German", ["ger", "deu"]],
+      ["el", "Greek", ["gre", "ell"]],
+      ["en", "English", ["eng"]],
+      ["es", "Spanish", ["spa"]],
+      ["et", "Estonian", ["est"]],
+      ["fa", "Persian", ["per", "fas"]],
+      ["fi", "Finnish", ["fin"]],
+      ["fr", "French", ["fre", "fra"]],
+      ["he", "Hebrew", ["heb"]],
+      ["hi", "Hindi", ["hin"]],
+      ["hr", "Croatian", ["hrv"]],
+      ["hu", "Hungarian", ["hun"]],
+      ["id", "Indonesian", ["ind"]],
+      ["is", "Icelandic", ["ice", "isl"]],
+      ["it", "Italian", ["ita"]],
+      ["ja", "Japanese", ["jpn"]],
+      ["ko", "Korean", ["kor"]],
+      ["lt", "Lithuanian", ["lit"]],
+      ["lv", "Latvian", ["lav"]],
+      ["nl", "Dutch", ["dut", "nld"]],
+      ["no", "Norwegian", ["nor", "nob", "nb"]],
+      ["pl", "Polish", ["pol"]],
+      ["pt", "Portuguese", ["por"]],
+      ["ro", "Romanian", ["rum", "ron"]],
+      ["ru", "Russian", ["rus"]],
+      ["sk", "Slovak", ["slo", "slk"]],
+      ["sl", "Slovenian", ["slv"]],
+      ["sr", "Serbian", ["srp"]],
+      ["sv", "Swedish", ["swe"]],
+      ["th", "Thai", ["tha"]],
+      ["tr", "Turkish", ["tur"]],
+      ["uk", "Ukrainian", ["ukr"]],
+      ["vi", "Vietnamese", ["vie"]],
+      ["zh", "Chinese", ["chi", "zho"]],
+    ] as ReadonlyArray<readonly [string, string, readonly string[]]>
+  ).map(([two, name, threes]) => [two, { name, threes }] as const),
+);
 
 /** Every spelling of a language mapped to the folded two-letter form. */
 const BY_SPELLING: ReadonlyMap<string, string> = (() => {
   const bySpelling = new Map<string, string>();
-  for (const [two, threes] of FOLDED) {
+  for (const [two, { threes }] of FOLDED) {
     bySpelling.set(two, two);
     for (const three of threes) bySpelling.set(three, two);
   }
@@ -108,4 +112,13 @@ function same(a: string | null, b: string | null): boolean {
   return left === canonical(b);
 }
 
-export const LanguageCodes = { canonical, same } as const;
+/**
+ * The English name of the language [code] names, for a label; null when it is no language, or one this table does not
+ * list (the caller then shows the code). The same table as [canonical]: a language folded there has a name here.
+ */
+function name(code: string | null): string | null {
+  const folded = canonical(code);
+  return folded === null ? null : (FOLDED.get(folded)?.name ?? null);
+}
+
+export const LanguageCodes = { canonical, same, name } as const;

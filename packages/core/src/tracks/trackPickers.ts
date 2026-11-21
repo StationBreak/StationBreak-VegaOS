@@ -5,6 +5,7 @@ import type { MediaSourceId } from "../model/ids";
 import { LanguageCodes } from "../model/languageCodes";
 import type { MediaSource, MediaStreamInfo } from "../model/playback";
 import { flagsOf } from "../model/trackFlags";
+import type { SubtitleCarry } from "./trackCarry";
 
 // THE PICKER MODEL (#88, design doc B1, B2.8 and B3 of the reference): what the Audio, Subtitles and Version chips say
 // and the rows each picker lists, from what is playing. Pure: no React, no storage, no clock. The banner's UI draws it
@@ -26,26 +27,39 @@ export type ChoiceKind =
  * a different stream, and a subtitle is a separate file the player adds after the load. The one function both the row's
  * label and the choose path read, so they cannot disagree.
  */
-export function switchCost(kind: ChoiceKind): SwitchCost {
-  return COST[kind];
+export function switchCost(kind: ChoiceKind, transcoding = true): SwitchCost {
+  return transcoding ? COST[kind].transcode : COST[kind].direct;
 }
 
-// One entry per kind, so the day a kind is proven instant on a stick it is one line here, and the row label and the choose
-// path both follow.
-const COST: Readonly<Record<ChoiceKind, SwitchCost>> = {
-  audio: "retune",
-  subtitle: "retune",
-  subtitleOff: "retune",
-  subtitleServerDefault: "retune",
-  version: "retune",
+// One entry per kind and route, so the day a kind is proven instant on a stick it is one line here, and the row label and
+// the choose path both follow. (The reference switches an audio track instantly on a direct play; the app has none.)
+const RETUNE = { transcode: "retune", direct: "retune" } as const;
+const COST: Readonly<
+  Record<
+    ChoiceKind,
+    { readonly transcode: SwitchCost; readonly direct: SwitchCost }
+  >
+> = {
+  audio: RETUNE,
+  subtitle: RETUNE,
+  subtitleOff: RETUNE,
+  subtitleServerDefault: RETUNE,
+  version: RETUNE,
 };
 
-/** The subtitle that shows now: nothing, or the track with this stream index. */
-export type SubtitleShown =
-  { readonly kind: "off" } | { readonly kind: "track"; readonly index: number };
+/**
+ * The subtitle that shows now: nothing, or the track with this stream index. The carry rules' `SubtitleCarry` without
+ * `serverDefault`: the picker shows what PLAYS, so whoever builds a [PlayingTracks] (the playback source, which knows
+ * what it showed) resolves a server default to the track it picked (`{ kind: "track", index: source.defaultSubtitleIndex }`)
+ * or to `off`.
+ */
+export type SubtitleShown = Exclude<
+  SubtitleCarry,
+  { readonly kind: "serverDefault" }
+>;
 
 /** What plays now: the versions the server offered, the one playing, its audio and subtitle, and the route. */
-export interface PlayingStream {
+export interface PlayingTracks {
   readonly sources: readonly MediaSource[];
   readonly sourceId: MediaSourceId;
   /** The audio stream index that plays; null when the server's default does. */
@@ -56,7 +70,7 @@ export interface PlayingStream {
 }
 
 /** What the app does when a row is chosen. */
-export type PickerChoice =
+export type TrackPickerChoice =
   | {
       readonly kind: "audio";
       readonly sourceId: MediaSourceId;
@@ -66,6 +80,8 @@ export type PickerChoice =
     }
   | {
       readonly kind: "subtitle";
+      /** The version the index belongs to: a stream index means nothing in another version, so the choose path can check it. */
+      readonly sourceId: MediaSourceId;
       readonly index: number;
       readonly language: string | null;
       readonly hearingImpaired: boolean;
@@ -78,17 +94,17 @@ export type PickerChoice =
   /** The version to play. It names no track: the new version's tracks come from the carried language preferences. */
   | { readonly kind: "version"; readonly sourceId: MediaSourceId };
 
-export interface PickerRow {
+export interface TrackPickerRow {
   /** Stable for a given row, for a list key. */
   readonly id: string;
   readonly label: string;
   /** The row that plays now: choosing it does nothing. */
   readonly current: boolean;
   readonly cost: SwitchCost;
-  readonly choice: PickerChoice;
+  readonly choice: TrackPickerChoice;
 }
 
-export interface PickerChip {
+export interface TrackPickerChip {
   readonly label: "Audio" | "Subtitles" | "Version";
   /** What is in use: the audio, the subtitle ("Off", or "None" when the item has none), the picture. */
   readonly value: string;
@@ -96,9 +112,9 @@ export interface PickerChip {
   readonly focusable: boolean;
 }
 
-export interface Picker {
-  readonly chip: PickerChip;
-  readonly rows: readonly PickerRow[];
+export interface TrackPicker {
+  readonly chip: TrackPickerChip;
+  readonly rows: readonly TrackPickerRow[];
   /** The row to focus when the picker opens: the one that plays. */
   readonly focusRow: number;
   /** True when every row needs a re-tune: the picker then says so once, over the rows, not on each. */
@@ -106,63 +122,20 @@ export interface Picker {
 }
 
 export interface TrackPickers {
-  readonly audio: Picker;
-  readonly subtitles: Picker;
-  readonly version: Picker;
+  readonly audio: TrackPicker;
+  readonly subtitles: TrackPicker;
+  readonly version: TrackPicker;
 }
 
 /** The longest edition name shown in a version row. */
-export const MAX_ROW_TEXT = 48;
+const MAX_ROW_TEXT = 48;
 
 const SEPARATOR = " · ";
-
-// The languages `LanguageCodes` folds, by their two-letter code. Any other code is shown as itself, in capitals.
-const LANGUAGE_NAMES: ReadonlyMap<string, string> = new Map([
-  ["ar", "Arabic"],
-  ["bg", "Bulgarian"],
-  ["ca", "Catalan"],
-  ["cs", "Czech"],
-  ["da", "Danish"],
-  ["de", "German"],
-  ["el", "Greek"],
-  ["en", "English"],
-  ["es", "Spanish"],
-  ["et", "Estonian"],
-  ["fa", "Persian"],
-  ["fi", "Finnish"],
-  ["fr", "French"],
-  ["he", "Hebrew"],
-  ["hi", "Hindi"],
-  ["hr", "Croatian"],
-  ["hu", "Hungarian"],
-  ["id", "Indonesian"],
-  ["is", "Icelandic"],
-  ["it", "Italian"],
-  ["ja", "Japanese"],
-  ["ko", "Korean"],
-  ["lt", "Lithuanian"],
-  ["lv", "Latvian"],
-  ["nl", "Dutch"],
-  ["no", "Norwegian"],
-  ["pl", "Polish"],
-  ["pt", "Portuguese"],
-  ["ro", "Romanian"],
-  ["ru", "Russian"],
-  ["sk", "Slovak"],
-  ["sl", "Slovenian"],
-  ["sr", "Serbian"],
-  ["sv", "Swedish"],
-  ["th", "Thai"],
-  ["tr", "Turkish"],
-  ["uk", "Ukrainian"],
-  ["vi", "Vietnamese"],
-  ["zh", "Chinese"],
-]);
 
 function languageName(code: string | null): string {
   const canonical = LanguageCodes.canonical(code);
   if (canonical === null) return "Unknown";
-  return LANGUAGE_NAMES.get(canonical) ?? canonical.toUpperCase();
+  return LanguageCodes.name(canonical) ?? canonical.toUpperCase();
 }
 
 function layoutWord(channels: number | null): string | null {
@@ -215,7 +188,9 @@ const UNSAFE =
 function safeName(text: string | null): string | null {
   if (text === null) return null;
   const cleaned = text.replace(UNSAFE, " ").replace(/\s+/g, " ").trim();
-  return cleaned.length === 0 ? null : cleaned.slice(0, MAX_ROW_TEXT);
+  if (cleaned.length === 0) return null;
+  // By code point, so a character is never cut in half, then trimmed again where the cut left a space.
+  return Array.from(cleaned).slice(0, MAX_ROW_TEXT).join("").trim();
 }
 
 /** The picture of a version: resolution and codec of its first video stream; null parts are left out. */
@@ -232,12 +207,22 @@ function row(
   id: string,
   label: string,
   current: boolean,
-  choice: PickerChoice,
-): PickerRow {
-  return { id, label, current, cost: switchCost(choice.kind), choice };
+  choice: TrackPickerChoice,
+  transcoding: boolean,
+): TrackPickerRow {
+  return {
+    id,
+    label,
+    current,
+    cost: switchCost(choice.kind, transcoding),
+    choice,
+  };
 }
 
-function picker(chip: PickerChip, rows: readonly PickerRow[]): Picker {
+function picker(
+  chip: TrackPickerChip,
+  rows: readonly TrackPickerRow[],
+): TrackPicker {
   const focus = rows.findIndex((r) => r.current);
   return {
     chip,
@@ -247,18 +232,24 @@ function picker(chip: PickerChip, rows: readonly PickerRow[]): Picker {
   };
 }
 
-function audioPicker(source: MediaSource, playing: PlayingStream): Picker {
+function audioPicker(source: MediaSource, playing: PlayingTracks): TrackPicker {
   const tracks = source.streams.filter((s) => s.kind === "AUDIO");
+  // What plays when the app named no track is the server's default; with neither, nothing is known and no row is current.
   const wanted = playing.audioIndex ?? source.defaultAudioIndex;
-  const current =
-    tracks.find((s) => s.index === wanted)?.index ?? tracks[0]?.index ?? null;
+  const current = tracks.find((s) => s.index === wanted)?.index ?? null;
   const rows = tracks.map((stream) =>
-    row(`audio:${stream.index}`, audioLabel(stream), stream.index === current, {
-      kind: "audio",
-      sourceId: source.id,
-      index: stream.index,
-      language: LanguageCodes.canonical(stream.language),
-    }),
+    row(
+      `audio:${stream.index}`,
+      audioLabel(stream),
+      stream.index === current,
+      {
+        kind: "audio",
+        sourceId: source.id,
+        index: stream.index,
+        language: LanguageCodes.canonical(stream.language),
+      },
+      playing.transcoding,
+    ),
   );
   const playingRow = rows.find((r) => r.current);
   return picker(
@@ -271,7 +262,10 @@ function audioPicker(source: MediaSource, playing: PlayingStream): Picker {
   );
 }
 
-function subtitlePicker(source: MediaSource, playing: PlayingStream): Picker {
+function subtitlePicker(
+  source: MediaSource,
+  playing: PlayingTracks,
+): TrackPicker {
   const tracks = source.streams.filter((s) => s.kind === "SUBTITLE");
   if (tracks.length === 0) {
     return picker({ label: "Subtitles", value: "None", focusable: false }, []);
@@ -279,20 +273,37 @@ function subtitlePicker(source: MediaSource, playing: PlayingStream): Picker {
   const wanted =
     playing.subtitle.kind === "track" ? playing.subtitle.index : null;
   const shown = tracks.find((s) => s.index === wanted);
-  const rows: PickerRow[] = [
-    row("subtitle:off", "Off", shown === undefined, { kind: "subtitleOff" }),
-    ...tracks.map((stream) =>
-      row(`subtitle:${stream.index}`, subtitleLabel(stream), stream === shown, {
-        kind: "subtitle",
-        index: stream.index,
-        language: LanguageCodes.canonical(stream.language),
-        hearingImpaired: flagsOf(stream).sdh,
-        text: Codecs.isTextSubtitle(stream.codec),
-      }),
+  const rows: TrackPickerRow[] = [
+    row(
+      "subtitle:off",
+      "Off",
+      shown === undefined,
+      { kind: "subtitleOff" },
+      playing.transcoding,
     ),
-    row("subtitle:default", "Server default", false, {
-      kind: "subtitleServerDefault",
-    }),
+    ...tracks.map((stream) =>
+      row(
+        `subtitle:${stream.index}`,
+        subtitleLabel(stream),
+        stream === shown,
+        {
+          kind: "subtitle",
+          sourceId: source.id,
+          index: stream.index,
+          language: LanguageCodes.canonical(stream.language),
+          hearingImpaired: flagsOf(stream).sdh,
+          text: Codecs.isTextSubtitle(stream.codec),
+        },
+        playing.transcoding,
+      ),
+    ),
+    row(
+      "subtitle:default",
+      "Server default",
+      false,
+      { kind: "subtitleServerDefault" },
+      playing.transcoding,
+    ),
   ];
   return picker(
     {
@@ -304,14 +315,26 @@ function subtitlePicker(source: MediaSource, playing: PlayingStream): Picker {
   );
 }
 
-function versionPicker(playing: PlayingStream, source: MediaSource): Picker {
+function versionPicker(
+  playing: PlayingTracks,
+  source: MediaSource,
+): TrackPicker {
+  const labels = playing.sources.map(
+    (version, position) =>
+      join([...pictureWords(version), safeName(version.name)]) ||
+      `Version ${position + 1}`,
+  );
+  // Two versions that read alike (the same picture, no name) are told apart by their place in the server's list: the row
+  // is all the viewer sees.
   const rows = playing.sources.map((version, position) =>
     row(
       `version:${version.id.value}`,
-      join([...pictureWords(version), safeName(version.name)]) ||
-        `Version ${position + 1}`,
+      labels.filter((label) => label === labels[position]).length > 1
+        ? `${labels[position]}${SEPARATOR}Version ${position + 1}`
+        : labels[position],
       version.id.value === source.id.value,
       { kind: "version", sourceId: version.id },
+      playing.transcoding,
     ),
   );
   const picture = join(pictureWords(source)) || "Video";
@@ -328,12 +351,12 @@ function versionPicker(playing: PlayingStream, source: MediaSource): Picker {
 }
 
 /** The three chips and pickers for what plays now. Pure: the same stream gives the same answer. */
-export function trackPickers(playing: PlayingStream): TrackPickers {
+export function trackPickers(playing: PlayingTracks): TrackPickers {
   const source =
     playing.sources.find((s) => s.id.value === playing.sourceId.value) ??
     playing.sources[0];
   if (source === undefined) {
-    const none = (label: PickerChip["label"]): Picker =>
+    const none = (label: TrackPickerChip["label"]): TrackPicker =>
       picker({ label, value: "Unknown", focusable: false }, []);
     return {
       audio: none("Audio"),

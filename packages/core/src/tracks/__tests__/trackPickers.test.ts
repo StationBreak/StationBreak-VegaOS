@@ -7,12 +7,7 @@ import {
   type MediaSource,
   type MediaStreamInfo,
 } from "../../model/playback";
-import {
-  MAX_ROW_TEXT,
-  switchCost,
-  trackPickers,
-  type PlayingStream,
-} from "../trackPickers";
+import { switchCost, trackPickers, type PlayingTracks } from "../trackPickers";
 
 // Synthetic streams and sources only: languages are codes, titles are made-up words.
 
@@ -120,7 +115,7 @@ const MOVIE = source("src00001", [
   subtitle(7, "fre", { forced: true }),
 ]);
 
-const playing = (over: Partial<PlayingStream> = {}): PlayingStream => ({
+const playing = (over: Partial<PlayingTracks> = {}): PlayingTracks => ({
   sources: [MOVIE],
   sourceId: MOVIE.id,
   audioIndex: 1,
@@ -139,6 +134,7 @@ describe("switchCost (#88)", () => {
       "version",
     ] as const) {
       expect(switchCost(kind)).toBe("retune");
+      expect(switchCost(kind, false)).toBe("retune");
     }
   });
 });
@@ -161,9 +157,30 @@ describe("the Audio picker", () => {
     expect(trackPickers(playing()).audio.focusRow).toBe(0);
   });
 
-  it("falls back to the source's default audio, then the first, when the playing index is not known", () => {
-    const picked = trackPickers(playing({ audioIndex: null })).audio;
-    expect(picked.rows[picked.focusRow].label).toBe("English · 5.1 · AC3");
+  it("when the app named no track, the server's default audio is the one that plays; with neither, nothing is known", () => {
+    const named = mediaSource(
+      mediaSourceId("src00010"),
+      null,
+      "mkv",
+      null,
+      false,
+      false,
+      true,
+      [video(0, "h264", 720), audio(1, "eng"), audio(2, "spa")],
+      2,
+      null,
+    );
+    const picked = trackPickers(
+      playing({ sources: [named], sourceId: named.id, audioIndex: null }),
+    ).audio;
+    expect(picked.rows[picked.focusRow].label).toBe("Spanish · 5.1 · AC3");
+    expect(picked.rows.map((r) => r.current)).toEqual([false, true]);
+
+    // No default and no index: the chip does not claim a language it does not know, and no row is current.
+    const unknown = trackPickers(playing({ audioIndex: null })).audio;
+    expect(unknown.chip.value).toBe("Unknown");
+    expect(unknown.rows.some((r) => r.current)).toBe(false);
+    expect(unknown.focusRow).toBe(0);
   });
 
   it("each row carries the choice the app acts on: the stream's own index and its language", () => {
@@ -274,6 +291,7 @@ describe("the Subtitles picker", () => {
   it("each row carries its choice: a track with its language and SDH flag and whether it is text; Off; Server default", () => {
     expect(rows[2].choice).toEqual({
       kind: "subtitle",
+      sourceId: MOVIE.id,
       index: 5,
       language: "es",
       hearingImpaired: true,
@@ -281,6 +299,7 @@ describe("the Subtitles picker", () => {
     });
     expect(rows[3].choice).toEqual({
       kind: "subtitle",
+      sourceId: MOVIE.id,
       index: 6,
       language: "en",
       hearingImpaired: false,
@@ -380,9 +399,70 @@ describe("the Version picker", () => {
       playing({ sources: [long, MOVIE], sourceId: long.id, audioIndex: 1 }),
     ).version.rows[0].label;
     expect(row).not.toMatch(/[\u0000-\u001f\u007f\u202e]/);
-    expect(row.length).toBeLessThanOrEqual(
-      "1080p · H264 · ".length + MAX_ROW_TEXT,
+    expect(row.length).toBeLessThanOrEqual("1080p · H264 · ".length + 48);
+  });
+});
+
+describe("a long edition name is cut by character, not by code unit", () => {
+  it("never leaves half of an astral character at the end", () => {
+    const astral = String.fromCodePoint(0x1f600);
+    const long = source(
+      "src00030",
+      [video(0, "h264", 1080), audio(1, "eng")],
+      astral.repeat(60),
     );
+    const label = trackPickers(
+      playing({ sources: [long, MOVIE], sourceId: long.id, audioIndex: 1 }),
+    ).version.rows[0].label;
+    const name = label.slice("1080p · H264 · ".length);
+    expect(Array.from(name)).toHaveLength(48);
+    expect(name.endsWith(astral)).toBe(true);
+    expect(name).not.toMatch(/[\ud800-\udbff]$/);
+  });
+});
+
+describe("version rows told apart", () => {
+  it("two versions that read alike get their place in the server's list; a unique one is left alone", () => {
+    const a = source("src00020", [video(0, "h264", 1080), audio(1, "eng")]);
+    const b = source("src00021", [video(0, "h264", 1080), audio(1, "eng")]);
+    const c = source("src00022", [video(0, "hevc", 2160), audio(1, "eng")]);
+    const labels = trackPickers(
+      playing({ sources: [a, b, c], sourceId: b.id, audioIndex: 1 }),
+    ).version.rows.map((r) => r.label);
+    expect(labels).toEqual([
+      "1080p · H264 · Version 1",
+      "1080p · H264 · Version 2",
+      "2160p · HEVC",
+    ]);
+    expect(new Set(labels).size).toBe(3);
+  });
+});
+
+describe("what plays when the server's default subtitle shows", () => {
+  it("the playback source resolves it to a track: the picker then marks that track current", () => {
+    const withDefault = mediaSource(
+      MOVIE.id,
+      null,
+      "mkv",
+      null,
+      false,
+      false,
+      true,
+      MOVIE.streams,
+      1,
+      5,
+    );
+    const shown = trackPickers(
+      playing({
+        sources: [withDefault],
+        subtitle: {
+          kind: "track",
+          index: withDefault.defaultSubtitleIndex ?? -1,
+        },
+      }),
+    ).subtitles;
+    expect(shown.rows[shown.focusRow].label).toBe("Spanish · SDH · Text");
+    expect(shown.chip.value).toBe("Spanish · SDH");
   });
 });
 
