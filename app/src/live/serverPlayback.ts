@@ -409,7 +409,10 @@ export class ServerPlaybackSource implements PlaybackSource {
     let write: Promise<boolean> | null = null;
     try {
       if (choice.kind === "audio") {
-        write = store.saveAudioLanguage(account, choice.language);
+        // A track with no language leaves nothing to carry: the one the viewer has kept stays.
+        if (choice.language !== null) {
+          write = store.saveAudioLanguage(account, choice.language);
+        }
       } else if (choice.kind === "subtitle") {
         // Only a track with a language that is text carries: a picture track is burned in, which turns nothing it needs.
         if (choice.text && choice.language !== null) {
@@ -666,7 +669,9 @@ function effectiveOf(
     source,
     audioIndex: own.audioIndex ?? now.audioIndex,
     subtitle: own.subtitle ?? now.subtitle,
-    uncertain: false,
+    // A choice with no track in it is a version choice (perhaps back to the version that played): the tracks come from what
+    // is carried when it plays, so they are not known here.
+    uncertain: own.audioIndex === undefined && own.subtitle === undefined,
   };
 }
 

@@ -505,6 +505,71 @@ describe("after a version choice that has not played yet", () => {
   });
 });
 
+describe("a version choice reverted before it plays", () => {
+  it("the tracks are not known any more, so picking the track that played is a choice, not a no-op", async () => {
+    const { source } = await started([
+      version("src00001"),
+      version("src00002"),
+    ]);
+    await source.choose(rowChoice(source, "audio", "Spanish · Stereo · AAC"));
+    await source.describe(ITEM, 0);
+    const other = trackPickers(source.playing()!).version.rows[1].choice;
+    const back = trackPickers(source.playing()!).version.rows[0].choice;
+    await source.choose(other);
+    await source.choose(back);
+    const spanish: TrackPickerChoice = {
+      kind: "audio",
+      sourceId: mediaSourceId("src00001"),
+      index: 3,
+      language: "es",
+    };
+    expect(await source.choose(spanish)).toBe("applied");
+  });
+});
+
+describe("an audio track with no language", () => {
+  it("plays for this programme and leaves the carried language as it was", async () => {
+    const store = new InMemoryTrackChoiceStore();
+    await store.saveAudioLanguage(ACCOUNT, "es");
+    const unlabelled = mediaSource(
+      mediaSourceId("src00001"),
+      null,
+      "mkv",
+      null,
+      false,
+      false,
+      true,
+      [
+        audio(1, "eng", true),
+        mediaStreamInfo(
+          2,
+          "AUDIO",
+          "aac",
+          "und",
+          2,
+          null,
+          null,
+          false,
+          false,
+          false,
+          null,
+        ),
+      ],
+      1,
+      null,
+    );
+    const { source } = await started([unlabelled], store);
+    const choice = trackPickers(source.playing()!).audio.rows.find((r) =>
+      r.label.startsWith("Unknown"),
+    )!.choice;
+    expect(await source.choose(choice)).toBe("applied");
+    expect((await store.preferences(ACCOUNT)).audioLanguage).toBe("es");
+    const again = await source.describe(ITEM, 0);
+    if (again.kind !== "hlsMse") throw new Error("setup");
+    expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("2");
+  });
+});
+
 describe("what is kept comes from the stream, not from the caller", () => {
   it("a choice that names a stream of another language, or the wrong kind of subtitle, is kept as the stream is", async () => {
     const store = new InMemoryTrackChoiceStore();
