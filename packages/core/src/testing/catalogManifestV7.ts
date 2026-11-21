@@ -1,0 +1,970 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import type { CatalogManifest } from "./catalogManifest";
+
+/**
+ * The starter catalog as it shipped at version 7 (the recipe pack: TMDb / TVDb spellings, #994; General, Drama, Genre and
+ * World rescopes, #997 to #999; One Season Only, #1000). Never edit it: a key or number that shipped here is kept or
+ * retired, and any change to what a recipe airs or needs needs a newer catalog version (see `catalogManifest.test.ts`).
+ * Version 7 changed no key, number, band, opt-in flag or ceiling, no leftovers recipe and no kids recipe. It changed, against
+ * `CATALOG_MANIFEST_V6`, the sources, filters, years or studios of 28 grown-up recipes. It needs no new rules format and no
+ * new hold version.
+ */
+export const CATALOG_MANIFEST_V7: CatalogManifest = {
+  version: 7,
+  recipes: new Map([
+    [
+      "little-farm",
+      {
+        number: 4,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y",
+        fingerprint: "aab1bdc14afcce34",
+      },
+    ],
+    [
+      "sing-along-station",
+      {
+        number: 8,
+        band: "kids",
+        optIn: false,
+        maxRating: "G",
+        fingerprint: "6ddd09e00b1dd6d3",
+      },
+    ],
+    [
+      "once-upon",
+      {
+        number: 12,
+        band: "kids",
+        optIn: false,
+        maxRating: "PG",
+        fingerprint: "52f4729a9d08da72",
+      },
+    ],
+    [
+      "saturday-morning",
+      {
+        number: 16,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y7",
+        fingerprint: "76676910565b1bb5",
+      },
+    ],
+    [
+      "backyard-fort",
+      {
+        number: 20,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y7",
+        fingerprint: "3b0f716307521225",
+      },
+    ],
+    [
+      "critter-channel",
+      {
+        number: 24,
+        band: "kids",
+        optIn: false,
+        maxRating: "G",
+        fingerprint: "7781914a3fa5b154",
+      },
+    ],
+    [
+      "robot-factory",
+      {
+        number: 28,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y7",
+        fingerprint: "93cde85c94e620b6",
+      },
+    ],
+    [
+      "hey-science",
+      {
+        number: 32,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y7",
+        fingerprint: "9e4d870482fe8e7e",
+      },
+    ],
+    [
+      "rainy-day-matinee",
+      {
+        number: 36,
+        band: "kids",
+        optIn: false,
+        maxRating: "PG",
+        fingerprint: "3303aa2355f231d5",
+      },
+    ],
+    [
+      "little-spirits",
+      {
+        number: 40,
+        band: "kids",
+        optIn: false,
+        maxRating: "PG",
+        fingerprint: "4cb8332147469b4c",
+      },
+    ],
+    [
+      "lights-out",
+      {
+        number: 44,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y",
+        fingerprint: "4a1f12f51b5a8918",
+      },
+    ],
+    [
+      "pocket-heroes",
+      {
+        number: 48,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y7",
+        fingerprint: "1a2b99313a68ee78",
+      },
+    ],
+    [
+      "flipbook",
+      {
+        number: 52,
+        band: "kids",
+        optIn: false,
+        maxRating: "G",
+        fingerprint: "9a25e1bf5458fd87",
+      },
+    ],
+    [
+      "snowglobe",
+      {
+        number: 56,
+        band: "kids",
+        optIn: false,
+        maxRating: "G",
+        fingerprint: "2f732977257674a5",
+      },
+    ],
+    [
+      "giggle-garage",
+      {
+        number: 60,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y7",
+        fingerprint: "5b0344b17c7a500c",
+      },
+    ],
+    [
+      "wheels-and-whistles",
+      {
+        number: 64,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y",
+        fingerprint: "0a1f70e45b2c03b6",
+      },
+    ],
+    [
+      "small-sleuths",
+      {
+        number: 68,
+        band: "kids",
+        optIn: false,
+        maxRating: "TV-Y7",
+        fingerprint: "7b43d09c597f3acc",
+      },
+    ],
+    [
+      "tall-tales-club",
+      {
+        number: 72,
+        band: "kids",
+        optIn: false,
+        maxRating: "PG",
+        fingerprint: "87b8abf73ae6ef47",
+      },
+    ],
+    [
+      "spooky-sleepover",
+      {
+        number: 76,
+        band: "kids",
+        optIn: false,
+        maxRating: "PG",
+        fingerprint: "9b0214dcafe9b654",
+      },
+    ],
+    [
+      "tiny-chefs",
+      {
+        number: 80,
+        band: "kids",
+        optIn: false,
+        maxRating: "G",
+        fingerprint: "51332cfbc13befbb",
+      },
+    ],
+    [
+      "laugh-track",
+      {
+        number: 102,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "9145aa75d3f6e423",
+      },
+    ],
+    [
+      "punchline",
+      {
+        number: 106,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "3ccaa5fb2f87d25e",
+      },
+    ],
+    [
+      "rabbit-ears",
+      {
+        number: 110,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "2628ae8e60c13a40",
+      },
+    ],
+    [
+      "shag-carpet",
+      {
+        number: 114,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "f081eb5019ed2e95",
+      },
+    ],
+    [
+      "neon-decade",
+      {
+        number: 118,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "e1d894ec254d4673",
+      },
+    ],
+    [
+      "dial-up",
+      {
+        number: 122,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "5eef4887f15db6d1",
+      },
+    ],
+    [
+      "flip-phone",
+      {
+        number: 126,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "5d399dfcd0d8b14f",
+      },
+    ],
+    [
+      "binge-row",
+      {
+        number: 130,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "411d30e448c60d3d",
+      },
+    ],
+    [
+      "fresh-cut",
+      {
+        number: 134,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "645519526c819ec3",
+      },
+    ],
+    [
+      "glass-house",
+      {
+        number: 138,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "7be863fe99f17066",
+      },
+    ],
+    [
+      "game-night",
+      {
+        number: 142,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "5034337f26fe363d",
+      },
+    ],
+    [
+      "couch-talk",
+      {
+        number: 146,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "df7acb770774dc06",
+      },
+    ],
+    [
+      "matinee-tears",
+      {
+        number: 150,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "3033c6d47ae24a97",
+      },
+    ],
+    [
+      "sideline",
+      {
+        number: 154,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "f47d09d42422b7e3",
+      },
+    ],
+    [
+      "spoof-central",
+      {
+        number: 158,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "e3e47ce2aa0e6495",
+      },
+    ],
+    [
+      "date-night",
+      {
+        number: 162,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "2209f5cf9ab754eb",
+      },
+    ],
+    [
+      "open-road",
+      {
+        number: 166,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "02d431e8ae7cd65e",
+      },
+    ],
+    [
+      "simmer",
+      {
+        number: 170,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "df8e5c3e185ceb0e",
+      },
+    ],
+    [
+      "fixer-hour",
+      {
+        number: 174,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "d9212305305eb6e8",
+      },
+    ],
+    [
+      "backstage-pass",
+      {
+        number: 178,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "d6ad98730da520d7",
+      },
+    ],
+    [
+      "always-december",
+      {
+        number: 182,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "ab855a64916109be",
+      },
+    ],
+    [
+      "curtain-call",
+      {
+        number: 186,
+        band: "general",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "184cfd746f1cd50c",
+      },
+    ],
+    [
+      "prestige",
+      {
+        number: 204,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "71fd5d35d76999f4",
+      },
+    ],
+    [
+      "cold-case-cable",
+      {
+        number: 208,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "a9cd82709ba7e103",
+      },
+    ],
+    [
+      "order-in-the-court",
+      {
+        number: 212,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "d0a098aa365098f6",
+      },
+    ],
+    [
+      "code-blue",
+      {
+        number: 216,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "96ec0bdf68217f89",
+      },
+    ],
+    [
+      "silver-screen",
+      {
+        number: 220,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "4338050c47a00e2b",
+      },
+    ],
+    [
+      "dead-drop",
+      {
+        number: 224,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "32fbb20487e718a3",
+      },
+    ],
+    [
+      "big-rumble",
+      {
+        number: 228,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "0360769c739fa762",
+      },
+    ],
+    [
+      "kung-fu-theater",
+      {
+        number: 232,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "06b37adf03ec8bca",
+      },
+    ],
+    [
+      "docs-and-dusters",
+      {
+        number: 236,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "15914a739df5278f",
+      },
+    ],
+    [
+      "front-lines",
+      {
+        number: 240,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "457fd6986a98f84a",
+      },
+    ],
+    [
+      "dusty-trails",
+      {
+        number: 244,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "d58d1be94860d073",
+      },
+    ],
+    [
+      "noir-nights",
+      {
+        number: 248,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "25d05e191a8ea5bc",
+      },
+    ],
+    [
+      "corsets-and-candlelight",
+      {
+        number: 252,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "1401f1f2a1d9310f",
+      },
+    ],
+    [
+      "case-files",
+      {
+        number: 256,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "677fcf3d7357eecf",
+      },
+    ],
+    [
+      "life-stories",
+      {
+        number: 260,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "88ee479256d75188",
+      },
+    ],
+    [
+      "disaster-zone",
+      {
+        number: 264,
+        band: "drama",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "ff70702e38e0914e",
+      },
+    ],
+    [
+      "starport",
+      {
+        number: 304,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "0178128a01775919",
+      },
+    ],
+    [
+      "dragons-and-doorways",
+      {
+        number: 308,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "fcb5af333fb17768",
+      },
+    ],
+    [
+      "rubber-suit-theatre",
+      {
+        number: 312,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "eb68db5d4c0b7ef9",
+      },
+    ],
+    [
+      "midnight-projector",
+      {
+        number: 316,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "3fc675d0e6baf23d",
+      },
+    ],
+    [
+      "the-cheap-seats",
+      {
+        number: 320,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "74668bbea98907fd",
+      },
+    ],
+    [
+      "drive-in-double",
+      {
+        number: 324,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "6084c590f5292156",
+      },
+    ],
+    [
+      "cape-and-cowl",
+      {
+        number: 328,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "5c2883a43ebfffc4",
+      },
+    ],
+    [
+      "cult-following",
+      {
+        number: 332,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "ea0d7b36fd170ea5",
+      },
+    ],
+    [
+      "shuffle-and-groan",
+      {
+        number: 336,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "ad192c321bc28538",
+      },
+    ],
+    [
+      "jack-o-lantern-lounge",
+      {
+        number: 340,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "ab5d0b80436fc324",
+      },
+    ],
+    [
+      "campfire-tales",
+      {
+        number: 344,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "91435b5974f36a89",
+      },
+    ],
+    [
+      "paradox",
+      {
+        number: 348,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "4fa65cef542e5f50",
+      },
+    ],
+    [
+      "neon-rain",
+      {
+        number: 352,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "7ed0f73a0557ee0a",
+      },
+    ],
+    [
+      "deep-space-drift",
+      {
+        number: 356,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "74fc151d98258514",
+      },
+    ],
+    [
+      "creature-feature",
+      {
+        number: 360,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "7022c3683cfc61d6",
+      },
+    ],
+    [
+      "end-times",
+      {
+        number: 364,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "2158c09924c30f7f",
+      },
+    ],
+    [
+      "haunted-house",
+      {
+        number: 368,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "71691e68239424ae",
+      },
+    ],
+    [
+      "twist-ending",
+      {
+        number: 372,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "3fe9dd4dda531c28",
+      },
+    ],
+    [
+      "gallows-humor",
+      {
+        number: 376,
+        band: "genre",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "899c18573e20e38f",
+      },
+    ],
+    [
+      "tokyo-after-school",
+      {
+        number: 404,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "523110f52d3e3877",
+      },
+    ],
+    [
+      "giant-robot-hour",
+      {
+        number: 408,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "323b6b72dcebbc60",
+      },
+    ],
+    [
+      "power-level",
+      {
+        number: 412,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "0c6da67738956718",
+      },
+    ],
+    [
+      "tea-time",
+      {
+        number: 416,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "4e34dfc60561b94d",
+      },
+    ],
+    [
+      "whodunit-isles",
+      {
+        number: 420,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "8edfa81efe5935f2",
+      },
+    ],
+    [
+      "continental-drift",
+      {
+        number: 424,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "6d3e7b8630874be0",
+      },
+    ],
+    [
+      "seoul-sundays",
+      {
+        number: 428,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "cba5c1e74a4e53b4",
+      },
+    ],
+    [
+      "masala-hour",
+      {
+        number: 432,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "0f493e870df1a738",
+      },
+    ],
+    [
+      "telenovela-tonight",
+      {
+        number: 436,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "bb68ca536d2743a6",
+      },
+    ],
+    [
+      "cherry-blossom-hour",
+      {
+        number: 440,
+        band: "world",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "c2613022c76b1b2c",
+      },
+    ],
+    [
+      "after-hours",
+      {
+        number: 504,
+        band: "premium",
+        optIn: true,
+        maxRating: null,
+        fingerprint: "b950e5ab2975802a",
+      },
+    ],
+    [
+      "graveyard-shift",
+      {
+        number: 508,
+        band: "premium",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "26f955e914f591b3",
+      },
+    ],
+    [
+      "one-season-only",
+      {
+        number: 512,
+        band: "premium",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "5c5de7e62143161a",
+      },
+    ],
+    [
+      "cartoons-after-dark",
+      {
+        number: 516,
+        band: "premium",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "c27804bdc07332bf",
+      },
+    ],
+    [
+      "family-business",
+      {
+        number: 520,
+        band: "premium",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "bc3e5888a64d546e",
+      },
+    ],
+    [
+      "anthology-hour",
+      {
+        number: 524,
+        band: "premium",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "5badaf217d7ab73f",
+      },
+    ],
+    [
+      "satire-desk",
+      {
+        number: 528,
+        band: "premium",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "22eadf8c7d2f6665",
+      },
+    ],
+    [
+      "directors-chair",
+      {
+        number: 532,
+        band: "premium",
+        optIn: false,
+        maxRating: null,
+        fingerprint: "1f1ff49b965f4a7a",
+      },
+    ],
+  ]),
+  leftovers: new Map([
+    ["kids-odds-and-ends", { number: 99, maxRating: "PG" }],
+    ["odds-and-ends", { number: 199, maxRating: null }],
+  ]),
+};

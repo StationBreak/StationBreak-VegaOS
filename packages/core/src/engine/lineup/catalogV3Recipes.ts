@@ -190,6 +190,21 @@ function recipe(a: RecipeArgs): Recipe {
   });
 }
 
+/** The British networks and studios Tea Time and Whodunit Isles share (#999). */
+const BRITISH_STUDIOS: readonly NameMatcher[] = [
+  prefixMatcher("BBC"),
+  wordMatcher("ITV"),
+  containsMatcher("Channel 4"),
+  prefixMatcher("Sky One"),
+  wordMatcher("Sky 1"),
+  prefixMatcher("Sky Atlantic"),
+  containsMatcher("U&Dave"),
+  containsMatcher("Thames"),
+  containsMatcher("Granada"),
+  containsMatcher("Yorkshire Television"),
+  containsMatcher("London Weekend"),
+];
+
 const kidsBand: readonly Recipe[] = [
   recipe({
     band: "kids",
@@ -488,7 +503,13 @@ const generalBand: readonly Recipe[] = [
     key: "punchline",
     name: "Punchline",
     says: "Stand-up, sketches and one-liners without the filler.",
-    sources: tags("stand-up", "sketch", "comedy special", "sketch comedy"),
+    sources: tags(
+      "stand-up",
+      "stand-up comedy",
+      "sketch",
+      "comedy special",
+      "sketch comedy",
+    ),
   }),
   recipe({
     band: "general",
@@ -564,7 +585,10 @@ const generalBand: readonly Recipe[] = [
     key: "game-night",
     name: "Game Night",
     says: "Buzzers, big prizes and a host who loves a pun.",
-    sources: tags("game show", "quiz", "game-show"),
+    sources: [
+      ...genres("Game Show"),
+      ...tags("game show", "quiz", "game-show"),
+    ],
   }),
   recipe({
     band: "general",
@@ -573,8 +597,8 @@ const generalBand: readonly Recipe[] = [
     name: "Couch Talk",
     says: "Hosts, guests and chat from a comfortable seat.",
     sources: [
-      ...genres("Talk"),
-      ...tags("talk show", "chat show", "late night"),
+      ...genres("Talk", "Talk Show"),
+      ...tags("talk show", "chat show"),
     ],
     bar: "niche",
   }),
@@ -584,7 +608,7 @@ const generalBand: readonly Recipe[] = [
     key: "matinee-tears",
     name: "Matinee Tears",
     says: "Long-running soaps with secrets, slaps and plot twists.",
-    sources: [...genres("Soap"), ...tags("soap opera", "telenovela")],
+    sources: [...genres("Soap"), ...tags("soap opera")],
     bar: "niche",
   }),
   recipe({
@@ -593,7 +617,10 @@ const generalBand: readonly Recipe[] = [
     key: "sideline",
     name: "Sideline",
     says: "Games, highlights and underdog stories from the touchline.",
-    sources: tags("sports", "football", "baseball", "basketball", "sport"),
+    sources: [
+      ...genres("Sport"),
+      ...tags("sports", "football", "baseball", "basketball", "sport"),
+    ],
   }),
   recipe({
     band: "general",
@@ -631,7 +658,10 @@ const generalBand: readonly Recipe[] = [
     key: "open-road",
     name: "Open Road",
     says: "Road trips, travel diaries and a very long highway.",
-    sources: tags("road trip", "road-trip", "travel", "road movie"),
+    sources: [
+      ...genres("Travel"),
+      ...tags("road trip", "road-trip", "travel", "road movie"),
+    ],
     anchors: collections(containsMatcher("Road Trips")),
   }),
   recipe({
@@ -640,7 +670,7 @@ const generalBand: readonly Recipe[] = [
     key: "simmer",
     name: "Simmer",
     says: "Cooking, baking, and the occasional kitchen disaster.",
-    sources: tags("cooking", "baking", "food"),
+    sources: [...genres("Food"), ...tags("cooking", "baking", "food")],
   }),
   recipe({
     band: "general",
@@ -648,13 +678,16 @@ const generalBand: readonly Recipe[] = [
     key: "fixer-hour",
     name: "Fixer Hour",
     says: "Renovations, makeovers and 'how hard can it be?'",
-    sources: tags(
-      "home improvement",
-      "diy",
-      "renovation",
-      "home & garden",
-      "home and garden",
-    ),
+    sources: [
+      ...genres("Home and Garden"),
+      ...tags(
+        "home improvement",
+        "diy",
+        "renovation",
+        "home & garden",
+        "home and garden",
+      ),
+    ],
   }),
   recipe({
     band: "general",
@@ -689,7 +722,10 @@ const generalBand: readonly Recipe[] = [
     key: "curtain-call",
     name: "Curtain Call",
     says: "Stage and screen musicals, jazz hands mandatory.",
-    sources: tags("musical", "broadway", "stage show"),
+    sources: [
+      ...genres("Musical"),
+      ...tags("musical", "broadway", "stage show"),
+    ],
     anchors: collections(exactMatcher("Musicals")),
   }),
 ];
@@ -720,7 +756,7 @@ const dramaBand: readonly Recipe[] = [
     key: "order-in-the-court",
     name: "Order in the Court",
     says: "Lawyers, juries and a verdict before the credits.",
-    sources: tags("courtroom", "legal drama", "lawyers", "legal"),
+    sources: tags("courtroom", "legal drama", "lawyers", "lawyer", "legal"),
   }),
   recipe({
     band: "drama",
@@ -736,7 +772,7 @@ const dramaBand: readonly Recipe[] = [
     key: "silver-screen",
     name: "Silver Screen",
     says: "Old Hollywood in black and white, the glamour intact.",
-    sources: [...tags("classic film", "classic movie"), ...years(1920, 1959)],
+    sources: [...tags("classic film", "classic movie"), ...years(1920, 1949)],
     anchors: collections(
       containsMatcher("Starring Cary Grant"),
       containsMatcher("Starring Audrey Hepburn"),
@@ -752,7 +788,7 @@ const dramaBand: readonly Recipe[] = [
     key: "dead-drop",
     name: "Dead Drop",
     says: "Spies, heists and a briefcase that explodes in ten seconds.",
-    sources: [...genres("Thriller"), ...tags("spy", "heist", "espionage")],
+    sources: tags("spy", "heist", "espionage"),
     anchors: [
       ...collections(
         containsMatcher("James Bond"),
@@ -762,6 +798,17 @@ const dramaBand: readonly Recipe[] = [
       ),
       ...titles(exactMatcher("Get Smart")),
     ],
+    // Thriller is a filter, not a source (#998). The other genres are what the anchors carry (Get Smart and OSS 117 are
+    // comedies, Bond and Bourne are action), so the filter does not drop them.
+    filters: filters({
+      genres: [
+        "Thriller",
+        "Action",
+        "Adventure",
+        "Action & Adventure",
+        "Comedy",
+      ],
+    }),
   }),
   recipe({
     band: "drama",
@@ -791,7 +838,10 @@ const dramaBand: readonly Recipe[] = [
     key: "kung-fu-theater",
     name: "Kung Fu Theater",
     says: "Fists, flying kicks and dubbing that's slightly out of sync.",
-    sources: tags("kung fu", "martial arts", "wuxia", "karate"),
+    sources: [
+      ...genres("Martial Arts"),
+      ...tags("kung fu", "martial arts", "wuxia", "karate", "samurai"),
+    ],
     anchors: collections(
       containsMatcher("Ip Man"),
       containsMatcher("Once Upon a Time in China"),
@@ -807,7 +857,14 @@ const dramaBand: readonly Recipe[] = [
       containsMatcher("Bona Entertainment"),
     ],
     filters: filters({
-      genres: ["Action", "Adventure", "Drama", "Fantasy", "History"],
+      genres: [
+        "Action",
+        "Adventure",
+        "Drama",
+        "Fantasy",
+        "History",
+        "Martial Arts",
+      ],
       notGenres: ["Science Fiction", "Sci-Fi"],
     }),
   }),
@@ -818,9 +875,11 @@ const dramaBand: readonly Recipe[] = [
     name: "Docs & Dusters",
     says: "Documentaries and history, with plenty of archive footage.",
     sources: [
-      ...genres("Documentary", "History"),
+      ...genres("Documentary"),
       ...tags("documentary", "history", "biography"),
     ],
+    // History alone no longer qualifies: it must come with Documentary (#998).
+    filters: filters({ genres: ["Documentary"] }),
   }),
   recipe({
     band: "drama",
@@ -828,10 +887,7 @@ const dramaBand: readonly Recipe[] = [
     key: "front-lines",
     name: "Front Lines",
     says: "War stories, from the trenches to the command tent.",
-    sources: [
-      ...genres("War", "War & Politics"),
-      ...tags("war", "world war", "military"),
-    ],
+    sources: [...genres("War"), ...tags("war", "world war", "military")],
     anchors: [
       ...titles(prefixMatcher("M*A*S*H")),
       ...collections(containsMatcher("Top Gun")),
@@ -857,7 +913,10 @@ const dramaBand: readonly Recipe[] = [
     key: "noir-nights",
     name: "Noir Nights",
     says: "Rain-slick streets, trench coats and a narrator who's seen too much.",
-    sources: tags("film noir", "noir", "film-noir"),
+    sources: [
+      ...genres("Film-Noir"),
+      ...tags("film noir", "noir", "film-noir"),
+    ],
     anchors: collections(
       containsMatcher("Film Noir"),
       containsMatcher("Alfred Hitchcock"),
@@ -885,7 +944,15 @@ const dramaBand: readonly Recipe[] = [
     key: "life-stories",
     name: "Life Stories",
     says: "Biopics and memoirs about people worth a feature film.",
-    sources: tags("biopic", "biography", "based on a true story"),
+    sources: [
+      ...genres("Biography"),
+      ...tags(
+        "biopic",
+        "biography",
+        "based on a true story",
+        "based on true story",
+      ),
+    ],
   }),
   recipe({
     band: "drama",
@@ -893,7 +960,7 @@ const dramaBand: readonly Recipe[] = [
     key: "disaster-zone",
     name: "Disaster Zone",
     says: "Earthquakes, tornadoes, volcanoes, and an ensemble cast in peril.",
-    sources: tags("disaster", "natural disaster", "survival"),
+    sources: tags("disaster", "natural disaster"),
   }),
 ];
 
@@ -905,7 +972,7 @@ const genreBand: readonly Recipe[] = [
     name: "Starport",
     says: "Sci-fi: starships, aliens and science that's mostly pretend.",
     sources: [
-      ...genres("Science Fiction", "Sci-Fi & Fantasy"),
+      ...genres("Science Fiction", "Sci-Fi & Fantasy", "Sci-Fi"),
       ...tags("sci-fi", "science fiction"),
     ],
     anchors: [
@@ -1000,7 +1067,13 @@ const genreBand: readonly Recipe[] = [
     key: "drive-in-double",
     name: "Drive-In Double",
     says: "Grindhouse, B-pictures and trailers in the intermission.",
-    sources: tags("b-movie", "drive-in", "grindhouse", "exploitation"),
+    sources: tags(
+      "b-movie",
+      "b movie",
+      "drive-in",
+      "grindhouse",
+      "exploitation",
+    ),
   }),
   recipe({
     band: "genre",
@@ -1076,7 +1149,7 @@ const genreBand: readonly Recipe[] = [
     key: "neon-rain",
     name: "Neon Rain",
     says: "Cyberpunk and dystopias, glowing in a downpour.",
-    sources: tags("cyberpunk", "dystopia", "dystopian", "neo-noir"),
+    sources: tags("cyberpunk", "dystopia", "dystopian"),
   }),
   recipe({
     band: "genre",
@@ -1121,7 +1194,12 @@ const genreBand: readonly Recipe[] = [
     key: "end-times",
     name: "End Times",
     says: "Post-apocalyptic wastelands and the last diner on Earth.",
-    sources: tags("post-apocalyptic", "apocalypse", "wasteland", "survival"),
+    sources: tags(
+      "post-apocalyptic",
+      "post-apocalyptic future",
+      "apocalypse",
+      "wasteland",
+    ),
   }),
   recipe({
     band: "genre",
@@ -1192,19 +1270,7 @@ const worldBand: readonly Recipe[] = [
     says: "British television, brewed strong with a biscuit on the side.",
     sources: tags("british", "british tv", "uk", "british comedy"),
     anchors: collections(exactMatcher("British")),
-    themeStudios: [
-      prefixMatcher("BBC"),
-      wordMatcher("ITV"),
-      containsMatcher("Channel 4"),
-      prefixMatcher("Sky One"),
-      wordMatcher("Sky 1"),
-      prefixMatcher("Sky Atlantic"),
-      containsMatcher("U&Dave"),
-      containsMatcher("Thames"),
-      containsMatcher("Granada"),
-      containsMatcher("Yorkshire Television"),
-      containsMatcher("London Weekend"),
-    ],
+    themeStudios: BRITISH_STUDIOS,
   }),
   recipe({
     band: "world",
@@ -1218,6 +1284,8 @@ const worldBand: readonly Recipe[] = [
       "british mystery",
       "village mystery",
     ),
+    themeStudios: BRITISH_STUDIOS,
+    filters: filters({ genres: ["Mystery", "Crime"] }),
   }),
   recipe({
     band: "world",
@@ -1226,6 +1294,18 @@ const worldBand: readonly Recipe[] = [
     name: "Continental Drift",
     says: "World cinema with subtitles; read along and travel.",
     sources: tags("foreign", "world cinema", "subtitled", "international"),
+    // A first list (#999): eight widely scraped non-US studios and networks, as TMDb names them. The rules have no
+    // language field, so studios are the only portable signal. Widen it only with evidence.
+    themeStudios: [
+      containsMatcher("Canal+"),
+      containsMatcher("StudioCanal"),
+      containsMatcher("Gaumont"),
+      containsMatcher("Pathé"),
+      containsMatcher("Wild Bunch"),
+      containsMatcher("Constantin Film"),
+      containsMatcher("Rai Cinema"),
+      containsMatcher("Toho"),
+    ],
   }),
   recipe({
     band: "world",
@@ -1234,6 +1314,13 @@ const worldBand: readonly Recipe[] = [
     name: "Seoul Sundays",
     says: "Korean dramas: slow burns, big hearts, sudden twists.",
     sources: tags("k-drama", "kdrama", "korean drama", "korean"),
+    themeStudios: [
+      wordMatcher("tvN"),
+      wordMatcher("JTBC"),
+      wordMatcher("KBS2"),
+      wordMatcher("MBC"),
+      wordMatcher("SBS"),
+    ],
   }),
   recipe({
     band: "world",
@@ -1242,6 +1329,11 @@ const worldBand: readonly Recipe[] = [
     name: "Masala Hour",
     says: "Song, dance and drama, Bollywood style.",
     sources: tags("bollywood", "hindi", "indian cinema"),
+    themeStudios: [
+      containsMatcher("Yash Raj"),
+      containsMatcher("Dharma Productions"),
+      containsMatcher("Red Chillies"),
+    ],
   }),
   recipe({
     band: "world",
@@ -1250,6 +1342,12 @@ const worldBand: readonly Recipe[] = [
     name: "Telenovela Tonight",
     says: "Passion, betrayal and cliffhangers every night.",
     sources: tags("telenovela", "latin drama", "spanish drama"),
+    themeStudios: [
+      containsMatcher("Televisa"),
+      containsMatcher("TV Azteca"),
+      containsMatcher("Telemundo"),
+      containsMatcher("TV Globo"),
+    ],
   }),
   recipe({
     band: "world",
@@ -1288,8 +1386,11 @@ const premiumBand: readonly Recipe[] = [
     n: 512,
     key: "one-season-only",
     name: "One Season Only",
-    says: "Miniseries and limited runs, told in order and gone too soon.",
-    sources: tags("miniseries", "mini-series", "limited series"),
+    says: "Miniseries and limited runs, here for one season and gone too soon.",
+    sources: [
+      ...genres("Mini-Series"),
+      ...tags("miniseries", "mini-series", "limited series"),
+    ],
   }),
   recipe({
     band: "premium",

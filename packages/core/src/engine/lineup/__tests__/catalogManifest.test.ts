@@ -18,6 +18,7 @@ import { CATALOG_MANIFEST_V3 } from "../../../testing/catalogManifestV3";
 import { CATALOG_MANIFEST_V4 } from "../../../testing/catalogManifestV4";
 import { CATALOG_MANIFEST_V5 } from "../../../testing/catalogManifestV5";
 import { CATALOG_MANIFEST_V6 } from "../../../testing/catalogManifestV6";
+import { CATALOG_MANIFEST_V7 } from "../../../testing/catalogManifestV7";
 import {
   fingerprintOf,
   manifestProblems,
@@ -66,7 +67,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 6,
+    version: 7,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -77,7 +78,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V6);
+  return manifestProblems(view, CATALOG_MANIFEST_V7);
 }
 
 function keysOf(manifest: {
@@ -105,7 +106,7 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V6.recipes.size,
+      CATALOG_MANIFEST_V7.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
@@ -113,6 +114,7 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V4.version).toBe(4);
     expect(CATALOG_MANIFEST_V5.version).toBe(5);
     expect(CATALOG_MANIFEST_V6.version).toBe(6);
+    expect(CATALOG_MANIFEST_V7.version).toBe(7);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -172,6 +174,137 @@ describe("CatalogManifest", () => {
     expect(
       fingerprintOf(copyRecipe(grownUp, { qualifyingBar: "niche" })),
     ).not.toBe(standard);
+  });
+
+  // Catalog 7 (the recipe pack: #994, #997 to #999, #1000) keeps every key, number, band, opt-in flag, ceiling and the
+  // leftovers, and changes no kids recipe. It changes the sources or filters of the recipes named here.
+  it("versionSevenChangesOnlyTheRecipesThePackNames", () => {
+    expect(new Set(CATALOG_MANIFEST_V7.recipes.keys())).toEqual(
+      new Set(CATALOG_MANIFEST_V6.recipes.keys()),
+    );
+    expect(CATALOG_MANIFEST_V7.leftovers).toEqual(
+      CATALOG_MANIFEST_V6.leftovers,
+    );
+    const before = CATALOG_MANIFEST_V6.recipes;
+    const after = CATALOG_MANIFEST_V7.recipes;
+    for (const [key, old] of before) {
+      const now = after.get(key);
+      expect({
+        key,
+        number: now?.number,
+        band: now?.band,
+        optIn: now?.optIn,
+        maxRating: now?.maxRating,
+      }).toEqual({
+        key,
+        number: old.number,
+        band: old.band,
+        optIn: old.optIn,
+        maxRating: old.maxRating,
+      });
+    }
+    const changed = [...before.keys()].filter(
+      (key) => before.get(key)?.fingerprint !== after.get(key)?.fingerprint,
+    );
+    expect(new Set(changed)).toEqual(PACK_AT_7);
+    // No kids recipe changes at 7.
+    expect(changed.filter((key) => before.get(key)?.band === "kids")).toEqual(
+      [],
+    );
+  });
+
+  // The spellings and sources the pack adds, pinned. Each old string stays where the issue said to keep it.
+  it("thePackRecipesHaveTheirNewSources", () => {
+    const recipe = (key: string) => {
+      const found = StarterCatalog.recipe(key);
+      if (found === null) throw new Error(`no recipe ${key}`);
+      return found;
+    };
+    const named = (key: string) =>
+      recipe(key).sources.map((s) => `${s.kind}:${"name" in s ? s.name : ""}`);
+    const has = (key: string, ...wanted: string[]) =>
+      wanted.every((w) => named(key).includes(w));
+    const g = (...n: string[]) => n.map((x) => `genre:${x}`);
+    const t = (...n: string[]) => n.map((x) => `tag:${x}`);
+    expect(has("punchline", ...t("stand-up", "stand-up comedy"))).toBe(true);
+    expect(
+      has(
+        "life-stories",
+        ...t("based on a true story", "based on true story"),
+        ...g("Biography"),
+      ),
+    ).toBe(true);
+    expect(named("end-times")).toEqual(
+      t(
+        "post-apocalyptic",
+        "post-apocalyptic future",
+        "apocalypse",
+        "wasteland",
+      ),
+    );
+    expect(named("disaster-zone")).toEqual(t("disaster", "natural disaster"));
+    expect(has("order-in-the-court", ...t("lawyers", "lawyer"))).toBe(true);
+    expect(has("drive-in-double", ...t("b-movie", "b movie"))).toBe(true);
+    expect(has("one-season-only", ...g("Mini-Series"))).toBe(true);
+    expect(recipe("one-season-only").personality).not.toContain("in order");
+    expect(has("starport", ...g("Science Fiction", "Sci-Fi"))).toBe(true);
+    expect(has("game-night", ...g("Game Show"))).toBe(true);
+    expect(named("couch-talk")).toEqual([
+      ...g("Talk", "Talk Show"),
+      ...t("talk show", "chat show"),
+    ]);
+    expect(named("matinee-tears").filter((n) => n.startsWith("tag:"))).toEqual(
+      t("soap opera"),
+    );
+    expect(has("sideline", ...g("Sport"))).toBe(true);
+    expect(has("open-road", ...g("Travel"))).toBe(true);
+    expect(has("simmer", ...g("Food"))).toBe(true);
+    expect(has("fixer-hour", ...g("Home and Garden"))).toBe(true);
+    expect(has("curtain-call", ...g("Musical"))).toBe(true);
+    expect(named("dead-drop")).toEqual(t("spy", "heist", "espionage"));
+    expect(recipe("dead-drop").filters?.genres).toContain("Thriller");
+    expect(recipe("docs-and-dusters").filters?.genres).toEqual(["Documentary"]);
+    expect(named("docs-and-dusters")).not.toContain("genre:History");
+    expect(named("front-lines")).not.toContain("genre:War & Politics");
+    expect(has("noir-nights", ...g("Film-Noir"))).toBe(true);
+    expect(named("neon-rain")).not.toContain("tag:neo-noir");
+    expect(has("kung-fu-theater", ...g("Martial Arts"), ...t("samurai"))).toBe(
+      true,
+    );
+    const silver = recipe("silver-screen").sources.find(
+      (s) => s.kind === "yearRange",
+    );
+    expect(silver).toMatchObject({ from: 1920, to: 1949 });
+  });
+
+  // Whodunit Isles is Tea Time's mystery lane (#999). Continental Drift's first studio list stays short.
+  it("theWorldRecipesTakeTheirStudios", () => {
+    const studiosOf = (key: string) => {
+      const found = StarterCatalog.recipe(key);
+      if (found === null || found.theme === null) {
+        throw new Error(`no themed recipe ${key}`);
+      }
+      return found.theme.themeStudios;
+    };
+    expect(studiosOf("whodunit-isles")).toEqual(studiosOf("tea-time"));
+    expect(StarterCatalog.recipe("whodunit-isles")?.filters?.genres).toEqual([
+      "Mystery",
+      "Crime",
+    ]);
+    for (const key of [
+      "continental-drift",
+      "seoul-sundays",
+      "masala-hour",
+      "telenovela-tonight",
+    ]) {
+      expect({ key, any: studiosOf(key).length > 0 }).toEqual({
+        key,
+        any: true,
+      });
+    }
+    expect(studiosOf("continental-drift").length).toBeLessThanOrEqual(8);
+    expect(studiosOf("seoul-sundays")).toHaveLength(5);
+    expect(studiosOf("telenovela-tonight")).toHaveLength(4);
   });
 
   // Catalog 6 (#591) keeps every key, number, band and opt-in flag and the leftovers. It changes what six kids recipes air
@@ -491,7 +624,7 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 7 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 8 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
       l.number === 99 ? { ...l, maxRating: "G" } : l,
@@ -500,25 +633,25 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 7 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 8 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 7 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 8 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 7 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 8 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 7,
+      version: 8,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 7,
+      version: 8,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -528,14 +661,46 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 7 })).length,
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 8 })).length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 7 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 8 }))
         .length,
     ).toBeGreaterThan(0);
   });
 });
+
+// The recipes catalog 7 changes (#994, #997 to #1000).
+const PACK_AT_7: ReadonlySet<string> = new Set([
+  "punchline",
+  "game-night",
+  "couch-talk",
+  "matinee-tears",
+  "sideline",
+  "open-road",
+  "simmer",
+  "fixer-hour",
+  "curtain-call",
+  "order-in-the-court",
+  "silver-screen",
+  "dead-drop",
+  "kung-fu-theater",
+  "docs-and-dusters",
+  "front-lines",
+  "noir-nights",
+  "life-stories",
+  "disaster-zone",
+  "starport",
+  "drive-in-double",
+  "neon-rain",
+  "end-times",
+  "whodunit-isles",
+  "continental-drift",
+  "seoul-sundays",
+  "masala-hour",
+  "telenovela-tonight",
+  "one-season-only",
+]);

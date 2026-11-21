@@ -38,7 +38,7 @@ import {
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 6;
+const VERSION = 7;
 
 /** The first catalog version whose starters the planner selects by identity (spec 23). */
 const SELECTS_BY_IDENTITY_FROM = 3;
