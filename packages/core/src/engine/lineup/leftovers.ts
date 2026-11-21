@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { passesCeiling } from "../ceilingCheck";
 import { dropsFromGrownUp } from "../grownUpHold";
-import { isMadeForKids, passesKidCeiling } from "../kidHold";
+import { passesKidCeiling } from "../kidHold";
 import type { Pool } from "../pool";
 import type { PoolPolicy } from "../poolPolicy";
+import { admits } from "../ratingTier";
 import type {
   CanonicalId,
   RuleItem,
@@ -20,10 +21,9 @@ const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
  * as `evaluatePool` applies it. The caller decides what is claimed. Items are in snapshot order. Counts: nothing
  * matched by source, `blockedByCeiling` and `episodesWithUnknownSeries` as `evaluatePool` counts them,
  * `collectionsSynced` from the snapshot, no unresolved entries. Under `kidsOnly`, an unclaimed item that
- * is not made for kids is dropped and counted in `heldOut`, and the kid rating table replaces the ladder; under
- * `grownUp` an unclaimed item that `dropsFromGrownUp` accepts (made for kids and passing the
- * widest kid ceiling) is dropped and counted in `madeForKidsOut`; both
- * as `evaluatePool` does.
+ * is not in the kids tier (`admits`) is dropped and counted in `heldOut`, and the kid ceiling replaces the ladder; under
+ * `grownUp` an unclaimed item that `dropsFromGrownUp` accepts (the kids tier) is dropped and counted in
+ * `madeForKidsOut`; both as `evaluatePool` does.
  *
  * Throws `RangeError` when `maxRating` is not on the rating ladder, as `evaluatePool` does. `policy` applies the app's
  * narrowing (ADR-0019, ADR-0020).
@@ -89,10 +89,11 @@ class Tally {
   visit(entry: RuleItem, series: RuleSeries | null): void {
     switch (this.policy.kind) {
       case "open":
+      case "custom":
         this.admit(entry, series);
         break;
       case "kidsOnly":
-        if (isMadeForKids(entry, series)) this.admit(entry, series);
+        if (admits(entry, series)) this.admit(entry, series);
         else this.heldOut++;
         break;
       case "grownUp":
@@ -110,7 +111,12 @@ class Tally {
     const passes =
       this.policy.kind === "kidsOnly"
         ? passesKidCeiling(entry, series, this.maxRating)
-        : passesCeiling(entry, series, this.maxRating);
+        : passesCeiling(
+            entry,
+            series,
+            this.maxRating,
+            this.policy.kind !== "open",
+          );
     if (passes) this.kept.push(item);
     else this.blocked++;
   }

@@ -11,7 +11,6 @@ import { isRatingAbsent } from "../episodeRating";
 import { GROWN_UP_HOLD_VERSION_NAME, dropsFromGrownUp } from "../grownUpHold";
 import {
   CEILING_CHOICES,
-  CHILDRENS_RATINGS,
   KIDS_GENRES,
   KID_HOLD_VERSION_NAME,
   KID_STUDIOS,
@@ -49,6 +48,7 @@ function episodeOf(
   o: {
     seriesId?: CanonicalId | null;
     genres?: readonly string[];
+    tags?: readonly string[];
     studios?: readonly string[];
   } = {},
 ): RuleItem {
@@ -56,17 +56,23 @@ function episodeOf(
   return episode(idOf(2), seriesId, {
     rating,
     genres: o.genres ?? [],
+    tags: o.tags ?? [],
     studios: o.studios ?? [],
   });
 }
 
 function show(
   rating: string | null = null,
-  o: { genres?: readonly string[]; studios?: readonly string[] } = {},
+  o: {
+    genres?: readonly string[];
+    tags?: readonly string[];
+    studios?: readonly string[];
+  } = {},
 ): RuleSeries {
   return series(showId, {
     rating,
     genres: o.genres ?? [],
+    tags: o.tags ?? [],
     studios: o.studios ?? [],
   });
 }
@@ -87,11 +93,14 @@ describe("KidHold", () => {
   it("kidRankPutsEachServerSpellingOnItsKidTier", () => {
     for (const r of ["TV-Y", "TV-G", "G"]) expect(kidRank(r)).toBe(0);
     for (const r of ["TV-Y7", "TV-Y7-FV"]) expect(kidRank(r)).toBe(1);
-    for (const r of ["PG", " pg "]) expect(kidRank(r)).toBe(2);
-    for (const r of ["TV-PG", "tv-pg", "TV-PG-V"]) expect(kidRank(r)).toBe(3);
-    for (const r of ["PG-13", "TV-14-DLSV", "R", "TV-MA", "NC-17", "TV-X"]) {
-      expect(kidRank(r)).toBe(4);
+    for (const r of ["PG", " pg ", "TV-PG", "tv-pg", "TV-PG-V"]) {
+      expect(kidRank(r)).toBe(2);
     }
+    expect(kidRank("PG-13")).toBe(3);
+    expect(kidRank("TV-14-DLSV")).toBe(4);
+    expect(kidRank("R")).toBe(5);
+    for (const r of ["TV-MA", "NC-17"]) expect(kidRank(r)).toBe(6);
+    expect(kidRank("TV-X")).toBe(7);
   });
 
   it("kidRankReadsAnythingElseAsUnrated", () => {
@@ -104,7 +113,7 @@ describe("KidHold", () => {
   // --- passesKidCeiling ---
 
   it("aMovieMustHaveAKidTierAtOrBelowTheCeiling", () => {
-    expect(passesKidCeiling(film("PG"), null, "PG")).toBe(true);
+    expect(passesKidCeiling(film("PG"), null, "PG")).toBe(false);
     expect(passesKidCeiling(film("G"), null, "PG")).toBe(true);
     expect(passesKidCeiling(film("TV-Y7"), null, "PG")).toBe(true);
     expect(passesKidCeiling(film("TV-PG"), null, "PG")).toBe(false);
@@ -145,9 +154,10 @@ describe("KidHold", () => {
     ).toBe(false);
   });
 
-  it("theCeilingIsCappedAtPgAndReadOnTheKidTable", () => {
-    for (const cap of ["TV-PG", "PG-13", null]) {
-      expect(passesKidCeiling(film("PG"), null, cap)).toBe(true);
+  it("theCeilingIsCappedAtTvY7", () => {
+    for (const cap of ["PG", "TV-PG", "PG-13", null]) {
+      expect(passesKidCeiling(film("TV-Y7"), null, cap)).toBe(true);
+      expect(passesKidCeiling(film("PG"), null, cap)).toBe(false);
       expect(passesKidCeiling(film("TV-PG"), null, cap)).toBe(false);
     }
     expect(passesKidCeiling(film("G"), null, "G")).toBe(true);
@@ -172,9 +182,15 @@ describe("KidHold", () => {
     }
   });
 
-  it("familyIsNotAKidsGenreAndTagsNeverCount", () => {
+  it("familyIsNotAKidsGenreAndAKidsTagCountsOnlyNextToAKidRating", () => {
     expect(isMadeForKids(film(null, { genres: ["Family"] }), null)).toBe(false);
     expect(isMadeForKids(film(null, { tags: ["kids"] }), null)).toBe(false);
+    expect(isMadeForKids(film("R", { tags: ["kids"] }), null)).toBe(false);
+    expect(isMadeForKids(film("PG", { tags: ["children"] }), null)).toBe(false);
+    expect(isMadeForKids(film("G", { tags: ["Kids"] }), null)).toBe(true);
+    expect(isMadeForKids(film("TV-Y7", { tags: ["children"] }), null)).toBe(
+      true,
+    );
     expect(isMadeForKids(film(), null)).toBe(false);
   });
 
@@ -214,15 +230,14 @@ describe("KidHold", () => {
 
   // --- kid hold 2: children's ratings and animation studios ---
 
-  it("aChildrensRatingMakesItMadeForKidsWithOnlyAThemeGenre", () => {
+  it("aChildrensRatingWithOnlyAThemeGenreIsNotMadeForKids", () => {
     expect(isMadeForKids(film("TV-Y", { genres: ["Adventure"] }), null)).toBe(
-      true,
+      false,
     );
     expect(isMadeForKids(film("TV-Y7", { genres: ["Adventure"] }), null)).toBe(
-      true,
+      false,
     );
-    expect(isMadeForKids(film("tv-y7-fv"), null)).toBe(true);
-    expect(isMadeForKids(film(" TV-Y7-FV "), null)).toBe(true);
+    expect(isMadeForKids(film("tv-y7-fv"), null)).toBe(false);
   });
 
   it("aGeneralAudienceRatingAloneIsNotMadeForKids", () => {
@@ -231,15 +246,19 @@ describe("KidHold", () => {
     expect(isMadeForKids(film("PG"), null)).toBe(false);
   });
 
-  it("anEpisodeTakesAChildrensRatingFromItsKnownSeries", () => {
-    expect(isMadeForKids(episodeOf(""), show("TV-Y7"))).toBe(true);
-    expect(isMadeForKids(episodeOf(null), show("TV-Y"))).toBe(true);
-    expect(isMadeForKids(episodeOf(""), show("TV-G"))).toBe(false);
+  it("anEpisodeTakesAKidsTagFromItsKnownSeriesNextToAKidRating", () => {
+    expect(
+      isMadeForKids(episodeOf(""), show("TV-Y7", { tags: ["kids"] })),
+    ).toBe(true);
+    expect(
+      isMadeForKids(episodeOf(""), show("TV-PG", { tags: ["kids"] })),
+    ).toBe(false);
+    expect(isMadeForKids(episodeOf(""), show("TV-Y7"))).toBe(false);
   });
 
   it("aMissingSeriesContributesNoRating", () => {
     expect(isMadeForKids(episodeOf(""), null)).toBe(false);
-    expect(isMadeForKids(episodeOf("TV-Y"), null)).toBe(true);
+    expect(isMadeForKids(episodeOf("TV-Y"), null)).toBe(false);
   });
 
   it("anAnimationStudioMakesItMadeForKidsExceptTheOneLeftOff", () => {
@@ -446,7 +465,9 @@ describe("KidHold", () => {
   it("seriesLevelMatchesTheSameLists", () => {
     expect(isSeriesMadeForKids(show(null, { genres: ["Kids"] }))).toBe(true);
     expect(isSeriesMadeForKids(show(null, { studios: ["Noggin"] }))).toBe(true);
-    expect(isSeriesMadeForKids(show("TV-Y7"))).toBe(true);
+    expect(isSeriesMadeForKids(show("TV-Y7"))).toBe(false);
+    expect(isSeriesMadeForKids(show("TV-Y7", { tags: ["Kids"] }))).toBe(true);
+    expect(isSeriesMadeForKids(show("PG", { tags: ["Kids"] }))).toBe(false);
     expect(isSeriesMadeForKids(show("TV-G", { genres: animatedFamily }))).toBe(
       true,
     );
@@ -461,15 +482,15 @@ describe("KidHold", () => {
     expect(isSeriesMadeForKids(show(null, { genres: ["Drama"] }))).toBe(false);
   });
 
-  it("theVersionIsKidHoldFive", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-5");
+  it("theVersionIsKidHoldSix", () => {
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
   });
 
   // --- the frozen manifest ---
 
   // A change to either list is a new version name: the hold's behaviour is versioned by it.
   it("theManifestIsFrozenUnderItsVersionName", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-5");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
     expect(KIDS_GENRES).toEqual([
       "Children",
       "Children's",
@@ -551,42 +572,36 @@ describe("KidHold", () => {
     ]);
   });
 
-  // --- the children's-rating predicate, shared with the grown-up hold ---
+  // --- kid-hold-6: a children's rating alone is no longer evidence (ADR-0028) ---
 
-  // A change to the set is a new version name of BOTH holds: this test names both.
-  it("theChildrensRatingsAreFrozenUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-5");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-4");
-    expect(CHILDRENS_RATINGS).toEqual(new Set(["TV-Y", "TV-Y7", "TV-Y7-FV"]));
-  });
-
-  it("theChildrensRatingRuleReadsTheItemAndItsKnownSeries", () => {
-    expect(isMadeForKids(film("TV-Y"), null)).toBe(true);
-    expect(isMadeForKids(film("TV-Y7"), null)).toBe(true);
-    expect(isMadeForKids(film("TV-Y7-FV"), null)).toBe(true);
-    expect(isMadeForKids(episodeOf("TV-PG"), show("TV-Y7"))).toBe(true);
-    expect(isMadeForKids(episodeOf("TV-PG"), null)).toBe(false);
-    for (const rating of [
+  it("aChildrensRatingAloneIsNotMadeForKids", () => {
+    const ratings = [
+      "TV-Y",
+      "TV-Y7",
+      "TV-Y7-FV",
       "TV-G",
       "G",
       "PG",
       "TV-PG",
-      "TV-14",
-      "PG-13",
       "R",
       "NR",
       "Approved",
       "",
       null,
-    ]) {
-      expect(isMadeForKids(film(rating), null)).toBe(false);
+    ];
+    for (const rating of ratings) {
+      expect({ rating, kids: isMadeForKids(film(rating), null) }).toEqual({
+        rating,
+        kids: false,
+      });
     }
+    expect(isMadeForKids(episodeOf("TV-PG"), show("TV-Y7"))).toBe(false);
   });
 
   // The signal's lists are frozen under both hold versions: a change is a new version name of each.
   it("theAnimatedFamilyListsAreFrozenUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-5");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-4");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
+    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-5");
     expect(GENRE_ANIMATION).toBe("animation");
     expect(GENRE_FAMILY).toBe("family");
     expect(ANIMATED_FAMILY_RATINGS).toEqual(
@@ -599,19 +614,25 @@ describe("KidHold", () => {
   it("theHoldVersionNamesMoveTogether", () => {
     expect(
       new Map([[KID_HOLD_VERSION_NAME, GROWN_UP_HOLD_VERSION_NAME]]),
-    ).toEqual(new Map([["kid-hold-5", "grown-up-hold-4"]]));
+    ).toEqual(new Map([["kid-hold-6", "grown-up-hold-5"]]));
   });
 
   // The gate's behaviour is pinned under both version names: a change to any vector is a new version of each hold.
   it("theGrownUpGateIsPinnedUnderBothHoldVersions", () => {
-    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-5");
-    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-4");
+    expect(KID_HOLD_VERSION_NAME).toBe("kid-hold-6");
+    expect(GROWN_UP_HOLD_VERSION_NAME).toBe("grown-up-hold-5");
     const animated = ["Animation", "Family"];
     const drops = new Map<string, [RuleItem, boolean]>([
       ["G animated family", [film("G", { genres: animated }), true]],
-      ["TV-Y", [film("TV-Y"), true]],
-      ["PG kids genre", [film("PG", { genres: ["Kids"] }), true]],
-      ["PG kid studio", [film("PG", { studios: ["Pixar"] }), true]],
+      ["TV-Y alone", [film("TV-Y"), false]],
+      ["TV-Y kids genre", [film("TV-Y", { genres: ["Kids"] }), true]],
+      ["G kid studio", [film("G", { studios: ["Pixar"] }), true]],
+      [
+        "G kid studio, nudity tag",
+        [film("G", { tags: ["nudity"], studios: ["Pixar"] }), false],
+      ],
+      ["PG kids genre", [film("PG", { genres: ["Kids"] }), false]],
+      ["PG kid studio", [film("PG", { studios: ["Pixar"] }), false]],
       ["unrated animated family", [film(null, { genres: animated }), false]],
       ["NR animated family", [film("NR", { genres: animated }), false]],
       ["TV-PG kid studio", [film("TV-PG", { studios: ["Pixar"] }), false]],
@@ -623,10 +644,13 @@ describe("KidHold", () => {
       expect([name, dropsFromGrownUp(entry, null)]).toEqual([name, expected]);
     }
     // An episode: the series is read; a missing series fails the kid ceiling, so it is kept.
-    expect(dropsFromGrownUp(episodeOf("TV-Y7"), show("TV-Y7"))).toBe(true);
-    expect(dropsFromGrownUp(episodeOf("TV-Y7"), null)).toBe(false);
+    const kidsShow = show("TV-Y7", { genres: ["Kids"] });
+    expect(dropsFromGrownUp(episodeOf("TV-Y7"), kidsShow)).toBe(true);
+    expect(
+      dropsFromGrownUp(episodeOf("TV-Y7", { genres: ["Kids"] }), null),
+    ).toBe(false);
     // kid-hold-5: the series rating decides, so an off-rated episode of a TV-Y7 series drops too.
-    expect(dropsFromGrownUp(episodeOf("TV-PG"), show("TV-Y7"))).toBe(true);
+    expect(dropsFromGrownUp(episodeOf("TV-PG"), kidsShow)).toBe(true);
   });
 
   it("theUnratedSpellingsTrimAllWhitespace", () => {
@@ -686,6 +710,7 @@ describe("KidHold", () => {
     expect(kidsChoiceFor("TV-G")).toBe("G");
     expect(kidsChoiceFor("TV-Y7-FV")).toBe("TV-Y7");
     expect(kidsChoiceFor("TV-PG")).toBe("PG");
+    expect(kidsChoiceFor("R")).toBe("PG");
     expect(kidsChoiceFor(null)).toBe("PG");
     expect(kidsChoiceFor("Bogus")).toBe("G");
   });
@@ -707,7 +732,8 @@ describe("KidHold", () => {
     ];
     expect(CEILING_CHOICES.map((choice) => kidRank(choice))).toEqual([0, 1, 2]);
     for (const choice of CEILING_CHOICES) {
-      const tier = kidRank(choice) as number;
+      // kid-hold-6: nothing above level 7 airs on a kid channel, so PG airs what TV-Y7 airs.
+      const tier = Math.min(kidRank(choice) as number, 1);
       for (const r of ratings) {
         const expected = (kidRank(r) as number) <= tier;
         expect([r, choice, passesKidCeiling(film(r), null, choice)]).toEqual([

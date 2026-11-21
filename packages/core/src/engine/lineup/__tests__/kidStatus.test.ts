@@ -8,7 +8,9 @@ import {
   USER,
   recipeOf,
 } from "../../../testing/catalogFixtures";
-import { POOL_GROWN_UP, POOL_KIDS_ONLY, POOL_OPEN } from "../../poolPolicy";
+import { idOf, movie, snapshot } from "../../../testing/snapshots";
+import { POOL_CUSTOM, POOL_GROWN_UP, POOL_KIDS_ONLY } from "../../poolPolicy";
+import { leftoversPool } from "../leftovers";
 import {
   createLineup,
   createLineupChannel,
@@ -84,9 +86,9 @@ describe("KidStatus", () => {
     expect(basePolicyOf(starter("alpha", 110, true))).toBe(POOL_GROWN_UP);
   });
 
-  it("aCustomChannelIsOpenOutsideTheKidsBandAndKidsOnlyInsideIt", () => {
+  it("aCustomChannelIsCustomOutsideTheKidsBandAndKidsOnlyInsideIt", () => {
     const rules = rulesOf("alpha");
-    expect(basePolicyOf(channel(150, customSource(rules)))).toBe(POOL_OPEN);
+    expect(basePolicyOf(channel(150, customSource(rules)))).toBe(POOL_CUSTOM);
     expect(basePolicyOf(channel(20, customSource(rules)))).toBe(POOL_KIDS_ONLY);
   });
 
@@ -103,7 +105,7 @@ describe("KidStatus", () => {
     expect(basePolicyOf(odds)).toBe(POOL_GROWN_UP);
   });
 
-  it("theGrownUpLeftoversIsOpenUnlessAKidLeftoversIsOnInTheLineup", () => {
+  it("theGrownUpLeftoversIsCustomUnlessAKidLeftoversIsOnInTheLineup", () => {
     const kids = channel(
       99,
       leftoversSource({ recipeKey: "kids-odds-and-ends", maxRating: "PG" }),
@@ -114,14 +116,14 @@ describe("KidStatus", () => {
     );
     const alpha = starter("alpha", 110);
     expect(policyOfChannel(odds, lineupOf(kids, odds))).toBe(POOL_GROWN_UP);
-    expect(policyOfChannel(odds, lineupOf(odds))).toBe(POOL_OPEN);
+    expect(policyOfChannel(odds, lineupOf(odds))).toBe(POOL_CUSTOM);
     for (const state of ["shelf", "userHidden"] as ChannelState[]) {
       expect(
         policyOfChannel(
           odds,
           lineupOf(createLineupChannel({ ...kids, state }), odds),
         ),
-      ).toBe(POOL_OPEN);
+      ).toBe(POOL_CUSTOM);
     }
     // Everything else is as without a lineup.
     expect(policyOfChannel(alpha, lineupOf(alpha, odds))).toBe(POOL_GROWN_UP);
@@ -141,7 +143,7 @@ describe("KidStatus", () => {
     const starting = createLineupChannel({ ...kids, onSinceMs: today.endMs });
     // Starting later: off today (open), on from its boundary; started: on.
     expect(policyOfChannel(odds, lineupOf(starting, odds), today)).toBe(
-      POOL_OPEN,
+      POOL_CUSTOM,
     );
     const tomorrow = lineupDayStartingAt(today.endMs);
     expect(policyOfChannel(odds, lineupOf(starting, odds), tomorrow)).toBe(
@@ -169,9 +171,32 @@ describe("KidStatus", () => {
     );
   });
 
-  it("aCustomChannelStaysOpen", () => {
+  it("aCustomChannelStaysCustom", () => {
     expect(basePolicyOf(channel(150, customSource(rulesOf("alpha"))))).toBe(
-      POOL_OPEN,
+      POOL_CUSTOM,
     );
+  });
+
+  // Fix round 2 (ADR-0028): with Kids' Odds & Ends off, the grown-up Odds & Ends lifts the grown-up hold only. Under its
+  // ceiling an unclaimed Approved movie is still unrated and does not air.
+  it("theGrownUpLeftoversFallbackStillReadsApprovedAsUnratedUnderACeiling", () => {
+    const odds = channel(
+      199,
+      leftoversSource({ recipeKey: "odds-and-ends", maxRating: "G" }),
+    );
+    const policy = policyOfChannel(odds, lineupOf(odds));
+    const snap = snapshot({
+      items: [
+        movie(idOf(1), { rating: "Approved" }),
+        movie(idOf(2), { rating: "G" }),
+      ],
+    });
+    for (const ceiling of ["G", "PG"]) {
+      const pool = leftoversPool(snap, new Set(), ceiling, policy);
+      expect({ ceiling, ids: pool.items.map((it) => it.id) }).toEqual({
+        ceiling,
+        ids: [idOf(2)],
+      });
+    }
   });
 });

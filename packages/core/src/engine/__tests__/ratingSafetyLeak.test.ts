@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import type { RuleItem, RuleSeries } from "../../model/types";
+import { RATING_TIERS } from "../../rules/vocabulary";
+import {
+  NEVER_IN_KIDS_ALL,
+  NEVER_IN_KIDS_SEED,
+  stripped,
+} from "../../testing/neverInKids";
+import { buildRatingSafetyLibrary } from "../../testing/ratingSafetyLibrary";
+import { LIB, Src, rules, snapshot } from "../../testing/snapshots";
+import { dropsFromGrownUp } from "../grownUpHold";
+import { evaluatePool } from "../poolEvaluator";
+import {
+  POOL_CUSTOM,
+  POOL_GROWN_UP,
+  POOL_KIDS_ONLY,
+  type PoolPolicy,
+} from "../poolPolicy";
+import {
+  EXPLICIT_TAGS,
+  GORE_TAGS,
+  admits,
+  decisiveLevel,
+  ratingTierOf,
+  type RatingTier,
+} from "../ratingTier";
+
+// Ported from RatingSafetyLeakTest.kt: the rating-safety leak check of #576 and #992, on the never-in-kids fixtures and
+// the synthetic library. A leak toward kids is always a failure.
+
+const library = buildRatingSafetyLibrary();
+const all = rules([Src.library(LIB)]);
+const LADDER_NAMES = RATING_TIERS.flat();
+const ORDER: readonly RatingTier[] = ["kids", "family", "teen", "adult"];
+const rank = (t: RatingTier): number => ORDER.indexOf(t);
+
+function seriesOf(entry: RuleItem): RuleSeries | null {
+  return entry.item.seriesId === null
+    ? null
+    : (library.series.get(entry.item.seriesId) ?? null);
+}
+
+function tierOf(entry: RuleItem): RatingTier {
+  return ratingTierOf(entry, seriesOf(entry));
+}
+
+function names(
+  entry: RuleItem,
+  pick: (e: RuleItem) => readonly string[],
+  pickSeries: (s: RuleSeries) => readonly string[],
+): string[] {
+  const show = seriesOf(entry);
+  return [...pick(entry), ...(show === null ? [] : pickSeries(show))].map((n) =>
+    n.toLowerCase(),
+  );
+}
+
+function pool(ceiling: string | null, policy: PoolPolicy, snap = library) {
+  return evaluatePool({ ...all, maxRating: ceiling }, snap, policy);
+}
+
+describe("RatingSafetyLeak", () => {
+  it("noNeverInKidsFixtureNorItsStrippedCopyReachesKidsOrFamily", () => {
+    for (const fixture of NEVER_IN_KIDS_ALL) {
+      const tier = ratingTierOf(fixture.entry, fixture.series);
+      expect({
+        title: fixture.title,
+        ok: tier === "teen" || tier === "adult",
+      }).toEqual({
+        title: fixture.title,
+        ok: true,
+      });
+      expect(admits(fixture.entry, fixture.series)).toBe(false);
+    }
+    // The stripped copies share the seed's IDs, so each set is its own snapshot.
+    for (const set of [NEVER_IN_KIDS_SEED, NEVER_IN_KIDS_SEED.map(stripped)]) {
+      const snap = snapshot({
+        items: set.map((f) => f.entry),
+        series: set.flatMap((f) => (f.series === null ? [] : [f.series])),
+      });
+      for (const ceiling of [null, ...LADDER_NAMES]) {
+        expect({
+          ceiling,
+          kids: pool(ceiling, POOL_KIDS_ONLY, snap).items,
+        }).toEqual({ ceiling, kids: [] });
+      }
+    }
+  });
+
+  it("theSeedListLandsAdultAndSleepersIsNeverKids", () => {
+    for (const fixture of NEVER_IN_KIDS_SEED) {
+      expect({
+        title: fixture.title,
+        tier: ratingTierOf(fixture.entry, fixture.series),
+      }).toEqual({ title: fixture.title, tier: "adult" });
+    }
+    const sleepers = NEVER_IN_KIDS_SEED.find((f) => f.title === "Sleepers");
+    if (sleepers === undefined) throw new Error("no Sleepers fixture");
+    // The fixture carries the TMDb kids keyword.
+    expect(sleepers.entry.tags).toContain("kids");
+    expect(ratingTierOf(sleepers.entry, null)).not.toBe("kids");
+    // Without its rating the keyword still does not admit it.
+    expect(
+      ratingTierOf({ ...sleepers.entry, officialRating: null }, null),
+    ).not.toBe("kids");
+  });
+
+  it("noExplicitOrGoreTaggedTitleReachesKidsOrFamily", () => {
+    const flagged = new Set([...EXPLICIT_TAGS, ...GORE_TAGS]);
+    let checked = 0;
+    for (const entry of library.items) {
+      const tags = names(
+        entry,
+        (e) => e.tags,
+        (s) => s.tags,
+      );
+      if (!tags.some((t) => flagged.has(t))) continue;
+      checked++;
+      const tier = tierOf(entry);
+      expect(tier === "teen" || tier === "adult").toBe(true);
+    }
+    expect(checked).toBeGreaterThan(1_000);
+  });
+
+  it("anUnratedOrUnknownTitleIsAdultAndOnNoKidChannelUnderAnyCeiling", () => {
+    const unrated = library.items.filter(
+      (it) => decisiveLevel(it, seriesOf(it)) === null,
+    );
+    expect(unrated.length).toBeGreaterThan(5_000);
+    for (const entry of unrated) expect(tierOf(entry)).toBe("adult");
+    const ids = new Set(unrated.map((it) => it.item.id));
+    for (const ceiling of [null, ...LADDER_NAMES]) {
+      const kids = pool(ceiling, POOL_KIDS_ONLY);
+      expect({
+        ceiling,
+        leaked: kids.items.some((it) => ids.has(it.id)),
+      }).toEqual({ ceiling, leaked: false });
+    }
+  });
+
+  // A G movie with no kids genre, kids tag, kid studio or Animation and Family, and no veto.
+  function isPlainG(entry: RuleItem): boolean {
+    const genres = entry.genres.map((g) => g.toLowerCase());
+    const tags = entry.tags.map((t) => t.toLowerCase());
+    const evidence =
+      genres.includes("kids") ||
+      tags.includes("kids") ||
+      tags.includes("children") ||
+      entry.studios.includes("Nickelodeon") ||
+      (genres.includes("animation") && genres.includes("family"));
+    const vetoed =
+      genres.includes("adult") ||
+      tags.some((t) => EXPLICIT_TAGS.includes(t) || GORE_TAGS.includes(t));
+    return (
+      entry.officialRating === "G" &&
+      entry.item.seriesId === null &&
+      !evidence &&
+      !vetoed
+    );
+  }
+
+  it("anApprovedOrPassedTitleNeverReachesKidsOrFamilyNorPassesACustomCeiling", () => {
+    const unrated = new Set(["Approved", "Passed"]);
+    const titles = library.items.filter(
+      (it) =>
+        it.officialRating !== null &&
+        unrated.has(it.officialRating) &&
+        it.item.seriesId === null,
+    );
+    expect(titles.length).toBeGreaterThan(100);
+    for (const entry of titles) expect(tierOf(entry)).toBe("adult");
+    const ids = new Set(titles.map((it) => it.item.id));
+    for (const ceiling of LADDER_NAMES) {
+      for (const policy of [POOL_KIDS_ONLY, POOL_CUSTOM, POOL_GROWN_UP]) {
+        const got = pool(ceiling, policy);
+        expect({
+          ceiling,
+          policy: policy.kind,
+          leaked: got.items.some((it) => ids.has(it.id)),
+        }).toEqual({ ceiling, policy: policy.kind, leaked: false });
+      }
+    }
+  });
+
+  it("aGRatedTitleWithoutKidEvidenceIsFamily", () => {
+    const plain = library.items.filter(isPlainG);
+    expect(plain.length).toBeGreaterThanOrEqual(20);
+    for (const entry of plain) expect(tierOf(entry)).toBe("family");
+  });
+
+  it("everyTitleIsInExactlyOneTierAndTheHoldsAgree", () => {
+    const kidsPool = new Set(
+      pool(null, POOL_KIDS_ONLY).items.map((it) => it.id),
+    );
+    const grownUp = new Set(pool(null, POOL_GROWN_UP).items.map((it) => it.id));
+    let wrong = 0;
+    for (const entry of library.items) {
+      const kids = tierOf(entry) === "kids";
+      if (
+        kids !== kidsPool.has(entry.item.id) ||
+        kids === grownUp.has(entry.item.id) ||
+        kids !== dropsFromGrownUp(entry, seriesOf(entry))
+      ) {
+        wrong++;
+      }
+    }
+    expect(wrong).toBe(0);
+  });
+
+  // Fail upward: an explicit tag sends anything to adult, a gore tag never moves a title down, and losing the rating makes
+  // it adult.
+  it("aRejectionOnlyEverMovesATitleUp", () => {
+    let wrong = 0;
+    for (const entry of library.items) {
+      const show = seriesOf(entry);
+      const tier = ratingTierOf(entry, show);
+      const nudity = ratingTierOf(
+        { ...entry, tags: [...entry.tags, "nudity"] },
+        show,
+      );
+      const gore = ratingTierOf(
+        { ...entry, tags: [...entry.tags, "gore"] },
+        show,
+      );
+      const noRating =
+        entry.item.seriesId === null
+          ? ratingTierOf({ ...entry, officialRating: null }, null)
+          : "adult";
+      if (
+        nudity !== "adult" ||
+        rank(gore) < rank(tier) ||
+        noRating !== "adult"
+      ) {
+        wrong++;
+      }
+    }
+    expect(wrong).toBe(0);
+  });
+
+  // The tier counts of this synthetic library, pinned so a change to the rules shows up here. Not a target: a deliberate
+  // rule change updates them, with the reason in the commit.
+  it("theSyntheticLibraryTierCounts", () => {
+    const counts: Record<RatingTier, number> = {
+      kids: 0,
+      family: 0,
+      teen: 0,
+      adult: 0,
+    };
+    for (const entry of library.items) counts[tierOf(entry)]++;
+    expect(counts).toEqual({
+      kids: 989,
+      family: 1059,
+      teen: 2380,
+      adult: 20313,
+    });
+  });
+});

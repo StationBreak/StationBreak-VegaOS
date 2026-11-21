@@ -15,9 +15,8 @@ import type { Pool } from "../pool";
 import { evaluatePool } from "../poolEvaluator";
 import { POOL_GROWN_UP, POOL_KIDS_ONLY } from "../poolPolicy";
 
-// Ported from PoolEvaluatorGrownUpHoldTest.kt. The grown-up hold of `grown-up-hold-4` (ADR-0020 addendum): a grown-up
-// pool drops only what a kid channel could take (made for kids and within the widest kid ceiling); the rest stays
-// (option C).
+// Ported from PoolEvaluatorGrownUpHoldTest.kt. The grown-up hold of `grown-up-hold-5` (ADR-0028): a grown-up pool
+// drops only the kids tier; the rest stays.
 
 function libraryRules(): ChannelRules {
   return rules([Src.library(LIB)]);
@@ -71,9 +70,18 @@ describe("PoolEvaluatorGrownUpHold", () => {
     expect(evaluatePool(kidsRules(), snap, POOL_KIDS_ONLY).items).toEqual([]);
   });
 
-  it("aKidStudioFilmRatedPgIsDroppedFromGrownUp", () => {
+  it("aKidStudioFilmRatedPgIsFamilyAndKeptByGrownUp", () => {
     const snap = snapshot({
       items: [movie(idOf(1), { rating: "PG", studios: ["Pixar"] })],
+    });
+    const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
+    expect(idsOf(pool)).toEqual([idOf(1)]);
+    expect(pool.counts.madeForKidsOut).toBe(0);
+  });
+
+  it("aKidStudioFilmRatedGIsDroppedFromGrownUp", () => {
+    const snap = snapshot({
+      items: [movie(idOf(1), { rating: "G", studios: ["Pixar"] })],
     });
     const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
     expect(idsOf(pool)).toEqual([]);
@@ -81,15 +89,15 @@ describe("PoolEvaluatorGrownUpHold", () => {
   });
 
   // grown-up-hold-3 (ADR-0026): a kid studio spelled with a blank-width letter between its words still counts.
-  it("aKidStudioSpelledWithAHangulFillerIsDroppedFromGrownUpAtPg", () => {
+  it("aKidStudioSpelledWithAHangulFillerIsDroppedFromGrownUpAtG", () => {
     const lookAlike = movie(idOf(1), {
-      rating: "PG",
+      rating: "G",
       studios: ["Cartoon\u3164Network"],
     });
     const snap = snapshot({
       items: [
         lookAlike,
-        movie(idOf(2), { rating: "PG", studios: ["Other Co"] }),
+        movie(idOf(2), { rating: "G", studios: ["Other Co"] }),
       ],
     });
     const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
@@ -118,7 +126,7 @@ describe("PoolEvaluatorGrownUpHold", () => {
       items: [
         movie(idOf(1), { rating: "PG-13", genres: ["Kids"] }),
         movie(idOf(2), { rating: "R", studios: ["Pixar"] }),
-        movie(idOf(3), { rating: "PG", genres: ["Kids"] }),
+        movie(idOf(3), { rating: "TV-Y7", genres: ["Kids"] }),
       ],
     });
     const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
@@ -150,7 +158,7 @@ describe("PoolEvaluatorGrownUpHold", () => {
   it("madeForKidsOutCountsOnlyWhatIsDropped", () => {
     const snap = snapshot({
       items: [
-        movie(idOf(1), { rating: "TV-Y" }),
+        movie(idOf(1), { rating: "TV-Y", genres: ["Kids"] }),
         movie(idOf(2), { genres: ["Kids"] }),
         movie(idOf(3), { studios: ["Pixar"] }),
         movie(idOf(4), { rating: "G", genres: animatedFamily }),

@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+// Ported from KidHold6VectorCheck.kt and KidHold6VectorTest.kt: every case of
+// `docs/rules-format/vectors/kid-hold-6.json` is held to the rating map, the four tiers, KidHold and GrownUpHold, so the
+// shared hand-written vector and this port cannot drift. Invented names only.
+
+import type { RuleItem, RuleSeries } from "../../model/types";
+import {
+  LIB,
+  Src,
+  episode,
+  idOf,
+  movie,
+  rules,
+  series,
+  snapshot,
+} from "../../testing/snapshots";
+import { loadVectorFile } from "../../testing/vectors";
+import { dropsFromGrownUp } from "../grownUpHold";
+import { passesKidCeiling } from "../kidHold";
+import { evaluatePool } from "../poolEvaluator";
+import {
+  POOL_CUSTOM,
+  POOL_GROWN_UP,
+  POOL_OPEN,
+  type PoolPolicy,
+} from "../poolPolicy";
+import { ratingLevelOf } from "../ratingMap";
+import { admits, ratingTierOf } from "../ratingTier";
+
+interface SeriesRow {
+  readonly rating?: string | null;
+  readonly genres?: readonly string[];
+  readonly tags?: readonly string[];
+  readonly studios?: readonly string[];
+}
+
+interface VectorRow {
+  readonly name: string;
+  readonly rating?: string | null;
+  readonly level?: number | null;
+  readonly tier?: string;
+  readonly shape?: string;
+  readonly genres?: readonly string[];
+  readonly tags?: readonly string[];
+  readonly studios?: readonly string[];
+  readonly series?: SeriesRow;
+  readonly ceiling?: string | null;
+  readonly passes?: boolean | string;
+  readonly policy?: string;
+  readonly seriesRating?: string | null;
+}
+
+interface KidHold6VectorFile {
+  readonly ratingMap: readonly VectorRow[];
+  readonly tier: readonly VectorRow[];
+  readonly passesKidCeiling: readonly VectorRow[];
+  readonly customCeiling: readonly VectorRow[];
+}
+
+const showId = idOf(0x600);
+const MIN_ROWS = 100;
+const file = loadVectorFile<KidHold6VectorFile>("kid-hold-6.json");
+
+function flag(value: boolean | string | undefined): boolean {
+  return typeof value === "boolean" ? value : String(value) === "true";
+}
+
+// The row's item and, for an episode of a known series, its series.
+function entryOf(row: VectorRow): [RuleItem, RuleSeries | null] {
+  const o = {
+    rating: row.rating ?? null,
+    genres: row.genres ?? [],
+    tags: row.tags ?? [],
+    studios: row.studios ?? [],
+  };
+  switch (row.shape) {
+    case "movie":
+      return [movie(idOf(1), o), null];
+    case "episodeNoSeriesId":
+      return [episode(idOf(2), null, o), null];
+    case "episodeSeriesUnknown":
+      return [episode(idOf(2), showId, o), null];
+    case "episode": {
+      const s = row.series ?? {};
+      return [
+        episode(idOf(2), showId, o),
+        series(showId, {
+          rating: s.rating ?? null,
+          genres: s.genres ?? [],
+          tags: s.tags ?? [],
+          studios: s.studios ?? [],
+        }),
+      ];
+    }
+    default:
+      throw new Error(`unknown shape ${String(row.shape)}`);
+  }
+}
+
+// The row's item alone in a snapshot, through the evaluator under the row's policy and ceiling.
+function customCeilingPasses(row: VectorRow): boolean {
+  const rating = row.rating ?? null;
+  const isEpisode = row.shape === "episode";
+  const item = isEpisode
+    ? episode(idOf(2), showId, { rating })
+    : movie(idOf(2), { rating });
+  const shows = isEpisode
+    ? [series(showId, { rating: row.seriesRating ?? null })]
+    : [];
+  const policies: Record<string, PoolPolicy> = {
+    custom: POOL_CUSTOM,
+    grownUp: POOL_GROWN_UP,
+    open: POOL_OPEN,
+  };
+  const policy = policies[String(row.policy)];
+  if (policy === undefined) throw new Error(`unknown policy ${row.policy}`);
+  const channel = rules([Src.library(LIB)], { maxRating: row.ceiling ?? null });
+  const library = snapshot({ items: [item], series: shows });
+  return evaluatePool(channel, library, policy).items.length > 0;
+}
+
+describe("KidHold6 vector", () => {
+  it.each(file.ratingMap)("ratingMap: [$rating]", (row) => {
+    expect(ratingLevelOf(row.rating ?? null)).toBe(row.level ?? null);
+  });
+
+  it.each(file.tier)("tier: $name", (row) => {
+    const [entry, show] = entryOf(row);
+    const tier = ratingTierOf(entry, show);
+    expect(tier).toBe(row.tier);
+    expect(admits(entry, show)).toBe(tier === "kids");
+    expect(dropsFromGrownUp(entry, show)).toBe(tier === "kids");
+  });
+
+  it.each(file.passesKidCeiling)("passesKidCeiling: $name", (row) => {
+    const film = movie(idOf(1), {
+      rating: row.rating ?? null,
+      genres: ["Kids"],
+    });
+    expect(passesKidCeiling(film, null, row.ceiling ?? null)).toBe(
+      flag(row.passes),
+    );
+  });
+
+  it.each(file.customCeiling)("customCeiling: $name", (row) => {
+    expect(customCeilingPasses(row)).toBe(flag(row.passes));
+  });
+
+  it("theVectorHasRows", () => {
+    const rows =
+      file.ratingMap.length +
+      file.tier.length +
+      file.passesKidCeiling.length +
+      file.customCeiling.length;
+    expect(rows).toBeGreaterThanOrEqual(MIN_ROWS);
+  });
+});
