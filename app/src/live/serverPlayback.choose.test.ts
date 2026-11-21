@@ -439,6 +439,81 @@ describe("a choice that is stale is refused", () => {
   });
 });
 
+describe("a choice made while an earlier one is still being kept", () => {
+  it("a revert to the original is not lost: it is judged against what the first choice made of the programme", async () => {
+    const inner = new InMemoryTrackChoiceStore();
+    const releases: Array<() => void> = [];
+    const slow: TrackChoiceStore = {
+      preferences: (a) => inner.preferences(a),
+      version: (a, i) => inner.version(a, i),
+      // Each save waits until the test lets it go, in the order they were asked.
+      saveAudioLanguage: (a, l) =>
+        new Promise<boolean>((resolve) => {
+          releases.push(() => void inner.saveAudioLanguage(a, l).then(resolve));
+        }),
+      saveSubtitles: (a, c) => inner.saveSubtitles(a, c),
+      saveVersion: (a, i, v) => inner.saveVersion(a, i, v),
+    };
+    const { source } = await started([version("src00001")], slow);
+    const spanish = rowChoice(source, "audio", "Spanish · Stereo · AAC");
+    const original = rowChoice(source, "audio", "English · Stereo · AAC (1)");
+    const first = source.choose(spanish);
+    // The viewer goes back to the first track before the device has kept the Spanish one.
+    const second = source.choose(original);
+    releases.forEach((release) => release());
+    expect(await first).toBe("applied");
+    expect(await second).toBe("applied");
+    const again = await source.describe(ITEM, 0);
+    if (again.kind !== "hlsMse") throw new Error("setup");
+    expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("1");
+  });
+
+  it("choosing the same thing twice in that window is the second time unchanged", async () => {
+    const { source } = await started();
+    const spanish = rowChoice(source, "audio", "Spanish · Stereo · AAC");
+    const first = source.choose(spanish);
+    expect(await source.choose(spanish)).toBe("unchanged");
+    expect(await first).toBe("applied");
+  });
+});
+
+describe("what is kept comes from the stream, not from the caller", () => {
+  it("a choice that names a stream of another language, or the wrong kind of subtitle, is kept as the stream is", async () => {
+    const store = new InMemoryTrackChoiceStore();
+    const { source } = await started([version("src00001")], store);
+    // Index 3 is Spanish audio; the caller says French.
+    await source.choose({
+      kind: "audio",
+      sourceId: mediaSourceId("src00001"),
+      index: 3,
+      language: "fr",
+    });
+    expect((await store.preferences(ACCOUNT)).audioLanguage).toBe("es");
+    // Index 7 is a picture subtitle; the caller says it is text, Spanish, SDH: nothing is kept.
+    await source.choose({
+      kind: "subtitle",
+      sourceId: mediaSourceId("src00001"),
+      index: 7,
+      language: "es",
+      hearingImpaired: true,
+      text: true,
+    });
+    expect((await store.preferences(ACCOUNT)).subtitles).toBeNull();
+    // Index 5 is Spanish text; the caller says picture and French: kept as Spanish.
+    await source.choose({
+      kind: "subtitle",
+      sourceId: mediaSourceId("src00001"),
+      index: 5,
+      language: "fr",
+      hearingImpaired: true,
+      text: false,
+    });
+    expect((await store.preferences(ACCOUNT)).subtitles).toEqual(
+      subtitlesOn("es"),
+    );
+  });
+});
+
 describe("saving", () => {
   it("a store that fails or hangs still applies the choice for this programme, and says it was not kept", async () => {
     const failing = new InMemoryTrackChoiceStore();
