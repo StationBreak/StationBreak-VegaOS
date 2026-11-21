@@ -36,6 +36,7 @@ const REVIEWED: Record<string, string> = {
   '"play:threw", errorClass(e)': "an error's class name",
   '"play:audiofocus", event':
     "one of three fixed words (paused, granted, lost), from a typed union",
+  '"fullydrawn"': "a fixed word",
   '"play:waiting"': "a fixed word",
   '"play:ended"': "a fixed word",
   '"play:timeupdate", undefined, Math.round(player.currentTime)':

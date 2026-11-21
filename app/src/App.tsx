@@ -25,6 +25,7 @@ import { ChoicesStore } from "./channels/choicesStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
+import { useFullyDrawn } from "./fullyDrawn";
 import {
   displayText,
   ServerLineupSource,
@@ -219,6 +220,9 @@ export const App = () => {
   const { holder, media, service } = useMemo(() => createAppServices(), []);
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
+  // The fully drawn marker (#164): once a screen the viewer can use is up (not while restoring or loading), and again
+  // on each return from the background.
+  useFullyDrawn(screen.kind !== "loading");
   // Debug builds: which screen is shown, so a device test can see the guide replace "Loading...".
   useEffect(() => {
     trace("screen", screen.kind);
