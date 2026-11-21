@@ -95,6 +95,8 @@ export function series(
     genres?: readonly string[];
     tags?: readonly string[];
     studios?: readonly string[];
+    /** Provider key to id, as `SeriesInfo` cleans them. */
+    providerIds?: Readonly<Record<string, string>>;
   } = {},
 ): RuleSeries {
   return {
@@ -104,6 +106,7 @@ export function series(
     tags: o.tags ?? [],
     studios: o.studios ?? [],
     name: null,
+    providerIds: new Map(Object.entries(o.providerIds ?? {})),
   };
 }
 

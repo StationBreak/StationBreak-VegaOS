@@ -6,7 +6,10 @@ import {
   NEVER_IN_KIDS_SEED,
   stripped,
 } from "../../testing/neverInKids";
-import { buildRatingSafetyLibrary } from "../../testing/ratingSafetyLibrary";
+import {
+  BUMP_LISTED_IDS,
+  buildRatingSafetyLibrary,
+} from "../../testing/ratingSafetyLibrary";
 import { LIB, Src, rules, snapshot } from "../../testing/snapshots";
 import { dropsFromGrownUp } from "../grownUpHold";
 import { evaluatePool } from "../poolEvaluator";
@@ -18,6 +21,8 @@ import {
 } from "../poolPolicy";
 import {
   EXPLICIT_TAGS,
+  FAMILY_VETO_GENRES,
+  FAMILY_VETO_TAGS,
   GORE_TAGS,
   admits,
   decisiveLevel,
@@ -148,9 +153,11 @@ describe("RatingSafetyLeak", () => {
       tags.includes("children") ||
       entry.studios.includes("Nickelodeon") ||
       (genres.includes("animation") && genres.includes("family"));
+    const vetoTags = [...EXPLICIT_TAGS, ...GORE_TAGS, ...FAMILY_VETO_TAGS];
     const vetoed =
       genres.includes("adult") ||
-      tags.some((t) => EXPLICIT_TAGS.includes(t) || GORE_TAGS.includes(t));
+      genres.includes("horror") ||
+      tags.some((t) => vetoTags.includes(t));
     return (
       entry.officialRating === "G" &&
       entry.item.seriesId === null &&
@@ -226,10 +233,27 @@ describe("RatingSafetyLeak", () => {
         entry.item.seriesId === null
           ? ratingTierOf({ ...entry, officialRating: null }, null)
           : "adult";
+      const movedUp = (changed: RatingTier) => rank(changed) >= rank(tier);
+      let vetoes = FAMILY_VETO_TAGS.every((tag) =>
+        movedUp(ratingTierOf({ ...entry, tags: [...entry.tags, tag] }, show)),
+      );
+      vetoes =
+        vetoes &&
+        movedUp(
+          ratingTierOf({ ...entry, genres: [...entry.genres, "Horror"] }, show),
+        );
+      if (show !== null) {
+        const listed: RuleSeries = {
+          ...show,
+          providerIds: new Map(Object.entries(BUMP_LISTED_IDS)),
+        };
+        vetoes = vetoes && movedUp(ratingTierOf(entry, listed));
+      }
       if (
         nudity !== "adult" ||
         rank(gore) < rank(tier) ||
-        noRating !== "adult"
+        noRating !== "adult" ||
+        !vetoes
       ) {
         wrong++;
       }
@@ -237,8 +261,76 @@ describe("RatingSafetyLeak", () => {
     expect(wrong).toBe(0);
   });
 
+  // #988 and #1001: no PG-or-below title with a violence-heavy tag or the Horror genre is family.
+  it("noFamilyVetoTitleIsFamily", () => {
+    let checked = 0;
+    for (const entry of library.items) {
+      const tags = names(
+        entry,
+        (e) => e.tags,
+        (s) => s.tags,
+      );
+      const genres = names(
+        entry,
+        (e) => e.genres,
+        (s) => s.genres,
+      );
+      const vetoed =
+        tags.some((t) => FAMILY_VETO_TAGS.includes(t)) ||
+        genres.some((g) => FAMILY_VETO_GENRES.includes(g));
+      if (!vetoed) continue;
+      checked++;
+      expect(tierOf(entry)).not.toBe("family");
+    }
+    expect(checked).toBeGreaterThan(1_000);
+  });
+
+  // #989: TV Tokyo never decides a tier: taking the studio away from a title (and its series) changes nothing.
+  it("tvTokyoNeverDecidesATier", () => {
+    let checked = 0;
+    for (const entry of library.items) {
+      const show = seriesOf(entry);
+      if (
+        !entry.studios.includes("TV Tokyo") &&
+        !show?.studios.includes("TV Tokyo")
+      ) {
+        continue;
+      }
+      checked++;
+      const bare = {
+        ...entry,
+        studios: entry.studios.filter((s) => s !== "TV Tokyo"),
+      };
+      const bareShow =
+        show === null
+          ? null
+          : { ...show, studios: show.studios.filter((s) => s !== "TV Tokyo") };
+      expect(ratingTierOf(bare, bareShow)).toBe(ratingTierOf(entry, show));
+    }
+    expect(checked).toBeGreaterThan(1_000);
+  });
+
+  // #990: a listed series is never kids, and its episodes land exactly where they would land without the list, except
+  // kids becomes family (or teen with a family veto).
+  it("theBumpListOnlyEverMovesKidsUpToFamily", () => {
+    let listed = 0;
+    for (const entry of library.items) {
+      const show = seriesOf(entry);
+      if (show === null || show.providerIds.size === 0) continue;
+      listed++;
+      const without = ratingTierOf(entry, { ...show, providerIds: new Map() });
+      const withList = ratingTierOf(entry, show);
+      expect(withList).not.toBe("kids");
+      if (without !== "kids") expect(withList).toBe(without);
+    }
+    expect(listed).toBeGreaterThan(50);
+  });
+
   // The tier counts of this synthetic library, pinned so a change to the rules shows up here. Not a target: a deliberate
-  // rule change updates them, with the reason in the commit.
+  // rule change updates them, with the reason in the commit. The library grew with kid-hold-7 (more tag, genre and studio
+  // sets, and a listed series every 50th): under kid-hold-6 it had 3090 kids, 3913 family, 5603 teen and 45122 adult.
+  // kid-hold-7 moves 2010 titles: 1987 family to teen (violence tags or Horror), 13 kids to family and 10 kids to teen (the
+  // bump list, the latter also Horror).
   it("theSyntheticLibraryTierCounts", () => {
     const counts: Record<RatingTier, number> = {
       kids: 0,
@@ -248,10 +340,10 @@ describe("RatingSafetyLeak", () => {
     };
     for (const entry of library.items) counts[tierOf(entry)]++;
     expect(counts).toEqual({
-      kids: 989,
-      family: 1059,
-      teen: 2380,
-      adult: 20313,
+      kids: 3067,
+      family: 1939,
+      teen: 7600,
+      adult: 45122,
     });
   });
 });

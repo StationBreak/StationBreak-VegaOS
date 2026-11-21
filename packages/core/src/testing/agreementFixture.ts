@@ -188,6 +188,7 @@ export function snapshotOf(fixture: Fixture, cutoffMs: bigint): RuleSnapshot {
       tags: s.tags,
       studios: [],
       name: null,
+      providerIds: new Map(),
     });
   }
   return {

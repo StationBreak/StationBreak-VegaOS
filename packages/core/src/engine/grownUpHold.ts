@@ -5,8 +5,9 @@ import { admits } from "./ratingTier";
 /** The name of this version of the grown-up gate. */
 // `grown-up-hold-3` moves with `kid-hold-4` (the kid studio list matched by studio fold 2, ADR-0026), and
 // `grown-up-hold-4` with `kid-hold-5` (an episode of a rated series follows the series rating; ADR-0019 addendum), and
-// `grown-up-hold-5` with `kid-hold-6` (ADR-0028): it drops exactly the kids tier.
-export const GROWN_UP_HOLD_VERSION_NAME = "grown-up-hold-5";
+// `grown-up-hold-5` with `kid-hold-6` (ADR-0028): it drops exactly the kids tier. `grown-up-hold-6` with `kid-hold-7`
+// (ADR-0029): the same gate, on a kids tier that the bump list narrows.
+export const GROWN_UP_HOLD_VERSION_NAME = "grown-up-hold-6";
 
 /**
  * The grown-up hold (ADR-0020): a grown-up pool drops an item only when a kid channel could take it

@@ -119,6 +119,66 @@ describe("buildSnapshot", () => {
     expect(built.snapshot.series.get(show.id)?.officialRating).toBe("TV-14");
   });
 
+  // The kid hold's bump list reads a series' ids (ADR-0029): the snapshot carries the keys the engine reads, imdb, tmdb and
+  // tvdb, and nothing else the server sent.
+  it("carries only the provider ids the engine reads on a series", () => {
+    const withIds: SeriesInfo = {
+      ...show,
+      providerIds: new Map([
+        ["tvdb", "111"],
+        ["imdb", "tt222"],
+        ["tmdb", "333"],
+        ["zap2it", "444"],
+        ["tvrage", "555"],
+      ]),
+    };
+    const built = buildSnapshot({
+      libraries: [
+        {
+          library: LIB,
+          items: [
+            media(1, {
+              kind: "Episode",
+              seriesId: show.id,
+              seasonNumber: 1,
+              episodeNumber: 2,
+            }),
+          ],
+          series: [withIds],
+        },
+      ],
+      collections: [],
+      collectionsSynced: true,
+    });
+    expect(built.snapshot.series.get(show.id)?.providerIds).toEqual(
+      new Map([
+        ["tvdb", "111"],
+        ["imdb", "tt222"],
+        ["tmdb", "333"],
+      ]),
+    );
+    expect(
+      buildSnapshot({
+        libraries: [
+          {
+            library: LIB,
+            items: [
+              media(1, {
+                kind: "Episode",
+                seriesId: show.id,
+                seasonNumber: 1,
+                episodeNumber: 2,
+              }),
+            ],
+            series: [show],
+          },
+        ],
+        collections: [],
+        collectionsSynced: true,
+      }).snapshot.series.get(show.id)?.providerIds.size,
+    ).toBe(0);
+  });
+
   it("groups collection members by kind and names the collections", () => {
     const built = buildSnapshot({
       libraries: [],

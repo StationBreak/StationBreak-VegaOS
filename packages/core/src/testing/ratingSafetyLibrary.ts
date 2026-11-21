@@ -5,7 +5,8 @@ import { episode, idOf, movie, series, snapshot } from "./snapshots";
 // Ported from SyntheticLibrary.kt (ratingsafety). A deterministic synthetic library for the rating-safety leak check
 // (#992): every combination of the ratings, tag sets, genre sets and studio sets below, once as a movie and once as an
 // episode of a series that carries the combination, plus episodes whose series is missing or absent. Nothing in it is
-// real; no server is contacted.
+// real; no server is contacted. It grew with kid-hold-7: more tag, genre and studio sets, and every 50th series carries the
+// listed ids of the bump list.
 
 export const RATINGS: readonly (string | null)[] = [
   null,
@@ -65,6 +66,10 @@ export const TAG_SETS: readonly (readonly string[])[] = [
   ["kids", "nudity"],
   ["kids", "gore"],
   ["friendship"],
+  ["mass murder"],
+  ["child-death"],
+  ["murder"],
+  ["kids", "child-death"],
 ];
 
 export const GENRE_SETS: readonly (readonly string[])[] = [
@@ -76,17 +81,26 @@ export const GENRE_SETS: readonly (readonly string[])[] = [
   ["Drama"],
   ["Animation", "Adult"],
   ["Horror"],
+  ["Thriller", "Mystery"],
+  ["Horror", "Kids"],
 ];
 
 export const STUDIO_SETS: readonly (readonly string[])[] = [
   [],
   ["Nickelodeon"],
   ["Studio Ghibli"],
+  ["TV Tokyo"],
 ];
 
 const UNKNOWN_SERIES_EVERY = 5;
 const NO_SERIES_EVERY = 7;
 const OWN_RATING_STRIDE = 11;
+const BUMP_LISTED_EVERY = 50;
+
+/** The provider ids of the first entry of the bump list: every 50th series carries them. */
+export const BUMP_LISTED_IDS: Readonly<Record<string, string>> = {
+  tvdb: "76088",
+};
 
 interface Combo {
   readonly rating: string | null;
@@ -118,7 +132,12 @@ export function buildRatingSafetyLibrary(): RuleSnapshot {
   combos().forEach((c, index) => {
     items.push(movie(idOf(++n), c));
     const showId = idOf(++n);
-    shows.push(series(showId, c));
+    shows.push(
+      series(showId, {
+        ...c,
+        providerIds: index % BUMP_LISTED_EVERY === 0 ? BUMP_LISTED_IDS : {},
+      }),
+    );
     items.push(
       episode(idOf(++n), showId, {
         rating: RATINGS[(index * OWN_RATING_STRIDE) % RATINGS.length],
