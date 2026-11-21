@@ -70,8 +70,8 @@ describe("StarterCatalog", () => {
   it("theCatalogHasSeventyToAHundredRecipes", () => {
     expect(recipes.length).toBeGreaterThanOrEqual(70);
     expect(recipes.length).toBeLessThanOrEqual(110);
-    expect(StarterCatalog.VERSION).toBe(8);
-    expect(StarterCatalog.version).toBe(8);
+    expect(StarterCatalog.VERSION).toBe(9);
+    expect(StarterCatalog.version).toBe(9);
     // The CATALOG_V3_RECIPES list is the live one (catalog 5 edits it).
     expect(recipes).toEqual(CATALOG_V3_RECIPES);
   });
@@ -200,9 +200,7 @@ describe("StarterCatalog", () => {
     const newFamily = recipes
       .filter(
         (x) =>
-          x.band === "family" &&
-          !StarterCatalog.EVER_KID_SAFE_KEYS.has(x.key) &&
-          x.key !== "lights-out",
+          x.band === "family" && !StarterCatalog.EVER_KID_SAFE_KEYS.has(x.key),
       )
       .map((x) => x.key);
     expect(new Set(newFamily)).toEqual(

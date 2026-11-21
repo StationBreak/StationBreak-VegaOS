@@ -445,16 +445,6 @@ const familyBand: readonly Recipe[] = [
   }),
   recipe({
     band: "family",
-    n: 44,
-    key: "lights-out",
-    name: "Lights Out",
-    says: "Calm, quiet and sleepy. The bedtime channel.",
-    sources: tags("bedtime", "calm", "lullaby", "relaxing"),
-    plain: true,
-    rating: "TV-Y",
-  }),
-  recipe({
-    band: "family",
     n: 45,
     key: "spooky-sleepover",
     name: "Spooky Sleepover",
@@ -518,26 +508,6 @@ const teenBand: readonly Recipe[] = [
     says: "Lockers, first loves and growing up, one bell at a time.",
     sources: tags("coming of age", "high school", "teenager"),
     rating: "TV-14",
-  }),
-  recipe({
-    band: "teen",
-    n: 72,
-    key: "tall-tales-club",
-    name: "Tall Tales Club",
-    says: "Pirates, explorers and stories that grow in the telling.",
-    sources: [
-      ...genres("Adventure"),
-      ...tags("pirates", "explorers", "treasure"),
-    ],
-    plain: true,
-    rating: "PG",
-    anchors: collections(
-      containsMatcher("Narnia"),
-      containsMatcher("NeverEnding"),
-      containsMatcher("Jumanji"),
-      containsMatcher("How to Train Your Dragon"),
-      containsMatcher("Sinbad"),
-    ),
   }),
   recipe({
     band: "teen",
@@ -1307,14 +1277,6 @@ const genreBand: readonly Recipe[] = [
       "apocalypse",
       "wasteland",
     ),
-  }),
-  recipe({
-    band: "genre",
-    n: 368,
-    key: "haunted-house",
-    name: "Haunted House",
-    says: "Ghosts, spirits and noises in the night.",
-    sources: tags("ghost", "ghosts", "paranormal", "haunted", "supernatural"),
   }),
   recipe({
     band: "genre",

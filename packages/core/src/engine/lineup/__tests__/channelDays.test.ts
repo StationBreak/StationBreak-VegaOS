@@ -308,6 +308,24 @@ describe("Ceilings", () => {
     );
   });
 
+  // A retired kid recipe migrates to a custom channel that keeps its ID: it is held to PG whatever its stored ceiling (#224).
+  it("holdsAMigratedRetiredKidChannelToPgWhateverItsStoredCeiling", () => {
+    for (const number of [44, 72, 150]) {
+      expect(
+        ceilings.of(custom("starter:lights-out", number, rules("Comedy", "R"))),
+      ).toBe("PG");
+      expect(
+        ceilings.of(
+          custom("starter:tall-tales-club", number, rules("Comedy", "G")),
+        ),
+      ).toBe("G");
+    }
+    // Not a kid key: a stored R stands at 150.
+    expect(
+      ceilings.of(custom("starter:western", 150, rules("Comedy", "R"))),
+    ).toBe("R");
+  });
+
   it("takesALeftoversChannelsCeilingFromTheCatalog", () => {
     expect(ceilings.of(leftovers("kids-odds-and-ends", 99))).toBe("PG");
     expect(ceilings.of(leftovers("odds-and-ends", 199))).toBeNull();

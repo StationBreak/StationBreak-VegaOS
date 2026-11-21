@@ -221,14 +221,8 @@ describe("KidStatus", () => {
       expect(policyOfRecipe(recipe(key))).toBe(POOL_GROWN_UP);
       expect(StarterCatalog.EVER_KID_SAFE_KEYS.has(key)).toBe(true);
     }
-    // The Kids band, and the three kids recipes kept outside it by number (until #995 and #996).
-    for (const key of [
-      "little-farm",
-      "small-sleuths",
-      "lights-out",
-      "tall-tales-club",
-      "tiny-chefs",
-    ]) {
+    // The Kids band, and Tiny Chefs, kept outside it by number (until #996).
+    for (const key of ["little-farm", "small-sleuths", "tiny-chefs"]) {
       expect({ key, kid: isKidRecipe(recipe(key)) }).toEqual({
         key,
         kid: true,
@@ -254,6 +248,8 @@ describe("KidStatus", () => {
     expect(isKidChannel(keyed("prime-time-pals", 60))).toBe(false);
     expect(isKidChannel(keyed("little-farm", 2))).toBe(true);
     // Kept outside the Kids band by number, still kids-only.
+    expect(isKidChannel(keyed("tiny-chefs", 80))).toBe(true);
+    // Retired at catalog 9 (#995): a stored copy is still a kid channel by key, whatever its number.
     expect(isKidChannel(keyed("tall-tales-club", 72))).toBe(true);
     expect(isKidChannel(keyed("lights-out", 44))).toBe(true);
     expect(isKidChannel(channel(20, customSource(rulesOf("alpha"))))).toBe(
@@ -262,5 +258,88 @@ describe("KidStatus", () => {
     expect(isKidChannel(channel(40, customSource(rulesOf("alpha"))))).toBe(
       false,
     );
+  });
+
+  // Catalog 9 retires Lights Out and Tall Tales Club (#995). A stored copy is still a kids-only channel by key.
+  it("aRetiredKidKeyKeepsItsKidHold", () => {
+    const keyed = (key: string, number: number) =>
+      channel(
+        number,
+        starterSource({
+          recipeKey: key,
+          edited: false,
+          rules: rulesOf("alpha"),
+        }),
+      );
+    for (const [key, number] of [
+      ["lights-out", 44],
+      ["tall-tales-club", 72],
+    ] as const) {
+      expect(StarterCatalog.recipe(key)).toBeNull();
+      expect({ key, policy: basePolicyOf(keyed(key, number)) }).toEqual({
+        key,
+        policy: POOL_KIDS_ONLY,
+      });
+    }
+  });
+
+  // A retired kid recipe migrates to a keyless custom channel that keeps its ID (`starter:<key>`). A deliberate divergence
+  // from the reference (its isKidChannel reads the key only from a starter or leftovers source), narrowing only: such a
+  // channel is a kid channel by that ID, whatever its number. Deletable with #222.
+  const customWithId = (id: string, number: number | null) =>
+    createLineupChannel({
+      id: channelId(id),
+      defaultNumber: number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: customSource(rulesOf("alpha")),
+      onSinceMs: 0n,
+    });
+
+  it("aCustomChannelThatKeepsAKidKeyIdIsAKidChannelAtAnyNumber", () => {
+    for (const id of [
+      "starter:lights-out",
+      "starter:tall-tales-club",
+      "starter:little-farm",
+      "leftovers:kids-odds-and-ends",
+    ]) {
+      for (const number of [2, 44, 72, 150, 700]) {
+        const c = customWithId(id, number);
+        expect({ id, number, kid: isKidChannel(c) }).toEqual({
+          id,
+          number,
+          kid: true,
+        });
+        expect(basePolicyOf(c)).toBe(POOL_KIDS_ONLY);
+      }
+    }
+    // Numberless (shelved) too.
+    expect(isKidChannel(customWithId("starter:lights-out", null))).toBe(true);
+  });
+
+  it("aCustomChannelWithAnyOtherIdIsNoKidChannelOutsideTheKidsBand", () => {
+    for (const id of [
+      // A key that moved to Family at catalog 8, and a grown-up key.
+      "starter:once-upon",
+      "starter:western",
+      // Not exactly a kid key: a prefix or suffix, another separator, an extra part.
+      "starter:lights-out-2",
+      "starter:lights",
+      "starter:lights-out:x",
+      "xstarter:lights-out",
+      "starter-lights-out",
+      "starter:",
+      "starter",
+      "lights-out",
+      // Another kind of id, even with a kid key after it.
+      "custom:lights-out",
+      "custom:1",
+      "other:tall-tales-club",
+    ]) {
+      const c = customWithId(id, 150);
+      expect({ id, kid: isKidChannel(c) }).toEqual({ id, kid: false });
+      expect(basePolicyOf(c)).toBe(POOL_CUSTOM);
+    }
   });
 });

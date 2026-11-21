@@ -163,12 +163,11 @@ describe("Recipe", () => {
     const limit = new RangeError(
       "A kid-safe recipe has a ceiling of PG or lower",
     );
-    expect(() => keep("tall-tales-club", "teen", 72, "TV-14")).toThrow(limit);
+    expect(() => keep("tiny-chefs", "teen", 80, "TV-14")).toThrow(limit);
     expect(() => keep("tiny-chefs", "general", 150, null)).toThrow(limit);
     // As shipped: a PG or lower ceiling in the Family and Teen bands.
-    expect(keep("tall-tales-club", "teen", 72, "PG").kidSafe).toBe(true);
     expect(keep("tiny-chefs", "teen", 80, "G").kidSafe).toBe(true);
-    expect(keep("lights-out", "family", 44, "TV-Y").kidSafe).toBe(true);
+    expect(keep("tiny-chefs", "teen", 80, "PG").kidSafe).toBe(true);
   });
 
   it("aKidRecipeCeilingIsOnTheLadderAndNoHigherThanPg", () => {

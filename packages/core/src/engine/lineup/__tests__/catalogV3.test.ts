@@ -26,6 +26,7 @@ import { policyOfRecipe } from "../kidStatus";
 import { LibraryNames } from "../libraryNames";
 import { RecipeResolver } from "../recipeResolver";
 import { NUMBERS_WAIVED_AT_8 } from "../../../testing/catalogManifest";
+import { StarterCatalog } from "../starterCatalog";
 import { bandOf, type Recipe } from "../recipe";
 import { exactMatcher, type NameMatcher } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
@@ -240,7 +241,6 @@ const ANCHOR_PINS: ReadonlyMap<string, string> = new Map([
   ["snowglobe", "1 CE 706901514473f67b"],
   ["giggle-garage", "5 CC CC TC TC TC b74581ee91f458c0"],
   ["small-sleuths", "2 CC TC 2d3ecea5830e4066"],
-  ["tall-tales-club", "5 CC CC CC CC CC cd1c5c39e9fa9a9d"],
   ["spooky-sleepover", "1 CE 7b1838992abd5610"],
   ["spoof-central", "5 CC CC CC CC CC f325453ba896fe0a"],
   ["date-night", "2 CC CC 8f09b42cbbc4db14"],
@@ -485,12 +485,14 @@ describe("CatalogV3", () => {
 
   // What catalog 2 promised, as frozen in its manifest, and in catalog order.
   it("keysNumbersBandsCeilingsAndOptInMatchCatalogTwo", () => {
-    expect(new Set(v2.map((r) => r.key))).toEqual(
-      new Set(v3.map((r) => r.key).filter((k) => !NEW_YOUNG_AT_8.has(k))),
+    const kept = new Set(
+      v3.map((r) => r.key).filter((k) => !NEW_YOUNG_AT_8.has(k)),
     );
-    expect(new Set(CATALOG_MANIFEST_V2.recipes.keys())).toEqual(
-      new Set(v3.map((r) => r.key).filter((k) => !NEW_YOUNG_AT_8.has(k))),
-    );
+    // Catalog 9 retired three of catalog 2's recipes (#995).
+    const live = (keys: Iterable<string>) =>
+      new Set([...keys].filter((k) => !StarterCatalog.retiredKeys.has(k)));
+    expect(live(v2.map((r) => r.key))).toEqual(kept);
+    expect(live(CATALOG_MANIFEST_V2.recipes.keys())).toEqual(kept);
     for (const now of v3.filter((x) => !NEW_YOUNG_AT_8.has(x.key))) {
       const old = CATALOG_MANIFEST_V2.recipes.get(now.key);
       // Catalog 8's waived renumbering (#1002); the Kids band of catalog 2 is the three young bands now.

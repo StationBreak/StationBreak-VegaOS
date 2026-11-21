@@ -49,11 +49,17 @@ import {
  * 2026-11-19). The waiver covers only this move; the rule resumes after v1 and applies to version 8's numbers as shipped.
  * An installed lineup takes the new numbers at the next refresh (the renumbering is a separate port step); the frozen
  * manifests V1 to V7 stay as they were and `catalogManifest.test.ts` names the waived keys.
+ *
+ * Version 9 (three merges, #995): Lights Out folds into Little Farm, Tall Tales Club into Backyard Fort and Haunted House
+ * into The Midnight Projector. The three keys and their numbers (44, 72, 368) are retired: never reused, and Lights Out and
+ * Tall Tales Club stay in `EVER_KID_SAFE_KEYS` so a stored copy keeps its kid hold. The three survivors keep every key,
+ * number and recipe (Little Farm already takes the preschool tags and genres, Backyard Fort has no Kids genre since
+ * catalog 6). No rules format or hold version changes.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 8;
+const VERSION = 9;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
 const YOUNG_BANDS_VERSION = 8;
@@ -98,9 +104,12 @@ const LEFTOVERS: readonly LeftoversRecipe[] = [
 
 /**
  * The kid-safe keys of earlier catalogs that this one no longer has as kid-safe recipes. Catalogs 1 and 2 had the same
- * kid keys as catalog 3, so it is empty; a key is added here when a later catalog retires a kid recipe.
+ * kid keys as catalog 3; a key is added here when a later catalog retires a kid recipe (catalog 9: two).
  */
-const RETIRED_KID_SAFE_KEYS: readonly string[] = [];
+const RETIRED_KID_SAFE_KEYS: readonly string[] = [
+  "lights-out",
+  "tall-tales-club",
+];
 
 /**
  * The keys that were kids-only until catalog 8 and are Family recipes now. They are still held to PG (they are in
@@ -158,8 +167,12 @@ export const StarterCatalog: StarterCatalogObject = {
   recipes: CATALOG_V3_RECIPES,
   leftovers: LEFTOVERS,
   EVER_KID_SAFE_KEYS,
-  retiredNumbers: new Set<number>(),
-  retiredKeys: new Set<string>(),
+  retiredNumbers: new Set<number>([44, 72, 368]),
+  retiredKeys: new Set<string>([
+    "lights-out",
+    "tall-tales-club",
+    "haunted-house",
+  ]),
   recipe(key: string): Recipe | null {
     return CATALOG_V3_RECIPES.find((r) => r.key === key) ?? null;
   },
