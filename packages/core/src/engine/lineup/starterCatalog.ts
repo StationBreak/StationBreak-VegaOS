@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { CATALOG_V3_RECIPES } from "./catalogV3Recipes";
-import { inRange } from "./lineupDefaults";
 import {
   createLeftoversRecipe,
-  BAND_NUMBERS,
   type LeftoversRecipe,
   type Recipe,
   type StarterCatalogView,
@@ -126,9 +124,8 @@ const EVER_KID_SAFE_KEYS: ReadonlySet<string> = new Set([
   ...CATALOG_V3_RECIPES.filter((r) => r.kidSafe).map((r) => r.key),
   ...KIDS_KEYS_NOW_FAMILY,
   ...RETIRED_KID_SAFE_KEYS,
-  ...LEFTOVERS.filter((l) => inRange(BAND_NUMBERS.kids, l.number)).map(
-    (l) => l.key,
-  ),
+  // The kids leftovers, by key: it is a kid channel wherever its number sits.
+  "kids-odds-and-ends",
 ]);
 
 /**

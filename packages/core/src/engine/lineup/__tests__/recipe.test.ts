@@ -150,6 +150,27 @@ describe("Recipe", () => {
     );
   });
 
+  // A deliberate divergence from the reference (#221): its createRecipe only holds a young-band recipe to the band's
+  // limit, so a kid-safe key kept outside the Kids band could carry TV-14 (Teen) or, in General, none. Here a kid-safe
+  // recipe always has a ceiling of PG or lower, wherever its number sits.
+  it("aKidSafeKeyOutsideTheKidsBandStillNeedsACeilingOfPgOrLower", () => {
+    const keep = (
+      key: string,
+      band: Band,
+      number: number,
+      maxRating: string | null,
+    ) => sample({ key, band, number, maxRating });
+    const limit = new RangeError(
+      "A kid-safe recipe has a ceiling of PG or lower",
+    );
+    expect(() => keep("tall-tales-club", "teen", 72, "TV-14")).toThrow(limit);
+    expect(() => keep("tiny-chefs", "general", 150, null)).toThrow(limit);
+    // As shipped: a PG or lower ceiling in the Family and Teen bands.
+    expect(keep("tall-tales-club", "teen", 72, "PG").kidSafe).toBe(true);
+    expect(keep("tiny-chefs", "teen", 80, "G").kidSafe).toBe(true);
+    expect(keep("lights-out", "family", 44, "TV-Y").kidSafe).toBe(true);
+  });
+
   it("aKidRecipeCeilingIsOnTheLadderAndNoHigherThanPg", () => {
     const kids = (rating: string): Recipe =>
       sample({ band: "kids", number: 5, maxRating: rating });

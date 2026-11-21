@@ -185,6 +185,12 @@ export function createRecipe(input: RecipeInput): Recipe {
   if (limit !== null && !withinLimit(input.maxRating, limit)) {
     throw new RangeError("The ceiling is above the band's limit");
   }
+  // Stricter than the reference (a deliberate divergence, #221): its Recipe.kt holds a young-band recipe only to the
+  // band's limit, so a kid-safe key kept outside the Kids band could carry TV-14 in Teen, or none in General. A kid-safe
+  // recipe here always has a ceiling of PG or lower, wherever its number sits.
+  if (kidSafe && !withinLimit(input.maxRating, "PG")) {
+    throw new RangeError("A kid-safe recipe has a ceiling of PG or lower");
+  }
   if (input.sources.length === 0) {
     throw new RangeError("A recipe needs a source");
   }

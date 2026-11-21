@@ -112,6 +112,9 @@ function isKidKey(key: string): boolean {
 /** A kid channel: numbered in the Kids band, or a key that was ever kid-safe (whatever its number or edit). */
 export function isKidChannel(channel: LineupChannel): boolean {
   const number = channelNumber(channel);
+  // By number (the Kids band, 1 to 33) or by key. Before catalog 8 the Kids band was 1 to 99, so a custom channel or a stored
+  // lineup numbered 34 to 99 was a kid channel by number. The port stores no lineup and creates no custom channel, so none
+  // exists; before either does, CatalogRenumbering must move them (issue #222, guarded by app/src/noCustomChannels.test.ts).
   const inKidsBand = number !== null && inRange(BAND_NUMBERS.kids, number);
   const source = channel.source;
   const key =
