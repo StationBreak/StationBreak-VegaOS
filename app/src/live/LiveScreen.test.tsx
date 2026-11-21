@@ -431,6 +431,8 @@ describe("LiveScreen", () => {
 
       act(() => controller().deps.onAudioFocus("granted"));
       expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      // The paused tune's transcode is freed first, as for a return from the background, even if the new tune finds no air.
+      expect(source.release).toHaveBeenCalledTimes(1);
       await act(async () => pending[1].answer(NEXT_TARGET));
       expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
     });

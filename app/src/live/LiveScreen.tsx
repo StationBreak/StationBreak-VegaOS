@@ -275,9 +275,11 @@ export function LiveScreen(props: LiveScreenProps) {
         latest.current.playback.release?.();
         setStatus({ kind: "card", text: CARD_TEXT.audioLost });
       },
-      // The paused player is dropped first: tuning the channel that is already on would do nothing.
+      // The paused player is dropped first (tuning the channel that is already on would do nothing), and the source frees
+      // its transcode as for a return from the background, even if the channel has no air to tune.
       retune: () => {
         dropTune();
+        latest.current.playback.release?.();
         retuneRef.current();
       },
     });
