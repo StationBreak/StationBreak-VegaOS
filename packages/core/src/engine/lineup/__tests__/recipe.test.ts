@@ -134,12 +134,16 @@ describe("Recipe", () => {
   });
 
   it("aRecipeIsKidSafeExactlyWhenItHasACeiling", () => {
-    const message = "A recipe is kid-safe exactly when it has a rating ceiling";
+    const message =
+      "A young-band recipe has a rating ceiling, any other has none";
     expect(() => sample({ band: "kids", number: 5, maxRating: null })).toThrow(
       new RangeError(message),
     );
     expect(() =>
       sample({ band: "general", number: 150, maxRating: "PG" }),
+    ).toThrow(new RangeError(message));
+    expect(() =>
+      sample({ band: "family", number: 40, maxRating: null }),
     ).toThrow(new RangeError(message));
     expect(sample({ band: "kids", number: 5, maxRating: "G" }).kidSafe).toBe(
       true,
@@ -154,7 +158,7 @@ describe("Recipe", () => {
     }
     for (const rating of ["PG-13", "TV-14", "R", "TV-MA"]) {
       expect(() => kids(rating)).toThrow(
-        new RangeError("A kid-safe recipe has a ceiling of PG or lower"),
+        new RangeError("The ceiling is above the band's limit"),
       );
     }
     for (const rating of ["pg", "PG-14", ""]) {
@@ -214,14 +218,20 @@ describe("Recipe", () => {
   });
 
   it("the bands hold the cable-style number ranges and bandOf finds them", () => {
-    expect(BAND_NUMBERS.kids).toEqual({ first: 1, last: 99 });
+    expect(BAND_NUMBERS.kids).toEqual({ first: 1, last: 33 });
+    expect(BAND_NUMBERS.family).toEqual({ first: 34, last: 66 });
+    expect(BAND_NUMBERS.teen).toEqual({ first: 67, last: 99 });
     expect(BAND_NUMBERS.general).toEqual({ first: 100, last: 199 });
     expect(BAND_NUMBERS.drama).toEqual({ first: 200, last: 299 });
     expect(BAND_NUMBERS.genre).toEqual({ first: 300, last: 399 });
     expect(BAND_NUMBERS.world).toEqual({ first: 400, last: 499 });
     expect(BAND_NUMBERS.premium).toEqual({ first: 500, last: 599 });
     expect(bandOf(1)).toBe("kids");
-    expect(bandOf(99)).toBe("kids");
+    expect(bandOf(33)).toBe("kids");
+    expect(bandOf(34)).toBe("family");
+    expect(bandOf(66)).toBe("family");
+    expect(bandOf(67)).toBe("teen");
+    expect(bandOf(99)).toBe("teen");
     expect(bandOf(100)).toBe("general");
     expect(bandOf(599)).toBe("premium");
     expect(bandOf(0)).toBeNull();
@@ -239,18 +249,25 @@ describe("LeftoversRecipe", () => {
         number,
         maxRating: rating,
       });
-    left(99, "PG");
+    left(33, "PG");
+    left(66, "PG");
+    left(99, "PG-13");
+    left(99, "TV-14");
     left(199, null);
     expect(() => left(250, null)).toThrow(
-      new RangeError("The number is outside the Kids and General bands"),
+      new RangeError(
+        "The number is outside the Kids, Family, Teen and General bands",
+      ),
     );
-    expect(() => left(99, null)).toThrow(
-      new RangeError("Kids' leftovers need a ceiling of PG or lower"),
+    const limit = new RangeError(
+      "A young band's leftovers need a ceiling within the band's limit",
     );
-    expect(() => left(99, "PG-13")).toThrow(
-      new RangeError("Kids' leftovers need a ceiling of PG or lower"),
-    );
-    expect(() => left(99, "bogus")).toThrow(
+    expect(() => left(33, null)).toThrow(limit);
+    expect(() => left(33, "PG-13")).toThrow(limit);
+    expect(() => left(66, "PG-13")).toThrow(limit);
+    expect(() => left(99, "R")).toThrow(limit);
+    expect(() => left(99, null)).toThrow(limit);
+    expect(() => left(33, "bogus")).toThrow(
       new RangeError("The rating ceiling is not on the ladder"),
     );
     expect(() => left(199, "PG")).toThrow(
@@ -261,7 +278,7 @@ describe("LeftoversRecipe", () => {
         key: "Bad Key",
         name: "L",
         personality: "l",
-        number: 99,
+        number: 33,
         maxRating: "PG",
       }),
     ).toThrow(new RangeError("The recipe key is not valid"));

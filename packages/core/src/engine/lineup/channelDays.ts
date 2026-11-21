@@ -424,6 +424,15 @@ function lineupDayOf(settings: SchedulerSettings, atMs: bigint): LineupDay {
 /** The most a kids' channel may air: the Kids band's maximum. */
 const KIDS_MAX_RATING = "PG";
 
+// A kid channel, or a Family channel that was kid-safe before catalog 8 (an ever-kid-safe key): held to PG always.
+function isPgCapped(channel: LineupChannel): boolean {
+  return (
+    isKidChannel(channel) ||
+    (channel.source.kind === "starter" &&
+      StarterCatalog.EVER_KID_SAFE_KEYS.has(channel.source.recipeKey))
+  );
+}
+
 /**
  * The rating ceiling a channel is scheduled under, which never comes from the stored lineup alone (`Ceilings.kt`). A
  * leftovers channel takes the catalog's ceiling while its key is in the catalog; an unedited starter of a kid-safe
@@ -439,9 +448,7 @@ export class Ceilings {
   /** The ceiling `channel` is scheduled under, or null for none. */
   of(channel: LineupChannel): string | null {
     const stored = this.storedCeiling(channel.source);
-    return isKidChannel(channel) && !atMostPg(stored)
-      ? KIDS_MAX_RATING
-      : stored;
+    return isPgCapped(channel) && !atMostPg(stored) ? KIDS_MAX_RATING : stored;
   }
 
   private storedCeiling(source: ChannelSource): string | null {

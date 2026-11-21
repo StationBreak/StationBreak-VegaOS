@@ -463,11 +463,11 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     ).toEqual(synced);
   });
 
-  it("leftoversAlwaysOnAt99And199", () => {
+  it("leftoversAlwaysOnAt33And199", () => {
     const lineup = firstLineup();
     const kids = channelOf(lineup, "kids-odds");
     expect(kids.id).toEqual(LineupIds.leftovers("kids-odds"));
-    expect(channelNumber(kids)).toBe(99);
+    expect(channelNumber(kids)).toBe(33);
     expect(kids.state).toBe("on");
     expect(kids.source).toEqual(
       leftoversSource({ recipeKey: "kids-odds", maxRating: "PG" }),
@@ -515,7 +515,7 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
 
     // A leftovers channel whose key left the catalog keeps the ceiling it has.
     const without = testCatalog(base.recipes, {
-      leftovers: StarterCatalog.leftovers.filter((l) => l.number !== 99),
+      leftovers: StarterCatalog.leftovers.filter((l) => l.number !== 33),
     });
     const kept = planOf(stored, libraryOf(fills()), without, { nowMs: 2_000n });
     expect(channelOf(kept, "kids-odds-and-ends").source).toEqual(

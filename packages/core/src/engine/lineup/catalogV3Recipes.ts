@@ -158,10 +158,12 @@ interface RecipeArgs {
   readonly format?: FormatPromise;
   readonly animeOnly?: boolean;
   readonly bar?: QualifyingBar;
+  /** No exclusions at all, as a kids recipe has: a young channel outside the Kids band that must keep what it airs. */
+  readonly plain?: boolean;
 }
 
 function exclusionsOf(a: RecipeArgs): readonly Source[] {
-  if (a.band === "kids") return [];
+  if (a.band === "kids" || a.plain === true) return [];
   if (a.animeOnly === true || a.optIn === true) return KIDS_GENRE_EXCLUSIONS;
   return [...KIDS_GENRE_EXCLUSIONS, ...ANIME_EXCLUSIONS];
 }
@@ -208,7 +210,7 @@ const BRITISH_STUDIOS: readonly NameMatcher[] = [
 const kidsBand: readonly Recipe[] = [
   recipe({
     band: "kids",
-    n: 4,
+    n: 2,
     key: "little-farm",
     name: "Little Farm",
     says: "Gentle, slow and sunny, for the very youngest viewers.",
@@ -220,7 +222,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 8,
+    n: 4,
     key: "sing-along-station",
     name: "Sing-Along Station",
     says: "Every show breaks into song, and so should you.",
@@ -239,25 +241,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 12,
-    key: "once-upon",
-    name: "Once Upon",
-    says: "Fairy tales, folk tales and happily ever after.",
-    sources: [...tags("fairy tale", "fairy-tale", "folk tale")],
-    rating: "PG",
-    anchors: collections(
-      containsMatcher("Fairy Tales"),
-      containsMatcher("Cinderella"),
-      containsMatcher("Beauty and the Beast"),
-      containsMatcher("Little Mermaid"),
-      containsMatcher("Shrek"),
-      containsMatcher("Peter Pan"),
-      containsMatcher("Alice in Wonderland"),
-    ),
-  }),
-  recipe({
-    band: "kids",
-    n: 16,
+    n: 6,
     key: "saturday-morning",
     name: "Saturday Morning",
     says: "Cartoons and shorts, cereal optional.",
@@ -280,7 +264,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 20,
+    n: 8,
     key: "backyard-fort",
     name: "Backyard Fort",
     says: "Big-kid adventure: maps, mysteries and no grown-ups allowed.",
@@ -299,7 +283,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 24,
+    n: 10,
     key: "critter-channel",
     name: "Critter Channel",
     says: "Dogs, dinosaurs, ducklings and everything in between.",
@@ -309,7 +293,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 28,
+    n: 12,
     key: "robot-factory",
     name: "Robot Factory",
     says: "Robots, rockets and things that go beep.",
@@ -321,7 +305,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 32,
+    n: 14,
     key: "hey-science",
     name: "Hey, Science!",
     says: "Why is the sky blue? Let's find out.",
@@ -333,48 +317,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 36,
-    key: "rainy-day-matinee",
-    name: "Rainy Day Matinee",
-    says: "Family films for when the weather wins.",
-    sources: [...genres("Family"), ...tags("family", "family film")],
-    rating: "PG",
-    anchors: collections(
-      exactMatcher("Pixar"),
-      containsMatcher("Walt Disney Animation"),
-      containsMatcher("DreamWorks Animation"),
-      containsMatcher("Toy Story"),
-      containsMatcher("Ice Age"),
-      containsMatcher("Despicable Me"),
-    ),
-    filters: filters({ kind: "movie" }),
-    format: "films",
-  }),
-  recipe({
-    band: "kids",
-    n: 40,
-    key: "little-spirits",
-    name: "Little Spirits",
-    says: "Family anime: small heroes, big feelings.",
-    sources: [...genres("Anime"), ...tags("anime", "family anime")],
-    rating: "PG",
-    anchors: collections(
-      containsMatcher("Studio Ghibli"),
-      containsMatcher("Hayao Miyazaki"),
-    ),
-  }),
-  recipe({
-    band: "kids",
-    n: 44,
-    key: "lights-out",
-    name: "Lights Out",
-    says: "Calm, quiet and sleepy. The bedtime channel.",
-    sources: tags("bedtime", "calm", "lullaby", "relaxing"),
-    rating: "TV-Y",
-  }),
-  recipe({
-    band: "kids",
-    n: 48,
+    n: 16,
     key: "pocket-heroes",
     name: "Pocket Heroes",
     says: "Capes, masks and kind-hearted saves.",
@@ -383,7 +326,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 52,
+    n: 18,
     key: "flipbook",
     name: "Flipbook",
     says: "Golden-oldie family films and classic cartoons.",
@@ -392,7 +335,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 56,
+    n: 20,
     key: "snowglobe",
     name: "Snowglobe",
     says: "Winter holidays for small people, sprinkles included.",
@@ -402,7 +345,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 60,
+    n: 22,
     key: "giggle-garage",
     name: "Giggle Garage",
     says: "Silly shows, funny voices and a lot of pratfalls.",
@@ -422,7 +365,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 64,
+    n: 24,
     key: "wheels-and-whistles",
     name: "Wheels & Whistles",
     says: "Trains, trucks, diggers and anything that rolls.",
@@ -431,7 +374,7 @@ const kidsBand: readonly Recipe[] = [
   }),
   recipe({
     band: "kids",
-    n: 68,
+    n: 26,
     key: "small-sleuths",
     name: "Small Sleuths",
     says: "Gentle mysteries, a case in every episode.",
@@ -442,8 +385,142 @@ const kidsBand: readonly Recipe[] = [
       ...titles(containsMatcher("Scooby")),
     ],
   }),
+];
+
+const familyBand: readonly Recipe[] = [
   recipe({
-    band: "kids",
+    band: "family",
+    n: 36,
+    key: "once-upon",
+    name: "Once Upon",
+    says: "Fairy tales, folk tales and happily ever after.",
+    sources: [...tags("fairy tale", "fairy-tale", "folk tale")],
+    plain: true,
+    rating: "PG",
+    anchors: collections(
+      containsMatcher("Fairy Tales"),
+      containsMatcher("Cinderella"),
+      containsMatcher("Beauty and the Beast"),
+      containsMatcher("Little Mermaid"),
+      containsMatcher("Shrek"),
+      containsMatcher("Peter Pan"),
+      containsMatcher("Alice in Wonderland"),
+    ),
+  }),
+  recipe({
+    band: "family",
+    n: 39,
+    key: "rainy-day-matinee",
+    name: "Rainy Day Matinee",
+    says: "Family films for when the weather wins.",
+    sources: [...genres("Family"), ...tags("family", "family film")],
+    plain: true,
+    rating: "PG",
+    anchors: collections(
+      exactMatcher("Pixar"),
+      containsMatcher("Walt Disney Animation"),
+      containsMatcher("DreamWorks Animation"),
+      containsMatcher("Toy Story"),
+      containsMatcher("Ice Age"),
+      containsMatcher("Despicable Me"),
+    ),
+    filters: filters({ kind: "movie" }),
+    format: "films",
+  }),
+  recipe({
+    band: "family",
+    n: 42,
+    key: "little-spirits",
+    name: "Little Spirits",
+    says: "Family anime: small heroes, big feelings.",
+    sources: [...genres("Anime"), ...tags("anime", "family anime")],
+    // Anime only (catalog 8): Family is not the Kids band, so a channel that is not anime-only drops anime.
+    animeOnly: true,
+    plain: true,
+    rating: "PG",
+    anchors: collections(
+      containsMatcher("Studio Ghibli"),
+      containsMatcher("Hayao Miyazaki"),
+    ),
+  }),
+  recipe({
+    band: "family",
+    n: 44,
+    key: "lights-out",
+    name: "Lights Out",
+    says: "Calm, quiet and sleepy. The bedtime channel.",
+    sources: tags("bedtime", "calm", "lullaby", "relaxing"),
+    plain: true,
+    rating: "TV-Y",
+  }),
+  recipe({
+    band: "family",
+    n: 45,
+    key: "spooky-sleepover",
+    name: "Spooky Sleepover",
+    says: "Friendly ghosts and gentle frights, flashlight under the blanket.",
+    sources: tags("Halloween", "ghosts", "spooky", "friendly monsters"),
+    plain: true,
+    rating: "PG",
+    anchors: collections(exactMatcher("Halloween")),
+  }),
+  recipe({
+    band: "family",
+    n: 48,
+    key: "popcorn-matinee",
+    name: "Popcorn Matinee",
+    says: "Live-action family films, popcorn in hand.",
+    sources: genres("Family"),
+    rating: "PG",
+    filters: filters({ notGenres: ["Animation", "Anime"], kind: "movie" }),
+  }),
+  recipe({
+    band: "family",
+    n: 51,
+    key: "big-screen-toons",
+    name: "Big Screen Toons",
+    says: "Animated features for everyone on the couch.",
+    sources: genres("Animation"),
+    rating: "PG",
+    filters: filters({ kind: "movie" }),
+  }),
+  recipe({
+    band: "family",
+    n: 57,
+    key: "starship-sunday",
+    name: "Starship Sunday",
+    says: "Rockets, aliens and big-screen space adventures, rated for the whole family.",
+    sources: [
+      ...genres("Science Fiction", "Sci-Fi"),
+      ...tags("space opera", "space", "alien"),
+    ],
+    rating: "PG",
+    filters: filters({ kind: "movie" }),
+  }),
+  recipe({
+    band: "family",
+    n: 60,
+    key: "prime-time-pals",
+    name: "Prime Time Pals",
+    says: "Family series, a little something for every age.",
+    sources: genres("Family"),
+    rating: "PG",
+    filters: filters({ kind: "episode" }),
+  }),
+];
+
+const teenBand: readonly Recipe[] = [
+  recipe({
+    band: "teen",
+    n: 70,
+    key: "homeroom",
+    name: "Homeroom",
+    says: "Lockers, first loves and growing up, one bell at a time.",
+    sources: tags("coming of age", "high school", "teenager"),
+    rating: "TV-14",
+  }),
+  recipe({
+    band: "teen",
     n: 72,
     key: "tall-tales-club",
     name: "Tall Tales Club",
@@ -452,6 +529,7 @@ const kidsBand: readonly Recipe[] = [
       ...genres("Adventure"),
       ...tags("pirates", "explorers", "treasure"),
     ],
+    plain: true,
     rating: "PG",
     anchors: collections(
       containsMatcher("Narnia"),
@@ -462,23 +540,52 @@ const kidsBand: readonly Recipe[] = [
     ),
   }),
   recipe({
-    band: "kids",
-    n: 76,
-    key: "spooky-sleepover",
-    name: "Spooky Sleepover",
-    says: "Friendly ghosts and gentle frights, flashlight under the blanket.",
-    sources: tags("Halloween", "ghosts", "spooky", "friendly monsters"),
-    rating: "PG",
-    anchors: collections(exactMatcher("Halloween")),
+    band: "teen",
+    n: 73,
+    key: "mask-and-mantle",
+    name: "Mask & Mantle",
+    says: "Capes, cowls and comic-book heroes, with a little more bite.",
+    sources: tags("superhero", "based on comic"),
+    rating: "TV-14",
   }),
   recipe({
-    band: "kids",
+    band: "teen",
+    n: 76,
+    key: "level-up",
+    name: "Level Up",
+    says: "Anime for the teens, with the volume turned up.",
+    sources: [...genres("Anime"), ...tags("anime")],
+    rating: "TV-14",
+    animeOnly: true,
+  }),
+  recipe({
+    band: "teen",
+    n: 79,
+    key: "popcorn-epic",
+    name: "Popcorn Epic",
+    says: "Big adventures on a big screen, no one gets out of their seat.",
+    sources: genres("Science Fiction", "Fantasy", "Sci-Fi"),
+    rating: "TV-14",
+    filters: filters({ genres: ["Action", "Adventure"], kind: "movie" }),
+  }),
+  recipe({
+    band: "teen",
     n: 80,
     key: "tiny-chefs",
     name: "Tiny Chefs",
     says: "Messy kitchens, cooking and baking, small aprons.",
     sources: tags("cooking", "baking", "kids cooking", "food"),
+    plain: true,
     rating: "G",
+  }),
+  recipe({
+    band: "teen",
+    n: 82,
+    key: "nervous-laughter",
+    name: "Nervous Laughter",
+    says: "Scares you can watch with a friend, and a hand to grab.",
+    sources: genres("Horror"),
+    rating: "TV-14",
   }),
 ];
 
@@ -1476,6 +1583,8 @@ const premiumBand: readonly Recipe[] = [
  */
 export const CATALOG_V3_RECIPES: readonly Recipe[] = [
   ...kidsBand,
+  ...familyBand,
+  ...teenBand,
   ...generalBand,
   ...dramaBand,
   ...genreBand,

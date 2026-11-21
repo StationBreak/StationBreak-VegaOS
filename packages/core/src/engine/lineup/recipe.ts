@@ -7,9 +7,15 @@ import { CurationDefaults } from "./curation/curationDefaults";
 import { inRange, type IntRange } from "./lineupDefaults";
 import type { Theme } from "./theme";
 
-/** The cable-style number bands, in order. Shipped default numbers stay inside their band and are never reused. */
+/**
+ * The cable-style number bands, in order. Shipped default numbers stay inside their band and are never reused (catalog 8
+ * moved the young channels once, with the owner's pre-release waiver; see `starterCatalog.ts`). The three young bands are
+ * age ordered (#1002, ADR-0028): Kids 1 to 33, Family 34 to 66, Teen 67 to 99. Each carries a rating ceiling.
+ */
 export const BANDS = [
   "kids",
+  "family",
+  "teen",
   "general",
   "drama",
   "genre",
@@ -21,7 +27,9 @@ export type Band = (typeof BANDS)[number];
 
 /** The numbers of each band (`Band.numbers`). */
 export const BAND_NUMBERS: Readonly<Record<Band, IntRange>> = {
-  kids: { first: 1, last: 99 },
+  kids: { first: 1, last: 33 },
+  family: { first: 34, last: 66 },
+  teen: { first: 67, last: 99 },
   general: { first: 100, last: 199 },
   drama: { first: 200, last: 299 },
   genre: { first: 300, last: 399 },
@@ -33,6 +41,42 @@ export const BAND_NUMBERS: Readonly<Record<Band, IntRange>> = {
 export function bandOf(number: number): Band | null {
   return BANDS.find((band) => inRange(BAND_NUMBERS[band], number)) ?? null;
 }
+
+/** True for the three young bands, whose channels carry a rating ceiling. */
+export function isYoungBand(band: Band): boolean {
+  return band === "kids" || band === "family" || band === "teen";
+}
+
+/** The highest ceiling a young band allows: PG (Kids, Family) or TV-14 (Teen, the PG-13 / TV-14 tier). */
+export function ceilingLimitOf(band: Band): string | null {
+  switch (band) {
+    case "kids":
+    case "family":
+      return "PG";
+    case "teen":
+      return "TV-14";
+    default:
+      return null;
+  }
+}
+
+function withinLimit(rating: string | null, limit: string): boolean {
+  const rank = ratingRank(rating);
+  const top = ratingRank(limit);
+  if (top === null) throw new Error("Required value was null.");
+  return rank !== null && rank <= top;
+}
+
+/**
+ * Kid recipes numbered outside the Kids band: Lights Out, Tall Tales Club and Tiny Chefs keep their numbers (44, 72, 80)
+ * until #995 and #996 merge or cut them, so by number they sit in the Family and Teen bands. They are still kid recipes
+ * (kids-only, a kid ceiling). Delete this set with those recipes.
+ */
+export const KIDS_NUMBERED_OUTSIDE_BAND: ReadonlySet<string> = new Set([
+  "lights-out",
+  "tall-tales-club",
+  "tiny-chefs",
+]);
 
 /**
  * What a starter must hold to qualify as a channel (catalog 5, #786). It is recipe data, frozen in the catalog manifest,
@@ -62,8 +106,8 @@ export const QUALIFYING_BAR: Readonly<
 /**
  * A themed channel the catalog can fill from a library. `sources` and `exclusions` are portable (genre, tag, year
  * range); `collectionHints` are collection names turned into collection sources by ID, from the collections the server
- * has now. A kid-safe recipe (the Kids band) carries a `maxRating`, a rating-ladder name no higher than PG; a grown-up
- * recipe carries none. `qualifyingBar` is the standard one unless the catalog names the recipe as the single lane of a
+ * has now. A young-band recipe (Kids, Family, Teen) carries a `maxRating`, a rating-ladder name no higher than its band's
+ * limit (PG, PG, TV-14); a grown-up recipe carries none. `qualifyingBar` is the standard one unless the catalog names the recipe as the single lane of a
  * niche theme; a kid recipe always has the standard bar. Build one with `createRecipe`, which holds the Kotlin `init` checks.
  */
 export interface Recipe {
@@ -81,7 +125,7 @@ export interface Recipe {
   readonly filters: Filters | null;
   readonly theme: Theme | null;
   readonly qualifyingBar: QualifyingBar;
-  /** True for the Kids band. */
+  /** True for a kids-only recipe: the Kids band, or one of the three kept outside it for now. */
   readonly kidSafe: boolean;
   /** True when the channel is programmed: its order is curated. */
   readonly curated: boolean;
@@ -121,23 +165,25 @@ function distinct(values: readonly string[]): readonly string[] {
 export function createRecipe(input: RecipeInput): Recipe {
   const filters = input.filters ?? null;
   const theme = input.theme ?? null;
-  const kidSafe = input.band === "kids";
+  const kidSafe =
+    input.band === "kids" || KIDS_NUMBERED_OUTSIDE_BAND.has(input.key);
   if (!isValidRecipeKey(input.key)) {
     throw new RangeError("The recipe key is not valid");
   }
   if (!inRange(BAND_NUMBERS[input.band], input.number)) {
     throw new RangeError("The number is outside the band");
   }
-  if (kidSafe !== (input.maxRating !== null)) {
+  if (isYoungBand(input.band) !== (input.maxRating !== null)) {
     throw new RangeError(
-      "A recipe is kid-safe exactly when it has a rating ceiling",
+      "A young-band recipe has a rating ceiling, any other has none",
     );
   }
   if (input.maxRating !== null && !RATINGS.has(input.maxRating)) {
     throw new RangeError("The rating ceiling is not on the ladder");
   }
-  if (kidSafe && !atMostPg(input.maxRating)) {
-    throw new RangeError("A kid-safe recipe has a ceiling of PG or lower");
+  const limit = ceilingLimitOf(input.band);
+  if (limit !== null && !withinLimit(input.maxRating, limit)) {
+    throw new RangeError("The ceiling is above the band's limit");
   }
   if (input.sources.length === 0) {
     throw new RangeError("A recipe needs a source");
@@ -188,13 +234,6 @@ export function createRecipe(input: RecipeInput): Recipe {
   };
 }
 
-function atMostPg(rating: string | null): boolean {
-  const rank = ratingRank(rating);
-  const pg = ratingRank("PG");
-  if (pg === null) throw new Error("Required value was null.");
-  return rank !== null && rank <= pg;
-}
-
 function isPortable(source: Source): boolean {
   switch (source.kind) {
     case "genre":
@@ -221,16 +260,21 @@ export function createLeftoversRecipe(input: LeftoversRecipe): LeftoversRecipe {
   if (!isValidRecipeKey(input.key)) {
     throw new RangeError("The recipe key is not valid");
   }
-  const kids = inRange(BAND_NUMBERS.kids, input.number);
-  if (!(kids || inRange(BAND_NUMBERS.general, input.number))) {
-    throw new RangeError("The number is outside the Kids and General bands");
+  const band = bandOf(input.number);
+  if (band === null || !(isYoungBand(band) || band === "general")) {
+    throw new RangeError(
+      "The number is outside the Kids, Family, Teen and General bands",
+    );
   }
   if (input.maxRating !== null && !RATINGS.has(input.maxRating)) {
     throw new RangeError("The rating ceiling is not on the ladder");
   }
-  if (kids) {
-    if (!atMostPg(input.maxRating)) {
-      throw new RangeError("Kids' leftovers need a ceiling of PG or lower");
+  const limit = ceilingLimitOf(band);
+  if (limit !== null) {
+    if (!withinLimit(input.maxRating, limit)) {
+      throw new RangeError(
+        "A young band's leftovers need a ceiling within the band's limit",
+      );
     }
   } else if (input.maxRating !== null) {
     throw new RangeError("Grown-up leftovers have no rating ceiling");

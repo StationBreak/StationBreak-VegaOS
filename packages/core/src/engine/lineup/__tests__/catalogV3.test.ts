@@ -25,7 +25,8 @@ import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
 import { policyOfRecipe } from "../kidStatus";
 import { LibraryNames } from "../libraryNames";
 import { RecipeResolver } from "../recipeResolver";
-import type { Recipe } from "../recipe";
+import { NUMBERS_WAIVED_AT_8 } from "../../../testing/catalogManifest";
+import { bandOf, type Recipe } from "../recipe";
 import { exactMatcher, type NameMatcher } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
 
@@ -36,6 +37,8 @@ const v3: readonly Recipe[] = CATALOG_V3_RECIPES;
 // Catalog 2's recipes, which catalog 3 replaced.
 const v2: readonly Recipe[] = CATALOG_V2_RECIPES;
 const animeOnlyKeys = new Set([
+  "level-up",
+  "little-spirits",
   "tokyo-after-school",
   "giant-robot-hour",
   "power-level",
@@ -43,6 +46,23 @@ const animeOnlyKeys = new Set([
 ]);
 
 const HEX = 16;
+
+// Catalog 8 (#1002): the new young channels and the genre spellings the issue names, per recipe.
+const NEW_YOUNG_AT_8: ReadonlySet<string> = new Set([
+  "big-screen-toons",
+  "popcorn-matinee",
+  "starship-sunday",
+  "prime-time-pals",
+  "homeroom",
+  "mask-and-mantle",
+  "level-up",
+  "popcorn-epic",
+  "nervous-laughter",
+]);
+const EXEMPT_AT_8: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["starship-sunday", new Set(["Sci-Fi"])],
+  ["popcorn-epic", new Set(["Sci-Fi"])],
+]);
 
 // Catalog 7 (#994, #997, #998, #1000): TVDb / OMDb spellings, allowed per recipe and nowhere else.
 const EXEMPT_AT_7: ReadonlyMap<string, ReadonlySet<string>> = new Map([
@@ -277,7 +297,8 @@ describe("CatalogV3", () => {
           ok:
             TMDB_GENRES.has(name) ||
             SCRAPER_GENRES.has(name) ||
-            (EXEMPT_AT_7.get(r.key)?.has(name) ?? false),
+            (EXEMPT_AT_7.get(r.key)?.has(name) ?? false) ||
+            (EXEMPT_AT_8.get(r.key)?.has(name) ?? false),
         }).toEqual({ key: r.key, name, ok: true });
       }
     }
@@ -326,11 +347,20 @@ describe("CatalogV3", () => {
     ).toEqual(animeOnlyKeys);
   });
 
-  it("onlyRainyDayMatineeHasFamilyAmongKidRecipes", () => {
-    const withFamily = v3.filter(
-      (r) => r.kidSafe && hasEqual(r.sources, genre("Family")),
+  it("noKidRecipeHasFamilyAndTheFamilyBandHasTwoThatDo", () => {
+    expect(
+      v3
+        .filter((r) => r.kidSafe && hasEqual(r.sources, genre("Family")))
+        .map((r) => r.key),
+    ).toEqual([]);
+    const inFamilyBand = v3.filter(
+      (r) => r.band === "family" && hasEqual(r.sources, genre("Family")),
     );
-    expect(withFamily.map((r) => r.key)).toEqual(["rainy-day-matinee"]);
+    expect(inFamilyBand.map((r) => r.key)).toEqual([
+      "rainy-day-matinee",
+      "popcorn-matinee",
+      "prime-time-pals",
+    ]);
   });
 
   it("laughTrackIsComedyAloneAndComedyCountyIsGenreComedy", () => {
@@ -455,19 +485,22 @@ describe("CatalogV3", () => {
 
   // What catalog 2 promised, as frozen in its manifest, and in catalog order.
   it("keysNumbersBandsCeilingsAndOptInMatchCatalogTwo", () => {
-    expect(v3.map((r) => r.key)).toEqual(v2.map((r) => r.key));
-    expect(new Set(CATALOG_MANIFEST_V2.recipes.keys())).toEqual(
-      new Set(v3.map((r) => r.key)),
+    expect(new Set(v2.map((r) => r.key))).toEqual(
+      new Set(v3.map((r) => r.key).filter((k) => !NEW_YOUNG_AT_8.has(k))),
     );
-    for (const now of v3) {
+    expect(new Set(CATALOG_MANIFEST_V2.recipes.keys())).toEqual(
+      new Set(v3.map((r) => r.key).filter((k) => !NEW_YOUNG_AT_8.has(k))),
+    );
+    for (const now of v3.filter((x) => !NEW_YOUNG_AT_8.has(x.key))) {
       const old = CATALOG_MANIFEST_V2.recipes.get(now.key);
+      // Catalog 8's waived renumbering (#1002); the Kids band of catalog 2 is the three young bands now.
       expect({ key: now.key, number: now.number }).toEqual({
         key: now.key,
-        number: old?.number,
+        number: NUMBERS_WAIVED_AT_8.get(now.key) ?? old?.number,
       });
       expect({ key: now.key, band: now.band }).toEqual({
         key: now.key,
-        band: old?.band,
+        band: old?.band === "kids" ? bandOf(now.number) : old?.band,
       });
       expect({ key: now.key, maxRating: now.maxRating }).toEqual({
         key: now.key,
@@ -483,7 +516,7 @@ describe("CatalogV3", () => {
   it("grownUpRecipesKeepTheKidsGenreExclusionsAndAnimeAndKidRecipesHaveNone", () => {
     const kidsGenres = KIDS_GENRES.map(genre);
     for (const r of v3) {
-      if (r.band === "kids") {
+      if (r.maxRating !== null && !NEW_YOUNG_AT_8.has(r.key)) {
         expect({ key: r.key, exclusions: r.exclusions }).toEqual({
           key: r.key,
           exclusions: [],

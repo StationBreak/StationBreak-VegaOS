@@ -539,7 +539,7 @@ describe("LineupEdits", () => {
   it("setNumberRefusesTheKidsBandForAGrownUpStarter", () => {
     // "western" is no kid key and sits at 310, outside the Kids band.
     const lineup = lineupOf(starter("western", 310));
-    expect(refusal(lineup, setNumberEdit(western, 50))).toEqual({
+    expect(refusal(lineup, setNumberEdit(western, 20))).toEqual({
       kind: "kidsBandOnly",
     });
   });
