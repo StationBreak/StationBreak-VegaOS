@@ -32,10 +32,21 @@ import {
   type StreamFetch,
   type StreamResponse,
 } from "./streamFetch";
+import {
+  choiceOf,
+  effectiveOf,
+  exactChoice,
+  judge,
+  sameSession,
+  withChoice,
+  type PlayingProgramme,
+  type ProgrammeChoice,
+} from "./trackChoice";
 import type {
-  ChooseResult,
+  Chosen,
   PlaybackSource,
   PlaybackTarget,
+  TrackChoosing,
 } from "./playbackSource";
 import type { TextSubtitle } from "./player/streamEngine";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
@@ -160,6 +171,12 @@ function textSubtitle(
       };
 }
 
+/** The programme on air: what plays, for the item it belongs to and the session that asked for it. */
+interface Programme extends PlayingProgramme {
+  readonly item: ItemId;
+  readonly session: Session;
+}
+
 export class ServerPlaybackSource implements PlaybackSource {
   private lastEncoding: {
     readonly session: Session;
@@ -173,26 +190,18 @@ export class ServerPlaybackSource implements PlaybackSource {
   private expiredSignalled = false;
 
   // What plays now, for the pickers (#88): set when a describe completes, none while one is in flight or after a release.
-  private programme: {
-    readonly item: ItemId;
-    readonly session: Session;
-    readonly sources: readonly MediaSource[];
-    readonly source: MediaSource;
-    readonly audioIndex: number | null;
-    readonly subtitle: SubtitleCarry;
-  } | null = null;
+  private programme: Programme | null = null;
 
-  // What the viewer chose for the programme on air (#88): the exact version, audio track and subtitle, for the next describe
-  // of this item. It belongs to one session, one item and one version, and ends with any of them: the next programme gets
-  // the carried language, not the track. A release does not end it (the programme is still on: the app came back from the
-  // background, a stream failed and is tried again); a describe of another item or session does.
-  private chosen: {
-    readonly item: ItemId;
-    readonly session: Session;
-    readonly sourceId: MediaSourceId;
-    readonly audioIndex?: number;
-    readonly subtitle?: SubtitleCarry;
-  } | null = null;
+  // What the viewer chose for the programme on air (#88), for the next describe of this item (see `ProgrammeChoice`). A
+  // release does not end it (the programme is still on: the app came back from the background, a stream failed and is
+  // tried again); a describe of another item or session does.
+  private chosen: ProgrammeChoice | null = null;
+
+  /** The pickers' side (#88): what plays now, and choosing a row. */
+  readonly tracks: TrackChoosing = {
+    playing: () => this.playingNow(),
+    choose: (choice) => this.chooseNow(choice),
+  };
 
   /**
    * `currentSession` is asked for the session at every call, so a sign-out is seen at once: a fetch after it gets nothing
@@ -220,7 +229,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     // A choice ends with its item (the next programme gets the language) and with its session.
     if (
       this.chosen !== null &&
-      (this.chosen.session !== session || this.chosen.item.value !== item.value)
+      (!sameSession(this.chosen.session, session) ||
+        this.chosen.item.value !== item.value)
     ) {
       this.chosen = null;
     }
@@ -305,7 +315,14 @@ export class ServerPlaybackSource implements PlaybackSource {
       sources,
       source,
       audioIndex: carried.tracks.audioIndex,
-      subtitle: carried.tracks.subtitles,
+      // What is on the picture: a carried or default track that cannot be shown (a picture or an in-stream one) shows
+      // nothing, so the pickers read it as off, not as a row that is selected and invisible.
+      subtitle:
+        carried.tracks.subtitles.kind === "off" ||
+        shown.subtitle !== undefined ||
+        shown.burnIn !== undefined
+          ? carried.tracks.subtitles
+          : { kind: "off" },
     };
     return {
       kind: "hlsMse",
@@ -355,9 +372,18 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
-  playing(): PlayingTracks | null {
+  /** The programme on air, while it is the signed-in session's (compared by what identifies a sign-in, not by object). */
+  private programmeNow(): Programme | null {
     const now = this.programme;
-    if (now === null || this.currentSession() !== now.session) return null;
+    const current = this.currentSession();
+    return now !== null && current !== null && sameSession(current, now.session)
+      ? now
+      : null;
+  }
+
+  private playingNow(): PlayingTracks | null {
+    const now = this.programmeNow();
+    if (now === null) return null;
     return {
       sources: now.sources,
       sourceId: now.source.id,
@@ -368,22 +394,25 @@ export class ServerPlaybackSource implements PlaybackSource {
     };
   }
 
-  async choose(choice: TrackPickerChoice): Promise<ChooseResult> {
-    const now = this.programme;
-    if (now === null || this.currentSession() !== now.session) return "stale";
+  private chooseNow(choice: TrackPickerChoice): Chosen {
+    const kept = Promise.resolve(true);
+    const now = this.programmeNow();
+    // Nothing is chosen on while a stream is being described or none plays: not a stale row.
+    if (now === null) return { verdict: "busy", kept };
     // Judged against what the programme is turning into: an earlier choice not yet played counts, so a revert is not lost.
     const own =
       this.chosen !== null &&
-      this.chosen.session === now.session &&
+      sameSession(this.chosen.session, now.session) &&
       this.chosen.item.value === now.item.value
         ? this.chosen
         : null;
     const effective = effectiveOf(now, own);
     const verdict = judge(choice, effective);
-    if (verdict !== "go") return verdict;
+    if (verdict !== "go") return { verdict, kept };
     // What is kept is what the stream is, never what the caller says it is.
     const exact = exactChoice(choice, effective.source);
-    // From here on the next describe of this item plays it, whatever the device manages to keep.
+    // From here on the next describe of this item plays it, whatever the device manages to keep, and the caller does not
+    // wait for the device: `kept` settles when it has.
     const base =
       own !== null && own.sourceId.value === effective.source.id.value
         ? own
@@ -393,8 +422,10 @@ export class ServerPlaybackSource implements PlaybackSource {
             sourceId: effective.source.id,
           };
     this.chosen = choiceOf(exact, base);
-    const kept = await this.keep(exact, now.session, now.item);
-    return kept ? "applied" : "appliedUnsaved";
+    return {
+      verdict: "applied",
+      kept: this.keep(exact, now.session, now.item),
+    };
   }
 
   /** Keeps what the choice carries to the next programme on the device; true when it did (or there was nothing to keep). */
@@ -535,199 +566,5 @@ export class ServerPlaybackSource implements PlaybackSource {
         arrayBuffer: () => Promise.resolve(bufferOf(bytes)),
       };
     };
-  }
-}
-
-/** What the carried tracks become once a choice for this programme is laid over them. */
-interface ChosenTracks {
-  readonly tracks: ReturnType<typeof TrackCarry.tracksFor>;
-  /** True when the subtitle is the viewer's choice for this programme, not the carried one. */
-  readonly subtitleChosen: boolean;
-}
-
-/**
- * `carried` with the viewer's choice for this programme laid over it (`chosen` is one that belongs to `source`): the
- * exact audio track and subtitle, where the version has them. A choice naming a stream the version lacks is ignored.
- */
-function withChoice(
-  carried: ReturnType<typeof TrackCarry.tracksFor>,
-  chosen: {
-    readonly audioIndex?: number;
-    readonly subtitle?: SubtitleCarry;
-  } | null,
-  source: MediaSource,
-): ChosenTracks {
-  const has = (kind: "AUDIO" | "SUBTITLE", index: number): boolean =>
-    source.streams.some((s) => s.kind === kind && s.index === index);
-  const audioIndex =
-    chosen?.audioIndex !== undefined && has("AUDIO", chosen.audioIndex)
-      ? chosen.audioIndex
-      : carried.audioIndex;
-  const wanted = chosen?.subtitle;
-  const usable =
-    wanted !== undefined &&
-    (wanted.kind !== "track" || has("SUBTITLE", wanted.index));
-  return {
-    tracks: { audioIndex, subtitles: usable ? wanted : carried.subtitles },
-    subtitleChosen: usable,
-  };
-}
-
-/** The subtitle stream index that shows under `carried` in `source`, or null for none. */
-function shownIndex(
-  carried: SubtitleCarry,
-  source: MediaSource,
-): number | null {
-  const wanted =
-    carried.kind === "track"
-      ? carried.index
-      : carried.kind === "serverDefault"
-        ? source.defaultSubtitleIndex
-        : null;
-  return source.streams.some((s) => s.kind === "SUBTITLE" && s.index === wanted)
-    ? wanted
-    : null;
-}
-
-/**
- * Whether a choice from the pickers is for what plays now: `stale` when it names another version, a stream this version
- * does not have or of another kind, or a version the item did not offer; `unchanged` when it is what already plays;
- * `go` otherwise.
- */
-function judge(
-  choice: TrackPickerChoice,
-  now: Effective,
-): "go" | "stale" | "unchanged" {
-  const here = now.source;
-  const has = (kind: "AUDIO" | "SUBTITLE", index: number): boolean =>
-    here.streams.some((s) => s.kind === kind && s.index === index);
-  // After a version choice the tracks are not known until it plays (they come from what is carried): nothing is
-  // "unchanged" then.
-  const same = (unchanged: boolean): "go" | "unchanged" =>
-    unchanged && !now.uncertain ? "unchanged" : "go";
-  switch (choice.kind) {
-    case "audio":
-      if (choice.sourceId.value !== here.id.value) return "stale";
-      if (!has("AUDIO", choice.index)) return "stale";
-      return same(choice.index === (now.audioIndex ?? here.defaultAudioIndex));
-    case "subtitle":
-      if (choice.sourceId.value !== here.id.value) return "stale";
-      if (!has("SUBTITLE", choice.index)) return "stale";
-      return same(choice.index === shownIndex(now.subtitle, here));
-    case "subtitleOff":
-      return same(
-        shownIndex(now.subtitle, here) === null &&
-          now.subtitle.kind !== "serverDefault",
-      );
-    case "subtitleServerDefault":
-      return same(now.subtitle.kind === "serverDefault");
-    case "version":
-      if (!now.sources.some((s) => s.id.value === choice.sourceId.value)) {
-        return "stale";
-      }
-      return choice.sourceId.value === here.id.value ? "unchanged" : "go";
-  }
-}
-
-/** What the programme on air is, with the viewer's earlier choice not yet played laid over it. */
-interface Effective {
-  readonly sources: readonly MediaSource[];
-  readonly source: MediaSource;
-  readonly audioIndex: number | null;
-  readonly subtitle: SubtitleCarry;
-  /** True when a version choice is pending: its tracks come from what is carried, so they are not known here. */
-  readonly uncertain: boolean;
-}
-
-function effectiveOf(
-  now: {
-    readonly sources: readonly MediaSource[];
-    readonly source: MediaSource;
-    readonly audioIndex: number | null;
-    readonly subtitle: SubtitleCarry;
-  },
-  own: {
-    readonly sourceId: MediaSourceId;
-    readonly audioIndex?: number;
-    readonly subtitle?: SubtitleCarry;
-  } | null,
-): Effective {
-  if (own === null) return { ...now, uncertain: false };
-  const source =
-    now.sources.find((s) => s.id.value === own.sourceId.value) ?? now.source;
-  if (source.id.value !== now.source.id.value) {
-    return {
-      sources: now.sources,
-      source,
-      audioIndex: own.audioIndex ?? null,
-      subtitle: own.subtitle ?? { kind: "serverDefault" },
-      uncertain: true,
-    };
-  }
-  return {
-    sources: now.sources,
-    source,
-    audioIndex: own.audioIndex ?? now.audioIndex,
-    subtitle: own.subtitle ?? now.subtitle,
-    // A choice with no track in it is a version choice (perhaps back to the version that played): the tracks come from what
-    // is carried when it plays, so they are not known here.
-    uncertain: own.audioIndex === undefined && own.subtitle === undefined,
-  };
-}
-
-/**
- * `choice` with the facts a keep depends on read from the stream it names in `source`: its language, whether it is text and
- * whether it is for the hard of hearing. The caller's values for those are not trusted. (`judge` has already found the
- * stream.)
- */
-function exactChoice(
-  choice: TrackPickerChoice,
-  source: MediaSource,
-): TrackPickerChoice {
-  if (choice.kind !== "audio" && choice.kind !== "subtitle") return choice;
-  const stream = source.streams.find((s) => s.index === choice.index);
-  if (stream === undefined) return choice;
-  const language = LanguageCodes.canonical(stream.language);
-  if (choice.kind === "audio") return { ...choice, language };
-  return {
-    ...choice,
-    language,
-    hearingImpaired: flagsOf(stream).sdh,
-    text: Codecs.isTextSubtitle(stream.codec),
-  };
-}
-
-/** The programme's choice with `choice` added: a version choice names no track, so it drops the track ones. */
-function choiceOf(
-  choice: TrackPickerChoice,
-  base: {
-    readonly item: ItemId;
-    readonly session: Session;
-    readonly sourceId: MediaSourceId;
-    readonly audioIndex?: number;
-    readonly subtitle?: SubtitleCarry;
-  },
-): {
-  readonly item: ItemId;
-  readonly session: Session;
-  readonly sourceId: MediaSourceId;
-  readonly audioIndex?: number;
-  readonly subtitle?: SubtitleCarry;
-} {
-  switch (choice.kind) {
-    case "audio":
-      return { ...base, audioIndex: choice.index };
-    case "subtitle":
-      return { ...base, subtitle: { kind: "track", index: choice.index } };
-    case "subtitleOff":
-      return { ...base, subtitle: { kind: "off" } };
-    case "subtitleServerDefault":
-      return { ...base, subtitle: { kind: "serverDefault" } };
-    case "version":
-      return {
-        item: base.item,
-        session: base.session,
-        sourceId: choice.sourceId,
-      };
   }
 }

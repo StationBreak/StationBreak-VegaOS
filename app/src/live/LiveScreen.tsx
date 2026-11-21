@@ -527,47 +527,52 @@ export function LiveScreen(props: LiveScreenProps) {
     [startAt, refreshDays],
   );
 
-  // A picker row chosen (#88): the source keeps it for the programme on air and on the device, and the stream is described
-  // again at the current position, as for a seek. Nothing is done in a state the keys would not act in.
+  // A picker row chosen (#88): the source applies it to the programme on air and the stream is described again at the
+  // current position, as for a seek, at once; the device keeps it in the background (`kept`). Nothing is done in a state the
+  // keys would not act in.
   const chooseTrack = useCallback(
-    async (choice: TrackPickerChoice): Promise<ChooseOutcome> => {
-      const source = latest.current.playback;
-      const idle = () =>
+    (choice: TrackPickerChoice): ChooseOutcome => {
+      const tracks = latest.current.playback.tracks;
+      const t = transport.current;
+      const idle =
         gate.current?.inBackground === true ||
         signingOut.current ||
         !mountedRef.current ||
         guideOpenRef.current;
-      if (source.choose === undefined || idle() || transport.current === null) {
-        return "ignored";
+      if (tracks === undefined || idle || t === null) {
+        return {
+          result: "ignored",
+          retuned: false,
+          kept: Promise.resolve(true),
+        };
       }
-      const token = tuneToken.current;
-      const result = await source.choose(choice);
-      if (result === "unchanged" || result === "stale") return result;
-      // The tune the choice was made on is over (a flip, the background, a sign-out): the choice still holds for its
-      // programme, and there is nothing to play it on now.
-      const t = transport.current;
-      if (tuneToken.current !== token || idle() || t === null) return result;
+      const chosen = tracks.choose(choice);
+      if (chosen.verdict !== "applied") {
+        return { result: chosen.verdict, retuned: false, kept: chosen.kept };
+      }
       const at = t.mediaAt(
         Date.now(),
         controller.current?.positionMs() ?? null,
       );
       applyTransport([{ kind: "seek", toMs: at }]);
-      return result;
+      return { result: "applied", retuned: true, kept: chosen.kept };
     },
     [applyTransport],
   );
 
   // What the picker UI calls (#88).
+  // Null while the screen is not mounted, and when the source has nothing to choose from.
+  const hasTracks = playback.tracks !== undefined;
   useEffect(() => {
-    if (trackChooser === undefined) return undefined;
+    if (trackChooser === undefined || !hasTracks) return undefined;
     trackChooser.current = {
-      playing: () => latest.current.playback.playing?.() ?? null,
+      playing: () => latest.current.playback.tracks?.playing() ?? null,
       choose: chooseTrack,
     };
     return () => {
       trackChooser.current = null;
     };
-  }, [trackChooser, chooseTrack]);
+  }, [trackChooser, hasTracks, chooseTrack]);
 
   // Plays what is on `number` now.
   const tune = useCallback(
