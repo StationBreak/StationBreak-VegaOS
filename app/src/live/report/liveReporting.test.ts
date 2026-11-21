@@ -250,6 +250,24 @@ describe("LiveReporting", () => {
       expect(rig.calls.filter((c) => c.kind === "played")).toEqual([]);
     });
 
+    it("a seek that failed and was tried again still counts the play after the second landing", async () => {
+      const { rig, live } = started(100_000);
+      await rig.at(30_000);
+      live.seeking(30_000);
+      await rig.at(31_000);
+      live.failed();
+      await rig.at(40_000);
+      live.seeking(null);
+      await rig.at(41_000);
+      // The screen's onPlaying: the play is reported first, then the landing.
+      live.playing();
+      live.seeked(0);
+      await rig.at(141_000);
+      live.leave();
+      await rig.at(142_000);
+      expect(rig.calls.filter((c) => c.kind === "played")).toHaveLength(1);
+    });
+
     it("pause, seek and resume with no open visit do nothing", async () => {
       const rig = new Rig();
       const live = new LiveReporting(rig.reporter);

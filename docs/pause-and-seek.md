@@ -23,6 +23,11 @@ watched-time ledger and nowhere else.
   the new place (the new player starts playing), where the reference stays paused. The reporter is told the truth (the
   resume is reported before the landing), and the transport's own "paused" state is the part that still disagrees.
 
+Known gaps in the reporting, all on the under-counting side (so they cannot mark an item played too early): a pause pressed
+before the first picture of a visit has played is dropped by the reporter (no open visit yet); a `Resumed` after a failed
+play takes its start position from the original tune, so a seek that failed and was retried counts from the retry's
+landing (tested), not from where the failed one was aimed.
+
 ## Not built
 
 - **For the design partner and Boss (UI):** Select while paused plays; the banner adds "Live" while behind; D-pad Left and

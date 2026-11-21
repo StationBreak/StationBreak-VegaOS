@@ -157,9 +157,9 @@ export function LiveScreen(props: LiveScreenProps) {
   const latest = useRef({ days, playback, describe, channel });
   latest.current = { ...latest.current, playback, describe, channel };
   const tuneToken = useRef(0);
-  // A seek the transport made that has not landed yet: where it was aimed, and whether the transport was paused (the new
-  // player plays either way). Reported to the reporter when the new picture plays (#87).
-  const pendingSeek = useRef<{ toMs: number; wasPaused: boolean } | null>(null);
+  // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when the new picture
+  // plays (#87).
+  const pendingSeek = useRef<number | null>(null);
   // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
   // equals `tuneToken`.
   const playerToken = useRef(-1);
@@ -229,12 +229,14 @@ export function LiveScreen(props: LiveScreenProps) {
       },
       onPlaying: () => {
         reporting.current?.playing();
-        // The picture of a seek is up: the pause (if there was one) is over, and watched time runs on from the landing.
+        // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
+        // a pause is over, as the new player plays whatever the transport believes, and watched time runs on from the
+        // landing.
         const seek = pendingSeek.current;
-        if (seek !== null) {
+        if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
-          if (seek.wasPaused) reporting.current?.unpaused();
-          reporting.current?.seeked(seek.toMs);
+          if (transport.current?.paused === true) reporting.current?.unpaused();
+          reporting.current?.seeked(seek);
         }
         setStatus({ kind: "playing" });
       },
@@ -478,10 +480,7 @@ export function LiveScreen(props: LiveScreenProps) {
             reporting.current?.seeking(
               controller.current?.positionMs() ?? null,
             );
-            pendingSeek.current = {
-              toMs: action.toMs,
-              wasPaused: transport.current?.paused === true,
-            };
+            pendingSeek.current = action.toMs;
             startAt(air, action.toMs, token);
             break;
           }

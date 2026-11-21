@@ -728,6 +728,31 @@ describe("LiveScreen", () => {
       );
     });
 
+    it("a pause pressed while the seek is still loading is also over when its picture plays", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      await rewind(pending);
+      press("playpause");
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(s.paused).toHaveBeenCalledTimes(1);
+      expect(s.unpaused).toHaveBeenCalledTimes(1);
+      expect(s.unpaused.mock.invocationCallOrder[0]).toBeLessThan(
+        s.seeked.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("the old player playing again while the seek's describe is in flight is not the landing", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      await rewind(pending);
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).not.toHaveBeenCalled();
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
     it("a seek whose describe fails never reports a landing, nor does a later tune's first play", async () => {
       const s = spies();
       const { pending } = await playing();
