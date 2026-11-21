@@ -33,13 +33,14 @@ play takes its start position from the original tune, so a seek that failed and 
 landing (tested), not from where the failed one was aimed; `seeked` uses the position the seek was aimed at, not the one
 the player really landed on (a segment's worth at most).
 
-Known gaps on the OVER-counting side, bounded and inherited from how a visit starts (a visit counts from the tune, or from
-the seek, to the first picture as if it were playing; the same baseline as a normal tune), none of which can reach the
-server except through the 90% mark-played rule: the seek-to-first-picture latency of a seek made before the first picture
-(seconds, longer on a slow server); a pause (the viewer's or the platform's) before the first picture has played, which the
-reporter drops because no visit is open (it counts the pause if the player only reports playing after it resumes). A fix
-for either needs the ledger to start at the first picture, which is a change to the shipped reporter's start rule, not to
-this wiring; left for Boss.
+Known gaps in how the ledger's coordinates are set, inherited from the shipped reporter: a visit starts counting when the
+first picture plays, from `block.offsetMs + (now - tunedAt)`. So (1) after a seek made before the first picture, the span
+starts ahead of the seek target by the seek-to-picture latency (seconds, longer on a slow server); and (2) a pause (the
+viewer's or the platform's) before the first picture has played is dropped by the reporter (no visit is open), and the
+paused minutes shift the span's start ahead by the pause length. In both cases the counted LENGTH is not affected; the
+span sits ahead of where the player really is, so a rewatch of the same media can be counted twice by that shift. Either
+could only reach the server through the 90% mark-played rule. A fix would have the ledger start from the player's real
+position at the first picture, a change to the reporter's start rule rather than to this wiring; left for Boss.
 
 ## Not built
 
