@@ -753,9 +753,13 @@ describe("LiveScreen", () => {
 
     it("the old player playing again while the seek's describe is in flight is not the landing", async () => {
       const s = spies();
+      const playingSpy = jest.spyOn(LiveReporting.prototype, "playing");
       const { pending } = await playing();
       await rewind(pending);
+      const playsBefore = playingSpy.mock.calls.length;
       act(() => controller().deps.onPlaying());
+      // The old player's play is not the new tune's first picture: it opens nothing and lands nothing.
+      expect(playingSpy.mock.calls.length).toBe(playsBefore);
       expect(s.seeked).not.toHaveBeenCalled();
       await act(async () => pending[1].answer(NEXT_TARGET));
       act(() => controller().deps.onPlaying());

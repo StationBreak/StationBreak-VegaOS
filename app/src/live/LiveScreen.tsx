@@ -235,7 +235,11 @@ export function LiveScreen(props: LiveScreenProps) {
         latest.current.playback.release?.();
       },
       onPlaying: () => {
-        reporting.current?.playing();
+        // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
+        // its first picture (#87).
+        if (playerToken.current === tuneToken.current) {
+          reporting.current?.playing();
+        }
         // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
         // a pause is over, as the new player plays whatever the transport believes, and watched time runs on from the
         // landing.

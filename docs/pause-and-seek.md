@@ -33,6 +33,14 @@ play takes its start position from the original tune, so a seek that failed and 
 landing (tested), not from where the failed one was aimed; `seeked` uses the position the seek was aimed at, not the one
 the player really landed on (a segment's worth at most).
 
+Known gaps on the OVER-counting side, bounded and inherited from how a visit starts (a visit counts from the tune, or from
+the seek, to the first picture as if it were playing; the same baseline as a normal tune), none of which can reach the
+server except through the 90% mark-played rule: the seek-to-first-picture latency of a seek made before the first picture
+(seconds, longer on a slow server); a pause (the viewer's or the platform's) before the first picture has played, which the
+reporter drops because no visit is open (it counts the pause if the player only reports playing after it resumes). A fix
+for either needs the ledger to start at the first picture, which is a change to the shipped reporter's start rule, not to
+this wiring; left for Boss.
+
 ## Not built
 
 - **For the design partner and Boss (UI):** Select while paused plays; the banner adds "Live" while behind; D-pad Left and
