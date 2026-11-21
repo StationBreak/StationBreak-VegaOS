@@ -9,7 +9,13 @@ import type {
 import { CollectionNames } from "../../../model/types";
 import { evaluatePool } from "../../poolEvaluator";
 import { SERVER } from "../../../testing/catalogFixtures";
-import { collection, idOf, movie, snapshot } from "../../../testing/snapshots";
+import {
+  collection,
+  idOf,
+  movie,
+  rules,
+  snapshot,
+} from "../../../testing/snapshots";
 import { fnv1a64 } from "../../../primitives/fnv1a64";
 import { KIDS_GENRES } from "../../kidHold";
 import { NO_EXTRAS, type Source } from "../../../rules/types";
@@ -37,6 +43,22 @@ const animeOnlyKeys = new Set([
 ]);
 
 const HEX = 16;
+
+// Catalog 7 (#994, #997, #998, #1000): TVDb / OMDb spellings, allowed per recipe and nowhere else.
+const EXEMPT_AT_7: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["starport", new Set(["Sci-Fi"])],
+  ["one-season-only", new Set(["Mini-Series"])],
+  ["life-stories", new Set(["Biography"])],
+  ["game-night", new Set(["Game Show"])],
+  ["couch-talk", new Set(["Talk Show"])],
+  ["sideline", new Set(["Sport"])],
+  ["open-road", new Set(["Travel"])],
+  ["simmer", new Set(["Food"])],
+  ["fixer-hour", new Set(["Home and Garden"])],
+  ["curtain-call", new Set(["Musical"])],
+  ["noir-nights", new Set(["Film-Noir"])],
+  ["kung-fu-theater", new Set(["Martial Arts"])],
+]);
 
 // Catalog 6 (#591): Small Sleuths' ceiling drops from PG to TV-Y7 (still kid-safe), and Little Farm takes the preschool
 // genres. The guards of catalog 3 against catalog 2 allow exactly these.
@@ -230,6 +252,12 @@ const STUDIO_PINS: ReadonlyMap<string, string> = new Map([
   ["kung-fu-theater", "8 C C C C C C C C 1dab6d9025dc0aa9"],
   ["rubber-suit-theatre", "3 W C C f6f880740abb9213"],
   ["tea-time", "11 P W C P W P C C C C C db89332bceb39108"],
+  // Catalog 7 (#999): the World recipes rebuilt on studios; Whodunit Isles shares Tea Time's set.
+  ["whodunit-isles", "11 P W C P W P C C C C C db89332bceb39108"],
+  ["continental-drift", "8 C C C C C C C C 166a74a0283f0a2e"],
+  ["seoul-sundays", "5 W W W W W 789ba92813c20086"],
+  ["masala-hour", "3 C C C 9c382452ff7eb8ee"],
+  ["telenovela-tonight", "4 C C C C 95e97009de92c3a6"],
   ["cartoons-after-dark", "5 C C E E P 56928bf9033f4b0f"],
 ]);
 
@@ -246,7 +274,10 @@ describe("CatalogV3", () => {
         expect({
           key: r.key,
           name,
-          ok: TMDB_GENRES.has(name) || SCRAPER_GENRES.has(name),
+          ok:
+            TMDB_GENRES.has(name) ||
+            SCRAPER_GENRES.has(name) ||
+            (EXEMPT_AT_7.get(r.key)?.has(name) ?? false),
         }).toEqual({ key: r.key, name, ok: true });
       }
     }
@@ -381,6 +412,7 @@ describe("CatalogV3", () => {
       "Drama",
       "Fantasy",
       "History",
+      "Martial Arts",
     ]);
     expect(kungFu?.notGenres).toEqual(["Science Fiction", "Sci-Fi"]);
     expect(recipe("deep-space-drift").filters?.genres).toEqual([
@@ -525,6 +557,23 @@ describe("CatalogV3", () => {
         .map((r): [string, string] => [r.key, anchorPin(r)]),
     );
     expect(actual).toEqual(ANCHOR_PINS);
+  });
+
+  // #998: a title whose only genre is Martial Arts (TVDb) reaches Kung Fu Theater; the filter must not drop it.
+  it("aMartialArtsOnlyTitleLandsOnKungFuTheater", () => {
+    const kungFu = recipe("kung-fu-theater");
+    const only = movie(idOf(1), { genres: ["Martial Arts"] });
+    const withFamily = movie(idOf(2), { genres: ["Martial Arts", "Family"] });
+    const comedy = movie(idOf(3), { genres: ["Comedy"] });
+    const kungFuRules = rules([...kungFu.sources], {
+      filters: kungFu.filters,
+      formatVersion: 3,
+    });
+    const pool = evaluatePool(
+      kungFuRules,
+      snapshot({ items: [only, withFamily, comedy] }),
+    );
+    expect(pool.items.map((it) => it.id)).toEqual([idOf(1), idOf(2)]);
   });
 
   it("theThemeStudiosArePinnedPerRecipe", () => {
