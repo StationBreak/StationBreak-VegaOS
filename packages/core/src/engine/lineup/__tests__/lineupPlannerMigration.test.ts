@@ -421,9 +421,20 @@ describe("LineupPlanner migration", () => {
       .filter((n): n is number => n !== null);
     expect(numbers.length).toBe(new Set(numbers).size);
     const byId = new Map(next.channels.map((c) => [c.id.value, c] as const));
+    const retiredSeen = new Set<string>();
     for (const old of lineup.channels) {
       const now = byId.get(old.id.value) as LineupChannel;
       expect(channelNumber(now)).toBe(channelNumber(old));
+      // A retired recipe (catalog 9, #995) leaves as a custom channel: same ID, number and rules, nothing else.
+      const key = old.id.value.slice(old.id.value.indexOf(":") + 1);
+      if (
+        old.source.kind === "starter" &&
+        StarterCatalog.retiredKeys.has(key)
+      ) {
+        expect(now.source).toEqual(customSource(old.source.rules));
+        retiredSeen.add(key);
+        continue;
+      }
       if (old.source.kind !== "starter") continue;
       const source = old.source;
       expect(starterOf(now).rules.seed).toBe(source.rules.seed);
@@ -433,6 +444,7 @@ describe("LineupPlanner migration", () => {
       // Catalog 3's rules: programmed, from the boundary for one on the air.
       expect(orderingMode(starterOf(now).rules)).toBe("curated");
     }
+    expect(retiredSeen).toEqual(StarterCatalog.retiredKeys);
   });
 
   // A starter of a file before version 2 that the planner put on (in the old top) is untouched: the selection decides

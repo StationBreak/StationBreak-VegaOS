@@ -221,14 +221,8 @@ describe("KidStatus", () => {
       expect(policyOfRecipe(recipe(key))).toBe(POOL_GROWN_UP);
       expect(StarterCatalog.EVER_KID_SAFE_KEYS.has(key)).toBe(true);
     }
-    // The Kids band, and the three kids recipes kept outside it by number (until #995 and #996).
-    for (const key of [
-      "little-farm",
-      "small-sleuths",
-      "lights-out",
-      "tall-tales-club",
-      "tiny-chefs",
-    ]) {
+    // The Kids band, and Tiny Chefs, kept outside it by number (until #996).
+    for (const key of ["little-farm", "small-sleuths", "tiny-chefs"]) {
       expect({ key, kid: isKidRecipe(recipe(key)) }).toEqual({
         key,
         kid: true,
@@ -254,6 +248,8 @@ describe("KidStatus", () => {
     expect(isKidChannel(keyed("prime-time-pals", 60))).toBe(false);
     expect(isKidChannel(keyed("little-farm", 2))).toBe(true);
     // Kept outside the Kids band by number, still kids-only.
+    expect(isKidChannel(keyed("tiny-chefs", 80))).toBe(true);
+    // Retired at catalog 9 (#995): a stored copy is still a kid channel by key, whatever its number.
     expect(isKidChannel(keyed("tall-tales-club", 72))).toBe(true);
     expect(isKidChannel(keyed("lights-out", 44))).toBe(true);
     expect(isKidChannel(channel(20, customSource(rulesOf("alpha"))))).toBe(
@@ -262,5 +258,28 @@ describe("KidStatus", () => {
     expect(isKidChannel(channel(40, customSource(rulesOf("alpha"))))).toBe(
       false,
     );
+  });
+
+  // Catalog 9 retires Lights Out and Tall Tales Club (#995). A stored copy is still a kids-only channel by key.
+  it("aRetiredKidKeyKeepsItsKidHold", () => {
+    const keyed = (key: string, number: number) =>
+      channel(
+        number,
+        starterSource({
+          recipeKey: key,
+          edited: false,
+          rules: rulesOf("alpha"),
+        }),
+      );
+    for (const [key, number] of [
+      ["lights-out", 44],
+      ["tall-tales-club", 72],
+    ] as const) {
+      expect(StarterCatalog.recipe(key)).toBeNull();
+      expect({ key, policy: basePolicyOf(keyed(key, number)) }).toEqual({
+        key,
+        policy: POOL_KIDS_ONLY,
+      });
+    }
   });
 });

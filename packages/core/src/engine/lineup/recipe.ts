@@ -68,13 +68,10 @@ function withinLimit(rating: string | null, limit: string): boolean {
 }
 
 /**
- * Kid recipes numbered outside the Kids band: Lights Out, Tall Tales Club and Tiny Chefs keep their numbers (44, 72, 80)
- * until #995 and #996 merge or cut them, so by number they sit in the Family and Teen bands. They are still kid recipes
- * (kids-only, a kid ceiling). Delete this set with those recipes.
+ * Kid recipes numbered outside the Kids band: Tiny Chefs keeps its number (80) until #996 cuts it, so by number it sits in
+ * the Teen band. It is still a kid recipe (kids-only, a kid ceiling). Delete this set with that recipe.
  */
 export const KIDS_NUMBERED_OUTSIDE_BAND: ReadonlySet<string> = new Set([
-  "lights-out",
-  "tall-tales-club",
   "tiny-chefs",
 ]);
 
@@ -125,7 +122,7 @@ export interface Recipe {
   readonly filters: Filters | null;
   readonly theme: Theme | null;
   readonly qualifyingBar: QualifyingBar;
-  /** True for a kids-only recipe: the Kids band, or one of the three kept outside it for now. */
+  /** True for a kids-only recipe: the Kids band, or Tiny Chefs, kept outside it for now. */
   readonly kidSafe: boolean;
   /** True when the channel is programmed: its order is curated. */
   readonly curated: boolean;
