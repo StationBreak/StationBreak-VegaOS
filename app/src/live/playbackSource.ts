@@ -1,3 +1,4 @@
+import type { PlayingTracks, TrackPickerChoice } from "@stationbreak/core";
 import type { ReportFacts } from "./report/liveReporting";
 // What the player is told to play for a programme. The one seam between "which item, how far in" (the schedule) and
 // "which bytes" (a test stream, or the server). No React or Vega imports.
@@ -39,6 +40,38 @@ export type PlaybackTarget =
     }
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
+/**
+ * What a choice from the pickers came to: `applied` (it plays from the next `describe`, and its language or version is
+ * being kept on the device), `unchanged` (it is what already plays: nothing to do), `stale` (the row was built from an old
+ * render: it names a version or a stream that is not what plays now, so the pickers should be rebuilt from `playing()`),
+ * or `busy` (nothing is chosen on right now: a stream is being described, or there is none: not a stale row, so nothing
+ * to rebuild, and the choice can be made again when something plays).
+ */
+export type ChooseVerdict = "applied" | "unchanged" | "stale" | "busy";
+
+/**
+ * A choice's verdict, at once, and whether the device kept it. The choice applies (and the caller re-describes) without
+ * waiting for the device to write it: `kept` settles later, true when the device kept it for the next programme (or there
+ * was nothing to keep, or no store) and false when it could not (the choice still plays for this programme). It never
+ * rejects and settles within a few seconds.
+ */
+export interface Chosen {
+  readonly verdict: ChooseVerdict;
+  readonly kept: Promise<boolean>;
+}
+
+/** What a source offers the pickers: what plays now, and choosing a row. Both or neither (a source has `tracks` or not). */
+export interface TrackChoosing {
+  /** What plays now, for the Audio / Subtitles / Version pickers (`trackPickers`); null when nothing does. */
+  playing(): PlayingTracks | null;
+  /**
+   * Chooses a row of a picker for the programme on air (#88): the exact track or version applies to the next `describe` of
+   * this item, and its language or version is kept on the device for the next programme. Never written to the server. The
+   * caller re-describes at the current position to make it play.
+   */
+  choose(choice: TrackPickerChoice): Chosen;
+}
+
 export interface PlaybackSource {
   /**
    * What to play for `itemId`, starting `offsetMs` into it. A later `describe`, or a `release`, overtakes one still in
@@ -60,4 +93,6 @@ export interface PlaybackSource {
    * and restart the tune itself. Never throws.
    */
   release?(): void;
+  /** The pickers' side of the source (#88); absent for a source with no versions or tracks to choose from. */
+  readonly tracks?: TrackChoosing;
 }

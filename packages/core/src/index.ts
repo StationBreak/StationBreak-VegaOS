@@ -74,5 +74,7 @@ export * from "./model/languageCodes";
 export * from "./model/trackFlags";
 export * from "./model/libraryAccount";
 export * from "./tracks/trackChoiceStore";
+// The in-memory store for tests, beside the port it stands in for (as InMemorySecretStore is).
+export * from "./testing/inMemoryTrackChoiceStore";
 export * from "./tracks/trackCarry";
 export * from "./tracks/trackPickers";

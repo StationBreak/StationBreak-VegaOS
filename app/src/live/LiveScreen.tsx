@@ -16,6 +16,7 @@ import {
   KeplerVideoSurfaceView,
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
+import type { TrackPickerChoice } from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
@@ -55,6 +56,7 @@ import {
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
 import { AudioFocusPolicy } from "./audioFocus";
 import { BackgroundGate } from "./backgroundGate";
+import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import { watchBackground } from "./watchBackground";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
@@ -87,6 +89,11 @@ export interface LiveScreenProps {
   readonly testStream?: boolean;
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
+  /**
+   * Filled with what the picker UI calls (#88): what plays now, and choosing a picker row. Null while the screen is not
+   * mounted. Absent: nothing is offered.
+   */
+  readonly trackChooser?: { current: TrackChooser | null };
 }
 
 /** How long a sign-out waits for the final playback report before going ahead without it. */
@@ -137,6 +144,7 @@ export function LiveScreen(props: LiveScreenProps) {
     onChannels,
     onDebugResults,
     testStream,
+    trackChooser,
   } = props;
   const { describe } = run;
   // Today's days, replaced by the days for the moment once the planned day is over (`refreshDays`).
@@ -518,6 +526,53 @@ export function LiveScreen(props: LiveScreenProps) {
     },
     [startAt, refreshDays],
   );
+
+  // A picker row chosen (#88): the source applies it to the programme on air and the stream is described again at the
+  // current position, as for a seek, at once; the device keeps it in the background (`kept`). Nothing is done in a state the
+  // keys would not act in.
+  const chooseTrack = useCallback(
+    (choice: TrackPickerChoice): ChooseOutcome => {
+      const tracks = latest.current.playback.tracks;
+      const t = transport.current;
+      const idle =
+        gate.current?.inBackground === true ||
+        signingOut.current ||
+        !mountedRef.current ||
+        guideOpenRef.current;
+      if (tracks === undefined || idle || t === null) {
+        return {
+          result: "ignored",
+          retuned: false,
+          kept: Promise.resolve(true),
+        };
+      }
+      const chosen = tracks.choose(choice);
+      if (chosen.verdict !== "applied") {
+        return { result: chosen.verdict, retuned: false, kept: chosen.kept };
+      }
+      const at = t.mediaAt(
+        Date.now(),
+        controller.current?.positionMs() ?? null,
+      );
+      applyTransport([{ kind: "seek", toMs: at }]);
+      return { result: "applied", retuned: true, kept: chosen.kept };
+    },
+    [applyTransport],
+  );
+
+  // What the picker UI calls (#88).
+  // Null while the screen is not mounted, and when the source has nothing to choose from.
+  const hasTracks = playback.tracks !== undefined;
+  useEffect(() => {
+    if (trackChooser === undefined || !hasTracks) return undefined;
+    trackChooser.current = {
+      playing: () => latest.current.playback.tracks?.playing() ?? null,
+      choose: chooseTrack,
+    };
+    return () => {
+      trackChooser.current = null;
+    };
+  }, [trackChooser, hasTracks, chooseTrack]);
 
   // Plays what is on `number` now.
   const tune = useCallback(

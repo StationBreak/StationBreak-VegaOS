@@ -7,6 +7,13 @@ import type { LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
+import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
+import type { ChooseVerdict } from "./playbackSource";
+import {
+  mediaSourceId,
+  type PlayingTracks,
+  type TrackPickerChoice,
+} from "@stationbreak/core";
 import { SETTLE_MS } from "./liveTimings";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 
@@ -126,7 +133,7 @@ function fakePlayback() {
   }[] = [];
   const source = {
     describe: jest.fn(
-      (id: string) =>
+      (id: string, _offsetMs?: number) =>
         new Promise<PlaybackTarget>((answer, reject) =>
           pending.push({
             id,
@@ -966,6 +973,202 @@ describe("LiveScreen", () => {
       });
       expect(controller().stop).not.toHaveBeenCalled();
       expect(source.release).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("choosing a track, a subtitle or a version (#88)", () => {
+    const PLAYING = {
+      sources: [],
+      sourceId: mediaSourceId("src00001"),
+      audioIndex: null,
+      subtitle: { kind: "off" },
+      transcoding: true,
+    } as unknown as PlayingTracks;
+    const CHOICE: TrackPickerChoice = { kind: "subtitleOff" };
+
+    /** A source that can be chosen on: its verdict, and when the device has kept it, are the test's. */
+    function choosable(
+      verdict: ChooseVerdict = "applied",
+      kept: Promise<boolean> = Promise.resolve(true),
+    ) {
+      const base = fakePlayback();
+      const tracks = {
+        playing: jest.fn(() => PLAYING),
+        choose: jest.fn(() => ({ verdict, kept })),
+      };
+      const source = Object.assign(base.source, { tracks });
+      return { ...base, source, tracks };
+    }
+    const chooserRef: { current: TrackChooser | null } = { current: null };
+    const mountChoosing = (source: PlaybackSource) => {
+      chooserRef.current = null;
+      mount(source, { trackChooser: chooserRef });
+    };
+
+    it("hands the picker UI what plays now, and nothing once the screen has gone", async () => {
+      const { source, pending } = choosable();
+      mountChoosing(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(chooserRef.current?.playing()).toBe(PLAYING);
+      act(() => mounted?.unmount());
+      mounted = null;
+      expect(chooserRef.current).toBeNull();
+    });
+
+    it("a source with nothing to choose from leaves the chooser null", async () => {
+      const { source, pending } = fakePlayback();
+      mountChoosing(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(chooserRef.current).toBeNull();
+    });
+
+    it("a choice that applies describes the same item again at the current position at once, and plays it", async () => {
+      const { source, pending, tracks } = choosable("applied");
+      mountChoosing(source);
+      await act(async () => pending[0].answer(TARGET));
+      let outcome: ChooseOutcome | undefined;
+      act(() => {
+        outcome = chooserRef.current?.choose(CHOICE);
+      });
+      expect(outcome?.result).toBe("applied");
+      expect(outcome?.retuned).toBe(true);
+      expect(tracks.choose).toHaveBeenCalledWith(CHOICE);
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      // The same place in the item, not the opening of it.
+      const [first, again] = source.describe.mock.calls;
+      expect(again[1]).toBe(first[1]);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+    });
+
+    it("does not wait for the device: it plays while the save is still pending, and `kept` says how it went later", async () => {
+      let keep!: (saved: boolean) => void;
+      const device = new Promise<boolean>((resolve) => {
+        keep = resolve;
+      });
+      const { source, pending } = choosable("applied", device);
+      mountChoosing(source);
+      await act(async () => pending[0].answer(TARGET));
+      let outcome: ChooseOutcome | undefined;
+      act(() => {
+        outcome = chooserRef.current?.choose(CHOICE);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      let saved: boolean | null = null;
+      void outcome?.kept.then((value) => {
+        saved = value;
+      });
+      await act(async () => undefined);
+      expect(saved).toBeNull();
+      await act(async () => {
+        keep(false);
+      });
+      expect(saved).toBe(false);
+    });
+
+    it("what is already playing, a stale row and a busy source describe nothing again, and say which", async () => {
+      for (const verdict of ["unchanged", "stale", "busy"] as const) {
+        const { source, pending } = choosable(verdict);
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        let outcome: ChooseOutcome | undefined;
+        act(() => {
+          outcome = chooserRef.current?.choose(CHOICE);
+        });
+        expect(outcome?.result).toBe(verdict);
+        expect(outcome?.retuned).toBe(false);
+        expect(pending.map((p) => p.id)).toEqual(["a"]);
+        act(() => mounted?.unmount());
+        mounted = null;
+      }
+    });
+
+    it("does nothing, and asks the source nothing, while the app is away", async () => {
+      const { source, pending, tracks } = choosable();
+      mountChoosing(source);
+      await act(async () => pending[0].answer(TARGET));
+      app.send("background");
+      let outcome: ChooseOutcome | undefined;
+      act(() => {
+        outcome = chooserRef.current?.choose(CHOICE);
+      });
+      expect(outcome?.result).toBe("ignored");
+      expect(outcome?.retuned).toBe(false);
+      expect(tracks.choose).not.toHaveBeenCalled();
+    });
+
+    it("does nothing while the guide is open, or while a sign-out finishes", async () => {
+      let pressBack: () => boolean = () => false;
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_event, handler) => {
+          pressBack = handler as () => boolean;
+          return { remove: jest.fn() } as unknown as ReturnType<
+            typeof BackHandler.addEventListener
+          >;
+        });
+      const { source, pending, tracks } = choosable();
+      chooserRef.current = null;
+      mount(source, { trackChooser: chooserRef, onSignOut: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        pressBack();
+      });
+      let outcome: ChooseOutcome | undefined;
+      act(() => {
+        outcome = chooserRef.current?.choose(CHOICE);
+      });
+      expect(outcome?.result).toBe("ignored");
+      // The guide's sign-out begins: a choice made meanwhile is not acted on either.
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      act(() => {
+        outcome = chooserRef.current?.choose(CHOICE);
+      });
+      expect(outcome?.result).toBe("ignored");
+      expect(tracks.choose).not.toHaveBeenCalled();
+    });
+
+    describe("the re-describe is a seek as far as reporting and the screen go", () => {
+      it("reports the seek's start at once and its landing when the new picture plays, at the place it was described from", async () => {
+        const seeking = jest.spyOn(LiveReporting.prototype, "seeking");
+        const seeked = jest.spyOn(LiveReporting.prototype, "seeked");
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        expect(seeking).toHaveBeenCalledTimes(1);
+        const toMs = seeking.mock.calls[0][1];
+        expect(source.describe.mock.calls[1][1]).toBe(toMs);
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        expect(seeked).not.toHaveBeenCalled();
+        act(() => controller().deps.onPlaying());
+        expect(seeked).toHaveBeenCalledWith(toMs);
+      });
+
+      it("a choice made while paused plays from the new describe and reports the resume, as a seek does", async () => {
+        const unpaused = jest.spyOn(LiveReporting.prototype, "unpaused");
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() =>
+          mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 0 }),
+        );
+        act(() =>
+          mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 1 }),
+        );
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        act(() => controller().deps.onPlaying());
+        expect(unpaused).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });
