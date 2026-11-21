@@ -13,6 +13,8 @@ const facts = (runtime: number | null = 45 * 60_000): ReportFacts => ({
   runtime,
 });
 
+const last = <T>(items: T[]): T => items[items.length - 1];
+
 beforeEach(() => {
   jest.useFakeTimers({ now: 0 });
 });
@@ -153,5 +155,148 @@ describe("LiveReporting", () => {
     none.playing();
     none.failed();
     none.close();
+  });
+
+  describe("pause and seek (#87, ADR-0021)", () => {
+    /** A started visit on an item of `runtime`, playing from 0 at time 0. */
+    function started(runtime: number | null = 45 * 60_000) {
+      const rig = new Rig();
+      const live = new LiveReporting(rig.reporter);
+      live.start();
+      live.tuned(7, 0, ITEM, 0);
+      live.described(facts(runtime));
+      live.playing();
+      return { rig, live };
+    }
+
+    it("a pause is reported as paused check-ins at the safe position, never the real one", async () => {
+      const { rig, live } = started();
+      await rig.at(30_000);
+      live.paused(987_654);
+      await rig.at(60_000);
+      await rig.at(90_000);
+      const progress = rig.calls.filter((c) => c.kind === "progress");
+      expect(progress.map((c) => c.paused)).toEqual([true, true]);
+      // The player's position (987654) goes to the ledger only: the server is told the safe position (0 here).
+      expect(progress.map((c) => c.posMs)).toEqual([0, 0]);
+      expect(rig.calls.map((c) => c.posMs)).not.toContain(987_654);
+    });
+
+    it("after pauseReportMax the check-ins go silent, and a play sends a fresh Start", async () => {
+      const { rig, live } = started();
+      await rig.at(30_000);
+      live.paused(null);
+      for (let t = 60_000; t <= 360_000; t += 30_000) await rig.at(t);
+      const before = rig.calls.length;
+      await rig.at(420_000);
+      expect(rig.calls.length).toBe(before);
+      live.unpaused();
+      await rig.at(421_000);
+      expect(rig.kinds().filter((k) => k === "start")).toHaveLength(2);
+      await rig.at(450_000);
+      expect(last(rig.calls).paused).toBe(false);
+    });
+
+    it("paused time is not watched time: a long pause does not mark the item played", async () => {
+      const { rig, live } = started(100_000);
+      await rig.at(30_000);
+      live.paused(30_000);
+      await rig.at(400_000);
+      live.leave();
+      await rig.at(401_000);
+      expect(rig.kinds()).not.toContain("played");
+    });
+
+    it("the same minutes unpaused do count (the control for the pause test)", async () => {
+      const { rig, live } = started(100_000);
+      await rig.at(400_000);
+      live.leave();
+      await rig.at(401_000);
+      expect(rig.kinds()).toContain("played");
+    });
+
+    it("a seek that never lands counts nothing for the gap", async () => {
+      const { rig, live } = started(100_000);
+      await rig.at(30_000);
+      live.seeking(30_000, 0);
+      await rig.at(300_000);
+      live.leave();
+      await rig.at(301_000);
+      expect(rig.kinds()).not.toContain("played");
+    });
+
+    it("the time after a seek counts from where it landed, and a rewatch is not counted twice", async () => {
+      const { rig, live } = started(100_000);
+      await rig.at(30_000);
+      live.seeking(30_000, 0);
+      await rig.at(31_000);
+      live.seeked(0);
+      await rig.at(126_000);
+      live.leave();
+      await rig.at(127_000);
+      // 0 to 30 s, then back to 0 and 95 s more: the union is 95 s of a 100 s item, over the 90% line (not 125 s).
+      expect(rig.calls.filter((c) => c.kind === "played")).toHaveLength(1);
+    });
+
+    it("a seek that lands only up to 60 s after going back does not reach the 90% line", async () => {
+      const { rig, live } = started(100_000);
+      await rig.at(30_000);
+      live.seeking(30_000, 0);
+      await rig.at(31_000);
+      live.seeked(0);
+      await rig.at(91_000);
+      live.leave();
+      await rig.at(92_000);
+      expect(rig.calls.filter((c) => c.kind === "played")).toEqual([]);
+    });
+
+    it("a seek that failed and was tried again still counts the play after the second landing", async () => {
+      const { rig, live } = started(100_000);
+      await rig.at(30_000);
+      live.seeking(30_000, 0);
+      await rig.at(31_000);
+      live.failed();
+      await rig.at(40_000);
+      live.seeking(null, 0);
+      await rig.at(41_000);
+      // The screen's onPlaying: the play is reported first, then the landing.
+      live.playing();
+      live.seeked(0);
+      await rig.at(141_000);
+      live.leave();
+      await rig.at(142_000);
+      expect(rig.calls.filter((c) => c.kind === "played")).toHaveLength(1);
+    });
+
+    it("a seek made before the first picture moves where the block counts from, so the ledger is in the player's coordinates", async () => {
+      const rig = new Rig();
+      const live = new LiveReporting(rig.reporter);
+      live.start();
+      live.tuned(7, 0, ITEM, 0);
+      live.described(facts());
+      await rig.at(5_000);
+      // No picture yet, so no visit is open: the seek is aimed at 60 s of the item.
+      live.seeking(null, 60_000);
+      await rig.at(6_000);
+      live.playing();
+      live.seeked(60_000);
+      await rig.at(16_000);
+      const spans = rig.reporter.snapshot()?.spans ?? [];
+      expect(spans).toHaveLength(1);
+      expect(spans[0].startMs).toBeGreaterThanOrEqual(60_000);
+      expect(spans[0].endMs).toBeLessThanOrEqual(71_000);
+    });
+
+    it("pause, seek and resume with no open visit do nothing", async () => {
+      const rig = new Rig();
+      const live = new LiveReporting(rig.reporter);
+      live.start();
+      live.paused(null);
+      live.seeking(null, 0);
+      live.seeked(0);
+      live.unpaused();
+      await rig.at(100_000);
+      expect(rig.kinds()).toEqual([]);
+    });
   });
 });

@@ -13,6 +13,11 @@ export class Visiting {
 
   constructor(private readonly reporter: PlaybackReporter | null) {}
 
+  /** True once the picture has played: before that nothing is open, and a pause or seek has nothing to act on. */
+  get isOpen(): boolean {
+    return this.open;
+  }
+
   /** The visit begins, or (after a failed play) goes on: the time between the failure and now was not watched. */
   playing(fromMs: number, visit: (reporter: PlaybackReporter) => void): void {
     const r = this.reporter;

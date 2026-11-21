@@ -23,8 +23,8 @@ export interface ReportFacts {
 interface Block {
   readonly key: AiringKey;
   readonly item: ItemId;
-  readonly offsetMs: number;
-  readonly tunedAt: number;
+  offsetMs: number;
+  tunedAt: number;
   facts: ReportFacts | null;
 }
 
@@ -105,6 +105,41 @@ export class LiveReporting {
         fromMs,
       ),
     );
+  }
+
+  /**
+   * The viewer paused (#87, ADR-0021). Check-ins say so for `pauseReportMax`, then go silent; the time is not watched
+   * time. `positionMs` is the player's position, for the watched-time ledger only: the server is only ever told the safe
+   * position (ADR-0018).
+   */
+  paused(positionMs: number | null): void {
+    this.visiting.paused(positionMs);
+  }
+
+  /** The viewer played on after a pause: after the silence a fresh Playing goes out. */
+  unpaused(): void {
+    this.visiting.unpaused();
+  }
+
+  /**
+   * A seek aimed at `toMs` began from `positionMs` (the player's, when known): the time until `seeked` is not watched
+   * time. Before the first picture has played there is no visit to act on, so the seek moves where the block counts from
+   * instead: the picture then plays from `toMs`, not from the schedule's position.
+   */
+  seeking(positionMs: number | null, toMs: number): void {
+    if (!this.visiting.isOpen) {
+      if (this.block !== null) {
+        this.block.offsetMs = Math.max(0, toMs);
+        this.block.tunedAt = this.now();
+      }
+      return;
+    }
+    this.visiting.seeking(positionMs);
+  }
+
+  /** The seek landed at media position `toMs`: watched time runs on from there. */
+  seeked(toMs: number): void {
+    this.visiting.seeked(toMs);
   }
 
   /** The play failed: the time until it plays again is not watched time. */

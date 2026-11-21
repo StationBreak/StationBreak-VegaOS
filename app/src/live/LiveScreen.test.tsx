@@ -56,10 +56,13 @@ jest.mock("../guide/Guide", () => ({ Guide: () => null }));
 const mockControllers: {
   start: jest.Mock;
   stop: jest.Mock;
+  pause: jest.Mock;
+  resume: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
     onError: (kind: string) => void;
     onAudioFocus: (event: string) => void;
+    onPlaying: () => void;
   };
 }[] = [];
 jest.mock("./player/playerController", () => ({
@@ -76,10 +79,12 @@ jest.mock("./player/playerController", () => ({
     deps: {
       onError: (kind: string) => void;
       onAudioFocus: (event: string) => void;
+      onPlaying: () => void;
     };
     constructor(deps: {
       onError: (kind: string) => void;
       onAudioFocus: (event: string) => void;
+      onPlaying: () => void;
     }) {
       this.deps = deps;
       mockControllers.push(this);
@@ -651,6 +656,144 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onError("stream"));
       expect(controller().stop.mock.calls.length).toBe(stopsBefore);
       expect(source.release).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("pause and seek reach the reporter (#87)", () => {
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    const spies = () => ({
+      paused: jest.spyOn(LiveReporting.prototype, "paused"),
+      unpaused: jest.spyOn(LiveReporting.prototype, "unpaused"),
+      seeking: jest.spyOn(LiveReporting.prototype, "seeking"),
+      seeked: jest.spyOn(LiveReporting.prototype, "seeked"),
+    });
+    async function playing() {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      return { source, pending };
+    }
+    async function rewind(pending: { id: string }[]) {
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+    }
+
+    it("Play/Pause reports the pause, with the player's position for the ledger, and then the resume", async () => {
+      const s = spies();
+      await playing();
+      press("playpause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      expect(s.paused).toHaveBeenCalledTimes(1);
+      expect(s.paused).toHaveBeenCalledWith(null);
+      expect(s.unpaused).not.toHaveBeenCalled();
+      press("playpause");
+      expect(controller().resume).toHaveBeenCalledTimes(1);
+      expect(s.unpaused).toHaveBeenCalledTimes(1);
+    });
+
+    it("a platform audio focus pause is a pause for the ledger, so the paused minutes are not watched time", async () => {
+      const s = spies();
+      await playing();
+      act(() => controller().deps.onAudioFocus("paused"));
+      expect(s.paused).toHaveBeenCalledTimes(1);
+      act(() => controller().deps.onAudioFocus("lost"));
+      expect(s.paused).toHaveBeenCalledTimes(1);
+    });
+
+    it("a seek reports its start at once and its landing when the new picture plays, at the seek's target", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      await rewind(pending);
+      expect(s.seeking).toHaveBeenCalledTimes(1);
+      expect(s.seeked).not.toHaveBeenCalled();
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(s.seeked).not.toHaveBeenCalled();
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+      expect(typeof s.seeked.mock.calls[0][0]).toBe("number");
+      // Only once: a later play (a retry) is not another landing.
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
+    it("a seek made while paused reports the resume too, since the new player plays", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      press("playpause");
+      await rewind(pending);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(s.unpaused).toHaveBeenCalledTimes(1);
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+      expect(s.unpaused.mock.invocationCallOrder[0]).toBeLessThan(
+        s.seeked.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("a pause pressed while the seek is still loading is also over when its picture plays", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      await rewind(pending);
+      press("playpause");
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(s.paused).toHaveBeenCalledTimes(1);
+      expect(s.unpaused).toHaveBeenCalledTimes(1);
+      expect(s.unpaused.mock.invocationCallOrder[0]).toBeLessThan(
+        s.seeked.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("the old player playing again while the seek's describe is in flight is not the landing", async () => {
+      const s = spies();
+      const playingSpy = jest.spyOn(LiveReporting.prototype, "playing");
+      const { pending } = await playing();
+      await rewind(pending);
+      const playsBefore = playingSpy.mock.calls.length;
+      act(() => controller().deps.onPlaying());
+      // The old player's play is not the new tune's first picture: it opens nothing and lands nothing.
+      expect(playingSpy.mock.calls.length).toBe(playsBefore);
+      expect(s.seeked).not.toHaveBeenCalled();
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
+    it("a seek whose describe fails never reports a landing, nor does a later tune's first play", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      await rewind(pending);
+      await act(async () => pending[1].reject());
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).not.toHaveBeenCalled();
+    });
+
+    it("a flip after a seek started drops the pending landing: the next channel's play is not a seek landing", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      await rewind(pending);
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[pending.length - 1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).not.toHaveBeenCalled();
+    });
+
+    it("keys that do nothing (Ahead while live) report nothing", async () => {
+      const s = spies();
+      await playing();
+      press("fastforward");
+      expect(s.seeking).not.toHaveBeenCalled();
+      expect(s.paused).not.toHaveBeenCalled();
     });
   });
 });
