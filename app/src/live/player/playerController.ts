@@ -52,12 +52,27 @@ export interface PlayerPlatform<P extends PlayerLike> {
  */
 export type PlayerErrorKind = "stream" | "player";
 
+/**
+ * What the platform's player says about the audio focus it holds for the app (#199): `paused`, it paused itself for a
+ * while; `granted`, it resumed itself; `lost`, it paused itself for good and the app shall stop playback.
+ */
+export type AudioFocusEvent = "paused" | "granted" | "lost";
+
+/** The player's own event names for [AudioFocusEvent]; custom events of the Vega media element, not the W3C set. */
+const AUDIO_FOCUS_EVENTS: ReadonlyArray<readonly [string, AudioFocusEvent]> = [
+  ["audiofocuspaused", "paused"],
+  ["audiofocusgranted", "granted"],
+  ["audiofocuslost", "lost"],
+];
+
 export interface PlayerControllerDeps<P extends PlayerLike> {
   readonly platform: PlayerPlatform<P>;
   readonly sleep: (ms: number) => Promise<void>;
   /** The player to draw, or null when there is none. Called on the JS thread, in order. */
   readonly onPlayer: (player: P | null) => void;
   readonly onError: (kind: PlayerErrorKind) => void;
+  /** The current tune's player gained, lost or regained audio focus (#199). Optional; never called for a stopped tune. */
+  readonly onAudioFocus?: (event: AudioFocusEvent) => void;
   /** Debug: after this long without "playing", trace the player's state once. Unset: no watchdog. */
   readonly watchdogMs?: number;
   readonly onPlaying?: () => void;
@@ -325,6 +340,12 @@ export class PlayerController<P extends PlayerLike> {
       ).addEventListener(type, listener);
       this.tuneListeners.push([type, listener]);
     };
+    for (const [name, event] of AUDIO_FOCUS_EVENTS) {
+      onAny(name, () => {
+        trace("play:audiofocus", event);
+        if (!stale()) this.deps.onAudioFocus?.(event);
+      });
+    }
     let updates = 0;
     onAny("waiting", () => trace("play:waiting"));
     onAny("ended", () => trace("play:ended"));

@@ -53,6 +53,7 @@ import {
   type LiveCommand,
 } from "./player/liveMediaControls";
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
+import { AudioFocusPolicy } from "./audioFocus";
 import { BackgroundGate } from "./backgroundGate";
 import { watchBackground } from "./watchBackground";
 
@@ -102,6 +103,7 @@ const CARD_TEXT = {
   player: "The player stopped. Try another channel.",
   offAir: "Off air.",
   slate: "Station break. Back soon.",
+  audioLost: "Another app took the sound. Pick a channel to tune again.",
 } as const;
 
 function cardFor(kind: PlayerErrorKind): Status {
@@ -190,6 +192,9 @@ export function LiveScreen(props: LiveScreenProps) {
   // The flip settler is made once `tune` exists (below); declared here so the teardown can reach it.
   const settler = useRef<FlipSettler | null>(null);
 
+  // What the player's audio focus events do (#199); made below, where the teardown it uses exists.
+  const focusPolicy = useRef<AudioFocusPolicy | null>(null);
+
   const controller = useRef<PlayerController<VideoPlayer> | null>(null);
   if (controller.current === null) {
     controller.current = new PlayerController<VideoPlayer>({
@@ -202,6 +207,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
       // before it is dropped, instead of a new view per player.
       onPlayer: () => undefined,
+      // The platform's player paused or lost the audio focus, or got it back (#199).
+      onAudioFocus: (event) => focusPolicy.current?.handle(event),
       onError: (kind) => {
         // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
         // that player fails, and acting on it would undo the describe that is about to recover.
@@ -255,6 +262,24 @@ export function LiveScreen(props: LiveScreenProps) {
       dropTune,
       releaseSource: () => latest.current.playback.release?.(),
       retune: () => retuneRef.current(),
+    });
+  }
+
+  // Audio focus (#199): lost stops playback and frees the source as a failed stream does, and says why; a pause then a
+  // grant tunes the channel again, live, the way a return from the background does.
+  if (focusPolicy.current === null) {
+    focusPolicy.current = new AudioFocusPolicy({
+      tune: () => tuneToken.current,
+      stop: () => {
+        dropTune();
+        latest.current.playback.release?.();
+        setStatus({ kind: "card", text: CARD_TEXT.audioLost });
+      },
+      // The paused player is dropped first: tuning the channel that is already on would do nothing.
+      retune: () => {
+        dropTune();
+        retuneRef.current();
+      },
     });
   }
 

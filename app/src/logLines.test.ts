@@ -34,6 +34,8 @@ const REVIEWED: Record<string, string> = {
   '"play:loadfailed", failure.kind, failure.code ?? undefined':
     "an engine failure kind (enum) and Shaka's numeric error code",
   '"play:threw", errorClass(e)': "an error's class name",
+  '"play:audiofocus", event':
+    "one of three fixed words (paused, granted, lost), from a typed union",
   '"play:waiting"': "a fixed word",
   '"play:ended"': "a fixed word",
   '"play:timeupdate", undefined, Math.round(player.currentTime)':

@@ -56,7 +56,10 @@ const mockControllers: {
   start: jest.Mock;
   stop: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
-  deps: { onError: (kind: string) => void };
+  deps: {
+    onError: (kind: string) => void;
+    onAudioFocus: (event: string) => void;
+  };
 }[] = [];
 jest.mock("./player/playerController", () => ({
   PlayerController: class {
@@ -69,8 +72,14 @@ jest.mock("./player/playerController", () => ({
     detachSurface = jest.fn();
     attachCaptions = jest.fn();
     detachCaptions = jest.fn();
-    deps: { onError: (kind: string) => void };
-    constructor(deps: { onError: (kind: string) => void }) {
+    deps: {
+      onError: (kind: string) => void;
+      onAudioFocus: (event: string) => void;
+    };
+    constructor(deps: {
+      onError: (kind: string) => void;
+      onAudioFocus: (event: string) => void;
+    }) {
       this.deps = deps;
       mockControllers.push(this);
     }
@@ -382,5 +391,69 @@ describe("LiveScreen", () => {
     mounted = null;
     expect(controller().stop).toHaveBeenCalledTimes(1);
     expect(source.release).toHaveBeenCalledTimes(1);
+  });
+
+  describe("audio focus (#199)", () => {
+    it("on audiofocuslost stops the player, releases the source and says why; no tune follows by itself", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().stop).not.toHaveBeenCalled();
+
+      act(() => controller().deps.onAudioFocus("lost"));
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(source.release).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain("took the sound");
+      act(() => controller().deps.onAudioFocus("granted"));
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("after a lost, flipping a channel tunes it", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onAudioFocus("lost"));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("a pause then a grant tunes the same channel again, live", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onAudioFocus("paused"));
+      expect(controller().stop).not.toHaveBeenCalled();
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+
+      act(() => controller().deps.onAudioFocus("granted"));
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+    });
+
+    it("a grant with no pause before it (the player's own first grant) changes nothing", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onAudioFocus("granted"));
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("a pause, then the app going away and back, is not tuned twice by the late grant", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onAudioFocus("paused"));
+      app.send("background");
+      app.send("active");
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      act(() => controller().deps.onAudioFocus("granted"));
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+    });
   });
 });
