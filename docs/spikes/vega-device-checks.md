@@ -236,3 +236,12 @@ shape: scheme, port, a synthetic path). Never a real host, address, token or pas
 
 The owner's choice of option is on the issue; nothing here is built toward any option until it is made.
 
+## Open: sequence mode with fragmented MP4 (#164 B3)
+
+Amazon recommends Shaka's HLS sequence mode (`manifest.hls.sequenceMode`) for MPEG-2 TS segments. The app asks the server
+for fragmented MP4 only (`SegmentContainer=mp4`, `serverPlayback.ts`, pinned by `serverPlayback.test.ts`), so
+`SHAKA_CONFIG` keeps it off (`shakaEngine.ts`). That is the configuration the player spike measured playing on the virtual
+device; it has not been measured on a Fire TV stick. To check on a stick: play a few channels, flip quickly, and watch for
+audio and video drifting apart, a stalled start, or a picture that never starts. If any shows, try sequence mode on
+(change `SHAKA_CONFIG` and `shakaEngine.test.ts`) and compare. Nothing here asks for MPEG-TS.
+
