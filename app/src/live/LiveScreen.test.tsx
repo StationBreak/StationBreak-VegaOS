@@ -528,4 +528,94 @@ describe("LiveScreen", () => {
       expect(JSON.stringify(mounted?.toJSON())).toContain("isn't available");
     });
   });
+
+  describe("a replaced playback source (#173)", () => {
+    /** Gives the mounted screen another source, as a parent that builds a new one would. */
+    function replaceWith(next: PlaybackSource) {
+      act(() => {
+        mounted?.update(
+          <LiveScreen run={RUN} playback={next} onExit={jest.fn()} />,
+        );
+      });
+    }
+
+    it("ends the tune and retunes on the new source: a describe still in flight on the old one plays nothing", async () => {
+      const old = fakePlayback();
+      mount(old.source);
+      expect(old.pending.map((p) => p.id)).toEqual(["a"]);
+
+      const next = fakePlayback();
+      replaceWith(next.source);
+      expect(old.source.release).toHaveBeenCalledTimes(1);
+      expect(next.pending.map((p) => p.id)).toEqual(["a"]);
+
+      // The old source's answer arrives late, and says there is nothing to play: it is not this tune's any more.
+      await act(async () =>
+        old.pending[0].answer({ kind: "none" } as unknown as PlaybackTarget),
+      );
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain(
+        "isn't available",
+      );
+      expect(controller().start).not.toHaveBeenCalled();
+
+      await act(async () => next.pending[0].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      expect(controller().start).toHaveBeenCalledWith(NEXT_TARGET);
+    });
+
+    it("a stream already playing on the old source is stopped, the old source released, and the channel tuned again on the new one", async () => {
+      const old = fakePlayback();
+      mount(old.source);
+      await act(async () => old.pending[0].answer(TARGET));
+      expect(controller().start).toHaveBeenCalledWith(TARGET);
+      expect(controller().stop).not.toHaveBeenCalled();
+
+      const next = fakePlayback();
+      replaceWith(next.source);
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(old.source.release).toHaveBeenCalledTimes(1);
+      expect(next.pending.map((p) => p.id)).toEqual(["a"]);
+      await act(async () => next.pending[0].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+    });
+
+    it("keeps the channel the viewer was on, not the opening one", async () => {
+      const old = fakePlayback();
+      mount(old.source);
+      await act(async () => old.pending[0].answer(TARGET));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(old.pending.map((p) => p.id)).toEqual(["a", "c"]);
+
+      const next = fakePlayback();
+      replaceWith(next.source);
+      expect(next.pending.map((p) => p.id)).toEqual(["c"]);
+    });
+
+    it("while the app is in the background nothing is tuned on the new source until it returns", async () => {
+      const old = fakePlayback();
+      mount(old.source);
+      await act(async () => old.pending[0].answer(TARGET));
+      app.send("background");
+
+      const next = fakePlayback();
+      replaceWith(next.source);
+      expect(next.pending).toEqual([]);
+      app.send("active");
+      expect(next.pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("a re-render with the same source changes nothing", async () => {
+      const old = fakePlayback();
+      mount(old.source);
+      await act(async () => old.pending[0].answer(TARGET));
+      replaceWith(old.source);
+      expect(controller().stop).not.toHaveBeenCalled();
+      expect(old.source.release).not.toHaveBeenCalled();
+      expect(old.pending.map((p) => p.id)).toEqual(["a"]);
+    });
+  });
 });

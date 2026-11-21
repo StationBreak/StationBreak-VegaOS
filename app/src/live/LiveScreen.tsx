@@ -552,6 +552,18 @@ export function LiveScreen(props: LiveScreenProps) {
     [playback],
   );
 
+  // A replaced source ends the tune (#173): what it was describing or playing belonged to the old source, which the
+  // effect above has just released. The token moves on, so the old source's late answer (even "nothing to play") is
+  // ignored, and the channel that was on is tuned again on the new one (nothing is tuned while the app is away: it
+  // happens on the return).
+  const sourceOfTune = useRef(playback);
+  useEffect(() => {
+    if (sourceOfTune.current === playback) return;
+    sourceOfTune.current = playback;
+    dropTune();
+    retuneRef.current();
+  }, [playback, dropTune]);
+
   useEffect(() => {
     const timer = setInterval(() => {
       // Nothing is drawn while the app is in the background.
