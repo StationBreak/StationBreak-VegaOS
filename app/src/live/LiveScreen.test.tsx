@@ -855,8 +855,17 @@ describe("LiveScreen", () => {
       onSignOut,
     });
 
-    it("stops the player, releases the source, then signs out, in that order, once", async () => {
+    it("stops the player, sends the final report, releases the source, then signs out, in that order, once", async () => {
       const order: string[] = [];
+      let finishReport!: () => void;
+      jest
+        .spyOn(LiveReporting.prototype, "closeAndJoin")
+        .mockImplementation(() => {
+          order.push("report");
+          return new Promise<void>((resolve) => {
+            finishReport = resolve;
+          });
+        });
       const { source, pending } = fakePlayback();
       source.release.mockImplementation(() => order.push("release"));
       const onSignOut = jest.fn(() => order.push("signOut"));
@@ -865,12 +874,29 @@ describe("LiveScreen", () => {
         mounted = create(<LiveScreen {...mountedProps} />);
       });
       await act(async () => pending[0].answer(TARGET));
+      controller().stop.mockImplementation(() => {
+        order.push("stop");
+        return Promise.resolve();
+      });
       openGuide();
-      await act(async () => mockGuideProps?.onMenu("signOut"));
-      await act(async () => mockGuideProps?.onMenu("signOut"));
-      expect(controller().stop).toHaveBeenCalled();
-      expect(order).toEqual(["release", "signOut"]);
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      // A second press while the first is still finishing does nothing.
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      await act(async () => undefined);
+      // The token is still the signed-in one until the report is done: nothing after it has run yet.
+      expect(order).toEqual(["stop", "report"]);
+      await act(async () => {
+        finishReport();
+      });
+      expect(order).toEqual(["stop", "report", "release", "signOut"]);
       expect(onSignOut).toHaveBeenCalledTimes(1);
+      // And a press after it finished does nothing either.
+      await act(async () => mockGuideProps?.onMenu("signOut"));
+      expect(order).toEqual(["stop", "report", "release", "signOut"]);
     });
 
     it("tunes nothing if the app goes away and comes back while the sign-out finishes", async () => {
@@ -892,7 +918,14 @@ describe("LiveScreen", () => {
       expect(controller().start).toHaveBeenCalledTimes(1);
     });
 
-    it("a screen that has gone before the sign-out finishes does not run onSignOut", async () => {
+    it("a screen that has gone before the sign-out finishes does not run onSignOut, but the session's work still finishes", async () => {
+      let finishReport!: () => void;
+      jest.spyOn(LiveReporting.prototype, "closeAndJoin").mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            finishReport = resolve;
+          }),
+      );
       const { source, pending } = fakePlayback();
       const onSignOut = jest.fn();
       mountedProps = signOutProps(source, onSignOut);
@@ -903,10 +936,14 @@ describe("LiveScreen", () => {
       openGuide();
       act(() => {
         mockGuideProps?.onMenu("signOut");
-        mounted?.unmount();
       });
+      act(() => mounted?.unmount());
       mounted = null;
-      await act(async () => undefined);
+      await act(async () => {
+        finishReport();
+      });
+      // The report finished and the source was released (the unmount also releases it); onSignOut is not run for a gone screen.
+      expect(source.release).toHaveBeenCalled();
       expect(onSignOut).not.toHaveBeenCalled();
     });
 
