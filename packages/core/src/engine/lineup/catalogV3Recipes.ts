@@ -197,7 +197,10 @@ const kidsBand: readonly Recipe[] = [
     key: "little-farm",
     name: "Little Farm",
     says: "Gentle, slow and sunny, for the very youngest viewers.",
-    sources: tags("preschool", "toddler"),
+    sources: [
+      ...genres("Preschool", "Pre-school"),
+      ...tags("preschool", "toddler"),
+    ],
     rating: "TV-Y",
   }),
   recipe({
@@ -225,10 +228,7 @@ const kidsBand: readonly Recipe[] = [
     key: "once-upon",
     name: "Once Upon",
     says: "Fairy tales, folk tales and happily ever after.",
-    sources: [
-      ...genres("Fantasy"),
-      ...tags("fairy tale", "fairy-tale", "folk tale"),
-    ],
+    sources: [...tags("fairy tale", "fairy-tale", "folk tale")],
     rating: "PG",
     anchors: collections(
       containsMatcher("Fairy Tales"),
@@ -270,8 +270,8 @@ const kidsBand: readonly Recipe[] = [
     name: "Backyard Fort",
     says: "Big-kid adventure: maps, mysteries and no grown-ups allowed.",
     sources: [
-      ...genres("Adventure", "Kids", "Action & Adventure"),
-      ...tags("adventure", "children"),
+      ...genres("Adventure", "Action & Adventure"),
+      ...tags("adventure"),
     ],
     rating: "TV-Y7",
     anchors: collections(
@@ -299,7 +299,7 @@ const kidsBand: readonly Recipe[] = [
     name: "Robot Factory",
     says: "Robots, rockets and things that go beep.",
     sources: [
-      ...genres("Science Fiction", "Sci-Fi & Fantasy", "Kids"),
+      ...genres("Science Fiction", "Sci-Fi & Fantasy"),
       ...tags("robots", "space", "sci-fi"),
     ],
     rating: "TV-Y7",
@@ -341,10 +341,7 @@ const kidsBand: readonly Recipe[] = [
     key: "little-spirits",
     name: "Little Spirits",
     says: "Family anime: small heroes, big feelings.",
-    sources: [
-      ...genres("Anime", "Animation"),
-      ...tags("anime", "family anime"),
-    ],
+    sources: [...genres("Anime"), ...tags("anime", "family anime")],
     rating: "PG",
     anchors: collections(
       containsMatcher("Studio Ghibli"),
@@ -394,10 +391,7 @@ const kidsBand: readonly Recipe[] = [
     key: "giggle-garage",
     name: "Giggle Garage",
     says: "Silly shows, funny voices and a lot of pratfalls.",
-    sources: [
-      ...genres("Comedy", "Kids"),
-      ...tags("silly", "slapstick", "children"),
-    ],
+    sources: [...genres("Comedy"), ...tags("silly", "slapstick")],
     rating: "TV-Y7",
     anchors: [
       ...collections(
@@ -427,7 +421,7 @@ const kidsBand: readonly Recipe[] = [
     name: "Small Sleuths",
     says: "Gentle mysteries, a case in every episode.",
     sources: [...genres("Mystery"), ...tags("detective", "mystery")],
-    rating: "PG",
+    rating: "TV-Y7",
     anchors: [
       ...collections(containsMatcher("Scooby-Doo")),
       ...titles(containsMatcher("Scooby")),

@@ -17,6 +17,7 @@ import { CATALOG_MANIFEST_V2 } from "../../../testing/catalogManifestV2";
 import { CATALOG_MANIFEST_V3 } from "../../../testing/catalogManifestV3";
 import { CATALOG_MANIFEST_V4 } from "../../../testing/catalogManifestV4";
 import { CATALOG_MANIFEST_V5 } from "../../../testing/catalogManifestV5";
+import { CATALOG_MANIFEST_V6 } from "../../../testing/catalogManifestV6";
 import {
   fingerprintOf,
   manifestProblems,
@@ -65,7 +66,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 5,
+    version: 6,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -76,7 +77,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V5);
+  return manifestProblems(view, CATALOG_MANIFEST_V6);
 }
 
 function keysOf(manifest: {
@@ -104,13 +105,14 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V5.recipes.size,
+      CATALOG_MANIFEST_V6.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
     expect(CATALOG_MANIFEST_V3.version).toBe(3);
     expect(CATALOG_MANIFEST_V4.version).toBe(4);
     expect(CATALOG_MANIFEST_V5.version).toBe(5);
+    expect(CATALOG_MANIFEST_V6.version).toBe(6);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -170,6 +172,88 @@ describe("CatalogManifest", () => {
     expect(
       fingerprintOf(copyRecipe(grownUp, { qualifyingBar: "niche" })),
     ).not.toBe(standard);
+  });
+
+  // Catalog 6 (#591) keeps every key, number, band and opt-in flag and the leftovers. It changes what six kids recipes air
+  // and one kids ceiling (Small Sleuths, PG to TV-Y7); nothing else moves.
+  it("versionSixChangesOnlyTheKidsRecipesIssue591Names", () => {
+    expect(new Set(CATALOG_MANIFEST_V6.recipes.keys())).toEqual(
+      new Set(CATALOG_MANIFEST_V5.recipes.keys()),
+    );
+    expect(CATALOG_MANIFEST_V6.leftovers).toEqual(
+      CATALOG_MANIFEST_V5.leftovers,
+    );
+    const before = CATALOG_MANIFEST_V5.recipes;
+    const after = CATALOG_MANIFEST_V6.recipes;
+    for (const [key, old] of before) {
+      const now = after.get(key);
+      expect({ key, number: now?.number, band: now?.band }).toEqual({
+        key,
+        number: old.number,
+        band: old.band,
+      });
+      expect({ key, optIn: now?.optIn }).toEqual({ key, optIn: old.optIn });
+      if (key !== "small-sleuths") {
+        expect({ key, maxRating: now?.maxRating }).toEqual({
+          key,
+          maxRating: old.maxRating,
+        });
+      }
+    }
+    expect(before.get("small-sleuths")?.maxRating).toBe("PG");
+    expect(after.get("small-sleuths")?.maxRating).toBe("TV-Y7");
+    const changed = [...before.keys()].filter(
+      (key) => before.get(key)?.fingerprint !== after.get(key)?.fingerprint,
+    );
+    expect(new Set(changed)).toEqual(
+      new Set([
+        "once-upon",
+        "backyard-fort",
+        "robot-factory",
+        "giggle-garage",
+        "little-spirits",
+        "little-farm",
+      ]),
+    );
+  });
+
+  // The new source lists, pinned (Saturday Morning is not in them: it stays the flagship).
+  it("theKidsRecipesTightenedAtVersionSixHaveTheirNewSources", () => {
+    const sources = (key: string) => {
+      const found = StarterCatalog.recipe(key);
+      if (found === null) throw new Error(`no recipe ${key}`);
+      return found.sources.map((s) => `${s.kind}:${"name" in s ? s.name : ""}`);
+    };
+    const g = (...n: string[]) => n.map((x) => `genre:${x}`);
+    const t = (...n: string[]) => n.map((x) => `tag:${x}`);
+    expect(sources("once-upon")).toEqual(
+      t("fairy tale", "fairy-tale", "folk tale"),
+    );
+    expect(sources("backyard-fort")).toEqual([
+      ...g("Adventure", "Action & Adventure"),
+      ...t("adventure"),
+    ]);
+    expect(sources("robot-factory")).toEqual([
+      ...g("Science Fiction", "Sci-Fi & Fantasy"),
+      ...t("robots", "space", "sci-fi"),
+    ]);
+    expect(sources("giggle-garage")).toEqual([
+      ...g("Comedy"),
+      ...t("silly", "slapstick"),
+    ]);
+    expect(sources("little-spirits")).toEqual([
+      ...g("Anime"),
+      ...t("anime", "family anime"),
+    ]);
+    expect(sources("little-farm")).toEqual([
+      ...g("Preschool", "Pre-school"),
+      ...t("preschool", "toddler"),
+    ]);
+    expect(StarterCatalog.recipe("small-sleuths")?.maxRating).toBe("TV-Y7");
+    expect(sources("saturday-morning")).toEqual([
+      ...g("Animation", "Kids"),
+      ...t("cartoon", "shorts", "children"),
+    ]);
   });
 
   // The catalog swap (spec 23) keeps every promise but what the recipes air: the same keys, numbers, bands, opt-in
@@ -407,7 +491,7 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 6 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 7 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
       l.number === 99 ? { ...l, maxRating: "G" } : l,
@@ -416,25 +500,25 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 6 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 7 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 6 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 7 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 6 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 7 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 6,
+      version: 7,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 6,
+      version: 7,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -444,13 +528,13 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 6 })).length,
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 7 })).length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 6 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 7 }))
         .length,
     ).toBeGreaterThan(0);
   });
