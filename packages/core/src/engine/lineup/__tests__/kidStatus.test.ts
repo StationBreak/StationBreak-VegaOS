@@ -221,8 +221,8 @@ describe("KidStatus", () => {
       expect(policyOfRecipe(recipe(key))).toBe(POOL_GROWN_UP);
       expect(StarterCatalog.EVER_KID_SAFE_KEYS.has(key)).toBe(true);
     }
-    // The Kids band, and Tiny Chefs, kept outside it by number (until #996).
-    for (const key of ["little-farm", "small-sleuths", "tiny-chefs"]) {
+    // The Kids band.
+    for (const key of ["little-farm", "small-sleuths"]) {
       expect({ key, kid: isKidRecipe(recipe(key)) }).toEqual({
         key,
         kid: true,
@@ -247,9 +247,8 @@ describe("KidStatus", () => {
     expect(isKidChannel(keyed("once-upon", 36))).toBe(false);
     expect(isKidChannel(keyed("prime-time-pals", 60))).toBe(false);
     expect(isKidChannel(keyed("little-farm", 2))).toBe(true);
-    // Kept outside the Kids band by number, still kids-only.
+    // Retired at catalogs 9 and 10 (#995, #996): a stored copy is still a kid channel by key, whatever its number.
     expect(isKidChannel(keyed("tiny-chefs", 80))).toBe(true);
-    // Retired at catalog 9 (#995): a stored copy is still a kid channel by key, whatever its number.
     expect(isKidChannel(keyed("tall-tales-club", 72))).toBe(true);
     expect(isKidChannel(keyed("lights-out", 44))).toBe(true);
     expect(isKidChannel(channel(20, customSource(rulesOf("alpha"))))).toBe(
@@ -274,6 +273,7 @@ describe("KidStatus", () => {
     for (const [key, number] of [
       ["lights-out", 44],
       ["tall-tales-club", 72],
+      ["tiny-chefs", 80],
     ] as const) {
       expect(StarterCatalog.recipe(key)).toBeNull();
       expect({ key, policy: basePolicyOf(keyed(key, number)) }).toEqual({
@@ -336,6 +336,21 @@ describe("KidStatus", () => {
       "custom:lights-out",
       "custom:1",
       "other:tall-tales-club",
+      // A leftovers ID with a grown-up key, and with a kid key under another kind.
+      "leftovers:odds-and-ends",
+      "leftovers:family-odds-and-ends",
+      "customleftovers:kids-odds-and-ends",
+      // Case and whitespace variants of a kid ID are not the ID.
+      "Starter:lights-out",
+      "STARTER:lights-out",
+      "starter:Lights-Out",
+      "starter:LIGHTS-OUT",
+      "starter: lights-out",
+      "starter:lights-out ",
+      " starter:lights-out",
+      "starter :lights-out",
+      "leftovers:Kids-Odds-And-Ends",
+      "leftovers: kids-odds-and-ends",
     ]) {
       const c = customWithId(id, 150);
       expect({ id, kid: isKidChannel(c) }).toEqual({ id, kid: false });

@@ -12,12 +12,7 @@ import {
   TEST_LEFTOVERS,
   testCatalog,
 } from "../../../testing/catalogFixtures";
-import {
-  BANDS,
-  BAND_NUMBERS,
-  KIDS_NUMBERED_OUTSIDE_BAND,
-  type StarterCatalogView,
-} from "../recipe";
+import { BANDS, BAND_NUMBERS, type StarterCatalogView } from "../recipe";
 import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
@@ -70,8 +65,8 @@ describe("StarterCatalog", () => {
   it("theCatalogHasSeventyToAHundredRecipes", () => {
     expect(recipes.length).toBeGreaterThanOrEqual(70);
     expect(recipes.length).toBeLessThanOrEqual(110);
-    expect(StarterCatalog.VERSION).toBe(9);
-    expect(StarterCatalog.version).toBe(9);
+    expect(StarterCatalog.VERSION).toBe(10);
+    expect(StarterCatalog.version).toBe(10);
     // The CATALOG_V3_RECIPES list is the live one (catalog 5 edits it).
     expect(recipes).toEqual(CATALOG_V3_RECIPES);
   });
@@ -144,10 +139,8 @@ describe("StarterCatalog", () => {
     expect(pg).not.toBeNull();
     const kids = recipes.filter((r) => r.kidSafe);
     expect(kids.length).toBeGreaterThan(0);
-    // The Kids band, and the three kids recipes kept outside it until #995 and #996.
-    expect(
-      new Set(kids.filter((r) => r.band !== "kids").map((r) => r.key)),
-    ).toEqual(KIDS_NUMBERED_OUTSIDE_BAND);
+    // A kids-only recipe is in the Kids band (Tiny Chefs, kept outside it until #996, is cut).
+    expect(kids.every((x) => x.band === "kids")).toBe(true);
     for (const r of kids) {
       const rank = ratingRank(r.maxRating);
       expect({ key: r.key, valid: rank !== null }).toEqual({

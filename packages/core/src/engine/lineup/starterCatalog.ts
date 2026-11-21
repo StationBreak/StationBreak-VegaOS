@@ -55,11 +55,16 @@ import {
  * Tall Tales Club stay in `EVER_KID_SAFE_KEYS` so a stored copy keeps its kid hold. The three survivors keep every key,
  * number and recipe (Little Farm already takes the preschool tags and genres, Backyard Fort has no Kids genre since
  * catalog 6). No rules format or hold version changes.
+ *
+ * Version 10 (three cuts, #996): Tiny Chefs, Graveyard Shift and Director's Chair are removed. Their keys and numbers (80,
+ * 508, 532) are retired and never reused. Tiny Chefs stays in `EVER_KID_SAFE_KEYS`, so a stored copy keeps its kid hold.
+ * Simmer keeps the cooking lane. Couch Talk already has no `late night` tag (catalog 7), so it is unchanged. No rules
+ * format or hold version changes.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 9;
+const VERSION = 10;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
 const YOUNG_BANDS_VERSION = 8;
@@ -104,11 +109,12 @@ const LEFTOVERS: readonly LeftoversRecipe[] = [
 
 /**
  * The kid-safe keys of earlier catalogs that this one no longer has as kid-safe recipes. Catalogs 1 and 2 had the same
- * kid keys as catalog 3; a key is added here when a later catalog retires a kid recipe (catalog 9: two).
+ * kid keys as catalog 3; a key is added here when a later catalog retires a kid recipe (catalog 9: two, catalog 10: one).
  */
 const RETIRED_KID_SAFE_KEYS: readonly string[] = [
   "lights-out",
   "tall-tales-club",
+  "tiny-chefs",
 ];
 
 /**
@@ -167,11 +173,14 @@ export const StarterCatalog: StarterCatalogObject = {
   recipes: CATALOG_V3_RECIPES,
   leftovers: LEFTOVERS,
   EVER_KID_SAFE_KEYS,
-  retiredNumbers: new Set<number>([44, 72, 368]),
+  retiredNumbers: new Set<number>([44, 72, 80, 368, 508, 532]),
   retiredKeys: new Set<string>([
     "lights-out",
     "tall-tales-club",
     "haunted-house",
+    "tiny-chefs",
+    "graveyard-shift",
+    "directors-chair",
   ]),
   recipe(key: string): Recipe | null {
     return CATALOG_V3_RECIPES.find((r) => r.key === key) ?? null;

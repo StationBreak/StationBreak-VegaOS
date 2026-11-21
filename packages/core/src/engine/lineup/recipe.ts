@@ -68,14 +68,6 @@ function withinLimit(rating: string | null, limit: string): boolean {
 }
 
 /**
- * Kid recipes numbered outside the Kids band: Tiny Chefs keeps its number (80) until #996 cuts it, so by number it sits in
- * the Teen band. It is still a kid recipe (kids-only, a kid ceiling). Delete this set with that recipe.
- */
-export const KIDS_NUMBERED_OUTSIDE_BAND: ReadonlySet<string> = new Set([
-  "tiny-chefs",
-]);
-
-/**
  * What a starter must hold to qualify as a channel (catalog 5, #786). It is recipe data, frozen in the catalog manifest,
  * so it depends on the catalog and the library only, never on which channels are on, and the selection rounds still
  * settle. `standard` is the global bar (12 usable hours, 6 titles; a kid channel 4 titles). `niche` is 6 usable hours
@@ -122,7 +114,7 @@ export interface Recipe {
   readonly filters: Filters | null;
   readonly theme: Theme | null;
   readonly qualifyingBar: QualifyingBar;
-  /** True for a kids-only recipe: the Kids band, or Tiny Chefs, kept outside it for now. */
+  /** True for a kids-only recipe: one in the Kids band. */
   readonly kidSafe: boolean;
   /** True when the channel is programmed: its order is curated. */
   readonly curated: boolean;
@@ -162,8 +154,7 @@ function distinct(values: readonly string[]): readonly string[] {
 export function createRecipe(input: RecipeInput): Recipe {
   const filters = input.filters ?? null;
   const theme = input.theme ?? null;
-  const kidSafe =
-    input.band === "kids" || KIDS_NUMBERED_OUTSIDE_BAND.has(input.key);
+  const kidSafe = input.band === "kids";
   if (!isValidRecipeKey(input.key)) {
     throw new RangeError("The recipe key is not valid");
   }
@@ -181,12 +172,6 @@ export function createRecipe(input: RecipeInput): Recipe {
   const limit = ceilingLimitOf(input.band);
   if (limit !== null && !withinLimit(input.maxRating, limit)) {
     throw new RangeError("The ceiling is above the band's limit");
-  }
-  // Stricter than the reference (a deliberate divergence, #221): its Recipe.kt holds a young-band recipe only to the
-  // band's limit, so a kid-safe key kept outside the Kids band could carry TV-14 in Teen, or none in General. A kid-safe
-  // recipe here always has a ceiling of PG or lower, wherever its number sits.
-  if (kidSafe && !withinLimit(input.maxRating, "PG")) {
-    throw new RangeError("A kid-safe recipe has a ceiling of PG or lower");
   }
   if (input.sources.length === 0) {
     throw new RangeError("A recipe needs a source");

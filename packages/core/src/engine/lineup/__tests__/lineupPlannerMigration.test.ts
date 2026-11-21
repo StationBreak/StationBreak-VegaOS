@@ -49,11 +49,15 @@ import {
 } from "../lineup";
 import { LineupDefaults } from "../lineupDefaults";
 import { rolled, rulesFor } from "../lineupRoll";
-import { policyOfChannel, policyOfRecipe } from "../kidStatus";
+import {
+  basePolicyOf,
+  isKidChannel,
+  policyOfChannel,
+  policyOfRecipe,
+} from "../kidStatus";
 import type { Recipe, StarterCatalogView } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
-import { basePolicyOf, isKidChannel } from "../kidStatus";
 import { POOL_KIDS_ONLY } from "../../poolPolicy";
 import type { Theme } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
@@ -1016,6 +1020,7 @@ describe("LineupPlanner migration", () => {
     for (const [key, shipped] of [
       ["lights-out", 44],
       ["tall-tales-club", 72],
+      ["tiny-chefs", 80],
     ] as const) {
       for (const number of [shipped, 20, 150]) {
         const old = lineup.channels.find(
