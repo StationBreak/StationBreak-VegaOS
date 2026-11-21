@@ -217,7 +217,10 @@ export function LiveScreen(props: LiveScreenProps) {
         airing.current = null;
         reporting.current?.failed();
         setStatus(cardFor(kind));
-        // Nothing plays now, so the source frees the failed stream's transcode, as for a slate.
+        // Nothing plays now: the failed player is stopped (Shaka does not retry an on-demand stream after an error event,
+        // #182, so it would only sit there holding the decoder) and the source frees the failed stream's transcode, as for
+        // a slate.
+        controller.current?.stop();
         latest.current.playback.release?.();
       },
       onPlaying: () => {
