@@ -6,6 +6,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import { LiveReporting } from "./report/liveReporting";
 import { SETTLE_MS } from "./liveTimings";
 import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
 
@@ -103,11 +104,21 @@ const NEXT_TARGET = {
 
 /** A playback source whose answers wait until the test gives them. */
 function fakePlayback() {
-  const pending: { id: string; answer: (t: PlaybackTarget) => void }[] = [];
+  const pending: {
+    id: string;
+    answer: (t: PlaybackTarget) => void;
+    reject: () => void;
+  }[] = [];
   const source = {
     describe: jest.fn(
       (id: string) =>
-        new Promise<PlaybackTarget>((answer) => pending.push({ id, answer })),
+        new Promise<PlaybackTarget>((answer, reject) =>
+          pending.push({
+            id,
+            answer,
+            reject: () => reject(new Error("synthetic")),
+          }),
+        ),
     ),
     release: jest.fn(),
   };
@@ -456,6 +467,65 @@ describe("LiveScreen", () => {
       expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
       act(() => controller().deps.onAudioFocus("granted"));
       expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+    });
+  });
+
+  describe("a describe that fails or finds nothing (#181)", () => {
+    it("a rejected describe stops the player, releases the source, reports the failed play and shows the card", async () => {
+      const failed = jest.spyOn(LiveReporting.prototype, "failed");
+      const { source, pending } = fakePlayback();
+      mount(source);
+      expect(controller().stop).not.toHaveBeenCalled();
+      await act(async () => pending[0].reject());
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(source.release).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain("can't be played");
+    });
+
+    it("a rejected describe of a seek stops the player that was playing and releases the source", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      const stopsBefore = controller().stop.mock.calls.length;
+      await act(async () => pending[1].reject());
+      expect(controller().stop.mock.calls.length).toBe(stopsBefore + 1);
+      expect(source.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("a rejection that arrives after another tune took over does nothing", async () => {
+      const failed = jest.spyOn(LiveReporting.prototype, "failed");
+      const { source, pending } = fakePlayback();
+      mount(source);
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      const stopsBefore = controller().stop.mock.calls.length;
+      await act(async () => pending[0].reject());
+      expect(controller().stop.mock.calls.length).toBe(stopsBefore);
+      expect(source.release).not.toHaveBeenCalled();
+      expect(failed).not.toHaveBeenCalled();
+    });
+
+    it("a describe that finds nothing to play reports the failed play, and stops the player", async () => {
+      const failed = jest.spyOn(LiveReporting.prototype, "failed");
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () =>
+        pending[0].answer({ kind: "none" } as unknown as PlaybackTarget),
+      );
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain("isn't available");
     });
   });
 });
