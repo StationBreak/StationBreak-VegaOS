@@ -25,6 +25,7 @@ import { CATALOG_MANIFEST_V7 } from "../../../testing/catalogManifestV7";
 import { CATALOG_MANIFEST_V8 } from "../../../testing/catalogManifestV8";
 import { CATALOG_MANIFEST_V9 } from "../../../testing/catalogManifestV9";
 import { CATALOG_MANIFEST_V10 } from "../../../testing/catalogManifestV10";
+import { CATALOG_MANIFEST_V11 } from "../../../testing/catalogManifestV11";
 import {
   NUMBERS_WAIVED_AT_8,
   fingerprintOf,
@@ -80,7 +81,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 10,
+    version: 11,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -91,7 +92,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V10);
+  return manifestProblems(view, CATALOG_MANIFEST_V11);
 }
 
 function keysOf(manifest: {
@@ -119,7 +120,7 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V10.recipes.size,
+      CATALOG_MANIFEST_V11.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
@@ -131,6 +132,7 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V8.version).toBe(8);
     expect(CATALOG_MANIFEST_V9.version).toBe(9);
     expect(CATALOG_MANIFEST_V10.version).toBe(10);
+    expect(CATALOG_MANIFEST_V11.version).toBe(11);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -343,6 +345,28 @@ describe("CatalogManifest", () => {
         (x) => x.kind === "tag" && x.name === "late night",
       ),
     ).toBe(false);
+  });
+
+  // Catalog 11 (five renames, #1004) changes no manifest entry: a name and a tagline are not in it. The keys stay, so marks
+  // (keyed by number and key) and every stored lineup stay valid.
+  it("versionElevenChangesNoManifestEntry", () => {
+    expect(CATALOG_MANIFEST_V11.recipes).toEqual(CATALOG_MANIFEST_V10.recipes);
+    expect(CATALOG_MANIFEST_V11.leftovers).toEqual(
+      CATALOG_MANIFEST_V10.leftovers,
+    );
+    const renamed: ReadonlyMap<string, string> = new Map([
+      ["rabbit-ears", "Vertical Hold"],
+      ["open-road", "Riding Shotgun"],
+      ["silver-screen", "Golden Age Matinee"],
+      ["kung-fu-theater", "Fists & Fury"],
+      ["satire-desk", "Oddly Funny"],
+    ]);
+    for (const [key, name] of renamed) {
+      expect({ key, name: StarterCatalog.recipe(key)?.name }).toEqual({
+        key,
+        name,
+      });
+    }
   });
 
   // Catalog 7 (the recipe pack: #994, #997 to #999, #1000) keeps every key, number, band, opt-in flag, ceiling and the
@@ -808,7 +832,7 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 11 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 12 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
       l.number === 33 ? { ...l, maxRating: "G" } : l,
@@ -817,25 +841,25 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 11 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 12 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 11 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 12 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 11 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 12 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 11,
+      version: 12,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 11,
+      version: 12,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -845,14 +869,14 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 11 }))
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 12 }))
         .length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 11 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 12 }))
         .length,
     ).toBeGreaterThan(0);
   });

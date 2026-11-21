@@ -20,7 +20,7 @@ import {
  *
  * Version 5 (the catalog gaps, #786): every key, number, band, ceiling and opt-in kept, and no rules format or hold
  * version changes. Cartoons After Dark takes the Animation genre (not Family); Laugh Track leaves out only the genres
- * that mean "not a sitcom" and Comedy County's twist genres (Comedy County is the channel to watch); the single lanes
+ * that mean "not a sitcom" and Oddly Funny's twist genres (Oddly Funny is the channel to watch); the single lanes
  * of a niche theme carry a lower qualifying bar (`"niche"`: 6 usable hours, 4 titles). Unedited starters take it at
  * the next boundary, as for any catalog update.
  *
@@ -60,11 +60,16 @@ import {
  * 508, 532) are retired and never reused. Tiny Chefs stays in `EVER_KID_SAFE_KEYS`, so a stored copy keeps its kid hold.
  * Simmer keeps the cooking lane. Couch Talk already has no `late night` tag (catalog 7), so it is unchanged. No rules
  * format or hold version changes.
+ *
+ * Version 11 (five renames, #1004): Open Road is Riding Shotgun, Silver Screen is Golden Age Matinee, Rabbit Ears is Vertical
+ * Hold, Kung Fu Theater is Fists & Fury and Comedy County is Oddly Funny, with new taglines for three. No recipe, key,
+ * number or ceiling changes, so the manifest is as at 10; the version goes up so an installed lineup is re-planned and its
+ * unedited starters take the new name (a viewer's own rename is kept). No rules format or hold version changes.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 10;
+const VERSION = 11;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
 const YOUNG_BANDS_VERSION = 8;

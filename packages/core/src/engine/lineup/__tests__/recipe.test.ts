@@ -165,6 +165,15 @@ describe("Recipe", () => {
     expect(() =>
       sample({ band: "kids", number: 5, maxRating: "TV-14" }),
     ).toThrow(new RangeError("The ceiling is above the band's limit"));
+    // A Kids-band recipe needs a ceiling (null is refused) and TV-Y7 is within it.
+    expect(() => sample({ band: "kids", number: 5, maxRating: null })).toThrow(
+      new RangeError(
+        "A young-band recipe has a rating ceiling, any other has none",
+      ),
+    );
+    expect(
+      sample({ band: "kids", number: 5, maxRating: "TV-Y7" }).kidSafe,
+    ).toBe(true);
   });
 
   it("aKidRecipeCeilingIsOnTheLadderAndNoHigherThanPg", () => {

@@ -385,8 +385,10 @@ describe("CatalogV3", () => {
       new Set([...notASitcom, ...shape, ...twists]),
     );
     const county = recipe("satire-desk");
-    expect(county.name).toBe("Comedy County");
-    expect(county.personality).toBe("Comedy with a twist of something else.");
+    expect(county.name).toBe("Oddly Funny");
+    expect(county.personality).toBe(
+      "Comedy with a twist, a little off, and that's the point.",
+    );
     expect(county.sources).toEqual([genre("Comedy")]);
     expect(county.filters?.genres).toEqual([
       "Crime",
@@ -594,7 +596,7 @@ describe("CatalogV3", () => {
     expect(actual).toEqual(ANCHOR_PINS);
   });
 
-  // #998: a title whose only genre is Martial Arts (TVDb) reaches Kung Fu Theater; the filter must not drop it.
+  // #998: a title whose only genre is Martial Arts (TVDb) reaches Fists & Fury; the filter must not drop it.
   it("aMartialArtsOnlyTitleLandsOnKungFuTheater", () => {
     const kungFu = recipe("kung-fu-theater");
     const only = movie(idOf(1), { genres: ["Martial Arts"] });

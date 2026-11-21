@@ -94,8 +94,8 @@ function isKidLeftoversOn(channel: LineupChannel): boolean {
 }
 
 /**
- * A kid recipe: kids-only (the Kids band, or one of the kids recipes kept outside it), or a key that was ever kid-safe and
- * is not a Family recipe now.
+ * A kid recipe: kids-only (a recipe in the Kids band), or a key that was ever kid-safe and is not a Family recipe now (a
+ * retired kid recipe has no recipe left, but its stored copy keeps the hold by key).
  */
 export function isKidRecipe(recipe: Recipe): boolean {
   return recipe.kidSafe || isKidKey(recipe.key);

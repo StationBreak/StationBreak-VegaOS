@@ -31,6 +31,8 @@ import { collection, idOf } from "../../../testing/snapshots";
 import { NO_EXTRAS, type Source } from "../../../rules/types";
 import {
   channelNumber,
+  createLineup,
+  createLineupChannel,
   customSource,
   leftoversSource,
   LineupIds,
@@ -43,6 +45,7 @@ import { LineupPlanner } from "../lineupPlanner";
 import { Planning } from "../planning";
 import {
   createLeftoversRecipe,
+  createRecipe,
   type Recipe,
   type StarterCatalogView,
 } from "../recipe";
@@ -989,6 +992,40 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
       copyChannel(channelOf(lineup, "kids-odds"), { source: kids.source }),
     );
     expect(channelOf(next, "odds")).toEqual(channelOf(lineup, "odds"));
+  });
+
+  // #1004: a rename is a newer catalog; an installed, unedited starter takes the new name and tagline source, and a name the
+  // viewer gave a channel stays theirs. The keys, numbers and states do not move.
+  it("aNewerCatalogRenamesUneditedStartersAndKeepsTheViewersOwnName", () => {
+    const lineup = firstLineup();
+    const alpha = LineupIds.starter("alpha");
+    const mine = lineup.channels.map((c) =>
+      c.id.value === alpha.value
+        ? createLineupChannel({ ...c, nameOverride: "My Alpha" })
+        : c,
+    );
+    const renamed = base.recipes.map((rc) =>
+      rc.key === "alpha" || rc.key === "bravo"
+        ? createRecipe({ ...rc, name: `New ${rc.key}` })
+        : rc,
+    );
+    const v2 = testCatalog(renamed, { version: 2 });
+    const next = planOf(
+      createLineup({ ...lineup, channels: mine }),
+      libraryOf(fills()),
+      v2,
+    );
+    const nameOf = (key: string) => starterOf(channelOf(next, key)).rules.name;
+    expect(nameOf("bravo")).toBe("New bravo");
+    expect(nameOf("alpha")).toBe("New alpha");
+    expect(channelOf(next, "alpha").nameOverride).toBe("My Alpha");
+    expect(channelOf(next, "bravo").nameOverride).toBeNull();
+    expect(next.channels.map((c) => [c.id.value, channelNumber(c)])).toEqual(
+      lineup.channels.map((c) => [c.id.value, channelNumber(c)]),
+    );
+    expect(next.channels.map((c) => c.state)).toEqual(
+      lineup.channels.map((c) => c.state),
+    );
   });
 
   it("aGrownUpRecipeWhoseWholePoolIsChildrensRatedRanksAsEmpty", () => {

@@ -9,6 +9,7 @@ import { CATALOG_MANIFEST_V7 } from "./catalogManifestV7";
 import { CATALOG_MANIFEST_V8 } from "./catalogManifestV8";
 import { CATALOG_MANIFEST_V9 } from "./catalogManifestV9";
 import { CATALOG_MANIFEST_V10 } from "./catalogManifestV10";
+import { CATALOG_MANIFEST_V11 } from "./catalogManifestV11";
 
 /**
  * The starter catalog as it shipped at version 1, frozen. Never edit it: a key or number that shipped here is kept or
@@ -989,4 +990,5 @@ export const CATALOG_MANIFESTS: readonly CatalogManifest[] = [
   CATALOG_MANIFEST_V8,
   CATALOG_MANIFEST_V9,
   CATALOG_MANIFEST_V10,
+  CATALOG_MANIFEST_V11,
 ];
