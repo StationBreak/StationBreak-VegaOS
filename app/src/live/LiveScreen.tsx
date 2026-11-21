@@ -322,6 +322,7 @@ export function LiveScreen(props: LiveScreenProps) {
           if (target.kind === "none") {
             airing.current = null;
             transport.current = null;
+            reporting.current?.failed();
             controller.current?.stop();
             setStatus({ kind: "card", text: CARD_TEXT.none });
           } else {
@@ -332,8 +333,13 @@ export function LiveScreen(props: LiveScreenProps) {
         },
         () => {
           if (tuneToken.current !== token) return;
+          // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
+          // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
           airing.current = null;
           transport.current = null;
+          reporting.current?.failed();
+          controller.current?.stop();
+          source.release?.();
           setStatus(cardFor("stream"));
         },
       );
