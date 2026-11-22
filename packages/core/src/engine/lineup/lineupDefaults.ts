@@ -16,11 +16,11 @@ export const LineupDefaults = {
   /** A recipe qualifies when its whole pool holds this much airable runtime: 12 hours, in milliseconds. */
   MIN_AIRABLE_RUNTIME_MS: 43_200_000n,
   /**
-   * The older planner's cap: the most channels switched on at once, the leftovers included. It stays only for
-   * `withInferredChoices`, which rebuilds that planner's choices from a stored file; the planner's own picks are capped
-   * at `PLANNER_PICKS`.
+   * The free on-set: the planner's `PLANNER_PICKS` starters plus the four always-on Odds & Ends channels (33, 66, 99, 199),
+   * which cost no seat. It is also the older planner's cap, kept only for `withInferredChoices`, which rebuilds that
+   * planner's choices from a stored file; the planner's own picks are capped at `PLANNER_PICKS`.
    */
-  CAP: 50,
+  CAP: 52,
   /**
    * The seat rule (ADR-0023): the most starters the planner picks by itself. A custom channel, an edited starter, an
    * opt-in starter, the leftovers and a pinned starter outside the top cost no seat, so the lineup is the picks plus those.
