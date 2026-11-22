@@ -274,4 +274,40 @@ describe("KidHold7", () => {
     });
     expect(ratingTierOf(episode(idOf(2), showId), show)).toBe("teen");
   });
+
+  // #218: the bump list reads a prebuilt index, and a series whose ids are not a Map is a loud error, not a quiet "not listed".
+  it("oneMatchingIdOfThreeIsEnoughAndTheKeyAndValueMustBothMatch", () => {
+    const entry = KID_BUMP_ENTRIES[0];
+    for (const [key, value] of Object.entries(entry.ids)) {
+      expect({
+        key,
+        listed: bumpListLists(withIds(series(showId), { [key]: value })),
+      }).toEqual({ key, listed: true });
+    }
+    // The right value under another key, or the right key with another value, is not a match.
+    expect(bumpListLists(withIds(series(showId), { tmdb: "76088" }))).toBe(
+      false,
+    );
+    expect(bumpListLists(withIds(series(showId), { tvdb: "504" }))).toBe(false);
+    // A value with a colon cannot be mistaken for another key and value.
+    expect(bumpListLists(withIds(series(showId), { tvdb: "76088:x" }))).toBe(
+      false,
+    );
+    expect(bumpListLists(withIds(series(showId), { imdb: "tt0101178" }))).toBe(
+      true,
+    );
+  });
+
+  it("aSeriesWhoseIdsAreNotAMapThrows", () => {
+    const broken = {
+      ...series(showId),
+      providerIds: { tvdb: "76088" },
+    } as unknown as RuleSeries;
+    expect(() => bumpListLists(broken)).toThrow(TypeError);
+    const missing = { ...series(showId) } as unknown as Record<string, unknown>;
+    delete missing.providerIds;
+    expect(() => bumpListLists(missing as unknown as RuleSeries)).toThrow(
+      TypeError,
+    );
+  });
 });

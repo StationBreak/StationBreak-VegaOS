@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { RuleSeries } from "../model/types";
+import type { ProviderIdKey } from "./providerIdKeys";
 
 // Ported from KidBumpList.kt. The hand-kept bump-to-family list (#990, ADR-0029): kid-rated series that must not air on kids
 // channels although nothing else vetoes them. A listed series is `family` instead of `kids`; the list never moves a title
@@ -13,7 +14,7 @@ import type { RuleSeries } from "../model/types";
 /** One listed series: `reason` in a line, and at least one id in `ids` (key to value). */
 export interface KidBumpEntry {
   readonly reason: string;
-  readonly ids: Readonly<Record<string, string>>;
+  readonly ids: Readonly<Partial<Record<ProviderIdKey, string>>>;
 }
 
 /** The entries. Each is commented with its title and year, which are for people only. */
@@ -26,12 +27,27 @@ export const KID_BUMP_ENTRIES: readonly KidBumpEntry[] = [
   },
 ];
 
-/** Whether `series` is on the list; null (no known series) never is. */
+// Every listed id as "key:value", built once: a series is on the list when one of its ids is in it. The keys are the engine's
+// (no colon), so a value with a colon cannot be taken for another key and value.
+const LISTED: ReadonlySet<string> = new Set(
+  KID_BUMP_ENTRIES.flatMap((entry) =>
+    Object.entries(entry.ids).map(([key, value]) => `${key}:${value}`),
+  ),
+);
+
+/**
+ * Whether `series` is on the list; null (no known series) never is. A series whose `providerIds` is not a Map is a broken
+ * snapshot and throws `TypeError`, rather than reading as "not listed" (which would leave a listed title on the kids band).
+ */
 export function bumpListLists(series: RuleSeries | null): boolean {
-  if (series === null || series.providerIds.size === 0) return false;
-  return KID_BUMP_ENTRIES.some((entry) =>
-    Object.entries(entry.ids).some(
-      ([key, value]) => series.providerIds.get(key) === value,
-    ),
-  );
+  if (series === null) return false;
+  const ids: unknown = series.providerIds;
+  if (!(ids instanceof Map)) {
+    throw new TypeError("A series' providerIds must be a Map");
+  }
+  if (ids.size === 0) return false;
+  for (const [key, value] of ids) {
+    if (LISTED.has(`${String(key)}:${String(value)}`)) return true;
+  }
+  return false;
 }

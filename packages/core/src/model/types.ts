@@ -541,7 +541,8 @@ export interface RuleSeries {
   readonly name: string | null;
   /**
    * Its ids at outside databases as `SeriesInfo` cleaned them (keys lower case: `imdb`, `tmdb`, `tvdb`; see
-   * `PROVIDER_ID_KEYS_ENGINE`). Only the kid hold's hand-kept list reads them (ADR-0029), and they never reach a log.
+   * `PROVIDER_ID_KEYS_ENGINE`). Only the kid hold's hand-kept list reads them (ADR-0029), and this code never logs them
+   * (a snapshot is not a diagnostic: keep it out of one).
    */
   readonly providerIds: ReadonlyMap<string, string>;
 }
