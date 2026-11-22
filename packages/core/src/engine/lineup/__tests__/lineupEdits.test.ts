@@ -547,13 +547,62 @@ describe("LineupEdits", () => {
     });
   });
 
-  it("setNumberAllowsAKidChannelAbove99", () => {
+  it("setNumberAllowsAKidChannelOutsideTheKidsBand", () => {
     const kid = starter(kidKey, 5);
     const after = applied(
       lineupOf(kid, starter("western", 310)),
       setNumberEdit(kid.id, 450),
     );
     expect(numberOf(byId(after, kid.id))).toBe(450);
+  });
+
+  // Retired at catalogs 9 and 10 (#995, #996): a stored copy is a custom channel that keeps its `starter:<key>` ID and so is
+  // a kid channel at any number. Each is edited from its shipped number.
+  describe.each([
+    ["lights-out", 44],
+    ["tall-tales-club", 72],
+    ["tiny-chefs", 80],
+  ] as const)("the retired kid channel %s at %i", (key, shipped) => {
+    const retired = (number: number): LineupChannel =>
+      createLineupChannel({
+        id: LineupIds.starter(key),
+        defaultNumber: null,
+        numberOverride: number,
+        nameOverride: null,
+        state: "on",
+        source: customSource(someRules),
+        onSinceMs: 5n,
+      });
+    const id = LineupIds.starter(key);
+
+    it("renumbersToAHighNumberAndIntoTheKidsBand", () => {
+      for (const number of [150, 5]) {
+        const after = applied(
+          lineupOf(retired(shipped), starter("western", 310)),
+          setNumberEdit(id, number),
+        );
+        expect({ number, got: numberOf(byId(after, id)) }).toEqual({
+          number,
+          got: number,
+        });
+      }
+    });
+
+    it("swapsWithAGrownUpChannelOutsideTheBandAndNeverSendsOneInto", () => {
+      const swapped = applied(
+        lineupOf(retired(shipped), starter("western", 310)),
+        setNumberEdit(id, 310, western),
+      );
+      expect(numberOf(byId(swapped, id))).toBe(310);
+      expect(numberOf(byId(swapped, western))).toBe(shipped);
+      // From inside the band, the swap would put the grown-up channel in the Kids band: refused.
+      expect(
+        refusal(
+          lineupOf(retired(20), starter("western", 310)),
+          setNumberEdit(id, 310, western),
+        ),
+      ).toEqual({ kind: "kidsBandOnly" });
+    });
   });
 
   it("setNumberAllowsAKidChannelInsideTheKidsBand", () => {

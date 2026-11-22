@@ -64,7 +64,7 @@ export interface ClearNumberEdit {
 
 /**
  * Adds a custom channel, switched on. `number` null means "the first free one", worked out inside `LineupEdits.apply`:
- * from 600 for grown-up, 1..99 when `kids`. A given number decides alone whether the channel is a kid channel (1..99);
+ * from 600 for grown-up, in the Kids band (1..33) when `kids`. A given number decides alone whether the channel is a kid channel (1..33);
  * `kids` with a number outside that band is refused. A given number may be one the catalog retired; only the automatic
  * pick skips those.
  */
@@ -79,8 +79,8 @@ export interface AddCustomEdit {
 /**
  * Replaces a custom channel's rules and number; with `swapWith`, that channel, which holds `number`, takes the old
  * number. The stored seed is kept, whatever seed `rules` has: a reshuffle is `ReseedEdit`, never a side effect. The
- * channel itself may move into 1..99 (it becomes a kid channel by number) or out of it; a swap that would send another,
- * grown-up channel into 1..99 is refused. `number` null means the first free one in the Kids band when `kids`, else in
+ * channel itself may move into the Kids band (1..33; it becomes a kid channel by number) or out of it; a swap that would send
+ * another, grown-up channel into the band is refused. `number` null means the first free one in the Kids band when `kids`, else in
  * the custom band; a channel that already has a number in the requested side keeps that number. A swap never changes
  * the holder's kid status, so one that would take a kid holder out of the band is refused.
  */
@@ -213,7 +213,7 @@ export type EditRefusal =
   | { readonly kind: "notShuffle" }
   /** A channel already has the ID of the channel to add. */
   | { readonly kind: "idTaken" }
-  /** The numbers 1 to 99 are for kid channels. */
+  /** The numbers 1 to 33 (the Kids band) are for kid channels. */
   | { readonly kind: "kidsBandOnly" }
   /** Another channel, `holder`, has the number (or the one named to swap is not it). */
   | { readonly kind: "numberTaken"; readonly holder: ChannelId };
