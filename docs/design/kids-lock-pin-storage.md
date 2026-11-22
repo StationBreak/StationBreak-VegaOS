@@ -86,11 +86,11 @@ lock reports event **names** only: `KidsLockEvent` in the Fire: `PinSet`, `Wrong
 6. **Turns:** one promise chain (a mutex) around every lock call; the store reads inside it.
 7. **No PIN anywhere outside the lock:** the UI hands a four-character string to the lock and gets a result; the string
    is never kept in React state past the entry, never logged (`CONVENTIONS.md` privacy), and the pad shows dots.
-8. **Reset:** the Fire has a PIN reset through a server administrator's Quick Connect approval (reference `1cc976b8`).
-   That is a later, separate part with its own review; this note does not cover it. Until it exists, a forgotten PIN is
-   cleared by clearing the app's data (the Fire's own text before that commit).
-   The idle fallback (reference `85d18d87`, #1060: Kids Mode returns after 2 hours with no key) is a third later part;
-   it reads the same clocks and writes the same record, so it waits for this note too.
+8. **Reset and idle fallback:** the Fire has two more behaviours that read or write this record, both newer than this
+   note's reference pin: a PIN reset through a server administrator's Quick Connect approval (reference `1cc976b8`, #1061)
+   and an idle fallback (reference `85d18d87`, #1060). Each is a later, separate part with its own review and **a decision
+   for Phil** (section 10, items 5 and 6, which hold what the Fire does, where it lives and what blocks it on Vega). Until
+   the reset exists, a forgotten PIN is cleared by clearing the app's data (the Fire's own text before that commit).
 
 ### 4a. Invariants from the security review of the number rule (to be built in and tested)
 
@@ -193,3 +193,33 @@ exist is recorded as absent:
    management with the OS controls; that is a docs difference from the Fire, so it is the owner's call.
 4. **Restart weakness:** accepted only if the clock cannot be set by hand; otherwise the session-id fail-closed rule (7) applies
    (cost: up to a one hour wait after five or more wrong PINs).
+5. **The idle fallback (Fire `85d18d87`, #1060): decide whether Vega has it.** What the Fire does
+   (`core/domain/.../kids/KidsIdleFallback.kt`, wired in `MainActivity.onUserInteraction`, `StationBreakApp`, `KidsLockModule`;
+   user text in `docs/guide/mature-content.md`, "Left on and forgotten"): with Kids Mode **off and a PIN set**, once nobody has
+   pressed a key for **2 hours**, Kids Mode is turned **on** again at the limit last chosen, with no PIN (it only narrows what
+   the TV shows). Any key press restarts the wait; so does turning Kids Mode off. The wait is **not kept on disk** (a process
+   that ends starts over, and a TV that was off stays as it was). Idle time is read from the monotonic clock (setting the
+   wall clock does not move it); a reading that went back counts as activity; coming back to the foreground looks at the time
+   again, since a waiting coroutine does not count the time the TV slept. It cannot tell watching from being away, so a film
+   longer than 2 hours watched without a key ends on an allowed channel (the Fire documents this). Kids Mode with no PIN set
+   is never turned on this way. On Vega it needs: a hook that sees **every** key press (the guide and the live screen read
+   keys through their own `useTVEventHandler`; there is no single activity hook as on Android, so this is a new app-level
+   listener, **not checked on a device**), a monotonic reading that survives sleep correctly (`performance.now()` is the
+   weak point of section 4, item 5: device check), and `AppState` for the foreground look. Fail-safe direction: any doubt
+   means Kids Mode **on**. **Default if Phil says nothing: not in v1** (the lock works without it); if yes, it follows the
+   lock itself and shares its clock decision.
+6. **The PIN reset by a server administrator (Fire `1cc976b8`, #1061): decide whether Vega has it.** What the Fire does
+   (`core/domain/.../kids/KidsPinRecovery.kt`, `KidsPinReset`, UI `feature/guide/.../GuideKidsPinReset.kt`, text in
+   `docs/guide/mature-content.md`, "If you forget the PIN"): the PIN pad offers **Forgot PIN?** under Delete; it shows a
+   Quick Connect code; one of **this TV's own server's administrators** approves it in Jellyfin; the PIN is then cleared and
+   Kids Mode is off (the limit is kept). Only an administrator counts (`approver.isAdministrator`; anyone else changes
+   nothing); the request goes to the address the TV is signed in at and nowhere else; the session the approval creates is
+   **never kept**: it is revoked at once unless the server returned the TV's own token. The steps end as Done, NoServer,
+   NotAdministrator, Expired, Denied, Disabled (Quick Connect off on the server), Unreachable or Unavailable (the lock file
+   could not be written; nothing changes). A damaged or missing lock record keeps Kids Mode on and the reset cannot repair
+   it. **On Vega this is blocked on two things:** it uses Quick Connect, whose release flag is **OFF** (#46: fetch follows
+   redirects on the stick, so Quick Connect over this transport is undecided), and on the **state of Quick Connect on the
+   stick** (not checked on a device). It also touches tokens, so it needs crew:security (an approver's session, the
+   revoke on every path, cancel on Back) and the Quick Connect code is the same `QuickConnect` flow the sign-in would use.
+   **Default if Phil says nothing: not in v1**; a forgotten PIN is cleared by clearing the app's data (on Vega that also
+   signs the TV out and forgets the viewer's channel choices, and clearing it is not available while saved sign-ins are off).
