@@ -448,7 +448,10 @@ export function Guide(props: GuideProps) {
             />
           ) : details === null ? (
             <Text style={{ fontSize: s(44), color: COLOURS.text }}>
-              Nothing is scheduled
+              {/* The Fire's guide_empty text for a guide with no channel at all. */}
+              {model.rows.length === 0
+                ? "Nothing on the guide yet"
+                : "Nothing is scheduled"}
             </Text>
           ) : (
             <>
@@ -611,10 +614,14 @@ export function Guide(props: GuideProps) {
             />
           )}
         </View>
-        <Text style={{ fontSize: s(28), color: COLOURS.dim, marginTop: s(8) }}>
-          {state.firstRow + 1}-{state.firstRow + rows.length} of{" "}
-          {model.rows.length} channels
-        </Text>
+        {model.rows.length > 0 && (
+          <Text
+            style={{ fontSize: s(28), color: COLOURS.dim, marginTop: s(8) }}
+          >
+            {state.firstRow + 1}-{state.firstRow + rows.length} of{" "}
+            {model.rows.length} channels
+          </Text>
+        )}
       </View>
     </View>
   );

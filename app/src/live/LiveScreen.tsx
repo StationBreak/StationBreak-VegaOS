@@ -109,6 +109,9 @@ const CARD_TEXT = {
   stream: "This channel can't be played right now.",
   player: "The player stopped. Try another channel.",
   offAir: "Off air.",
+  // No channel is on the air at all: the Fire's NoChannels screen text (live_stan_spoken_no_channels), words only.
+  noChannels:
+    "No channels on the air yet. Press Back for the guide, then Menu, then Channels.",
   slate: "Station break. Back soon.",
   audioLost: "Another app took the sound. Pick a channel to tune again.",
 } as const;
@@ -614,7 +617,7 @@ export function LiveScreen(props: LiveScreenProps) {
     if (first !== null) {
       tune(first);
     } else {
-      setStatus({ kind: "card", text: CARD_TEXT.offAir });
+      setStatus({ kind: "card", text: CARD_TEXT.noChannels });
     }
     // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
