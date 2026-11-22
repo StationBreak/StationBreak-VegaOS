@@ -33,12 +33,14 @@ play takes its start position from the original tune, so a seek that failed and 
 landing (tested), not from where the failed one was aimed; `seeked` uses the position the seek was aimed at, not the one
 the player really landed on (a segment's worth at most).
 
-The ledger's coordinates (fixed, #208): a visit starts counting at the first picture from **where the player really is**
+The ledger's coordinates (#208; fixed whenever the player can report its position at the first picture, otherwise the old
+estimate, and not yet checked on a stick): a visit starts counting at the first picture from **where the player really is**
 at that picture (`LiveReporting.playing(positionMs)`, fed by `PlayerController.positionMs()` in `LiveScreen`), not from
 `block.offsetMs + (now - tunedAt)`. So a seek made before the first picture, and a pause (the viewer's or the platform's)
 before it, no longer shift the counted span ahead of the player. The real position stays in the in-memory ledger only: no
 server call carries it (the server is told the safe position, ADR-0018 and #205; a test asserts it). When the player cannot
-say where it is (`positionMs()` is null until it reaches the position it was loaded at, #125), or says something that is not
+say where it is (`positionMs()` is null until the element reaches the position it was loaded at, about 5 s on the stick, #125;
+if the first `playing` event fires in that window the visit silently falls back to the old estimate), or says something that is not
 a finite, non-negative number, the old estimate is used. A retry after a failed play counts from the retry's real position
 too. Still true: `seeked` uses the position the seek was aimed at, not where the player lands (a segment's worth at most).
 

@@ -741,6 +741,7 @@ describe("LiveScreen", () => {
       controller().positionMs.mockReturnValue(null);
       act(() => controller().deps.onPlaying());
       expect(playingSpy).toHaveBeenCalledWith(null);
+      playingSpy.mockRestore();
     });
 
     it("a seek drops the old player's position at once, so a step pressed while it loads steps from the seek's target (#125)", async () => {

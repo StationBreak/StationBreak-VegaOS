@@ -356,7 +356,8 @@ describe("LiveReporting", () => {
         live.leave();
         await rig.at(62_000);
         expect(rig.calls.length).toBeGreaterThan(0);
-        expect(rig.calls.map((c) => c.posMs)).not.toContain(987_654);
+        // Nor does a log line (the reporter logs names and counts, never a position).
+        expect(rig.lines.join("\n")).not.toContain("987654");
         // The server is told the safe position (the item's resume point, 0 here).
         const told = rig.calls.map((c) => c.posMs).filter((p) => p >= 0);
         expect(told.length).toBeGreaterThan(0);
@@ -374,6 +375,15 @@ describe("LiveReporting", () => {
         const spans = rig.reporter.snapshot()?.spans ?? [];
         const open = spans[spans.length - 1];
         expect(open.startMs).toBe(30_000);
+        // The retry's real position is in the ledger only too: every call still says the safe position (0 here), and no
+        // log line has it.
+        await rig.at(61_000);
+        live.leave();
+        await rig.at(62_000);
+        const told = rig.calls.map((c) => c.posMs).filter((p) => p >= 0);
+        expect(told.length).toBeGreaterThan(0);
+        expect(told.every((p) => p === 0)).toBe(true);
+        expect(rig.lines.join("\n")).not.toMatch(/30000|30_000/);
       });
     });
 
