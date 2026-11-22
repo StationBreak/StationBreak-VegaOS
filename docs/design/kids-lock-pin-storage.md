@@ -136,3 +136,57 @@ Device checks (the testing session, after the owner's go): the digest algorithms
 4. `PinKidsLock` (the turns, count-before-check, the clocks) with the ported tests.
 5. The wrappers that apply the number rule to the guide and the tuner (`KidsLocked*`), and the UI spec for the cap row
    and the PIN pad (a docs PR citing the Fire's `GuideSettings*`, `KidsPin*`, `ChoiceShown` and strings).
+
+## 8. Binding requirements (security review)
+
+From crew:security on this note (verdict CONCERN, no BLOCK; the plain key-value store and the Fire's format are the right
+v1 default, the risks are in the details below). Each is a **MUST**, mapped to the test or device check that proves it.
+They bind every code part in section 7.
+
+| # | MUST | Proved by |
+| --- | --- | --- |
+| 1 | The kids store passes storage errors through. It does not use a `deviceStore` path that turns an error into `null`; a read error on **either** key (record, armed marker), on its own, is `UNREADABLE`. | A test with a store that throws on each key separately, and a test that the store does not call the swallowing path. |
+| 2 | **No code other than the lock deletes the record or the armed marker**: not sign-out, reset, cache clear, a migration, a prefix delete. The marker has a permanent, unversioned key outside any wiped prefix. | A test that runs every existing clear, sign-out and wipe path (and any prefix delete) over a store holding both keys and finds both still there. |
+| 3 | **Strict decode, no coercion.** `typeof` checks; a fixed key set; counts and times are finite, non-negative integers; base64 is strict; the salt is exactly 16 bytes, the hash exactly 20; iterations are on an allowlist (exactly 10,000); the version is known; the cap is one of the three, read through an explicit rank map. Anything else is `UNREADABLE`. | Fuzz tests: wrong types, `NaN`, `Infinity`, negatives, floats, extra and missing fields, truncated JSON, wrong lengths. |
+| 4 | **Any inconsistent record is `UNREADABLE`, even with the marker present** (`enabled: true` with no PIN, a lockout with no count, and so on). A marker read error with no record is `UNREADABLE`. The marker is removed **only** in the first-PIN failure path. | Tests per inconsistency; a test that no other path removes the marker. |
+| 5 | A correct PIN during a lockout returns `LockedOut` **without running the hash and without touching the count**. | A test with a hasher that fails the test if called, and a count that must not change. |
+| 6 | The unknown/loading state and `Unavailable` **deny at every playback entry point**, enforced where playback is resolved or a channel is tuned, not only where lists are built. | One test per entry point (below). |
+| 7 | The monotonic reading is stored with a **session or boot id** next to `lockedAtElapsedMs` and trusted only when the id matches; otherwise the lockout restarts from now (fail closed). Do **not** assume `performance.now()` resets on an app restart (it may be boot-relative). The wall clock is `Date.now()` (epoch), so a time-zone change must not matter. | A test with a changed id, a test with a time-zone change, a clock set forward and back. |
+| 8 | **No keystore sealing in v1**: it can brick the lock if the key is lost or the module throws `NotSupportedError`. Sealing only after device proof and a written key-loss rule. | Review: no code path reads the keystore module for the lock. |
+| 9 | If SHA-1 is not among `keplercrypto`'s supported digests, the hash is SHA-256 at 10,000 rounds with an `alg` field in the record, **never a JS-written hash**. The `alg` is on the strict allowlist of 3. | Device check (digests); a decode test for each allowed `alg`. |
+| 10 | The PIN rule is checked **before** hashing, with the Fire's exact rule: `pin.length == 4 && every char is '0'..'9'` (`isPin` in `PinKidsLock.kt`), here `/^[0-9]{4}$/` plus a length check (so a trailing newline or a different digit script never passes). A wrong-length or wrong-character input returns `Wrong` (counted) or `Invalid` as the Fire does, and the compare returns false on any length mismatch. | Tests: five digits, three, letters, full-width digits, a trailing newline, an empty string. |
+| 11 | The kids keys stay out of any debug dump, settings export, crash report and backup. The Fire writes to `noBackupFilesDir`; **what Vega does is not known** and is a device check. | A test that no export or diagnostic path lists them; the device check below. |
+
+### Playback entry points that must deny (6)
+
+Each is to be listed and tested; any that exists in this app or the platform integration is covered, and one that does not
+exist is recorded as absent:
+
+1. tuning a channel from the guide, the flip keys and the last-channel key;
+2. the first tune on launch and after a resume;
+3. deep links and the content launcher (Vega's media content launcher);
+4. Vega Live TV integration, the EPG and the channel provider (what the platform shows for our channels);
+5. a headless JS runtime, which has **its own state outside the lock's mutex** and must read the stored record itself;
+6. voice and Matter launches;
+7. recents, search and "continue watching" rows.
+
+## 9. Device checks to add (for the testing session, after the owner's go)
+
+- `keplercrypto`: the supported digests and the time 10,000 rounds of PBKDF2 take.
+- A wrong-PIN count survives a **force-stop immediately** after the wrong-PIN result (AsyncStorage durability), repeated
+  around the 5th wrong PIN.
+- AsyncStorage survives a force-stop and an app update.
+- Whether clearing the app's data also clears the server credentials (they must be wiped together with the lock).
+- Whether the clock can be set by hand in Vega Settings.
+- `performance.now()` across an app restart and across device sleep, and whether a boot id is reachable.
+- Whether AsyncStorage is excluded from backup.
+- Which headless and Live TV components run in a separate JS runtime.
+
+## 10. Owner decisions, with the guardian's safe defaults
+
+1. **Store:** plain key-value (not sealed). Default: plain.
+2. **Hash:** the Fire's format, SHA-1 at 10,000 rounds, with every parameter validated on read (3, 9).
+3. **Vega Parental Controls:** out of scope for v1. The viewer guide should tell parents to protect Settings and app
+   management with the OS controls; that is a docs difference from the Fire, so it is the owner's call.
+4. **Restart weakness:** accepted only if the clock cannot be set by hand; otherwise the session-id fail-closed rule (7) applies
+   (cost: up to a one hour wait after five or more wrong PINs).
