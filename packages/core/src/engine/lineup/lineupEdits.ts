@@ -4,14 +4,17 @@ import { orderingMode, type ChannelRules } from "../../rules/types";
 import { valueEquals } from "../valueEquals";
 import { isKidChannel } from "./kidStatus";
 import {
+  canHoldAddedMark,
   channelNumber,
   createLineup,
   createLineupChannel,
   customSource,
+  maxViewerChoice,
   type ChannelSourceCustom,
   type CurationBasis,
   type Lineup,
   type LineupChannel,
+  type ViewerChoice,
 } from "./lineup";
 import { lineupDayEndingAt, startsAfter } from "./lineupDay";
 import { inRange, LineupDefaults, type IntRange } from "./lineupDefaults";
@@ -289,20 +292,22 @@ function applyChannelEdit(
   if (edit.kind === "addCustom") return addCustom(lineup, edit, nowMs, catalog);
   const channel = lineup.channels.find((c) => sameId(c.id, edit.id));
   if (channel === undefined) return refused({ kind: "unknownChannel" });
-  return markChoice(
-    lineup,
-    edit,
-    applyTo(lineup, channel, edit, nowMs, boundaryMs, catalog),
-  );
+  const outcome = applyTo(lineup, channel, edit, nowMs, boundaryMs, catalog);
+  return markChoice(lineup, edit, outcome, nowMs, boundaryMs, catalog);
 }
 
 // A viewer's switch or number marks the edited channel as chosen, and any channel the edit moved (a swap holder); a
 // marked channel on the air stops leaving.
 // A ReplaceCustom marks only the channel it swapped with: the edited one is the viewer's own anyway.
+// A mark only goes up (none, touched, added): the edited channel gets the mark its own edit earns (`ownChoice`), a moved
+// holder is touched, and neither lowers a mark the channel already has.
 function markChoice(
   before: Lineup,
   edit: ChannelEdit,
   outcome: EditOutcome,
+  nowMs: bigint,
+  boundaryMs: bigint,
+  catalog: StarterCatalogView,
 ): EditOutcome {
   const marksSelf = marksItself(edit);
   const viewerEdit =
@@ -322,19 +327,79 @@ function markChoice(
       was !== undefined &&
       !sameId(it.id, edit.id) &&
       (channelNumber(was) !== channelNumber(it) || was.state !== it.state);
-    const own = marksSelf && sameId(it.id, edit.id);
-    if (!own && !moved) return it;
-    // The viewer's choice beats the planner's: a channel on the air no longer leaves.
-    if (it.state === "on") {
-      return copyChannel(it, {
-        chosenByViewer: true,
-        leavesAtMs: null,
-        shelfReason: null,
-      });
+    if (marksSelf && sameId(it.id, edit.id) && was !== undefined) {
+      return markedAs(it, ownChoice(edit, was, nowMs, boundaryMs, catalog));
     }
-    return copyChannel(it, { chosenByViewer: true });
+    return moved ? markedAs(it, "touched") : it;
   });
   return appliedLineup(copyLineup(outcome.lineup, { channels: marked }));
+}
+
+// `channel` with the mark raised to `earned` (never lowered); a channel on the air stops leaving: the viewer's choice
+// beats the planner's.
+function markedAs(channel: LineupChannel, earned: ViewerChoice): LineupChannel {
+  const viewerChoice = maxViewerChoice(channel.viewerChoice, earned);
+  return channel.state === "on"
+    ? copyChannel(channel, {
+        viewerChoice,
+        leavesAtMs: null,
+        shelfReason: null,
+      })
+    : copyChannel(channel, { viewerChoice });
+}
+
+// The mark the viewer's own edit earns the edited channel `was` (before the edit), to be raised to, never lowered to.
+// Only an unedited starter can be added; anything else, an opt-in starter (the planner never picks one, so it is already
+// unranked), a renumber and a swap are touched.
+function ownChoice(
+  edit: ChannelEdit,
+  was: LineupChannel,
+  nowMs: bigint,
+  boundaryMs: bigint,
+  catalog: StarterCatalogView,
+): ViewerChoice {
+  const adds = canHoldAddedMark(was.source) && !isOptIn(was, catalog);
+  if (!adds) return "touched";
+  // A leaving pick the viewer switches off is decided here: it holds "added" while hidden, so the switch-on of the same
+  // day, an undo, restores "added" (undoing the switch-off of a leaving pick equals keeping it, which is an addition);
+  // `rolled` lowers it to "touched" at the boundary.
+  if (edit.kind === "switchOff") return leavingPick(was) ? "added" : "touched";
+  if (edit.kind !== "switchOn") return "touched";
+  if (isUndo(was, nowMs, boundaryMs)) return "touched";
+  // A planner pick already chosen for the boundary and shown as starting: it was never outside the room.
+  if (was.state === "on" && startsAfter(was, lineupDayEndingAt(boundaryMs))) {
+    return "touched";
+  }
+  // A leaving pick kept, or a shelf, hidden, kept or numberless starter: a channel the planner had not picked, so it adds
+  // one.
+  return "added";
+}
+
+// An unedited starter on the air that the planner has set to leave at the boundary.
+function leavingPick(channel: LineupChannel): boolean {
+  return channel.state === "on" && channel.leavesAtMs !== null;
+}
+
+// A switch-on that takes back the viewer's own switch-off, before the boundary. Either the starter was on the air today
+// and the switch-off recorded that (`hidden` leaves it hidden with `leavesAtMs` at the coming boundary, still ahead now;
+// this does not depend on the curation basis, which only a curated starter has), or it is a shelf starter whose start is
+// still ahead (a pick waiting for the boundary that the viewer switched off; the planner's own unpick stamps the plan's
+// time, never one ahead) with a mark. It restores the channel with the mark it had, so an accidental off and on of a pick
+// of the planner's does not grow the lineup. For a leaving pick the switch-off gave "added", so the undo equals keeping
+// it: an addition. A planner unpick written by an older build, with its time still ahead, then renumbered (so marked),
+// reads as an undo too, so as "touched", until the boundary.
+function isUndo(
+  was: LineupChannel,
+  nowMs: bigint,
+  boundaryMs: bigint,
+): boolean {
+  const offToday =
+    was.state !== "on" && was.leavesAtMs !== null && was.leavesAtMs > nowMs;
+  const waiting =
+    was.state === "shelf" &&
+    startsAfter(was, lineupDayEndingAt(boundaryMs)) &&
+    was.viewerChoice !== "none";
+  return offToday || waiting;
 }
 
 function marksItself(edit: ChannelEdit): boolean {
@@ -612,13 +677,20 @@ function switchedOn(
   return applied(lineup, on);
 }
 
-// Hidden by the viewer: it no longer leaves the lineup or sits on the shelf for a reason.
-function hidden(lineup: Lineup, channel: LineupChannel): EditOutcome {
+// Hidden by the viewer: it no longer sits on the shelf for a reason. A starter that was on the air is hidden from the
+// boundary: it keeps a leave time at it, which is how a switch-on before then is told to be an undo, and which `rolled`
+// clears when the boundary passes.
+function hidden(
+  lineup: Lineup,
+  channel: LineupChannel,
+  boundaryMs: bigint,
+): EditOutcome {
+  const wasOn = channel.state === "on" && channel.source.kind === "starter";
   return applied(
     lineup,
     copyChannel(channel, {
       state: "userHidden",
-      leavesAtMs: null,
+      leavesAtMs: wasOn ? boundaryMs : null,
       shelfReason: null,
     }),
   );
@@ -650,7 +722,7 @@ function switchOff(
   if (channel.state === "on" && onCount === 1) {
     return refused({ kind: "lastOn" });
   }
-  return hidden(lineup, channel);
+  return hidden(lineup, channel, boundaryMs);
 }
 
 function setNumber(

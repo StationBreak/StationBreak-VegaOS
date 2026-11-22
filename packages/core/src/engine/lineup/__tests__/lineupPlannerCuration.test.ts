@@ -157,7 +157,7 @@ function chosenShelf(
 ): LineupChannel {
   return copyChannel(channel, {
     state: "shelf",
-    chosenByViewer: true,
+    viewerChoice: "touched",
     shelfReason: reason,
   });
 }
@@ -336,7 +336,7 @@ describe("LineupPlanner curation", () => {
 
   it("aViewerChosenStarterNeverLeaves", () => {
     const lineup = withChannel(first(), "delta", (c) =>
-      copyChannel(c, { chosenByViewer: true }),
+      copyChannel(c, { viewerChoice: "touched" }),
     );
 
     const next = replan(lineup, libraryOf(fills({ delta: 0 })));
@@ -424,7 +424,7 @@ describe("LineupPlanner curation", () => {
   // old rule (50 - 2 leftovers - 44 - 1 pinned) left room for three and shelved delta and echo.
   it("customAndPinnedChannelsTakeNoSeatFromThePlannersPicks", () => {
     const lineup = withChannel(withCustoms(first(), 44), "alpha", (c) =>
-      copyChannel(c, { chosenByViewer: true }),
+      copyChannel(c, { viewerChoice: "touched" }),
     );
 
     const next = replan(lineup, libraryOf(fills()));
@@ -434,9 +434,7 @@ describe("LineupPlanner curation", () => {
       staying(next, k),
     );
     expect(stay).toEqual(["tots", "bravo", "charlie", "delta", "echo"]);
-    expect(
-      next.channels.every((c) => c.shelfReason === null || c.state === "shelf"),
-    ).toBe(true);
+    expect(next.channels.filter((c) => c.leavesAtMs !== null)).toEqual([]);
   });
 
   it("aPinnedOptInStarterIsACandidate", () => {
@@ -450,7 +448,11 @@ describe("LineupPlanner curation", () => {
 
     // The viewer switches the opt-in starter on: it takes its titles' homes, so "latest" holds none.
     const chosen = withChannel(lineup, "late", (c) =>
-      copyChannel(c, { state: "on", chosenByViewer: true, shelfReason: null }),
+      copyChannel(c, {
+        state: "on",
+        viewerChoice: "touched",
+        shelfReason: null,
+      }),
     );
     const next = replan(chosen, library, withLate);
 
@@ -517,7 +519,7 @@ describe("LineupPlanner curation", () => {
       ...chosen,
       channels: chosen.channels.map((c) =>
         c.source.kind === "starter"
-          ? copyChannel(c, { state: "on", chosenByViewer: true })
+          ? copyChannel(c, { state: "on", viewerChoice: "touched" })
           : c,
       ),
     });
@@ -687,7 +689,7 @@ describe("LineupPlanner curation, household and reasons", () => {
 
     // Chosen but still marked as leaving (written before the edit cleared it): the planner clears it.
     const stale = withChannel(leaving, "delta", (c) =>
-      copyChannel(c, { chosenByViewer: true }),
+      copyChannel(c, { viewerChoice: "touched" }),
     );
     const pinned = channelOf(
       replan(stale, emptied, catalog, noon + 1_000n),
@@ -720,15 +722,15 @@ describe("LineupPlanner curation, household and reasons", () => {
       }),
     );
     lineup = withChannel(lineup, "alpha", (c) =>
-      copyChannel(c, { numberOverride: 140, chosenByViewer: true }),
+      copyChannel(c, { numberOverride: 140, viewerChoice: "touched" }),
     );
     // Shelved by the viewer's choice, each with a stale reason or none.
     lineup = withChannel(lineup, "echo", (c) => chosenShelf(c, "empty"));
     lineup = withChannel(lineup, "dup", (c) =>
-      copyChannel(c, { chosenByViewer: true, shelfReason: null }),
+      copyChannel(c, { viewerChoice: "touched", shelfReason: null }),
     );
     lineup = withChannel(lineup, "foxtrot", (c) =>
-      copyChannel(c, { chosenByViewer: true, shelfReason: "belowCap" }),
+      copyChannel(c, { viewerChoice: "touched", shelfReason: "belowCap" }),
     );
 
     const next = replan(lineup, library, more);
@@ -757,7 +759,7 @@ describe("LineupPlanner curation, household and reasons", () => {
     const lineup = first(library, withLate);
     const touched = withChannel(lineup, "late", (c) => chosenShelf(c, null));
     const renumbered = withChannel(lineup, "late", (c) =>
-      copyChannel(c, { numberOverride: 525, chosenByViewer: true }),
+      copyChannel(c, { numberOverride: 525, viewerChoice: "touched" }),
     );
 
     expect(reasonOf(replan(touched, library, withLate), "late")).toBe("optIn");
@@ -896,7 +898,7 @@ describe("LineupPlanner curation, household and reasons", () => {
       ...base,
       channels: base.channels.map((c) =>
         c.source.kind === "starter" && c.state === "on"
-          ? copyChannel(c, { chosenByViewer: true })
+          ? copyChannel(c, { viewerChoice: "touched" })
           : c,
       ),
     });

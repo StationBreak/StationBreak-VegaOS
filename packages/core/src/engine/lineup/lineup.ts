@@ -191,9 +191,13 @@ export interface CurationBasis {
  * favourites. `numberOverride` and `nameOverride` are the user's and do not detach a starter from the catalog.
  * `onSinceMs` is when the channel was last switched on (for a channel that was never on, when it joined the lineup); a
  * starter the planner switched on for the next boundary has that boundary, a time ahead, and is not on the air until
- * then (as `leavesAtMs` in reverse). `chosenByViewer` is true once the viewer switched the channel on or off or gave
- * it a number. `leavesAtMs` is when an untouched starter the planner dropped goes to the shelf, and `shelfReason` why
- * it is there (starters only). Build one with `createLineupChannel`, which holds the Kotlin `init` check.
+ * then (as `leavesAtMs` in reverse). `viewerChoice` is not "none" once the viewer switched the channel on or off or gave
+ * it a number (`chosenByViewer` is that as a flag); it is "added" for an unedited starter the viewer switched on that the
+ * planner had not picked, and the viewer's channels that add take no planner seat. The `onSinceMs` of a Shelf starter can
+ * also mean "when the planner unpicked it" (a pick for the next boundary it took back: the time of the plan, never
+ * ahead), as opposed to the time ahead of a viewer's switch-off of one waiting to start. `leavesAtMs` is when an
+ * untouched starter the planner dropped goes to the shelf, and `shelfReason` why it is there (starters only). Build one
+ * with `createLineupChannel`, which holds the Kotlin `init` check.
  */
 export interface LineupChannel {
   readonly id: ChannelId;
@@ -203,16 +207,61 @@ export interface LineupChannel {
   readonly state: ChannelState;
   readonly source: ChannelSource;
   readonly onSinceMs: bigint;
+  readonly viewerChoice: ViewerChoice;
+  /** True once the viewer has touched the channel at all (`viewerChoice` is not "none"). */
   readonly chosenByViewer: boolean;
   readonly leavesAtMs: bigint | null;
   readonly shelfReason: ShelfReason | null;
 }
 
-/** The fields of a `LineupChannel` that are given; the last three default to false, null and null. */
+/**
+ * What the viewer has done to a channel, as far as the planner is concerned. A mark only goes up (none, touched, added)
+ * through the viewer's edits; it drops on a reset, when the recipe leaves the catalog, and for a hidden channel once the
+ * boundary it was hidden at has passed (`rolled`, which lowers "added" to "touched" there).
+ *
+ * The order of `VIEWER_CHOICES` is the rank: the edits raise a mark with `maxViewerChoice`, which compares by it (a test
+ * pins it).
+ * - "none": the viewer has not touched the channel.
+ * - "touched": the viewer switched the channel on or off, renumbered it or swapped it. A starter that is on is a ranked
+ *   pin: it uses a planner seat inside the top, none outside it.
+ * - "added": the viewer switched an unedited starter on that the planner had not picked: it adds a channel. While it is
+ *   on it takes part in the homing, is never ranked, uses no seat and always sits on top. Only a source that
+ *   `canHoldAddedMark` holds it; only meaningful while the channel is on (off, it counts as a kept starter, or as
+ *   hidden, with the mark kept).
+ */
+export const VIEWER_CHOICES = ["none", "touched", "added"] as const;
+export type ViewerChoice = (typeof VIEWER_CHOICES)[number];
+
+/** The higher of two marks. */
+export function maxViewerChoice(
+  a: ViewerChoice,
+  b: ViewerChoice,
+): ViewerChoice {
+  return VIEWER_CHOICES.indexOf(a) >= VIEWER_CHOICES.indexOf(b) ? a : b;
+}
+
+/** The lower of two marks. */
+export function minViewerChoice(
+  a: ViewerChoice,
+  b: ViewerChoice,
+): ViewerChoice {
+  return VIEWER_CHOICES.indexOf(a) <= VIEWER_CHOICES.indexOf(b) ? a : b;
+}
+
+/** Whether a channel with this source can carry the "added" mark: an unedited starter. */
+export function canHoldAddedMark(source: ChannelSource): boolean {
+  return source.kind === "starter" && !source.edited;
+}
+
+/**
+ * The fields of a `LineupChannel` that are given; `viewerChoice` defaults to "none" (or to "touched" for the shorthand
+ * `chosenByViewer: true`, which a caller that only knows the flag still passes), and the last two to null.
+ */
 export type LineupChannelInput = Omit<
   LineupChannel,
-  "chosenByViewer" | "leavesAtMs" | "shelfReason"
+  "viewerChoice" | "chosenByViewer" | "leavesAtMs" | "shelfReason"
 > & {
+  readonly viewerChoice?: ViewerChoice;
   readonly chosenByViewer?: boolean;
   readonly leavesAtMs?: bigint | null;
   readonly shelfReason?: ShelfReason | null;
@@ -225,6 +274,8 @@ export type LineupChannelInput = Omit<
 export function createLineupChannel(input: LineupChannelInput): LineupChannel {
   const leavesAtMs = input.leavesAtMs ?? null;
   const shelfReason = input.shelfReason ?? null;
+  const viewerChoice: ViewerChoice =
+    input.viewerChoice ?? (input.chosenByViewer === true ? "touched" : "none");
   if (!(
     input.source.kind === "starter" ||
     (leavesAtMs === null && shelfReason === null)
@@ -241,7 +292,8 @@ export function createLineupChannel(input: LineupChannelInput): LineupChannel {
     state: input.state,
     source: input.source,
     onSinceMs: input.onSinceMs,
-    chosenByViewer: input.chosenByViewer ?? false,
+    viewerChoice,
+    chosenByViewer: viewerChoice !== "none",
     leavesAtMs,
     shelfReason,
   };
@@ -258,7 +310,7 @@ export function channelNumber(channel: LineupChannel): number | null {
  *
  * `useMyCollections` is the "Use my collections" flag. `curationBasis` keeps the old on-set and flag for days before
  * its boundary. `viewerChoicesKnown` is false for a lineup read from a file before version 3, whose
- * `LineupChannel.chosenByViewer` is only inferred.
+ * `LineupChannel.viewerChoice` is only inferred.
  *
  * Invariants: channel IDs are unique, numbers that are set are unique, and every switched-on channel has a number.
  * Build one with `createLineup` or `lineupOrNull`.

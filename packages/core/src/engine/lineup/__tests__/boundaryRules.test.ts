@@ -38,6 +38,7 @@ import { LineupDefaults } from "../lineupDefaults";
 import { LineupEdits, switchOffEdit, switchOnEdit } from "../lineupEdits";
 import { isDayStart, rulesFor, withNewRules } from "../lineupRoll";
 import type { Recipe, StarterCatalogView } from "../recipe";
+import { StarterCatalog } from "../starterCatalog";
 import { RecipeResolver } from "../recipeResolver";
 
 // Ported from BoundaryRulesTest.kt: a change to what an unedited starter airs starts at the next day boundary (spec 23,
@@ -127,8 +128,8 @@ function copyStarter(
   return starterSource({ ...source, ...changes });
 }
 
-// Today's catalog has 98 starters.
-const VIEWER_ON = 98;
+// Today's catalog's starters: far more than the keeper bound.
+const VIEWER_ON = StarterCatalog.recipes.length;
 
 describe("BoundaryRules", () => {
   it("aRulesChangeAppliesFromTheBoundary", () => {
@@ -289,7 +290,7 @@ describe("BoundaryRules", () => {
       ...firstPlan,
       channels: firstPlan.channels.map((c) => {
         if (c.source.kind !== "starter") return c;
-        const on = copyChannel(c, { state: "on", chosenByViewer: true });
+        const on = copyChannel(c, { state: "on", viewerChoice: "touched" });
         return c.id.value === lastId
           ? copyChannel(on, { numberOverride: 100 })
           : on;

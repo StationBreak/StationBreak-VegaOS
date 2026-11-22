@@ -272,6 +272,8 @@ describe("LineupPlanner migration", () => {
 
     expect(next.viewerChoicesKnown).toBe(true);
     expect(channelOf(next, "late").chosenByViewer).toBe(true);
+    // the inference never adds a channel
+    expect(channelOf(next, "late").viewerChoice).toBe("touched");
     expect(channelOf(next, "late").state).toBe("on");
     expect(channelOf(next, "late").leavesAtMs).toBeNull();
     // "a starter in the old top is the planner's"
@@ -287,6 +289,8 @@ describe("LineupPlanner migration", () => {
 
     for (const key of ["delta", "echo"]) {
       expect(channelOf(next, key).chosenByViewer).toBe(true);
+      // `${key} is never an addition`
+      expect(channelOf(next, key).viewerChoice).toBe("touched");
       expect(channelOf(next, key).state).toBe("on");
       // `${key} is pinned`
       expect(channelOf(next, key).leavesAtMs).toBeNull();
@@ -349,7 +353,7 @@ describe("LineupPlanner migration", () => {
     const lineup = withChannel(
       before(real2, realLibrary()),
       "laugh-track",
-      (c) => copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+      (c) => copyChannel(c, { state: "userHidden", viewerChoice: "touched" }),
     );
 
     const next = swap(lineup, realLibrary(), StarterCatalog);
@@ -511,10 +515,10 @@ describe("LineupPlanner migration", () => {
     const edited = rules([genreSource("mine")]);
     let lineup = before();
     lineup = withChannel(lineup, "bravo", (c) =>
-      copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+      copyChannel(c, { state: "userHidden", viewerChoice: "touched" }),
     );
     lineup = withChannel(lineup, "charlie", (c) =>
-      copyChannel(c, { numberOverride: 299, chosenByViewer: true }),
+      copyChannel(c, { numberOverride: 299, viewerChoice: "touched" }),
     );
     lineup = withChannel(lineup, "delta", (c) =>
       copyChannel(c, {
@@ -668,7 +672,7 @@ describe("LineupPlanner migration", () => {
       ...chosen,
       channels: chosen.channels.map((c) =>
         c.source.kind === "starter" && c.state === "shelf"
-          ? copyChannel(c, { state: "userHidden", chosenByViewer: true })
+          ? copyChannel(c, { state: "userHidden", viewerChoice: "touched" })
           : c,
       ),
     });
@@ -726,12 +730,12 @@ describe("LineupPlanner migration", () => {
     );
     let lineup = before();
     lineup = withChannel(lineup, "bravo", (c) =>
-      copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+      copyChannel(c, { state: "userHidden", viewerChoice: "touched" }),
     );
     lineup = withChannel(lineup, "charlie", (c) =>
       copyChannel(c, {
         state: "userHidden",
-        chosenByViewer: true,
+        viewerChoice: "touched",
         source: starterSource({
           ...starterOf(c),
           rules: { ...oversized, timing: starterOf(c).rules.timing },
@@ -838,7 +842,7 @@ describe("LineupPlanner migration", () => {
     const lineup = hiddenKeys.reduce(
       (l, key) =>
         withChannel(l, key, (c) =>
-          copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+          copyChannel(c, { state: "userHidden", viewerChoice: "touched" }),
         ),
       chosen,
     );
@@ -880,10 +884,10 @@ describe("LineupPlanner migration", () => {
     );
     let lineup = planOf(null, libraryOf(fills), hinted);
     lineup = withChannel(lineup, "late", (c) =>
-      copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+      copyChannel(c, { state: "userHidden", viewerChoice: "touched" }),
     );
     lineup = withChannel(lineup, "echo", (c) =>
-      copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+      copyChannel(c, { state: "userHidden", viewerChoice: "touched" }),
     );
     const box = collection(boxId, { name: "Box Set 1" });
     const names = new CollectionNames(new Map([[boxId, "Box Set 1"]]));

@@ -12,6 +12,7 @@ import {
   customSource,
   leftoversSource,
   LineupIds,
+  minViewerChoice,
   starterMapRules,
   starterWithoutPrevious,
   starterWithRulesNow,
@@ -326,6 +327,8 @@ function refreshedChannel(
           return createLineupChannel({
             ...channel,
             source: customSource(rulesFor(source, p.nowMs)),
+            // A custom channel cannot hold the added mark (`canHoldAddedMark`).
+            viewerChoice: minViewerChoice(channel.viewerChoice, "touched"),
             leavesAtMs: null,
             shelfReason: null,
           });
@@ -353,7 +356,11 @@ function refreshedChannel(
       return createLineupChannel({ ...channel, source: next });
     }
     case "leftovers": {
-      // The catalog's ceiling wins on every call; the stored one counts only once the key has left it.
+      // The catalog's ceiling wins on every call; the stored one counts only once the key has left it. The state is never
+      // touched here, and the selection leaves a leftovers channel alone: one the old rule stored on the shelf (`added`
+      // at the cap, with a number) is not moved back on. That needs a leftovers recipe added by a newer catalog on a
+      // lineup already at the old cap; no such recipe is known to have shipped, so it is not known to be reachable, and
+      // the viewer can switch it on.
       const recipe = p.catalog.leftovers.find(
         (l) => l.key === source.recipeKey,
       );
@@ -482,13 +489,14 @@ function ordered(channels: readonly LineupChannel[]): LineupChannel[] {
 }
 
 // `lineup`, read from a file before version 3, with the viewer's choices inferred (spec 23, A7, E7) and
-// `viewerChoicesKnown` set. An unedited starter on the air is taken as the viewer's (`chosenByViewer`) when it is
-// opt-in (the planner never switches one on) or outside the top the older catalog's planner would pick: `Planning.ranked`
-// over the unedited, numbered, non-opt-in starters not hidden, each with its rules for today (the older catalog's), on
-// the snapshot this plan reads (the extras taken out, E7), the first `room` of them, where `room` is
-// `LineupDefaults.CAP` less every other channel on the air (the leftovers, the viewer's own channels, edited starters,
-// opt-in ones), as that planner counted it. Known effect, accepted: a starter the older planner put on that no longer
-// fills (or ranks lower now) reads as the viewer's, and is pinned.
+// `viewerChoicesKnown` set. An unedited starter on the air is taken as the viewer's ("touched", never "added": owner
+// decision, no migration inference, so an old file's pins keep the seat rule they had) when it is opt-in (the planner
+// never switches one on) or outside the top the older catalog's planner would pick: `Planning.ranked` over the
+// unedited, numbered, non-opt-in starters not hidden, each with its rules for today (the older catalog's), on the
+// snapshot this plan reads (the extras taken out, E7), the first `room` of them, where `room` is `LineupDefaults.CAP`
+// less every other channel on the air (the leftovers, the viewer's own channels, edited starters, opt-in ones), as that
+// planner counted it. Known effect, accepted: a starter the older planner put on that no longer fills (or ranks lower
+// now) reads as the viewer's, and is pinned.
 function withInferredChoices(lineup: Lineup, p: Planning): Lineup {
   const candidates: RankCandidate[] = [];
   for (const channel of lineup.channels) {
@@ -514,7 +522,7 @@ function withInferredChoices(lineup: Lineup, p: Planning): Lineup {
     const isChosen =
       unedited && channel.state === "on" && !top.has(channel.id.value);
     return isChosen && !channel.chosenByViewer
-      ? createLineupChannel({ ...channel, chosenByViewer: true })
+      ? createLineupChannel({ ...channel, viewerChoice: "touched" })
       : channel;
   });
   return createLineup({ ...lineup, channels, viewerChoicesKnown: true });
@@ -540,14 +548,14 @@ function oldTopCandidate(
 
 // The starters that may keep previous rules: first every `protectedIds` starter (today's curation reads its rules for
 // today, so they stay until the boundary, whether the starter is still on or not), then the switched-on starters, the
-// two together at most `LineupDefaults.KEEPER_COPIES`; then, up to `keeperRoom` in all, the starters whose rules for today decide
-// what the leftovers withhold today (spec 23, D1: an unedited hidden one, and an unedited opt-in one not on;
-// `LineupDays` withholds their pools under their rules for the day), opt-in ones first. Every keeper's rules fit the
-// per-copy budget. Each group by number, then recipe key. Only a keeper is ever given a previous copy: the bound on the
-// file's previous copies rests on this. (Beyond the keeper bound, or the room, a holder can drop its copy and a starter
-// takes new rules at once: the documented edges of more than `KEEPER_COPIES` on, and of more hidden starters than the
-// room.) A
-// starter that starts at the boundary (`onSinceMs` after now) airs nothing today, so it needs no copy and is never a
+// two together at most `LineupDefaults.KEEPER_COPIES`; then, up to `keeperRoom` in all, the starters whose rules for
+// today decide what the leftovers withhold today (spec 23, D1: an unedited hidden one, and an unedited opt-in one not
+// on; `LineupDays` withholds their pools under their rules for the day), opt-in ones first. Every keeper's rules fit
+// the per-copy budget. Each group by number, then recipe key. Only a keeper is ever given a previous copy: the bound on
+// the file's previous copies rests on this. (Beyond the keeper bound, or the room, a holder can drop its copy and a
+// starter takes new rules at once: the documented edges of more than `KEEPER_COPIES` on, and of more hidden starters
+// than the room.) A starter that starts at the boundary (`onSinceMs` after now) airs nothing today, so it needs no copy
+// and is never a
 // keeper: it takes new rules at once. On the air today is the shared rule (`isOnAirOn`). Returns the keepers' ID texts.
 function previousKeepers(
   channels: readonly LineupChannel[],
@@ -633,9 +641,10 @@ function withholds(channel: LineupChannel, p: Planning): boolean {
 
 // How many starters of `channels` may hold previous rules: the copies the lineup file is sized for
 // (`RecipeResolver.STARTER_RULES_BUDGET_BYTES`: `MAX_CATALOG_STARTERS` + `LineupDefaults.KEEPER_COPIES` copies of a
-// starter's rules in all) less the own rules of every starter the plan ends with (those of `channels`, and with a `newer` catalog every
-// recipe of it, which `added` turns into a starter), one copy each; never fewer than `LineupDefaults.KEEPER_COPIES`. The
-// protected and switched-on keepers stay within `LineupDefaults.KEEPER_COPIES`; the room above it is for the withholding ones only.
+// starter's rules in all) less the own rules of every starter the plan ends with (those of `channels`, and with a
+// `newer` catalog every recipe of it, which `added` turns into a starter), one copy each; never fewer than
+// `LineupDefaults.KEEPER_COPIES`. The protected and switched-on keepers stay within `LineupDefaults.KEEPER_COPIES`; the
+// room above it is for the withholding ones only.
 function keeperRoom(
   channels: readonly LineupChannel[],
   p: Planning,
@@ -661,8 +670,8 @@ function starterOf(channel: LineupChannel): ChannelSourceStarter {
 // The starters today's curation reads (D1): every member of a pending basis's on-set, and today's curated on-set
 // (`curatedOn`: the unedited starters on the air today, started, leaving or not, whose rules for today are programmed),
 // the one the day build reads. The ones that hold previous rules are keepers first, so they never drop them before the
-// boundary; a protected starter that is not a keeper (more than `KEEPER_COPIES` protected, which a day of heavy
-// churn can still reach: the on-air ones, those of a pending basis and those that left today) takes new rules at once (a
+// boundary; a protected starter that is not a keeper (more than `KEEPER_COPIES` protected, which a day of heavy churn
+// can still reach: the on-air ones, those of a pending basis and those that left today) takes new rules at once (a
 // known effect). Returns the IDs' texts.
 function protectedStarters(lineup: Lineup, p: Planning): Set<string> {
   const out = new Set<string>(

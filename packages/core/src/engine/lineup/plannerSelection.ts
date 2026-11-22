@@ -57,13 +57,14 @@ export interface Choice {
 }
 
 // What a channel is to the selection:
-// - pinned: on and the viewer's, a candidate that is always on.
+// - pinned: on and the viewer's, a candidate that is always on; ranked, so inside the top it uses a seat.
+// - added: on and added by the viewer (an unedited starter only): homed and always on, never ranked, no seat.
 // - free: untouched and numbered, a candidate.
 // - optIn: an untouched opt-in starter, never a candidate unless pinned.
 // - numberless: untouched, not opt-in, no number: it cannot go on.
 // - kept: on the shelf by the viewer's choice or edit, never switched on by the planner; it still gets a reason.
 // - undefined: left as it is.
-type Role = "pinned" | "free" | "optIn" | "numberless" | "kept";
+type Role = "pinned" | "added" | "free" | "optIn" | "numberless" | "kept";
 
 // One selection and the channels it was made over.
 interface Run {
@@ -274,10 +275,14 @@ function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K): V {
  * - An untouched shelved starter the selection picks under the boundary's household flag and today's switches on now;
  *   an untouched starter on the air it leaves out leaves at the boundary (a time already set stays); one it picks
  *   again stays.
- * - A starter the viewer switched on is pinned: on, and never leaving. The planner's own picks are capped at
- *   `LineupDefaults.PLANNER_PICKS` (the seat rule, ADR-0023): a pinned starter inside the top of the selection's one
- *   order of free and pinned starters takes one of those seats; the leftovers, own channels, edited starters, opt-in
- *   starters and a pinned starter outside the top (or with no score) take none.
+ * - A starter the viewer switched on is pinned: on, and never leaving. One that is only touched (a renumber, a swap, a
+ *   switch on or off that was not an addition) is ranked with the free starters: inside the top
+ *   `LineupDefaults.PLANNER_PICKS` it uses a seat (the seat rule, ADR-0023), outside it, or with no score, it sits on
+ *   top and costs none. The seats left are filled with the best free starters (`Selection.select`).
+ * - A starter the viewer added ("added", switched on while the planner had not picked it) is homed with the rest and
+ *   always sits on top, never ranked: it takes no seat wherever its score falls, so the room is always the planner's own
+ *   `PLANNER_PICKS` free picks, short only when too few starters qualify. Switched off, it is a kept starter (shelf) or
+ *   hidden, and is no candidate.
  * - Every starter left on the shelf gets its current reason: the selection's; opt-in (N12); no room to air for one
  *   with no number; and for one the viewer chose or edited (never switched on by the planner) what the homing
  *   alongside the selected channels gives it.
@@ -308,6 +313,7 @@ function refreshed(
       case undefined:
         return channel;
       case "pinned":
+      case "added":
         return pinned(channel);
       case "optIn":
         return leftOut(channel, "optIn", p);
@@ -335,6 +341,7 @@ function roleOfPlanned(channel: LineupChannel, recipe: Recipe): Role {
   const on = channel.state === "on";
   // Opt-in before kept: a shelved opt-in starter the viewer touched is still off for being opt-in (N12), and shows
   // that reason, not one from the homing.
+  if (channel.viewerChoice === "added" && on) return "added";
   if (channel.chosenByViewer && on) return "pinned";
   if (recipe.optIn) return "optIn";
   if (channel.chosenByViewer) return "kept";
@@ -353,14 +360,16 @@ function select(
 ): Run {
   const candidates: CurationChannel[] = [];
   const pinnedIds = new Set<ChannelId>();
+  const unrankedIds = new Set<ChannelId>();
   const optInIds = new Set<ChannelId>();
   for (const channel of channels) {
     const role = roles.get(channel.id.value);
-    if (role !== "pinned" && role !== "free") continue;
-    if (role === "pinned") {
-      pinnedIds.add(channel.id);
-      // A pinned opt-in starter takes part in the homing but never in the ranking.
-      if (recipeOfStarter(p, channel).optIn) optInIds.add(channel.id);
+    if (role !== "pinned" && role !== "added" && role !== "free") continue;
+    if (role === "pinned" || role === "added") pinnedIds.add(channel.id);
+    if (role === "added") unrankedIds.add(channel.id);
+    // A pinned opt-in starter takes part in the homing but never in the ranking.
+    if (recipeOfStarter(p, channel).optIn) {
+      optInIds.add(channel.id);
     }
     candidates.push(curationOf(channel, lineup, p, household));
   }
@@ -372,6 +381,7 @@ function select(
       pinnedIds,
       optInIds,
       LineupDefaults.PLANNER_PICKS,
+      unrankedIds,
     ),
   };
 }
@@ -473,10 +483,13 @@ function applied(
   const starting = channel.state === "on" && startsAfter(channel, p.today);
   if (channel.state === "on" && isPicked) return pinned(channel);
   if (starting) {
-    // Chosen for the boundary by an earlier plan and not now: it never aired, so it goes back on the shelf.
+    // Chosen for the boundary by an earlier plan and not now: it never aired, so it goes back on the shelf. Its time is
+    // the plan's, never ahead: a Shelf starter whose start is still ahead is only ever one the viewer switched off
+    // (`LineupEdits`, the undo), so the two are told apart by the stored state.
     return createLineupChannel({
       ...channel,
       state: "shelf",
+      onSinceMs: p.nowMs,
       leavesAtMs: null,
       shelfReason: reason,
     });
