@@ -283,9 +283,8 @@ describe("KidStatus", () => {
     }
   });
 
-  // A retired kid recipe migrates to a keyless custom channel that keeps its ID (`starter:<key>`). A deliberate divergence
-  // from the reference (its isKidChannel reads the key only from a starter or leftovers source), narrowing only: such a
-  // channel is a kid channel by that ID, whatever its number. Deletable with #222.
+  // A retired kid recipe migrates to a keyless custom channel that keeps its ID (`starter:<key>`): such a channel is a kid
+  // channel by that ID, whatever its number (reference #1049, #1044).
   const customWithId = (id: string, number: number | null) =>
     createLineupChannel({
       id: channelId(id),
