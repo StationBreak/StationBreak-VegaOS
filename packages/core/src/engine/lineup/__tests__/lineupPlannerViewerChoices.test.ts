@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { recipeOf, testCatalog } from "../../../testing/catalogFixtures";
+import {
+  copyRecipe,
+  recipeOf,
+  testCatalog,
+} from "../../../testing/catalogFixtures";
 import {
   QUALIFYING_ITEMS,
   channelOf,
@@ -109,7 +113,7 @@ describe("LineupPlanner viewer choices", () => {
     expect(channelOf(replan(off, v2), "delta").state).toBe("userHidden");
   });
 
-  it("channelsTheViewerSwitchedOnAboveTheCapStayOn", () => {
+  it("withARankedCatalogChannelsTheViewerSwitchedOnAboveTheCapStayOn", () => {
     const keys = Array.from(
       { length: LineupDefaults.CAP + 10 },
       (_, i) => "r" + String(i).padStart(2, "0"),
@@ -143,6 +147,48 @@ describe("LineupPlanner viewer choices", () => {
       const found = next.channels.find((c) => c.id.value === nova);
       expect(found === undefined || found.state === "shelf").toBe(true);
     }
+  });
+
+  // The seat rule (#785), a catalog that selects by identity: the three the viewer switched on sit outside the planner's
+  // top 48, so they cost it no seat; every pick stays, the three stay, and no other shelf channel comes on.
+  it("withASelectingCatalogChannelsTheViewerSwitchedOnStayOnAndShelveNoPick", () => {
+    const keys = Array.from(
+      { length: LineupDefaults.CAP + 10 },
+      (_, i) => "r" + String(i).padStart(2, "0"),
+    );
+    const theme = {
+      anchors: [],
+      themeStudios: [],
+      format: null,
+      animeOnly: false,
+    };
+    const catalog = testCatalog(
+      keys.map((k, i) =>
+        copyRecipe(recipeOf(k, 200 + i), { ordering: "curated", theme }),
+      ),
+      { selectsByIdentity: true },
+    );
+    let lineup = firstLineup(catalog);
+    const picks = lineup.channels.filter(
+      (c) => c.state === "on" && c.source.kind === "starter",
+    );
+    expect(picks.length).toBe(LineupDefaults.PLANNER_PICKS);
+    const shelf = lineup.channels.filter((c) => c.state === "shelf");
+    for (const c of shelf.slice(0, 3)) {
+      lineup = edit(lineup, switchOnEdit(c.id), catalog);
+    }
+    const on = onIds(lineup);
+    expect(on.size).toBe(LineupDefaults.CAP + 3);
+
+    const next = replan(lineup, catalog);
+
+    const nextOn = new Set(
+      next.channels
+        .filter((c) => c.state === "on" && c.leavesAtMs === null)
+        .map((c) => c.id.value),
+    );
+    // every switched-on channel stays, and no pick is shelved
+    expect(nextOn).toEqual(on);
   });
 
   it("aViewerNumberSurvivesARecipeLeavingTheCatalog", () => {

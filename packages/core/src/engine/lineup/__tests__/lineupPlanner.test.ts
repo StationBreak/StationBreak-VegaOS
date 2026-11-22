@@ -614,6 +614,8 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
   });
 
   it("atCapNewQualifierWaitsOnShelf", () => {
+    // The ranked rule, for a catalog that does not select by identity: it keeps the cap of 50 with the leftovers
+    // counted. The seat rule (`lineupPlannerSeatRule.test.ts`) governs a selecting catalog.
     // 50 recipes: r00 falls short, the other 49 qualify and 48 of them fit beside the two leftovers channels.
     const keys = keyed(50);
     const catalog = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
@@ -947,7 +949,9 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     expect(channelNumber(taken)).toBeNull();
   });
 
-  it("newLeftoversRecipeAtCapWaitsOnShelf", () => {
+  // The seat rule (#785): a leftovers channel is always on, so a new one with a number is on at a full lineup too (it used
+  // to wait on the shelf at the cap), and the planner's picks are not touched.
+  it("newLeftoversRecipeWithANumberIsOnAtACapToo", () => {
     const keys = keyed(48);
     const catalog = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
     const fill = new Map(keys.map((k) => [k, QUALIFYING_ITEMS] as const));
@@ -967,10 +971,10 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
       leftovers: [...TEST_LEFTOVERS, more],
     });
     const next = planOf(lineup, libraryOf(fill), v2);
-    expect(stateOf(next, "more-odds")).toBe("shelf");
+    expect(stateOf(next, "more-odds")).toBe("on");
     expect(channelNumber(channelOf(next, "more-odds"))).toBe(198);
     expect(next.channels.filter((c) => c.state === "on").length).toBe(
-      LineupDefaults.CAP,
+      LineupDefaults.CAP + 1,
     );
   });
 

@@ -394,9 +394,12 @@ describe("LineupEdits", () => {
     });
   });
 
-  it("switchOnIgnoresTheCap", () => {
-    const on = Array.from({ length: LineupDefaults.CAP }, (_, i) =>
-      starter(`k${i}`, 300 + i),
+  it("switchOnIsNeverRefusedForAFullLineup", () => {
+    // A full lineup: the planner's picks and two more channels. The switch-on is never refused, however full. What it
+    // costs at the boundary is the seat rule's (`lineupPlannerSeatRule.test.ts`), not an edit's.
+    const on = Array.from(
+      { length: LineupDefaults.PLANNER_PICKS + 2 },
+      (_, i) => starter(`k${i}`, 300 + i),
     );
     const lineup = lineupOf(
       starter("western", null, "shelf", null, western),
@@ -404,7 +407,7 @@ describe("LineupEdits", () => {
     );
     const after = applied(lineup, switchOnEdit(western));
     expect(after.channels.filter((c) => c.state === "on")).toHaveLength(
-      LineupDefaults.CAP + 1,
+      LineupDefaults.PLANNER_PICKS + 3,
     );
   });
 

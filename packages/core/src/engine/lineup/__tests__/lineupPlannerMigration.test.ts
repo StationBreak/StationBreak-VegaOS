@@ -70,6 +70,9 @@ import { TMDB_GENRES } from "../tmdbGenres";
 const noon = 12n * 3_600_000n;
 const boundary = nextDayStart(noon);
 
+// The hidden starters of the keeper-order test: the room has twelve places beyond the 48 on the air.
+const HIDDEN = 12;
+
 const STUDIO_KEY = "echo";
 
 const keys: readonly (readonly [string, number])[] = [
@@ -646,10 +649,11 @@ describe("LineupPlanner migration", () => {
   });
 
   // The keepers' copies stay within the file's bound when a newer catalog adds recipes: the room counts the starters
-  // the plan ends with, the added ones included. 97 starters, half of them hidden, then a catalog of 120.
+  // the plan ends with, the added ones included. 95 starters, half of them hidden, then a catalog of 110
+  // (`MAX_CATALOG_STARTERS`).
   it("theKeeperRoomCountsTheRecipesANewerCatalogAdds", () => {
     const keysOf = Array.from(
-      { length: 97 },
+      { length: 95 },
       (_, i) => [`r${i}`, 200 + i] as const,
     );
     const older = testCatalog(
@@ -673,7 +677,7 @@ describe("LineupPlanner migration", () => {
     ).length;
     // `${hidden} hidden`
     expect(hidden).toBeGreaterThanOrEqual(45);
-    const more = Array.from({ length: 23 }, (_, i) =>
+    const more = Array.from({ length: 15 }, (_, i) =>
       recipeOf(`n${i}`, 300 + i),
     );
     const newer = testCatalog(
@@ -689,24 +693,24 @@ describe("LineupPlanner migration", () => {
     const next = swap(lineup, library, newer);
 
     const starters = next.channels.filter((c) => c.source.kind === "starter");
-    expect(starters.length).toBe(120);
+    expect(starters.length).toBe(RecipeResolver.MAX_CATALOG_STARTERS);
     const copies =
       starters.length +
       starters.filter((c) => starterOf(c).previousRules !== null).length;
     // "the room is used to the bound"
     expect(copies).toBe(
-      RecipeResolver.MAX_CATALOG_STARTERS + LineupDefaults.CAP,
+      RecipeResolver.MAX_CATALOG_STARTERS + LineupDefaults.KEEPER_COPIES,
     );
-    // Without the added recipes in the count the room would be 73 and the copies 193.
+    // Without the added recipes in the count the room would be 75 and the copies 185.
     const withoutAdded = swap(
       lineup,
       library,
-      testCatalog(newer.recipes.slice(0, 97), { version: 3 }),
+      testCatalog(newer.recipes.slice(0, 95), { version: 3 }),
     ).channels.filter((c) => c.source.kind === "starter");
     expect(
       withoutAdded.length +
         withoutAdded.filter((c) => starterOf(c).previousRules !== null).length,
-    ).toBe(97 + 73);
+    ).toBe(95 + 75);
   });
 
   // A starter whose rules are above the per-copy budget (an older app resolved without one) keeps no copy in any keeper
@@ -797,13 +801,13 @@ describe("LineupPlanner migration", () => {
     expect(starterOf(channelOf(next, "bravo")).rulesFromMs).toBe(boundary);
   });
 
-  // The opt-in starter's holdback keeps its copy before an ordinary hidden starter's, whatever their numbers. 120
-  // starters leave room for 50 keepers: the 48 on the air and two more, which go to the opt-in one and the first hidden
-  // one by number; the second hidden one takes the new rules at once.
+  // The opt-in starter's holdback keeps its copy before an ordinary hidden starter's, whatever their numbers. 110
+  // starters (the catalog's bound) leave room for 60 keepers: the 48 on the air and twelve more, which go to the opt-in
+  // one and the first eleven hidden ones by number; the twelfth hidden one takes the new rules at once.
   it("theOptInStarterKeepsItsCopyBeforeHiddenOnes", () => {
     const keysOf = [
       ...Array.from({ length: 100 }, (_, i) => [`r${i}`, 200 + i] as const),
-      ...Array.from({ length: 19 }, (_, i) => [`g${i}`, 300 + i] as const),
+      ...Array.from({ length: 9 }, (_, i) => [`g${i}`, 300 + i] as const),
     ];
     const older = testCatalog(
       [
@@ -821,24 +825,22 @@ describe("LineupPlanner migration", () => {
     const chosen = planOf(null, library, older);
     expect(
       chosen.channels.filter((c) => c.source.kind === "starter").length,
-    ).toBe(120);
+    ).toBe(RecipeResolver.MAX_CATALOG_STARTERS);
     const shelved = chosen.channels.filter(
       (c) => c.state === "shelf" && c.id.value !== "starter:late",
     );
-    const [first, second] = [...shelved]
+    const hiddenKeys = [...shelved]
       .sort(
         (a, b) => (channelNumber(a) as number) - (channelNumber(b) as number),
       )
-      .slice(0, 2)
-      .map((c) => c.id.value.slice(c.id.value.indexOf(":") + 1)) as [
-      string,
-      string,
-    ];
-    let lineup = withChannel(chosen, first, (c) =>
-      copyChannel(c, { state: "userHidden", chosenByViewer: true }),
-    );
-    lineup = withChannel(lineup, second, (c) =>
-      copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+      .slice(0, HIDDEN)
+      .map((c) => c.id.value.slice(c.id.value.indexOf(":") + 1));
+    const lineup = hiddenKeys.reduce(
+      (l, key) =>
+        withChannel(l, key, (c) =>
+          copyChannel(c, { state: "userHidden", chosenByViewer: true }),
+        ),
+      chosen,
     );
     const newer = testCatalog(
       older.recipes.map((r) =>
@@ -853,11 +855,14 @@ describe("LineupPlanner migration", () => {
     expect(starterOf(channelOf(lineup, "late")).rules).toEqual(
       rulesFor(starterOf(channelOf(next, "late")), noon),
     );
-    expect(starterOf(channelOf(lineup, first)).rules).toEqual(
-      rulesFor(starterOf(channelOf(next, first)), noon),
-    );
-    // `${second} is beyond the room`
-    expect(starterOf(channelOf(next, second)).previousRules).toBeNull();
+    for (const key of hiddenKeys.slice(0, -1)) {
+      expect(starterOf(channelOf(lineup, key)).rules).toEqual(
+        rulesFor(starterOf(channelOf(next, key)), noon),
+      );
+    }
+    // The last hidden one is beyond the room.
+    const beyond = hiddenKeys[hiddenKeys.length - 1] as string;
+    expect(starterOf(channelOf(next, beyond)).previousRules).toBeNull();
   });
 
   // A hidden opt-in starter follows its recipe on a synced plan, from the boundary (spec 23, D1): what the leftovers

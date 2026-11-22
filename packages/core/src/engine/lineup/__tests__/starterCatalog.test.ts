@@ -3,6 +3,7 @@
 import { foldNameAscii } from "../../../model/nameFold";
 import { isValidRecipeKey } from "../../../primitives/seeds";
 import { ratingRank } from "../../../rules/rating";
+import { LineupLimits } from "../../../model/lineupLimits";
 import { RULES_LIMITS } from "../../../rules/vocabulary";
 import { CATALOG_V2_RECIPES } from "../../../testing/catalogV2Recipes";
 import {
@@ -14,6 +15,7 @@ import {
 } from "../../../testing/catalogFixtures";
 import { BANDS, BAND_NUMBERS, type StarterCatalogView } from "../recipe";
 import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
+import { LineupDefaults } from "../lineupDefaults";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
 
@@ -62,6 +64,28 @@ function allNumbers(): number[] {
 }
 
 describe("StarterCatalog", () => {
+  // The lineup file is sized for MAX_CATALOG_STARTERS starters and KEEPER_COPIES previous copies (ADR-0023): a later
+  // catalog that outgrows the bound would break the file bound silently, so it fails here instead.
+  it("theCatalogFitsTheLineupFilesBound", () => {
+    expect(recipes.length).toBeLessThanOrEqual(
+      RecipeResolver.MAX_CATALOG_STARTERS,
+    );
+  });
+
+  // The per-copy budget is where it was before the keepers got their own bound: MAX_CATALOG_STARTERS went from 120 to 110
+  // as KEEPER_COPIES went from 50 to 60, so (1 MiB / 2) / (110 + 60) is still 3,084 bytes. Moving either number moves
+  // what every stored starter's rules may take.
+  it("thePerCopyBudgetIsStill3084Bytes", () => {
+    expect(RecipeResolver.MAX_CATALOG_STARTERS).toBe(110);
+    expect(LineupDefaults.KEEPER_COPIES).toBe(60);
+    expect(RecipeResolver.STARTER_RULES_BUDGET_BYTES).toBe(3_084);
+    const copies =
+      RecipeResolver.MAX_CATALOG_STARTERS + LineupDefaults.KEEPER_COPIES;
+    expect(RecipeResolver.STARTER_RULES_BUDGET_BYTES).toBe(
+      Math.floor(Math.floor(LineupLimits.MAX_FILE_BYTES / 2) / copies),
+    );
+  });
+
   it("theCatalogHasSeventyToAHundredRecipes", () => {
     expect(recipes.length).toBeGreaterThanOrEqual(70);
     expect(recipes.length).toBeLessThanOrEqual(110);
