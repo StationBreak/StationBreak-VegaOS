@@ -25,25 +25,48 @@ let lastQueue: Promise<void> = Promise.resolve();
 /** How long one store call may take before it counts as failed, so a call that never returns cannot hold the queue. */
 export const STORE_CALL_LIMIT_MS = 5000;
 
-/** One change handed in, as it can be run again: the keeper it goes to and what it does. */
+/** One change handed in, as it can be run again: the keeper it goes to, what it does, and who hears if it is not stored. */
 interface Change {
   readonly keeper: ChoicesKeeper;
   readonly call: (keeper: ChoicesKeeper) => Promise<boolean>;
+  readonly onFailed: () => void;
 }
 
-// The latest change handed in for each record (#119). A call that timed out counts as failed, but the device may still
-// complete it later, over a newer change; when it does, the latest change is stored again. Only the fact that the stalled
-// call settled is used, never its outcome.
-const latestChange = new Map<unknown, Change>();
+// What is known of one stored record (#119). A call that timed out counts as failed, but the device may still complete it
+// later, over a newer change; when it does, the latest change is stored again. `latest` is the newest change handed in;
+// `stalled` counts the timed-out calls that have not settled yet. Only the fact that a stalled call settled is used,
+// never its outcome. A call that never settles but lands on the device later cannot be seen, so it cannot be repaired,
+// and `choicesSettled` cannot wait for a call that has not settled: both are residual windows of the platform's store.
+interface RecordState {
+  latest: Change;
+  stalled: number;
+}
+const records = new Map<unknown, RecordState>();
 
 const recordOf = (keeper: ChoicesKeeper): unknown => keeper.scope ?? keeper;
 
-function limited(call: Promise<boolean>, onLate: () => void): Promise<boolean> {
+// `p`'s result, or `onTimeout` when it takes longer than a store call may. Never rejects; a failure is the timeout's value.
+function timeLimited<T>(p: Promise<T>, onTimeout: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(onTimeout), STORE_CALL_LIMIT_MS);
+  });
+  return Promise.race([p.catch(() => onTimeout), late]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
+function limited(
+  call: Promise<boolean>,
+  onTimeout: () => void,
+  onLate: () => void,
+): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
   const late = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => {
       timedOut = true;
+      onTimeout();
       resolve(false);
     }, STORE_CALL_LIMIT_MS);
   });
@@ -59,40 +82,86 @@ function limited(call: Promise<boolean>, onLate: () => void): Promise<boolean> {
   return Promise.race([call, late]).finally(() => clearTimeout(timer));
 }
 
-/** The keeper's stored choices, or none when the read takes longer than a store call may (or fails). Never throws. */
-export function readLimited(keeper: ChoicesKeeper): Promise<ViewerChoices> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<ViewerChoices>((resolve) => {
-    timer = setTimeout(() => resolve([]), STORE_CALL_LIMIT_MS);
-  });
-  let read: Promise<ViewerChoices>;
+/**
+ * The keeper's stored choices, or null when the read takes longer than a store call may. A null read is not "nothing
+ * stored": the record may be intact but slow, so it must never be the base of a save that overwrites it.
+ */
+export function readLimited(
+  keeper: ChoicesKeeper,
+): Promise<ViewerChoices | null> {
+  let read: Promise<ViewerChoices | null>;
   try {
     read = keeper.read();
   } catch {
     read = Promise.resolve([]);
   }
-  return Promise.race([read.catch(() => [] as ViewerChoices), late]).finally(
-    () => clearTimeout(timer),
+  return timeLimited(
+    read.catch(() => [] as ViewerChoices),
+    null,
   );
 }
 
-// Stores `change` once everything handed in before it has finished; its late completion repairs the record. The result
-// is the change's own, for the writer that handed it in.
+/**
+ * A read for the plan: after every change handed in so far, and with the store call's time limit. A read that takes
+ * longer or fails gives no choices, which is the planner's own lineup (no consent given), the safe direction.
+ */
+export function readForPlan(
+  read: () => Promise<ViewerChoices>,
+): Promise<ViewerChoices> {
+  return choicesSettled().then(() => timeLimited(read(), [] as ViewerChoices));
+}
+
+// Stores `change` once everything handed in before it has finished. The result is the change's own, for the writer that
+// handed it in; a stalled call's late settle repairs the record.
 function runChange(change: Change): Promise<boolean> {
-  const next = lastQueue.then(() =>
-    limited(change.call(change.keeper), () => {
-      const latest = latestChange.get(recordOf(change.keeper));
-      if (latest === undefined || latest === change) return;
-      // The stalled call landed over a newer change: the record is stale. Store the latest again, in order, and without
-      // telling the viewer again (they were told when it timed out).
-      runChange(latest).catch(() => undefined);
-    }).catch(() => false),
-  );
+  const key = recordOf(change.keeper);
+  const next = lastQueue.then(() => {
+    const state = records.get(key);
+    return limited(
+      change.call(change.keeper),
+      () => {
+        if (state !== undefined) state.stalled += 1;
+      },
+      () => {
+        if (state === undefined) return;
+        state.stalled -= 1;
+        if (state.latest !== change) repair(state.latest);
+      },
+    ).catch(() => false);
+  });
   lastQueue = next.then(() => undefined);
-  return next;
+  return next.then((ok) => {
+    const state = records.get(key);
+    // Nothing more is known about a record whose latest change is stored and which has no stalled call outstanding.
+    if (ok && state?.latest === change && state.stalled === 0) {
+      records.delete(key);
+    }
+    return ok;
+  });
 }
 
-/** Resolves once every change any Channels screen has handed in so far has been stored or has failed. */
+// The stalled call landed over a newer change: store the latest again, in order. A failed repair is told to the viewer
+// (the screen's state and the store now differ), after one more try; a newer change that has taken over reports for
+// itself, so a repair of an older one stops.
+function repair(latest: Change): void {
+  const key = recordOf(latest.keeper);
+  const attempt = (retries: number): void => {
+    runChange(latest)
+      .then((ok) => {
+        if (ok || records.get(key)?.latest !== latest) return;
+        if (retries > 0) attempt(retries - 1);
+        else latest.onFailed();
+      })
+      .catch(() => undefined);
+  };
+  attempt(1);
+}
+
+/**
+ * Resolves once every change any Channels screen has handed in so far has been stored or has failed, and every repair
+ * queued so far. It cannot wait for a timed-out call that has not settled yet (it may never): a late settle after this
+ * resolves queues its repair behind whatever is asked next.
+ */
 export function choicesSettled(): Promise<void> {
   return lastQueue;
 }
@@ -129,10 +198,27 @@ export class ChoicesWriter {
       if (this.mustStore) this.onFailed();
       return;
     }
-    const change: Change = { keeper, call };
-    latestChange.set(recordOf(keeper), change);
+    if (this.refused) {
+      this.onFailed();
+      return;
+    }
+    const change: Change = { keeper, call, onFailed: this.onFailed };
+    const key = recordOf(keeper);
+    const state = records.get(key);
+    if (state === undefined) records.set(key, { latest: change, stalled: 0 });
+    else state.latest = change;
     this.queue = runChange(change).then((ok) => {
       if (!ok) this.onFailed();
     });
+  }
+
+  private refused = false;
+
+  /**
+   * The opening read took too long, so what is stored is unknown: nothing this writer is given may be stored, since a
+   * save writes the whole record and would overwrite what is there. Each change is told as not stored.
+   */
+  refuseToStore(): void {
+    this.refused = true;
   }
 }

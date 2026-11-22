@@ -24,6 +24,7 @@ import { debugPresetOf } from "./signin/debugPreset";
 import { ChoicesStore, choicesKey } from "./channels/choicesStore";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import { readForPlan } from "./channels/choicesWriter";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
 import { useFullyDrawn } from "./fullyDrawn";
@@ -316,7 +317,7 @@ export const App = () => {
           // The viewer's stored channel choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
           load(
             new ServerLineupSource(service.server, session, (server, user) =>
-              CHOICES_STORE.read(server, user),
+              readForPlan(() => CHOICES_STORE.read(server, user)),
             ),
           );
         },
