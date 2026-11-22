@@ -179,13 +179,14 @@ describe("buildSnapshot", () => {
     ).toBe(0);
   });
 
-  // #218: the filter is the engine's own (pickEngineProviderIds), so a key that is not lower case is still read.
-  it("lower-cases the provider id keys at the boundary", () => {
+  // #218: the filter is the engine's own (pickEngineProviderIds), exact: a key that is not exactly lower case is dropped.
+  it("drops a provider id key that is not exactly an engine key", () => {
     const loud: SeriesInfo = {
       ...show,
       providerIds: new Map([
         ["IMDB", "tt222"],
-        ["Zap2it", "444"],
+        ["tvdb", "444"],
+        ["Zap2it", "555"],
       ]),
     };
     const built = buildSnapshot({
@@ -207,7 +208,7 @@ describe("buildSnapshot", () => {
       collectionsSynced: true,
     });
     expect(built.snapshot.series.get(show.id)?.providerIds).toEqual(
-      new Map([["imdb", "tt222"]]),
+      new Map([["tvdb", "444"]]),
     );
   });
 

@@ -17,30 +17,19 @@ export const PROVIDER_ID_KEYS_ENGINE: ReadonlySet<string> = new Set(
   PROVIDER_ID_KEYS,
 );
 
-// ASCII A-Z only: `toLowerCase` also folds a few non-ASCII letters (a dotted capital I, the Kelvin sign) to ASCII ones, which
-// would let a key that is not an engine key become one.
-function asciiLower(key: string): string {
-  let out = "";
-  for (let i = 0; i < key.length; i++) {
-    const c = key.charCodeAt(i);
-    out += c >= 0x41 && c <= 0x5a ? String.fromCharCode(c + 0x20) : key[i];
-  }
-  return out;
-}
-
 /**
- * The ids a snapshot may carry for one series or item: only the engine's keys, with each key lower-cased (ASCII) here at the
- * boundary, so the filter does not depend on the client having cleaned them. A value is kept whole, never trimmed; the first
- * of two keys that fold to the same one wins. Every snapshot producer uses this one filter.
+ * The ids a snapshot may carry for one series or item: only the engine's keys, matched **exactly** (a key that is not exactly
+ * `imdb`, `tmdb` or `tvdb` is dropped, as the client's own cleaning already lower-cases real keys; case-folding is not in
+ * the reference and would be a change of its own), a value kept whole and never trimmed. A key that is not a string is
+ * skipped. Every snapshot producer uses this one filter.
  */
 export function pickEngineProviderIds(
-  ids: Iterable<readonly [string, string]>,
+  ids: Iterable<readonly [unknown, string]>,
 ): Map<string, string> {
   const picked = new Map<string, string>();
   for (const [key, value] of ids) {
-    const folded = asciiLower(key);
-    if (PROVIDER_ID_KEYS_ENGINE.has(folded) && !picked.has(folded)) {
-      picked.set(folded, value);
+    if (typeof key === "string" && PROVIDER_ID_KEYS_ENGINE.has(key)) {
+      picked.set(key, value);
     }
   }
   return picked;

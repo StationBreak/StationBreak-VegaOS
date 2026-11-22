@@ -68,6 +68,19 @@ describe("currentDays", () => {
     ).toBe(run.days);
     expect(currentDays(run.days, () => [], later)).toBe(run.days);
   });
+
+  // #218: a broken series (a TypeError from the kid-bump list) is a refusal to build, never a kids day: the old days stay.
+  it("keeps the old days when the build throws a TypeError", () => {
+    expect(
+      currentDays(
+        run.days,
+        () => {
+          throw new TypeError("A series' providerIds must be a Map");
+        },
+        nowMs + 30 * HOUR,
+      ),
+    ).toBe(run.days);
+  });
 });
 
 describe("followingDays and nextDays", () => {
@@ -89,6 +102,11 @@ describe("followingDays and nextDays", () => {
   });
 
   it("is empty for no days, and when the build throws", () => {
+    expect(
+      followingDays(run.days, () => {
+        throw new TypeError("A series' providerIds must be a Map");
+      }),
+    ).toEqual([]);
     expect(followingDays([], run.daysAt)).toEqual([]);
     expect(
       followingDays(run.days, () => {

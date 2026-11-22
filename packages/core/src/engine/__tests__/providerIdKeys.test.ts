@@ -46,28 +46,42 @@ describe("providerIdKeys", () => {
     expect(pickEngineProviderIds(new Map()).size).toBe(0);
   });
 
-  it("pickEngineProviderIdsLowerCasesTheKeysAtTheBoundaryAndTakesTheFirstOfADuplicate", () => {
-    const picked = pickEngineProviderIds([
-      ["IMDB", "tt1"],
-      ["Tvdb", "9"],
-      ["imdb", "tt2"],
-      ["ZAP2IT", "x"],
-    ]);
-    expect(picked).toEqual(
-      new Map([
-        ["imdb", "tt1"],
-        ["tvdb", "9"],
-      ]),
-    );
+  // Case-folding is not in the reference: a key that is not exactly an engine key is dropped, as before, and a dropped `IMDB`
+  // cannot displace the real `imdb` whatever order the server sent them in.
+  it("aKeyThatIsNotExactlyAnEngineKeyIsDroppedWhateverTheOrder", () => {
+    for (const ids of [
+      [
+        ["IMDB", "junk"],
+        ["imdb", "tt0101178"],
+      ],
+      [
+        ["imdb", "tt0101178"],
+        ["IMDB", "junk"],
+      ],
+    ] as const) {
+      expect(pickEngineProviderIds(ids)).toEqual(
+        new Map([["imdb", "tt0101178"]]),
+      );
+    }
+    expect(
+      pickEngineProviderIds([
+        ["Tvdb", "9"],
+        ["\u0130MDB", "1"],
+        ["tmd\u212a", "1"],
+        [" imdb", "1"],
+        ["imdb ", "1"],
+      ]).size,
+    ).toBe(0);
   });
 
-  it("aKeyIsLowerCasedByAsciiOnlyAndNeverMatchesByAnotherScript", () => {
-    // A Turkish dotted capital I and a Kelvin sign fold to ASCII letters under toLowerCase on some engines; they must not.
+  it("aKeyThatIsNotAStringIsSkipped", () => {
     const picked = pickEngineProviderIds([
-      ["İMDB", "tt1"],
-      ["tmdK", "1"],
-    ]);
-    expect(picked.size).toBe(0);
+      [null, "x"],
+      [undefined, "y"],
+      [5, "z"],
+      ["imdb", "tt1"],
+    ] as unknown as Iterable<readonly [unknown, string]>);
+    expect(picked).toEqual(new Map([["imdb", "tt1"]]));
   });
 
   it("aValueIsKeptWholeNeverTrimmed", () => {
