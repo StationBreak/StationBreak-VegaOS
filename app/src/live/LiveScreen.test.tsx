@@ -59,6 +59,8 @@ jest.mock("./player/w3cPlatform", () => ({
 }));
 // The guide is stood in for, but its props are kept: a test opens it (Back) and takes its menu, as the viewer would.
 let mockGuideProps: {
+  currentChannel: number | null;
+  onTune: (number: number) => void;
   onMenu: (item: "channels" | "signOut") => void;
   onClose: () => void;
 } | null = null;
@@ -364,6 +366,9 @@ describe("LiveScreen", () => {
   });
 
   it("does not release for the old player's failure while the next describe is in flight, so that tune can recover", async () => {
+    // The stale failure must not reach the reporting visit either (#183): a guard moved below `reporting.failed()` or
+    // `airing.current = null` would still release nothing and show no card.
+    const failed = jest.spyOn(LiveReporting.prototype, "failed");
     const { source, pending } = fakePlayback();
     mount(source);
     await act(async () => pending[0].answer(TARGET));
@@ -378,7 +383,10 @@ describe("LiveScreen", () => {
 
     act(() => controller().deps.onError("stream"));
     expect(source.release).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
     expect(JSON.stringify(mounted?.toJSON())).not.toContain("can't be played");
+    // Nor did it end the air: the same channel asked for again after it is still not a retry that describes anew.
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
 
     await act(async () => pending[1].answer(NEXT_TARGET));
     expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
@@ -418,6 +426,10 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
     act(() => controller().deps.onError("stream"));
     expect(source.release).toHaveBeenCalledTimes(1);
+    // The duplicate left the retry as it was: still tuning, not the failure card (#183).
+    const shown = JSON.stringify(mounted?.toJSON());
+    expect(shown).toContain("Tuning...");
+    expect(shown).not.toContain("can't be played");
   });
 
   it("stops the player and releases the source when the screen goes", async () => {
@@ -857,6 +869,31 @@ describe("LiveScreen", () => {
     expect(controller().start).toHaveBeenCalledTimes(1);
   });
 
+  // #176: a flip pressed but not yet settled when the app leaves. The return tunes the channel that was tuned, and the
+  // cancelled settle never fires, so the pressed channel is never tuned.
+  it("a pending flip when the app goes to the background is cancelled: the return tunes the previous channel, and the settle never fires", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS - 100);
+    });
+    app.send("background");
+    app.send("active");
+    // The return asks for channel 1's item again, not channel 2's.
+    expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+    // The settle time passes: the cancelled flip tunes nothing.
+    act(() => {
+      jest.advanceTimersByTime(10 * SETTLE_MS);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+    await act(async () => pending[1].answer(NEXT_TARGET));
+    expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+    expect(controller().start).toHaveBeenCalledTimes(2);
+  });
+
   describe("sign-out from the guide (#167)", () => {
     /** The hardware Back handler the screen registers when it mounts: install this BEFORE mounting. */
     let pressBack: () => boolean = () => false;
@@ -999,6 +1036,85 @@ describe("LiveScreen", () => {
       });
       expect(controller().stop).not.toHaveBeenCalled();
       expect(source.release).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the guide (#175)", () => {
+    let pressBack: () => boolean = () => false;
+    beforeEach(() => {
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_event, handler) => {
+          pressBack = handler as () => boolean;
+          return { remove: jest.fn() } as unknown as ReturnType<
+            typeof BackHandler.addEventListener
+          >;
+        });
+    });
+    const openGuide = () => {
+      act(() => {
+        pressBack();
+      });
+      expect(mockGuideProps).not.toBeNull();
+    };
+
+    it("opens on Back at the channel that is on, and a pick tunes it, closes the guide and settles no flip of its own", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      // A flip pressed before the guide opens would settle onto channel 2; the guide's pick replaces it.
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      openGuide();
+      expect(mockGuideProps?.currentChannel).toBe(1);
+      act(() => mockGuideProps?.onTune(2));
+      mockGuideProps = null;
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      act(() => {
+        jest.advanceTimersByTime(10 * SETTLE_MS);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      // The guide is gone: nothing rendered it again.
+      expect(mockGuideProps).toBeNull();
+    });
+
+    it("closing it leaves live TV: the player stops, onExit runs once, and nothing is tuned", async () => {
+      const onExit = jest.fn();
+      const { source, pending } = fakePlayback();
+      mount(source, { onExit });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      act(() => mockGuideProps?.onClose());
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledTimes(1);
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("the channels menu item calls onChannels and nothing else", async () => {
+      const onChannels = jest.fn();
+      const { source, pending } = fakePlayback();
+      mount(source, { onChannels });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      act(() => mockGuideProps?.onMenu("channels"));
+      expect(onChannels).toHaveBeenCalledTimes(1);
+      expect(controller().stop).not.toHaveBeenCalled();
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("while a sign-out finishes, a pick and a close do nothing", async () => {
+      const onExit = jest.fn();
+      const { source, pending } = fakePlayback();
+      mount(source, { onExit, onSignOut: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      act(() => mockGuideProps?.onMenu("signOut"));
+      const stops = controller().stop.mock.calls.length;
+      act(() => mockGuideProps?.onTune(2));
+      act(() => mockGuideProps?.onClose());
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      expect(onExit).not.toHaveBeenCalled();
+      expect(controller().stop).toHaveBeenCalledTimes(stops);
     });
   });
 
