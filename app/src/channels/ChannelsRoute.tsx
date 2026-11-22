@@ -56,15 +56,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     );
     read
       .catch(() => null)
-      .then((read) => {
+      .then((stored) => {
         if (!live) return;
         // A read that timed out leaves what is stored unknown: the screen opens on no choices, saves nothing (it would
         // overwrite the record) and says so.
-        if (read === null) {
+        if (stored === null) {
           writer.current?.refuseToStore();
           setFailed(true);
         }
-        const choices = read ?? [];
+        const choices = stored ?? [];
         latest.current = choices;
         setOpened(choices);
       });
