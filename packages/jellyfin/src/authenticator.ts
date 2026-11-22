@@ -115,7 +115,10 @@ export class Authenticator {
     );
     const me = flatMap(answer, decodeUserMe);
     // The binding was recorded only so `Users/Me` could carry the token: a token the server did not confirm, for
-    // whatever reason, is no longer cleared.
+    // whatever reason, is no longer cleared. This forget is unguarded, unlike the app's `forgetUnheld`: the client binds
+    // by token, so a superseded duplicate resume of the same token that fails here also unbinds a live session with
+    // that token. Accepted: the live session's next token call probes the server again (one extra check) and then
+    // works; it never fails because of it (pinned in authenticator.test.ts).
     if (me.kind !== "ok") {
       this.api.forget(unchecked);
       return me;

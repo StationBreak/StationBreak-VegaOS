@@ -142,6 +142,13 @@ export class SessionService {
   // and any load, are left alone.
   private attempt = 0;
   private closed = false;
+  // State sketch of `persisted` (the held session and whether it is stored):
+  //   null                         nothing held
+  //   { session, stored: pending } held; its save (or the restore's) has not settled yet
+  //   { session, stored: true }    the save landed, or it came from storage: `close` keeps it for the next launch
+  //   { session, stored: false }   the save failed or was skipped: `close` revokes it
+  // `holdRecorded` sets it before `holder.set` and puts the prior value back when the hold fails; `signOut` and
+  // `close` reset it to null.
   // The held session and whether it is stored: settled true once its save landed (or it came from storage), false when
   // the save failed or was skipped. `close` keeps a stored session for the next launch and revokes one that is not.
   private persisted: { session: Session; stored: Promise<boolean> } | null =
