@@ -100,7 +100,10 @@ function separatorIndex(key: string): number {
   return -1;
 }
 
-/** The level of a `COUNTRY-RATING` key against `tables`; `countryLevel` over the shipped (empty) tables. Exported for tests. */
+/**
+ * The level of a `COUNTRY-RATING` key against `tables`; `countryLevel` over the shipped (empty) tables.
+ * @internal Exported for tests only. A real table must hold levels 0..`RATING_LEVELS.length - 1`.
+ */
 export function countryLevelIn(
   key: string,
   tables: ReadonlyMap<string, ReadonlyMap<string, number>>,

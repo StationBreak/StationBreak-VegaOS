@@ -54,4 +54,37 @@ describe("RatingMap", () => {
     // The empty shipped table maps nothing.
     expect(ratingLevelOf("DE-12")).toBeNull();
   });
+
+  // #245: the cut and the lookup never throw and never read an inherited property, whatever the text. The tables here are
+  // tests' own; a shipped table is checked to hold levels 0..RATING_LEVELS.length-1 when one lands (#987).
+  it("aCountryKeyThatIsNotInTheTableIsUnknownAndNeverThrows", () => {
+    const tables = new Map([["DE", new Map([["12", 3]])]]);
+    const keys = [
+      "",
+      "   ",
+      "DE-",
+      "DE- ",
+      "\ud800-12",
+      "DE-\ud800",
+      "__proto__-12",
+      "constructor-12",
+      "toString-12",
+      "DE-__proto__",
+      "de-12",
+      "DE-" + "1".repeat(100_000),
+      "D".repeat(100_000) + "-12",
+    ];
+    for (const key of keys) {
+      const shown = key.slice(0, 12);
+      expect({ key: shown, level: countryLevelIn(key, tables) }).toEqual({
+        key: shown,
+        level: null,
+      });
+    }
+    // A table keyed like an object prototype is only found by its own key.
+    const own = new Map([["__proto__", new Map([["12", 2]])]]);
+    expect(countryLevelIn("__proto__-12", own)).toBe(2);
+    expect(countryLevelIn("constructor-12", own)).toBeNull();
+    expect(countryLevelIn("DE-12", new Map())).toBeNull();
+  });
 });
