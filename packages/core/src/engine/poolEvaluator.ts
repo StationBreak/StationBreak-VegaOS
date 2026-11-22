@@ -15,7 +15,6 @@ import { ItemFilters } from "./itemFilters";
 import { passesKidCeiling } from "./kidHold";
 import type { Pool } from "./pool";
 import type { PoolPolicy } from "./poolPolicy";
-import { POOL_OPEN } from "./poolPolicy";
 import { admits } from "./ratingTier";
 import { SourceMatcher } from "./sourceMatcher";
 
@@ -60,12 +59,13 @@ const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
  *  - naming the ID, when two items of the snapshot share one, whether or not either would be kept;
  *  - when `rules.maxRating` is not on the rating ladder, whatever the items (so even an empty snapshot throws).
  *
- * `policy` applies the app's narrowing after the exclusions (see above); `open` is the rules-format evaluation.
+ * `policy` applies the app's narrowing after the exclusions (see above); `open` is the rules-format evaluation. It is
+ * required (#215): a caller that forgot it would otherwise get the open policy, where `Approved` ranks with G, silently.
  */
 export function evaluatePool(
   rules: ChannelRules,
   snapshot: RuleSnapshot,
-  policy: PoolPolicy = POOL_OPEN,
+  policy: PoolPolicy,
 ): Pool {
   const ceiling = rules.maxRating;
   if (ceiling !== null && !RULES_VOCABULARY.RATINGS.has(ceiling)) {

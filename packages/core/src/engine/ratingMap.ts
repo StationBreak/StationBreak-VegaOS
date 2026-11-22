@@ -91,11 +91,28 @@ function usLevel(key: string): number | null {
   return key === "APPROVED" ? null : ratingRank(key);
 }
 
-function countryLevel(key: string): number | null {
-  const cut = [...key].findIndex((c) => c === "-" || c === ":" || c === "/");
+// The cut is a code-unit index (a scan of `key`, not of its code points), because the slices below are by code unit (#215).
+function separatorIndex(key: string): number {
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i);
+    if (c === 0x2d || c === 0x3a || c === 0x2f) return i;
+  }
+  return -1;
+}
+
+/** The level of a `COUNTRY-RATING` key against `tables`; `countryLevel` over the shipped (empty) tables. Exported for tests. */
+export function countryLevelIn(
+  key: string,
+  tables: ReadonlyMap<string, ReadonlyMap<string, number>>,
+): number | null {
+  const cut = separatorIndex(key);
   if (cut <= 0) return null;
-  const table = COUNTRY_TABLES.get(trimSpaces(key.slice(0, cut)));
+  const table = tables.get(trimSpaces(key.slice(0, cut)));
   return table?.get(trimSpaces(key.slice(cut + 1))) ?? null;
+}
+
+function countryLevel(key: string): number | null {
+  return countryLevelIn(key, COUNTRY_TABLES);
 }
 
 function listLevel(key: string): number | null {

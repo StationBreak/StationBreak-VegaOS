@@ -22,7 +22,7 @@ const box = idOf(0x30);
 const otherLib = idOf(0xb0);
 
 function evalOf(rulesOf: ChannelRules, snap: RuleSnapshot) {
-  return evaluatePool(rulesOf, snap);
+  return evaluatePool(rulesOf, snap, POOL_OPEN);
 }
 
 function one(entry: RuleItem, ...known: RuleSeries[]): RuleSnapshot {
@@ -423,7 +423,7 @@ describe("PoolEvaluator", () => {
         episode(idOf(2), ghost, { genres: ["Comedy"] }),
       ],
     });
-    const pool = evaluatePool(rules([Src.genre("comedy")]), snap);
+    const pool = evaluatePool(rules([Src.genre("comedy")]), snap, POOL_OPEN);
     expect(pool.items.map((it) => it.id)).toEqual([idOf(2)]);
   });
 
@@ -550,11 +550,15 @@ describe("PoolEvaluator", () => {
     const r = libraryRules(null, "PG-13");
     const pool = evaluatePool(r, heldSnapshot(), POOL_OPEN);
     expect(pool.counts.heldOut).toBe(0);
-    expect(evaluatePool(r, heldSnapshot())).toEqual(pool);
+    expect(evaluatePool(r, heldSnapshot(), POOL_OPEN)).toEqual(pool);
   });
 
   it("theLadderIsUnchangedWhenNotHeld", () => {
-    const pool = evaluatePool(libraryRules(null, "PG-13"), heldSnapshot());
+    const pool = evaluatePool(
+      libraryRules(null, "PG-13"),
+      heldSnapshot(),
+      POOL_OPEN,
+    );
     // The TV-PG episode and the Approved movie are kept; only the unknown-series episode is blocked.
     expect(pool.items.map((it) => heldIds.indexOf(it.id) + 1)).toEqual([
       1, 2, 3, 4, 6,
@@ -707,7 +711,7 @@ describe("PoolEvaluator", () => {
     const open = evaluatePool(libraryRules(), snap, POOL_OPEN);
     expect(open.items.length).toBe(7);
     expect(open.counts.madeForKidsOut).toBe(0);
-    expect(evaluatePool(libraryRules(), snap)).toEqual(open);
+    expect(evaluatePool(libraryRules(), snap, POOL_OPEN)).toEqual(open);
     const kids = evaluatePool(libraryRules(null, "PG"), snap, POOL_KIDS_ONLY);
     expect(kids.counts.madeForKidsOut).toBe(0);
   });
@@ -731,5 +735,15 @@ describe("PoolEvaluator", () => {
         );
       }
     }
+  });
+
+  // #215: the policy is a required argument, so a caller cannot get the open policy by leaving it out. The line below is a
+  // type check (`@ts-expect-error` fails to compile when the call is allowed); it is never run.
+  it("aCallWithoutAPolicyDoesNotCompile", () => {
+    const never = (): void => {
+      // @ts-expect-error evaluatePool needs a policy
+      evaluatePool(rules([]), snapshot());
+    };
+    expect(typeof never).toBe("function");
   });
 });

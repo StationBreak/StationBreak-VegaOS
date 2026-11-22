@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 // Ported from StudioFold2MatchingTest.kt.
+import { POOL_OPEN } from "../poolPolicy";
 import {
   NO_EXTRAS,
   type ChannelRules,
@@ -86,7 +87,7 @@ const snap = snapshot({ items: all });
 // The pool's items as their indices in `all`, so a test can name the ones it expects.
 function pool(channelRules: ChannelRules): Set<number> {
   return new Set(
-    evaluatePool(channelRules, snap).items.map((item) =>
+    evaluatePool(channelRules, snap, POOL_OPEN).items.map((item) =>
       all.findIndex((it) => it.item.id === item.id),
     ),
   );
@@ -170,7 +171,7 @@ describe("StudioFold2Matching", () => {
 
     function ids(channelRules: ChannelRules): Set<string> {
       return new Set(
-        evaluatePool(channelRules, s).items.map((item) => item.id),
+        evaluatePool(channelRules, s, POOL_OPEN).items.map((item) => item.id),
       );
     }
 
@@ -206,7 +207,9 @@ describe("StudioFold2Matching", () => {
       series: [lookAlikeShow],
     });
     const ids = (channelRules: ChannelRules): Set<string> =>
-      new Set(evaluatePool(channelRules, s).items.map((item) => item.id));
+      new Set(
+        evaluatePool(channelRules, s, POOL_OPEN).items.map((item) => item.id),
+      );
     const library: readonly Source[] = [Src.library(LIB)];
     const exclusion: readonly Source[] = [studioSource("Walt Disney")];
     expect(
