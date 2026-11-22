@@ -90,6 +90,25 @@ lock reports event **names** only: `KidsLockEvent` in the Fire: `PinSet`, `Wrong
    The idle fallback (reference `85d18d87`, #1060: Kids Mode returns after 2 hours with no key) is a third later part;
    it reads the same clocks and writes the same record, so it waits for this note too.
 
+### 4a. Invariants from the security review of the number rule (to be built in and tested)
+
+These come from crew:security on the lock state (PR #239) and bind every later part:
+
+1. **No state before the stored lock is read.** The lock exposes an "unknown" state (a distinct variant, not a default
+   `{ enabled: false }`), as the reference emits nothing until the record is read. Anything that decides visibility treats
+   unknown as on at the narrowest cap.
+2. **A lock that is on with no readable PIN makes `setPin` return `AlreadySet`**, so a new PIN can never be what turns the
+   lock off. The store's mapper reads a missing, mistyped or unparseable `enabled` as **on**, a bad cap as kids, and builds
+   the state **field by field**, never by spreading stored JSON (so no inherited or extra field gets in).
+3. **`enabled: true, pinSet: false` is representable** (a damaged record): `enable()` refuses without a PIN, and `disable`
+   and `setCap` go through `verify` like the reference.
+4. **`Unavailable` is never read as `Ok`:** every result is handled by an exhaustive `switch` with a `never` default, so a new
+   result is a compile error, never a silent pass.
+5. A salted, slow hash; a constant-time compare; the wrong-PIN count and the lockout persisted before the check; the
+   lockout on a monotonic clock; the PIN never logged (sections 1 and 4).
+6. **`kidsLockAllows` stays the single place that decides visibility.** The wrappers over the guide and the tuner call it and
+   nothing else; no second copy of the rule, and no screen decides from `cap` or `enabled` by itself.
+
 ## 5. Tests the code will carry (ported from the reference)
 
 `PinKidsLockTest.kt` (360 lines), `DataStoreKidsLockStoreTest.kt` (215), and the wrapper tests
