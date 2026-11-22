@@ -17,6 +17,26 @@ export type PoolPolicy =
   | { readonly kind: "kidsOnly" }
   | { readonly kind: "grownUp" };
 
+/**
+ * Whether the policy reads `Approved` as unrated (`kid-hold-6`, ADR-0028): every app policy does, and only `open` (the
+ * rules-format evaluation) does not. The one place that decides it; the switch is exhaustive, so a new kind fails to compile
+ * until it says, and an unknown one at run time throws.
+ */
+export function approvedIsUnrated(policy: PoolPolicy): boolean {
+  switch (policy.kind) {
+    case "open":
+      return false;
+    case "custom":
+    case "kidsOnly":
+    case "grownUp":
+      return true;
+    default: {
+      const unhandled: never = policy;
+      throw new Error(`Unknown pool policy: ${JSON.stringify(unhandled)}`);
+    }
+  }
+}
+
 /** No narrowing: exactly the evaluation docs/rules-format.md describes (the reference the pool vectors hold). */
 export const POOL_OPEN: PoolPolicy = Object.freeze({ kind: "open" });
 

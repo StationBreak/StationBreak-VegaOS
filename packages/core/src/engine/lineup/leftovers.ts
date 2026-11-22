@@ -3,7 +3,7 @@ import { passesCeiling } from "../ceilingCheck";
 import { dropsFromGrownUp } from "../grownUpHold";
 import { passesKidCeiling } from "../kidHold";
 import type { Pool } from "../pool";
-import type { PoolPolicy } from "../poolPolicy";
+import { approvedIsUnrated, type PoolPolicy } from "../poolPolicy";
 import { admits } from "../ratingTier";
 import type {
   CanonicalId,
@@ -100,6 +100,10 @@ class Tally {
         if (dropsFromGrownUp(entry, series)) this.madeForKidsOut++;
         else this.admit(entry, series);
         break;
+      default: {
+        const unhandled: never = this.policy;
+        throw new Error(`Unknown pool policy: ${JSON.stringify(unhandled)}`);
+      }
     }
   }
 
@@ -115,7 +119,7 @@ class Tally {
             entry,
             series,
             this.maxRating,
-            this.policy.kind !== "open",
+            approvedIsUnrated(this.policy),
           );
     if (passes) this.kept.push(item);
     else this.blocked++;

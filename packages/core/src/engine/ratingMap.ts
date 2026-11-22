@@ -27,7 +27,7 @@ export const RATING_LEVELS: readonly string[] = [
 ];
 
 /** The spellings that mean unrated, after cleaning. `Approved` is unrated here, unlike on the rules ladder. */
-export const UNRATED: ReadonlySet<string> = new Set([
+const UNRATED: ReadonlySet<string> = new Set([
   "NR",
   "NOT RATED",
   "UNRATED",
@@ -39,7 +39,7 @@ export const UNRATED: ReadonlySet<string> = new Set([
  * Owner-defined US entries the rules ladder lacks (#987): GP like PG, `PG13` as PG-13, XXX explicit, and the ambiguous
  * letters at their strictest reading (C and M are 16, A is adult).
  */
-export const ALIASES: ReadonlyMap<string, number> = new Map([
+const ALIASES: ReadonlyMap<string, number> = new Map([
   ["GP", 2],
   ["PG13", 3],
   ["XXX", 7],
