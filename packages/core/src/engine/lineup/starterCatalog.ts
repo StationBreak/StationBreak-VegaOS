@@ -74,17 +74,30 @@ import {
  * again by itself when the window opens. A viewer's own number and choice are kept. No rules format or hold version
  * changes. An installed lineup's two holiday channels take their new numbers through the renumbering step, which is not
  * ported here (issue #222).
+ *
+ * Version 13 (#1000): Oddly Funny (key `satire-desk`) moves from 528 in Premium to 190 in General, with a tagline that
+ * matches its filter. Key, name, sources and filter are unchanged, so its fingerprint is too. The old number (528) is
+ * retired and never reused: a named per-key waiver of the rule, owner-approved and pre-release as at versions 8 and 12
+ * (`NUMBERS_WAIVED_AT_13`, ADR-0030). One Season Only already has its Mini-Series genre and no in-order promise (catalog
+ * 7), so it is unchanged. No rules format or hold version changes. An installed lineup's Oddly Funny takes its new number
+ * through the renumbering step, which is not ported here (issue #222).
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 12;
+const VERSION = 13;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
 const YOUNG_BANDS_VERSION = 8;
 
 /** The catalog that switched on the seasonal band. Reserved for the deferred `CatalogRenumbering` (issue #222): nothing reads it yet. */
 const SEASONAL_VERSION = 12;
+
+/** The catalog that moved Oddly Funny to General: a lineup from before it has that one channel moved. */
+const ODDLY_FUNNY_VERSION = 13;
+
+/** The key of Oddly Funny, the one starter that moves at `ODDLY_FUNNY_VERSION`. */
+const ODDLY_FUNNY_KEY = "satire-desk";
 
 /** The leftovers recipes. The kids' one, `kids-odds-and-ends`, always ships with a ceiling and is never retired. */
 const LEFTOVERS: readonly LeftoversRecipe[] = [
@@ -171,6 +184,8 @@ export interface StarterCatalogObject extends StarterCatalogView {
   readonly VERSION: number;
   readonly YOUNG_BANDS_VERSION: number;
   readonly SEASONAL_VERSION: number;
+  readonly ODDLY_FUNNY_VERSION: number;
+  readonly ODDLY_FUNNY_KEY: string;
   readonly KIDS_KEYS_NOW_FAMILY: ReadonlySet<string>;
   readonly EVER_KID_SAFE_KEYS: ReadonlySet<string>;
   /** The recipe with this key, or null. */
@@ -182,11 +197,13 @@ export const StarterCatalog: StarterCatalogObject = {
   version: VERSION,
   YOUNG_BANDS_VERSION,
   SEASONAL_VERSION,
+  ODDLY_FUNNY_VERSION,
+  ODDLY_FUNNY_KEY,
   KIDS_KEYS_NOW_FAMILY,
   recipes: CATALOG_V3_RECIPES,
   leftovers: LEFTOVERS,
   EVER_KID_SAFE_KEYS,
-  retiredNumbers: new Set<number>([44, 72, 80, 182, 340, 368, 508, 532]),
+  retiredNumbers: new Set<number>([44, 72, 80, 182, 340, 368, 508, 528, 532]),
   retiredKeys: new Set<string>([
     "lights-out",
     "tall-tales-club",
