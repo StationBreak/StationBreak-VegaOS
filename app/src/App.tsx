@@ -21,9 +21,11 @@ import { SignInScreen } from "./signin";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
-import { ChoicesStore } from "./channels/choicesStore";
+import { ChoicesStore, choicesKey } from "./channels/choicesStore";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import { readForPlan } from "./channels/choicesWriter";
+import { hasDeviceStore } from "./storage/deviceStore";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
 import { useFullyDrawn } from "./fullyDrawn";
@@ -316,7 +318,7 @@ export const App = () => {
           // The viewer's stored channel choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
           load(
             new ServerLineupSource(service.server, session, (server, user) =>
-              CHOICES_STORE.read(server, user),
+              readForPlan(() => CHOICES_STORE.read(server, user)),
             ),
           );
         },
@@ -483,6 +485,8 @@ function choicesKeeperFor(
   const user = plannerId(session.userId.value);
   if (server === null || user === null) return null;
   return {
+    scope: choicesKey(server, user) ?? undefined,
+    storeMissing: () => !hasDeviceStore(),
     read: () => CHOICES_STORE.read(server, user),
     write: (choices) => CHOICES_STORE.write(server, user, choices),
     forget: () => CHOICES_STORE.forget(server, user),

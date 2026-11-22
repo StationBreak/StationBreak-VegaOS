@@ -21,9 +21,9 @@ const SERVER = "0123456789abcdef0123456789abcdef";
 const USER = "fedcba9876543210fedcba9876543210";
 
 describe("ChoicesStore without the device library", () => {
-  it("never loads the package; reads no choices; writes and removals are not saved", async () => {
+  it("never loads the package; a read fails (it is not 'none'); writes and removals are not saved", async () => {
     const store = new ChoicesStore();
-    await expect(store.read(SERVER, USER)).resolves.toEqual([]);
+    await expect(store.read(SERVER, USER)).rejects.toThrow();
     await expect(
       store.write(SERVER, USER, [
         {

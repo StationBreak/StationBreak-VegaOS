@@ -2,7 +2,10 @@
 import {
   ChoicesWriter,
   choicesSettled,
+  readForPlan,
+  readLimited,
   STORE_CALL_LIMIT_MS,
+  trackedRecords,
   type ChoicesKeeper,
 } from "./choicesWriter";
 import type { ViewerChoices } from "./viewerChoices";
@@ -145,6 +148,502 @@ describe("ChoicesWriter", () => {
       await writer.settled();
       expect(failures).toBe(1);
       expect(writes).toEqual(["on", "userHidden"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // #119: a call that timed out counts as failed, but the device may still complete it later. A late completion must
+  // not leave the store older than the latest change (it could bring back consent the viewer withdrew).
+  describe("a stalled call that lands late", () => {
+    /** A store that keeps what landed last; the first call stalls until `release` and lands then. */
+    function stalledStore(scope?: string) {
+      const store = { value: "empty" };
+      let release!: () => void;
+      let first = true;
+      const land = (v: string) => {
+        store.value = v;
+      };
+      const keeper: ChoicesKeeper = {
+        scope,
+        read: () => Promise.resolve([]),
+        write: (choices) => {
+          const label = choices[0]?.state ?? "none";
+          if (first) {
+            first = false;
+            return new Promise<boolean>((resolve) => {
+              release = () => {
+                land(label);
+                resolve(true);
+              };
+            });
+          }
+          land(label);
+          return Promise.resolve(true);
+        },
+        forget: () => {
+          land("forgotten");
+          return Promise.resolve(true);
+        },
+      };
+      return { keeper, store, release: () => release() };
+    }
+
+    it("is written over again with the latest change, so an older write does not win", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore();
+        let failures = 0;
+        const writer = new ChoicesWriter(keeper, true, () => failures++);
+        writer.save(ON);
+        writer.save(HIDDEN);
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        expect(store.value).toBe("userHidden");
+        // The stalled write now lands, over the newer one.
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(store.value).toBe("userHidden");
+        expect(failures).toBe(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a reset that came after it is applied again: withdrawn consent does not come back", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore();
+        const writer = new ChoicesWriter(keeper, true, () => undefined);
+        writer.save(ON);
+        writer.reset();
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        expect(store.value).toBe("forgotten");
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(store.value).toBe("forgotten");
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("needs no second write when the stalled call was the latest change", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore();
+        const writes = jest.spyOn(keeper, "write");
+        const writer = new ChoicesWriter(keeper, true, () => undefined);
+        writer.save(ON);
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(store.value).toBe("on");
+        expect(writes).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("is repaired through the latest change of the same account even when a later screen made a new keeper", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore("account-a");
+        const writer = new ChoicesWriter(keeper, true, () => undefined);
+        writer.save(ON);
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        // The screen is reopened: another keeper object, the same account, a newer change.
+        const again: ChoicesKeeper = {
+          scope: "account-a",
+          read: () => Promise.resolve([]),
+          write: (choices) => {
+            store.value = choices[0]?.state ?? "none";
+            return Promise.resolve(true);
+          },
+          forget: () => Promise.resolve(true),
+        };
+        const next = new ChoicesWriter(again, true, () => undefined);
+        next.save(HIDDEN);
+        await next.settled();
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(store.value).toBe("userHidden");
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  // #119, crew:data on #255: the repair of a late settle, its failures, and its limits. Calls are scripted by their order.
+  describe("the repair of a late settle", () => {
+    type Step = "ok" | "fail" | "stall";
+    /** A store whose calls behave as scripted (default "ok"); a stalled call lands what it carries when released. */
+    function scripted(script: Step[], scope?: string) {
+      const store = { value: "empty" };
+      const calls: string[] = [];
+      const releases: (() => void)[] = [];
+      let n = 0;
+      const run = (label: string): Promise<boolean> => {
+        calls.push(label);
+        const step = script[n++] ?? "ok";
+        if (step === "fail") return Promise.resolve(false);
+        if (step === "ok") {
+          store.value = label;
+          return Promise.resolve(true);
+        }
+        return new Promise<boolean>((resolve) => {
+          releases.push(() => {
+            store.value = label;
+            resolve(true);
+          });
+        });
+      };
+      const keeper: ChoicesKeeper = {
+        scope,
+        read: () => Promise.resolve([]),
+        write: (choices) => run(choices[0]?.state ?? "none"),
+        forget: () => run("forgotten"),
+      };
+      return { keeper, store, calls, releases };
+    }
+    const settle = async (): Promise<void> => {
+      await jest.advanceTimersByTimeAsync(0);
+      await choicesSettled();
+      await jest.advanceTimersByTimeAsync(0);
+      await choicesSettled();
+    };
+    const timeOut = (): Promise<void> =>
+      jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("a repair that fails warns the viewer: the screen says withdrawn and the store must not say consented in silence", async () => {
+      // W1 (consent on) stalls, W2 (withdrawn) is stored, W1 lands late over it, and the repair fails twice.
+      const { keeper, store, calls, releases } = scripted([
+        "stall",
+        "ok",
+        "fail",
+        "fail",
+      ]);
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await timeOut();
+      await writer.settled();
+      expect(failures).toBe(1);
+      releases[0]();
+      await settle();
+      expect(calls).toEqual(["on", "userHidden", "userHidden", "userHidden"]);
+      expect(store.value).toBe("on");
+      // The failed repair (after its one retry) is told, once more.
+      expect(failures).toBe(2);
+    });
+
+    it("a repair that fails once and then succeeds says nothing more", async () => {
+      const { keeper, store, releases } = scripted(["stall", "ok", "fail"]);
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await timeOut();
+      await writer.settled();
+      releases[0]();
+      await settle();
+      expect(store.value).toBe("userHidden");
+      expect(failures).toBe(1);
+    });
+
+    it("a repair that stalls, and then a third change arrives: the third is what the store ends with", async () => {
+      // W1 (on) stalls; W2 (hidden) is stored; W1 lands late, so W2 is repaired and that repair stalls; W3 (on) is handed
+      // in meanwhile and stored. The stalled repair then lands W2 over W3, and W3 is repaired in its turn.
+      const { keeper, store, calls, releases } = scripted([
+        "stall",
+        "ok",
+        "stall",
+        "ok",
+      ]);
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await timeOut();
+      await writer.settled();
+      releases[0]();
+      await jest.advanceTimersByTimeAsync(0);
+      writer.save(ON);
+      await timeOut();
+      await writer.settled();
+      expect(calls).toEqual(["on", "userHidden", "userHidden", "on"]);
+      expect(store.value).toBe("on");
+      releases[1]();
+      await settle();
+      expect(calls).toEqual(["on", "userHidden", "userHidden", "on", "on"]);
+      expect(store.value).toBe("on");
+    });
+
+    // crew:data delta on #255: a call that throws at once must not leave the queue rejected.
+    it("a write or a forget that throws at once is a failed change, and a later change still runs", async () => {
+      const calls: string[] = [];
+      const keeper: ChoicesKeeper = {
+        read: () => Promise.resolve([]),
+        write: (choices) => {
+          calls.push(choices[0]?.state ?? "none");
+          if (choices[0]?.state === "on") throw new Error("sync");
+          return Promise.resolve(true);
+        },
+        forget: () => {
+          calls.push("forget");
+          throw new Error("sync");
+        },
+      };
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.save(ON);
+      writer.reset();
+      writer.save(HIDDEN);
+      await writer.settled();
+      await expect(choicesSettled()).resolves.toBeUndefined();
+      expect(calls).toEqual(["on", "forget", "userHidden"]);
+      expect(failures).toBe(2);
+      // And a change handed in later, by another writer, still reaches the store.
+      const later = new ChoicesWriter(keeper, true, () => failures++);
+      later.save(HIDDEN);
+      await later.settled();
+      expect(calls).toEqual(["on", "forget", "userHidden", "userHidden"]);
+    });
+
+    it("two stalled calls, a second repair that would stall, then a newer change: the store ends on the newer one", async () => {
+      // W1 and W2 stall, W3 (hidden) is stored. Each lands late and queues a repair of W3: the first is stored and that
+      // forgets the record (asserted below with trackedRecords); the second finds no record and must not run (it would be
+      // a fifth call, an extra write of W3). Then W4 (on) is stored and the store ends on it.
+      const { keeper, store, calls, releases } = scripted([
+        "stall",
+        "stall",
+        "ok",
+        "ok",
+        "ok",
+        "ok",
+      ]);
+      const tracked = trackedRecords();
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await timeOut();
+      await timeOut();
+      await writer.settled();
+      releases[0]();
+      releases[1]();
+      await settle();
+      expect(calls).toEqual(["on", "on", "userHidden", "userHidden"]);
+      expect(trackedRecords()).toBe(tracked);
+      writer.save(ON);
+      await timeOut();
+      await writer.settled();
+      await settle();
+      expect(calls).toEqual(["on", "on", "userHidden", "userHidden", "on"]);
+      expect(store.value).toBe("on");
+    });
+
+    it("forgets a record once its latest change is stored and nothing is outstanding, and keeps it while a call is", async () => {
+      const base = trackedRecords();
+      const done = scripted([]);
+      const first = new ChoicesWriter(done.keeper, true, () => undefined);
+      first.save(ON);
+      await first.settled();
+      expect(trackedRecords()).toBe(base);
+      const stalled = scripted(["stall", "ok"]);
+      const writer = new ChoicesWriter(stalled.keeper, true, () => undefined);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await timeOut();
+      await writer.settled();
+      // W2 is stored, but W1 has not settled: the record stays.
+      expect(trackedRecords()).toBe(base + 1);
+      stalled.releases[0]();
+      await settle();
+      expect(stalled.store.value).toBe("userHidden");
+      // Landing late over nothing newer needs no repair; the record is dropped once a stored change finds none outstanding.
+      expect(trackedRecords()).toBeLessThanOrEqual(base + 1);
+    });
+
+    it("a stalled forget followed by a write: the write is restored when the forget lands late", async () => {
+      const { keeper, store, releases } = scripted(["stall", "ok"]);
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.reset();
+      writer.save(HIDDEN);
+      await timeOut();
+      await writer.settled();
+      expect(store.value).toBe("userHidden");
+      releases[0]();
+      await settle();
+      expect(store.value).toBe("userHidden");
+      expect(failures).toBe(1);
+    });
+
+    it("two stalled calls: the latest change is stored again after each lands, which is redundant and harmless", async () => {
+      const { keeper, store, releases } = scripted(["stall", "stall", "ok"]);
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.save(ON);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await timeOut();
+      await timeOut();
+      await writer.settled();
+      expect(store.value).toBe("userHidden");
+      releases[0]();
+      await settle();
+      releases[1]();
+      await settle();
+      expect(store.value).toBe("userHidden");
+      expect(failures).toBe(2);
+    });
+
+    it("two records do not interfere: a stalled call of one account never writes the other's keeper", async () => {
+      const a = scripted(["stall"], "account-a");
+      const b = scripted([], "account-b");
+      const writerA = new ChoicesWriter(a.keeper, true, () => undefined);
+      const writerB = new ChoicesWriter(b.keeper, true, () => undefined);
+      writerA.save(ON);
+      writerB.save(HIDDEN);
+      await timeOut();
+      await writerB.settled();
+      a.releases[0]();
+      await settle();
+      // A's stalled write was the latest of A, so there is nothing to repair; B was written once and left alone.
+      expect(a.calls).toEqual(["on"]);
+      expect(a.store.value).toBe("on");
+      expect(b.calls).toEqual(["userHidden"]);
+      expect(b.store.value).toBe("userHidden");
+    });
+
+    it("keepers without a scope are separate records: another keeper's change does not repair this one", async () => {
+      const a = scripted(["stall"]);
+      const b = scripted([]);
+      const writerA = new ChoicesWriter(a.keeper, true, () => undefined);
+      writerA.save(ON);
+      await timeOut();
+      await writerA.settled();
+      new ChoicesWriter(b.keeper, true, () => undefined).save(HIDDEN);
+      a.releases[0]();
+      await settle();
+      expect(a.calls).toEqual(["on"]);
+      expect(b.calls).toEqual(["userHidden"]);
+    });
+
+    it("choicesSettled does not wait for a call that has not settled, and waits for the repair once it is queued", async () => {
+      const { keeper, store, releases } = scripted(["stall", "ok"]);
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      writer.save(HIDDEN);
+      await timeOut();
+      await writer.settled();
+      // The stalled call has not settled: nothing to wait for yet.
+      let settled = false;
+      choicesSettled()
+        .then(() => (settled = true))
+        .catch(() => undefined);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      // It settles late; the repair is queued, and what is asked next waits for it.
+      releases[0]();
+      await jest.advanceTimersByTimeAsync(0);
+      await choicesSettled();
+      expect(store.value).toBe("userHidden");
+    });
+
+    it("an opening read that timed out stores nothing: a save would overwrite a record that is only slow", async () => {
+      const { keeper, calls } = scripted([]);
+      const slow: ChoicesKeeper = {
+        ...keeper,
+        read: () => new Promise<ViewerChoices>(() => undefined),
+      };
+      const read = readLimited(slow);
+      await timeOut();
+      expect(await read).toBeNull();
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.refuseToStore();
+      writer.save(ON);
+      writer.reset();
+      await writer.settled();
+      expect(calls).toEqual([]);
+      expect(failures).toBe(2);
+    });
+
+    it("the plan's read waits for the changes handed in so far, is limited, and gives none when it hangs", async () => {
+      const order: string[] = [];
+      const { keeper, releases } = scripted(["stall"]);
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      const planned = readForPlan(() => {
+        order.push("read");
+        return Promise.resolve(ON);
+      });
+      // It has not read: the write ahead of it is still in flight.
+      await jest.advanceTimersByTimeAsync(10);
+      expect(order).toEqual([]);
+      await timeOut();
+      expect(await planned).toEqual(ON);
+      expect(order).toEqual(["read"]);
+      releases[0]();
+      await settle();
+      const hung = readForPlan(
+        () => new Promise<ViewerChoices>(() => undefined),
+      );
+      await timeOut();
+      expect(await hung).toEqual([]);
+      const failed = readForPlan(() => Promise.reject(new Error("x")));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(await failed).toEqual([]);
+      const thrown = readForPlan(() => {
+        throw new Error("x");
+      });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(await thrown).toEqual([]);
+    });
+  });
+
+  it("a read that never returns, rejects or throws is null after the limit; an empty one is none", async () => {
+    jest.useFakeTimers();
+    try {
+      const keeper: ChoicesKeeper = {
+        read: () => new Promise<ViewerChoices>(() => undefined),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      };
+      const done = readLimited(keeper);
+      await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+      // Null, not "nothing stored": what is stored is unknown (see refuseToStore).
+      expect(await done).toBeNull();
+      // A read that returns, or throws, is not changed by the limit.
+      const ok: ChoicesKeeper = { ...keeper, read: () => Promise.resolve(ON) };
+      expect(await readLimited(ok)).toEqual(ON);
+      // A read that fails is not "nothing stored": null, like a timeout, so a save cannot be built on it.
+      const bad: ChoicesKeeper = {
+        ...keeper,
+        read: () => Promise.reject(new Error("x")),
+      };
+      expect(await readLimited(bad)).toBeNull();
+      const thrown: ChoicesKeeper = {
+        ...keeper,
+        read: () => {
+          throw new Error("x");
+        },
+      };
+      expect(await readLimited(thrown)).toBeNull();
+      const empty: ChoicesKeeper = {
+        ...keeper,
+        read: () => Promise.resolve([]),
+      };
+      expect(await readLimited(empty)).toEqual([]);
     } finally {
       jest.useRealTimers();
     }

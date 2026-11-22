@@ -12,9 +12,11 @@ import {
 // choices are not secret (which channels are on, their numbers, and the adult channel's consent), so plain app storage
 // is fine; where the session token lives is a separate decision (#60), and nothing here touches the session.
 //
-// Every failure is quiet and safe: a read that fails, or finds text that does not decode, is no choices (the planner's
-// own lineup); a write or a removal that fails says so, and the Channels screen shows that it could not be saved
-// (ChannelsRoute.tsx: the change still applies to the lineup on screen).
+// Failures are never loud, and never read as "nothing stored": a record that is not there, or whose text does not decode,
+// is no choices; a READ the store fails is a rejection (what is stored is unknown, and a save would overwrite it: the plan
+// catches it and uses the planner's own lineup, the Channels screen refuses to store, #119); a write or a removal that
+// fails answers false, and the Channels screen shows that it could not be saved (ChannelsRoute.tsx: the change still
+// applies to the lineup on screen).
 
 const KEY_PREFIX = "stationbreak.channels.v1.";
 
@@ -40,15 +42,15 @@ export function choicesKey(server: string, user: string): string | null {
 export class ChoicesStore {
   constructor(private readonly store: KeyValueStore = DEVICE_STORE) {}
 
-  /** The stored choices, or none when there are none, the read fails or the text does not decode. Never throws. */
+  /**
+   * The stored choices: none when there are none or the text does not decode (a record that is not there, or damaged). A
+   * read the store FAILS is a rejection, not "none": what is stored is then unknown, and a save would overwrite it
+   * (#119). Callers that can take no choices (the plan) catch it; the Channels screen refuses to store instead.
+   */
   async read(server: string, user: string): Promise<ViewerChoices> {
     const key = choicesKey(server, user);
     if (key === null) return [];
-    try {
-      return decodeChoices(await this.store.getItem(key));
-    } catch {
-      return [];
-    }
+    return decodeChoices(await this.store.getItem(key));
   }
 
   /** Stores `choices`; false when they cannot be encoded or the write fails. Never throws. */
