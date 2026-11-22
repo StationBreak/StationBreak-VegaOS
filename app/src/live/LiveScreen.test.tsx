@@ -76,6 +76,7 @@ const mockControllers: {
   pause: jest.Mock;
   resume: jest.Mock;
   dropPosition: jest.Mock;
+  positionMs: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
     onError: (kind: string) => void;
@@ -725,6 +726,22 @@ describe("LiveScreen", () => {
       expect(s.paused).toHaveBeenCalledTimes(1);
       act(() => controller().deps.onAudioFocus("lost"));
       expect(s.paused).toHaveBeenCalledTimes(1);
+    });
+
+    it("the first picture hands the reporter the player's real position, for the ledger (#208)", async () => {
+      const playingSpy = jest.spyOn(LiveReporting.prototype, "playing");
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      controller().positionMs.mockReturnValue(61_234);
+      act(() => controller().deps.onPlaying());
+      expect(playingSpy).toHaveBeenCalledWith(61_234);
+      // Where the player cannot say, the reporter gets none and falls back to the schedule.
+      playingSpy.mockClear();
+      controller().positionMs.mockReturnValue(null);
+      act(() => controller().deps.onPlaying());
+      expect(playingSpy).toHaveBeenCalledWith(null);
+      playingSpy.mockRestore();
     });
 
     it("a seek drops the old player's position at once, so a step pressed while it loads steps from the seek's target (#125)", async () => {

@@ -287,6 +287,106 @@ describe("LiveReporting", () => {
       expect(spans[0].endMs).toBeLessThanOrEqual(71_000);
     });
 
+    // #208: the ledger starts from the player's real position at the first picture, not the schedule's estimate.
+    describe("the first picture starts the ledger at the player's real position (#208)", () => {
+      /** A block tuned at `offsetMs`, with the picture arriving `late` ms after the tune. */
+      async function tunedAndArrived(
+        offsetMs: number,
+        late: number,
+        position: number | null,
+      ) {
+        const rig = new Rig();
+        const live = new LiveReporting(rig.reporter);
+        live.start();
+        live.tuned(7, 0, ITEM, offsetMs);
+        live.described(facts());
+        await rig.at(late);
+        live.playing(position);
+        return { rig, live };
+      }
+
+      it("a pause before the first picture no longer shifts the span ahead: it starts where the player is", async () => {
+        // Tuned at 0, the picture arrives 40 s later (a pause the reporter never saw): the player is at 2 s.
+        const { rig } = await tunedAndArrived(0, 40_000, 2_000);
+        await rig.at(50_000);
+        const spans = rig.reporter.snapshot()?.spans ?? [];
+        expect(spans).toHaveLength(1);
+        expect(spans[0].startMs).toBe(2_000);
+        expect(spans[0].endMs).toBeLessThanOrEqual(12_000);
+      });
+
+      it("after a seek made before the first picture the span starts at the landing, not ahead of it by the latency", async () => {
+        const rig = new Rig();
+        const live = new LiveReporting(rig.reporter);
+        live.start();
+        live.tuned(7, 0, ITEM, 0);
+        live.described(facts());
+        await rig.at(5_000);
+        live.seeking(null, 60_000);
+        await rig.at(11_000);
+        // The player landed at 60.4 s; the schedule's estimate would have been 66 s.
+        live.playing(60_400);
+        await rig.at(21_000);
+        const spans = rig.reporter.snapshot()?.spans ?? [];
+        expect(spans).toHaveLength(1);
+        expect(spans[0].startMs).toBe(60_400);
+      });
+
+      it("without a real position the schedule's estimate is used, as before", async () => {
+        const { rig } = await tunedAndArrived(60_000, 5_000, null);
+        await rig.at(15_000);
+        const spans = rig.reporter.snapshot()?.spans ?? [];
+        expect(spans[0].startMs).toBe(65_000);
+      });
+
+      it.each([Number.NaN, -1, Number.POSITIVE_INFINITY])(
+        "a position that is not a usable number (%p) is not trusted: the estimate is used",
+        async (bad) => {
+          const { rig } = await tunedAndArrived(60_000, 5_000, bad);
+          await rig.at(15_000);
+          const spans = rig.reporter.snapshot()?.spans ?? [];
+          expect(spans[0]?.startMs).toBe(65_000);
+        },
+      );
+
+      it("the real position stays in the ledger: no server call ever carries it", async () => {
+        const { rig, live } = await tunedAndArrived(0, 1_000, 987_654);
+        await rig.at(31_000);
+        await rig.at(61_000);
+        live.leave();
+        await rig.at(62_000);
+        expect(rig.calls.length).toBeGreaterThan(0);
+        // Nor does a log line (the reporter logs names and counts, never a position).
+        expect(rig.lines.join("\n")).not.toContain("987654");
+        // The server is told the safe position (the item's resume point, 0 here).
+        const told = rig.calls.map((c) => c.posMs).filter((p) => p >= 0);
+        expect(told.length).toBeGreaterThan(0);
+        expect(told.every((p) => p === 0)).toBe(true);
+      });
+
+      it("a retry after a failed play counts from the retry's real position, not from the original tune", async () => {
+        const { rig, live } = await tunedAndArrived(0, 1_000, 500);
+        await rig.at(11_000);
+        live.failed();
+        await rig.at(21_000);
+        // The retry's picture: the player is at 30 s (the failed one was retried from further on).
+        live.playing(30_000);
+        await rig.at(31_000);
+        const spans = rig.reporter.snapshot()?.spans ?? [];
+        const open = spans[spans.length - 1];
+        expect(open.startMs).toBe(30_000);
+        // The retry's real position is in the ledger only too: every call still says the safe position (0 here), and no
+        // log line has it.
+        await rig.at(61_000);
+        live.leave();
+        await rig.at(62_000);
+        const told = rig.calls.map((c) => c.posMs).filter((p) => p >= 0);
+        expect(told.length).toBeGreaterThan(0);
+        expect(told.every((p) => p === 0)).toBe(true);
+        expect(rig.lines.join("\n")).not.toMatch(/30000|30_000/);
+      });
+    });
+
     it("pause, seek and resume with no open visit do nothing", async () => {
       const rig = new Rig();
       const live = new LiveReporting(rig.reporter);
