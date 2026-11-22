@@ -9,6 +9,7 @@ import {
   type StarterCatalogView,
 } from "../engine/lineup/recipe";
 import { inRange, LineupDefaults } from "../engine/lineup/lineupDefaults";
+import type { Season } from "../engine/lineup/season";
 import { NO_EXTRAS, type Source } from "../rules/types";
 import { LibraryNames } from "../engine/lineup/libraryNames";
 import { CollectionNames, type CanonicalId } from "../model/types";
@@ -77,6 +78,7 @@ interface RecipeOfOptions {
   readonly optIn?: boolean;
   readonly hints?: readonly string[];
   readonly sources?: readonly Source[];
+  readonly season?: Season | null;
 }
 
 /** A recipe whose one source is the genre named `key`, in the band its `number` is in. Kids recipes get a G ceiling. */
@@ -102,6 +104,7 @@ export function recipeOf(
       band === "kids" || band === "family" || band === "teen" ? "G" : null,
     ordering: null,
     collectionHints: options.hints ?? [],
+    season: options.season ?? null,
   });
 }
 
@@ -121,6 +124,7 @@ export function copyRecipe(
       | "number"
       | "maxRating"
       | "qualifyingBar"
+      | "season"
     >
   >,
 ): Recipe {

@@ -3,6 +3,7 @@
 import type { ChannelRules, Source } from "../../../rules/types";
 import { collection, idOf, snapshot } from "../../../testing/snapshots";
 import { inRange, LineupDefaults } from "../lineupDefaults";
+import { BAND_NUMBERS } from "../recipe";
 import { TMDB_GENRES } from "../tmdbGenres";
 import {
   isHouseholdOnly,
@@ -59,7 +60,7 @@ describe("LineupDefaults", () => {
     expect(LineupDefaults.FINALISE_THRESHOLD).toBe(5);
     expect(LineupDefaults.DAY_START).toBe("06:00");
     expect(LineupDefaults.CUSTOM_NUMBERS).toEqual({ first: 600, last: 899 });
-    expect(LineupDefaults.RESERVED_NUMBERS).toEqual({ first: 900, last: 999 });
+    expect(BAND_NUMBERS.seasonal).toEqual({ first: 900, last: 999 });
   });
 
   test("a range is inclusive at both ends", () => {
@@ -70,7 +71,7 @@ describe("LineupDefaults", () => {
       true,
       false,
     ]);
-    const reserved = LineupDefaults.RESERVED_NUMBERS;
+    const reserved = BAND_NUMBERS.seasonal;
     expect([899, 900, 999, 1000].map((n) => inRange(reserved, n))).toEqual([
       false,
       true,

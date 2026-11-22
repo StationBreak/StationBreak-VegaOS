@@ -26,8 +26,10 @@ import { CATALOG_MANIFEST_V8 } from "../../../testing/catalogManifestV8";
 import { CATALOG_MANIFEST_V9 } from "../../../testing/catalogManifestV9";
 import { CATALOG_MANIFEST_V10 } from "../../../testing/catalogManifestV10";
 import { CATALOG_MANIFEST_V11 } from "../../../testing/catalogManifestV11";
+import { CATALOG_MANIFEST_V12 } from "../../../testing/catalogManifestV12";
 import {
   NUMBERS_WAIVED_AT_8,
+  NUMBERS_WAIVED_AT_12,
   fingerprintOf,
   manifestProblems,
 } from "../../../testing/catalogManifest";
@@ -81,7 +83,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 11,
+    version: 12,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -92,7 +94,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V11);
+  return manifestProblems(view, CATALOG_MANIFEST_V12);
 }
 
 function keysOf(manifest: {
@@ -120,7 +122,7 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V11.recipes.size,
+      CATALOG_MANIFEST_V12.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
@@ -133,6 +135,7 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V9.version).toBe(9);
     expect(CATALOG_MANIFEST_V10.version).toBe(10);
     expect(CATALOG_MANIFEST_V11.version).toBe(11);
+    expect(CATALOG_MANIFEST_V12.version).toBe(12);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -333,7 +336,7 @@ describe("CatalogManifest", () => {
       ]),
     );
     expect(StarterCatalog.retiredNumbers).toEqual(
-      new Set([44, 72, 80, 368, 508, 532]),
+      new Set([44, 72, 80, 182, 340, 368, 508, 532]),
     );
     expect(new Set([...cut].map((k) => v9.get(k)?.number))).toEqual(
       new Set([80, 508, 532]),
@@ -367,6 +370,81 @@ describe("CatalogManifest", () => {
         name,
       });
     }
+  });
+
+  // Catalog 12 (the seasonal band, #592) moves the two holiday channels into 900 to 999 (named waiver, old numbers retired)
+  // and gives four recipes their season; every other entry is as it was at 11.
+  it("versionTwelveMovesOnlyTheTwoHolidayChannelsAndSeasonsFour", () => {
+    const before = CATALOG_MANIFEST_V11.recipes;
+    const after = CATALOG_MANIFEST_V12.recipes;
+    expect(new Set(after.keys())).toEqual(new Set(before.keys()));
+    expect(CATALOG_MANIFEST_V12.leftovers).toEqual(
+      CATALOG_MANIFEST_V11.leftovers,
+    );
+    const seasonal = new Set([
+      "snowglobe",
+      "spooky-sleepover",
+      "always-december",
+      "jack-o-lantern-lounge",
+    ]);
+    for (const [key, old] of before) {
+      const now = after.get(key);
+      if (now === undefined) throw new Error(key);
+      expect({ key, changed: old.fingerprint !== now.fingerprint }).toEqual({
+        key,
+        changed: seasonal.has(key),
+      });
+      expect(now.optIn).toBe(old.optIn);
+      expect(now.maxRating).toBe(old.maxRating);
+      expect({ key, number: now.number }).toEqual({
+        key,
+        number: NUMBERS_WAIVED_AT_12.get(key) ?? old.number,
+      });
+    }
+    expect(
+      new Set(
+        StarterCatalog.recipes
+          .filter((r) => r.season !== null)
+          .map((r) => r.key),
+      ),
+    ).toEqual(seasonal);
+    expect(new Set(NUMBERS_WAIVED_AT_12.keys())).toEqual(
+      new Set(["always-december", "jack-o-lantern-lounge"]),
+    );
+    expect(StarterCatalog.retiredNumbers.has(182)).toBe(true);
+    expect(StarterCatalog.retiredNumbers.has(340)).toBe(true);
+    expect(
+      StarterCatalog.recipes.some((r) => r.number === 182 || r.number === 340),
+    ).toBe(false);
+    expect(after.get("always-december")?.band).toBe("seasonal");
+    expect(after.get("jack-o-lantern-lounge")?.band).toBe("seasonal");
+    // The waiver is per key and per number: another number, or another key, is still a problem.
+    const other = shipped.map((r) =>
+      r.key === "always-december" ? copyRecipe(r, { number: 901 }) : r,
+    );
+    expect(
+      manifestProblems(catalog(other), CATALOG_MANIFEST_V11).length,
+    ).toBeGreaterThan(0);
+    const outside = shipped.map((r) =>
+      r.key === "prestige" ? copyRecipe(r, { number: 205 }) : r,
+    );
+    expect(
+      manifestProblems(catalog(outside), CATALOG_MANIFEST_V11).length,
+    ).toBeGreaterThan(0);
+    expect(manifestProblems(StarterCatalog, CATALOG_MANIFEST_V11)).toEqual([]);
+  });
+
+  it("theSeasonIsInTheFingerprintOnlyWhenARecipeHasOne", () => {
+    const grownUp = CATALOG_V2_RECIPES.find((r) => r.maxRating === null);
+    if (grownUp === undefined) throw new Error("no grown-up recipe");
+    const plain = fingerprintOf(grownUp);
+    const christmas = fingerprintOf(
+      copyRecipe(grownUp, { season: "christmas" }),
+    );
+    expect(christmas).not.toBe(plain);
+    expect(christmas).not.toBe(
+      fingerprintOf(copyRecipe(grownUp, { season: "halloween" })),
+    );
   });
 
   // Catalog 7 (the recipe pack: #994, #997 to #999, #1000) keeps every key, number, band, opt-in flag, ceiling and the
@@ -832,7 +910,7 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 12 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 13 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
       l.number === 33 ? { ...l, maxRating: "G" } : l,
@@ -841,25 +919,25 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 12 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 13 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 12 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 13 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 12 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 13 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 12,
+      version: 13,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 12,
+      version: 13,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -869,14 +947,14 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 12 }))
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 13 }))
         .length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 12 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 13 }))
         .length,
     ).toBeGreaterThan(0);
   });

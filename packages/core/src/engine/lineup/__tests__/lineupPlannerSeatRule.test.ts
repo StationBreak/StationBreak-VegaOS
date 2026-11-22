@@ -3,6 +3,7 @@ import { channelId } from "../../../model/channelId";
 import type { RuleSnapshot } from "../../../model/types";
 import { NO_EXTRAS, type Source } from "../../../rules/types";
 import {
+  FREE_ON,
   NO_NAMES,
   SERVER,
   USER,
@@ -196,7 +197,7 @@ describe("LineupPlanner seat rule", () => {
     for (const key of picks) expect(staying(next, key)).toBe(true);
     expect(onCount(next)).toBe(LineupDefaults.PLANNER_PICKS + FIVE + 2);
     // Even a great many of them.
-    const crowded = replan(withCustoms(first(), LineupDefaults.CAP * 2));
+    const crowded = replan(withCustoms(first(), FREE_ON * 2));
     for (const key of picks) expect(staying(crowded, key)).toBe(true);
   });
 

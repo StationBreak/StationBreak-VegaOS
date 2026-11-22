@@ -5,6 +5,7 @@ import type { Filters, Source } from "../../rules/types";
 import { RATINGS, type OrderingMode } from "../../rules/vocabulary";
 import { CurationDefaults } from "./curation/curationDefaults";
 import { inRange, type IntRange } from "./lineupDefaults";
+import type { Season } from "./season";
 import type { Theme } from "./theme";
 
 /**
@@ -21,6 +22,7 @@ export const BANDS = [
   "genre",
   "world",
   "premium",
+  "seasonal",
 ] as const;
 
 export type Band = (typeof BANDS)[number];
@@ -35,9 +37,11 @@ export const BAND_NUMBERS: Readonly<Record<Band, IntRange>> = {
   genre: { first: 300, last: 399 },
   world: { first: 400, last: 499 },
   premium: { first: 500, last: 599 },
+  /** The seasonal band (catalog 12, #592): the channels that air only in their season. */
+  seasonal: { first: 900, last: 999 },
 };
 
-/** The band `number` is in, or null when it is in none (the custom, seasonal and any other range). */
+/** The band `number` is in, or null when it is in none (the custom and any other range). */
 export function bandOf(number: number): Band | null {
   return BANDS.find((band) => inRange(BAND_NUMBERS[band], number)) ?? null;
 }
@@ -97,7 +101,8 @@ export const QUALIFYING_BAR: Readonly<
  * range); `collectionHints` are collection names turned into collection sources by ID, from the collections the server
  * has now. A young-band recipe (Kids, Family, Teen) carries a `maxRating`, a rating-ladder name no higher than its band's
  * limit (PG, PG, TV-14); a grown-up recipe carries none. `qualifyingBar` is the standard one unless the catalog names the recipe as the single lane of a
- * niche theme; a kid recipe always has the standard bar. Build one with `createRecipe`, which holds the Kotlin `init` checks.
+ * niche theme; a kid recipe always has the standard bar. A recipe with a `season` airs only inside its window (its pool is
+ * empty outside it); every recipe in the seasonal band has one. Build one with `createRecipe`, which holds the Kotlin `init` checks.
  */
 export interface Recipe {
   readonly key: string;
@@ -114,6 +119,8 @@ export interface Recipe {
   readonly filters: Filters | null;
   readonly theme: Theme | null;
   readonly qualifyingBar: QualifyingBar;
+  /** The season this recipe airs in, or null: its pool is empty outside the window. Every seasonal-band recipe has one. */
+  readonly season: Season | null;
   /** True for a kids-only recipe: one in the Kids band. */
   readonly kidSafe: boolean;
   /** True when the channel is programmed: its order is curated. */
@@ -132,6 +139,7 @@ export type RecipeInput = Omit<
   | "filters"
   | "theme"
   | "qualifyingBar"
+  | "season"
   | "kidSafe"
   | "curated"
   | "guestOnly"
@@ -141,6 +149,7 @@ export type RecipeInput = Omit<
   readonly filters?: Filters | null;
   readonly theme?: Theme | null;
   readonly qualifyingBar?: QualifyingBar;
+  readonly season?: Season | null;
 };
 
 function distinct(values: readonly string[]): readonly string[] {
@@ -179,6 +188,10 @@ export function createRecipe(input: RecipeInput): Recipe {
   if (![...input.sources, ...input.exclusions].every(isPortable)) {
     throw new RangeError("A recipe uses genre, tag, studio, year range");
   }
+  const season = input.season ?? null;
+  if (input.band === "seasonal" && season === null) {
+    throw new RangeError("A seasonal recipe has a season");
+  }
   const qualifyingBar = input.qualifyingBar ?? "standard";
   if (kidSafe && qualifyingBar !== "standard") {
     throw new RangeError("A kid recipe has the standard qualifying bar");
@@ -214,6 +227,7 @@ export function createRecipe(input: RecipeInput): Recipe {
     filters,
     theme,
     qualifyingBar,
+    season,
     kidSafe,
     curated: input.ordering === "curated",
     guestOnly: input.sources.some((s) => s.kind === "yearRange"),

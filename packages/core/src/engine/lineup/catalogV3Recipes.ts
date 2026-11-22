@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { KIDS_GENRES } from "../kidHold";
+import type { Season } from "./season";
 import {
   NO_EXTRAS,
   checkFilters,
@@ -160,6 +161,8 @@ interface RecipeArgs {
   readonly bar?: QualifyingBar;
   /** No exclusions at all, as a kids recipe has: a young channel outside the Kids band that must keep what it airs. */
   readonly plain?: boolean;
+  /** The season the recipe airs in (catalog 12): its pool is empty outside the window. */
+  readonly season?: Season;
 }
 
 function exclusionsOf(a: RecipeArgs): readonly Source[] {
@@ -189,6 +192,7 @@ function recipe(a: RecipeArgs): Recipe {
       animeOnly: a.animeOnly ?? false,
     },
     qualifyingBar: a.bar,
+    season: a.season,
   });
 }
 
@@ -342,6 +346,7 @@ const kidsBand: readonly Recipe[] = [
     sources: tags("Christmas", "holiday", "winter holiday"),
     rating: "G",
     anchors: collections(exactMatcher("Christmas")),
+    season: "christmas",
   }),
   recipe({
     band: "kids",
@@ -453,6 +458,7 @@ const familyBand: readonly Recipe[] = [
     plain: true,
     rating: "PG",
     anchors: collections(exactMatcher("Halloween")),
+    season: "halloween",
   }),
   recipe({
     band: "family",
@@ -769,11 +775,12 @@ const generalBand: readonly Recipe[] = [
     bar: "niche",
   }),
   recipe({
-    band: "general",
-    n: 182,
+    band: "seasonal",
+    n: 900,
     key: "always-december",
     name: "Always December",
-    says: "Holiday cheer on every day of the year, snow guaranteed.",
+    says: "Holiday cheer from late November to New Year, snow guaranteed.",
+    season: "christmas",
     sources: tags("Christmas", "holiday", "winter holiday"),
     anchors: collections(
       exactMatcher("Christmas"),
@@ -1178,11 +1185,12 @@ const genreBand: readonly Recipe[] = [
     sources: tags("zombies", "zombie", "undead"),
   }),
   recipe({
-    band: "genre",
-    n: 340,
+    band: "seasonal",
+    n: 910,
     key: "jack-o-lantern-lounge",
     name: "Jack-o'-Lantern Lounge",
-    says: "Halloween, all year round. Candy corn not included.",
+    says: "Halloween, from late September to the 31st. Candy corn not included.",
+    season: "halloween",
     sources: tags("Halloween", "trick or treat"),
     anchors: collections(
       containsMatcher("Spooky Season"),

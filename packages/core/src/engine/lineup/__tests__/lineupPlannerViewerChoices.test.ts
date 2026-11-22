@@ -116,7 +116,7 @@ describe("LineupPlanner viewer choices", () => {
 
   it("withARankedCatalogChannelsTheViewerSwitchedOnAboveTheCapStayOn", () => {
     const keys = Array.from(
-      { length: LineupDefaults.CAP + 10 },
+      { length: FREE_ON + 10 },
       (_, i) => "r" + String(i).padStart(2, "0"),
     );
     const catalog = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
@@ -154,7 +154,7 @@ describe("LineupPlanner viewer choices", () => {
   // top 48, so they cost it no seat; every pick stays, the three stay, and no other shelf channel comes on.
   it("withASelectingCatalogChannelsTheViewerSwitchedOnStayOnAndShelveNoPick", () => {
     const keys = Array.from(
-      { length: LineupDefaults.CAP + 10 },
+      { length: FREE_ON + 10 },
       (_, i) => "r" + String(i).padStart(2, "0"),
     );
     const theme = {

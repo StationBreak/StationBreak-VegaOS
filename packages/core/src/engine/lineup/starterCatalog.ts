@@ -65,14 +65,26 @@ import {
  * Hold, Kung Fu Theater is Fists & Fury and Comedy County is Oddly Funny, with new taglines for three. No recipe, key,
  * number or ceiling changes, so the manifest is as at 10; the version goes up so an installed lineup is re-planned and its
  * unedited starters take the new name (a viewer's own rename is kept). No rules format or hold version changes.
+ *
+ * Version 12 (the seasonal band, #592): 900 to 999 is switched on (the `seasonal` band) with channel-level date-gating
+ * (`Season`, windows in `LineupDefaults`). Always December moves from 182 to 900 and Jack-o'-Lantern Lounge from 340 to 910
+ * (their old numbers are retired; the owner's pre-release waiver, as at version 8, named in `NUMBERS_WAIVED_AT_12`), and
+ * keep their keys, recipes and marks. Snowglobe (Kids 20) and Spooky Sleepover (Family 45) stay in place and take the same
+ * gating. A seasonal recipe's pool is empty out of season, so the planner shelves it (reason empty) and switches it on
+ * again by itself when the window opens. A viewer's own number and choice are kept. No rules format or hold version
+ * changes. An installed lineup's two holiday channels take their new numbers through the renumbering step, which is not
+ * ported here (issue #222).
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 11;
+const VERSION = 12;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
 const YOUNG_BANDS_VERSION = 8;
+
+/** The catalog that switched on the seasonal band. Reserved for the deferred `CatalogRenumbering` (issue #222): nothing reads it yet. */
+const SEASONAL_VERSION = 12;
 
 /** The leftovers recipes. The kids' one, `kids-odds-and-ends`, always ships with a ceiling and is never retired. */
 const LEFTOVERS: readonly LeftoversRecipe[] = [
@@ -158,6 +170,7 @@ const EVER_KID_SAFE_KEYS: ReadonlySet<string> = new Set([
 export interface StarterCatalogObject extends StarterCatalogView {
   readonly VERSION: number;
   readonly YOUNG_BANDS_VERSION: number;
+  readonly SEASONAL_VERSION: number;
   readonly KIDS_KEYS_NOW_FAMILY: ReadonlySet<string>;
   readonly EVER_KID_SAFE_KEYS: ReadonlySet<string>;
   /** The recipe with this key, or null. */
@@ -168,11 +181,12 @@ export const StarterCatalog: StarterCatalogObject = {
   VERSION,
   version: VERSION,
   YOUNG_BANDS_VERSION,
+  SEASONAL_VERSION,
   KIDS_KEYS_NOW_FAMILY,
   recipes: CATALOG_V3_RECIPES,
   leftovers: LEFTOVERS,
   EVER_KID_SAFE_KEYS,
-  retiredNumbers: new Set<number>([44, 72, 80, 368, 508, 532]),
+  retiredNumbers: new Set<number>([44, 72, 80, 182, 340, 368, 508, 532]),
   retiredKeys: new Set<string>([
     "lights-out",
     "tall-tales-club",

@@ -423,8 +423,10 @@ function ordered(channels: readonly LineupChannel[]): LineupChannel[] {
 // never switches one on) or outside the top the older catalog's planner would pick: `Planning.ranked` over the
 // unedited, numbered, non-opt-in starters not hidden, each with its rules for today (the older catalog's), on the
 // snapshot this plan reads (the extras taken out, E7), the first `room` of them, where `room` is `LineupDefaults.CAP`
-// less every other channel on the air (the leftovers, the viewer's own channels, edited starters, opt-in ones), as that
-// planner counted it. Known effect, accepted: a starter the older planner put on that no longer fills (or ranks lower
+// less every other channel on the air (the leftovers, the viewer's own channels, edited starters, opt-in ones). The cap
+// is 52 now (the free on-set, #1002), two more than the older planner's own 50, so the room it reads is two larger than
+// that planner counted: a shift of the reference's own, accepted, and the port persists no older lineup file (issue
+// #232). Known effect, accepted: a starter the older planner put on that no longer fills (or ranks lower
 // now) reads as the viewer's, and is pinned.
 function withInferredChoices(lineup: Lineup, p: Planning): Lineup {
   const candidates: RankCandidate[] = [];

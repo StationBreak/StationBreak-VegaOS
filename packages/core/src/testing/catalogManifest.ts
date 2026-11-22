@@ -8,6 +8,7 @@ import {
   type Recipe,
   type StarterCatalogView,
 } from "../engine/lineup/recipe";
+import { SEASON_NAME, seasonWindowOf } from "../engine/lineup/season";
 import type { NameMatcher, Theme } from "../engine/lineup/theme";
 import type { JsonValue } from "../rules/strictJson";
 import {
@@ -107,6 +108,11 @@ export function fingerprintOf(recipe: Recipe): string {
   if (recipe.qualifyingBar !== "standard") {
     const bar = QUALIFYING_BAR[recipe.qualifyingBar];
     canonical += `bar[${bar.usableMs},${bar.titles}]`;
+  }
+  // Catalog 12: only a seasonal recipe writes its season and window, so every other keeps its fingerprint.
+  if (recipe.season !== null) {
+    const w = seasonWindowOf(recipe.season);
+    canonical += `season[${SEASON_NAME[recipe.season]},${w.startMonth}/${w.startDay}-${w.endMonth}/${w.endDay}]`;
   }
   return hashOf(canonical);
 }
@@ -224,6 +230,17 @@ export const NUMBERS_WAIVED_AT_8: ReadonlyMap<string, number> = new Map([
   ["kids-odds-and-ends", 33],
 ]);
 
+/**
+ * The same exception for catalog 12 (the seasonal band, #592, owner-approved pre-release, the issue says the two need not
+ * keep their numbers): the two holiday keys and the number each took in the Seasonal band. Their old numbers (182 and 340)
+ * are retired. A catalog at version 12 or later may have these keys at these numbers against any earlier manifest; any
+ * other move still fails.
+ */
+export const NUMBERS_WAIVED_AT_12: ReadonlyMap<string, number> = new Map([
+  ["always-december", 900],
+  ["jack-o-lantern-lounge", 910],
+]);
+
 function waived(
   catalog: StarterCatalogView,
   manifest: CatalogManifest,
@@ -231,9 +248,12 @@ function waived(
   number: number,
 ): boolean {
   return (
-    manifest.version < 8 &&
-    catalog.version >= 8 &&
-    NUMBERS_WAIVED_AT_8.get(key) === number
+    (manifest.version < 8 &&
+      catalog.version >= 8 &&
+      NUMBERS_WAIVED_AT_8.get(key) === number) ||
+    (manifest.version < 12 &&
+      catalog.version >= 12 &&
+      NUMBERS_WAIVED_AT_12.get(key) === number)
   );
 }
 

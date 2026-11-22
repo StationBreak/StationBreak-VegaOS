@@ -45,6 +45,32 @@ export function nextDayStart(t: bigint, offsetMinutes = 0): bigint {
   );
 }
 
+// Days since 1970-01-01 of a civil date (Howard Hinnant's days-from-civil), written out here so a test does not lean on
+// the code it checks.
+export function epochDay(year: number, month: number, day: number): bigint {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy =
+    Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return BigInt(era * 146_097 + doe - 719_468);
+}
+
+/** When the broadcast day of the civil date starts: 06:00 local, at a standard `offset` minutes from UTC. */
+export function dayStartOf(
+  year: number,
+  month: number,
+  day: number,
+  offset = 0,
+): bigint {
+  return (
+    epochDay(year, month, day) * DAY_MS +
+    DAY_START_MS -
+    BigInt(offset) * 60_000n
+  );
+}
+
 export interface LibraryOfOptions {
   readonly collectionsSynced?: boolean;
   readonly collections?: readonly RuleCollection[];
