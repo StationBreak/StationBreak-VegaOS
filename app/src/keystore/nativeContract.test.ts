@@ -61,6 +61,24 @@ function matches(text: string, pattern: RegExp): string[] {
   return [...text.matchAll(pattern)].map((m) => m[1]);
 }
 
+/**
+ * The text of the function `name` defined in the module source, from its signature to its matching closing brace
+ * (counted, so it does not depend on the layout or on line endings). A call such as `name();` is not a definition.
+ */
+function bodyOf(name: string): string {
+  const definition = new RegExp(`\\b${name}\\([^)]*\\)\\s*\\{`).exec(module_);
+  if (definition === null) throw new Error(`no definition of ${name}`);
+  let depth = 1;
+  let end = definition.index + definition[0].length;
+  while (end < module_.length && depth > 0) {
+    if (module_[end] === "{") depth++;
+    else if (module_[end] === "}") depth--;
+    end++;
+  }
+  if (depth !== 0) throw new Error(`${name} has no closing brace`);
+  return module_.slice(definition.index, end);
+}
+
 describe("native keystore contract", () => {
   it("finds the module sources", () => {
     expect(Object.keys(sources).sort()).toEqual([
@@ -92,10 +110,6 @@ describe("native keystore contract", () => {
   });
 
   it("resolves available() and seal() with exactly the contract's keys and status values", () => {
-    const bodyOf = (name: string): string => {
-      const start = module_.indexOf(`${name}(`);
-      return module_.slice(start, module_.indexOf("\n}\n", start));
-    };
     expect(matches(bodyOf("doAvailable"), /result\["(\w+)"\]/g).sort()).toEqual(
       [...KEYSTORE_RESULT_KEYS.available].sort(),
     );

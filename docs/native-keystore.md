@@ -32,7 +32,7 @@ Needs the Vega SDK (`source ~/vega/env`, so `vega` is on `PATH`), node, npm, git
    always describes committed files.
 2. Run `scripts/pack-keystore.sh`. It builds Debug and Release for aarch64, armv7 and x86_64, drops the `.so.debug`
    symbol files, writes `BUILD.json`, packs with `npm pack --ignore-scripts`, enforces the 3 MB budget and writes
-   `app/vendor/stationbreak-keystore.tgz` and `.sha256` (one line per `.so`). `KEYSTORE_BUILDER_LABEL` sets the
+   `app/vendor/stationbreak-keystore.tgz` and `.sha256` (one line per `.so`, and one for `tm-manifest.json`). `KEYSTORE_BUILDER_LABEL` sets the
    generic builder label (default `workstation`; never a person's name).
 3. In `app/`: `npm install --ignore-scripts`. It records the new `integrity` in `package-lock.json` and refreshes
    `node_modules/@stationbreak/keystore`.
@@ -44,7 +44,7 @@ The build runs under the fixed path `/tmp/stationbreak-keystore-pack`: the build
 binary, so a different path would change every `.so`. With the path fixed, two builds on one machine gave identical
 hashes.
 
-Every rebuild commits a new binary tarball (about 2 MB) to git history; it does not delta-compress. Rebuild when the
+Every rebuild commits a new binary tarball (about 1.7 MB) to git history; it does not delta-compress. Rebuild when the
 source changes, not on every branch update.
 
 ### If the packaging test fails
@@ -65,7 +65,7 @@ Before every release that ships the native module, on a **second machine**:
 1. Check out the release commit. Install the SDK version named in `BUILD.json` (`sdkVersion`); `--verify` refuses to run
    with any other.
 2. Run `scripts/pack-keystore.sh --verify`. It rebuilds the commit at the same fixed path and compares each `.so`'s
-   sha256 with `app/vendor/stationbreak-keystore.sha256`. It writes nothing.
+   sha256 (and `tm-manifest.json`'s) with `app/vendor/stationbreak-keystore.sha256`. It writes nothing.
 3. Record the result (the commit, the SDK version, "reproducible" or "NOT reproducible") in the release notes.
 
 **A mismatch blocks the release**, unless the owner records an explicit waiver in the release notes, with the reason.
@@ -98,8 +98,8 @@ the invariants, not to the code's shape:
   what pins the tarball); the tarball's entry list equal to an exact allowlist (no extra file, no extra `.so`), its
   `package.json` and `react-native.config.js` byte-equal to the copies in `native/keystore/`, and `dist/index.js`
   exactly the stub the script writes; no `preinstall`/`install`/`postinstall`/`prepare`, `bin`, `dependencies` or
-  `optionalDependencies`; no root `binding.gyp`; at most 3 MB; no `/home/` or `/Users/` path inside any `.so`; the
-  `.sha256` file equal to the real hashes of each `.so`; the installed copy (`BUILD.json`, `package.json`,
+  `optionalDependencies`; no root `binding.gyp`; at most 3 MB; no `/home/`, `/root/`, `/Users/` or Windows user-folder path inside any `.so`; the
+  `.sha256` file equal to the real hashes of each `.so` and of `tm-manifest.json`; the installed copy (`BUILD.json`, `package.json`,
   `react-native.config.js`, `dist/index.js` and each `.so`) equal to the tarball.
 
 ## Trade-offs
