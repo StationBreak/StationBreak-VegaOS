@@ -40,6 +40,13 @@ const tamperCt = (ctB64: string) => {
   return b64(b);
 };
 
+// What the wrapper returns: a result, or `{ error }` (see module/src/index.ts). Read through these so no result is `any`.
+const errOf = (x: object): string | undefined =>
+  "error" in x ? String(x.error) : undefined;
+const plainOf = (
+  x: ReturnType<typeof KeystoreSpike.open>,
+): string | undefined => ("plaintextB64" in x ? x.plaintextB64 : undefined);
+
 const post = async (tag: string, data: unknown) => {
   try {
     await fetch(URL, {
@@ -69,50 +76,46 @@ const run = async () => {
   const prev = await AsyncStorage.getItem(SLOT);
   if (prev) {
     const p = JSON.parse(prev);
-    const o: any = KeystoreSpike.open(KEY, p.ivB64, p.ctB64, aadB64);
+    const o = KeystoreSpike.open(KEY, p.ivB64, p.ctB64, aadB64);
     r.previousBlob = {
       found: true,
-      opened: o.plaintextB64 === ptB64,
-      raw: o.error ?? "ok",
+      opened: plainOf(o) === ptB64,
+      raw: errOf(o) ?? "ok",
     };
   } else {
     r.previousBlob = { found: false };
   }
 
-  const sealed: any = KeystoreSpike.seal(KEY, ptB64, aadB64);
-  r.sealOk = !sealed.error;
-  r.sealErr = sealed.error;
-  if (!sealed.error) {
+  const sealed = KeystoreSpike.seal(KEY, ptB64, aadB64);
+  r.sealOk = !("error" in sealed);
+  r.sealErr = errOf(sealed);
+  if (!("error" in sealed)) {
     r.ivLen = unb64(sealed.ivB64).length;
     r.ctLen = unb64(sealed.ctB64).length; // expect 32 + 16 tag
     const mem = sealed;
     await AsyncStorage.setItem(SLOT, JSON.stringify(sealed));
-    const o: any = KeystoreSpike.open(KEY, mem.ivB64, mem.ctB64, aadB64);
-    r.roundTrip = o.plaintextB64 === ptB64;
-    r.roundTripErr = o.error;
-    const t1: any = KeystoreSpike.open(
-      KEY,
-      mem.ivB64,
-      tamperCt(mem.ctB64),
-      aadB64,
-    );
-    r.tamperCtRejected = !!t1.error && !t1.plaintextB64;
-    r.tamperCtMsg = t1.error;
-    const t2: any = KeystoreSpike.open(KEY, mem.ivB64, mem.ctB64, badAad);
-    r.tamperAadRejected = !!t2.error && !t2.plaintextB64;
-    r.tamperAadMsg = t2.error;
-    const s2: any = KeystoreSpike.seal(KEY, ptB64, aadB64);
-    r.freshIv = s2.ivB64 !== mem.ivB64;
-    r.freshCt = s2.ctB64 !== mem.ctB64;
+    const o = KeystoreSpike.open(KEY, mem.ivB64, mem.ctB64, aadB64);
+    r.roundTrip = plainOf(o) === ptB64;
+    r.roundTripErr = errOf(o);
+    const t1 = KeystoreSpike.open(KEY, mem.ivB64, tamperCt(mem.ctB64), aadB64);
+    r.tamperCtRejected = !!errOf(t1) && !plainOf(t1);
+    r.tamperCtMsg = errOf(t1);
+    const t2 = KeystoreSpike.open(KEY, mem.ivB64, mem.ctB64, badAad);
+    r.tamperAadRejected = !!errOf(t2) && !plainOf(t2);
+    r.tamperAadMsg = errOf(t2);
+    const s2 = KeystoreSpike.seal(KEY, ptB64, aadB64);
+    r.freshIv = !("error" in s2) && s2.ivB64 !== mem.ivB64;
+    r.freshCt = !("error" in s2) && s2.ctB64 !== mem.ctB64;
   }
 
   // removeKey lifecycle on a throwaway key
   r.tmpEnsure1 = KeystoreSpike.ensureKey(TMP);
-  const ts: any = KeystoreSpike.seal(TMP, ptB64, aadB64);
+  const ts = KeystoreSpike.seal(TMP, ptB64, aadB64);
   r.tmpRemove = KeystoreSpike.removeKey(TMP);
-  r.tmpOpenAfterRemove = ts.error
-    ? "seal failed"
-    : KeystoreSpike.open(TMP, ts.ivB64, ts.ctB64, aadB64);
+  r.tmpOpenAfterRemove =
+    "error" in ts
+      ? "seal failed"
+      : KeystoreSpike.open(TMP, ts.ivB64, ts.ctB64, aadB64);
   r.tmpEnsure2 = KeystoreSpike.ensureKey(TMP);
   KeystoreSpike.removeKey(TMP);
   await post("result", r);
