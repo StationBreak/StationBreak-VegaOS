@@ -179,6 +179,39 @@ describe("buildSnapshot", () => {
     ).toBe(0);
   });
 
+  // #218: the filter is the engine's own (pickEngineProviderIds), exact: a key that is not exactly lower case is dropped.
+  it("drops a provider id key that is not exactly an engine key", () => {
+    const loud: SeriesInfo = {
+      ...show,
+      providerIds: new Map([
+        ["IMDB", "tt222"],
+        ["tvdb", "444"],
+        ["Zap2it", "555"],
+      ]),
+    };
+    const built = buildSnapshot({
+      libraries: [
+        {
+          library: LIB,
+          items: [
+            media(1, {
+              kind: "Episode",
+              seriesId: show.id,
+              seasonNumber: 1,
+              episodeNumber: 2,
+            }),
+          ],
+          series: [loud],
+        },
+      ],
+      collections: [],
+      collectionsSynced: true,
+    });
+    expect(built.snapshot.series.get(show.id)?.providerIds).toEqual(
+      new Map([["tvdb", "444"]]),
+    );
+  });
+
   it("groups collection members by kind and names the collections", () => {
     const built = buildSnapshot({
       libraries: [],

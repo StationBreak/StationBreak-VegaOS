@@ -5,7 +5,7 @@ import { episode, idOf, movie, series } from "../../testing/snapshots";
 import { dropsFromGrownUp } from "../grownUpHold";
 import { KID_STUDIOS, isMadeForKids } from "../kidHold";
 import { KID_BUMP_ENTRIES, bumpListLists } from "../kidBumpList";
-import { PROVIDER_ID_KEYS_ENGINE } from "../providerIdKeys";
+import { PROVIDER_ID_KEYS, PROVIDER_ID_KEYS_ENGINE } from "../providerIdKeys";
 import { admits, ratingTierOf, type RatingTier } from "../ratingTier";
 
 // Ported from KidHold7Test.kt: the moves up of `kid-hold-7` (ADR-0029): #988, #989, #990 and #1001. Each only ever moves a
@@ -273,5 +273,102 @@ describe("KidHold7", () => {
       providerIds: rens,
     });
     expect(ratingTierOf(episode(idOf(2), showId), show)).toBe("teen");
+  });
+
+  // #218: the bump list reads a prebuilt index, and a series whose ids are not a Map is a loud error, not a quiet "not listed".
+  it("oneMatchingIdOfThreeIsEnoughAndTheKeyAndValueMustBothMatch", () => {
+    const entry = KID_BUMP_ENTRIES[0];
+    for (const [key, value] of Object.entries(entry.ids)) {
+      expect({
+        key,
+        listed: bumpListLists(withIds(series(showId), { [key]: value })),
+      }).toEqual({ key, listed: true });
+    }
+    // The right value under another key, or the right key with another value, is not a match.
+    expect(bumpListLists(withIds(series(showId), { tmdb: "76088" }))).toBe(
+      false,
+    );
+    expect(bumpListLists(withIds(series(showId), { tvdb: "504" }))).toBe(false);
+    // A value with a colon cannot be mistaken for another key and value.
+    expect(bumpListLists(withIds(series(showId), { tvdb: "76088:x" }))).toBe(
+      false,
+    );
+    expect(bumpListLists(withIds(series(showId), { imdb: "tt0101178" }))).toBe(
+      true,
+    );
+  });
+
+  it("aSeriesWhoseIdsAreNotAMapThrows", () => {
+    for (const ids of [
+      { tvdb: "76088" },
+      [["tvdb", "76088"]],
+      null,
+      undefined,
+      "tvdb",
+      new Set(["76088"]),
+    ]) {
+      const broken = {
+        ...series(showId),
+        providerIds: ids,
+      } as unknown as RuleSeries;
+      expect(() => bumpListLists(broken)).toThrow(TypeError);
+    }
+    const missing = { ...series(showId) } as unknown as Record<string, unknown>;
+    delete missing.providerIds;
+    expect(() => bumpListLists(missing as unknown as RuleSeries)).toThrow(
+      TypeError,
+    );
+  });
+
+  // The match is a string for a string, per key: no coercion.
+  it("aNonStringValueOrKeyNeverMatches", () => {
+    const entry = KID_BUMP_ENTRIES[0];
+    const tvdb = entry.ids.tvdb as string;
+    const loose = (key: unknown, value: unknown): RuleSeries =>
+      ({
+        ...series(showId),
+        providerIds: new Map([[key, value]]),
+      }) as unknown as RuleSeries;
+    // A number or an object that prints as the listed value is not the value.
+    expect(bumpListLists(loose("tvdb", Number(tvdb)))).toBe(false);
+    expect(bumpListLists(loose("tvdb", { toString: () => tvdb }))).toBe(false);
+    expect(bumpListLists(loose("tvdb", null))).toBe(false);
+    expect(bumpListLists(loose(null, tvdb))).toBe(false);
+    expect(bumpListLists(loose(76088, tvdb))).toBe(false);
+    // The real thing still matches.
+    expect(bumpListLists(loose("tvdb", tvdb))).toBe(true);
+  });
+
+  it("everyListedKeyIsAnEngineKeyAndEveryEntryListsASeries", () => {
+    const known: readonly string[] = PROVIDER_ID_KEYS;
+    for (const entry of KID_BUMP_ENTRIES) {
+      const keys = Object.keys(entry.ids);
+      expect(keys.length).toBeGreaterThan(0);
+      for (const key of keys) {
+        expect(known).toContain(key);
+        expect(PROVIDER_ID_KEYS_ENGINE.has(key)).toBe(true);
+        const value: unknown = (entry.ids as Record<string, unknown>)[key];
+        expect(typeof value).toBe("string");
+        expect((value as string).length).toBeGreaterThan(0);
+      }
+      // Every entry yields a LISTED member: a series carrying its ids is listed.
+      const listed = {
+        ...series(showId),
+        providerIds: new Map(Object.entries(entry.ids)),
+      } as RuleSeries;
+      expect(bumpListLists(listed)).toBe(true);
+    }
+  });
+
+  // The throw is a refusal to air, never the kids tier: the tier, the kid pool and the leftovers pool all throw for a broken
+  // series, and none of them returns an item.
+  it("aBrokenSeriesNeverReadsAsKidsAndNothingAirsFromIt", () => {
+    const broken = {
+      ...series(showId, { rating: "TV-Y7", genres: ["Animation", "Family"] }),
+      providerIds: { tvdb: "76088" },
+    } as unknown as RuleSeries;
+    const ep = episode(idOf(77), showId);
+    expect(() => ratingTierOf(ep, broken)).toThrow(/providerIds must be a Map/);
+    expect(() => admits(ep, broken)).toThrow(/providerIds must be a Map/);
   });
 });

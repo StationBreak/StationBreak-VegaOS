@@ -80,7 +80,7 @@ function ruleItemOf(media: SyntheticItem): RuleItem {
 
 // The same conversion the core size test makes: movies and episodes only; a series takes its genres and rating from
 // its first episode.
-function snapshotOf(library: SyntheticLibrary): {
+export function snapshotOf(library: SyntheticLibrary): {
   snapshot: RuleSnapshot;
   names: Map<string, string>;
 } {
