@@ -134,13 +134,18 @@ function listTarball(tarball) {
     .filter((name) => name !== "");
 }
 
+/** The files the sums file pins, by their path inside the tarball: each `.so` and `tm-manifest.json`. */
+function pinnedEntries() {
+  return [...expectedLibraries(), "package/dist/kepler/tm-manifest.json"];
+}
+
 /**
- * The text of app/vendor/stationbreak-keystore.sha256: `sha256sum` lines for each `.so` inside the tarball (by its
- * path inside it). There is no line for the tarball itself: the lock's integrity pins it, and BUILD.json (which
- * carries the builder label) differs by machine while the binaries do not.
+ * The text of app/vendor/stationbreak-keystore.sha256: `sha256sum` lines for each `.so` and for `tm-manifest.json`
+ * inside the tarball (by its path inside it). There is no line for the tarball itself: the lock's integrity pins it,
+ * and BUILD.json (which carries the builder label) differs by machine while the binaries do not.
  */
 function vendorSums(tarball) {
-  const lines = expectedLibraries().map(
+  const lines = pinnedEntries().map(
     (entry) => `${sha256(readFromTarball(tarball, entry))}  ${entry}`,
   );
   return `${lines.join("\n")}\n`;
@@ -173,7 +178,8 @@ const COMMANDS = {
       tarball: TARBALL_NAME,
       sums: SUMS_NAME,
     };
-    if (!(what in values)) throw new Error(`unknown setting: ${what}`);
+    if (!Object.hasOwn(values, what))
+      throw new Error(`unknown setting: ${what}`);
     return `${values[what]}\n`;
   },
   "write-index-stub": (file) => {

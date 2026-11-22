@@ -49,7 +49,7 @@ const path = jest.requireActual<{
 const os = jest.requireActual<{ tmpdir(): string }>("os");
 const crypto = jest.requireActual<{
   createHash(algorithm: string): {
-    update(data: Bytes): { digest(encoding: "base64"): string };
+    update(data: Bytes): { digest(encoding: "base64" | "hex"): string };
   };
 }>("crypto");
 
@@ -189,11 +189,15 @@ describe("vendored tarball", () => {
     );
   });
 
-  it("has no build-machine path (/home/, /Users/) inside any .so", () => {
+  it("has no build-machine path (/home/, /root/, /Users/, a Windows user folder) inside any .so", () => {
     for (const entry of vendor.expectedLibraries()) {
       const text = vendor.readFromTarball(TARBALL, entry).toString("latin1");
       expect(text).not.toContain("/home/");
+      expect(text).not.toContain("/root/");
       expect(text).not.toContain("/Users/");
+      expect(text).not.toMatch(
+        /[A-Za-z]:[\\/]+(Users|Documents and Settings)[\\/]/i,
+      );
     }
   });
 
@@ -235,9 +239,20 @@ describe("vendored tarball", () => {
     expect(lockEntry.integrity).toBe(`sha512-${sha512}`);
   });
 
-  it("matches the committed sha256 file (each .so)", () => {
+  it("matches the committed sha256 file (each .so and tm-manifest.json)", () => {
     expect(fs.existsSync(SUMS)).toBe(true);
     expect(fs.readFileSync(SUMS, "utf8")).toBe(vendor.vendorSums(TARBALL));
+  });
+
+  it("pins tm-manifest.json in the sha256 file by its real hash", () => {
+    const entry = "package/dist/kepler/tm-manifest.json";
+    const hash = crypto
+      .createHash("sha256")
+      .update(vendor.readFromTarball(TARBALL, entry))
+      .digest("hex");
+    expect(fs.readFileSync(SUMS, "utf8").split("\n")).toContain(
+      `${hash}  ${entry}`,
+    );
   });
 
   it("is what is installed (npm ci, or npm install --ignore-scripts in app/): every file equal to the tarball's", () => {
