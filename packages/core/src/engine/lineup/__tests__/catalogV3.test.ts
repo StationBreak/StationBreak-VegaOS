@@ -25,7 +25,10 @@ import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
 import { policyOfRecipe } from "../kidStatus";
 import { LibraryNames } from "../libraryNames";
 import { RecipeResolver } from "../recipeResolver";
-import { NUMBERS_WAIVED_AT_8 } from "../../../testing/catalogManifest";
+import {
+  NUMBERS_WAIVED_AT_12,
+  NUMBERS_WAIVED_AT_8,
+} from "../../../testing/catalogManifest";
 import { StarterCatalog } from "../starterCatalog";
 import { bandOf, type Recipe } from "../recipe";
 import { exactMatcher, type NameMatcher } from "../theme";
@@ -497,14 +500,19 @@ describe("CatalogV3", () => {
     expect(live(CATALOG_MANIFEST_V2.recipes.keys())).toEqual(kept);
     for (const now of v3.filter((x) => !NEW_YOUNG_AT_8.has(x.key))) {
       const old = CATALOG_MANIFEST_V2.recipes.get(now.key);
-      // Catalog 8's waived renumbering (#1002); the Kids band of catalog 2 is the three young bands now.
+      // The waived renumberings of catalogs 8 and 12 (#1002, #592); the Kids band of catalog 2 is the three young bands
+      // now.
+      const waived =
+        NUMBERS_WAIVED_AT_12.get(now.key) ?? NUMBERS_WAIVED_AT_8.get(now.key);
       expect({ key: now.key, number: now.number }).toEqual({
         key: now.key,
-        number: NUMBERS_WAIVED_AT_8.get(now.key) ?? old?.number,
+        number: waived ?? old?.number,
       });
+      const rebanded =
+        old?.band === "kids" || NUMBERS_WAIVED_AT_12.has(now.key);
       expect({ key: now.key, band: now.band }).toEqual({
         key: now.key,
-        band: old?.band === "kids" ? bandOf(now.number) : old?.band,
+        band: rebanded ? bandOf(now.number) : old?.band,
       });
       expect({ key: now.key, maxRating: now.maxRating }).toEqual({
         key: now.key,

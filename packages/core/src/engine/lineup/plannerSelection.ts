@@ -12,7 +12,9 @@ import {
 import { Selection, type Selected } from "./curation/selection";
 import { withoutHouseholdCollections } from "./householdSources";
 import { policyOfChannel, policyOfRecipe } from "./kidStatus";
+import { seasonContains } from "./season";
 import {
+  channelNumber,
   createLineup,
   createLineupChannel,
   LineupIds,
@@ -147,7 +149,7 @@ export function reResolved(
 
 /**
  * The curation's view of a starter: its pool under `policy`, with the household's collections left out when
- * `household` is off (none left: an empty pool).
+ * `household` is off (none left: an empty pool). A seasonal recipe's pool is empty outside its season.
  */
 export function curationChannel(
   p: Planning,
@@ -162,7 +164,12 @@ export function curationChannel(
     ? rules
     : withoutHouseholdCollections(rules, p.snapshot);
   const used = aired ?? rules;
-  const pool = aired === null ? [] : p.poolOf(id, aired, policy);
+  // A seasonal recipe out of season has no pool for the day the plan is for (the boundary's), so it is left out the way
+  // any channel with nothing that fits is, and returns when the window opens (a pure function of that day).
+  const inSeason =
+    recipe.season === null ||
+    seasonContains(recipe.season, p.boundaryMs, p.offset);
+  const pool = aired === null || !inSeason ? [] : p.poolOf(id, aired, policy);
   return createCurationChannel({
     id,
     number,
@@ -329,14 +336,19 @@ function roleOf(channel: LineupChannel, p: Planning): Role | undefined {
   const planned = recipe !== null && channel.state !== "userHidden";
   if (!planned || source === null || recipe === null) return undefined;
   if (source.edited) return channel.state === "shelf" ? "kept" : undefined;
-  return roleOfPlanned(channel, recipe);
+  return roleOfPlanned(channel, recipe, p);
 }
 
 // The role of an unedited starter that is not hidden and whose recipe is in the catalog.
-function roleOfPlanned(channel: LineupChannel, recipe: Recipe): Role {
+function roleOfPlanned(
+  channel: LineupChannel,
+  recipe: Recipe,
+  p: Planning,
+): Role {
   const on = channel.state === "on";
   // Opt-in before kept: a shelved opt-in starter the viewer touched is still off for being opt-in (N12), and shows
   // that reason, not one from the homing.
+  if (gatedBySeason(channel, recipe, p)) return "free";
   if (channel.viewerChoice === "added" && on) return "added";
   if (channel.chosenByViewer && on) return "pinned";
   if (recipe.optIn) return "optIn";
@@ -345,6 +357,29 @@ function roleOfPlanned(channel: LineupChannel, recipe: Recipe): Role {
     return "numberless";
   }
   return "free";
+}
+
+// A seasonal starter the viewer only touched (a renumber, a swap, a switch-off and on of a planner pick) stays under the
+// gate, so it goes off out of season and, if the planner shelved it, comes back in season: on and out of season, or
+// shelved by the planner (it has a reason; a viewer's switch-off has none) and in season. A viewer's explicit switch-on
+// ("added") and an edited starter are not gated (ADR-0031). The number override is kept.
+function gatedBySeason(
+  channel: LineupChannel,
+  recipe: Recipe,
+  p: Planning,
+): boolean {
+  const season = recipe.season;
+  if (
+    season === null ||
+    channel.viewerChoice !== "touched" ||
+    channelNumber(channel) === null
+  ) {
+    return false;
+  }
+  const inSeason = seasonContains(season, p.boundaryMs, p.offset);
+  return channel.state === "on"
+    ? !inSeason
+    : channel.shelfReason !== null && inSeason;
 }
 
 function select(

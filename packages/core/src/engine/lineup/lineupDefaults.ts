@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import type { SeasonWindow } from "./season";
+
 /** An inclusive range of whole numbers (the Kotlin `IntRange`). */
 export interface IntRange {
   readonly first: number;
@@ -34,6 +36,21 @@ export const LineupDefaults = {
   DAY_START: "06:00",
   /** Numbers kept for the user's own channels: spec 12's reserved band, where a new custom channel is numbered. */
   CUSTOM_NUMBERS: { first: 600, last: 899 } as IntRange,
-  /** Numbers kept for later (seasonal channels). */
-  RESERVED_NUMBERS: { first: 900, last: 999 } as IntRange,
+  /**
+   * When the Christmas channels (Snowglobe, Always December) air: late November to the year end, by the viewer's calendar.
+   * The seasons are named here once, so a window is one change.
+   */
+  CHRISTMAS_SEASON: {
+    startMonth: 11,
+    startDay: 22,
+    endMonth: 12,
+    endDay: 31,
+  } as SeasonWindow,
+  /** When the Halloween channels (Spooky Sleepover, Jack-o'-Lantern Lounge) air: September 24 to October 31. */
+  HALLOWEEN_SEASON: {
+    startMonth: 9,
+    startDay: 24,
+    endMonth: 10,
+    endDay: 31,
+  } as SeasonWindow,
 } as const;

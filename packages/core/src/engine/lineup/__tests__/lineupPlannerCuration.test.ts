@@ -3,6 +3,7 @@ import { channelId } from "../../../model/channelId";
 import { CollectionNames, type RuleSnapshot } from "../../../model/types";
 import { NO_EXTRAS, type Source } from "../../../rules/types";
 import {
+  FREE_ON,
   NO_NAMES,
   SERVER,
   USER,
@@ -873,7 +874,7 @@ describe("LineupPlanner curation, household and reasons", () => {
   // The seat rule (#785): a custom channel costs the planner no seat, however many there are. The old rule left no room for
   // any starter once the customs filled the cap, and shelved every untouched one at the boundary.
   it("noNumberOfCustomChannelsShelvesAnUntouchedStarterAtTheBoundary", () => {
-    for (const customs of [LineupDefaults.CAP - 2, LineupDefaults.CAP + 5]) {
+    for (const customs of [FREE_ON - 2, FREE_ON + 5]) {
       const next = replan(withCustoms(first(), customs), libraryOf(fills()));
       for (const key of [
         "tots",

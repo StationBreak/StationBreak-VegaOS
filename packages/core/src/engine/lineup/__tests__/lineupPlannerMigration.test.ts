@@ -166,6 +166,9 @@ function swap(
 }
 
 // `count` of the viewer's own channels, on, numbered from 600: each holds a place, so the old top is smaller.
+// The own channels that leave the older planner's room four starters, from the current cap (the room is computed, not fixed).
+const ROOM_FOR_FOUR = LineupDefaults.CAP - 2 - 4;
+
 function withCustoms(lineup: Lineup, count: number): Lineup {
   return createLineup({
     ...lineup,
@@ -280,10 +283,11 @@ describe("LineupPlanner migration", () => {
     expect(channelOf(next, "alpha").chosenByViewer).toBe(false);
   });
 
-  // 46 of the viewer's own channels and the two leftovers leave room for four: the v2 planner would have picked
-  // tots, alpha, bravo and charlie, so delta and echo, on all the same, are the viewer's.
+  // With ROOM_FOR_FOUR of the viewer's own channels and the two leftovers, the older planner's room (`LineupDefaults.CAP`
+  // less what is on and not a candidate) is four starters: it would have picked tots, alpha, bravo and charlie, so delta
+  // and echo, on all the same, are the viewer's.
   it("anOnStarterOutsideTheOldTopReadsAsChosen", () => {
-    const lineup = withCustoms(before(), 46);
+    const lineup = withCustoms(before(), ROOM_FOR_FOUR);
 
     const next = swap(lineup);
 
@@ -322,7 +326,7 @@ describe("LineupPlanner migration", () => {
     const filtered = filterExtras(raw).snapshot;
     // "the filter takes the trailers out"
     expect(filtered.items.length).toBe(base.items.length);
-    const lineup = withCustoms(before(), 46);
+    const lineup = withCustoms(before(), ROOM_FOR_FOUR);
 
     const next = swap(lineup, filtered);
 
@@ -337,7 +341,7 @@ describe("LineupPlanner migration", () => {
 
   it("aLineupWhoseChoicesAreKnownInfersNothing", () => {
     const lineup = createLineup({
-      ...withCustoms(before(), 46),
+      ...withCustoms(before(), ROOM_FOR_FOUR),
       viewerChoicesKnown: true,
     });
 
