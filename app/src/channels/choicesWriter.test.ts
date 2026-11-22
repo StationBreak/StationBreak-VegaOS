@@ -418,8 +418,9 @@ describe("ChoicesWriter", () => {
     });
 
     it("two stalled calls, a second repair that would stall, then a newer change: the store ends on the newer one", async () => {
-      // W1 and W2 stall, W3 (hidden) is stored. Each lands late and queues a repair of W3: the first is stored and the
-      // record is forgotten; the second must not run (an extra write of W3 in the calls below). Then W4 (on) is stored.
+      // W1 and W2 stall, W3 (hidden) is stored. Each lands late and queues a repair of W3: the first is stored and that
+      // forgets the record (asserted below with trackedRecords); the second finds no record and must not run (it would be
+      // a fifth call, an extra write of W3). Then W4 (on) is stored and the store ends on it.
       const { keeper, store, calls, releases } = scripted([
         "stall",
         "stall",

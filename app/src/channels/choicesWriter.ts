@@ -13,6 +13,8 @@ export interface ChoicesKeeper {
    * stalled call are known to be about the same record. Without it the keeper object itself is the record.
    */
   readonly scope?: string;
+  /** True when the device has no store at all: a failed read is then not an unreadable record (nothing was ever saved). */
+  storeMissing?(): boolean;
   read(): Promise<ViewerChoices>;
   write(choices: ViewerChoices): Promise<boolean>;
   forget(): Promise<boolean>;

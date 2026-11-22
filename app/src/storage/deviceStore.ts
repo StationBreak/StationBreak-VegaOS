@@ -59,6 +59,11 @@ export const DEVICE_STORE: KeyValueStore = {
   removeItem: (key) => withStore((store) => store.removeItem(key)),
 };
 
+/** Whether the device has a store at all (its native library is there). False means every call below fails. */
+export function hasDeviceStore(): boolean {
+  return deviceStore() !== null;
+}
+
 async function withStore<T>(
   call: (store: KeyValueStore) => Promise<T>,
 ): Promise<T> {

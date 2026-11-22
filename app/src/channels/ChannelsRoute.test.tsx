@@ -91,6 +91,28 @@ describe("ChannelsRoute opening read", () => {
     expect(JSON.stringify(tree?.toJSON())).toContain("still apply");
   });
 
+  it("on a device with no store at all the banner is the plain one: nothing was saved before, so nothing 'still applies'", async () => {
+    const write = jest.fn(() => Promise.resolve(false));
+    open({
+      storeMissing: () => true,
+      read: () => Promise.reject(new Error("No storage on this device")),
+      write,
+      forget: () => Promise.resolve(false),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    const shown = JSON.stringify(tree?.toJSON());
+    expect(shown).toContain("could not be saved on this TV");
+    expect(shown).not.toContain("still apply");
+    await act(async () => {
+      mockScreen?.onSave(ON);
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(write).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree?.toJSON())).not.toContain("still apply");
+  });
+
   it("the screen is not up until the read has answered, so nothing can be saved before it", async () => {
     open({
       read: () => new Promise<ViewerChoices>(() => undefined),

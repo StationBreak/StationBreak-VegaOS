@@ -12,9 +12,11 @@ import {
 // choices are not secret (which channels are on, their numbers, and the adult channel's consent), so plain app storage
 // is fine; where the session token lives is a separate decision (#60), and nothing here touches the session.
 //
-// Every failure is quiet and safe: a read that fails, or finds text that does not decode, is no choices (the planner's
-// own lineup); a write or a removal that fails says so, and the Channels screen shows that it could not be saved
-// (ChannelsRoute.tsx: the change still applies to the lineup on screen).
+// Failures are never loud, and never read as "nothing stored": a record that is not there, or whose text does not decode,
+// is no choices; a READ the store fails is a rejection (what is stored is unknown, and a save would overwrite it: the plan
+// catches it and uses the planner's own lineup, the Channels screen refuses to store, #119); a write or a removal that
+// fails answers false, and the Channels screen shows that it could not be saved (ChannelsRoute.tsx: the change still
+// applies to the lineup on screen).
 
 const KEY_PREFIX = "stationbreak.channels.v1.";
 

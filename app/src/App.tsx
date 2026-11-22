@@ -25,6 +25,7 @@ import { ChoicesStore, choicesKey } from "./channels/choicesStore";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { readForPlan } from "./channels/choicesWriter";
+import { hasDeviceStore } from "./storage/deviceStore";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
 import { useFullyDrawn } from "./fullyDrawn";
@@ -485,6 +486,7 @@ function choicesKeeperFor(
   if (server === null || user === null) return null;
   return {
     scope: choicesKey(server, user) ?? undefined,
+    storeMissing: () => !hasDeviceStore(),
     read: () => CHOICES_STORE.read(server, user),
     write: (choices) => CHOICES_STORE.write(server, user, choices),
     forget: () => CHOICES_STORE.forget(server, user),
