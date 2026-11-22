@@ -6,11 +6,9 @@ import {
   ruleSeriesFoldedGenres,
   ruleSeriesFoldedTags,
 } from "../model/types";
-import { KID_LEVEL, decisiveLevel, isKidRated } from "./episodeRating";
+import { KID_LEVEL, decisiveLevel } from "./episodeRating";
 import { bumpListLists } from "./kidBumpList";
 import { isMadeForKids } from "./kidHold";
-
-export { decisiveLevel, isKidRated };
 
 // Ported from RatingTier.kt. The four exclusive audience tiers of `kid-hold-6` (ADR-0028, #576). Every title is in exactly
 // one; a rejection only moves it up, toward `adult`. Unrated and unknown ratings are `adult`. Frozen, with its lists, under

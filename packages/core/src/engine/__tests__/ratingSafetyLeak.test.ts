@@ -11,6 +11,7 @@ import {
   buildRatingSafetyLibrary,
 } from "../../testing/ratingSafetyLibrary";
 import { LIB, Src, rules, snapshot } from "../../testing/snapshots";
+import { decisiveLevel } from "../episodeRating";
 import { dropsFromGrownUp } from "../grownUpHold";
 import { evaluatePool } from "../poolEvaluator";
 import {
@@ -25,7 +26,6 @@ import {
   FAMILY_VETO_TAGS,
   GORE_TAGS,
   admits,
-  decisiveLevel,
   ratingTierOf,
   type RatingTier,
 } from "../ratingTier";

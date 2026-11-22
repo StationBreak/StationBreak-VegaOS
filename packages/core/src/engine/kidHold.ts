@@ -13,7 +13,12 @@ import {
   animatedFamilyHolds,
   animatedFamilyHoldsForSeries,
 } from "./animatedFamilySignal";
-import { KID_LEVEL, decisiveLevel, isKidRated } from "./episodeRating";
+import {
+  KID_LEVEL,
+  decisiveLevel,
+  isKidLevel,
+  isKidRated,
+} from "./episodeRating";
 import { NameSet } from "./nameMatch";
 import { ratingLevelOf } from "./ratingMap";
 
@@ -187,7 +192,7 @@ export function isSeriesMadeForKids(series: RuleSeries): boolean {
   if (animatedFamilyHoldsForSeries(series)) return true;
   return (
     anyMatch(genreSet, ruleSeriesFoldedTags(series)) &&
-    (kidRank(series.officialRating) ?? Number.MAX_SAFE_INTEGER) <= KID_LEVEL
+    isKidLevel(kidRank(series.officialRating))
   );
 }
 

@@ -57,10 +57,15 @@ export function decisiveLevel(
   return ratingLevelOf(decisiveRating(entry, series));
 }
 
+/** Whether a rating level is a kid one (ALL or 7); an unknown level (null) is not. The one place that says so. */
+export function isKidLevel(level: number | null): boolean {
+  return level !== null && level <= KID_LEVEL;
+}
+
 /** Whether `entry`'s decisive rating is a kid one (ALL or 7). */
 export function isKidRated(
   entry: RuleItem,
   series: RuleSeries | null,
 ): boolean {
-  return (decisiveLevel(entry, series) ?? Number.MAX_SAFE_INTEGER) <= KID_LEVEL;
+  return isKidLevel(decisiveLevel(entry, series));
 }

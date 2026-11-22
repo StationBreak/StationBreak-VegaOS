@@ -15,6 +15,7 @@ import { ItemFilters } from "./itemFilters";
 import { passesKidCeiling } from "./kidHold";
 import type { Pool } from "./pool";
 import type { PoolPolicy } from "./poolPolicy";
+import { approvedIsUnrated } from "./poolPolicy";
 import { admits } from "./ratingTier";
 import { SourceMatcher } from "./sourceMatcher";
 
@@ -223,7 +224,7 @@ class Pass {
             entry,
             series,
             this.maxRating,
-            this.policy.kind !== "open",
+            approvedIsUnrated(this.policy),
           );
     if (passes) this.kept.push(item);
     else this.blocked++;
