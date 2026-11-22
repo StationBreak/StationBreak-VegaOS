@@ -254,6 +254,25 @@ describe("PlayerController", () => {
     expect(t.controller.positionMs()).toBe(2_497_000);
   });
 
+  it("has no position once the position is dropped, until the next tune's player is placed (#125)", async () => {
+    const t = setup();
+    t.controller.start(t.target(5000));
+    await settle();
+    t.players[0].currentTime = 12.3456;
+    expect(t.controller.positionMs()).toBe(12346);
+
+    // A seek or a tune is being described: the old player keeps playing and reports a position, which is not the viewer's.
+    t.controller.dropPosition();
+    expect(t.controller.positionMs()).toBeNull();
+    t.players[0].currentTime = 14;
+    expect(t.controller.positionMs()).toBeNull();
+
+    t.controller.start(t.target(40_000));
+    await settle();
+    t.players[1].currentTime = 40.5;
+    expect(t.controller.positionMs()).toBe(40_500);
+  });
+
   it("has no position, and does not throw, when the player's position getter throws", async () => {
     const t = setup();
     t.controller.start(t.target(5000));

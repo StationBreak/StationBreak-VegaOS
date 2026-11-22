@@ -75,6 +75,7 @@ const mockControllers: {
   stop: jest.Mock;
   pause: jest.Mock;
   resume: jest.Mock;
+  dropPosition: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
     onError: (kind: string) => void;
@@ -89,6 +90,7 @@ jest.mock("./player/playerController", () => ({
     pause = jest.fn();
     resume = jest.fn();
     positionMs = jest.fn(() => null);
+    dropPosition = jest.fn();
     attachSurface = jest.fn();
     detachSurface = jest.fn();
     attachCaptions = jest.fn();
@@ -723,6 +725,13 @@ describe("LiveScreen", () => {
       expect(s.paused).toHaveBeenCalledTimes(1);
       act(() => controller().deps.onAudioFocus("lost"));
       expect(s.paused).toHaveBeenCalledTimes(1);
+    });
+
+    it("a seek drops the old player's position at once, so a step pressed while it loads steps from the seek's target (#125)", async () => {
+      const { pending } = await playing();
+      const before = controller().dropPosition.mock.calls.length;
+      await rewind(pending);
+      expect(controller().dropPosition).toHaveBeenCalledTimes(before + 1);
     });
 
     it("a seek reports its start at once and its landing when the new picture plays, at the seek's target", async () => {

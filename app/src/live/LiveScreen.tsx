@@ -353,6 +353,8 @@ export function LiveScreen(props: LiveScreenProps) {
     (air: ProgramAir, offsetMs: number, token: number) => {
       const { playback: source } = latest.current;
       setStatus({ kind: "loading" });
+      // The old player keeps playing while the describe is in flight; its position is no longer the viewer's (#125).
+      controller.current?.dropPosition();
       source.describe(air.itemId, offsetMs).then(
         (target) => {
           if (tuneToken.current !== token) return;
