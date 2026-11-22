@@ -241,6 +241,15 @@ export const NUMBERS_WAIVED_AT_12: ReadonlyMap<string, number> = new Map([
   ["jack-o-lantern-lounge", 910],
 ]);
 
+/**
+ * The same exception for catalog 13 (Oddly Funny into General, #1000, owner-approved pre-release): the key and the number
+ * it took. Its old number (528) is retired. A catalog at version 13 or later may have this key at this number against any
+ * earlier manifest; any other move still fails.
+ */
+export const NUMBERS_WAIVED_AT_13: ReadonlyMap<string, number> = new Map([
+  ["satire-desk", 190],
+]);
+
 function waived(
   catalog: StarterCatalogView,
   manifest: CatalogManifest,
@@ -253,7 +262,10 @@ function waived(
       NUMBERS_WAIVED_AT_8.get(key) === number) ||
     (manifest.version < 12 &&
       catalog.version >= 12 &&
-      NUMBERS_WAIVED_AT_12.get(key) === number)
+      NUMBERS_WAIVED_AT_12.get(key) === number) ||
+    (manifest.version < 13 &&
+      catalog.version >= 13 &&
+      NUMBERS_WAIVED_AT_13.get(key) === number)
   );
 }
 

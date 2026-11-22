@@ -27,6 +27,7 @@ import { LibraryNames } from "../libraryNames";
 import { RecipeResolver } from "../recipeResolver";
 import {
   NUMBERS_WAIVED_AT_12,
+  NUMBERS_WAIVED_AT_13,
   NUMBERS_WAIVED_AT_8,
 } from "../../../testing/catalogManifest";
 import { StarterCatalog } from "../starterCatalog";
@@ -390,7 +391,7 @@ describe("CatalogV3", () => {
     const county = recipe("satire-desk");
     expect(county.name).toBe("Oddly Funny");
     expect(county.personality).toBe(
-      "Comedy with a twist, a little off, and that's the point.",
+      "Comedy with a twist of something else, in half-hour bites.",
     );
     expect(county.sources).toEqual([genre("Comedy")]);
     expect(county.filters?.genres).toEqual([
@@ -405,10 +406,10 @@ describe("CatalogV3", () => {
     ]);
   });
 
-  it("comedyCountyKeepsSatireDesksKeyAndNumber", () => {
+  it("oddlyFunnyKeepsSatireDesksKeyAndLivesInGeneral", () => {
     const county = recipe("satire-desk");
-    expect(county.number).toBe(528);
-    expect(county.band).toBe("premium");
+    expect(county.number).toBe(190);
+    expect(county.band).toBe("general");
   });
 
   it("theFormatPromisesAreWhereTheyShouldBe", () => {
@@ -500,16 +501,20 @@ describe("CatalogV3", () => {
     expect(live(CATALOG_MANIFEST_V2.recipes.keys())).toEqual(kept);
     for (const now of v3.filter((x) => !NEW_YOUNG_AT_8.has(x.key))) {
       const old = CATALOG_MANIFEST_V2.recipes.get(now.key);
-      // The waived renumberings of catalogs 8 and 12 (#1002, #592); the Kids band of catalog 2 is the three young bands
-      // now.
+      // The waived renumberings of catalogs 8, 12 and 13 (#1002, #592, #1000); the Kids band of catalog 2 is the three
+      // young bands now.
       const waived =
-        NUMBERS_WAIVED_AT_12.get(now.key) ?? NUMBERS_WAIVED_AT_8.get(now.key);
+        NUMBERS_WAIVED_AT_13.get(now.key) ??
+        NUMBERS_WAIVED_AT_12.get(now.key) ??
+        NUMBERS_WAIVED_AT_8.get(now.key);
       expect({ key: now.key, number: now.number }).toEqual({
         key: now.key,
         number: waived ?? old?.number,
       });
       const rebanded =
-        old?.band === "kids" || NUMBERS_WAIVED_AT_12.has(now.key);
+        old?.band === "kids" ||
+        NUMBERS_WAIVED_AT_12.has(now.key) ||
+        NUMBERS_WAIVED_AT_13.has(now.key);
       expect({ key: now.key, band: now.band }).toEqual({
         key: now.key,
         band: rebanded ? bandOf(now.number) : old?.band,
