@@ -1,4 +1,5 @@
 import { loadVectorFile } from "../../testing/vectors";
+import { POOL_OPEN } from "../poolPolicy";
 import {
   canonicalId,
   runtimeFilterAdmits,
@@ -138,7 +139,7 @@ function check(file: string, formatVersion: number): string[] {
       const mode = formatVersion === 1 ? null : "rotation";
       const rules = rulesOf(c, formatVersion, mode);
       const snap = snapshotOf(c);
-      const pool = evaluatePool(rules, snap);
+      const pool = evaluatePool(rules, snap, POOL_OPEN);
       const ids = pool.items.map((i) => i.id as string).sort();
       if (JSON.stringify(ids) !== JSON.stringify(strings(c.expected)))
         failures.push(`pool: ${name}`);
@@ -223,7 +224,11 @@ describe("pool vectors", () => {
         [4, "expected"],
         [3, "expectedV3"],
       ] as const) {
-        const ids = evaluatePool(rulesOf(c, version, "rotation"), snap)
+        const ids = evaluatePool(
+          rulesOf(c, version, "rotation"),
+          snap,
+          POOL_OPEN,
+        )
           .items.map((i) => i.id as string)
           .sort();
         if (JSON.stringify(ids) !== JSON.stringify(strings(c[key])))

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { POOL_OPEN } from "../../poolPolicy";
 import { isDeepStrictEqual } from "node:util";
 import type {
   CanonicalId,
@@ -622,6 +623,7 @@ describe("CatalogV3", () => {
     const pool = evaluatePool(
       kungFuRules,
       snapshot({ items: [only, withFamily, comedy] }),
+      POOL_OPEN,
     );
     expect(pool.items.map((it) => it.id)).toEqual([idOf(1), idOf(2)]);
   });

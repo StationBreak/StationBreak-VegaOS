@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { POOL_OPEN } from "../poolPolicy";
 import type { RuleItem, RuleSnapshot } from "../../model/types";
 import type { Source } from "../../rules/types";
 import {
@@ -318,6 +319,7 @@ describe("SourceMatching", () => {
         formatVersion: 2,
       }),
       snap,
+      POOL_OPEN,
     );
     expect(new Set(pool.items.map((it) => it.id))).toEqual(
       new Set([idOf(1), idOf(3)]),

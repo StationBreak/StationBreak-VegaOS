@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { POOL_OPEN } from "../poolPolicy";
 import {
   type CanonicalId,
   type RuleCollection,
@@ -201,7 +202,7 @@ describe("PoolProperty", () => {
     forAllCases("pool", 0x504f4f4cn, 1000, (gen) => {
       const snap = snapshotOf(gen);
       const rulesValue = rulesOf(gen);
-      const pool = evaluatePool(rulesValue, snap);
+      const pool = evaluatePool(rulesValue, snap, POOL_OPEN);
       const naive = evaluateNaive(rulesValue, snap);
       expect(pool.items).toEqual(naive.items);
       expect(pool.counts.matchedBySource).toEqual(naive.matchedBySource);

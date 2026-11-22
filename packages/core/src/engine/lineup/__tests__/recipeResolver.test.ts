@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { POOL_OPEN } from "../../poolPolicy";
 import { NO_LIBRARY, copyRecipe } from "../../../testing/catalogFixtures";
 import { CATALOG_V2_RECIPES } from "../../../testing/catalogV2Recipes";
 import { episode, idOf, movie, snapshot } from "../../../testing/snapshots";
@@ -225,20 +226,25 @@ describe("RecipeResolver", () => {
       const open = evaluatePool(
         { ...rules, maxRating: null, exclusions: null, filters: null },
         snap,
+        POOL_OPEN,
       );
       // "the synthetic items must match the sources"
       expect({ key: kid.key, count: open.items.length }).toEqual({
         key: kid.key,
         count: items.length,
       });
-      const pool = evaluatePool(rules, snap);
+      const pool = evaluatePool(rules, snap, POOL_OPEN);
       // "the ceiling must block every bad item"
       expect({ key: kid.key, items: pool.items }).toEqual({
         key: kid.key,
         items: [],
       });
       // The ceiling alone, not a filter of the recipe (catalog 3 has some), blocks them.
-      const unfiltered = evaluatePool({ ...rules, filters: null }, snap);
+      const unfiltered = evaluatePool(
+        { ...rules, filters: null },
+        snap,
+        POOL_OPEN,
+      );
       expect({ key: kid.key, items: unfiltered.items }).toEqual({
         key: kid.key,
         items: [],

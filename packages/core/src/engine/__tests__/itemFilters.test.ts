@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { POOL_OPEN } from "../poolPolicy";
 import type { RuleItem, RuleSeries } from "../../model/types";
 import type { ChannelRules, FilterKind, Filters } from "../../rules/types";
 import {
@@ -50,9 +51,11 @@ function idsOf(
   items: readonly RuleItem[],
   shows: readonly RuleSeries[] = [],
 ) {
-  return evaluatePool(rulesOf, snapshot({ items, series: shows })).items.map(
-    (it) => it.id,
-  );
+  return evaluatePool(
+    rulesOf,
+    snapshot({ items, series: shows }),
+    POOL_OPEN,
+  ).items.map((it) => it.id);
 }
 
 describe("ItemFilters", () => {
@@ -141,6 +144,7 @@ describe("ItemFilters", () => {
     const pool = evaluatePool(
       r,
       snapshot({ items: [passes, wrongYear, wrongGenre, tooStrong] }),
+      POOL_OPEN,
     );
 
     expect(pool.items.map((it) => it.id)).toEqual([idOf(1)]);
@@ -158,6 +162,7 @@ describe("ItemFilters", () => {
     const pool = evaluatePool(
       libraryRules(filters({ years: [1980, 1999] })),
       snapshot({ items }),
+      POOL_OPEN,
     );
 
     expect(pool.counts.filteredOut).toBe(2);
@@ -174,9 +179,13 @@ describe("ItemFilters", () => {
 
   it("anEmptyFiltersObjectChangesNothing", () => {
     const items = [movie(idOf(1)), episode(idOf(2), null, { year: 1950 })];
-    const plain = evaluatePool(libraryRules(null), snapshot({ items }));
+    const plain = evaluatePool(
+      libraryRules(null),
+      snapshot({ items }),
+      POOL_OPEN,
+    );
     const noParts = libraryRules(filtersOf());
-    const empty = evaluatePool(noParts, snapshot({ items }));
+    const empty = evaluatePool(noParts, snapshot({ items }), POOL_OPEN);
 
     expect(empty).toEqual(plain);
     expect(empty.counts.filteredOut).toBe(0);
