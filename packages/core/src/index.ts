@@ -78,3 +78,4 @@ export * from "./tracks/trackChoiceStore";
 export * from "./testing/inMemoryTrackChoiceStore";
 export * from "./tracks/trackCarry";
 export * from "./tracks/trackPickers";
+export * from "./kids/kidsLockState";
