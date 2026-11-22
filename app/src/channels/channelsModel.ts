@@ -336,6 +336,8 @@ export function shelfText(reason: string | null): string {
       return "Too little fits here once every show has its best home";
     case "belowCap":
       return "Fits, but stronger channels filled the lineup";
+    case "noNumber":
+      return "There is no free channel number for this channel";
     case "optIn":
       return "Only on if you switch it on";
     default:
