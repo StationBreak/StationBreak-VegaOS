@@ -77,5 +77,15 @@ last answer, the pad, the hint row (Type, Cancel). Focus is part of the pad's st
 
 ## 5. Not decided here (the owner's)
 
+Two Fire behaviours newer than this spec's reference pin, each a decision for Phil and **not** part of this screen until he
+answers (the details and what blocks each on Vega are in `kids-lock-pin-storage.md`, section 10, items 5 and 6):
+
+- **Forgot PIN?** (Fire `1cc976b8`, #1061, `GuideKidsPinReset.kt`): the PIN pad shows **Forgot PIN?** under Delete while it
+  asks for the current PIN; it opens a sheet with a Quick Connect code for an administrator to approve, says how the request
+  ended and asks for a new code after a failure; Back stops the request. Blocked on the #46 release flag (OFF) and the stick's
+  Quick Connect state.
+- **The idle fallback** (Fire `85d18d87`, #1060): no screen of its own; Kids Mode turns itself on after 2 hours with no key
+  (the guide's Settings row would simply show it on). The UI needs only to react to the lock's state change.
+
 Anything that differs from the Fire: the pad's look and size, where the notice sits, the fit of the sheet on Vega's safe
 area, and whether the number keys are offered. The Vega look is the Fire look.
