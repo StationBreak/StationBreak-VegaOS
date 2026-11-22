@@ -4,6 +4,7 @@ import {
   KIDS_CAPS,
   kidsCapUpTo,
   kidsLockAllows,
+  readKidsCap,
   type KidsCap,
   type KidsLockState,
 } from "../kidsLockState";
@@ -73,5 +74,91 @@ describe("the Kids Mode lock's number rule", () => {
     expect(kidsLockAllows(damaged, 34)).toBe(false);
     expect(kidsLockAllows(damaged, 99)).toBe(false);
     expect(kidsLockAllows(damaged, null)).toBe(false);
+  });
+
+  // Fail closed on a damaged or deserialised state: only a real boolean `false` opens everything.
+  it("anEnabledThatIsNotARealBooleanFalseReadsAsOn", () => {
+    for (const enabled of [0, "", null, undefined, "false", Number.NaN, "0"]) {
+      const damaged = {
+        enabled,
+        cap: "kids",
+        pinSet: true,
+      } as unknown as KidsLockState;
+      expect({ enabled, seventy: kidsLockAllows(damaged, 70) }).toEqual({
+        enabled,
+        seventy: false,
+      });
+      expect({ enabled, twenty: kidsLockAllows(damaged, 20) }).toEqual({
+        enabled,
+        twenty: true,
+      });
+    }
+    // A state with no `enabled` at all (a missing field) is on too.
+    const missing = { cap: "kids", pinSet: true } as unknown as KidsLockState;
+    expect(kidsLockAllows(missing, 70)).toBe(false);
+    expect(kidsLockAllows(missing, 20)).toBe(true);
+  });
+
+  // One reader of a cap: anything that is not exactly one of the three is the narrowest, never an inherited property.
+  it("aCapThatIsNotExactlyOneOfTheThreeReadsAsKids", () => {
+    for (const cap of [
+      "__proto__",
+      "constructor",
+      "toString",
+      "hasOwnProperty",
+      "Kids",
+      "TEEN",
+      "",
+      undefined,
+      null,
+      0,
+      {},
+      ["teen"],
+    ]) {
+      expect(readKidsCap(cap)).toBe("kids");
+      const state = {
+        enabled: true,
+        cap,
+        pinSet: true,
+      } as unknown as KidsLockState;
+      expect({ cap, ok: kidsLockAllows(state, 33) }).toEqual({
+        cap,
+        ok: true,
+      });
+      expect({ cap, hidden: kidsLockAllows(state, 34) }).toEqual({
+        cap,
+        hidden: false,
+      });
+    }
+    for (const cap of KIDS_CAPS) expect(readKidsCap(cap)).toBe(cap);
+  });
+
+  it("kidsCapUpToIsAlwaysOneOfTheThreeNumbers", () => {
+    for (const cap of [
+      "__proto__",
+      "constructor",
+      "toString",
+      "x",
+      undefined,
+    ]) {
+      expect(kidsCapUpTo(cap as unknown as KidsCap)).toBe(33);
+    }
+    expect(KIDS_CAPS.map(kidsCapUpTo)).toEqual([33, 66, 99]);
+  });
+
+  it("theCapListAndTableCannotBeChanged", () => {
+    expect(Object.isFrozen(KIDS_CAPS)).toBe(true);
+    expect(() => (KIDS_CAPS as unknown as string[]).push("adult")).toThrow(
+      TypeError,
+    );
+    expect(KIDS_CAPS).toHaveLength(3);
+  });
+
+  it("aNumberThatIsMinusZeroABigintOrATextIsHiddenWhileOn", () => {
+    for (const number of [-0, 5n, "5", true, {}, []]) {
+      expect(
+        kidsLockAllows(on("teen"), number as unknown as number | null),
+      ).toBe(false);
+    }
   });
 });
