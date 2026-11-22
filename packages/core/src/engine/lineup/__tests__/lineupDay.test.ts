@@ -123,7 +123,7 @@ function starter(key: string, o: StarterOptions = {}): LineupChannel {
     state: "on",
     source,
     onSinceMs: o.onSinceMs ?? 0n,
-    chosenByViewer: false,
+    viewerChoice: "none",
     leavesAtMs: o.leavesAtMs ?? null,
   });
 }

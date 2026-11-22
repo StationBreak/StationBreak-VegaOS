@@ -27,6 +27,7 @@ import { LineupDefaults } from "../lineupDefaults";
 import {
   LineupEdits,
   setNumberEdit,
+  switchOffEdit,
   switchOnEdit,
   type LineupEdit,
 } from "../lineupEdits";
@@ -174,8 +175,33 @@ function sourceChange(gen: SeededGen, source: ChannelSource): ChannelSource {
   return source;
 }
 
-// The viewer's own edits, through the real edit code, so `chosenByViewer` pins occur: a switch-on of a shelved starter (an
-// opt-in one, confirmed, now and then) and a renumber of any starter. A refused edit changes nothing.
+// The edit the viewer makes to `channel`, if any: an unedited starter is switched on (shelved or hidden), off or
+// renumbered, now and then.
+function viewerEditOf(
+  gen: SeededGen,
+  channel: LineupChannel,
+  taken: Set<number>,
+): LineupEdit | null {
+  const source = channel.source;
+  const off = channel.state === "shelf" || channel.state === "userHidden";
+  if (source.kind !== "starter" || source.edited) return null;
+  if (off && gen.chance(PIN_PERCENT)) {
+    return switchOnEdit(channel.id, gen.chance(PERCENT / 2));
+  }
+  if (channel.state === "on" && gen.chance(PIN_PERCENT / 2)) {
+    return switchOffEdit(channel.id);
+  }
+  if (channel.state === "on" && gen.chance(PIN_PERCENT)) {
+    let number = 700;
+    while (taken.has(number)) number++;
+    taken.add(number);
+    return setNumberEdit(channel.id, number);
+  }
+  return null;
+}
+
+// The viewer's own edits, through the real edit code, so `chosenByViewer` pins occur: a switch-on of a shelved or hidden
+// starter (an opt-in one, confirmed, now and then), a switch-off and a renumber. A refused edit changes nothing.
 function viewerEdits(
   gen: SeededGen,
   lineup: Lineup,
@@ -190,18 +216,7 @@ function viewerEdits(
     if (c.numberOverride !== null) taken.add(c.numberOverride);
   }
   for (const channel of lineup.channels) {
-    const source = channel.source;
-    let edit: LineupEdit | null = null;
-    if (source.kind !== "starter" || source.edited) {
-      edit = null;
-    } else if (channel.state === "shelf" && gen.chance(PIN_PERCENT)) {
-      edit = switchOnEdit(channel.id, gen.chance(PERCENT / 2));
-    } else if (channel.state === "on" && gen.chance(PIN_PERCENT)) {
-      let number = 700;
-      while (taken.has(number)) number++;
-      taken.add(number);
-      edit = setNumberEdit(channel.id, number);
-    }
+    const edit = viewerEditOf(gen, channel, taken);
     if (edit === null) continue;
     const outcome = LineupEdits.apply(edited, edit, now, boundary, catalog);
     if (outcome.kind === "applied") {
@@ -278,6 +293,51 @@ function checkUntouched(old: LineupChannel, now: LineupChannel): void {
   }
 }
 
+function optInIds(catalog: StarterCatalogView): Set<string> {
+  return new Set(
+    catalog.recipes
+      .filter((r) => r.optIn)
+      .map((r) => LineupIds.starter(r.key).value),
+  );
+}
+
+// The room is the planner's own and never reduced by a switch-on: when a free starter that qualified is on the shelf for
+// want of room (belowCap), the room is full: the free picks and the pins the viewer touched, which are the only ones that
+// can sit inside the top, reach it. A viewer's added starter takes no seat.
+function checkRoomIsFull(
+  lineup: Lineup,
+  catalog: StarterCatalogView,
+  free: number,
+): void {
+  const missed = lineup.channels.some(
+    (c) =>
+      c.source.kind === "starter" &&
+      !c.source.edited &&
+      c.state === "shelf" &&
+      channelNumber(c) !== null &&
+      c.viewerChoice === "none" &&
+      c.shelfReason === "belowCap",
+  );
+  if (!missed) return;
+  const optIn = optInIds(catalog);
+  const touched = lineup.channels.filter(
+    (c) =>
+      c.source.kind === "starter" &&
+      !c.source.edited &&
+      c.state === "on" &&
+      c.viewerChoice === "touched" &&
+      !optIn.has(c.id.value),
+  ).length;
+  // `a free starter missed a room of ${free}+${touched}`
+  expect(free + touched).toBeGreaterThanOrEqual(LineupDefaults.PLANNER_PICKS);
+  // With no touched pin, nothing but the planner's own picks can fill the room, so it is full exactly: no added starter
+  // (never ranked) has taken a seat, however many there are.
+  if (touched === 0) {
+    // an addition took a seat
+    expect(free).toBe(LineupDefaults.PLANNER_PICKS);
+  }
+}
+
 function checkAlways(
   lineup: Lineup,
   catalog: StarterCatalogView,
@@ -298,6 +358,7 @@ function checkAlways(
     ).length;
     // `the planner's free picks: ${free}`
     expect(free).toBeLessThanOrEqual(LineupDefaults.PLANNER_PICKS);
+    checkRoomIsFull(lineup, catalog, free);
     // Every pin stays on, and never leaves.
     for (const pin of lineup.channels) {
       if (
@@ -334,6 +395,23 @@ function checkAlways(
   if (!lineup.finalised) expect(on.length).toBe(0);
 }
 
+// An on channel keeps its time; the planner's unpick stamps the plan's time, so it is never mistaken for the viewer's
+// switch-off of a pick that waits (a time ahead).
+function checkTime(
+  old: LineupChannel,
+  now: LineupChannel,
+  backOnShelf: boolean,
+  selectingAt: bigint | null,
+): void {
+  if (backOnShelf) {
+    // `${old.id} unpicked`
+    expect(now.onSinceMs).toBe(selectingAt);
+  } else if (old.state === "on") {
+    // `${old.id} added`
+    expect(now.onSinceMs).toBe(old.onSinceMs);
+  }
+}
+
 function check(
   before: Lineup,
   after: Lineup,
@@ -360,15 +438,22 @@ function check(
     expect(channelNumber(now)).toBe(channelNumber(old));
     // A selecting planner puts a starter that never aired (chosen for a boundary still ahead, `onSinceMs`) back on the shelf
     // when a later plan no longer picks it; any other channel keeps its state.
+    // Only an untouched, unedited starter the viewer never chose can be unpicked this way.
+    const untouchedStarter =
+      old.source.kind === "starter" &&
+      !old.source.edited &&
+      !old.chosenByViewer;
     const neverAired =
-      selectingAt !== null && old.state === "on" && old.onSinceMs > selectingAt;
+      selectingAt !== null &&
+      untouchedStarter &&
+      old.state === "on" &&
+      old.onSinceMs > selectingAt;
     const backOnShelf = neverAired && now.state === "shelf";
     // `${old.id} state`
     if (old.state !== "shelf" && !backOnShelf) {
       expect(now.state).toBe(old.state);
     }
-    // `${old.id} added`
-    if (old.state === "on") expect(now.onSinceMs).toBe(old.onSinceMs);
+    checkTime(old, now, backOnShelf, selectingAt);
     // Without a full collection pass nothing is resolved again, except a starter that is switched on.
     const switchedOn = old.state === "shelf" && now.state === "on";
     // `${old.id} unsynced source`

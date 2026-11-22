@@ -6,7 +6,7 @@ import type {
 } from "../model/types";
 import {
   createLineup,
-  createLineupChannel,
+  copyLineupChannel,
   LineupIds,
   type ChannelSourceStarter,
   type Lineup,
@@ -153,9 +153,4 @@ export function starterOf(channel: LineupChannel): ChannelSourceStarter {
 }
 
 /** The Kotlin `LineupChannel.copy`: `channel` with `changes`, checked again. */
-export function copyChannel(
-  channel: LineupChannel,
-  changes: Partial<LineupChannel>,
-): LineupChannel {
-  return createLineupChannel({ ...channel, ...changes });
-}
+export const copyChannel = copyLineupChannel;

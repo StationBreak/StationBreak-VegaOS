@@ -208,6 +208,7 @@ describe("Selection", () => {
       none,
       none,
       2,
+      new Set(),
       script.factory,
     );
     expect(picked.on).toEqual(new Set([a.id, c.id]));
@@ -223,7 +224,15 @@ describe("Selection", () => {
         stats(6, 20n, 0, !(call === 1 && ch.id.value === b.id.value)),
       ),
     );
-    Selection.select(emptySnapshot, [c, b, a], none, none, 2, script.factory);
+    Selection.select(
+      emptySnapshot,
+      [c, b, a],
+      none,
+      none,
+      2,
+      none,
+      script.factory,
+    );
     // Round one: all three, then the chosen a and b. Round two: all but b, and the chosen a and c are everything
     // left, so the same homes serve (no second call).
     const want = [
@@ -250,6 +259,7 @@ describe("Selection", () => {
       new Set([b.id]),
       none,
       1,
+      new Set(),
       script.factory,
     );
     expect(picked.on).toEqual(new Set([a.id, b.id]));
@@ -281,6 +291,7 @@ describe("Selection", () => {
       new Set([p.id]),
       none,
       2,
+      new Set(),
       script.factory,
     );
     expect(picked.on).toEqual(new Set([b.id, p.id]));
@@ -306,6 +317,7 @@ describe("Selection", () => {
       none,
       none,
       1,
+      new Set(),
       script.factory,
     );
     // Two homings a round, six rounds; the set of the last round stands.
@@ -481,6 +493,66 @@ describe("Selection", () => {
     expect(thinned.shelf.get(plain.id)).toBe("tooThin");
   });
 
+  // The viewer's added channel is pinned and unranked: on at any score, never in the ranking, so it takes no place and
+  // leaves the room to the free channels.
+  it("anUnrankedPinTakesNoPlaceWhereverItsScoreFalls", () => {
+    const lib = new Library();
+    const c = ranked(lib);
+    const strong = channel(
+      "strong",
+      110,
+      ["Strong"],
+      qualifying(lib, "Strong", 20),
+    );
+    const weak = channel("weak", 111, ["Weak"], qualifying(lib, "Weak", 7));
+    for (const added of [strong, weak]) {
+      const pin = new Set([added.id]);
+      const picked = Selection.select(
+        lib.snapshot(),
+        [...c, added],
+        pin,
+        none,
+        3,
+        pin,
+      );
+      // the three places stay free
+      expect(picked.on).toEqual(new Set([c[0].id, c[1].id, c[2].id, added.id]));
+    }
+    // A pin that is not unranked and in the top takes a place.
+    const rankedPin = Selection.select(
+      lib.snapshot(),
+      [...c, strong],
+      new Set([strong.id]),
+      none,
+      3,
+    );
+    expect(rankedPin.on).toEqual(new Set([strong.id, c[0].id, c[1].id]));
+  });
+
+  // The unranked set is the opt-in set of a pinned channel by another name: the same selection.
+  it("unrankedGivesTheSelectionOfAPinnedOptInChannel", () => {
+    const lib = new Library();
+    const c = ranked(lib);
+    const opt = channel("opt", 110, ["Opt"], qualifying(lib, "Opt", 20));
+    const viaOptIn = Selection.select(
+      lib.snapshot(),
+      [...c, opt],
+      new Set([opt.id]),
+      new Set([opt.id]),
+      3,
+    );
+    const viaUnranked = Selection.select(
+      lib.snapshot(),
+      [...c, opt],
+      new Set([opt.id]),
+      none,
+      3,
+      new Set([opt.id]),
+    );
+    expect(viaUnranked.on).toEqual(viaOptIn.on);
+    expect(viaUnranked.shelf).toEqual(viaOptIn.shelf);
+  });
+
   // A homing that counts how often it is asked, to see how many rounds a selection took.
   class CountingHoming implements Homing {
     calls = 0;
@@ -542,6 +614,7 @@ describe("Selection", () => {
         pinned,
         optIn,
         room,
+        new Set(),
         (s, c) => {
           const counting = new CountingHoming(Curation.homing(s, c));
           countings.push(counting);

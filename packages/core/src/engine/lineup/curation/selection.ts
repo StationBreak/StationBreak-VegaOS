@@ -43,13 +43,14 @@ function keysOf(ids: Iterable<ChannelId>): Map<string, ChannelId> {
 }
 
 /**
- * Chooses the starter channels to switch on by identity (spec 23, A10, Resolution 28): each round re-homes every
- * title over all candidates but the dropped ones, scores the channels that qualify (the pinned ones too), orders them
- * all as one (score, then channel order), takes the top room, then re-homes over the chosen set and drops any chosen
- * channel that no longer qualifies. A pinned channel inside the top room uses one of its places; one outside it, or
- * with no score, is on and costs none, so the free places are the room less the pinned channels inside the top. At most
- * `CurationDefaults.ROUNDS` rounds; after the last, the set stands. Integer arithmetic only; ties go to the lower channel number, so input order never
- * matters.
+ * Chooses the starter channels to switch on by identity (spec 23, A10, Resolution 28): each round re-homes every title
+ * over all candidates but the dropped ones, scores the channels that qualify (the pinned ones too), orders them all as
+ * one (score, then channel order), takes the top room, then re-homes over the chosen set and drops any chosen channel
+ * that no longer qualifies. A pinned channel inside the top room uses one of its places; one outside it, or with no
+ * score, is on and costs none, so the free places are the room less the pinned channels inside the top. An unranked
+ * pinned channel (one the viewer added, or an opt-in one) is homed with the rest but never ranked, so it never uses a
+ * place and the free places are not reduced for it. At most `CurationDefaults.ROUNDS` rounds; after the last, the set
+ * stands. Integer arithmetic only; ties go to the lower channel number, so input order never matters.
  *
  * The drop never happens with the real homing, so the rounds do not repeat: removing channels only adds homes. A
  * channel's lane (its candidates, hours, anchors and scores) does not depend on the other channels, and a title's home
@@ -65,7 +66,11 @@ export const Selection = {
    * stats and never dropped, and are ranked with the rest: one in the top `room` of the order uses a place, one
    * outside it (or unscored) costs none. `optIn` channels are on only when pinned, and are left out of the rounds
    * otherwise, so they take no titles; a pinned one takes part in the homing but never in the ranking, so it always
-   * costs no place. `room` is how many places the top has, the planner's picks (`LineupDefaults.PLANNER_PICKS`). `homingOf` is the homing to use; a test
+   * costs no place. `room` is how many places the top has, the planner's picks (`LineupDefaults.PLANNER_PICKS`).
+   * `unranked` are pinned channels that are never ranked, so they use no place wherever their score falls: the starters
+   * the viewer switched on that the planner had not picked ("added"). They take part in the homing like any pinned
+   * channel; unlike `optIn` they do not leave the rounds when unpinned and give no opt-in shelf reason, so a pinned
+   * opt-in channel's ID in either set gives the same selection. `homingOf` is the homing to use; a test
    * replaces it (the Kotlin's `internal` overload), and it defaults to `Curation.homing`.
    *
    * Channel IDs are compared by their text, as the Kotlin value type is.
@@ -76,6 +81,7 @@ export const Selection = {
     pinned: ReadonlySet<ChannelId>,
     optIn: ReadonlySet<ChannelId>,
     room: number,
+    unranked: ReadonlySet<ChannelId> = new Set(),
     homingOf: (
       snapshot: RuleSnapshot,
       channels: readonly CurationChannel[],
@@ -84,6 +90,7 @@ export const Selection = {
     const places = Math.max(room, 0);
     const pinnedKeys = keysOf(pinned);
     const optInKeys = keysOf(optIn);
+    const notRanked = keysOf([...optIn, ...unranked]);
     let all = candidates.filter(
       (c) => pinnedKeys.has(c.id.value) || !optInKeys.has(c.id.value),
     );
@@ -101,7 +108,7 @@ export const Selection = {
       scores = scoresOf(all, homes);
       // `pinned + top(...)`: the pinned first, then each chosen channel not already there.
       on = new Map<string, ChannelId>(pinnedKeys);
-      for (const id of top(all, scores, pinnedKeys, optInKeys, places)) {
+      for (const id of top(all, scores, pinnedKeys, notRanked, places)) {
         if (!on.has(id.value)) on.set(id.value, id);
       }
       const chosen = all.filter((c) => on.has(c.id.value));
@@ -160,7 +167,7 @@ function scoresOf(
 
 // The free channels in the top `places` of one order of every ranked channel, the pinned ones among them: score high to
 // low, then number low to high, then ID, so the order is total. A pinned channel in the top holds its place there, so
-// the free ones that fit around it are the best free ones. An opt-in channel is never ranked.
+// the free ones that fit around it are the best free ones. An opt-in or unranked channel is never ranked.
 function top(
   all: readonly CurationChannel[],
   scores: ReadonlyMap<string, bigint>,
