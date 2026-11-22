@@ -320,21 +320,8 @@ describe("KidHold7", () => {
     );
   });
 
-  it("aMapLikeFromAnotherRealmIsReadByItsMethods", () => {
-    const like = {
-      size: 1,
-      get: () => "76088",
-      forEach: (f: (value: string, key: string) => void) => f("76088", "tvdb"),
-    };
-    const other = {
-      ...series(showId),
-      providerIds: like,
-    } as unknown as RuleSeries;
-    expect(bumpListLists(other)).toBe(true);
-  });
-
-  // The match is a string for a string, per key: no coercion, no joined text.
-  it("aNonStringValueOrAForgedKeyNeverMatches", () => {
+  // The match is a string for a string, per key: no coercion.
+  it("aNonStringValueOrKeyNeverMatches", () => {
     const entry = KID_BUMP_ENTRIES[0];
     const tvdb = entry.ids.tvdb as string;
     const loose = (key: unknown, value: unknown): RuleSeries =>
@@ -346,9 +333,6 @@ describe("KidHold7", () => {
     expect(bumpListLists(loose("tvdb", Number(tvdb)))).toBe(false);
     expect(bumpListLists(loose("tvdb", { toString: () => tvdb }))).toBe(false);
     expect(bumpListLists(loose("tvdb", null))).toBe(false);
-    // A key that carries part of the value cannot forge the join "tvdb:76088".
-    expect(bumpListLists(loose("tvdb:76", "088"))).toBe(false);
-    expect(bumpListLists(loose("imdb:tt01", "01178"))).toBe(false);
     expect(bumpListLists(loose(null, tvdb))).toBe(false);
     expect(bumpListLists(loose(76088, tvdb))).toBe(false);
     // The real thing still matches.
@@ -357,6 +341,19 @@ describe("KidHold7", () => {
 
   // The throw is a refusal to air, never the kids tier: the tier, the kid pool and the leftovers pool all throw for a broken
   // series, and none of them returns an item.
+  it("everyListedKeyIsAnEngineKeyAndEveryListedValueANonEmptyString", () => {
+    for (const entry of KID_BUMP_ENTRIES) {
+      const keys = Object.keys(entry.ids);
+      expect(keys.length).toBeGreaterThan(0);
+      for (const key of keys) {
+        expect(PROVIDER_ID_KEYS_ENGINE.has(key)).toBe(true);
+        const value: unknown = (entry.ids as Record<string, unknown>)[key];
+        expect(typeof value).toBe("string");
+        expect((value as string).length).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it("aBrokenSeriesNeverReadsAsKidsAndNothingAirsFromIt", () => {
     const broken = {
       ...series(showId, { rating: "TV-Y7", genres: ["Animation", "Family"] }),

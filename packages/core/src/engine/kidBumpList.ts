@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { RuleSeries } from "../model/types";
-import type { ProviderIdKey } from "./providerIdKeys";
+import { PROVIDER_ID_KEYS, type ProviderIdKey } from "./providerIdKeys";
 
 // Ported from KidBumpList.kt. The hand-kept bump-to-family list (#990, ADR-0029): kid-rated series that must not air on kids
 // channels although nothing else vetoes them. A listed series is `family` instead of `kids`; the list never moves a title
@@ -27,12 +27,15 @@ export const KID_BUMP_ENTRIES: readonly KidBumpEntry[] = [
   },
 ];
 
-// The listed ids by key: a series is on the list when one of its ids has a listed value under the same key. Strings only, exact
-// match, no joining of key and value into one text (a key with a colon cannot forge another key's value).
+// The listed ids by key, read through the closed `PROVIDER_ID_KEYS` tuple (so it holds at runtime, not only in the type); a
+// value that is not a string is skipped. A series is on the list when one of its ids has a listed value under the same key.
+// Strings only, exact match.
 const LISTED: ReadonlyMap<string, ReadonlySet<string>> = (() => {
   const byKey = new Map<string, Set<string>>();
   for (const entry of KID_BUMP_ENTRIES) {
-    for (const [key, value] of Object.entries(entry.ids)) {
+    for (const key of PROVIDER_ID_KEYS) {
+      const value: unknown = entry.ids[key];
+      if (typeof value !== "string") continue;
       const values = byKey.get(key) ?? new Set<string>();
       values.add(value);
       byKey.set(key, values);
@@ -40,18 +43,6 @@ const LISTED: ReadonlyMap<string, ReadonlySet<string>> = (() => {
   }
   return byKey;
 })();
-
-// A Map by its methods (a duck check: one JS runtime here, but a Map-like from another realm would still be read), and
-// nothing else: an array, null, a plain object or a Set is a broken snapshot.
-function isMapLike(ids: unknown): ids is ReadonlyMap<unknown, unknown> {
-  if (typeof ids !== "object" || ids === null) return false;
-  const map = ids as { get?: unknown; forEach?: unknown; size?: unknown };
-  return (
-    typeof map.get === "function" &&
-    typeof map.forEach === "function" &&
-    typeof map.size === "number"
-  );
-}
 
 /**
  * Whether `series` is on the list; null (no known series) never is. A series whose `providerIds` is not a Map is a broken
@@ -62,14 +53,13 @@ function isMapLike(ids: unknown): ids is ReadonlyMap<unknown, unknown> {
 export function bumpListLists(series: RuleSeries | null): boolean {
   if (series === null) return false;
   const ids: unknown = series.providerIds;
-  if (!isMapLike(ids)) {
+  // The snapshot builds a real Map (`pickEngineProviderIds`); anything else is a broken snapshot, not an unlisted series.
+  if (!(ids instanceof Map)) {
     throw new TypeError("A series' providerIds must be a Map");
   }
-  if (ids.size === 0) return false;
-  let listed = false;
-  ids.forEach((value, key) => {
-    if (listed || typeof key !== "string" || typeof value !== "string") return;
-    if (LISTED.get(key)?.has(value) === true) listed = true;
-  });
-  return listed;
+  for (const [key, value] of ids) {
+    if (typeof key !== "string" || typeof value !== "string") continue;
+    if (LISTED.get(key)?.has(value) === true) return true;
+  }
+  return false;
 }
