@@ -274,6 +274,24 @@ describe("SessionRepository", () => {
     });
   });
 
+  describe("a rejected restore whose blob cannot be removed", () => {
+    test("SessionExpired is still Rejected, and the blob stays for the next launch", async () => {
+      await repository.save(makeSession(), yes);
+      const stuck = new SessionRepository(
+        {
+          load: (k) => store.load(k),
+          save: (k, v) => store.save(k, v),
+          clear: async () => ({ kind: "failure" }),
+        },
+        server,
+      );
+      server.resumeResult = failure(error("SessionExpired"));
+      const outcome = await stuck.restore(yes);
+      expect(outcome.kind).toBe("Rejected");
+      expect(store.snapshot().has(KEY)).toBe(true);
+    });
+  });
+
   describe("previous (issue #60)", () => {
     test("a save over another token returns the replaced session", async () => {
       await repository.save(makeSession("synthetic-token-old"), yes);
@@ -367,6 +385,17 @@ describe("SessionRepository", () => {
       await repository.save(makeSession(), yes);
       store.failSave = true;
       await repository.save(makeSession(), yes);
+      expect(store.snapshot().has(KEY)).toBe(true);
+    });
+
+    test("a failed save after a failed read keeps a blob of the same token when the session is known", async () => {
+      await repository.save(makeSession(), yes);
+      store.failLoad = true;
+      store.failSave = true;
+      const result = await repository.save(makeSession(), yes);
+      expect(result.outcome).toBe("notSaved");
+      expect(result.previous).toBeNull();
+      expect(result.removalFailed).toBe(false);
       expect(store.snapshot().has(KEY)).toBe(true);
     });
 

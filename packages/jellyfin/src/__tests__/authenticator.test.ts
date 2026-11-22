@@ -370,6 +370,33 @@ describe("resume and revoke", () => {
     },
   );
 
+  test("a superseded duplicate resume that fails also unbinds the live session with the same token (accepted: one extra probe)", async () => {
+    const t = new Scripted();
+    t.on(
+      PROBE_URL,
+      reply(200, publicInfo()),
+      reply(200, publicInfo()),
+      reply(200, publicInfo()),
+    );
+    t.on(
+      ME_URL,
+      reply(200, JSON.stringify({ Id: "user0001" })),
+      reply(500),
+      reply(200, JSON.stringify({ Id: "user0001" })),
+    );
+    const { auth, api } = build(t);
+    const live = await auth.resume(stored(secure()));
+    if (live.kind !== "ok") throw new Error("resume failed");
+    expect(api.isCleared(live.value)).toBe(true);
+    expect(kindOf(await auth.resume(stored(secure())))).not.toBe("ok");
+    // The client binds by token, so the failed duplicate took the live session's binding with it.
+    expect(api.isCleared(live.value)).toBe(false);
+    // The cost is one probe on the live session's next token call, which then works.
+    const next = await api.sendAuthorized(live.value, getEndpoint("Users/Me"));
+    expect(next.kind).toBe("ok");
+    expect(t.to(PROBE_URL)).toHaveLength(3);
+  });
+
   test("cleartext without confirmation sends nothing on resume", async () => {
     const t = new Scripted();
     const { auth } = build(t);

@@ -100,18 +100,32 @@ tests from `SessionRepositoryTest`. It holds no session; `SessionHolder` does.
 
 ```ts
 type PersistOutcome = "saved" | "notSaved" | "skipped";
+interface SaveResult {
+  outcome: PersistOutcome;
+  /** The stored session this save may have replaced (another token), after any attempt to write; else null. */
+  previous: StoredSession | null;
+  /** True when the stored session was to be removed and the removal failed: the older blob may come back. */
+  removalFailed: boolean;
+}
+interface ClearResult {
+  previous: StoredSession | null;
+  /** False when the store could not remove it. */
+  cleared: boolean;
+}
 class SessionRepository {
-  constructor(store: SecretStore, server: MediaServer);
+  constructor(store: SecretStore, server: Pick<MediaServer, "resume">);
   /**
    * Skipped when the session has an acknowledgement, when checkCleartext(address, null) !== null, or when stillWanted()
-   * is false at write time. `previous` is the stored session it may have replaced (after any write attempt, even a
-   * failed one, since the old blob may be gone), when that has a different token.
+   * is false at write time. A session that may not be stored (skipped) still removes the stored one. When the write
+   * fails, a stored session of another token is removed too (best effort) so it cannot come back, and is returned as
+   * `previous`; one with this token is left, it is this session. When the store cannot be read and nothing is known,
+   * the unknown blob is removed as well.
    */
-  save(session: Session, stillWanted: () => boolean): Promise<{ outcome: PersistOutcome; previous: StoredSession | null }>;
+  save(session: Session, stillWanted: () => boolean): Promise<SaveResult>;
   /** The load runs on the chain, `resume` runs off it, then the guarded write-back or clear goes back on it. */
   restore(stillWanted: () => boolean): Promise<RestoreOutcome>; // Restored | SignedOut | Rejected | Unavailable
   /** Unguarded, on the chain. Returns the stored session it removed: read, or else the last one read or written. */
-  clear(): Promise<{ previous: StoredSession | null; cleared: boolean }>;
+  clear(): Promise<ClearResult>;
 }
 ```
 
@@ -149,11 +163,16 @@ The departures from the reference:
 
 The core comment at `mediaServer.ts:141` becomes "`SessionRepository.clear`, called by `SessionService.signOut`".
 
-**`resume` mints no token.** `packages/jellyfin/src/authenticator.ts:84-128`:
+**`resume` mints no token.** `packages/jellyfin/src/authenticator.ts`, `resume`:
 
 - It probes `stored.address`, and refuses `ServerMismatch` on a different server ID or binding.
 - It builds a session from **`stored.token`**, `remember`s it, and calls `GET Users/Me` with it.
 - It refuses `ServerMismatch` on a different user, and otherwise returns a session with the same `stored.token`.
+- It forgets the binding it made on any answer that does not confirm the user (a refusal, a server error, an
+  unreadable answer, a timeout, a different user). The client binds by token, so a superseded duplicate resume that
+  fails this way also unbinds a live session with the same token. Accepted: the live session's next token call probes
+  the server again (one extra check) and then works. Unlike the app's `forgetUnheld`, this forget is not guarded;
+  `authenticator.test.ts` pins it.
 
 So a restore superseded by anything other than sign-out drops its session without a revoke: the blob still holds the
 token for the next launch. A sign-out supersede is covered by the clear returning `previous`. A dropped restore calls
@@ -255,6 +274,8 @@ keystore, **the feature is inert**: sessions stay in memory, as today, and the t
   the older session: a sign-in or sign-out on a fallback launch (it removes an older blob it cannot open), a save after
   a probe that failed, and the not-storable and not-written branches of `save` in the same state. That token stays
   valid until revoked on the server (Jellyfin tokens do not expire by default).
+- **Accepted residual:** the store cannot be read and removing the unknown blob also fails. Nothing is revoked (the
+  session in it is unknown), the blob stays, and the next launch may restore it. The trace says `replace:incomplete`.
 - The device ID is unaffected; it lives in `DEVICE_STORE`.
 - Nothing is ever written in plain text.
 

@@ -107,8 +107,8 @@ export class SessionRepository {
       // the store could not even be read and nothing is known, what is stored is unknown, so it is removed too (a
       // blob of this token cannot be lost that way: this repository would know it).
       const unknownBlob = !readable && previous === null;
-      const removed =
-        replaced === null && !unknownBlob ? true : await this.removeBlob();
+      const mustRemove = replaced !== null || unknownBlob;
+      const removed = mustRemove ? await this.removeBlob() : true;
       return {
         outcome: "notSaved",
         previous: replaced,
@@ -166,7 +166,6 @@ export class SessionRepository {
     });
   }
 
-  /** The stored session, or, when the store cannot be read or decoded now, the last one known. Null when empty. */
   /**
    * The stored session, or, when the store cannot be read or decoded now, the last one known (null when empty).
    * `readable` is false when the store could not be read: then whatever is stored is unknown unless `known` says.
