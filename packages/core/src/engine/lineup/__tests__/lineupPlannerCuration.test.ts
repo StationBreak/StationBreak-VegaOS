@@ -740,7 +740,7 @@ describe("LineupPlanner curation, household and reasons", () => {
     );
     for (const channel of shelved) expect(channel.shelfReason).not.toBeNull();
     // "no number, so no room to air"
-    expect(reasonOf(next, "golf")).toBe("belowCap");
+    expect(reasonOf(next, "golf")).toBe("noNumber");
     // "it would qualify"
     expect(reasonOf(next, "echo")).toBe("belowCap");
     expect(reasonOf(next, "dup")).toBe("tooThin");

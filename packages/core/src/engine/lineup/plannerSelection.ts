@@ -211,7 +211,7 @@ function shelfValues(selected: Selected): Map<string, ShelfReason> {
  * `LineupDefaults.PLANNER_PICKS` places: the channels kept around it (a reset's custom channels) and the leftovers
  * cost none.
  * `shelf` holds the reason of every recipe left off: an opt-in one is off for being opt-in (N12), one with no number
- * has no room to air (BelowCap). `qualifying` counts the candidates that would be on with room enough, for the
+ * has no room to air (noNumber). `qualifying` counts the candidates that would be on with room enough, for the
  * finalise threshold. `numbers` is `Planning.numbersAround`'s answer.
  */
 function firstChoice(
@@ -257,7 +257,7 @@ function firstChoice(
     if (recipe.optIn) {
       shelf.set(id.value, "optIn");
     } else if ((numbers.get(id.value) ?? null) === null) {
-      shelf.set(id.value, "belowCap");
+      shelf.set(id.value, "noNumber");
     }
   }
   return {
@@ -286,7 +286,7 @@ function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K): V {
  *   always sits on top, never ranked: it takes no seat wherever its score falls, so the room is always the planner's own
  *   `PLANNER_PICKS` free picks, short only when too few starters qualify. Switched off, it is a kept starter (shelf) or
  *   hidden, and is no candidate.
- * - Every starter left on the shelf gets its current reason: the selection's; opt-in (N12); no room to air for one
+ * - Every starter left on the shelf gets its current reason: the selection's; opt-in (N12); no room to air (noNumber) for one
  *   with no number; and for one the viewer chose or edited (never switched on by the planner) what the homing
  *   alongside the selected channels gives it.
  * Every other channel is left as it is.
@@ -321,7 +321,7 @@ function refreshed(
       case "optIn":
         return leftOut(channel, "optIn", p);
       case "numberless":
-        return leftOut(channel, "belowCap", p);
+        return leftOut(channel, "noNumber", p);
       case "kept":
         return leftOut(channel, mustGet(kept, channel.id.value), p);
       case "free":
