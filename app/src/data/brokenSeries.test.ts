@@ -50,7 +50,7 @@ function breakIt(snap: RuleSnapshot): void {
   const good = snap.series.get(SHOW) as RuleSeries;
   const broken = {
     ...good,
-    providerIds: { tvdb: "76088" },
+    providerIds: { tvdb: "0000000" },
   } as unknown as RuleSeries;
   (snap.series as Map<typeof SHOW, RuleSeries>).set(SHOW, broken);
 }
@@ -65,7 +65,9 @@ describe("a series whose provider ids are not a Map", () => {
       evaluatePool(kids, snap, POOL_KIDS_ONLY).items.length,
     ).toBeGreaterThan(0);
     breakIt(snap);
-    expect(() => evaluatePool(kids, snap, POOL_KIDS_ONLY)).toThrow(TypeError);
+    expect(() => evaluatePool(kids, snap, POOL_KIDS_ONLY)).toThrow(
+      /providerIds must be a Map/,
+    );
   });
 
   it("makes the real day build throw, so the live screen keeps its old days and the next day is empty", () => {
@@ -85,7 +87,9 @@ describe("a series whose provider ids are not a Map", () => {
     expect(() => planned.daysAt(NOW + BigInt(30 * HOUR))).not.toThrow();
 
     breakIt(snap);
-    expect(() => planned.daysAt(NOW + BigInt(30 * HOUR))).toThrow(TypeError);
+    expect(() => planned.daysAt(NOW + BigInt(30 * HOUR))).toThrow(
+      /providerIds must be a Map/,
+    );
     expect(
       currentDays(planned.days, planned.daysAt, Number(NOW) + 30 * HOUR),
     ).toBe(planned.days);

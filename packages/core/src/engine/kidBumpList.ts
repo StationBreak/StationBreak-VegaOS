@@ -27,18 +27,34 @@ export const KID_BUMP_ENTRIES: readonly KidBumpEntry[] = [
   },
 ];
 
-// The listed ids by key, read through the closed `PROVIDER_ID_KEYS` tuple (so it holds at runtime, not only in the type); a
-// value that is not a string is skipped. A series is on the list when one of its ids has a listed value under the same key.
-// Strings only, exact match.
+// The listed ids by key, read through the closed `PROVIDER_ID_KEYS` tuple. A bad entry (a key outside the tuple, an empty or
+// non-string value, no id at all) throws when this module loads, so a listed series cannot be silently left on the kids band
+// by a mistyped list. A series is on the list when one of its ids has a listed value under the same key; exact match.
 const LISTED: ReadonlyMap<string, ReadonlySet<string>> = (() => {
   const byKey = new Map<string, Set<string>>();
   for (const entry of KID_BUMP_ENTRIES) {
+    const known: readonly string[] = PROVIDER_ID_KEYS;
+    for (const key of Object.keys(entry.ids)) {
+      if (!known.includes(key)) {
+        throw new TypeError(`Kid bump list: unknown id key "${key}"`);
+      }
+    }
+    let ids = 0;
     for (const key of PROVIDER_ID_KEYS) {
       const value: unknown = entry.ids[key];
-      if (typeof value !== "string") continue;
+      if (value === undefined) continue;
+      if (typeof value !== "string" || value === "") {
+        throw new TypeError(
+          `Kid bump list: bad ${key} id in "${entry.reason}"`,
+        );
+      }
       const values = byKey.get(key) ?? new Set<string>();
       values.add(value);
       byKey.set(key, values);
+      ids += 1;
+    }
+    if (ids === 0) {
+      throw new TypeError(`Kid bump list: no id in "${entry.reason}"`);
     }
   }
   return byKey;

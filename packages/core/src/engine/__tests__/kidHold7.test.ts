@@ -5,7 +5,7 @@ import { episode, idOf, movie, series } from "../../testing/snapshots";
 import { dropsFromGrownUp } from "../grownUpHold";
 import { KID_STUDIOS, isMadeForKids } from "../kidHold";
 import { KID_BUMP_ENTRIES, bumpListLists } from "../kidBumpList";
-import { PROVIDER_ID_KEYS_ENGINE } from "../providerIdKeys";
+import { PROVIDER_ID_KEYS, PROVIDER_ID_KEYS_ENGINE } from "../providerIdKeys";
 import { admits, ratingTierOf, type RatingTier } from "../ratingTier";
 
 // Ported from KidHold7Test.kt: the moves up of `kid-hold-7` (ADR-0029): #988, #989, #990 and #1001. Each only ever moves a
@@ -339,28 +339,36 @@ describe("KidHold7", () => {
     expect(bumpListLists(loose("tvdb", tvdb))).toBe(true);
   });
 
-  // The throw is a refusal to air, never the kids tier: the tier, the kid pool and the leftovers pool all throw for a broken
-  // series, and none of them returns an item.
-  it("everyListedKeyIsAnEngineKeyAndEveryListedValueANonEmptyString", () => {
+  it("everyListedKeyIsAnEngineKeyAndEveryEntryListsASeries", () => {
+    const known: readonly string[] = PROVIDER_ID_KEYS;
     for (const entry of KID_BUMP_ENTRIES) {
       const keys = Object.keys(entry.ids);
       expect(keys.length).toBeGreaterThan(0);
       for (const key of keys) {
+        expect(known).toContain(key);
         expect(PROVIDER_ID_KEYS_ENGINE.has(key)).toBe(true);
         const value: unknown = (entry.ids as Record<string, unknown>)[key];
         expect(typeof value).toBe("string");
         expect((value as string).length).toBeGreaterThan(0);
       }
+      // Every entry yields a LISTED member: a series carrying its ids is listed.
+      const listed = {
+        ...series(showId),
+        providerIds: new Map(Object.entries(entry.ids)),
+      } as RuleSeries;
+      expect(bumpListLists(listed)).toBe(true);
     }
   });
 
+  // The throw is a refusal to air, never the kids tier: the tier, the kid pool and the leftovers pool all throw for a broken
+  // series, and none of them returns an item.
   it("aBrokenSeriesNeverReadsAsKidsAndNothingAirsFromIt", () => {
     const broken = {
       ...series(showId, { rating: "TV-Y7", genres: ["Animation", "Family"] }),
       providerIds: { tvdb: "76088" },
     } as unknown as RuleSeries;
     const ep = episode(idOf(77), showId);
-    expect(() => ratingTierOf(ep, broken)).toThrow(TypeError);
-    expect(() => admits(ep, broken)).toThrow(TypeError);
+    expect(() => ratingTierOf(ep, broken)).toThrow(/providerIds must be a Map/);
+    expect(() => admits(ep, broken)).toThrow(/providerIds must be a Map/);
   });
 });
