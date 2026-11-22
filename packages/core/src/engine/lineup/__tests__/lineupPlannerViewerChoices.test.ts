@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import {
+  FREE_ON,
   copyRecipe,
   recipeOf,
   testCatalog,
@@ -126,7 +127,7 @@ describe("LineupPlanner viewer choices", () => {
       lineup = edit(lineup, switchOnEdit(c.id), catalog);
     }
     const on = onIds(lineup);
-    expect(on.size).toBe(LineupDefaults.CAP + 3);
+    expect(on.size).toBe(FREE_ON + 3);
 
     const v2 = testCatalog([...catalog.recipes, recipeOf("nova", 270)], {
       version: 2,
@@ -177,7 +178,7 @@ describe("LineupPlanner viewer choices", () => {
       lineup = edit(lineup, switchOnEdit(c.id), catalog);
     }
     const on = onIds(lineup);
-    expect(on.size).toBe(LineupDefaults.CAP + 3);
+    expect(on.size).toBe(FREE_ON + 3);
 
     const next = replan(lineup, catalog);
 

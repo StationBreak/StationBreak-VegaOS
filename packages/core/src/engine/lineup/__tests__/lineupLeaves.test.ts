@@ -55,7 +55,7 @@ const library = snapshot({
 describe("LineupDefaults", () => {
   test("the tunables are the reference's", () => {
     expect(LineupDefaults.MIN_AIRABLE_RUNTIME_MS).toBe(43_200_000n);
-    expect(LineupDefaults.CAP).toBe(50);
+    expect(LineupDefaults.CAP).toBe(52);
     expect(LineupDefaults.FINALISE_THRESHOLD).toBe(5);
     expect(LineupDefaults.DAY_START).toBe("06:00");
     expect(LineupDefaults.CUSTOM_NUMBERS).toEqual({ first: 600, last: 899 });

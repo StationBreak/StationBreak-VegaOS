@@ -6,6 +6,7 @@ import {
 } from "../../../model/types";
 import type { ChannelRules } from "../../../rules/types";
 import {
+  FREE_ON,
   NO_LIBRARY,
   NO_NAMES,
   SERVER,
@@ -40,7 +41,6 @@ import {
   type Lineup,
   type LineupChannel,
 } from "../lineup";
-import { LineupDefaults } from "../lineupDefaults";
 import { LineupPlanner } from "../lineupPlanner";
 import { Planning } from "../planning";
 import {
@@ -131,7 +131,7 @@ describe("LineupPlanner", () => {
 
     expect(lineup.finalised).toBe(true);
     const on = lineup.channels.filter((c) => c.state === "on");
-    expect(on.length).toBe(LineupDefaults.CAP);
+    expect(on.length).toBe(FREE_ON);
     const expectedOn = new Set([...keys.slice(13), "r11", "kids-odds", "odds"]);
     expect(onKeys(lineup)).toEqual(expectedOn);
     expect(stateOf(lineup, "r12")).toBe("shelf");
@@ -348,7 +348,7 @@ describe("LineupPlanner", () => {
     const names = new CollectionNames(new Map([[kaijuId, "Kaiju"]]));
     const lineup = planOf(null, withCollection, catalog, { names });
     expect(lineup.channels.filter((c) => c.state === "on").length).toBe(
-      LineupDefaults.CAP,
+      FREE_ON,
     );
     // "ranked first by its fill"
     expect(stateOf(lineup, "kaiju")).toBe("on");
@@ -895,7 +895,7 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     const fill = new Map(keys.map((k) => [k, QUALIFYING_ITEMS] as const));
     const lineup = planOf(null, libraryOf(fill), catalog);
     expect(lineup.channels.filter((c) => c.state === "on").length).toBe(
-      LineupDefaults.CAP,
+      FREE_ON,
     );
     const more = createLeftoversRecipe({
       key: "more-odds",
@@ -912,7 +912,7 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     expect(stateOf(next, "more-odds")).toBe("on");
     expect(channelNumber(channelOf(next, "more-odds"))).toBe(198);
     expect(next.channels.filter((c) => c.state === "on").length).toBe(
-      LineupDefaults.CAP + 1,
+      FREE_ON + 1,
     );
   });
 

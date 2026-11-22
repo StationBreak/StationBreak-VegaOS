@@ -8,7 +8,7 @@ import {
   type Recipe,
   type StarterCatalogView,
 } from "../engine/lineup/recipe";
-import { inRange } from "../engine/lineup/lineupDefaults";
+import { inRange, LineupDefaults } from "../engine/lineup/lineupDefaults";
 import { NO_EXTRAS, type Source } from "../rules/types";
 import { LibraryNames } from "../engine/lineup/libraryNames";
 import { CollectionNames, type CanonicalId } from "../model/types";
@@ -50,6 +50,10 @@ export const TEST_LEFTOVERS: readonly LeftoversRecipe[] = [
     maxRating: null,
   }),
 ];
+
+/** What the planner switches on from a catalog of `TEST_LEFTOVERS`: its picks and the leftovers. */
+export const FREE_ON: number =
+  LineupDefaults.PLANNER_PICKS + TEST_LEFTOVERS.length;
 
 /**
  * A small catalog for planner tests. Its recipes are unthemed unless a test themes them, and the planner selects over them

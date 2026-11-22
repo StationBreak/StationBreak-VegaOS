@@ -280,10 +280,10 @@ describe("LineupPlanner migration", () => {
     expect(channelOf(next, "alpha").chosenByViewer).toBe(false);
   });
 
-  // 44 of the viewer's own channels and the two leftovers leave room for four: the v2 planner would have picked
+  // 46 of the viewer's own channels and the two leftovers leave room for four: the v2 planner would have picked
   // tots, alpha, bravo and charlie, so delta and echo, on all the same, are the viewer's.
   it("anOnStarterOutsideTheOldTopReadsAsChosen", () => {
-    const lineup = withCustoms(before(), 44);
+    const lineup = withCustoms(before(), 46);
 
     const next = swap(lineup);
 
@@ -322,7 +322,7 @@ describe("LineupPlanner migration", () => {
     const filtered = filterExtras(raw).snapshot;
     // "the filter takes the trailers out"
     expect(filtered.items.length).toBe(base.items.length);
-    const lineup = withCustoms(before(), 44);
+    const lineup = withCustoms(before(), 46);
 
     const next = swap(lineup, filtered);
 
@@ -337,7 +337,7 @@ describe("LineupPlanner migration", () => {
 
   it("aLineupWhoseChoicesAreKnownInfersNothing", () => {
     const lineup = createLineup({
-      ...withCustoms(before(), 44),
+      ...withCustoms(before(), 46),
       viewerChoicesKnown: true,
     });
 
