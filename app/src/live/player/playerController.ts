@@ -214,6 +214,16 @@ export class PlayerController<P extends PlayerLike> {
     }
   }
 
+  /**
+   * The current player's position stops counting: a seek or a tune is being described, and the old player, still current
+   * until the new one starts, keeps playing and reporting a position that is no longer the viewer's. Without this, a
+   * step pressed while the describe is in flight stepped from that stale position, not from the seek's target (#125). The
+   * next tune's player sets its own position once it is placed.
+   */
+  dropPosition(): void {
+    this.placed = false;
+  }
+
   /** The current player's media position in whole milliseconds, or null when there is no player or it cannot say. */
   positionMs(): number | null {
     const player = this.current;
