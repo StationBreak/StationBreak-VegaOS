@@ -679,8 +679,10 @@ describe("ChoicesWriter", () => {
       expect(await readLimited(keeper)).toEqual([]);
       expect(rememberedChoices(keeper)).toEqual([]);
       // The plan reads it by the account's scope.
-      expect(rememberedByScope("memory-a")).toEqual([]);
-      expect(rememberedByScope("nobody")).toBeNull();
+      expect(rememberedByScope("memory-a", () => true)).toEqual([]);
+      expect(rememberedByScope("nobody", () => true)).toBeNull();
+      // Gated by the same guard a keeper has: with a store present the memory is never read.
+      expect(rememberedByScope("memory-a", () => false)).toBeNull();
     });
 
     it("remembers it for the account, across a reopened screen's new keeper object", async () => {
@@ -689,6 +691,35 @@ describe("ChoicesWriter", () => {
       expect(await readLimited(reopened)).toEqual(ON);
       // Another account is not touched.
       expect(rememberedChoices(missing("memory-c"))).toBeNull();
+    });
+
+    it("a withdrawal made by a save with consent removed holds when the screen is reopened", async () => {
+      const keeper = missing("memory-w");
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      const withdrawn: ViewerChoices = [{ ...ON[0], optInConfirmed: false }];
+      writer.save(withdrawn);
+      await writer.settled();
+      expect(await readLimited(missing("memory-w"))).toEqual(withdrawn);
+    });
+
+    it("a writer that refuses to store still remembers the change, and tells the viewer", async () => {
+      const keeper = missing("memory-r");
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.refuseToStore();
+      writer.save(ON);
+      expect(failures).toBe(1);
+      expect(rememberedChoices(keeper)).toEqual(ON);
+    });
+
+    it("a keeper with no scope remembers nothing: its key could never be read back", async () => {
+      const keeper = missing();
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      await writer.settled();
+      expect(rememberedChoices(keeper)).toBeNull();
+      expect(await readLimited(keeper)).toBeNull();
     });
 
     it("remembers nothing when the device does have a store: the store is the record", async () => {

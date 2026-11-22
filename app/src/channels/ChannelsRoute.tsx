@@ -45,14 +45,22 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const watchId = useRef<string | null>(null);
   // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing is written
   // over it ("unread"). Null while all is well.
-  const [failed, setFailed] = useState<"save" | "unread" | null>(null);
+  const [failed, setFailed] = useState<"save" | "unread" | "memory" | null>(
+    null,
+  );
 
   // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
   const opening = useRef(props.store);
   // Made before the read, so the read's answer can always reach it; a new one for every opening of the screen.
   const writer = useRef<ChoicesWriter | null>(null);
   writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
-    setFailed((was) => (was === "unread" ? was : "save")),
+    setFailed((was) =>
+      was === "unread"
+        ? was
+        : opening.current?.storeMissing?.() === true
+          ? "memory"
+          : "save",
+    ),
   );
 
   useEffect(() => {
@@ -148,7 +156,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         <Text style={styles.warning}>
           {failed === "unread"
             ? "Your channel changes could not be saved on this TV: the choices saved before could not be read, so they still apply when the app restarts."
-            : "Your channel changes could not be saved on this TV."}
+            : failed === "memory"
+              ? // A TV with no store keeps the changes while the app runs and loses them when it closes: a platform-forced
+                // difference from the Fire (which always saves).
+                "Your channel changes will be lost when the app closes."
+              : "Your channel changes could not be saved on this TV."}
         </Text>
       )}
     </View>

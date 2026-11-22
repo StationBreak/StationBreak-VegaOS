@@ -24,7 +24,8 @@ import { debugPresetOf } from "./signin/debugPreset";
 import { ChoicesStore, choicesKey } from "./channels/choicesStore";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
-import { readForPlan, rememberedByScope } from "./channels/choicesWriter";
+import { readForPlan } from "./channels/choicesWriter";
+import { planChoices } from "./channels/planRead";
 import { hasDeviceStore } from "./storage/deviceStore";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
@@ -318,14 +319,14 @@ export const App = () => {
           // The viewer's stored channel choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
           load(
             new ServerLineupSource(service.server, session, (server, user) =>
-              readForPlan(() => {
-                // With no store on the device, what this run remembers; else the store.
-                const key = choicesKey(server, user);
-                const kept = key === null ? null : rememberedByScope(key);
-                return kept === null
-                  ? CHOICES_STORE.read(server, user)
-                  : Promise.resolve(kept);
-              }),
+              readForPlan(() =>
+                planChoices(
+                  server,
+                  user,
+                  CHOICES_STORE,
+                  () => !hasDeviceStore(),
+                ),
+              ),
             ),
           );
         },

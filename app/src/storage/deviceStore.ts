@@ -59,7 +59,11 @@ export const DEVICE_STORE: KeyValueStore = {
   removeItem: (key) => withStore((store) => store.removeItem(key)),
 };
 
-/** Whether the device has a store at all (its native library is there). False means every call below fails. */
+/**
+ * Whether the device has a store at all (its native library is there). False means every call below fails. It is decided
+ * once, at the first use, and kept: an error thrown by the module registry then would read as "missing" for the whole run
+ * (the store is simply unused; nothing is corrupted).
+ */
 export function hasDeviceStore(): boolean {
   return deviceStore() !== null;
 }

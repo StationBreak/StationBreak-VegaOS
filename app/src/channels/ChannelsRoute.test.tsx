@@ -94,7 +94,7 @@ describe("ChannelsRoute opening read", () => {
     expect(JSON.stringify(tree?.toJSON())).toContain("still apply");
   });
 
-  it("on a device with no store at all the banner is the plain one once a change is made: nothing was saved before, so nothing 'still applies'", async () => {
+  it("on a device with no store at all the banner says the change is lost when the app closes, once a change is made", async () => {
     const write = jest.fn(() => Promise.resolve(false));
     open({
       storeMissing: () => true,
@@ -110,7 +110,9 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     const shown = JSON.stringify(tree?.toJSON());
-    expect(shown).toContain("could not be saved on this TV");
+    // A store-less TV keeps the change while the app runs and loses it when it closes (the Fire always saves).
+    expect(shown).toContain("will be lost when the app closes");
+    expect(shown).not.toContain("could not be saved");
     expect(shown).not.toContain("still apply");
     // The change is tried (nothing is overwritten on a device with no store), and fails there.
     expect(write).toHaveBeenCalledTimes(1);
@@ -135,7 +137,7 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(JSON.stringify(tree?.toJSON())).toContain(
-      "could not be saved on this TV",
+      "Your channel changes will be lost when the app closes.",
     );
     act(() => tree?.unmount());
     mockScreen = null;
