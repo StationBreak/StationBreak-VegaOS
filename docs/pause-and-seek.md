@@ -33,14 +33,14 @@ play takes its start position from the original tune, so a seek that failed and 
 landing (tested), not from where the failed one was aimed; `seeked` uses the position the seek was aimed at, not the one
 the player really landed on (a segment's worth at most).
 
-Known gaps in how the ledger's coordinates are set, inherited from the shipped reporter: a visit starts counting when the
-first picture plays, from `block.offsetMs + (now - tunedAt)`. So (1) after a seek made before the first picture, the span
-starts ahead of the seek target by the seek-to-picture latency (seconds, longer on a slow server); and (2) a pause (the
-viewer's or the platform's) before the first picture has played is dropped by the reporter (no visit is open), and the
-paused minutes shift the span's start ahead by the pause length. In both cases the counted LENGTH is not affected; the
-span sits ahead of where the player really is, so a rewatch of the same media can be counted twice by that shift. Either
-could only reach the server through the 90% mark-played rule. A fix would have the ledger start from the player's real
-position at the first picture, a change to the reporter's start rule rather than to this wiring; left for Boss.
+The ledger's coordinates (fixed, #208): a visit starts counting at the first picture from **where the player really is**
+at that picture (`LiveReporting.playing(positionMs)`, fed by `PlayerController.positionMs()` in `LiveScreen`), not from
+`block.offsetMs + (now - tunedAt)`. So a seek made before the first picture, and a pause (the viewer's or the platform's)
+before it, no longer shift the counted span ahead of the player. The real position stays in the in-memory ledger only: no
+server call carries it (the server is told the safe position, ADR-0018 and #205; a test asserts it). When the player cannot
+say where it is (`positionMs()` is null until it reaches the position it was loaded at, #125), or says something that is not
+a finite, non-negative number, the old estimate is used. A retry after a failed play counts from the retry's real position
+too. Still true: `seeked` uses the position the seek was aimed at, not where the player lands (a segment's worth at most).
 
 ## Not built
 

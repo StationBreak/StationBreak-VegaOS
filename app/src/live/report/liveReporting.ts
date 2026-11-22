@@ -85,12 +85,22 @@ export class LiveReporting {
     if (this.block !== null) this.block.facts = facts ?? null;
   }
 
-  /** The picture plays (first play, or a retry after a failure): the visit opens or goes on. */
-  playing(): void {
+  /**
+   * The picture plays (first play, or a retry after a failure): the visit opens or goes on. `positionMs` is where the player
+   * really is at that picture (#208): the watched-time ledger counts from it, so a pause or a seek before the first picture
+   * no longer shifts the counted span ahead of the player. It goes to the ledger only, never to a server call (ADR-0018:
+   * the server is told the safe position). When the player cannot say, or says something that is not a usable position,
+   * the schedule's estimate is used, as before.
+   */
+  playing(positionMs: number | null = null): void {
     const block = this.block;
     if (block === null || block.facts === null) return;
     const facts = block.facts;
-    const fromMs = block.offsetMs + Math.max(0, this.now() - block.tunedAt);
+    const estimate = block.offsetMs + Math.max(0, this.now() - block.tunedAt);
+    const fromMs =
+      positionMs !== null && Number.isFinite(positionMs) && positionMs >= 0
+        ? positionMs
+        : estimate;
     this.visiting.playing(fromMs, (r) =>
       r.visit(
         this.sittingId,
