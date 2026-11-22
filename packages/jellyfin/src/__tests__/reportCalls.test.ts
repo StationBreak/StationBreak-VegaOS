@@ -433,6 +433,20 @@ describe("an abort signal from the caller", () => {
     expect(t.requests.length).toBe(before);
   });
 
+  // The transport-safety check runs first on purpose, so it still wins over a signal that is already aborted (#191).
+  test("a call already given up on, over a transport that is not safe, ends as TransportUnsafe, not as a timeout", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.refusesRedirects = false;
+    const before = t.requests.length;
+    const gone = new AbortController();
+    gone.abort();
+    expect(
+      kindOf(await media.reportStart(session, report(), gone.signal)),
+    ).toBe("TransportUnsafe");
+    expect(t.requests.length).toBe(before);
+  });
+
   test("a call given up on DURING the binding probe sends nothing after it, even over a transport that ignores the signal", async () => {
     const gone = new AbortController();
     // A transport that never looks at `signal` (RawTransport is an open interface) and aborts the call while the probe is

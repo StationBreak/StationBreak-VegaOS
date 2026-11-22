@@ -74,6 +74,15 @@ export const MAX_PAGE_SIZE = 200;
  * error. Methods return a [ServerResult] and don't throw for server problems; cancellation is the one exception and
  * propagates as usual, except that a caller's own `AbortSignal` (the report calls below) ends as a `Timeout` result.
  *
+ * The abort contract of the five report calls (`reportStart`, `reportProgress`, `reportStopped`, `userData`,
+ * `markPlayed`): each takes an optional trailing `signal`, the caller's way to give up on a call that takes too long. A
+ * call whose signal is already aborted sends nothing; one aborted while it runs is cut. Either way it ends as a
+ * `Timeout` result and does not throw, and a POST that was cut may or may not have run on the server (its outcome is
+ * unknown, as with a timeout). Only the fact that the signal aborted is used, never its `reason`. Cutting a running
+ * request is best effort (it depends on the platform's `fetch`); not starting one after the caller has given up is
+ * not. A call whose signal is already aborted ends as `Timeout` only after the transport-safety check, which still
+ * wins: on a transport that is not safe it ends as `TransportUnsafe`.
+ *
  * Constraint for requests that are not API calls (images, streams; who supplies their `Authorization` is open until
  * F0.5/F1.x): the header goes on the shared client, never into a URL or query string, because URLs leak through proxy
  * logs, history and diagnostics.
@@ -290,21 +299,14 @@ export interface MediaServer {
     playSession: PlaySessionId,
   ): Promise<ServerResult<void>>;
 
-  // The five calls below (`reportStart`, `reportProgress`, `reportStopped`, `userData`, `markPlayed`) take an optional
-  // trailing `signal`: the caller's way to give up on a call that takes too long. A call whose signal is already aborted
-  // sends nothing; one aborted while it runs is cut. Either way it ends as a `Timeout` result and does not throw, and a
-  // POST that was cut may or may not have run on the server (its outcome is unknown, as with a timeout). Only the fact
-  // that the signal aborted is used, never its `reason`. Cutting a running request is best effort (it depends on the
-  // platform's `fetch`); not starting one after the caller has given up is not.
-
-  /** Tells the server playback of `report`'s item began (`POST /Sessions/Playing`). `signal`: see the note above. */
+  /** Tells the server playback of `report`'s item began (`POST /Sessions/Playing`). `signal`: see the abort contract above. */
   reportStart(
     session: Session,
     report: PlaybackReport,
     signal?: AbortSignal,
   ): Promise<ServerResult<void>>;
 
-  /** Tells the server how far playback has got (`POST /Sessions/Playing/Progress`). `signal`: see the note above. */
+  /** Tells the server how far playback has got (`POST /Sessions/Playing/Progress`). `signal`: see the abort contract above. */
   reportProgress(
     session: Session,
     report: PlaybackReport,
@@ -316,7 +318,7 @@ export interface MediaServer {
    * stores that position as the resume point (or marks the item played). `failed` sends `Failed=true`, which the server
    * answers by leaving the user data alone; it is for an end caused by an error, and the live reporter also sends it on a
    * normal leave on purpose, since it reports a safe position and marks played itself (#192, ADR-0018 of the reference
-   * app). It is sent on this call only. `signal`: see the note above.
+   * app). It is sent on this call only. `signal`: see the abort contract above.
    */
   reportStopped(
     session: Session,
@@ -325,7 +327,7 @@ export interface MediaServer {
     signal?: AbortSignal,
   ): Promise<ServerResult<void>>;
 
-  /** The signed-in user's resume position and played flag for `itemId` (`GET /UserItems/{itemId}/UserData`). `signal`: see the note above. */
+  /** The signed-in user's resume position and played flag for `itemId` (`GET /UserItems/{itemId}/UserData`). `signal`: see the abort contract above. */
   userData(
     session: Session,
     itemId: ItemId,
@@ -342,7 +344,7 @@ export interface MediaServer {
     itemId: ItemId,
   ): Promise<ServerResult<ItemDetails>>;
 
-  /** Marks `itemId` played for the signed-in user (`POST /UserPlayedItems/{itemId}`). `signal`: see the note above. */
+  /** Marks `itemId` played for the signed-in user (`POST /UserPlayedItems/{itemId}`). `signal`: see the abort contract above. */
   markPlayed(
     session: Session,
     itemId: ItemId,
