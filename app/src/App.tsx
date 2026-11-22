@@ -21,7 +21,7 @@ import { SignInScreen } from "./signin";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
-import { ChoicesStore } from "./channels/choicesStore";
+import { ChoicesStore, choicesKey } from "./channels/choicesStore";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { plannerId } from "./data/snapshotBuilder";
@@ -483,6 +483,7 @@ function choicesKeeperFor(
   const user = plannerId(session.userId.value);
   if (server === null || user === null) return null;
   return {
+    scope: choicesKey(server, user) ?? undefined,
     read: () => CHOICES_STORE.read(server, user),
     write: (choices) => CHOICES_STORE.write(server, user, choices),
     forget: () => CHOICES_STORE.forget(server, user),

@@ -17,6 +17,7 @@ import type { ViewerChoices } from "./viewerChoices";
 import {
   ChoicesWriter,
   choicesSettled,
+  readLimited,
   type ChoicesKeeper,
 } from "./choicesWriter";
 
@@ -51,7 +52,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     const keeper = opening.current;
     // After every change an earlier opening of the screen handed in, so this one never reads an older list.
     const read = choicesSettled().then(() =>
-      keeper === null ? [] : keeper.read(),
+      keeper === null ? [] : readLimited(keeper),
     );
     read
       .catch(() => [] as ViewerChoices)
