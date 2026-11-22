@@ -279,10 +279,4 @@ export interface StarterCatalogView {
   readonly retiredNumbers: ReadonlySet<number>;
   /** Keys that shipped once and are never used again. */
   readonly retiredKeys: ReadonlySet<string>;
-  /**
-   * True when the planner chooses this catalog's starters by identity (`Selection.select`, spec 23) rather than by
-   * ranking: catalog version 3 on (`StarterCatalog.SELECTS_BY_IDENTITY_FROM`). Every recipe of such a catalog is
-   * themed (a test holds the shipped catalog to it).
-   */
-  readonly selectsByIdentity: boolean;
 }

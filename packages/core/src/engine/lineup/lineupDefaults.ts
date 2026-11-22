@@ -16,8 +16,9 @@ export const LineupDefaults = {
   /** A recipe qualifies when its whole pool holds this much airable runtime: 12 hours, in milliseconds. */
   MIN_AIRABLE_RUNTIME_MS: 43_200_000n,
   /**
-   * The legacy rule's cap on channels switched on at once, the leftovers counted. Only the ranked paths (a catalog that
-   * does not select by identity) and the inference of an older file's choices still use it.
+   * The older planner's cap: the most channels switched on at once, the leftovers included. It stays only for
+   * `withInferredChoices`, which rebuilds that planner's choices from a stored file; the planner's own picks are capped
+   * at `PLANNER_PICKS`.
    */
   CAP: 50,
   /**

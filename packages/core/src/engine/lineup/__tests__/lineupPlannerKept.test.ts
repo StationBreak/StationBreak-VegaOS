@@ -204,61 +204,7 @@ describe("LineupPlanner kept channels", () => {
     ).toBe(true);
   });
 
-  it("withARankedCatalogKeptOnChannelsCountTowardTheCapAndTheBestRankedStartersStayOn", () => {
-    const keys = keyed(60);
-    const many = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
-    const mine = range(0, 39).map((i) => kept(`m${i}`, 600 + i));
-    // The later the key, the more it fills, so the best-ranked starters are the last eight.
-    const fill = new Map(
-      keys.map((k, i) => [k, QUALIFYING_ITEMS + i] as const),
-    );
-
-    const lineup = plan(mine, many, fill);
-
-    const on = lineup.channels.filter((c) => c.state === "on");
-    expect(on.length).toBe(LineupDefaults.CAP);
-    expect(
-      mine.every((m) =>
-        lineup.channels.some((c) => c === m && c.state === "on"),
-      ),
-    ).toBe(true);
-    // 2 leftovers + 40 kept leave room for 8 starters.
-    const starters = on
-      .filter((c) => c.source.kind === "starter")
-      .map((c) => c.id.value.slice(c.id.value.indexOf(":") + 1));
-    expect(new Set(starters)).toEqual(new Set(keys.slice(-8)));
-  });
-
-  it("withARankedCatalogTheLeftoversChannelsAreExemptFromTheCapAndKeptChannelsAreNeverShelved", () => {
-    const keys = keyed(60);
-    const many = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
-    const mine = range(0, 49).map((i) => kept(`m${i}`, 600 + i));
-
-    const lineup = plan(
-      mine,
-      many,
-      new Map(keys.map((k) => [k, QUALIFYING_ITEMS] as const)),
-    );
-
-    // "kept all On"
-    expect(
-      mine.every((m) =>
-        lineup.channels.some((c) => c === m && c.state === "on"),
-      ),
-    ).toBe(true);
-    expect(
-      lineup.channels.filter(
-        (c) => c.state === "on" && c.source.kind === "starter",
-      ).length,
-    ).toBe(0);
-    expect(channelOf(lineup, "kids-odds").state).toBe("on");
-    expect(channelOf(lineup, "odds").state).toBe("on");
-    expect(lineup.channels.filter((c) => c.state === "on").length).toBe(
-      LineupDefaults.CAP + 2,
-    );
-  });
-
-  it("withARankedCatalogKeptOffChannelsDoNotCount", () => {
+  it("keptOffChannelsDoNotCount", () => {
     const mine = range(0, 9).map((i) => kept(`m${i}`, 600 + i, "userHidden"));
     const keys = keyed(60);
     const many = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
@@ -269,8 +215,9 @@ describe("LineupPlanner kept channels", () => {
       new Map(keys.map((k) => [k, QUALIFYING_ITEMS] as const)),
     );
 
+    // The planner's own picks, and the two leftovers, which cost no seat.
     expect(lineup.channels.filter((c) => c.state === "on").length).toBe(
-      LineupDefaults.CAP,
+      LineupDefaults.PLANNER_PICKS + 2,
     );
     expect(mine.every((m) => lineup.channels.some((c) => c === m))).toBe(true);
   });
@@ -307,12 +254,11 @@ describe("LineupPlanner kept channels", () => {
     const themed: Recipe[] = keys.map((k, i) =>
       copyRecipe(recipeOf(k, 200 + i), { ordering: "curated", theme }),
     );
-    return testCatalog(themed, { selectsByIdentity: true });
+    return testCatalog(themed);
   }
 
-  // The seat rule (#785), a catalog that selects by identity: the kept channels and the leftovers sit on top and cost the
-  // planner no place, so a reset keeps its 48 picks whatever it keeps. (A ranked catalog keeps the cap of 50 with
-  // everything counted: the tests above.)
+  // The seat rule (#785): the kept channels and the leftovers sit on top and cost the planner no place, so a reset keeps
+  // its 48 picks whatever it keeps.
   it("withASelectingCatalogKeptChannelsCostThePlannerNoPlace", () => {
     const keys = keyed(60);
     const mine = range(0, 39).map((i) => kept(`m${i}`, 600 + i));

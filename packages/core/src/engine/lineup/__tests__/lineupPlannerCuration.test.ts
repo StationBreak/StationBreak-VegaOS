@@ -52,7 +52,7 @@ function selecting(
   recipes: readonly Recipe[],
   version = 1,
 ): StarterCatalogView {
-  return testCatalog(recipes, { version, selectsByIdentity: true });
+  return testCatalog(recipes, { version });
 }
 
 const EMPTY_THEME: Theme = {
@@ -85,7 +85,6 @@ const baseRecipes: Recipe[] = [
   recipeOf("dup", 150, { sources: genre("alpha") }),
 ];
 const catalog = selecting(baseRecipes.map(themed));
-const unthemed = testCatalog(baseRecipes);
 
 function fills(extra: Record<string, number> = {}): Map<string, number> {
   const out = new Map<string, number>();
@@ -244,10 +243,6 @@ describe("LineupPlanner curation", () => {
       "odds",
     ]);
     expect(onKeys(selected)).toEqual(all);
-    // An unthemed catalog keeps the ranking: "dup" fills, so it is on, and nothing carries a reason.
-    const ranked = first(library, unthemed);
-    expect(channelOf(ranked, "dup").state).toBe("on");
-    expect(ranked.channels.every((c) => c.shelfReason === null)).toBe(true);
   });
 
   // A themed refresh switches nothing on in the middle of a day (D1, Task 21 fix round 2): the starter it picks is on

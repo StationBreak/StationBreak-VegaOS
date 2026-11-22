@@ -76,7 +76,7 @@ const keys = Array.from(
   (_, i) => `r${String(i).padStart(2, "0")}`,
 );
 const recipes = keys.map((k, i) => themed(recipeOf(k, 110 + i)));
-const catalog = testCatalog(recipes, { selectsByIdentity: true });
+const catalog = testCatalog(recipes);
 const room = LineupDefaults.PLANNER_PICKS;
 
 function library(raised: Record<string, number> = {}): RuleSnapshot {
@@ -354,9 +354,7 @@ describe("LineupPlanner switch-on", () => {
 
   it("anOptInStarterSwitchedOnIsTouchedNeverAdded", () => {
     const optIn = themed(recipeOf("late", 520, { optIn: true }));
-    const withLate = testCatalog([...catalog.recipes, optIn], {
-      selectsByIdentity: true,
-    });
+    const withLate = testCatalog([...catalog.recipes, optIn]);
     const snapshot = libraryOf(
       new Map([...keys, "late"].map((k) => [k, QUALIFYING_ITEMS] as const)),
     );
@@ -408,7 +406,7 @@ describe("LineupPlanner switch-on", () => {
     const switchedOn = edit(first(), on("r50"));
     const withoutIt = testCatalog(
       catalog.recipes.filter((r) => r.key !== "r50"),
-      { selectsByIdentity: true, version: 2 },
+      { version: 2 },
     );
 
     const next = planOf(switchedOn, library(), withoutIt, {

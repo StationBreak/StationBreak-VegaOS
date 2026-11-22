@@ -548,33 +548,6 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     expect(stateOf(again, "late")).toBe("shelf");
   });
 
-  it("newQualifierTurnsOnAtItsNumber", () => {
-    const catalog = testCatalog([...base.recipes, recipeOf("scifi", 330)]);
-    const lineup = firstLineup(catalog, { scifi: QUALIFYING_ITEMS - 1 });
-    expect(stateOf(lineup, "scifi")).toBe("shelf");
-    expect(channelNumber(channelOf(lineup, "scifi"))).toBe(330);
-
-    const next = planOf(lineup, libraryOf(fills({}, catalog)), catalog, {
-      nowMs: 5_000n,
-    });
-    const scifi = channelOf(next, "scifi");
-    expect(scifi.state).toBe("on");
-    expect(channelNumber(scifi)).toBe(330);
-    expect(scifi.onSinceMs).toBe(5_000n);
-    const expected = RecipeResolver.resolve(
-      catalog.recipes[catalog.recipes.length - 1] as Recipe,
-      SERVER,
-      0,
-      NO_NAMES,
-      NO_LIBRARY,
-    );
-    expect(starterOf(scifi).rules).toEqual(expected);
-    // Nothing else moved.
-    expect(next.channels.filter((c) => c.id.value !== scifi.id.value)).toEqual(
-      lineup.channels.filter((c) => c.id.value !== scifi.id.value),
-    );
-  });
-
   // ADR-0026 and Task 6: a shelved studio starter is switched on at 5 (the resolver's floor), whether it was stored
   // at 4 or at 3: never lower than the 4 it said.
   it("aShelvedStudioStarterThatSays4IsSwitchedOnAt5", () => {
@@ -613,31 +586,6 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     }
   });
 
-  it("atCapNewQualifierWaitsOnShelf", () => {
-    // The ranked rule, for a catalog that does not select by identity: it keeps the cap of 50 with the leftovers
-    // counted. The seat rule (`lineupPlannerSeatRule.test.ts`) governs a selecting catalog.
-    // 50 recipes: r00 falls short, the other 49 qualify and 48 of them fit beside the two leftovers channels.
-    const keys = keyed(50);
-    const catalog = testCatalog(keys.map((k, i) => recipeOf(k, 200 + i)));
-    const fill = new Map(
-      keys.map((k, i) => [k, i === 0 ? 1 : QUALIFYING_ITEMS + i] as const),
-    );
-    const lineup = planOf(null, libraryOf(fill), catalog);
-    expect(lineup.channels.filter((c) => c.state === "on").length).toBe(
-      LineupDefaults.CAP,
-    );
-    expect(stateOf(lineup, "r01")).toBe("shelf");
-
-    const next = planOf(
-      lineup,
-      libraryOf(new Map([...fill, ["r00", 500]])),
-      catalog,
-      { nowMs: 9_000n },
-    );
-    expect(stateOf(next, "r00")).toBe("shelf");
-    expect(next).toEqual(lineup);
-  });
-
   it("userHiddenNeverReturns", () => {
     const catalog = testCatalog([...base.recipes, recipeOf("scifi", 330)]);
     let lineup = firstLineup(catalog, { scifi: 0 });
@@ -654,18 +602,6 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     expect(stateOf(next, "alpha")).toBe("userHidden");
     expect(stateOf(next, "scifi")).toBe("userHidden");
     expect(stateOf(next, "odds")).toBe("userHidden");
-  });
-
-  it("channelThatEmptiesStaysOn", () => {
-    const lineup = firstLineup();
-    const next = planOf(
-      lineup,
-      libraryOf(fills({ alpha: 0, bravo: 0 })),
-      base,
-      { nowMs: 9_000n },
-    );
-    expect(stateOf(next, "alpha")).toBe("on");
-    expect(next).toEqual(lineup);
   });
 
   it("channelAddedAfterClockChangeUsesLineupOffset", () => {
@@ -788,7 +724,8 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     // "a new recipe at a free number that fills turns on"
     expect(mars.state).toBe("on");
     expect(channelNumber(mars)).toBe(160);
-    expect(mars.onSinceMs).toBe(9_000n);
+    // from the boundary
+    expect(mars.onSinceMs).toBe(nextDayStart(9_000n));
     expect(nova.source.kind).toBe("starter");
   });
 
@@ -824,7 +761,8 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
     expect(synced.catalogVersion).toBe(2);
     expect(starterOf(channelOf(synced, "alpha")).rules.sources).toEqual(wider);
     expect(stateOf(synced, "mars")).toBe("on");
-    expect(channelOf(synced, "mars").onSinceMs).toBe(10_000n);
+    // from the boundary
+    expect(channelOf(synced, "mars").onSinceMs).toBe(nextDayStart(10_000n));
   });
 
   it("aNewerCatalogCanBeToldNotToWaitForCollections", () => {

@@ -74,9 +74,6 @@ const VERSION = 11;
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
 const YOUNG_BANDS_VERSION = 8;
 
-/** The first catalog version whose starters the planner selects by identity (spec 23). */
-const SELECTS_BY_IDENTITY_FROM = 3;
-
 /** The leftovers recipes. The kids' one, `kids-odds-and-ends`, always ships with a ceiling and is never retired. */
 const LEFTOVERS: readonly LeftoversRecipe[] = [
   createLeftoversRecipe({
@@ -160,7 +157,6 @@ const EVER_KID_SAFE_KEYS: ReadonlySet<string> = new Set([
  */
 export interface StarterCatalogObject extends StarterCatalogView {
   readonly VERSION: number;
-  readonly SELECTS_BY_IDENTITY_FROM: number;
   readonly YOUNG_BANDS_VERSION: number;
   readonly KIDS_KEYS_NOW_FAMILY: ReadonlySet<string>;
   readonly EVER_KID_SAFE_KEYS: ReadonlySet<string>;
@@ -171,10 +167,8 @@ export interface StarterCatalogObject extends StarterCatalogView {
 export const StarterCatalog: StarterCatalogObject = {
   VERSION,
   version: VERSION,
-  SELECTS_BY_IDENTITY_FROM,
   YOUNG_BANDS_VERSION,
   KIDS_KEYS_NOW_FAMILY,
-  selectsByIdentity: VERSION >= SELECTS_BY_IDENTITY_FROM,
   recipes: CATALOG_V3_RECIPES,
   leftovers: LEFTOVERS,
   EVER_KID_SAFE_KEYS,

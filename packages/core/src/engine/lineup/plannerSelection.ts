@@ -28,23 +28,21 @@ import { copyRules, type Planning } from "./planning";
 import type { Recipe } from "./recipe";
 
 /**
- * The planner's selection by identity for a catalog that `selectsByIdentity` (spec 23, F7): which starters are
- * candidates, which are pinned, how much room there is, and what the result does to each channel. `LineupPlanner`
- * calls it in place of its ranking. Channel IDs key the maps and sets here by their text (`ChannelId.value`).
+ * The planner's selection by identity (spec 23, F7): which starters are candidates, which are pinned, how much room
+ * there is, and what the result does to each channel. `LineupPlanner` calls it. Channel IDs key the maps and sets here by their text (`ChannelId.value`).
  */
 
 /**
- * How a refresh decides which starters are on, all by the one flag of `p`'s catalog, `selectsByIdentity`: with a
- * catalog that selects, `select` once the lineup is on it, and `hold` (nothing switches on or off; the on-set stays as
- * it is) while it waits for a collection pass over a lineup on an older catalog, whether that one selected or ranked.
- * With a catalog that ranks, `rank` (switch-ons only), waiting or not.
+ * How a refresh decides which starters are on: `select` once the lineup is on the planner's catalog, and `hold` (nothing
+ * switches on or off; the on-set stays as it is) while a newer catalog waits for a collection pass over a lineup on an
+ * older one.
  *
- * Hold, not rank, while a selecting catalog waits over a ranked lineup (the swap from catalog 2 to 3): a ranked
- * switch-on would resolve the newer catalog's programmed recipe and put it on the air at once, a mid-day change of the
- * curated on-set before the swap, and the swap's inference of the viewer's choices (A7) reads the lineup as catalog 2
- * left it.
+ * Hold, not a switch-on, over a lineup the older ranked planner left (the swap from catalog 2 to 3): a switch-on would
+ * resolve the newer catalog's programmed recipe and put it on the air at once, a mid-day change of the curated on-set
+ * before the swap, and the swap's inference of the viewer's choices (A7) reads the lineup as catalog 2 left it. A seat
+ * freed during hold is filled at the swap.
  */
-export type SelectionMode = "select" | "hold" | "rank";
+export type SelectionMode = "select" | "hold";
 
 /**
  * The first choice: `on` holds the IDs (their text) switched on; `shelf` the reason of every recipe left off, by ID
@@ -188,9 +186,7 @@ function recipeOfStarter(p: Planning, channel: LineupChannel): Recipe {
 
 function modeOf(current: Lineup, p: Planning, newer: boolean): SelectionMode {
   const waiting = p.catalog.version > current.catalogVersion && !newer;
-  if (!p.catalog.selectsByIdentity) return "rank";
-  if (waiting) return "hold";
-  return "select";
+  return waiting ? "hold" : "select";
 }
 
 function onValues(selected: Selected): Set<string> {

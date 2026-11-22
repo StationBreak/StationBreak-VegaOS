@@ -122,7 +122,7 @@ function v3(change: (recipe: Recipe) => Recipe = (r) => r): StarterCatalogView {
         ),
       ),
     ),
-    { version: 3, selectsByIdentity: true },
+    { version: 3 },
   );
 }
 
@@ -197,7 +197,7 @@ function spreadCatalog(version: number): StarterCatalogView {
         : [];
     return themed(copyRecipe(r, { sources: [...r.sources, ...studios] }));
   });
-  return testCatalog(recipes, { version, selectsByIdentity: true });
+  return testCatalog(recipes, { version });
 }
 
 // A starter's rules (and previous rules) as an older app wrote them, at `version`.
@@ -496,7 +496,7 @@ describe("LineupPlanner migration", () => {
           recipeOf("foxtrot", 130, { sources: [genreSource("foxtrot new")] }),
         ),
       ],
-      { version: 3, selectsByIdentity: true },
+      { version: 3 },
     );
     const library = libraryOf(plus(fills, ["foxtrot new", QUALIFYING_ITEMS]));
 
@@ -629,7 +629,7 @@ describe("LineupPlanner migration", () => {
     const lineup = before(withFoxtrot);
     const catalog = testCatalog(
       [...v3().recipes, themed(recipeOf("foxtrot", 130))],
-      { version: 3, selectsByIdentity: true },
+      { version: 3 },
     );
     // An incremental sync: foxtrot fills now, charlie is empty.
     const incremental = libraryOf(
