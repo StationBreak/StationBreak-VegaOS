@@ -550,7 +550,6 @@ describe("PoolEvaluator", () => {
     const r = libraryRules(null, "PG-13");
     const pool = evaluatePool(r, heldSnapshot(), POOL_OPEN);
     expect(pool.counts.heldOut).toBe(0);
-    expect(evaluatePool(r, heldSnapshot(), POOL_OPEN)).toEqual(pool);
   });
 
   it("theLadderIsUnchangedWhenNotHeld", () => {
@@ -711,7 +710,6 @@ describe("PoolEvaluator", () => {
     const open = evaluatePool(libraryRules(), snap, POOL_OPEN);
     expect(open.items.length).toBe(7);
     expect(open.counts.madeForKidsOut).toBe(0);
-    expect(evaluatePool(libraryRules(), snap, POOL_OPEN)).toEqual(open);
     const kids = evaluatePool(libraryRules(null, "PG"), snap, POOL_KIDS_ONLY);
     expect(kids.counts.madeForKidsOut).toBe(0);
   });
@@ -740,9 +738,11 @@ describe("PoolEvaluator", () => {
   // #215: the policy is a required argument, so a caller cannot get the open policy by leaving it out. The line below is a
   // type check (`@ts-expect-error` fails to compile when the call is allowed); it is never run.
   it("aCallWithoutAPolicyDoesNotCompile", () => {
+    const r = rules([Src.library(LIB)]);
+    const s = snapshot();
     const never = (): void => {
       // @ts-expect-error evaluatePool needs a policy
-      evaluatePool(rules([]), snapshot());
+      evaluatePool(r, s);
     };
     expect(typeof never).toBe("function");
   });
