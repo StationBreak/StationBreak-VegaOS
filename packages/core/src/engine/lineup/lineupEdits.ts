@@ -6,6 +6,7 @@ import { isKidChannel } from "./kidStatus";
 import {
   canHoldAddedMark,
   channelNumber,
+  copyLineupChannel,
   createLineup,
   createLineupChannel,
   customSource,
@@ -241,12 +242,7 @@ function sameId(a: ChannelId, b: ChannelId): boolean {
   return a.value === b.value;
 }
 
-function copyChannel(
-  channel: LineupChannel,
-  changes: Partial<LineupChannel>,
-): LineupChannel {
-  return createLineupChannel({ ...channel, ...changes });
-}
+const copyChannel = copyLineupChannel;
 
 function copyLineup(lineup: Lineup, changes: Partial<Lineup>): Lineup {
   return createLineup({ ...lineup, ...changes });

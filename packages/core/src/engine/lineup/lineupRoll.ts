@@ -6,6 +6,7 @@ import { schedulerSettingsFromRules } from "../schedulerSettingsFromRules";
 import { valueEquals } from "../valueEquals";
 import {
   createLineup,
+  copyLineupChannel,
   createLineupChannel,
   starterSource,
   starterWithoutPrevious,
@@ -99,7 +100,7 @@ function isPast(channel: LineupChannel, nowMs: bigint): boolean {
 // on-air starter sets): the viewer's mark goes down to "touched".
 function lowered(channel: LineupChannel): LineupChannel {
   return channel.state === "userHidden" && channel.viewerChoice === "added"
-    ? createLineupChannel({ ...channel, viewerChoice: "touched" })
+    ? copyLineupChannel(channel, { viewerChoice: "touched" })
     : channel;
 }
 

@@ -434,6 +434,10 @@ describe("LineupPlanner curation", () => {
       staying(next, k),
     );
     expect(stay).toEqual(["tots", "bravo", "charlie", "delta", "echo"]);
+    expect(
+      next.channels.every((c) => c.shelfReason === null || c.state === "shelf"),
+    ).toBe(true);
+    // And none is leaving.
     expect(next.channels.filter((c) => c.leavesAtMs !== null)).toEqual([]);
   });
 

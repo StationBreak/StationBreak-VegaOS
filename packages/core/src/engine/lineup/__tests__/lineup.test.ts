@@ -5,6 +5,7 @@ import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
 import { idOf } from "../../../testing/snapshots";
 import {
   channelNumber,
+  copyLineupChannel,
   createLineup,
   createLineupChannel,
   leftoversSource,
@@ -223,5 +224,93 @@ describe("Lineup", () => {
   it("lineupIdsAreStarterAndLeftoversKeys", () => {
     expect(LineupIds.starter("alpha")).toEqual(channelId("starter:alpha"));
     expect(LineupIds.leftovers("odds")).toEqual(channelId("leftovers:odds"));
+  });
+
+  // The `chosenByViewer` shorthand is the flag of `viewerChoice`: given beside it, the two must agree.
+  it("chosenByViewerBesideAContradictingViewerChoiceIsRefused", () => {
+    const input = {
+      id: channelId("leftovers:odds"),
+      defaultNumber: 1,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on" as const,
+      source: leftoversSource({ recipeKey: "odds", maxRating: null }),
+      onSinceMs: 0n,
+    };
+    expect(() =>
+      createLineupChannel({
+        ...input,
+        viewerChoice: "none",
+        chosenByViewer: true,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createLineupChannel({
+        ...input,
+        viewerChoice: "touched",
+        chosenByViewer: false,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createLineupChannel({
+        ...input,
+        viewerChoice: "added",
+        chosenByViewer: false,
+      }),
+    ).toThrow(RangeError);
+    // Agreeing, or alone, they are fine.
+    for (const given of [
+      { viewerChoice: "none", chosenByViewer: false },
+      { viewerChoice: "touched", chosenByViewer: true },
+      { viewerChoice: "added", chosenByViewer: true },
+      { chosenByViewer: true },
+      { chosenByViewer: false },
+      { viewerChoice: "added" },
+    ] as const) {
+      const made = createLineupChannel({ ...input, ...given });
+      expect(made.chosenByViewer).toBe(made.viewerChoice !== "none");
+    }
+    expect(
+      createLineupChannel({ ...input, chosenByViewer: true }).viewerChoice,
+    ).toBe("touched");
+  });
+
+  // A copy with a `chosenByViewer` change is never ignored: it becomes the matching `viewerChoice`.
+  it("aCopyWithAChosenByViewerChangeChangesTheViewerChoice", () => {
+    const none = channel("leftovers:odds", 1);
+    const touched = copyLineupChannel(none, { viewerChoice: "touched" });
+    const added = copyLineupChannel(none, { viewerChoice: "added" });
+    expect(touched.chosenByViewer).toBe(true);
+
+    expect(
+      copyLineupChannel(touched, { chosenByViewer: false }).viewerChoice,
+    ).toBe("none");
+    expect(
+      copyLineupChannel(added, { chosenByViewer: false }).viewerChoice,
+    ).toBe("none");
+    expect(copyLineupChannel(none, { chosenByViewer: true }).viewerChoice).toBe(
+      "touched",
+    );
+    // At least touched: a mark that is already higher stays.
+    expect(
+      copyLineupChannel(added, { chosenByViewer: true }).viewerChoice,
+    ).toBe("added");
+    // A change of the mark itself, and of anything else, keeps the flag in step.
+    expect(
+      copyLineupChannel(touched, { viewerChoice: "added" }).chosenByViewer,
+    ).toBe(true);
+    expect(
+      copyLineupChannel(touched, { viewerChoice: "none" }).chosenByViewer,
+    ).toBe(false);
+    expect(copyLineupChannel(touched, { state: "shelf" }).viewerChoice).toBe(
+      "touched",
+    );
+    // Both given and contradicting is refused here too.
+    expect(() =>
+      copyLineupChannel(touched, {
+        viewerChoice: "none",
+        chosenByViewer: true,
+      }),
+    ).toThrow(RangeError);
   });
 });

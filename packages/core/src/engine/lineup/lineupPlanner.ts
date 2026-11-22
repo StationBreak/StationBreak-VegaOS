@@ -7,6 +7,7 @@ import type {
 import type { ChannelRules } from "../../rules/types";
 import {
   createLineup,
+  copyLineupChannel,
   createLineupChannel,
   channelNumber,
   customSource,
@@ -324,8 +325,7 @@ function refreshedChannel(
         if (newer) {
           // A custom channel has no day to leave on and no shelf reason. It keeps the rules of today, so a change
           // still waiting for its boundary is not applied to a channel that is frozen.
-          return createLineupChannel({
-            ...channel,
+          return copyLineupChannel(channel, {
             source: customSource(rulesFor(source, p.nowMs)),
             // A custom channel cannot hold the added mark (`canHoldAddedMark`).
             viewerChoice: minViewerChoice(channel.viewerChoice, "touched"),
@@ -522,7 +522,7 @@ function withInferredChoices(lineup: Lineup, p: Planning): Lineup {
     const isChosen =
       unedited && channel.state === "on" && !top.has(channel.id.value);
     return isChosen && !channel.chosenByViewer
-      ? createLineupChannel({ ...channel, viewerChoice: "touched" })
+      ? copyLineupChannel(channel, { viewerChoice: "touched" })
       : channel;
   });
   return createLineup({ ...lineup, channels, viewerChoicesKnown: true });

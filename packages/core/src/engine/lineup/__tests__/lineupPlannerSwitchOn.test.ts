@@ -148,7 +148,7 @@ function dayTwoWithThreeHidden(): Lineup {
 }
 
 describe("LineupPlanner switch-on", () => {
-  // On main (and the planner before this change) the three hidden picks switched back on are ranked pins in the top.
+  // The three hidden picks switched back on after the boundary add three channels and shelve no pick.
   it("hiddenFormerPicksSwitchedOnAfterTheBoundaryAddChannelsAndShelveNoPick", () => {
     let lineup = dayTwoWithThreeHidden();
     const before = starters(lineup, dayTwoNoon).length;
@@ -491,7 +491,7 @@ describe("LineupPlanner switch-on", () => {
     return applied(lineup, change, noon, boundary, plainCatalog);
   }
 
-  // FAILS BEFORE THE FIX: with no basis the same-day switch-on read as an addition.
+  // With no basis the same-day switch-on is still an undo, not an addition.
   it("aNonCuratedPickSwitchedOffAndBackOnTheSameDayIsNotAnAddition", () => {
     const lineup = plainLineup(
       plainStarter("a", 110),
@@ -507,7 +507,7 @@ describe("LineupPlanner switch-on", () => {
     expect(choiceOf(back, "a")).toBe("touched");
   });
 
-  // FAILS BEFORE THE FIX: the lowering waited for a basis whose boundary had passed.
+  // The lowering does not wait for a basis whose boundary has passed.
   it("aHiddenAddedChannelIsLoweredAtTheBoundaryWithNoBasisRecorded", () => {
     const leaving = plainLineup(
       plainStarter("a", 110, "on", boundary),

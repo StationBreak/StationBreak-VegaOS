@@ -196,8 +196,10 @@ export interface CurationBasis {
  * planner had not picked, and the viewer's channels that add take no planner seat. The `onSinceMs` of a Shelf starter can
  * also mean "when the planner unpicked it" (a pick for the next boundary it took back: the time of the plan, never
  * ahead), as opposed to the time ahead of a viewer's switch-off of one waiting to start. `leavesAtMs` is when an
- * untouched starter the planner dropped goes to the shelf, and `shelfReason` why it is there (starters only). Build one
- * with `createLineupChannel`, which holds the Kotlin `init` check.
+ * untouched starter the planner dropped goes to the shelf, and `shelfReason` why it is there (starters only). On a
+ * `userHidden` starter that was on the air, `leavesAtMs` is an edit marker, not a departure: the boundary the viewer's
+ * switch-off took effect at, which tells a switch-on before it to be an undo and which `rolled` clears and lowers an
+ * "added" mark at. Build one with `createLineupChannel`, which holds the Kotlin `init` check.
  */
 export interface LineupChannel {
   readonly id: ChannelId;
@@ -268,14 +270,22 @@ export type LineupChannelInput = Omit<
 };
 
 /**
- * The channel of `input`. Throws `RangeError` where the Kotlin `init` block's `require` fails. A Kotlin `copy(...)` is
- * `createLineupChannel({ ...channel, ... })`.
+ * The channel of `input`. Throws `RangeError` where the Kotlin `init` block's `require` fails, and when `chosenByViewer`
+ * and `viewerChoice` are both given and disagree. A Kotlin `copy(...)` is `copyLineupChannel`: spreading a channel into
+ * `createLineupChannel` carries its `chosenByViewer` along, which would contradict a changed `viewerChoice`.
  */
 export function createLineupChannel(input: LineupChannelInput): LineupChannel {
   const leavesAtMs = input.leavesAtMs ?? null;
   const shelfReason = input.shelfReason ?? null;
   const viewerChoice: ViewerChoice =
     input.viewerChoice ?? (input.chosenByViewer === true ? "touched" : "none");
+  // The shorthand is the flag of the mark: given beside it, the two must agree, never one silently winning.
+  if (
+    input.chosenByViewer !== undefined &&
+    input.chosenByViewer !== (viewerChoice !== "none")
+  ) {
+    throw new RangeError("chosenByViewer contradicts viewerChoice");
+  }
   if (!(
     input.source.kind === "starter" ||
     (leavesAtMs === null && shelfReason === null)
@@ -297,6 +307,36 @@ export function createLineupChannel(input: LineupChannelInput): LineupChannel {
     leavesAtMs,
     shelfReason,
   };
+}
+
+/**
+ * The Kotlin `LineupChannel.copy`: `channel` with `changes`, checked again. A `chosenByViewer` change is never ignored:
+ * `false` is `viewerChoice` "none", `true` is at least "touched" (a higher mark stays). A change of `viewerChoice` wins
+ * over the flag the channel carries; both given and contradicting is refused.
+ */
+export function copyLineupChannel(
+  channel: LineupChannel,
+  changes: Partial<LineupChannelInput>,
+): LineupChannel {
+  const { chosenByViewer: flag, ...rest } = changes;
+  const given = changes.viewerChoice;
+  if (
+    given !== undefined &&
+    flag !== undefined &&
+    flag !== (given !== "none")
+  ) {
+    throw new RangeError("chosenByViewer contradicts viewerChoice");
+  }
+  let viewerChoice = given ?? channel.viewerChoice;
+  if (given === undefined && flag !== undefined) {
+    viewerChoice = flag ? maxViewerChoice(viewerChoice, "touched") : "none";
+  }
+  return createLineupChannel({
+    ...channel,
+    ...rest,
+    viewerChoice,
+    chosenByViewer: viewerChoice !== "none",
+  });
 }
 
 /** The number the channel is shown at, or null while it has none (it waits on the shelf for the user). */

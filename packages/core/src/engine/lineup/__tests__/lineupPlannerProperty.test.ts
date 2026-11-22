@@ -175,8 +175,6 @@ function sourceChange(gen: SeededGen, source: ChannelSource): ChannelSource {
   return source;
 }
 
-// The viewer's own edits, through the real edit code, so `chosenByViewer` pins occur: a switch-on of a shelved or hidden
-// starter (an opt-in one, confirmed, now and then), a switch-off and a renumber. A refused edit changes nothing.
 // The edit the viewer makes to `channel`, if any: an unedited starter is switched on (shelved or hidden), off or
 // renumbered, now and then.
 function viewerEditOf(
@@ -202,6 +200,8 @@ function viewerEditOf(
   return null;
 }
 
+// The viewer's own edits, through the real edit code, so `chosenByViewer` pins occur: a switch-on of a shelved or hidden
+// starter (an opt-in one, confirmed, now and then), a switch-off and a renumber. A refused edit changes nothing.
 function viewerEdits(
   gen: SeededGen,
   lineup: Lineup,

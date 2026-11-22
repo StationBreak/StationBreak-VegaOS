@@ -128,7 +128,7 @@ function copyStarter(
   return starterSource({ ...source, ...changes });
 }
 
-// Today's catalog's starters: far more than the keeper bound.
+// Today's catalog's starters (asserted below to exceed the keeper bound).
 const VIEWER_ON = StarterCatalog.recipes.length;
 
 describe("BoundaryRules", () => {
@@ -298,6 +298,8 @@ describe("BoundaryRules", () => {
     });
     const starters = allOn.channels.filter((c) => c.source.kind === "starter");
     expect(starters.filter((c) => c.state === "on").length).toBe(VIEWER_ON);
+    // The test needs far more starters on than the keeper bound, or it proves nothing.
+    expect(VIEWER_ON).toBeGreaterThan(LineupDefaults.KEEPER_COPIES);
     const numberOf = (c: LineupChannel): number =>
       (c.numberOverride ?? c.defaultNumber) as number;
     const lowest = new Set(
