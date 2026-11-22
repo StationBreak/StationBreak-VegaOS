@@ -440,6 +440,11 @@ describe("LineupPlanner migration", () => {
         StarterCatalog.retiredKeys.has(key)
       ) {
         expect(now.source).toEqual(customSource(old.source.rules));
+        // The kids-only hold is read from the ID's key, so it survives (#1044).
+        expect(isKidChannel(now)).toBe(isKidChannel(old));
+        expect(basePolicyOf(now).kind === "kidsOnly").toBe(
+          basePolicyOf(old).kind === "kidsOnly",
+        );
         retiredSeen.add(key);
         continue;
       }
@@ -1019,7 +1024,7 @@ describe("LineupPlanner migration", () => {
   });
 
   // Catalog 9 retires Lights Out and Tall Tales Club (#995). The planner turns a stored copy into a keyless custom channel
-  // on its number; the result must still be a kid channel (a deliberate divergence from the reference, see kidStatus.ts).
+  // on its number; the result must still be a kid channel, by the key in its ID (reference #1049, #1044).
   it("aMigratedRetiredKidChannelKeepsItsKidHold", () => {
     const lineup = before(real2, realLibrary());
     for (const [key, shipped] of [
