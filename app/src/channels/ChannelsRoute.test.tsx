@@ -72,6 +72,60 @@ describe("ChannelsRoute opening read", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it("a read that fails is the same as one that takes too long: nothing is stored, and the banner says the old choices still apply", async () => {
+    const write = jest.fn(() => Promise.resolve(true));
+    open({
+      read: () => Promise.reject(new Error("synthetic")),
+      write,
+      forget: () => Promise.resolve(true),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      mockScreen?.onSave(ON);
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(write).not.toHaveBeenCalled();
+    // The refused change is told as not stored, and the banner keeps saying why (it is not replaced by the plain one).
+    expect(JSON.stringify(tree?.toJSON())).toContain("still apply");
+  });
+
+  it("the screen is not up until the read has answered, so nothing can be saved before it", async () => {
+    open({
+      read: () => new Promise<ViewerChoices>(() => undefined),
+      write: () => Promise.resolve(true),
+      forget: () => Promise.resolve(true),
+    });
+    expect(mockScreen).toBeNull();
+    expect(JSON.stringify(tree?.toJSON())).toContain("Loading channels");
+  });
+
+  it("a refusal does not outlive the opening: the next opening, with a good read, stores", async () => {
+    const write = jest.fn(() => Promise.resolve(true));
+    const keeper = (read: () => Promise<ViewerChoices>): ChoicesKeeper => ({
+      read,
+      write,
+      forget: () => Promise.resolve(true),
+    });
+    open(keeper(() => Promise.reject(new Error("synthetic"))));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(keeper(() => Promise.resolve([])));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(JSON.stringify(tree?.toJSON())).not.toContain("could not be saved");
+    await act(async () => {
+      mockScreen?.onSave(ON);
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
   it("a read that returns opens on what is stored, with no warning, and stores a change", async () => {
     const write = jest.fn(() => Promise.resolve(true));
     open({

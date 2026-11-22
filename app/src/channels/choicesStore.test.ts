@@ -104,10 +104,20 @@ describe("ChoicesStore", () => {
     expect(await new ChoicesStore(memory).read(SERVER, USER)).toEqual([]);
   });
 
-  it("reads no choices when the read fails", async () => {
+  // A failed read is not "nothing stored": a save made on it would overwrite a record that is only unreadable (#119).
+  it("rejects when the read fails, rather than reading none", async () => {
     const memory = new MemoryStore();
     memory.failGet = true;
-    expect(await new ChoicesStore(memory).read(SERVER, USER)).toEqual([]);
+    await expect(new ChoicesStore(memory).read(SERVER, USER)).rejects.toThrow();
+  });
+
+  it("keeps one key per account: no pair of planner IDs shares a key, and a joined or shifted ID is refused", () => {
+    const a = "0".repeat(32);
+    const b = "1".repeat(32);
+    expect(choicesKey(a, b)).not.toBe(choicesKey(b, a));
+    // The separator is not a hex digit and each ID is exactly 32 of them: no ID can borrow from its neighbour.
+    expect(choicesKey(`${a}.${"0".repeat(31)}`, b)).toBeNull();
+    expect(choicesKey(a.slice(1), `0.${b}`.slice(0, 32))).toBeNull();
   });
 
   it("says a failed write failed, and keeps what was there", async () => {

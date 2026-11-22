@@ -40,15 +40,15 @@ export function choicesKey(server: string, user: string): string | null {
 export class ChoicesStore {
   constructor(private readonly store: KeyValueStore = DEVICE_STORE) {}
 
-  /** The stored choices, or none when there are none, the read fails or the text does not decode. Never throws. */
+  /**
+   * The stored choices: none when there are none or the text does not decode (a record that is not there, or damaged). A
+   * read the store FAILS is a rejection, not "none": what is stored is then unknown, and a save would overwrite it
+   * (#119). Callers that can take no choices (the plan) catch it; the Channels screen refuses to store instead.
+   */
   async read(server: string, user: string): Promise<ViewerChoices> {
     const key = choicesKey(server, user);
     if (key === null) return [];
-    try {
-      return decodeChoices(await this.store.getItem(key));
-    } catch {
-      return [];
-    }
+    return decodeChoices(await this.store.getItem(key));
   }
 
   /** Stores `choices`; false when they cannot be encoded or the write fails. Never throws. */

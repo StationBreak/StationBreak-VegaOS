@@ -83,20 +83,15 @@ function limited(
 }
 
 /**
- * The keeper's stored choices, or null when the read takes longer than a store call may. A null read is not "nothing
- * stored": the record may be intact but slow, so it must never be the base of a save that overwrites it.
+ * The keeper's stored choices, or null when the read takes longer than a store call may, rejects or throws. Only a read
+ * that succeeded is a list (an empty one is "nothing stored"). A null read is not "nothing stored": the record may be
+ * intact but unreadable or slow, so it must never be the base of a save that overwrites it (see `refuseToStore`).
  */
 export function readLimited(
   keeper: ChoicesKeeper,
 ): Promise<ViewerChoices | null> {
-  let read: Promise<ViewerChoices | null>;
-  try {
-    read = keeper.read();
-  } catch {
-    read = Promise.resolve([]);
-  }
   return timeLimited(
-    read.catch(() => [] as ViewerChoices),
+    Promise.resolve().then(() => keeper.read()),
     null,
   );
 }
@@ -108,17 +103,23 @@ export function readLimited(
 export function readForPlan(
   read: () => Promise<ViewerChoices>,
 ): Promise<ViewerChoices> {
-  return choicesSettled().then(() => timeLimited(read(), [] as ViewerChoices));
+  return choicesSettled().then(() =>
+    timeLimited(Promise.resolve().then(read), [] as ViewerChoices),
+  );
 }
 
 // Stores `change` once everything handed in before it has finished. The result is the change's own, for the writer that
-// handed it in; a stalled call's late settle repairs the record.
-function runChange(change: Change): Promise<boolean> {
+// handed it in; a stalled call's late settle repairs the record. A call that throws at once counts as a failed one, and
+// never leaves the queue rejected (every later change would be skipped). A repair that finds its record gone (the latest
+// change is stored and nothing is outstanding) or taken over by a newer change does nothing: storing it would put an
+// older change over a newer one.
+function runChange(change: Change, isRepair = false): Promise<boolean> {
   const key = recordOf(change.keeper);
   const next = lastQueue.then(() => {
     const state = records.get(key);
+    if (isRepair && state?.latest !== change) return true;
     return limited(
-      change.call(change.keeper),
+      Promise.resolve().then(() => change.call(change.keeper)),
       () => {
         if (state !== undefined) state.stalled += 1;
       },
@@ -146,7 +147,7 @@ function runChange(change: Change): Promise<boolean> {
 function repair(latest: Change): void {
   const key = recordOf(latest.keeper);
   const attempt = (retries: number): void => {
-    runChange(latest)
+    runChange(latest, true)
       .then((ok) => {
         if (ok || records.get(key)?.latest !== latest) return;
         if (retries > 0) attempt(retries - 1);
@@ -164,6 +165,11 @@ function repair(latest: Change): void {
  */
 export function choicesSettled(): Promise<void> {
   return lastQueue;
+}
+
+/** @internal How many records the writer is tracking, for tests. */
+export function trackedRecords(): number {
+  return records.size;
 }
 
 export class ChoicesWriter {

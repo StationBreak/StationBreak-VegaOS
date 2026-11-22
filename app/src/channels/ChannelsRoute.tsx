@@ -43,10 +43,18 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const latest = useRef<ViewerChoices>([]);
   const changed = useRef(false);
   const watchId = useRef<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing is written
+  // over it ("unread"). Null while all is well.
+  const [failed, setFailed] = useState<"save" | "unread" | null>(null);
 
   // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
   const opening = useRef(props.store);
+  // Made before the read, so the read's answer can always reach it; a new one for every opening of the screen.
+  const writer = useRef<ChoicesWriter | null>(null);
+  writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
+    setFailed((was) => (was === "unread" ? was : "save")),
+  );
+
   useEffect(() => {
     let live = true;
     const keeper = opening.current;
@@ -62,7 +70,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         // overwrite the record) and says so.
         if (stored === null) {
           writer.current?.refuseToStore();
-          setFailed(true);
+          setFailed("unread");
         }
         const choices = stored ?? [];
         latest.current = choices;
@@ -81,11 +89,6 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       boundaryMs: run.boundaryMs,
     }),
     [run],
-  );
-
-  const writer = useRef<ChoicesWriter | null>(null);
-  writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
-    setFailed(true),
   );
 
   const onSave = useCallback((choices: ViewerChoices) => {
@@ -139,9 +142,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         onWatch={onWatch}
         onClose={onClose}
       />
-      {failed && (
+      {failed !== null && (
         <Text style={styles.warning}>
-          Your channel changes could not be saved on this TV.
+          {failed === "unread"
+            ? "Your channel changes could not be saved on this TV: the choices saved before could not be read, so they still apply when the app restarts."
+            : "Your channel changes could not be saved on this TV."}
         </Text>
       )}
     </View>
