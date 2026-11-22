@@ -511,6 +511,10 @@ describe("the copy", () => {
       "Fits, but stronger channels filled the lineup",
     );
     expect(shelfText("optIn")).toBe("Only on if you switch it on");
+    // The Fire's line (channels_shelf_no_number): a starter with no free number has no room to air.
+    expect(shelfText("noNumber")).toBe(
+      "There is no free channel number for this channel",
+    );
     expect(shelfText("nope")).toBe("");
     expect(shelfText(null)).toBe("");
   });
