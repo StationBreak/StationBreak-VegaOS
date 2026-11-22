@@ -8,10 +8,11 @@ import {
   dayStartOf,
   libraryOf,
   planOf,
+  starterOf,
   withChannel,
 } from "../../../testing/plannerFixtures";
-import { LineupIds, type Lineup } from "../lineup";
-import { LineupEdits, setNumberEdit } from "../lineupEdits";
+import { LineupIds, starterSource, type Lineup } from "../lineup";
+import { LineupEdits, setNumberEdit, switchOnEdit } from "../lineupEdits";
 import { rolled } from "../lineupRoll";
 
 // Ported from LineupPlannerSeasonTest.kt. Catalog 12's date gating (#592): a seasonal channel is a candidate only on the
@@ -151,6 +152,51 @@ describe("LineupPlanner seasons", () => {
     expect(isOn(inSeason, "tinsel")).toBe(true);
     expect(isOn(plan(null, 2027, 11, 21, -300), "tinsel")).toBe(false);
     expect(inSeason.utcOffsetMinutes).toBe(-300);
+  });
+
+  // A viewer's explicit switch-on ("added") and an edited starter are not under the gate (ADR-0031).
+  it("aSeasonalChannelTheViewerSwitchedOnOutOfSeasonStaysOn", () => {
+    let lineup = plan(null, 2027, 7, 15);
+    expect(isOn(lineup, "tinsel")).toBe(false);
+    const id = LineupIds.starter("tinsel");
+    const noon = dayStartOf(2027, 7, 15) + 6n * 3_600_000n;
+    const edited = LineupEdits.apply(
+      lineup,
+      switchOnEdit(id),
+      noon,
+      dayStartOf(2027, 7, 16),
+      catalog,
+    );
+    if (edited.kind !== "applied") throw new Error("refused");
+    lineup = edited.lineup;
+    expect(channelOf(lineup, "tinsel").viewerChoice).toBe("added");
+    lineup = plan(lineup, 2027, 8, 20);
+    expect(isOn(lineup, "tinsel")).toBe(true);
+    expect(channelOf(lineup, "tinsel").leavesAtMs).toBeNull();
+  });
+
+  it("anEditedSeasonalStarterIsNeverGated", () => {
+    let lineup = plan(null, 2027, 12, 10);
+    lineup = withChannel(lineup, "tinsel", (c) =>
+      copyChannel(c, {
+        source: starterSource({ ...starterOf(c), edited: true }),
+      }),
+    );
+    lineup = plan(lineup, 2028, 7, 4);
+    expect(isOn(lineup, "tinsel")).toBe(true);
+    expect(channelOf(lineup, "tinsel").leavesAtMs).toBeNull();
+  });
+
+  it("aViewersOwnSwitchOffOfASeasonalChannelIsNotReEnabledInSeason", () => {
+    // The viewer switched it off (a shelf starter they touched, with no planner reason): in season the planner does not
+    // bring it back, as it does one it shelved itself.
+    let lineup = plan(null, 2027, 7, 15);
+    lineup = withChannel(lineup, "tinsel", (c) =>
+      copyChannel(c, { viewerChoice: "touched", shelfReason: null }),
+    );
+    lineup = plan(lineup, 2027, 12, 2);
+    expect(channelOf(lineup, "tinsel").state).toBe("shelf");
+    expect(channelOf(lineup, "tinsel").leavesAtMs).toBeNull();
   });
 
   it("aRenumberedSeasonalChannelIsStillGatedAndComesBack", () => {

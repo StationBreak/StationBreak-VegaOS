@@ -83,7 +83,7 @@ const VERSION = 12;
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
 const YOUNG_BANDS_VERSION = 8;
 
-/** The catalog that switched on the seasonal band: a lineup from before it has its seasonal channels moved. */
+/** The catalog that switched on the seasonal band. Reserved for the deferred `CatalogRenumbering` (issue #222): nothing reads it yet. */
 const SEASONAL_VERSION = 12;
 
 /** The leftovers recipes. The kids' one, `kids-odds-and-ends`, always ships with a ceiling and is never retired. */

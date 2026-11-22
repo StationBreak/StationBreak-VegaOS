@@ -335,9 +335,9 @@ describe("CatalogManifest", () => {
         "directors-chair",
       ]),
     );
-    for (const n of [44, 72, 80, 368, 508, 532]) {
-      expect(StarterCatalog.retiredNumbers.has(n)).toBe(true);
-    }
+    expect(StarterCatalog.retiredNumbers).toEqual(
+      new Set([44, 72, 80, 182, 340, 368, 508, 532]),
+    );
     expect(new Set([...cut].map((k) => v9.get(k)?.number))).toEqual(
       new Set([80, 508, 532]),
     );

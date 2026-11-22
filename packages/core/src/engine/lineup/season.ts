@@ -72,11 +72,16 @@ export const SEASON_NAME: Readonly<Record<Season, string>> = {
   halloween: "Halloween",
 };
 
+// Every season has its window, so a new season is a compile error here until it has one. Each window goes through
+// `createSeasonWindow`, so a shipped window that wraps the year or names a day the month lacks fails at load.
+const WINDOWS: Readonly<Record<Season, SeasonWindow>> = {
+  christmas: createSeasonWindow(LineupDefaults.CHRISTMAS_SEASON),
+  halloween: createSeasonWindow(LineupDefaults.HALLOWEEN_SEASON),
+};
+
 /** The window of `season`. */
 export function seasonWindowOf(season: Season): SeasonWindow {
-  return season === "christmas"
-    ? LineupDefaults.CHRISTMAS_SEASON
-    : LineupDefaults.HALLOWEEN_SEASON;
+  return WINDOWS[season];
 }
 
 const MS_PER_MINUTE = 60_000n;

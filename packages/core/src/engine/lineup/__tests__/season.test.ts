@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { dayStartOf, epochDay } from "../../../testing/plannerFixtures";
 import { recipeOf } from "../../../testing/catalogFixtures";
+import { LineupDefaults } from "../lineupDefaults";
 import { StarterCatalog } from "../starterCatalog";
 import {
   SEASONS,
   createSeasonWindow,
   monthAndDayOf,
   seasonContains,
+  seasonWindowOf,
   type Season,
 } from "../season";
 
@@ -88,6 +90,25 @@ describe("Season", () => {
     expect(w(2, 30, 3, 2)).toThrow(RangeError);
     expect(w(4, 1, 4, 31)).toThrow(RangeError);
     expect(w(2, 29, 3, 1)).not.toThrow();
+  });
+
+  it("theShippedWindowsAreValidAndEverySeasonHasItsOwn", () => {
+    // Both shipped windows pass the same checks any window does (a bad day or a year wrap would throw here).
+    for (const window of [
+      LineupDefaults.CHRISTMAS_SEASON,
+      LineupDefaults.HALLOWEEN_SEASON,
+    ]) {
+      expect(createSeasonWindow(window)).toEqual(window);
+    }
+    expect(seasonWindowOf("christmas")).toEqual(
+      LineupDefaults.CHRISTMAS_SEASON,
+    );
+    expect(seasonWindowOf("halloween")).toEqual(
+      LineupDefaults.HALLOWEEN_SEASON,
+    );
+    for (const season of SEASONS) {
+      expect(seasonWindowOf(season)).toBeDefined();
+    }
   });
 
   it("theFourSeasonalRecipesCarryTheirWindows", () => {
