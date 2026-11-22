@@ -47,6 +47,22 @@ const records = new Map<unknown, RecordState>();
 
 const recordOf = (keeper: ChoicesKeeper): unknown => keeper.scope ?? keeper;
 
+// The latest change handed in for each record, kept only on a device with NO store (#121): nothing can be saved there, but a
+// change must last as long as the app runs, so a reopened Channels screen and the next plan read it instead of the store.
+// The choices are the ones the viewer made (not secret, see choicesStore.ts); they are never written anywhere.
+const remembered = new Map<unknown, ViewerChoices>();
+
+/** What the running app remembers for this keeper's record on a device with no store, or null (nothing, or a store exists). */
+export function rememberedChoices(keeper: ChoicesKeeper): ViewerChoices | null {
+  if (keeper.storeMissing?.() !== true) return null;
+  return remembered.get(recordOf(keeper)) ?? null;
+}
+
+/** The same by the record's scope (the account), for a plan read that has no keeper. Null when nothing is remembered. */
+export function rememberedByScope(scope: string): ViewerChoices | null {
+  return remembered.get(scope) ?? null;
+}
+
 // `p`'s result, or `onTimeout` when it takes longer than a store call may. Never rejects; a failure is the timeout's value.
 function timeLimited<T>(p: Promise<T>, onTimeout: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -92,6 +108,8 @@ function limited(
 export function readLimited(
   keeper: ChoicesKeeper,
 ): Promise<ViewerChoices | null> {
+  const kept = rememberedChoices(keeper);
+  if (kept !== null) return Promise.resolve(kept);
   return timeLimited(
     Promise.resolve().then(() => keeper.read()),
     null,
@@ -188,11 +206,11 @@ export class ChoicesWriter {
   ) {}
 
   save(choices: ViewerChoices): void {
-    this.run((keeper) => keeper.write(choices));
+    this.run((keeper) => keeper.write(choices), choices);
   }
 
   reset(): void {
-    this.run((keeper) => keeper.forget());
+    this.run((keeper) => keeper.forget(), []);
   }
 
   /** Resolves once every change handed in so far has been stored or has failed. */
@@ -200,7 +218,10 @@ export class ChoicesWriter {
     return this.queue;
   }
 
-  private run(call: (keeper: ChoicesKeeper) => Promise<boolean>): void {
+  private run(
+    call: (keeper: ChoicesKeeper) => Promise<boolean>,
+    choices: ViewerChoices,
+  ): void {
     const keeper = this.keeper;
     if (keeper === null) {
       if (this.mustStore) this.onFailed();
@@ -212,6 +233,7 @@ export class ChoicesWriter {
     }
     const change: Change = { keeper, call, onFailed: this.onFailed };
     const key = recordOf(keeper);
+    if (keeper.storeMissing?.() === true) remembered.set(key, choices);
     const state = records.get(key);
     if (state === undefined) records.set(key, { latest: change, stalled: 0 });
     else state.latest = change;

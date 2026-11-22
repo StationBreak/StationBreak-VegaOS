@@ -67,11 +67,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       .then((stored) => {
         if (!live) return;
         // A read that failed or timed out leaves what is stored unknown: the screen opens on no choices, saves nothing (it
-        // would overwrite the record) and says so. On a device with no store at all nothing was ever saved, so it says
-        // only that changes cannot be saved.
-        if (stored === null) {
+        // would overwrite the record) and says so.
+        // With no store at all there is nothing to overwrite: it opens on none (or on what this run remembers, which
+        // `readLimited` already answered) and each change says it could not be saved.
+        if (stored === null && keeper?.storeMissing?.() !== true) {
           writer.current?.refuseToStore();
-          setFailed(keeper?.storeMissing?.() === true ? "save" : "unread");
+          setFailed("unread");
         }
         const choices = stored ?? [];
         latest.current = choices;

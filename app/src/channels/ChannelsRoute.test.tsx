@@ -28,6 +28,9 @@ const ON: ViewerChoices = [
   },
 ];
 
+/** The screen's props as the last render gave them (read through a function, so a test's own resets do not narrow them). */
+const screen = (): typeof mockScreen => mockScreen;
+
 let tree: ReactTestRenderer | null = null;
 beforeEach(() => {
   jest.useFakeTimers();
@@ -91,7 +94,7 @@ describe("ChannelsRoute opening read", () => {
     expect(JSON.stringify(tree?.toJSON())).toContain("still apply");
   });
 
-  it("on a device with no store at all the banner is the plain one: nothing was saved before, so nothing 'still applies'", async () => {
+  it("on a device with no store at all the banner is the plain one once a change is made: nothing was saved before, so nothing 'still applies'", async () => {
     const write = jest.fn(() => Promise.resolve(false));
     open({
       storeMissing: () => true,
@@ -102,15 +105,45 @@ describe("ChannelsRoute opening read", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(0);
     });
-    const shown = JSON.stringify(tree?.toJSON());
-    expect(shown).toContain("could not be saved on this TV");
-    expect(shown).not.toContain("still apply");
     await act(async () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
     });
-    expect(write).not.toHaveBeenCalled();
-    expect(JSON.stringify(tree?.toJSON())).not.toContain("still apply");
+    const shown = JSON.stringify(tree?.toJSON());
+    expect(shown).toContain("could not be saved on this TV");
+    expect(shown).not.toContain("still apply");
+    // The change is tried (nothing is overwritten on a device with no store), and fails there.
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no store on the device the screen opens on none, is not refused, and a change lasts until the app ends: a reopened screen has it", async () => {
+    const keeper = (): ChoicesKeeper => ({
+      scope: "route-memory",
+      storeMissing: () => true,
+      read: () => Promise.reject(new Error("No storage on this device")),
+      write: () => Promise.resolve(false),
+      forget: () => Promise.resolve(false),
+    });
+    open(keeper());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(mockScreen?.choices).toEqual([]);
+    expect(JSON.stringify(tree?.toJSON())).not.toContain("could not be saved");
+    await act(async () => {
+      mockScreen?.onSave(ON);
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(JSON.stringify(tree?.toJSON())).toContain(
+      "could not be saved on this TV",
+    );
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(keeper());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen()?.choices).toEqual(ON);
   });
 
   it("the screen is not up until the read has answered, so nothing can be saved before it", async () => {
