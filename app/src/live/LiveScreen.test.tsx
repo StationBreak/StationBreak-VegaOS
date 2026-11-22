@@ -257,6 +257,23 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["a", "c", "c"]);
   });
 
+  // #123: a lineup with no channel on the air says so, in the Fire's words, rather than "Off air." (which is one channel's gap).
+  it("opens on a card that says there are no channels yet when none is on the air, and tunes nothing", () => {
+    const { source, pending } = fakePlayback();
+    const empty = {
+      days: [],
+      daysAt: () => [],
+      describe: () => null,
+    } as unknown as LineupResult;
+    mount(source, { run: empty });
+    const shown = JSON.stringify(mounted?.toJSON());
+    expect(shown).toContain(
+      "No channels on the air yet. Press Back for the guide, then Menu, then Channels.",
+    );
+    expect(shown).not.toContain("Off air.");
+    expect(pending).toEqual([]);
+  });
+
   it("tunes nothing when it opens while the app is already in the background, then opens its channel on return", () => {
     app = fakeAppState("background");
     const { source, pending } = fakePlayback();
