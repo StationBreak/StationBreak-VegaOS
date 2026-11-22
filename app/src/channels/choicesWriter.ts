@@ -47,6 +47,36 @@ const records = new Map<unknown, RecordState>();
 
 const recordOf = (keeper: ChoicesKeeper): unknown => keeper.scope ?? keeper;
 
+// The latest change handed in for each account, kept only on a device with NO store (#121): nothing can be saved there, but
+// a change must last as long as the app runs (a TV app can stay resident for days), so a reopened Channels screen and the
+// next plan read it instead of the store. The choices are the ones the viewer made (not secret, see choicesStore.ts); they
+// are never written anywhere. Keyed by the account's scope only: a keeper with no scope is a key nobody can read back, so it
+// remembers nothing. Every read of it is gated by the keeper's own `storeMissing()`, so an entry can never beat a real record.
+// Two limits, both safe: `storeMissing()` latches at the first use of the device store (deviceStore.ts), and a registry error
+// thrown then would read as "missing" for the whole run (the store is then simply unused: no corruption); and consent given
+// stays in effect across a sign-out in memory exactly as a stored record does on disk.
+const remembered = new Map<string, ViewerChoices>();
+
+const memoryKey = (keeper: ChoicesKeeper): string | null =>
+  keeper.storeMissing?.() === true ? (keeper.scope ?? null) : null;
+
+/** What the running app remembers for this keeper's account on a device with no store, or null (nothing, or a store exists). */
+export function rememberedChoices(keeper: ChoicesKeeper): ViewerChoices | null {
+  const key = memoryKey(keeper);
+  return key === null ? null : (remembered.get(key) ?? null);
+}
+
+/**
+ * The same by the account's scope, for a plan read that has no keeper; `storeMissing` is the same guard a keeper has.
+ * Null when the store exists or nothing is remembered.
+ */
+export function rememberedByScope(
+  scope: string,
+  storeMissing: () => boolean,
+): ViewerChoices | null {
+  return storeMissing() ? (remembered.get(scope) ?? null) : null;
+}
+
 // `p`'s result, or `onTimeout` when it takes longer than a store call may. Never rejects; a failure is the timeout's value.
 function timeLimited<T>(p: Promise<T>, onTimeout: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -92,6 +122,8 @@ function limited(
 export function readLimited(
   keeper: ChoicesKeeper,
 ): Promise<ViewerChoices | null> {
+  const kept = rememberedChoices(keeper);
+  if (kept !== null) return Promise.resolve(kept);
   return timeLimited(
     Promise.resolve().then(() => keeper.read()),
     null,
@@ -188,11 +220,11 @@ export class ChoicesWriter {
   ) {}
 
   save(choices: ViewerChoices): void {
-    this.run((keeper) => keeper.write(choices));
+    this.run((keeper) => keeper.write(choices), choices);
   }
 
   reset(): void {
-    this.run((keeper) => keeper.forget());
+    this.run((keeper) => keeper.forget(), []);
   }
 
   /** Resolves once every change handed in so far has been stored or has failed. */
@@ -200,12 +232,19 @@ export class ChoicesWriter {
     return this.queue;
   }
 
-  private run(call: (keeper: ChoicesKeeper) => Promise<boolean>): void {
+  private run(
+    call: (keeper: ChoicesKeeper) => Promise<boolean>,
+    choices: ViewerChoices,
+  ): void {
     const keeper = this.keeper;
     if (keeper === null) {
       if (this.mustStore) this.onFailed();
       return;
     }
+    // Remembered even if this writer refuses to store: the memory is not the record, and a change the viewer made on a device
+    // with no store must not be dropped silently (the viewer is told by `onFailed` below).
+    const memory = memoryKey(keeper);
+    if (memory !== null) remembered.set(memory, choices);
     if (this.refused) {
       this.onFailed();
       return;

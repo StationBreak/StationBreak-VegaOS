@@ -4,6 +4,8 @@ import {
   choicesSettled,
   readForPlan,
   readLimited,
+  rememberedByScope,
+  rememberedChoices,
   STORE_CALL_LIMIT_MS,
   trackedRecords,
   type ChoicesKeeper,
@@ -647,6 +649,105 @@ describe("ChoicesWriter", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  // #121: with no store on the device a change cannot be kept, but it must last as long as the app runs.
+  describe("on a device with no store", () => {
+    const missing = (scope?: string): ChoicesKeeper => ({
+      scope,
+      storeMissing: () => true,
+      read: () => Promise.reject(new Error("No storage on this device")),
+      write: () => Promise.resolve(false),
+      forget: () => Promise.resolve(false),
+    });
+
+    it("remembers the latest change for the running app, and reads it back first", async () => {
+      const keeper = missing("memory-a");
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      expect(rememberedChoices(keeper)).toBeNull();
+      writer.save(ON);
+      await writer.settled();
+      expect(failures).toBe(1);
+      expect(rememberedChoices(keeper)).toEqual(ON);
+      expect(await readLimited(keeper)).toEqual(ON);
+      writer.save(HIDDEN);
+      await writer.settled();
+      expect(await readLimited(keeper)).toEqual(HIDDEN);
+      writer.reset();
+      await writer.settled();
+      expect(await readLimited(keeper)).toEqual([]);
+      expect(rememberedChoices(keeper)).toEqual([]);
+      // The plan reads it by the account's scope.
+      expect(rememberedByScope("memory-a", () => true)).toEqual([]);
+      expect(rememberedByScope("nobody", () => true)).toBeNull();
+      // Gated by the same guard a keeper has: with a store present the memory is never read.
+      expect(rememberedByScope("memory-a", () => false)).toBeNull();
+    });
+
+    it("remembers it for the account, across a reopened screen's new keeper object", async () => {
+      new ChoicesWriter(missing("memory-b"), true, () => undefined).save(ON);
+      const reopened = missing("memory-b");
+      expect(await readLimited(reopened)).toEqual(ON);
+      // Another account is not touched.
+      expect(rememberedChoices(missing("memory-c"))).toBeNull();
+    });
+
+    it("a withdrawal made by a save with consent removed holds when the screen is reopened", async () => {
+      const keeper = missing("memory-w");
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      const withdrawn: ViewerChoices = [{ ...ON[0], optInConfirmed: false }];
+      writer.save(withdrawn);
+      await writer.settled();
+      expect(await readLimited(missing("memory-w"))).toEqual(withdrawn);
+    });
+
+    it("a writer that refuses to store still remembers the change, and tells the viewer", async () => {
+      const keeper = missing("memory-r");
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      writer.refuseToStore();
+      writer.save(ON);
+      expect(failures).toBe(1);
+      expect(rememberedChoices(keeper)).toEqual(ON);
+    });
+
+    it("a keeper with no scope remembers nothing: its key could never be read back", async () => {
+      const keeper = missing();
+      const writer = new ChoicesWriter(keeper, true, () => undefined);
+      writer.save(ON);
+      await writer.settled();
+      expect(rememberedChoices(keeper)).toBeNull();
+      expect(await readLimited(keeper)).toBeNull();
+    });
+
+    it("remembers nothing when the device does have a store: the store is the record", async () => {
+      const present: ChoicesKeeper = {
+        scope: "memory-d",
+        storeMissing: () => false,
+        read: () => Promise.resolve([]),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      };
+      const writer = new ChoicesWriter(present, true, () => undefined);
+      writer.save(ON);
+      await writer.settled();
+      expect(rememberedChoices(present)).toBeNull();
+      expect(await readLimited(present)).toEqual([]);
+    });
+
+    it("a keeper that cannot say remembers nothing either, and its failed read stays null", async () => {
+      const unsure: ChoicesKeeper = {
+        scope: "memory-e",
+        read: () => Promise.reject(new Error("x")),
+        write: () => Promise.resolve(false),
+        forget: () => Promise.resolve(false),
+      };
+      new ChoicesWriter(unsure, true, () => undefined).save(ON);
+      expect(rememberedChoices(unsure)).toBeNull();
+      expect(await readLimited(unsure)).toBeNull();
+    });
   });
 
   it("with nowhere to store, fails only when the lineup must be stored", () => {
