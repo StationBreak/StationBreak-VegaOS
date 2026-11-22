@@ -102,40 +102,6 @@ describe("LineupPlanner household", () => {
     ).toBe("shelf");
   });
 
-  // A shelved "house" with the flag and the basis given; refreshed at 14:00, so today began at 06:00.
-  function refreshed(flag: boolean, basisHousehold: boolean | null): Lineup {
-    const library = householdLibrary();
-    const shelved = withChannel(
-      planOf(null, library, withHouse, { names: boxNames }),
-      "house",
-      (c) => copyChannel(c, { state: "shelf" }),
-    );
-    const nowMs = 14n * 3_600_000n;
-    const boundary = nextDayStart(nowMs);
-    const basis =
-      basisHousehold === null
-        ? null
-        : { fromMs: boundary, on: new Set<never>(), household: basisHousehold };
-    const lineup = createLineup({
-      ...shelved,
-      useMyCollections: flag,
-      curationBasis: basis,
-    });
-    return planOf(lineup, library, withHouse, {
-      nowMs,
-      names: boxNames,
-      boundaryMs: boundary,
-    });
-  }
-
-  it("aStarterIsSwitchedOnOnlyIfItFillsUnderTodaysFlagAndTomorrows", () => {
-    expect(channelOf(refreshed(true, null), "house").state).toBe("on");
-    // Switched off earlier today: today still has the household's collections, tomorrow does not.
-    expect(channelOf(refreshed(false, true), "house").state).toBe("shelf");
-    // Switched back on today after having been off: tomorrow has them, today's day build does not.
-    expect(channelOf(refreshed(true, false), "house").state).toBe("shelf");
-  });
-
   // A setting survives a plan: a lineup not yet finalised keeps its flag through its first choice, which ranks under
   // it and applies it at once (no basis), as a reset does.
   it("anUnfinalisedLineupKeepsItsFlagThroughTheFirstChoice", () => {

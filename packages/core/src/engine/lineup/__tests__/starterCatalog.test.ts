@@ -5,13 +5,11 @@ import { isValidRecipeKey } from "../../../primitives/seeds";
 import { ratingRank } from "../../../rules/rating";
 import { LineupLimits } from "../../../model/lineupLimits";
 import { RULES_LIMITS } from "../../../rules/vocabulary";
-import { CATALOG_V2_RECIPES } from "../../../testing/catalogV2Recipes";
 import {
   NO_LIBRARY,
   NO_NAMES,
   SERVER,
   TEST_LEFTOVERS,
-  testCatalog,
 } from "../../../testing/catalogFixtures";
 import { BANDS, BAND_NUMBERS, type StarterCatalogView } from "../recipe";
 import { CATALOG_V3_RECIPES } from "../catalogV3Recipes";
@@ -307,23 +305,9 @@ describe("StarterCatalog", () => {
     expect(StarterCatalog.recipe("no-such-recipe")).toBeNull();
   });
 
-  // The planner selects by identity only over themed recipes: a mixed catalog that selects fails here.
-  it("aCatalogThatSelectsByIdentityIsThemedThroughout", () => {
-    const shipped: StarterCatalogView = StarterCatalog;
-    expect(shipped.selectsByIdentity).toBe(
-      shipped.version >= StarterCatalog.SELECTS_BY_IDENTITY_FROM,
-    );
-    if (shipped.selectsByIdentity) {
-      expect(shipped.recipes.every((r) => r.theme !== null)).toBe(true);
-    }
-    expect(shipped.selectsByIdentity).toBe(true);
-    const themed = CATALOG_V3_RECIPES[0];
-    // Catalog 2's recipes are plain (not themed).
-    const plain = CATALOG_V2_RECIPES.find((r) => r.key !== themed.key);
-    expect(plain).toBeDefined();
-    expect(() =>
-      testCatalog([themed, plain!], { selectsByIdentity: true }),
-    ).toThrow(new RangeError("A selecting catalog is themed throughout"));
+  // The planner selects by identity over themed recipes: the shipped catalog is themed throughout.
+  it("theShippedCatalogIsThemedThroughout", () => {
+    expect(StarterCatalog.recipes.every((r) => r.theme !== null)).toBe(true);
     expect(TEST_LEFTOVERS).toHaveLength(2);
   });
 

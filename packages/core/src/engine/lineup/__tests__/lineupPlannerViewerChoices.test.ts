@@ -166,7 +166,6 @@ describe("LineupPlanner viewer choices", () => {
       keys.map((k, i) =>
         copyRecipe(recipeOf(k, 200 + i), { ordering: "curated", theme }),
       ),
-      { selectsByIdentity: true },
     );
     let lineup = firstLineup(catalog);
     const picks = lineup.channels.filter(

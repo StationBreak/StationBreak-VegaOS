@@ -32,7 +32,6 @@ export interface TestCatalogOptions {
   readonly leftovers: readonly LeftoversRecipe[];
   readonly retiredNumbers: ReadonlySet<number>;
   readonly retiredKeys: ReadonlySet<string>;
-  readonly selectsByIdentity: boolean;
 }
 
 export const TEST_LEFTOVERS: readonly LeftoversRecipe[] = [
@@ -53,24 +52,20 @@ export const TEST_LEFTOVERS: readonly LeftoversRecipe[] = [
 ];
 
 /**
- * A small catalog for tests. One that `selectsByIdentity` holds only themed recipes, as a shipped one must; otherwise
- * throws `RangeError`, where the Kotlin `init` fails its `require`.
+ * A small catalog for planner tests. Its recipes are unthemed unless a test themes them, and the planner selects over them
+ * anyway: that is a test-only shape. Production catalogs are themed throughout, which `starterCatalog.test.ts`
+ * (`theShippedCatalogIsThemedThroughout`) guards.
  */
 export function testCatalog(
   recipes: readonly Recipe[],
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
-  const selectsByIdentity = options.selectsByIdentity ?? false;
-  if (selectsByIdentity && !recipes.every((r) => r.theme !== null)) {
-    throw new RangeError("A selecting catalog is themed throughout");
-  }
   return {
     recipes,
     version: options.version ?? 1,
     leftovers: options.leftovers ?? TEST_LEFTOVERS,
     retiredNumbers: options.retiredNumbers ?? new Set(),
     retiredKeys: options.retiredKeys ?? new Set(),
-    selectsByIdentity,
   };
 }
 

@@ -69,7 +69,7 @@ const keys = Array.from(
 );
 const recipes = keys.map((k, i) => themed(recipeOf(k, 110 + i)));
 const selecting = (all: readonly Recipe[]): StarterCatalogView =>
-  testCatalog(all, { selectsByIdentity: true });
+  testCatalog(all);
 const catalog = selecting(recipes);
 
 function fillsOf(extra: Record<string, number> = {}): Map<string, number> {

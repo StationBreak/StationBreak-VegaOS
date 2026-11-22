@@ -100,7 +100,7 @@ describe("the viewer's switch-on through the stored choices", () => {
   const recipes: Recipe[] = keys.map((k, i) =>
     copyRecipe(recipeOf(k, 110 + i), { ordering: "curated", theme }),
   );
-  const catalog = testCatalog(recipes, { selectsByIdentity: true });
+  const catalog = testCatalog(recipes);
   const library = (raised: Record<string, number> = {}) =>
     libraryOf(
       new Map(keys.map((k) => [k, raised[k] ?? QUALIFYING_ITEMS] as const)),

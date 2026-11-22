@@ -33,7 +33,6 @@ import { copyRules, Planning, type RankCandidate } from "./planning";
 import {
   PlannerSelection,
   type KeptReasonsMemo,
-  type Choice,
   reResolved,
 } from "./plannerSelection";
 import type { Recipe, StarterCatalogView } from "./recipe";
@@ -182,29 +181,8 @@ function chosen(
     const number = numbers.get(LineupIds.leftovers(l.key).value) ?? null;
     return p.leftoversChannel(l, number, number !== null ? "on" : "shelf");
   });
-  let choice: Choice;
-  if (p.catalog.selectsByIdentity) {
-    // The planner's picks are capped; the channels kept around them and the leftovers sit on top.
-    choice = PlannerSelection.firstChoice(p, recipes, numbers, rules);
-  } else {
-    // The ranked rule: the switched-on kept channels and the leftovers count toward the cap.
-    const taken =
-      kept.filter((c) => c.state === "on").length +
-      leftovers.filter((c) => c.state === "on").length;
-    const room = Math.max(LineupDefaults.CAP - taken, 0);
-    const candidates: RankCandidate[] = [];
-    for (const recipe of recipes) {
-      const number = numbers.get(LineupIds.starter(recipe.key).value) ?? null;
-      if (!recipe.optIn && number !== null) {
-        candidates.push([recipe, mustRules(rules, recipe.key)]);
-      }
-    }
-    const ranked = p.ranked(candidates);
-    const on = new Set(
-      ranked.slice(0, room).map((r) => LineupIds.starter(r.key).value),
-    );
-    choice = { on, shelf: new Map(), qualifying: ranked.length };
-  }
+  // The planner's picks are capped; the channels kept around them and the leftovers sit on top.
+  const choice = PlannerSelection.firstChoice(p, recipes, numbers, rules);
   if (choice.qualifying < LineupDefaults.FINALISE_THRESHOLD) return unfinalised;
   const starters = recipes.map((recipe) => {
     const id = LineupIds.starter(recipe.key);
@@ -215,7 +193,6 @@ function chosen(
       state,
       mustRules(rules, recipe.key),
     );
-    // A selecting choice gives every recipe it leaves off its reason; a ranked one gives none.
     const reason =
       state === "shelf" ? (choice.shelf.get(id.value) ?? null) : null;
     return reason !== null
@@ -275,9 +252,6 @@ function refresh(
       break;
     case "hold":
       planned = withNew;
-      break;
-    case "rank":
-      planned = switchedOn(withNew, p);
       break;
   }
   const next = createLineup({
@@ -425,51 +399,6 @@ function added(
       p.starterChannel(r, takeNumber(r.number), "shelf", p.resolve(r)),
     );
   return [...leftovers, ...starters];
-}
-
-// Shelved, unedited, numbered, non-opt-in starters that fill are switched on while there is room, best first. The
-// ranked rule, for a catalog that does not select by identity (`SelectionMode` "rank"): everything on counts toward
-// `LineupDefaults.CAP`, as in `withInferredChoices`.
-function switchedOn(
-  channels: readonly LineupChannel[],
-  p: Planning,
-): readonly LineupChannel[] {
-  const room =
-    LineupDefaults.CAP - channels.filter((c) => c.state === "on").length;
-  if (room <= 0) return channels;
-  const candidates: RankCandidate[] = [];
-  for (const channel of channels) {
-    const source = channel.source;
-    if (source.kind !== "starter") continue;
-    const recipe = p.recipe(source.recipeKey);
-    if (recipe === null) continue;
-    const shelved =
-      channel.state === "shelf" && channelNumber(channel) !== null;
-    if (shelved && !source.edited && !recipe.optIn) {
-      candidates.push([recipe, p.resolve(recipe)]);
-    }
-  }
-  const chosenRecipes = p.ranked(candidates).slice(0, room);
-  const byId = new Map<string, Recipe>();
-  for (const recipe of chosenRecipes) {
-    byId.set(LineupIds.starter(recipe.key).value, recipe);
-  }
-  return channels.map((channel) => {
-    const recipe = byId.get(channel.id.value);
-    if (recipe === undefined) return channel;
-    const source = channel.source as ChannelSourceStarter;
-    // Seed and timing stay, and a studio starter that says 4 stays at 4, as on a refresh.
-    const resolved = reResolved(p, recipe, source);
-    // Nothing of a shelved starter airs today, so there is nothing to protect: the rules apply at once.
-    const next = starterWithRulesNow(source, resolved);
-    return createLineupChannel({
-      ...channel,
-      state: "on",
-      source: next,
-      onSinceMs: p.nowMs,
-      shelfReason: null,
-    });
-  });
 }
 
 // Number order (channels without a number last), then ID, so the same lineup is always listed the same way.

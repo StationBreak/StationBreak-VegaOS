@@ -261,7 +261,6 @@ describe("BoundaryRules", () => {
           },
         }),
       ),
-      { selectsByIdentity: true },
     );
     const lineup = planOf(null, libraryOf(fills(themed)), themed);
     const emptied = libraryOf(new Map([...fills(themed), ["alpha", 0]]));

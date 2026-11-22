@@ -38,8 +38,7 @@ import type { Theme } from "../theme";
 // changing fills, user changes in between (hiding, renumbering, editing a starter, making it custom, a channel that
 // could not be read) and sometimes a newer catalog that drops a recipe and adds others, possibly at a dropped recipe's
 // number. Every result must be the same for the same inputs, keep every channel's number, keep the switched-on count
-// within the cap (a ranked catalog) or the planner's own picks within `PLANNER_PICKS` (a catalog that selects by
-// identity), never switch on an opt-in recipe, never change a hidden or switched-on channel's state, never touch
+// the planner's own picks within `PLANNER_PICKS`, never switch on an opt-in recipe, never change a hidden or switched-on channel's state, never touch
 // an edited, custom or unusable channel, and leave a newer catalog waiting while collections are not synced.
 
 const CASES = 500;
@@ -73,13 +72,11 @@ function shuffledBy<T>(list: readonly T[], gen: SeededGen): T[] {
   return copy;
 }
 
-// A catalog that selects by identity holds only themed recipes, as a shipped one must.
+// The planner selects over themed recipes, as a shipped catalog's are.
 function catalogFrom(
   recipes: readonly Recipe[],
   version: number,
-  selecting: boolean,
 ): StarterCatalogView {
-  if (!selecting) return testCatalog(recipes, { version });
   const theme: Theme = {
     anchors: [],
     themeStudios: [],
@@ -89,10 +86,10 @@ function catalogFrom(
   const themed = recipes.map((r) =>
     copyRecipe(r, { ordering: "curated", theme }),
   );
-  return testCatalog(themed, { version, selectsByIdentity: true });
+  return testCatalog(themed, { version });
 }
 
-function catalogOf(gen: SeededGen, selecting: boolean): StarterCatalogView {
+function catalogOf(gen: SeededGen): StarterCatalogView {
   // A few catalogs are big enough to reach the cap; the rest are small, so the test stays quick.
   const count = gen.chance(BIG_PERCENT)
     ? gen.nextIntIn(55, 65)
@@ -102,13 +99,12 @@ function catalogOf(gen: SeededGen, selecting: boolean): StarterCatalogView {
   picked.forEach((n, i) => {
     recipes.push(recipeOf(`k${i}`, n, { optIn: gen.chance(5) }));
   });
-  return catalogFrom(recipes, 1, selecting);
+  return catalogFrom(recipes, 1);
 }
 
 function newerCatalog(
   gen: SeededGen,
   catalog: StarterCatalogView,
-  selecting: boolean,
 ): StarterCatalogView {
   const version = catalog.version + 1;
   const kept = catalog.recipes.filter(
@@ -136,7 +132,7 @@ function newerCatalog(
       return true;
     })
     .filter((r) => !keptNumbers.has(r.number));
-  return catalogFrom([...kept, ...added], version, selecting);
+  return catalogFrom([...kept, ...added], version);
 }
 
 function fillsOf(
@@ -144,7 +140,7 @@ function fillsOf(
   catalog: StarterCatalogView,
 ): Map<string, number> {
   // Big catalogs fill well, so most of them pass the cap.
-  const fills = catalog.recipes.length > LineupDefaults.CAP ? 90 : 70;
+  const fills = catalog.recipes.length > LineupDefaults.PLANNER_PICKS ? 90 : 70;
   const out = new Map<string, number>();
   for (const r of catalog.recipes) {
     out.set(
@@ -318,7 +314,9 @@ function checkRoomIsFull(
       c.viewerChoice === "none" &&
       c.shelfReason === "belowCap",
   );
-  if (!missed) return;
+  // Deliberate, not a gap: a newer catalog waiting for its collection pass holds the on-set (`PlannerSelection` mode
+  // "hold"), so a seat the viewer frees is filled at the swap, not before.
+  if (!missed || catalog.version > lineup.catalogVersion) return;
   const optIn = optInIds(catalog);
   const touched = lineup.channels.filter(
     (c) =>
@@ -338,44 +336,33 @@ function checkRoomIsFull(
   }
 }
 
-function checkAlways(
-  lineup: Lineup,
-  catalog: StarterCatalogView,
-  selecting: boolean,
-): void {
+function checkAlways(lineup: Lineup, catalog: StarterCatalogView): void {
   const on = lineup.channels.filter((c) => c.state === "on");
-  if (selecting) {
-    // The seat rule: the planner's free picks plus the pinned starters inside the top are at most PLANNER_PICKS. Which
-    // pins are inside the top is not visible here, so the free picks (untouched, not chosen by the viewer, not leaving)
-    // are held to the bound, which the in-top pins only tighten. Custom and edited channels and the pins outside the
-    // top sit on top and are not counted.
-    const free = on.filter(
-      (c) =>
-        c.source.kind === "starter" &&
-        !c.source.edited &&
-        !c.chosenByViewer &&
-        c.leavesAtMs === null,
-    ).length;
-    // `the planner's free picks: ${free}`
-    expect(free).toBeLessThanOrEqual(LineupDefaults.PLANNER_PICKS);
-    checkRoomIsFull(lineup, catalog, free);
-    // Every pin stays on, and never leaves.
-    for (const pin of lineup.channels) {
-      if (
-        pin.chosenByViewer &&
-        pin.source.kind === "starter" &&
-        pin.state === "on" &&
-        !pin.source.edited
-      ) {
-        // `${pin.id} pinned yet leaving`
-        expect(pin.leavesAtMs).toBeNull();
-      }
+  // The seat rule: the planner's free picks plus the pinned starters inside the top are at most PLANNER_PICKS. Which pins
+  // are inside the top is not visible here, so the free picks (untouched, not chosen by the viewer, not leaving) are held
+  // to the bound, which the in-top pins only tighten. Custom and edited channels and the pins outside the top sit on top
+  // and are not counted.
+  const free = on.filter(
+    (c) =>
+      c.source.kind === "starter" &&
+      !c.source.edited &&
+      !c.chosenByViewer &&
+      c.leavesAtMs === null,
+  ).length;
+  // `the planner's free picks: ${free}`
+  expect(free).toBeLessThanOrEqual(LineupDefaults.PLANNER_PICKS);
+  checkRoomIsFull(lineup, catalog, free);
+  // Every pin stays on, and never leaves.
+  for (const pin of lineup.channels) {
+    if (
+      pin.chosenByViewer &&
+      pin.source.kind === "starter" &&
+      pin.state === "on" &&
+      !pin.source.edited
+    ) {
+      // `${pin.id} pinned yet leaving`
+      expect(pin.leavesAtMs).toBeNull();
     }
-  } else {
-    // The viewer's switch-ons may go past the cap (they are never refused); the ranked planner's own may not.
-    const own = on.filter((c) => !c.chosenByViewer).length;
-    // `on: ${own}`
-    expect(own).toBeLessThanOrEqual(LineupDefaults.CAP);
   }
   const optIn = new Set(
     catalog.recipes
@@ -401,7 +388,7 @@ function checkTime(
   old: LineupChannel,
   now: LineupChannel,
   backOnShelf: boolean,
-  selectingAt: bigint | null,
+  selectingAt: bigint,
 ): void {
   if (backOnShelf) {
     // `${old.id} unpicked`
@@ -416,7 +403,7 @@ function check(
   before: Lineup,
   after: Lineup,
   collectionsSynced: boolean,
-  selectingAt: bigint | null,
+  selectingAt: bigint,
 ): void {
   if (!before.finalised) return;
   expect(after.utcOffsetMinutes).toBe(before.utcOffsetMinutes);
@@ -444,10 +431,7 @@ function check(
       !old.source.edited &&
       !old.chosenByViewer;
     const neverAired =
-      selectingAt !== null &&
-      untouchedStarter &&
-      old.state === "on" &&
-      old.onSinceMs > selectingAt;
+      untouchedStarter && old.state === "on" && old.onSinceMs > selectingAt;
     const backOnShelf = neverAired && now.state === "shelf";
     // `${old.id} state`
     if (old.state !== "shelf" && !backOnShelf) {
@@ -470,16 +454,12 @@ describe("LineupPlanner property", () => {
     let finalisedCases = 0;
     let newerCatalogs = 0;
     let deferredCatalogs = 0;
-    let selectingCases = 0;
     forAllCases("lineup", 0x4c494e45n, CASES, (gen) => {
-      // Half the histories run a catalog that selects by identity (the seat rule), half a ranked one (old rule).
-      const selecting = gen.chance(50);
-      if (selecting) selectingCases++;
-      let current: StarterCatalogView = catalogOf(gen, selecting);
+      let current: StarterCatalogView = catalogOf(gen);
       let lineup: Lineup | null = null;
       for (let round = 0; round < ROUNDS; round++) {
         if (round > 0 && gen.chance(30)) {
-          current = newerCatalog(gen, current, selecting);
+          current = newerCatalog(gen, current);
           newerCatalogs++;
         }
         // A kid recipe fills only with items made for children, so its items carry the Kids genre.
@@ -506,22 +486,17 @@ describe("LineupPlanner property", () => {
           ).toEqual(next);
         }
         if (lineup !== null) {
-          check(
-            lineup,
-            next,
-            snapshot.collectionsSynced,
-            selecting ? now : null,
-          );
+          check(lineup, next, snapshot.collectionsSynced, now);
           const waits =
             lineup.finalised &&
             !snapshot.collectionsSynced &&
             current.version > lineup.catalogVersion;
           if (waits) deferredCatalogs++;
         }
-        checkAlways(next, current, selecting);
+        checkAlways(next, current);
         if (
-          next.channels.filter((c) => c.state === "on").length ===
-          LineupDefaults.CAP
+          next.channels.filter((c) => c.state === "on").length >=
+          LineupDefaults.PLANNER_PICKS
         ) {
           capped++;
         }
@@ -530,9 +505,7 @@ describe("LineupPlanner property", () => {
       if (lineup?.finalised === true) finalisedCases++;
     });
     // The generators must reach every path, or the checks prove little about them.
-    // `histories on a selecting catalog: ${selectingCases}`
-    expect(selectingCases).toBeGreaterThan(200);
-    // `plans that reached the cap: ${capped}`
+    // `plans that reached the planner's picks: ${capped}`
     expect(capped).toBeGreaterThan(40);
     // `finalised cases: ${finalisedCases}`
     expect(finalisedCases).toBeGreaterThan(200);
