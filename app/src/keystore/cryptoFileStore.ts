@@ -194,7 +194,7 @@ export class CryptoFileSessionStore implements SecretStore {
   async load(key: string): Promise<SecretStoreResult<string | null>> {
     const storageKey = storageKeyFor(key);
     if (storageKey === null) return SECRET_STORE_FAILURE;
-    let best: { n: number; plain: Uint8Array } | null = null;
+    let best: { n: number; slot: Slot; plain: Uint8Array } | null = null;
     try {
       const reads = await Promise.all(
         SLOTS.map((slot) => this.readSlot(pathOf(storageKey, slot))),
@@ -221,7 +221,7 @@ export class CryptoFileSessionStore implements SecretStore {
           damaged.push(SLOTS[i]);
         } else if (best === null || read.record.n > best.n) {
           best?.plain.fill(0);
-          best = { n: read.record.n, plain: opened };
+          best = { n: read.record.n, slot: SLOTS[i], plain: opened };
         } else {
           opened.fill(0);
         }
@@ -239,7 +239,10 @@ export class CryptoFileSessionStore implements SecretStore {
       }
       const text = decodeUtf8Strict(best.plain);
       if (text === null) {
-        await this.wipe(storageKey);
+        // The value is not text: that slot is damaged (it authenticated, so it is ours, but nothing can read it). Only it goes.
+        await this.files
+          .remove(pathOf(storageKey, best.slot))
+          .catch(() => undefined);
         return SECRET_STORE_FAILURE;
       }
       return secretStoreSuccess(text);

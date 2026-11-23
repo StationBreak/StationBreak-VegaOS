@@ -289,12 +289,23 @@ be used, **not** for one that is present and refused: **another contract version
 `ACCEPT_SOFTWARE_KEYSTORE` is false) or an unknown level keep the session in memory only**, as before. A probe that *fails*
 (not "unavailable") still decides nothing and fails that call.
 
-**A later launch with a usable keystore** (the earlier one kept its session here): the keystore's store takes over the
-leftover so it is not stranded: its first `load` hands the crypto-file session back (the app restores it, or revokes it when
-a new sign-in replaces it), moves it into the keystore, then wipes both slots; every `save` and `clear` also wipes both slots
-(a failed wipe fails the `clear`). A leftover that is damaged is wiped by its own store; one that cannot be read decides
-nothing. A leftover found beside a session the keystore already holds (only a failed wipe makes that) is wiped without a
-revoke, since the interface cannot hand back two sessions.
+**A later launch that does not use this backend** (the earlier one kept its session here): the store that launch uses takes
+over the leftover so it is not stranded, and **never wipes one it has not read**. The rule: a leftover is wiped only after a
+read of it has succeeded in this process (it was empty, or its session was handed back to the app, which restores it or
+revokes it when a new sign-in replaces it). Until then it stays for the next launch's read.
+- *The keystore's store* (`NativeStore`): `load` reads the leftover whatever the keystore answered. If the keystore had
+  nothing, a leftover session is handed back, moved into the keystore, and wiped. If the keystore's own load **failed**
+  (a timeout, say), the leftover is still handed back (not moved: the keystore's state is unknown), so a later save wipes it
+  after the repository has revoked it as the previous session. `save` wipes it only if it has been read; `clear` wipes it if it
+  has been read, and is a **failed clear** (the app traces `signout:incomplete`) if it has not, or if the wipe fails.
+- *The store that keeps nothing* (`FallbackSessionStore`, a keystore that is present but refused: another contract, a software
+  or unknown level): the same rule. `load` hands a leftover session back once (the app holds it in memory; `close` revokes it, as
+  for any session this store cannot keep) and wipes it; `save` and `clear` follow the read-before-wipe rule. So
+  launch 1 unavailable, launch 2 refused, a sign-out there, launch 3 unavailable again does **not** bring the session back.
+- A leftover that is damaged is wiped by its own store; one that cannot be read decides nothing (case: the file system
+  fails to read it: nothing is wiped, `clear` fails until a read succeeds). A leftover found beside a session the keystore
+  already holds (only a failed wipe after a move makes that) is wiped without a revoke, since the interface cannot hand back
+  two sessions.
 
 **What it is** (`app/src/keystore/cryptoFileStore.ts`; Amazon's documented approach, forum t/29745): AES-256-GCM through
 `@amazon-devices/keplercrypto`, the key and the sealed blob kept in the app's `/data` folder through
@@ -313,9 +324,10 @@ package `react-native-tscodegen-types` from pulling a nested React Native 0.60 t
   as the native store, `blobCodec.ts`), a 128-bit tag. The blob is the same `[version][ivLength][iv][ciphertext + tag]`.
   The output must be **exactly the plaintext's length plus 16** (a missing tag, say, stores nothing), and after the write the
   record is read back, compared **and opened once**: only a record that gives the plaintext back replaces the old one.
-- **What wipes a record:** only a record that does not parse, or whose `decrypt` call rejects with the platform's own
-  `SecurityError` (mapped to `AuthenticationFailed` by `keplerCryptoPorts.ts`). Any other fault (a key that will not import,
-  a builder, an internal turbo-module error) proves nothing: the call fails, nothing is wiped.
+- **What wipes a record:** only a record that does not parse, whose `decrypt` call rejects with the platform's own
+  `SecurityError` (mapped to `AuthenticationFailed` by `keplerCryptoPorts.ts`), or whose authenticated value is not UTF-8 (that
+  slot only). Any other fault (a key that will not import, a builder, an internal turbo-module error) proves nothing: the call
+  fails, nothing is wiped.
 - **Record:** one small JSON text per slot, exactly `{v, n, k, b}`: format version, sequence number, the key (base64) and
   the blob (base64). Strictly parsed: any other shape is corrupt.
 - **Files:** `/data/stationbreak.secret.<hash>.a` and `.b`. The File System API has **no rename**, so "write a temp file and
@@ -344,6 +356,9 @@ casual reads, not a hardware-backed store**.
 - *Not protected:* replay of an older record (accepted, as in §3: `resume` rejects a revoked token); the sequence number is
   not authenticated (the key and blob sit together, so an attacker who can write the folder can write a record).
 - *The token itself* is a Jellyfin access token: it can be revoked on the server, which is what a sign-out does.
+- *Residual:* when this backend holds the session, a save or clear **deletes the legacy keystore blob** an earlier launch left
+  in the key-value store **without reading or revoking it** (it needs no key; this is what the store that keeps nothing always
+  did). That blob's session, if any, stays valid on the server until it is revoked another way.
 - *Residuals:* `writeStringToFile` is not documented to truncate an existing file, so a slot is removed before it is
   written; a platform that reports a remove it did not do would leave an old record (the load takes the higher sequence).
 

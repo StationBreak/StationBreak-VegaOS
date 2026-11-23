@@ -291,6 +291,38 @@ describe("CryptoFileSessionStore", () => {
       expect(files.files.has(A)).toBe(false);
     });
 
+    it("a value that is not UTF-8 wipes only its own slot, not an older whole one beside it", async () => {
+      const { store, files, crypto } = rig();
+      await store.save(KEY, VALUE);
+      const older = slotsHolding(files)[0];
+      const newer = older === A ? B : A;
+      const raw = new Uint8Array(32).fill(3);
+      const nonce = new Uint8Array(12).fill(5);
+      const sealed = await crypto.encrypt(
+        raw,
+        nonce,
+        aad(KEY),
+        new Uint8Array([0xff, 0xfe]),
+      );
+      const blob = new Uint8Array(2 + 12 + sealed.length);
+      blob[0] = 1;
+      blob[1] = 12;
+      blob.set(nonce, 2);
+      blob.set(sealed, 14);
+      files.files.set(
+        newer,
+        JSON.stringify({
+          v: 1,
+          n: 99,
+          k: base64FromBytes(raw),
+          b: base64FromBytes(blob),
+        }),
+      );
+      expect(await store.load(KEY)).toEqual({ kind: "failure" });
+      expect(files.files.has(newer)).toBe(false);
+      expect(files.files.has(older)).toBe(true);
+    });
+
     it("a value that is not UTF-8 is a fault too", async () => {
       const { store, files, crypto } = rig();
       const raw = new Uint8Array(32).fill(3);
