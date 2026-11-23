@@ -1,6 +1,6 @@
 import { InMemorySecretStore } from "@stationbreak/core";
 import { ServerSetting } from "./serverSetting";
-import { inMemoryRepo } from "./testing";
+import { inMemoryRepo, kindOf } from "./testing";
 import {
   JellyfinMediaServer,
   type RawRequest,
@@ -226,7 +226,7 @@ describe("Quick Connect from the screen", () => {
       new SessionHolder(),
       inMemoryRepo(server, store),
     );
-    expect((await restarted.restore()).kind === "held").toBe(false);
+    expect(kindOf(await restarted.restore())).toBe("signedOut");
   });
 
   it("a Quick Connect cancelled while the server address is being written is not held, emits no SignedIn, and its session is signed out", async () => {

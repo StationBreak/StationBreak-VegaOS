@@ -10,6 +10,7 @@ const fs = jest.requireActual<{
 }>("fs");
 const path = jest.requireActual<{ join(...parts: string[]): string }>("path");
 
+import { kindOf } from "./testing";
 import {
   AccessToken,
   failure,
@@ -28,7 +29,7 @@ import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { CLIENT_IDENTITY } from "./client";
 import { SessionHolder } from "./sessionHolder";
 import { SessionService } from "./sessionService";
-import { ServerSetting } from "./serverSetting";
+import { SERVER_SETTING_KEY, ServerSetting } from "./serverSetting";
 import type { RawRequest, RawResponse } from "@stationbreak/jellyfin";
 import type { KeyValueStore } from "../storage/deviceStore";
 import {
@@ -203,7 +204,7 @@ describe("save after sign-in", () => {
 
     const next = launch(store);
     next.resume.mockResolvedValueOnce(failure(timeout));
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("unavailable");
     expect(store.snapshot().get(KEY)).toContain(OLD_TOKEN);
 
     // revokeStored: resume the replaced session, then revoke it.
@@ -261,7 +262,7 @@ describe("save after sign-in", () => {
 
     const next = launch(store);
     next.resume.mockResolvedValueOnce(failure(timeout));
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("unavailable");
     next.resume.mockImplementation(async (stored: StoredSession) =>
       ok(olderSession(session, stored.token.reveal(), stored.userId)),
     );
@@ -296,7 +297,7 @@ describe("save after sign-in", () => {
 
     const next = launch(store);
     next.resume.mockResolvedValueOnce(failure(timeout));
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("unavailable");
     next.resume.mockClear();
     next.resume.mockImplementation(async (stored: StoredSession) =>
       ok(olderSession(session, stored.token.reveal(), stored.userId)),
@@ -459,7 +460,7 @@ describe("sign-out", () => {
     await settle();
     const out = next.service.signOut();
     gate.resolve();
-    expect((await restoring).kind === "held").toBe(false);
+    expect(kindOf(await restoring)).toBe("signedOut");
     await out;
     await settle();
     expect(next.holder.current()).toBeNull();
@@ -498,7 +499,7 @@ describe("restore", () => {
   it("holds a confirmed stored session", async () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);
-    expect((await next.service.restore()).kind === "held").toBe(true);
+    expect(kindOf(await next.service.restore())).toBe("held");
     expect(next.holder.current()).not.toBeNull();
   });
 
@@ -506,7 +507,7 @@ describe("restore", () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);
     next.resume.mockResolvedValueOnce(failure(timeout));
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("unavailable");
     expect(next.holder.current()).toBeNull();
     expect(store.snapshot().has(KEY)).toBe(true);
   });
@@ -519,7 +520,7 @@ describe("restore", () => {
       const cookieJar = jarOf();
       const next = launch(store, { cookieJar });
       next.resume.mockResolvedValueOnce(failure(expired));
-      expect((await next.service.restore()).kind === "held").toBe(false);
+      expect(kindOf(await next.service.restore())).toBe("refused");
       expect(cookieJar.clear).toHaveBeenCalledTimes(1);
     });
 
@@ -527,12 +528,12 @@ describe("restore", () => {
       const { store } = await storedByEarlierLaunch();
       const cookieJar = jarOf();
       const held = launch(store, { cookieJar });
-      expect((await held.service.restore()).kind === "held").toBe(true);
+      expect(kindOf(await held.service.restore())).toBe("held");
       const offline = launch(store, { cookieJar });
       offline.resume.mockResolvedValueOnce(failure(timeout));
-      expect((await offline.service.restore()).kind === "held").toBe(false);
+      expect(kindOf(await offline.service.restore())).toBe("unavailable");
       const empty = launch(new GatedStore(), { cookieJar });
-      expect((await empty.service.restore()).kind === "held").toBe(false);
+      expect(kindOf(await empty.service.restore())).toBe("signedOut");
       expect(cookieJar.clear).not.toHaveBeenCalled();
     });
 
@@ -560,7 +561,7 @@ describe("restore", () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);
     next.resume.mockResolvedValueOnce(failure(expired));
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("refused");
     expect(store.snapshot().has(KEY)).toBe(false);
   });
 
@@ -568,6 +569,7 @@ describe("restore", () => {
     async function superseded(
       act: (next: ReturnType<typeof launch>) => void,
       answer: (session: Session) => ReturnType<JellyfinMediaServer["resume"]>,
+      expected: "refused" | "signedOut",
       seed?: (store: GatedStore) => Promise<void>,
     ) {
       const { store, session } = await storedByEarlierLaunch();
@@ -583,7 +585,7 @@ describe("restore", () => {
       await settle();
       act(next);
       gate.resolve();
-      expect((await restoring).kind === "held").toBe(false);
+      expect(kindOf(await restoring)).toBe(expected);
       await settle();
       return { next, store, before, session };
     }
@@ -602,8 +604,10 @@ describe("restore", () => {
     it.each(acts)(
       "by %s: an expired answer clears nothing",
       async (_label, act) => {
-        const { next, store } = await superseded(act, async () =>
-          failure(expired),
+        const { next, store } = await superseded(
+          act,
+          async () => failure(expired),
+          "refused",
         );
         expect(store.snapshot().has(KEY)).toBe(true);
         expect(next.revoke).not.toHaveBeenCalled();
@@ -616,6 +620,7 @@ describe("restore", () => {
         const { next, store, before, session } = await superseded(
           act,
           async (s) => ok(s),
+          "signedOut",
         );
         expect(next.holder.current()).toBeNull();
         expect(next.revoke).not.toHaveBeenCalled();
@@ -630,6 +635,7 @@ describe("restore", () => {
           n.service.signIn(input);
         },
         async (s) => ok(s),
+        "signedOut",
       );
       await settle();
       expect(next.forget).toHaveBeenCalledWith(session);
@@ -641,17 +647,20 @@ describe("restore", () => {
     it.each(acts.slice(0, 2))(
       "by %s: an answer with an upgraded address writes nothing back",
       async (_label, act) => {
-        const { store, before } = await superseded(act, async (s) =>
-          ok(
-            makeSession(
-              s.userId,
-              s.token,
-              s.server,
-              serverAddress("Https", "upgraded.example", 443),
-              null,
-              false,
+        const { store, before } = await superseded(
+          act,
+          async (s) =>
+            ok(
+              makeSession(
+                s.userId,
+                s.token,
+                s.server,
+                serverAddress("Https", "upgraded.example", 443),
+                null,
+                false,
+              ),
             ),
-          ),
+          "signedOut",
         );
         expect(store.snapshot()).toEqual(before);
       },
@@ -667,7 +676,7 @@ describe("restore", () => {
       next.service.abandonAttempts();
       store.loadGate = null;
       gate.resolve();
-      expect((await restoring).kind === "held").toBe(false);
+      expect(kindOf(await restoring)).toBe("signedOut");
       expect(store.snapshot().get(KEY)).toBe("{ not json");
     });
 
@@ -678,7 +687,7 @@ describe("restore", () => {
         next.service.abandonAttempts();
         return ok(session);
       });
-      expect((await next.service.restore()).kind === "held").toBe(false);
+      expect(kindOf(await next.service.restore())).toBe("signedOut");
       expect(next.holder.current()).toBeNull();
       expect(next.revoke).not.toHaveBeenCalled();
       expect(next.forget).toHaveBeenCalledWith(session);
@@ -691,7 +700,7 @@ describe("restore", () => {
     const held = olderSession(session, "synthetic-token-0002");
     next.holder.set(held);
     next.resume.mockResolvedValueOnce(ok(session));
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("signedOut");
     expect(next.holder.current()).toBe(held);
     expect(next.revoke).not.toHaveBeenCalled();
     expect(next.forget).toHaveBeenCalledWith(session);
@@ -705,7 +714,7 @@ describe("restore", () => {
       await gate.promise;
       return ok(session);
     });
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("unavailable");
     gate.resolve();
     await settle();
     expect(next.holder.current()).toBeNull();
@@ -729,10 +738,10 @@ describe("restore", () => {
     const first = next.service.restore();
     next.service.close();
     next.service.reopen();
-    expect((await next.service.restore()).kind === "held").toBe(true);
+    expect(kindOf(await next.service.restore())).toBe("held");
     const held = next.holder.current();
     gate.resolve();
-    expect((await first).kind === "held").toBe(false);
+    expect(kindOf(await first)).toBe("signedOut");
     expect(next.holder.current()).toBe(held);
     expect(next.forget).not.toHaveBeenCalled();
     // The held session is still bound: its token call goes straight out, with no fresh server check first.
@@ -752,7 +761,7 @@ describe("restore", () => {
     const held = olderSession(session, SYNTHETIC_TOKEN);
     next.holder.set(held);
     next.resume.mockResolvedValueOnce(ok(session));
-    expect((await next.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await next.service.restore())).toBe("signedOut");
     expect(next.holder.current()).toBe(held);
     expect(next.forget).not.toHaveBeenCalled();
     expect(next.revoke).not.toHaveBeenCalled();
@@ -778,8 +787,8 @@ describe("restore", () => {
     next.service.close();
     next.service.reopen();
     const second = next.service.restore();
-    expect((await first).kind === "held").toBe(false);
-    expect((await second).kind === "held").toBe(true);
+    expect(kindOf(await first)).toBe("signedOut");
+    expect(kindOf(await second)).toBe("held");
     expect(next.holder.current()).not.toBeNull();
     expect(next.revoke).not.toHaveBeenCalled();
   });
@@ -882,7 +891,7 @@ describe("what a launch's restore reports", () => {
     ["SessionExpired", expired],
     [
       "ServerMismatch",
-      { kind: "ServerMismatch", causes: [] } as unknown as MediaServerError,
+      { kind: "ServerMismatch", causes: [] } satisfies MediaServerError,
     ],
   ])(
     "refused (%s): the record is cleared, and the error is handed back",
@@ -899,11 +908,11 @@ describe("what a launch's restore reports", () => {
     ["a timeout", timeout],
     [
       "a server that cannot be reached",
-      { kind: "ConnectionRefused", causes: [] } as unknown as MediaServerError,
+      { kind: "ConnectionRefused", causes: [] } satisfies MediaServerError,
     ],
     [
       "a redirect",
-      { kind: "Redirected", causes: [] } as unknown as MediaServerError,
+      { kind: "Redirected", causes: [] } satisfies MediaServerError,
     ],
   ])(
     "unavailable (%s): the record is KEPT, and nothing is held",
@@ -956,7 +965,7 @@ describe("what a launch's restore reports", () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);
     next.resume.mockResolvedValueOnce(failure(timeout));
-    expect((await next.service.restore()).kind).toBe("unavailable");
+    expect(kindOf(await next.service.restore())).toBe("unavailable");
     expect(await next.service.restore()).toEqual({ kind: "held" });
     expect(next.holder.current()).not.toBeNull();
   });
@@ -1009,14 +1018,13 @@ describe("the remembered server address", () => {
   });
 
   it("is kept through a refused session, and holds no token or password", async () => {
-    const { store } = await storedByEarlierLaunch();
     const kv = new SettingKv();
-    const first = launch(store, { serverSetting: new ServerSetting(kv) });
-    expect((await first.service.restore()).kind).toBe("held");
+    const signer = launch(undefined, { serverSetting: new ServerSetting(kv) });
+    expect(await signer.service.signIn(input)).toEqual({ ok: true });
     await settle();
-    const next = launch(store, { serverSetting: new ServerSetting(kv) });
+    const next = launch(signer.store, { serverSetting: new ServerSetting(kv) });
     next.resume.mockResolvedValueOnce(failure(expired));
-    expect((await next.service.restore()).kind).toBe("refused");
+    expect(kindOf(await next.service.restore())).toBe("refused");
     expect(await next.service.storedAddress()).toContain("media.example");
     for (const value of kv.values.values()) {
       expect(value).not.toContain(SYNTHETIC_TOKEN);
@@ -1027,7 +1035,7 @@ describe("the remembered server address", () => {
   it("is a text for the field only: an unparseable setting reads as no address", async () => {
     const { service, kv } = withSetting();
     kv.values.set(
-      "stationbreak.server.v1",
+      SERVER_SETTING_KEY,
       '{"v":1,"address":{"scheme":"Https","host":"a@b","port":443,"subpath":"","viaFallback":false}}',
     );
     expect(await service.storedAddress()).toBeNull();
@@ -1157,19 +1165,15 @@ describe("the remembered address and the cleartext yes", () => {
     expect(seen[0]).toContain("media.example");
   });
 
-  it("a held restore does not rewrite an address that is already stored", async () => {
+  it("a held restore is read-only: it writes no address, with or without one stored", async () => {
     const { store } = await storedByEarlierLaunch();
     const kv = new SettingKv();
     const set = jest.spyOn(kv, "setItem");
-    const setting = new ServerSetting(kv);
-    const first = launch(store, { serverSetting: setting });
-    expect((await first.service.restore()).kind).toBe("held");
+    const first = launch(store, { serverSetting: new ServerSetting(kv) });
+    expect(kindOf(await first.service.restore())).toBe("held");
     await settle();
-    expect(set).toHaveBeenCalledTimes(1);
-    const second = launch(store, { serverSetting: setting });
-    expect((await second.service.restore()).kind).toBe("held");
-    await settle();
-    expect(set).toHaveBeenCalledTimes(1);
+    expect(set).not.toHaveBeenCalled();
+    expect(kv.values.size).toBe(0);
   });
 });
 

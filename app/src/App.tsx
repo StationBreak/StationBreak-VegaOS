@@ -439,6 +439,7 @@ export const App = () => {
               (stored) => {
                 if (!mounted.current) return;
                 setRememberedAddress(stored);
+                setSignInNotice(null);
                 setScreen({ kind: "signin" });
               },
               () => undefined,
@@ -459,6 +460,7 @@ export const App = () => {
         initialAddress={rememberedAddress}
         notice={signInNotice}
         onDemo={() => {
+          setSignInNotice(null);
           // A sign-in still in flight is revoked when it answers.
           service.abandonAttempts();
           trace("demo:start", undefined, LIBRARY_SIZE);

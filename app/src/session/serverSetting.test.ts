@@ -1,8 +1,8 @@
 import { serverAddress } from "@stationbreak/core";
 import type { KeyValueStore } from "../storage/deviceStore";
-import { ServerSetting } from "./serverSetting";
+import { SERVER_SETTING_KEY, ServerSetting } from "./serverSetting";
 
-const KEY = "stationbreak.server.v1";
+const KEY = SERVER_SETTING_KEY;
 
 class Kv implements KeyValueStore {
   readonly values = new Map<string, string>();
@@ -36,26 +36,6 @@ describe("the server address setting", () => {
     expect(back?.host).toBe("media.example");
     expect(back?.port).toBe(8920);
     expect(back?.subpath).toBe("/jf");
-  });
-
-  it("saveIfChanged writes nothing when the address is already stored, and writes when it differs", async () => {
-    const kv = new Kv();
-    const set = jest.spyOn(kv, "setItem");
-    const setting = new ServerSetting(kv);
-    const a = serverAddress("Https", "media.example", 443);
-    await setting.saveIfChanged(a);
-    await setting.saveIfChanged(serverAddress("Https", "media.example", 443));
-    expect(set).toHaveBeenCalledTimes(1);
-    await setting.saveIfChanged(serverAddress("Https", "other.example", 443));
-    expect(set).toHaveBeenCalledTimes(2);
-    // The fallback flag is part of what is stored.
-    await setting.saveIfChanged(
-      serverAddress("Http", "192.168.1.20", 8096, "", true),
-    );
-    await setting.saveIfChanged(
-      serverAddress("Http", "192.168.1.20", 8096, "", false),
-    );
-    expect(set).toHaveBeenCalledTimes(4);
   });
 
   it("an http address is kept as http: the cleartext yes is asked again, from the scheme", async () => {

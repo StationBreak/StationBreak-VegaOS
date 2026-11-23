@@ -8,7 +8,7 @@
 import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import type { Session } from "@stationbreak/core";
+import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
 import { SessionHolder } from "./session/sessionHolder";
 
@@ -269,18 +269,18 @@ describe("App launch", () => {
   });
 
   it.each([
-    ["SessionExpired", "The server no longer accepts this sign-in."],
     [
-      "ServerMismatch",
+      { kind: "SessionExpired", causes: [] } satisfies MediaServerError,
+      "The server no longer accepts this sign-in.",
+    ],
+    [
+      { kind: "ServerMismatch", causes: [] } satisfies MediaServerError,
       "The server at this address is not the one you signed in to before.",
     ],
   ])(
-    "a refused session (%s) opens sign-in with Fire's one line why",
-    async (kind, line) => {
-      mockRestore.mockResolvedValue({
-        kind: "refused",
-        error: { kind, causes: [] } as never,
-      });
+    "a refused session (%j) opens sign-in with Fire's one line why",
+    async (error, line) => {
+      mockRestore.mockResolvedValue({ kind: "refused", error });
       const tree = await mount(<App />);
       expect(texts(tree)).toContain("sign-in screen");
       expect(mockSignInRenders.props.notice).toBe(line);

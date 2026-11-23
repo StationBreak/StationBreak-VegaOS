@@ -63,7 +63,10 @@ export interface SignInScreenProps {
    * password again when the plain-http yes is asked for, so a device test needs no typing. It never presses anything.
    */
   readonly preset?: DebugPreset | null;
-  /** The last signed-in server's address, filled into the field (the Fire app opens sign-in with its stored server). */
+  /**
+   * The last signed-in server's address, filled into the field (the Fire app opens sign-in with its stored server). Read on
+   * MOUNT only: a later change of this prop does not touch what the viewer has typed.
+   */
   readonly initialAddress?: string | null;
   /** One line shown above the form: why the stored session was refused at launch. */
   readonly notice?: string | null;

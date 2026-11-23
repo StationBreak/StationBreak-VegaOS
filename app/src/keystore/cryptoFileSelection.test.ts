@@ -8,6 +8,7 @@ jest.mock("@amazon-devices/keplerscript-turbomodule-api", () => ({
   TurboModuleRegistry: { get: (name: string) => mockRegistryGet(name) },
 }));
 
+import { kindOf } from "../session/testing";
 import { SessionRepository, serverAddress } from "@stationbreak/core";
 import { encodeStoredAddress } from "@stationbreak/core/src/model/serverAddress";
 import type { RawRequest, RawResponse } from "@stationbreak/jellyfin";
@@ -695,7 +696,7 @@ describe("which backend holds the session", () => {
         cryptoFile: { crypto, files },
         transport,
       });
-      expect((await third.service.restore()).kind === "held").toBe(true);
+      expect(kindOf(await third.service.restore())).toBe("held");
       await settle();
       expect(transport.logoutTokens.some((a) => a.includes(ORPHAN_TOKEN))).toBe(
         true,
@@ -866,7 +867,7 @@ describe("the crypto-file backend through the app's wiring", () => {
     // A restart: another launch over the same files restores it.
     const transport = new FakeJellyfin();
     const second = launch(files, crypto, transport);
-    expect((await second.service.restore()).kind === "held").toBe(true);
+    expect(kindOf(await second.service.restore())).toBe("held");
     expect(second.holder.current()).not.toBeNull();
 
     await second.service.signOut();
@@ -889,7 +890,7 @@ describe("the crypto-file backend through the app's wiring", () => {
         ? Promise.resolve({ kind: "failure", why: "refused" } as const)
         : realSend(request);
     const second = launch(files, crypto, transport);
-    expect((await second.service.restore()).kind === "held").toBe(true);
+    expect(kindOf(await second.service.restore())).toBe("held");
     await second.service.signOut();
     expect(files.files.size).toBe(0);
     expect(second.holder.current()).toBeNull();
@@ -907,7 +908,7 @@ describe("the crypto-file backend through the app's wiring", () => {
       (files.files.get(path) as string).replace(/.$/, "x").slice(0, 40),
     );
     const second = launch(files, crypto);
-    expect((await second.service.restore()).kind === "held").toBe(false);
+    expect(kindOf(await second.service.restore())).toBe("signedOut");
     expect(second.holder.current()).toBeNull();
     expect(files.files.size).toBe(0);
   });
@@ -959,7 +960,7 @@ describe("the crypto-file backend through the app's wiring", () => {
       const kv = new FakeKv();
       const native = new FakeNative();
       const second = usable(native, kv, files, crypto);
-      expect((await second.service.restore()).kind === "held").toBe(true);
+      expect(kindOf(await second.service.restore())).toBe("held");
       expect(second.holder.current()).not.toBeNull();
       expect(hasRecord(files)).toBe(false);
       expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(true);
@@ -975,7 +976,7 @@ describe("the crypto-file backend through the app's wiring", () => {
       const kv = new FakeKv();
       const transport = new FakeJellyfin();
       const second = usable(new FakeNative(), kv, files, crypto, transport);
-      expect((await second.service.restore()).kind === "held").toBe(true);
+      expect(kindOf(await second.service.restore())).toBe("held");
       await second.service.signOut();
       expect(transport.paths).toContain("/Sessions/Logout");
       expect(hasRecord(files)).toBe(false);
@@ -1028,7 +1029,7 @@ describe("the crypto-file backend through the app's wiring", () => {
       const record = A in Object.fromEntries(files.files) ? A : B;
       files.failRead.add(record);
       const second = usable(new FakeNative(), new FakeKv(), files, crypto);
-      expect((await second.service.restore()).kind === "held").toBe(false);
+      expect(kindOf(await second.service.restore())).toBe("signedOut");
       expect(files.files.has(record)).toBe(true);
     });
   });

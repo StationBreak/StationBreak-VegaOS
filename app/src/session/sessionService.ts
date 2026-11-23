@@ -642,10 +642,6 @@ export class SessionService {
           Promise.resolve(true),
         );
         if (!held) return { kind: "signedOut" };
-        // Heals an install that has no address yet; not rewritten when it is already there.
-        this.serverSetting
-          ?.saveIfChanged(outcome.session.address)
-          .catch(() => undefined);
         return { kind: "held" };
       }
     }

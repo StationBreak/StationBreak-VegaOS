@@ -15,7 +15,8 @@ import type { KeyValueStore } from "../storage/deviceStore";
 // field, and whatever is typed goes through the same probe, cleartext gate and origin check as any typed address. Anything
 // that does not read back as an address is no address (fail closed to the empty field).
 
-const KEY = "stationbreak.server.v1";
+/** The key the server address is kept under: plain, no secret. The literal is pinned in `noStorage.test.ts` and `noCustomChannels.test.ts`. */
+export const SERVER_SETTING_KEY = "stationbreak.server.v1";
 const VERSION = 1;
 
 export class ServerSetting {
@@ -24,7 +25,7 @@ export class ServerSetting {
   /** The stored address, or null when there is none or what is stored is not an address this version wrote. Never throws. */
   async load(): Promise<ServerAddress | null> {
     try {
-      const text = await this.kv.getItem(KEY);
+      const text = await this.kv.getItem(SERVER_SETTING_KEY);
       if (text === null) return null;
       const value: unknown = JSON.parse(text);
       if (typeof value !== "object" || value === null) return null;
@@ -38,24 +39,11 @@ export class ServerSetting {
     }
   }
 
-  /** Stores `address` unless it is already what is stored (a held restore need not rewrite it). Never throws. */
-  async saveIfChanged(address: ServerAddress): Promise<void> {
-    const stored = await this.load();
-    if (
-      stored !== null &&
-      JSON.stringify(encodeStoredAddress(stored)) ===
-        JSON.stringify(encodeStoredAddress(address))
-    ) {
-      return;
-    }
-    await this.save(address);
-  }
-
   /** Stores `address`. Best effort: a store that fails leaves the field empty next time, nothing more. Never throws. */
   async save(address: ServerAddress): Promise<void> {
     try {
       await this.kv.setItem(
-        KEY,
+        SERVER_SETTING_KEY,
         JSON.stringify({ v: VERSION, address: encodeStoredAddress(address) }),
       );
     } catch {

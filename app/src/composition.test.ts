@@ -10,6 +10,8 @@ jest.mock("@amazon-devices/keplerscript-turbomodule-api", () => ({
   TurboModuleRegistry: { get: () => null },
 }));
 
+import { kindOf } from "./session/testing";
+import { SERVER_SETTING_KEY } from "./session/serverSetting";
 import { createAppServices } from "./composition";
 import {
   FakeJellyfin,
@@ -59,7 +61,7 @@ describe("the composition root", () => {
         transport: new FakeJellyfin(),
       });
       // No module linked (PR A): the restore finds nothing.
-      expect((await service.restore()).kind === "held").toBe(false);
+      expect(kindOf(await service.restore())).toBe("signedOut");
       const outcome = await service.signIn({
         address: "https://media.example",
         username: SYNTHETIC_USER,
@@ -69,11 +71,9 @@ describe("the composition root", () => {
       for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
       // The session is not stored with no keystore; the server's address (no secret) is, for the sign-in field.
       expect([...values.keys()].sort()).toEqual(
-        [DEVICE_ID_STORAGE_KEY, "stationbreak.server.v1"].sort(),
+        [DEVICE_ID_STORAGE_KEY, SERVER_SETTING_KEY].sort(),
       );
-      expect(values.get("stationbreak.server.v1")).not.toContain(
-        SYNTHETIC_PASSWORD,
-      );
+      expect(values.get(SERVER_SETTING_KEY)).not.toContain(SYNTHETIC_PASSWORD);
       expect(values.get(DEVICE_ID_STORAGE_KEY)).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
       );
