@@ -37,6 +37,19 @@ export class ServerSetting {
     }
   }
 
+  /** Stores `address` unless it is already what is stored (a held restore need not rewrite it). Never throws. */
+  async saveIfChanged(address: ServerAddress): Promise<void> {
+    const stored = await this.load();
+    if (
+      stored !== null &&
+      JSON.stringify(encodeStoredAddress(stored)) ===
+        JSON.stringify(encodeStoredAddress(address))
+    ) {
+      return;
+    }
+    await this.save(address);
+  }
+
   /** Stores `address`. Best effort: a store that fails leaves the field empty next time, nothing more. Never throws. */
   async save(address: ServerAddress): Promise<void> {
     try {

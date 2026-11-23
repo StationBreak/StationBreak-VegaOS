@@ -29,6 +29,7 @@ import { CLIENT_IDENTITY } from "./client";
 import { SessionHolder } from "./sessionHolder";
 import { SessionService } from "./sessionService";
 import { ServerSetting } from "./serverSetting";
+import type { RawRequest, RawResponse } from "@stationbreak/jellyfin";
 import type { KeyValueStore } from "../storage/deviceStore";
 import {
   FakeJellyfin,
@@ -1049,5 +1050,124 @@ describe("the remembered server address", () => {
     expect(await service.storedAddress()).toContain("http://");
     // The session over http is never stored; only the address is.
     expect(store.snapshot().has(KEY)).toBe(false);
+  });
+});
+
+// The cleartext yes must survive the prefill: an address reached by the http FALLBACK of a bare host needs the yes even on a
+// private host, and "http://host" typed out would drop that (a private host typed with its scheme needs none).
+describe("the remembered address and the cleartext yes", () => {
+  /** A server that refuses https (so a bare host falls back to http) and answers http like the fake. */
+  class HttpOnly extends FakeJellyfin {
+    override send(request: RawRequest): Promise<RawResponse> {
+      if (request.url.startsWith("https:")) {
+        return Promise.resolve({ kind: "failure", why: "refused" });
+      }
+      return super.send(request);
+    }
+  }
+  const PRIVATE = "192.168.1.20:8096";
+
+  it.each([
+    [
+      "a fallback to http on a PRIVATE host is given without its scheme",
+      serverAddress("Http", "192.168.1.20", 8096, "", true),
+      PRIVATE,
+    ],
+    [
+      "a fallback to http on a public host is given without its scheme",
+      serverAddress("Http", "media.example", 8096, "", true),
+      "media.example:8096",
+    ],
+    [
+      "an http address typed with its scheme keeps it",
+      serverAddress("Http", "192.168.1.20", 8096, "", false),
+      "http://192.168.1.20:8096",
+    ],
+    [
+      "an https address keeps its scheme",
+      serverAddress("Https", "media.example", 443, "/jf", false),
+      "https://media.example/jf",
+    ],
+  ])("%s", async (_name, address, text) => {
+    const kv = new SettingKv();
+    const setting = new ServerSetting(kv);
+    await setting.save(address);
+    expect(
+      await launch(undefined, {
+        serverSetting: setting,
+      }).service.storedAddress(),
+    ).toBe(text);
+  });
+
+  it("after a fallback sign-in on a private host, the prefilled text still asks for the yes before any password is sent", async () => {
+    const kv = new SettingKv();
+    const setting = new ServerSetting(kv);
+    // Signed in once, through the fallback, with the yes given.
+    const first = launch(undefined, {
+      serverSetting: setting,
+      fake: new HttpOnly(),
+    });
+    const asked = await first.service.signIn({
+      ...input,
+      address: "192.168.1.20:8096",
+    });
+    if (asked.ok || asked.cleartext === undefined)
+      throw new Error("no yes asked the first time");
+    expect(
+      await first.service.signIn({
+        ...input,
+        address: "192.168.1.20:8096",
+        cleartextConfirmation: asked.cleartext,
+      }),
+    ).toEqual({ ok: true });
+    await settle();
+    // The next launch: the field is filled from the setting, and signing in with that text asks again.
+    const fake = new HttpOnly();
+    const next = launch(undefined, { serverSetting: setting, fake });
+    const prefill = await next.service.storedAddress();
+    expect(prefill).toBe(PRIVATE);
+    const again = await next.service.signIn({
+      ...input,
+      address: prefill ?? "",
+    });
+    expect(again.ok).toBe(false);
+    if (again.ok) throw new Error("signed in without the yes");
+    expect(again.needsCleartextConfirmation).toBe(true);
+    expect(
+      fake.requests.filter((r) => (r.body ?? "").includes(SYNTHETIC_PASSWORD)),
+    ).toEqual([]);
+  });
+
+  it("the address is already stored when the holder tells its subscribers (so the sign-in screen after a sign-out reads it)", async () => {
+    const setting = new ServerSetting(new SettingKv());
+    const { service, holder } = launch(undefined, { serverSetting: setting });
+    const seen: (string | null)[] = [];
+    holder.subscribe((session) => {
+      if (session !== null) {
+        service.storedAddress().then(
+          (text) => seen.push(text),
+          () => undefined,
+        );
+      }
+    });
+    expect(await service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("media.example");
+  });
+
+  it("a held restore does not rewrite an address that is already stored", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const kv = new SettingKv();
+    const set = jest.spyOn(kv, "setItem");
+    const setting = new ServerSetting(kv);
+    const first = launch(store, { serverSetting: setting });
+    expect((await first.service.restore()).kind).toBe("held");
+    await settle();
+    expect(set).toHaveBeenCalledTimes(1);
+    const second = launch(store, { serverSetting: setting });
+    expect((await second.service.restore()).kind).toBe("held");
+    await settle();
+    expect(set).toHaveBeenCalledTimes(1);
   });
 });

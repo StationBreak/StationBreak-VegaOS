@@ -272,24 +272,37 @@ export const App = () => {
   // Launch routing (the Fire app's `LaunchRouter`): the screen is "Checking your server…" until the restore settles.
   function runRestore(): void {
     const mine = ++restoreId.current;
-    service.restore().then(async (result) => {
-      if (result.kind === "held") return;
-      // The remembered address is read before the screen changes, so sign-in opens with it already in the field.
-      if (result.kind !== "unavailable") {
-        const stored = await service.storedAddress();
+    service
+      .restore()
+      .then(async (result) => {
+        if (result.kind === "held") return;
+        // The remembered address is read before the screen changes, so sign-in opens with it already in the field.
+        if (result.kind !== "unavailable") {
+          const stored = await service.storedAddress();
+          if (!mounted.current || restoreId.current !== mine) return;
+          setRememberedAddress(stored);
+        }
         if (!mounted.current || restoreId.current !== mine) return;
-        setRememberedAddress(stored);
-      }
-      if (!mounted.current || restoreId.current !== mine) return;
-      // Nothing moved the screen on while the server was being asked (a sign-in, the demo data).
-      if (screenNow.current !== RESTORING) return;
-      if (result.kind === "unavailable") {
-        setScreen({ kind: "unavailable", error: result.error });
-        return;
-      }
-      if (result.kind === "refused") setSignInNotice(refusalText(result.error));
-      setScreen({ kind: "signin" });
-    });
+        // Nothing moved the screen on while the server was being asked (a sign-in, the demo data).
+        if (screenNow.current !== RESTORING) return;
+        if (result.kind === "unavailable") {
+          setScreen({ kind: "unavailable", error: result.error });
+          return;
+        }
+        if (result.kind === "refused")
+          setSignInNotice(refusalText(result.error));
+        setScreen({ kind: "signin" });
+      })
+      .catch(() => {
+        // `restore` never rejects; if something does, the launch is never left on "Checking your server…".
+        if (
+          mounted.current &&
+          restoreId.current === mine &&
+          screenNow.current === RESTORING
+        ) {
+          setScreen({ kind: "signin" });
+        }
+      });
   }
 
   const load = (source: LineupSource) => {

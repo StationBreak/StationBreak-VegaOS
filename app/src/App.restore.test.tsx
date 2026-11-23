@@ -334,4 +334,12 @@ describe("App launch", () => {
     );
     act(() => tree.unmount());
   });
+
+  it("a restore that rejects (it never should) does not leave the launch on the checking line", async () => {
+    mockRestore.mockRejectedValue(new Error("synthetic"));
+    const tree = await mount(<App />);
+    expect(texts(tree)).toContain("sign-in screen");
+    expect(texts(tree)).not.toContain("Checking your server…");
+    act(() => tree.unmount());
+  });
 });

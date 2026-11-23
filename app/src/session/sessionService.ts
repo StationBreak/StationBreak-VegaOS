@@ -351,6 +351,9 @@ export class SessionService {
           case "Waiting":
             break;
           case "SignedIn":
+            // Before the session is held: the sign-in screen's address is read when the holder tells its subscribers.
+            if (this.isCurrent(attempt))
+              await this.rememberServer(state.session);
             if (!this.store(state.session, attempt)) {
               emit(
                 ended(
@@ -361,7 +364,6 @@ export class SessionService {
               );
               return;
             }
-            this.rememberServer(state.session);
             emit({ kind: "SignedIn" });
             return;
           case "Expired":
@@ -451,13 +453,15 @@ export class SessionService {
       if (signedIn.kind === "failure") {
         return failed(signedIn.error.kind, errorText(signedIn.error), address);
       }
+      // Before the session is held: the address is read when the holder tells its subscribers (the sign-in screen after a
+      // sign-out), so it must already be there.
+      if (this.isCurrent(attempt)) await this.rememberServer(signedIn.value);
       if (!this.store(signedIn.value, attempt)) {
         trace("signin:store", "refused");
         return this.isCurrent(attempt)
           ? failed("Unknown", errorText({ kind: "Unknown", causes: [] }))
           : failed("Superseded", SUPERSEDED);
       }
-      this.rememberServer(signedIn.value);
       return { ok: true };
     } catch (thrown) {
       // The package does not throw for server problems; if something does, say nothing about it. A debug trace names
@@ -627,21 +631,30 @@ export class SessionService {
           Promise.resolve(true),
         );
         if (!held) return { kind: "signedOut" };
-        this.rememberServer(outcome.session);
+        // Heals an install that has no address yet; not rewritten when it is already there.
+        this.serverSetting
+          ?.saveIfChanged(outcome.session.address)
+          .catch(() => undefined);
         return { kind: "held" };
       }
     }
   }
 
-  /** The last signed-in server's address as text for the address field, or null. Never throws, never logged. */
+  /**
+   * The last signed-in server's address as text for the address field, or null. Never throws, never logged. An address that
+   * was reached by the http FALLBACK of a bare host is given WITHOUT its scheme, so the fallback (and with it the cleartext
+   * yes, even on a private host) is derived again when the text is probed: `http://host` typed out would drop it.
+   */
   async storedAddress(): Promise<string | null> {
     const address = (await this.serverSetting?.load()) ?? null;
-    return address === null ? null : serverAddressBaseUrl(address);
+    if (address === null) return null;
+    const text = serverAddressBaseUrl(address);
+    return address.viaFallback ? text.replace(/^http:\/\//, "") : text;
   }
 
-  /** Keeps the address `session` is for (what a probe landed on) so sign-in can open with it: no secret. Not awaited. */
-  private rememberServer(session: Session): void {
-    this.serverSetting?.save(session.address).catch(() => undefined);
+  /** Keeps the address `session` is for (what a probe landed on) so sign-in can open with it: no secret. Never rejects. */
+  private async rememberServer(session: Session): Promise<void> {
+    await this.serverSetting?.save(session.address);
   }
 
   /**
