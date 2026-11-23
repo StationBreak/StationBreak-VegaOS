@@ -44,8 +44,8 @@ Already ported: the number rule (`packages/core/src/kids/kidsLockState.ts`). Not
 | --- | --- | --- |
 | Persist a small record | `@react-native-async-storage/async-storage` (system-deployed, already behind `app/src/storage/deviceStore.ts`) | Unencrypted, app-private. One key per write; **no multi-key atomicity**. |
 | Seal at rest | the keystore module we built (`docs/native-keystore.md`), AES-256-GCM, non-exportable key | **Unverified on a device**: the virtual device has no private keystore, and it is not wired in. |
-| PBKDF2, random bytes | `@amazon-devices/keplercrypto`: `Crypto.makePbkdf2ContextBuilder()` (hash algorithm, iterations, salt), `getDigestAlgorithmByName`. **No `getRandom` in 2.1.4** (an earlier version of this note named one; it is not there) | **A new dependency** (not in `app/package.json`). Whether SHA-1 / SHA-256 are in `getSupportedDigestAlgorithms()` is to be read on a device. |
-| Secure random bytes (the salt) | **Measured on the Fire TV stick** (Vega OS 2.0, debug build of main 86c5ee4, 2026-11-22): `crypto.getRandomValues` is undefined in Hermes (only `Math.random` exists), the private keystore fails with `NotSupportedError`, and `keplercrypto` 2.1.4 imports fine but has no `getRandom` (`typeof` is undefined). `keplercrypto` can generate a key: `makeSymmetricKeyBuilder` + `buildGenerated` + `exportRaw` (the key's bytes as the salt), or a native call | **Which call gives secure random bytes is a device check.** `Math.random` is never a source. |
+| PBKDF2, random bytes | `@amazon-devices/keplercrypto`: `Crypto.makePbkdf2ContextBuilder()` (hash algorithm, iterations, salt), `getDigestAlgorithmByName`. `new Crypto().getRandom(length)` (the **instance** method, `Promise<number[]>`, in the 2.1.4 typings and the Vega 2.0 docs: an earlier version of this note said there is none; that check looked for a module export, which does not exist, and not the method) | **A new dependency** (not in `app/package.json`). Whether SHA-1 / SHA-256 are in `getSupportedDigestAlgorithms()` is to be read on a device. |
+| Secure random bytes (the salt) | **Measured on the Fire TV stick** (Vega OS 2.0, debug build of main 86c5ee4, 2026-11-22): `crypto.getRandomValues` is undefined in Hermes (only `Math.random` exists), the private keystore fails with `NotSupportedError`, and `keplercrypto` 2.1.4 imports fine and exports no module-level `getRandom` (`typeof` is undefined: **that was a check of the module, not of the `Crypto` instance method `getRandom(length)`, which the typings and docs document and which the session-store backend, #60, now uses**; **to be re-measured on the stick**). The salt source is therefore `new Crypto().getRandom(16)`, checked byte by byte (see `docs/design/secret-store.md` §4b); the generated-key path (`makeSymmetricKeyBuilder` + `buildGenerated` + `exportRaw`) is the second choice | **The device check is whether `new Crypto().getRandom(16)` works on the stick and differs across launches.** `Math.random` is never a source. |
 | Constant-time compare | none named in the docs | Write one (compare all bytes, no early exit); a test pins it. |
 | Monotonic time | JS `performance.now()` (not documented as boot-relative; assumed to restart with the app) | Probably resets when the app restarts, so it is **weaker than the Fire's boot clock**. A boot-time source is not documented in the JS APIs; the native keystore module (C++) could read one. Device check. |
 | Platform parental controls | the Vega Parental Controls API exists (not studied here) | It is a different product (the OS's own controls), not a copy of the Fire lock. Owner decision, see 6. |
@@ -76,9 +76,9 @@ lock reports event **names** only: `KidsLockEvent` in the Fire: `PinSet`, `Wrong
 4. **Hash: the platform's PBKDF2** (`keplercrypto`), never our own implementation (the repo rule: the platform library
    first; a hand-roll needs a measurement or a written non-fit). HMAC-SHA1, 10,000 rounds, to **match the Fire's format**
    so a future import is possible; SHA-256 with more rounds would be stronger, but the Fire is the spec, and the
-   difference is the owner's. The 16 salt bytes come from the platform's generated-key path (`keplercrypto` `makeSymmetricKeyBuilder` + `buildGenerated` + `exportRaw`) or a native call, **never `Math.random`**
+   difference is the owner's. The 16 salt bytes come from `new Crypto().getRandom(16)` (the `keplercrypto` instance method; the generated-key path `makeSymmetricKeyBuilder` + `buildGenerated` + `exportRaw` or a native call are the alternatives), **never `Math.random`**
    (the only random source Hermes has). If there is no secure source, the module is missing or it throws, the PIN
-   operations return `Unavailable` (no fallback hash, no plaintext, no weak salt). No `keplercrypto`-free fallback; #60 (the keystore) stays the owner's decision.
+   operations return `Unavailable` (no fallback hash, no plaintext, no weak salt). No `keplercrypto`-free fallback. (#60's session store now uses `keplercrypto` too, with Phil's go: `secret-store.md` §4b.)
 5. **Clocks:** the wall clock from `Date.now()`; the monotonic reading from `performance.now()` **for now**, with the
    Fire's rules applied (a reading that went back is a restart, so only the wall clock is used). This makes a lockout
    endable by restarting the app and setting the clock forward, which the Fire allows only across a reboot. It is the one
@@ -175,7 +175,7 @@ exist is recorded as absent:
 ## 9. Device checks to add (for the testing session, after the owner's go)
 
 - `keplercrypto`: the supported digests and the time 10,000 rounds of PBKDF2 take.
-- **The salt source:** which `keplercrypto` call (or native call) gives secure random bytes, that 16 of them can be taken, and that two launches give different bytes. Without one, the lock returns `Unavailable`.
+- **The salt source:** `new Crypto().getRandom(16)` gives 16 secure random bytes (integers 0..255) and two launches give different bytes (the same check as the session store's nonce). Without a working source the lock returns `Unavailable`.
 - A wrong-PIN count survives a **force-stop immediately** after the wrong-PIN result (AsyncStorage durability), repeated
   around the 5th wrong PIN.
 - AsyncStorage survives a force-stop and an app update.

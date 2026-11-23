@@ -52,7 +52,7 @@ class FakeKv implements KeyValueStore {
 
 function setup(native: FakeNative | null = new FakeNative(), timeoutMs = 50) {
   const kv = new FakeKv();
-  const store = createSessionStore(native, kv, timeoutMs);
+  const store = createSessionStore(native, kv, { timeoutMs });
   return { native, kv, store };
 }
 

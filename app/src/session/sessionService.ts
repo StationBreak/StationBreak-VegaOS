@@ -20,6 +20,7 @@ import {
 } from "@stationbreak/jellyfin";
 import type { CookieJar } from "./cookieJar";
 import { errorText } from "./errorText";
+import { revokeStoredSession } from "./revokeStored";
 import type { SessionHolder } from "./sessionHolder";
 
 export interface SignInInput {
@@ -568,12 +569,7 @@ export class SessionService {
    * the server cannot be reached the token stays valid there (the accepted residual, design §3).
    */
   private revokeStored(stored: StoredSession): void {
-    Promise.resolve()
-      .then(() => this.server.resume(stored))
-      .then((resumed) =>
-        resumed.kind === "ok" ? this.server.revoke(resumed.value) : undefined,
-      )
-      .catch(() => undefined);
+    revokeStoredSession(this.server, stored).catch(() => undefined);
   }
 
   /** Empties the platform's cookie jar, if one is wired. A synchronous throw becomes a rejection. */

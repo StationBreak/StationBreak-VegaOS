@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { SessionRepository, StoredDeviceIdProvider } from "@stationbreak/core";
+import { decodeStoredSession } from "@stationbreak/core/src/model/storedSessionCodec";
 import type { RawTransport } from "@stationbreak/jellyfin";
-import { createSessionStore, findKeystoreNative } from "./keystore";
+import {
+  createSessionStore,
+  findCryptoPorts,
+  findKeystoreNative,
+  type CryptoFilePorts,
+} from "./keystore";
 import type { KeystoreNative } from "./keystore/nativeKeystore";
 import {
   createMediaServer,
@@ -14,6 +20,7 @@ import {
   type ClearsCookies,
 } from "./session";
 import { deviceIdStore } from "./session/deviceIdStore";
+import { revokeStoredSession } from "./session/revokeStored";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
 
 // The composition root (docs/design/secret-store.md §1): the ONE place that wires the device store, the device ID, the
@@ -31,6 +38,8 @@ export interface AppServices {
 export interface AppServiceOverrides {
   readonly kv?: KeyValueStore;
   readonly native?: KeystoreNative | null;
+  /** The crypto-file backend's ports; null: absent; undefined: the real ones (docs/design/secret-store.md §4b). */
+  readonly cryptoFile?: CryptoFilePorts | null;
   readonly transport?: RawTransport;
   readonly debugBuild?: boolean;
   /** React Native's `Networking` (its cookie jar is emptied on sign-out); null: absent; undefined: the real one. */
@@ -50,7 +59,19 @@ export function createAppServices(
   );
   const holder = new SessionHolder();
   const repository = new SessionRepository(
-    createSessionStore(native, kv),
+    createSessionStore(native, kv, {
+      // Looked for when the first decision needs them, not at startup (keystore/index.ts).
+      cryptoFile:
+        overrides.cryptoFile === undefined
+          ? findCryptoPorts
+          : () => overrides.cryptoFile ?? null,
+      // A crypto-file session found beside another one is revoked, then deleted (design §4b): the same two calls as
+      // `SessionService.revokeStored`. Best effort; the stored text and the token are never logged.
+      onOrphan: async (value) => {
+        const stored = decodeStoredSession(value);
+        if (stored !== null) await revokeStoredSession(media, stored);
+      },
+    }),
     media,
   );
   return {

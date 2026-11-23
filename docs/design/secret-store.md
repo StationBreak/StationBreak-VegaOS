@@ -263,7 +263,7 @@ What gets cached:
 app takes the keystore only when `available()` says `ok` at level `tee`; an unknown level is traced `unknown-level`. On a stick with only a software
 keystore, **the feature is inert**: sessions stay in memory, as today, and the trace says `software-refused`.
 
-**Fallback:**
+**Fallback** (the store that keeps nothing; since §4b it is used only when the crypto-file backend cannot load either):
 
 - `load` always returns none and never reads AsyncStorage. `save` keeps no copy: the session lives only in
   `SessionHolder`, as today (the `sessionHolder.ts` comment is updated to say so).
@@ -278,6 +278,128 @@ keystore, **the feature is inert**: sessions stay in memory, as today, and the t
   session in it is unknown), the blob stays, and the next launch may restore it. The trace says `replace:incomplete`.
 - The device ID is unaffected; it lives in `DEVICE_STORE`.
 - Nothing is ever written in plain text.
+
+## 4b. The second backend: keplercrypto and the file system (Phil's go, after the native keystore failed on the stick)
+
+The private keystore failed on the Fire TV stick with `NotSupportedError` (Vega OS 2.0), so the native keystore cannot be
+the only backend. The order is now: **the native keystore first; when it is absent or unavailable (no module, or
+`available()` says `unavailable` or rejects with `unavailable`: what the stick does), the crypto-file backend; when that
+cannot load either, the store that keeps nothing (§4).** Phil accepted this backend's threat model for a keystore that cannot
+be used, **not** for one that is present and refused: **another contract version, a software level (while
+`ACCEPT_SOFTWARE_KEYSTORE` is false) or an unknown level keep the session in memory only**, as before. The keystore is
+probed first on every launch, and nothing about the probe is cached (it is one cheap call; a cache could go stale).
+
+**A probe that times out or fails with an error that is not `unavailable` decides nothing.** That call fails, the next call
+probes again, and no backend is chosen meanwhile, so a module that hangs (or errors) **stalls the restore and persists
+nothing**: fail closed, as designed. The crypto-file backend is not tried instead, because "the keystore did not answer" is
+not "the keystore cannot be used". (The ports of the crypto-file backend are looked for only when a decision needs them, at
+most once; a probe that fails never loads keplercrypto.)
+
+**OWNER DECISION NEEDED (not accepted): the policy trade-off.** A keystore that is *unavailable* now gets this backend, whose
+key sits beside the blob; a keystore that is present but *refused* (a software level while `ACCEPT_SOFTWARE_KEYSTORE` is
+false, an unknown level, another contract version) keeps the session in memory only, which is stricter. A stick whose keystore
+is software-only therefore stores nothing, while a stick with none stores a session with its key beside it. Routing the
+refused cases to this backend as well would be simpler (it would remove the leftovers handling in `FallbackSessionStore`) and
+store more sessions, at the cost of accepting the weaker threat model for a keystore that does exist. Which way is the
+owner's call; the code follows what Phil accepted (unavailable only).
+
+**OPEN: a smaller migration design.** When a later launch uses another store than the one that kept the session, this
+document's leftovers rule (read before delete, revoke an orphan) covers it. A smaller design was considered after the
+reviews and **not built here**: hand the leftover to the repository as the session, move it into the new store, delete it,
+with no orphan path at all, and let a save that finds an unreadable leftover fail. It would drop `onOrphan`, `retireBeside`
+and the held-session check, at the price that a save can then fail where it succeeds today. It is open, filed as a follow-up,
+not rejected.
+
+**A later launch that does not use this backend** (the earlier one kept its session here): the store that launch uses takes
+over the leftover so it is not stranded. The rule (`keystore/leftovers.ts`): a leftover is deleted only after a read of it has
+succeeded in this process, and a session in it that was **not handed back** to the app is **revoked on the server** (the
+attempt is **started before** the record is deleted and is **not awaited**: a launch restore waits on the repository's one
+chain, and a slow server must not hold it; the outcome does not matter to the deletion; never logged). A session equal to the
+one this process holds (it loaded or saved it) is live and is **never** revoked here. A session that
+was handed back is revoked by the repository as the previous session (it restores it, or revokes it when a new sign-in
+replaces it). A record that cannot be read is neither revoked nor deleted: it stays for the next launch. The repository runs
+every store call on one chain, so these calls never interleave.
+- *The keystore's store* (`NativeStore`): `load` reads the leftover whatever the keystore answered. If the keystore had
+  nothing, a leftover session is handed back, moved into the keystore, and deleted. If the keystore's own load **failed**
+  (a timeout, say), the leftover is still handed back (not moved: the keystore's state is unknown), so a later save deletes it
+  after the repository has revoked it. If the keystore **holds a different session** (reachable: the leftover was unreadable,
+  the user signed in, the next launch reads both) the leftover is revoked through `onOrphan` and deleted; the same session
+  (a move that left its copy) is just deleted. `save` and `clear` delete a leftover this process has read; one it has not read
+  is **read first** (nothing: deleted; a session: revoked, then deleted; unreadable: left, and a `clear` is then a **failed
+  clear**, which the app reports as `signout:incomplete`; a sign-out still revokes the held session and drops it from memory).
+- *The store that keeps nothing* (`FallbackSessionStore`, a keystore that is present but refused: another contract, a software
+  or unknown level): `load` hands the session back and does **not** delete it (a TV app killed before the repository has revoked
+  it leaves it for the next launch); the `save` or `clear` that follows deletes it, with the same read-first rule. So
+  launch 1 unavailable, launch 2 refused, a sign-out there, launch 3 unavailable again does **not** bring the session back.
+- `onOrphan` is wired in the composition root to `revokeStoredSession` (`app/src/session/revokeStored.ts`), the one copy that
+  `SessionService.revokeStored` also uses: confirm the stored session with the server (`resume`: the same gates as a restore),
+  then `revoke` it. A session whose server cannot be reached stays valid there until it is revoked another way.
+- A leftover that is damaged is deleted by its own store; one that cannot be read decides nothing.
+
+**What it is** (`app/src/keystore/cryptoFileStore.ts`; Amazon's documented approach, forum t/29745): AES-256-GCM through
+`@amazon-devices/keplercrypto`, the key and the sealed blob kept in the app's `/data` folder through
+`@amazon-devices/kepler-file-system`. Both are new app dependencies (`app/package.json`; an `overrides` entry keeps the
+package `react-native-tscodegen-types` from pulling a nested React Native 0.60 tree into the lockfile).
+
+- **Key:** `new Crypto().makeSymmetricKeyBuilder()` with `bits = 256`, `buildGenerated()`, `exportRaw()`. A **fresh key per
+  save**, so no key ever seals twice.
+- **Nonce:** 12 bytes from `new Crypto().getRandom(12)`, the **instance method** (it returns `Promise<number[]>`; the module
+  has no `getRandom` export, which is what our Nov 22 check looked for: that statement in the PIN note is corrected). Never
+  `Math.random`. Each byte is checked (an integer 0..255), the length is checked, and a nonce this process has already used
+  is refused (a broken source that repeats itself seals nothing). If `getRandom` is missing, throws, rejects or gives the
+  wrong thing, **nothing is sealed** and the call fails (`SECRET_STORE_FAILURE`, so the session stays in memory):
+  **`getRandom` is a hard dependency for persistence**; without it this backend keeps nothing.
+- **Seal:** the GCM builder with the key, the nonce as `iv`, the key name and header bytes as `additionalData` (the same AAD
+  as the native store, `blobCodec.ts`), a 128-bit tag. The blob is the same `[version][ivLength][iv][ciphertext + tag]`.
+  The output must be **exactly the plaintext's length plus 16** (a missing tag, say, stores nothing), and after the write the
+  record is read back, compared **and opened once**: only a record that gives the plaintext back replaces the old one.
+- **What wipes a record:** only a record that does not parse, whose `decrypt` call rejects with the platform's own
+  `SecurityError` (mapped to `AuthenticationFailed` by `keplerCryptoPorts.ts`), or whose authenticated value is not UTF-8 (that
+  slot only). Any other fault (a key that will not import, a builder, an internal turbo-module error) proves nothing: the call
+  fails, nothing is wiped.
+- **Record:** one small JSON text per slot, exactly `{v, n, k, b}`: format version, sequence number, the key (base64) and
+  the blob (base64). Strictly parsed: any other shape is corrupt.
+- **Files:** `/data/stationbreak.secret.<hash>.a` and `.b`. The File System API has **no rename**, so "write a temp file and
+  rename it" is not available. The equivalent is two slots: a save writes the slot that does *not* hold the current record,
+  **reads it back and compares**, and only then removes the old one, so a whole record exists at every moment; a load takes
+  the whole record with the higher sequence number. A slot that does not parse or does not authenticate (a torn write, a
+  flipped byte, a wrong key name) is **wiped**; with no whole record left the result is signed out. A slot the platform cannot
+  *read* decides nothing (nothing is wiped, the call fails). Clearing removes both slots (the key goes with them); a file that
+  will not go is overwritten with nothing a record can be read from, then removed, and if even that fails the clear fails.
+- **Also:** when this backend holds the session, an explicit save or clear removes the blob an earlier launch's native
+  keystore may have left in the key-value store (it needs no key), so an older session cannot come back; a `clear` whose
+  removal of it fails is a failed clear.
+- **Unchanged and tested with it:** an http session (one that needs the cleartext yes) is **never stored** (core's
+  `SessionRepository`); a sign-out **revokes the token on the server best effort** and **always** wipes the key and the
+  blobs, whether or not the revoke succeeds or even answers (`SessionService.signOut`).
+- Nothing is logged. The trace names only the fixed words `keystore:backend crypto-file`.
+
+**Threat model, honestly.** The key lives next to the blob in the same app-private folder. This is **obfuscation against
+casual reads, not a hardware-backed store**.
+- *Protects against:* the token appearing in plain text in a copied file, a backup, a support bundle or a log; another app
+  (the folder is not shared between apps); a torn or damaged file being trusted (the tag fails and the record is wiped);
+  a stale record coming back (the sequence and the explicit wipe).
+- *Does not protect against:* anyone who can read the app's `/data` folder reads both the key and the blob and can open the
+  token (a rooted device, a physical dump, a debugger on a debuggable build). It adds nothing against an attacker with
+  that access. There is no hardware root, no non-exportable key and no per-boot secret.
+- *Not protected:* replay of an older record (accepted, as in §3: `resume` rejects a revoked token); the sequence number is
+  not authenticated (the key and blob sit together, so an attacker who can write the folder can write a record).
+- *The token itself* is a Jellyfin access token: it can be revoked on the server, which is what a sign-out does.
+- **Known gaps** (a session deleted without a revoke): (1) when this backend holds the session, a save or clear **deletes the
+  legacy keystore blob** an earlier launch left in the key-value store **without reading or revoking it** (it needs the
+  keystore's key; the store that keeps nothing always did the same); (4) a record damaged beyond parsing or authentication is
+  deleted with its session unknown. Two more are **owner decisions NEEDED, not accepted**: (2) a leftover whose revoke attempt
+  failed or never ran (the server was away) is still deleted, so that session stays valid on the server until it expires or an
+  administrator removes it; (3) a leftover that can never be read (a file the file system will not return) is never deleted
+  or revoked, and every sign-out then reports incomplete for good. No escape for either is built. A token is
+  admin-revocable on the server in every case.
+- *Residuals:* `writeStringToFile` is not documented to truncate an existing file, so a slot is removed before it is
+  written; a platform that reports a remove it did not do would leave an old record (the load takes the higher sequence).
+
+**Device checks for this backend** are in one place, `docs/spikes/vega-device-checks.md` (the crypto-file session store):
+what the stick does for `getRandom`, key generation, the GCM builder (the tag convention is assumed, and a wrong assumption
+fails closed at the first save), the file system calls, a restart and a sideloaded update, a sign-out, an http address, and the
+time of `available()`, a save and a load.
 
 ## 5. The native module (PR B; its TS side is in PR A)
 
