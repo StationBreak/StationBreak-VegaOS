@@ -19,6 +19,8 @@ export interface LoadProgress {
 /** What a load found, as counts only. Safe to show and to report. */
 export interface LoadCounts {
   readonly libraries: number;
+  /** A selection was stored and none of its libraries is on the server any more: nothing was loaded (the screen says so). */
+  readonly selectionEmpty?: boolean;
   /** Items the server sent (movies, episodes and any other video kind). */
   readonly fetched: number;
   /** Items the snapshot holds: movies and episodes with a runtime and a creation time. */

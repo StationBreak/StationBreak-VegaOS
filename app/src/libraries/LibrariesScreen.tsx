@@ -1,0 +1,300 @@
+import React, { useEffect, useReducer, useRef, useState } from "react";
+import {
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import type {
+  Library,
+  LibraryKind,
+  MediaServerError,
+  ServerResult,
+} from "@stationbreak/core";
+import { errorText } from "../session/errorText";
+import {
+  canFinish,
+  PICKER_START,
+  pickerReduce,
+  type PickerState,
+} from "./libraryPicker";
+
+// The library picker (the Fire app's `LibrariesScreen`, `LibrariesViewModel`): the server's libraries as a checklist, every one
+// ticked except home videos, Continue stores the choice. Behaviour and structure only: the words are Fire's
+// (`libraries_*` in `feature/onboarding/src/main/res/values/strings.xml`), the look is the sign-in screen's plain one.
+// Names and ticks only are shown; nothing of this screen is logged.
+
+/** Fire's `libraries_kind_*` strings. */
+const KIND_LABEL: Readonly<Record<LibraryKind, string>> = {
+  Movies: "Movies",
+  TvShows: "TV shows",
+  Mixed: "Mixed content",
+  HomeVideos: "Home videos",
+  MusicVideos: "Music videos",
+};
+
+export const LIBRARIES_TEXT = {
+  headline: "Choose your libraries",
+  subtitle: "StationBreak will only use the libraries you choose.",
+  loading: "Loading your libraries…",
+  continue: "Continue",
+  noneTicked: "Choose at least one library to continue.",
+  next: "Next, StationBreak builds your channels. This can take a few minutes.",
+  saveFailed:
+    "Couldn’t save your choice on this TV. Choose Continue to try again.",
+  retry: "Retry",
+  noLibraries: (server: string) =>
+    `This server has no libraries StationBreak can use. Add a movie or TV library in ${server}, then choose Retry.`,
+} as const;
+
+/** A listing error that means the stored session is no good any more (the Fire app's `sessions.onServerError`). */
+function sessionLost(error: MediaServerError): boolean {
+  return error.kind === "SessionExpired" || error.kind === "ServerMismatch";
+}
+
+export interface LibrariesScreenProps {
+  /** Asks the server for the libraries the signed-in user can pick from. */
+  readonly list: () => Promise<ServerResult<readonly Library[]>>;
+  /** Stores the choice; false when it could not be stored. Never called with an empty choice. */
+  readonly save: (ids: ReadonlySet<string>) => Promise<boolean>;
+  /** The server's name, for the "no libraries" line. */
+  readonly serverName: string;
+  /** The choice is stored: go on to build the lineup from it. */
+  readonly onFinished: (ids: ReadonlySet<string>) => void;
+  /** The listing says the session is no good any more: the caller signs out and says why. */
+  readonly onSessionLost: (error: MediaServerError) => void;
+  /** Back (not while the choice is being stored). */
+  readonly onBack: () => void;
+}
+
+export const LibrariesScreen = ({
+  list,
+  save,
+  serverName,
+  onFinished,
+  onSessionLost,
+  onBack,
+}: LibrariesScreenProps) => {
+  const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
+  const mounted = useRef(true);
+  const stateRef = useRef<PickerState>(state);
+  stateRef.current = state;
+  // Bumped by Retry: each listing is one attempt, and a late answer from an older one is dropped.
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    list().then(
+      (result) => {
+        if (!current || !mounted.current) return;
+        if (result.kind === "ok") {
+          dispatch({ kind: "Listed", libraries: result.value });
+        } else if (sessionLost(result.error)) {
+          onSessionLost(result.error);
+        } else {
+          dispatch({ kind: "ListFailed", error: result.error });
+        }
+      },
+      () => {
+        if (current && mounted.current) {
+          dispatch({
+            kind: "ListFailed",
+            error: { kind: "Unknown", causes: [] },
+          });
+        }
+      },
+    );
+    return () => {
+      current = false;
+    };
+    // One listing per attempt; the callbacks are the App's and read what they need when called.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+
+  // Back is not a way out of a choice that is being stored.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (stateRef.current.phase !== "Saving") onBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onBack]);
+
+  const finish = () => {
+    const now = stateRef.current;
+    if (!canFinish(now)) return;
+    const ids = now.selected;
+    dispatch({ kind: "Done" });
+    save(ids).then(
+      (stored) => {
+        if (!mounted.current) return;
+        if (stored) onFinished(ids);
+        else dispatch({ kind: "SaveFailed" });
+      },
+      () => {
+        if (mounted.current) dispatch({ kind: "SaveFailed" });
+      },
+    );
+  };
+
+  const retry = () => {
+    dispatch({ kind: "Retry" });
+    setAttempt((n) => n + 1);
+  };
+
+  const { phase } = state;
+  const editable = phase === "Choosing" || phase === "SaveFailed";
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Text style={styles.title}>StationBreak</Text>
+      <Text style={styles.heading}>{LIBRARIES_TEXT.headline}</Text>
+      <Text style={styles.text}>{LIBRARIES_TEXT.subtitle}</Text>
+      {phase === "Loading" && (
+        <Text style={styles.text} aria-live="polite">
+          {LIBRARIES_TEXT.loading}
+        </Text>
+      )}
+      {phase === "LoadFailed" && state.error !== null && (
+        <Text style={styles.error} aria-live="polite">
+          {errorText(state.error)}
+        </Text>
+      )}
+      {phase === "NoLibraries" && (
+        <Text style={styles.error} aria-live="polite">
+          {LIBRARIES_TEXT.noLibraries(serverName)}
+        </Text>
+      )}
+      {editable &&
+        state.libraries.map((library, index) => (
+          <Row
+            key={library.id}
+            label={`${library.name}, ${KIND_LABEL[library.kind]}`}
+            checked={state.selected.has(library.id)}
+            preferred={index === 0}
+            onPress={() => dispatch({ kind: "Toggle", id: library.id })}
+          />
+        ))}
+      {phase === "SaveFailed" && (
+        <Text style={styles.error} aria-live="polite">
+          {LIBRARIES_TEXT.saveFailed}
+        </Text>
+      )}
+      {editable && state.selected.size === 0 && (
+        <Text style={styles.text} aria-live="polite">
+          {LIBRARIES_TEXT.noneTicked}
+        </Text>
+      )}
+      <View style={styles.buttons}>
+        {(phase === "LoadFailed" || phase === "NoLibraries") && (
+          <Button
+            label={LIBRARIES_TEXT.retry}
+            hint="Asks the server for your libraries again"
+            onPress={retry}
+          />
+        )}
+        {(editable || phase === "Saving") && (
+          <>
+            <Text style={styles.text}>{LIBRARIES_TEXT.next}</Text>
+            <Button
+              label={LIBRARIES_TEXT.continue}
+              hint="Stores your choice and builds your channels"
+              onPress={finish}
+              disabled={!canFinish(state)}
+            />
+          </>
+        )}
+      </View>
+    </ScrollView>
+  );
+};
+
+const Row = (props: {
+  label: string;
+  checked: boolean;
+  preferred: boolean;
+  onPress: () => void;
+}) => {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      role="checkbox"
+      aria-label={props.label}
+      aria-checked={props.checked}
+      accessibilityHint="Selects or clears this library"
+      onPress={props.onPress}
+      hasTVPreferredFocus={props.preferred}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.row, focused && styles.focused]}
+    >
+      <Text style={styles.rowText}>
+        {props.checked ? "[x] " : "[ ] "}
+        {props.label}
+      </Text>
+    </Pressable>
+  );
+};
+
+const Button = (props: {
+  label: string;
+  hint: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) => {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      role="button"
+      aria-label={props.label}
+      accessibilityHint={props.hint}
+      aria-disabled={props.disabled === true}
+      onPress={() => {
+        if (props.disabled !== true) props.onPress();
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.button, focused && styles.focused]}
+    >
+      <Text style={styles.buttonText}>{props.label}</Text>
+    </Pressable>
+  );
+};
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#101418" },
+  content: { padding: 48 },
+  title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
+  heading: { color: "#ffffff", fontSize: 32, marginTop: 8 },
+  text: { color: "#c8d0d8", fontSize: 24, marginVertical: 12, maxWidth: 900 },
+  error: { color: "#ff8080", fontSize: 24, marginVertical: 12, maxWidth: 900 },
+  row: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    marginBottom: 8,
+    maxWidth: 900,
+    backgroundColor: "#1b232c",
+    borderWidth: 3,
+    borderColor: "transparent",
+  },
+  rowText: { color: "#ffffff", fontSize: 26 },
+  buttons: { flexDirection: "column", alignItems: "flex-start" },
+  button: {
+    paddingVertical: 12,
+    paddingHorizontal: 28,
+    marginBottom: 16,
+    backgroundColor: "#1b232c",
+    borderWidth: 3,
+    borderColor: "transparent",
+  },
+  buttonText: { color: "#ffffff", fontSize: 26 },
+  focused: { borderColor: "#ffffff", backgroundColor: "#243040" },
+});

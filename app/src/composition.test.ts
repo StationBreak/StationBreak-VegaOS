@@ -22,6 +22,30 @@ import { DEVICE_ID_STORAGE_KEY } from "./session/deviceIdStore";
 import type { KeyValueStore } from "./storage/deviceStore";
 
 describe("the composition root", () => {
+  it("hands over the library selection setting over the device store", async () => {
+    const values = new Map<string, string>();
+    const { selection } = createAppServices({
+      kv: {
+        getItem: async (k: string) => values.get(k) ?? null,
+        setItem: async (k: string, v: string) => {
+          values.set(k, v);
+        },
+        removeItem: async (k: string) => {
+          values.delete(k);
+        },
+      },
+      native: null,
+      cryptoFile: null,
+    });
+    const server = "5".repeat(32);
+    const user = "7".repeat(32);
+    expect(await selection.load(server, user)).toBeNull();
+    expect(await selection.save(server, user, new Set(["a".repeat(32)]))).toBe(
+      true,
+    );
+    expect([...values.keys()]).toEqual(["stationbreak.libraries.v1"]);
+  });
+
   it("uses none of the in-memory test helpers", () => {
     const text = fs.readFileSync(
       path.join(__dirname, "composition.ts"),

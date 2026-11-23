@@ -665,6 +665,7 @@ Pinned by `noStorage.test.ts` and `noCustomChannels.test.ts`; a new key is a del
 | `stationbreak.device_id`     | the device id                                                                                                            | no (it names the device, ADR-0006) |
 | `stationbreak.secret.<hash>` | the sealed session blob, when the native keystore holds the session (the crypto-file backend writes files, not this key) | sealed                             |
 | `stationbreak.server.v1`     | the last signed-in server's address: scheme, host, port, subpath, `viaFallback`                                          | no secret; see the decision below  |
+| `stationbreak.libraries.v1` | the libraries the viewer chose: a server id, a user id and library ids (no secret; `libraries/librarySelection.ts`) | no |
 | `stationbreak.channels.v1.…` | the viewer's channel choices                                                                                             | no                                 |
 | `stationbreak.tracks.v1.…`   | the viewer's audio, subtitle and version choices                                                                         | no                                 |
 

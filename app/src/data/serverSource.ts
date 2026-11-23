@@ -20,6 +20,7 @@ import type {
   LoadProgress,
 } from "./lineupSource";
 import type { ViewerChoices } from "../channels/viewerChoices";
+import { chosenLibraries } from "../libraries/librarySelection";
 import { planAndBuild } from "./plan";
 import {
   buildSnapshot,
@@ -152,6 +153,13 @@ export class ServerLineupSource implements LineupSource {
       server: string,
       user: string,
     ) => Promise<ViewerChoices>,
+    /**
+     * The library ids the viewer chose (`libraries/librarySelection.ts`), or null for no selection (everything listed loads: the
+     * demo and test paths). A selection can only NARROW what loads: it is intersected with what the server lists now, an id the
+     * server no longer has is ignored, and when none is left NOTHING loads (an empty lineup, flagged `selectionEmpty`), never
+     * everything.
+     */
+    private readonly selection: ReadonlySet<string> | null = null,
   ) {
     this.session = session;
   }
@@ -182,12 +190,17 @@ export class ServerLineupSource implements LineupSource {
     if (!live()) return CANCELLED;
     if (libraries.kind === "failure") return libraries;
     if (libraries.value.length > MAX_LIBRARIES) return TOO_BIG;
-    progress.libraries = libraries.value.length;
+    const chosen =
+      this.selection === null
+        ? libraries.value
+        : chosenLibraries(libraries.value, this.selection);
+    const selectionEmpty = this.selection !== null && chosen.length === 0;
+    progress.libraries = chosen.length;
 
     const content: LibraryContent[] = [];
     let itemsBefore = 0;
     let seriesBefore = 0;
-    for (const library of libraries.value) {
+    for (const library of chosen) {
       if (!live()) return CANCELLED;
       report("items");
       const items = await pageAll<MediaItem>(
@@ -244,7 +257,10 @@ export class ServerLineupSource implements LineupSource {
     // Collections are soft: a server that cannot list them still gives a lineup, with the engine told it never saw
     // them (`collectionsSynced` false). A token that has gone bad would have failed the item calls above already.
     report("collections");
-    const collections = await this.collections(progress, report, live, budget);
+    // Nothing chosen is still on the server: nothing is read, not even its collections.
+    const collections = selectionEmpty
+      ? []
+      : await this.collections(progress, report, live, budget);
     if (!live()) return CANCELLED;
 
     const built = buildSnapshot({
@@ -306,7 +322,8 @@ export class ServerLineupSource implements LineupSource {
       source: "server",
       nowMs: args.nowMs,
       counts: {
-        libraries: libraries.value.length,
+        libraries: chosen.length,
+        selectionEmpty,
         fetched: built.fetched,
         items: built.snapshot.items.length,
         series: built.snapshot.series.size,

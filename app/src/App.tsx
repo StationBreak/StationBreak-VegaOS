@@ -14,11 +14,12 @@ import {
   View,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import type { MediaServerError } from "@stationbreak/core";
+import type { MediaServerError, Session } from "@stationbreak/core";
 import { errorText, refusalText } from "./session/errorText";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices } from "./composition";
 import { SignInScreen } from "./signin";
+import { LibrariesScreen } from "./libraries";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
@@ -175,6 +176,10 @@ const RESTORING = {
 
 type Screen =
   | { readonly kind: "signin" }
+  // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
+  | { readonly kind: "libraries"; readonly session: Session }
+  // A stored selection whose libraries are all gone from the server: nothing was loaded, the choice is kept.
+  | { readonly kind: "selectionGone"; readonly session: Session }
   // The stored server could not be asked at launch (the Fire app's `LaunchPhase.Unavailable`): the session is kept, Retry
   // asks again, Change server goes to sign-in with the address filled in.
   | { readonly kind: "unavailable"; readonly error: MediaServerError }
@@ -230,7 +235,10 @@ const TRACK_CHOICES = new DeviceTrackChoiceStore();
 
 export const App = () => {
   // The one composition root (composition.ts): the holder, the client and the service, made once.
-  const { holder, media, service } = useMemo(() => createAppServices(), []);
+  const { holder, media, service, selection } = useMemo(
+    () => createAppServices(),
+    [],
+  );
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
   const screenNow = useRef<Screen>(screen);
@@ -305,7 +313,29 @@ export const App = () => {
       });
   }
 
-  const load = (source: LineupSource) => {
+  // The server source for a held session and the libraries chosen for it (null: none chosen yet). The viewer's stored channel
+  // choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
+  const serverSourceFor = (
+    session: Session,
+    chosen: ReadonlySet<string>,
+  ): LineupSource =>
+    new ServerLineupSource(
+      service.server,
+      session,
+      (server, user) =>
+        readForPlan(() =>
+          planChoices(server, user, CHOICES_STORE, () => !hasDeviceStore()),
+        ),
+      chosen,
+    );
+  const beginWith = (session: Session, chosen: ReadonlySet<string> | null) => {
+    // Signed out, or another session, while the choice was being read: nothing to start.
+    if (!mounted.current || holder.current() !== session) return;
+    if (chosen === null) setScreen({ kind: "libraries", session });
+    else load(serverSourceFor(session, chosen), session);
+  };
+
+  const load = (source: LineupSource, session?: Session) => {
     const mine = ++loadId.current;
     const current = () => mounted.current && loadId.current === mine;
     setScreen({ kind: "loading", progress: null });
@@ -336,6 +366,15 @@ export const App = () => {
           return;
         }
         trace("load:done", undefined, result.value.channels.length);
+        // A stored selection with none of its libraries left on the server loads nothing: say so, never show an empty guide
+        // as if it were the lineup.
+        if (
+          result.value.counts.selectionEmpty === true &&
+          session !== undefined
+        ) {
+          setScreen({ kind: "selectionGone", session });
+          return;
+        }
         setScreen({ kind: "channels", run: result.value, view: "live" });
         // After the guide has had a chance to paint.
         setTimeout(() => {
@@ -372,18 +411,12 @@ export const App = () => {
             },
             () => undefined,
           );
-          // The viewer's stored channel choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
-          load(
-            new ServerLineupSource(service.server, session, (server, user) =>
-              readForPlan(() =>
-                planChoices(
-                  server,
-                  user,
-                  CHOICES_STORE,
-                  () => !hasDeviceStore(),
-                ),
-              ),
-            ),
+          // The viewer's stored library choice decides what loads: none stored shows the picker (the Fire app's Libraries screen).
+          const server = session.server.id.value;
+          const user = session.userId.value;
+          selection.load(server, user).then(
+            (chosen) => beginWith(session, chosen),
+            () => beginWith(session, null),
           );
         },
         onCleared: () => {
@@ -470,6 +503,28 @@ export const App = () => {
     );
   }
 
+  if (screen.kind === "libraries") {
+    const held = screen.session;
+    return (
+      <LibrariesScreen
+        key={`${held.server.id.value}:${held.userId.value}`}
+        list={() => service.server.libraries(held)}
+        save={(ids) =>
+          selection.save(held.server.id.value, held.userId.value, ids)
+        }
+        serverName={held.server.name}
+        onFinished={(ids) => load(serverSourceFor(held, ids), held)}
+        onSessionLost={(error) => {
+          // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
+          setSignInNotice(refusalText(error));
+          service.signOut();
+          setScreen({ kind: "signin" });
+        }}
+        onBack={() => leave("server")}
+      />
+    );
+  }
+
   if (screen.kind === "channels" && screen.view === "manage") {
     const run = screen.run;
     return (
@@ -518,6 +573,26 @@ export const App = () => {
         <Text style={styles.text}>
           {screen.label ?? loadingText(screen.progress)}
         </Text>
+      )}
+      {screen.kind === "selectionGone" && (
+        <>
+          <Text style={styles.error}>
+            None of the libraries you chose are on this server any more.
+          </Text>
+          <Action
+            label="Choose libraries"
+            hint="Shows the libraries on this server"
+            onPress={() =>
+              setScreen({ kind: "libraries", session: screen.session })
+            }
+            preferred
+          />
+          <Action
+            label="Back"
+            hint="Signs out and returns to sign-in"
+            onPress={() => leave("server")}
+          />
+        </>
       )}
       {screen.kind === "failed" && (
         <>
