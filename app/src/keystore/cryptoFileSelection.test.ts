@@ -24,7 +24,6 @@ import { CryptoFileSessionStore } from "./cryptoFileStore";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { createSessionStore } from "./index";
 import { KeystoreSessionStore } from "./keystoreSessionStore";
-import { ORPHAN_REVOKE_LIMIT_MS } from "./leftovers";
 import { KeystoreCalls } from "./nativeKeystore";
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
 import { FakeNative, b64, unb64, utf8Bytes, utf8Text } from "./testing";
@@ -234,30 +233,80 @@ describe("which backend holds the session", () => {
       expect(hasRecord(l.files)).toBe(false);
     });
 
-    it("the revoke is bounded: a hook that never answers does not hold the deletion", async () => {
-      jest.useFakeTimers();
-      try {
+    // crew:security, fourth pass: the revoke is started before the deletion and NOT awaited (a launch restore waits on the
+    // repository's one chain), so a hook that never answers delays nothing.
+    it("a hook that never answers does not delay the load or hold the deletion, and was started", async () => {
+      const l = await leftover();
+      const native = new FakeNative();
+      const kv = new FakeKv();
+      await new KeystoreSessionStore(new KeystoreCalls(native, 1000), kv).save(
+        KEY,
+        Y,
+      );
+      const started: string[] = [];
+      const store = createSessionStore(native, kv, 1000, l.ports, (value) => {
+        started.push(value);
+        return new Promise<void>(() => undefined);
+      });
+      expect(await store.load(KEY)).toEqual({ kind: "success", value: Y });
+      expect(started).toEqual([X]);
+      expect(hasRecord(l.files)).toBe(false);
+    });
+
+    it("a hook that never answers does not delay a save or a clear that retires an unread leftover either", async () => {
+      for (const act of ["save", "clear"] as const) {
         const l = await leftover();
-        const native = new FakeNative();
-        const kv = new FakeKv();
-        await new KeystoreSessionStore(
-          new KeystoreCalls(native, 1000),
-          kv,
-        ).save(KEY, Y);
+        const started: string[] = [];
         const store = createSessionStore(
-          native,
-          kv,
+          new FakeNative(),
+          new FakeKv(),
           1000,
           l.ports,
-          () => new Promise<void>(() => undefined),
+          (value) => {
+            started.push(value);
+            return new Promise<void>(() => undefined);
+          },
         );
-        const loading = store.load(KEY);
-        await jest.advanceTimersByTimeAsync(ORPHAN_REVOKE_LIMIT_MS + 1);
-        expect(await loading).toEqual({ kind: "success", value: Y });
+        const result =
+          act === "save" ? await store.save(KEY, Y) : await store.clear(KEY);
+        expect(result.kind).toBe("success");
+        expect(started).toEqual([X]);
         expect(hasRecord(l.files)).toBe(false);
-      } finally {
-        jest.useRealTimers();
       }
+    });
+
+    // crew:security, fourth pass: a leftover that is the SAME session as the live one is never revoked (it would sign the
+    // live session out), whichever path finds it.
+    it("a save of the same session beside an unread leftover deletes it without revoking (a transient read failure earlier)", async () => {
+      const l = await leftover(X);
+      const native = new FakeNative();
+      const kv = new FakeKv();
+      const store = make(l, native, kv);
+      expect((await store.save(KEY, X)).kind).toBe("success");
+      expect(l.orphans).toEqual([]);
+      expect(hasRecord(l.files)).toBe(false);
+      // The same save of ANOTHER session does revoke what it finds.
+      const other = await leftover(X);
+      expect((await make(other).save(KEY, Y)).kind).toBe("success");
+      expect(other.orphans).toEqual([X]);
+    });
+
+    it("a clear of the live session beside an unread leftover of the same session deletes it without revoking", async () => {
+      const l = await leftover(X);
+      const native = new FakeNative();
+      const kv = new FakeKv();
+      await new KeystoreSessionStore(new KeystoreCalls(native, 1000), kv).save(
+        KEY,
+        X,
+      );
+      const store = make(l, native, kv);
+      // A transient read failure at the load leaves the leftover unread.
+      l.files.failRead.add(slot(l.files));
+      expect(await store.load(KEY)).toEqual({ kind: "success", value: X });
+      l.files.failRead.clear();
+      expect((await store.clear(KEY)).kind).toBe("success");
+      expect(l.orphans).toEqual([]);
+      expect(hasRecord(l.files)).toBe(false);
     });
 
     it("a hook that throws or rejects does not hold the deletion either", async () => {

@@ -291,8 +291,10 @@ be used, **not** for one that is present and refused: **another contract version
 
 **A later launch that does not use this backend** (the earlier one kept its session here): the store that launch uses takes
 over the leftover so it is not stranded. The rule (`keystore/leftovers.ts`): a leftover is deleted only after a read of it has
-succeeded in this process, and a session in it that was **not handed back** to the app is **revoked on the server before it
-is deleted** (best effort, bounded to 5 seconds, its outcome does not matter to the deletion, never logged). A session that
+succeeded in this process, and a session in it that was **not handed back** to the app is **revoked on the server** (the
+attempt is **started before** the record is deleted and is **not awaited**: a launch restore waits on the repository's one
+chain, and a slow server must not hold it; the outcome does not matter to the deletion; never logged). A session equal to the
+one this process holds (it loaded or saved it) is live and is **never** revoked here. A session that
 was handed back is revoked by the repository as the previous session (it restores it, or revokes it when a new sign-in
 replaces it). A record that cannot be read is neither revoked nor deleted: it stays for the next launch. The repository runs
 every store call on one chain, so these calls never interleave.
@@ -300,7 +302,7 @@ every store call on one chain, so these calls never interleave.
   nothing, a leftover session is handed back, moved into the keystore, and deleted. If the keystore's own load **failed**
   (a timeout, say), the leftover is still handed back (not moved: the keystore's state is unknown), so a later save deletes it
   after the repository has revoked it. If the keystore **holds a different session** (reachable: the leftover was unreadable,
-  the user signed in, the next launch reads both) the leftover is revoked through `onOrphan` and then deleted; the same session
+  the user signed in, the next launch reads both) the leftover is revoked through `onOrphan` and deleted; the same session
   (a move that left its copy) is just deleted. `save` and `clear` delete a leftover this process has read; one it has not read
   is **read first** (nothing: deleted; a session: revoked, then deleted; unreadable: left, and a `clear` is then a **failed
   clear**, which the app reports as `signout:incomplete`; a sign-out still revokes the held session and drops it from memory).
@@ -308,9 +310,9 @@ every store call on one chain, so these calls never interleave.
   or unknown level): `load` hands the session back and does **not** delete it (a TV app killed before the repository has revoked
   it leaves it for the next launch); the `save` or `clear` that follows deletes it, with the same read-first rule. So
   launch 1 unavailable, launch 2 refused, a sign-out there, launch 3 unavailable again does **not** bring the session back.
-- `onOrphan` is wired in the composition root to the same two calls as `SessionService.revokeStored`: confirm the stored
-  session with the server (`resume`), then `revoke` it. A session whose server cannot be reached stays valid there until it is
-  revoked another way.
+- `onOrphan` is wired in the composition root to `revokeStoredSession` (`app/src/session/revokeStored.ts`), the one copy that
+  `SessionService.revokeStored` also uses: confirm the stored session with the server (`resume`: the same gates as a restore),
+  then `revoke` it. A session whose server cannot be reached stays valid there until it is revoked another way.
 - A leftover that is damaged is deleted by its own store; one that cannot be read decides nothing.
 
 **What it is** (`app/src/keystore/cryptoFileStore.ts`; Amazon's documented approach, forum t/29745): AES-256-GCM through
@@ -362,13 +364,14 @@ casual reads, not a hardware-backed store**.
 - *Not protected:* replay of an older record (accepted, as in §3: `resume` rejects a revoked token); the sequence number is
   not authenticated (the key and blob sit together, so an attacker who can write the folder can write a record).
 - *The token itself* is a Jellyfin access token: it can be revoked on the server, which is what a sign-out does.
-- **Known gaps, for the owner** (sessions deleted without a revoke by design): (1) when this backend holds the session, a save
-  or clear **deletes the legacy keystore blob** an earlier launch left in the key-value store **without reading or revoking
-  it** (it needs the keystore's key; the store that keeps nothing always did the same); (2) a leftover whose revoke attempt
-  failed or timed out is still deleted, and the server's session stays valid until it expires or an administrator removes it;
-  (3) a leftover that can never be read (a file the file system will not return) is never deleted or revoked, and every
-  sign-out then reports incomplete; (4) a record damaged beyond parsing or authentication is deleted with its session unknown.
-  A token is admin-revocable on the server in every case.
+- **Known gaps** (a session deleted without a revoke): (1) when this backend holds the session, a save or clear **deletes the
+  legacy keystore blob** an earlier launch left in the key-value store **without reading or revoking it** (it needs the
+  keystore's key; the store that keeps nothing always did the same); (4) a record damaged beyond parsing or authentication is
+  deleted with its session unknown. Two more are **owner decisions NEEDED, not accepted**: (2) a leftover whose revoke attempt
+  failed or never ran (the server was away) is still deleted, so that session stays valid on the server until it expires or an
+  administrator removes it; (3) a leftover that can never be read (a file the file system will not return) is never deleted
+  or revoked, and every sign-out then reports incomplete for good. No escape for either is built. A token is
+  admin-revocable on the server in every case.
 - *Residuals:* `writeStringToFile` is not documented to truncate an existing file, so a slot is removed before it is
   written; a platform that reports a remove it did not do would leave an old record (the load takes the higher sequence).
 

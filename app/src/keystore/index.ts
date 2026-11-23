@@ -117,6 +117,10 @@ class FallbackSessionStore implements SecretStore {
  * - `save` and `clear`: after the keystore's own, the leftover is retired (a clear that cannot is a failed clear).
  */
 class NativeStore implements SecretStore {
+  // The session this store last loaded or saved: live in this process, so a leftover that is the same session is not an
+  // orphan and is never revoked (design §4b).
+  private held: string | null = null;
+
   constructor(
     private readonly own: SecretStore,
     private readonly leftovers: CryptoFileLeftovers | null,
@@ -132,6 +136,7 @@ class NativeStore implements SecretStore {
       // The keystore's own state is unknown: the leftover is handed back as it is, and not moved.
       return left === null ? mine : secretStoreSuccess(left);
     }
+    if (mine.value !== null) this.held = mine.value;
     if (mine.value !== null) {
       // A leftover beside a session the keystore holds cannot be handed back as well: it is revoked here (unless it is the
       // same session, a move that left its copy), and only then deleted.
@@ -143,14 +148,18 @@ class NativeStore implements SecretStore {
     // Moved, not copied: the leftover goes only once the keystore holds it. If the keystore cannot take it, the session is
     // still returned (it restores) and the leftover stays for the next launch.
     if ((await this.own.save(key, left)).kind === "success") {
-      await this.leftovers?.retire(key);
+      this.held = left;
+      await this.leftovers?.retire(key, left);
     }
     return secretStoreSuccess(left);
   }
 
   async save(key: string, value: string): Promise<SecretStoreResult<void>> {
     const saved = await this.own.save(key, value);
-    if (saved.kind === "success") await this.leftovers?.retire(key);
+    if (saved.kind === "success") {
+      this.held = value;
+      await this.leftovers?.retire(key, value);
+    }
     return saved;
   }
 
@@ -158,7 +167,8 @@ class NativeStore implements SecretStore {
     const mine = await this.own.clear(key);
     // A leftover that cannot be read cannot be deleted (it may hold a session never handed back): the clear is then
     // incomplete, and the app says so (`signout:incomplete`).
-    const wiped = (await this.leftovers?.retire(key)) ?? "wiped";
+    const wiped = (await this.leftovers?.retire(key, this.held)) ?? "wiped";
+    if (mine.kind === "success") this.held = null;
     return mine.kind === "success" && wiped === "wiped"
       ? mine
       : SECRET_STORE_FAILURE;

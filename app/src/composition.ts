@@ -20,6 +20,7 @@ import {
   type ClearsCookies,
 } from "./session";
 import { deviceIdStore } from "./session/deviceIdStore";
+import { revokeStoredSession } from "./session/revokeStored";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
 
 // The composition root (docs/design/secret-store.md §1): the ONE place that wires the device store, the device ID, the
@@ -69,9 +70,7 @@ export function createAppServices(
       // as `SessionService.revokeStored`. Best effort; the stored text and the token are never logged.
       async (value) => {
         const stored = decodeStoredSession(value);
-        if (stored === null) return;
-        const resumed = await media.resume(stored);
-        if (resumed.kind === "ok") await media.revoke(resumed.value);
+        if (stored !== null) await revokeStoredSession(media, stored);
       },
     ),
     media,
