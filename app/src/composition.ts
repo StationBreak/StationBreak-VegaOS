@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { SessionRepository, StoredDeviceIdProvider } from "@stationbreak/core";
+import { decodeStoredSession } from "@stationbreak/core/src/model/storedSessionCodec";
 import type { RawTransport } from "@stationbreak/jellyfin";
 import {
   createSessionStore,
@@ -64,6 +65,14 @@ export function createAppServices(
       overrides.cryptoFile === undefined
         ? findCryptoPorts()
         : overrides.cryptoFile,
+      // A crypto-file session found beside another one is revoked before it is deleted (design §4b): the same two calls
+      // as `SessionService.revokeStored`. Best effort; the stored text and the token are never logged.
+      async (value) => {
+        const stored = decodeStoredSession(value);
+        if (stored === null) return;
+        const resumed = await media.resume(stored);
+        if (resumed.kind === "ok") await media.revoke(resumed.value);
+      },
     ),
     media,
   );

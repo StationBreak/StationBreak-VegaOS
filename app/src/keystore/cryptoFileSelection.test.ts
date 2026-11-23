@@ -8,7 +8,9 @@ jest.mock("@amazon-devices/keplerscript-turbomodule-api", () => ({
   TurboModuleRegistry: { get: (name: string) => mockRegistryGet(name) },
 }));
 
-import { SessionRepository } from "@stationbreak/core";
+import { SessionRepository, serverAddress } from "@stationbreak/core";
+import { encodeStoredAddress } from "@stationbreak/core/src/model/serverAddress";
+import type { RawRequest, RawResponse } from "@stationbreak/jellyfin";
 import { createAppServices } from "../composition";
 import {
   FakeJellyfin,
@@ -21,6 +23,9 @@ import { SESSION_STORAGE_KEY } from "./blobCodec";
 import { CryptoFileSessionStore } from "./cryptoFileStore";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { createSessionStore } from "./index";
+import { KeystoreSessionStore } from "./keystoreSessionStore";
+import { ORPHAN_REVOKE_LIMIT_MS } from "./leftovers";
+import { KeystoreCalls } from "./nativeKeystore";
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
 import { FakeNative, b64, unb64, utf8Bytes, utf8Text } from "./testing";
 
@@ -146,112 +151,234 @@ describe("which backend holds the session", () => {
     expect(crypto.randomCalls).toBe(0);
   });
 
-  // crew:security on #261, second pass: a leftover is wiped only once it has been READ in this process (so a session in it
-  // is handed back and revoked, never wiped unseen).
-  describe("a crypto-file leftover is wiped only after it has been read", () => {
-    const X = '{"token":"synthetic-token-x"}';
-    const leftover = async () => {
+  // crew:security on #261, passes two and three: a leftover is deleted only once it has been READ in this process, and a
+  // session in it that was not handed back (found beside a different one, or found only at delete time) is revoked first.
+  describe("a crypto-file leftover is deleted only after it has been read, and revoked first when it was not handed back", () => {
+    const stored = (token: string): string =>
+      JSON.stringify({
+        version: 1,
+        userId: "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+        token,
+        serverId: "0123456789abcdef0123456789abcdef",
+        address: encodeStoredAddress(
+          serverAddress("Https", "media.example", 443),
+        ),
+      });
+    const X = stored("synthetic-token-x");
+    const Y = stored("synthetic-token-y");
+    const leftover = async (text = X) => {
       const crypto = new FakeCrypto();
       const files = new FakeFiles();
-      const old = new CryptoFileSessionStore(crypto, files);
-      await old.save(KEY, X);
+      await new CryptoFileSessionStore(crypto, files).save(KEY, text);
       expect(hasRecord(files)).toBe(true);
-      return { crypto, files, ports: { crypto, files } };
+      const orphans: string[] = [];
+      const seenAtRevoke: boolean[] = [];
+      const hook = async (value: string) => {
+        orphans.push(value);
+        seenAtRevoke.push(hasRecord(files));
+      };
+      return {
+        crypto,
+        files,
+        ports: { crypto, files },
+        hook,
+        orphans,
+        seenAtRevoke,
+      };
     };
     const slot = (files: FakeFiles): string => (files.files.has(A) ? A : B);
+    const make = (
+      l: Awaited<ReturnType<typeof leftover>>,
+      native: FakeNative = new FakeNative(),
+      kv: FakeKv = new FakeKv(),
+    ) => createSessionStore(native, kv, 1000, l.ports, l.hook);
 
-    it("a save before any read leaves it for the next load; a load that sees it beside the keystore's own session wipes it", async () => {
-      const a = await leftover();
-      const store = createSessionStore(
-        new FakeNative(),
-        new FakeKv(),
-        1000,
-        a.ports,
-      );
-      expect((await store.save(KEY, VALUE)).kind).toBe("success");
-      expect(hasRecord(a.files)).toBe(true);
-      expect(await store.load(KEY)).toEqual({ kind: "success", value: VALUE });
-      expect(hasRecord(a.files)).toBe(false);
+    it("a load that finds nothing in the keystore hands the leftover back, moves it and deletes it: nothing to revoke here", async () => {
+      const l = await leftover();
+      expect(await make(l).load(KEY)).toEqual({ kind: "success", value: X });
+      expect(hasRecord(l.files)).toBe(false);
+      expect(l.orphans).toEqual([]);
     });
 
-    it("a load that finds nothing in the keystore hands the leftover back, moves it and wipes it", async () => {
-      const b = await leftover();
-      const read = createSessionStore(
-        new FakeNative(),
-        new FakeKv(),
-        1000,
-        b.ports,
-      );
-      expect(await read.load(KEY)).toEqual({ kind: "success", value: X });
-      expect(hasRecord(b.files)).toBe(false);
-    });
-
-    it("case 1: a keystore load that fails still hands the leftover back, and the save that follows wipes it", async () => {
-      const { files, ports: p } = await leftover();
+    it("a leftover beside a DIFFERENT keystore session is revoked, and only then deleted (path 1)", async () => {
+      const l = await leftover();
+      const native = new FakeNative();
       const kv = new FakeKv();
-      const store = createSessionStore(new FakeNative(), kv, 1000, p);
+      // Next launch of: leftover unreadable -> sign in as Y -> now both exist.
+      l.files.failRead.add(slot(l.files));
+      const first = make(l, native, kv);
+      expect((await first.save(KEY, Y)).kind).toBe("success");
+      expect(hasRecord(l.files)).toBe(true);
+      expect(l.orphans).toEqual([]);
+      l.files.failRead.clear();
+      const next = make(l, native, kv);
+      expect(await next.load(KEY)).toEqual({ kind: "success", value: Y });
+      expect(l.orphans).toEqual([X]);
+      // The record was still there when the revoke ran, and is gone afterwards.
+      expect(l.seenAtRevoke).toEqual([true]);
+      expect(hasRecord(l.files)).toBe(false);
+    });
+
+    it("the SAME session beside the keystore's (a move that left its copy) is deleted without a revoke", async () => {
+      const l = await leftover(X);
+      const native = new FakeNative();
+      const kv = new FakeKv();
+      const store = make(l, native, kv);
+      // Put the same session in the keystore directly, leaving the leftover.
+      await new KeystoreSessionStore(new KeystoreCalls(native, 1000), kv).save(
+        KEY,
+        X,
+      );
+      expect(await store.load(KEY)).toEqual({ kind: "success", value: X });
+      expect(l.orphans).toEqual([]);
+      expect(hasRecord(l.files)).toBe(false);
+    });
+
+    it("the revoke is bounded: a hook that never answers does not hold the deletion", async () => {
+      jest.useFakeTimers();
+      try {
+        const l = await leftover();
+        const native = new FakeNative();
+        const kv = new FakeKv();
+        await new KeystoreSessionStore(
+          new KeystoreCalls(native, 1000),
+          kv,
+        ).save(KEY, Y);
+        const store = createSessionStore(
+          native,
+          kv,
+          1000,
+          l.ports,
+          () => new Promise<void>(() => undefined),
+        );
+        const loading = store.load(KEY);
+        await jest.advanceTimersByTimeAsync(ORPHAN_REVOKE_LIMIT_MS + 1);
+        expect(await loading).toEqual({ kind: "success", value: Y });
+        expect(hasRecord(l.files)).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a hook that throws or rejects does not hold the deletion either", async () => {
+      for (const hook of [
+        () => Promise.reject(new Error("no")),
+        () => {
+          throw new Error("no");
+        },
+      ]) {
+        const l = await leftover();
+        const native = new FakeNative();
+        const kv = new FakeKv();
+        await new KeystoreSessionStore(
+          new KeystoreCalls(native, 1000),
+          kv,
+        ).save(KEY, Y);
+        const store = createSessionStore(
+          native,
+          kv,
+          1000,
+          l.ports,
+          hook as () => Promise<void>,
+        );
+        expect(await store.load(KEY)).toEqual({ kind: "success", value: Y });
+        expect(hasRecord(l.files)).toBe(false);
+      }
+    });
+
+    it("a save before any read reads the leftover, revokes it as an orphan and deletes it", async () => {
+      const l = await leftover();
+      expect((await make(l).save(KEY, Y)).kind).toBe("success");
+      expect(l.orphans).toEqual([X]);
+      expect(hasRecord(l.files)).toBe(false);
+    });
+
+    it("case 1: a keystore load that fails still hands the leftover back, and the save that follows deletes it WITHOUT a second revoke", async () => {
+      const l = await leftover();
+      const kv = new FakeKv();
+      const store = make(l, new FakeNative(), kv);
       kv.failGet = true;
       expect(await store.load(KEY)).toEqual({ kind: "success", value: X });
-      // Not moved: the keystore's state was unknown.
-      expect(hasRecord(files)).toBe(true);
+      expect(hasRecord(l.files)).toBe(true);
       kv.failGet = false;
-      expect((await store.save(KEY, VALUE)).kind).toBe("success");
-      expect(hasRecord(files)).toBe(false);
+      expect((await store.save(KEY, Y)).kind).toBe("success");
+      expect(hasRecord(l.files)).toBe(false);
+      expect(l.orphans).toEqual([]);
     });
 
-    it("case 1 with a leftover that cannot be read either: the load fails and a later save wipes nothing", async () => {
-      const { files, ports: p } = await leftover();
+    it("case 1 with a leftover that cannot be read either: the load fails and a later save deletes nothing", async () => {
+      const l = await leftover();
       const kv = new FakeKv();
-      const store = createSessionStore(new FakeNative(), kv, 1000, p);
+      const store = make(l, new FakeNative(), kv);
       kv.failGet = true;
-      files.failRead.add(slot(files));
+      l.files.failRead.add(slot(l.files));
       expect((await store.load(KEY)).kind).toBe("failure");
       kv.failGet = false;
-      expect((await store.save(KEY, VALUE)).kind).toBe("success");
-      expect(hasRecord(files)).toBe(true);
+      expect((await store.save(KEY, Y)).kind).toBe("success");
+      expect(hasRecord(l.files)).toBe(true);
+      expect(l.orphans).toEqual([]);
     });
 
-    it("case 2: an unreadable leftover is left alone by a save and a clear, which then says it is incomplete; the next readable load hands it back", async () => {
-      const { files, ports: p } = await leftover();
-      const store = createSessionStore(new FakeNative(), new FakeKv(), 1000, p);
-      const path = slot(files);
-      files.failRead.add(path);
+    it("case 2: an unreadable leftover is left alone by a save and a clear (which says it is incomplete); the next readable load hands it back", async () => {
+      const l = await leftover();
+      const store = make(l);
+      const path = slot(l.files);
+      l.files.failRead.add(path);
       expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
-      expect((await store.save(KEY, VALUE)).kind).toBe("success");
-      expect(hasRecord(files)).toBe(true);
+      expect((await store.save(KEY, Y)).kind).toBe("success");
+      expect(l.files.files.has(path)).toBe(true);
       expect((await store.clear(KEY)).kind).toBe("failure");
-      expect(files.files.has(path)).toBe(true);
-      files.failRead.clear();
-      expect((await store.load(KEY)).kind).toBe("success");
-      expect(hasRecord(files)).toBe(false);
+      expect(l.files.files.has(path)).toBe(true);
+      l.files.failRead.clear();
+      // A launch with an empty keystore: the session is handed back (to be restored or revoked by the app), not an orphan.
+      expect(await make(l).load(KEY)).toEqual({ kind: "success", value: X });
+      expect(l.orphans).toEqual([]);
+      expect(hasRecord(l.files)).toBe(false);
     });
 
-    it("a clear with the leftover never read is incomplete, one after a read wipes it, and a wipe that fails fails the clear", async () => {
+    it("a clear before any read tries one read: a session is revoked and deleted, nothing is just deleted, unreadable is incomplete", async () => {
       const a = await leftover();
-      const unread = createSessionStore(
-        new FakeNative(),
-        new FakeKv(),
-        1000,
-        a.ports,
-      );
-      expect((await unread.clear(KEY)).kind).toBe("failure");
-      expect(hasRecord(a.files)).toBe(true);
-      await unread.load(KEY);
-      expect((await unread.clear(KEY)).kind).toBe("success");
+      expect((await make(a).clear(KEY)).kind).toBe("success");
+      expect(a.orphans).toEqual([X]);
+      expect(hasRecord(a.files)).toBe(false);
+
       const b = await leftover();
-      const stuck = createSessionStore(
+      const clean = new FakeFiles();
+      const cleanStore = createSessionStore(
         new FakeNative(),
         new FakeKv(),
         1000,
-        b.ports,
+        { crypto: b.crypto, files: clean },
+        b.hook,
       );
-      await stuck.load(KEY);
-      b.files.failRemove.add(A);
-      b.files.failRemove.add(B);
-      // The load wiped it already; put one back that cannot be removed.
-      await new CryptoFileSessionStore(b.crypto, new FakeFiles()).save(KEY, X);
-      b.files.files.set(A, "stuck");
-      expect((await stuck.clear(KEY)).kind).toBe("failure");
+      expect((await cleanStore.clear(KEY)).kind).toBe("success");
+      expect(b.orphans).toEqual([]);
+
+      const c = await leftover();
+      c.files.failRead.add(slot(c.files));
+      expect((await make(c).clear(KEY)).kind).toBe("failure");
+      expect(hasRecord(c.files)).toBe(true);
+    });
+
+    it("a fully damaged leftover is deleted by the read, and a clear after it succeeds", async () => {
+      const l = await leftover();
+      l.files.files.set(slot(l.files), "damaged");
+      const store = make(l);
+      expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+      expect(hasRecord(l.files)).toBe(false);
+      expect((await store.clear(KEY)).kind).toBe("success");
+    });
+
+    it("a deletion that fails fails the clear (a record that really is in the file system used)", async () => {
+      const l = await leftover();
+      const store = make(l);
+      await store.load(KEY);
+      // The load moved and deleted it; put a real record back, then make its removal fail.
+      await new CryptoFileSessionStore(l.crypto, l.files).save(KEY, X);
+      const path = slot(l.files);
+      l.files.failRemove.add(path);
+      expect((await store.clear(KEY)).kind).toBe("failure");
+      expect(l.files.files.has(path)).toBe(true);
     });
 
     describe("the store that keeps nothing (a refused keystore) treats a leftover the same way", () => {
@@ -292,74 +419,143 @@ describe("which backend holds the session", () => {
           },
         ],
       ])(
-        "%s: hands the session back once, wipes the record, and keeps nothing",
-        async (_name, make) => {
-          const { files, ports: p } = await leftover();
+        "%s: hands the session back WITHOUT deleting it; the save or clear that follows deletes it, with no second revoke",
+        async (_name, native) => {
+          const l = await leftover();
           const kv = new FakeKv();
-          const store = createSessionStore(make(), kv, 1000, p);
+          const store = make(l, native(), kv);
           expect(await store.load(KEY)).toEqual({ kind: "success", value: X });
-          expect(hasRecord(files)).toBe(false);
+          // A TV app killed now leaves it for the next launch to hand back again.
+          expect(hasRecord(l.files)).toBe(true);
+          expect(await store.load(KEY)).toEqual({ kind: "success", value: X });
+          expect((await store.save(KEY, Y)).kind).toBe("failure");
+          expect(hasRecord(l.files)).toBe(false);
+          expect(l.orphans).toEqual([]);
+          expect(kv.values.size).toBe(0);
           expect(await store.load(KEY)).toEqual({
             kind: "success",
             value: null,
           });
-          expect((await store.save(KEY, VALUE)).kind).toBe("failure");
-          expect(kv.values.size).toBe(0);
         },
       );
 
       it("an unreadable record is left alone, and a clear says it is incomplete", async () => {
-        const { files, ports: p } = await leftover();
-        const store = createSessionStore(soft(), new FakeKv(), 1000, p);
-        files.failRead.add(slot(files));
+        const l = await leftover();
+        const store = make(l, soft());
+        l.files.failRead.add(slot(l.files));
         expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
-        expect((await store.save(KEY, VALUE)).kind).toBe("failure");
-        expect(hasRecord(files)).toBe(true);
+        expect((await store.save(KEY, Y)).kind).toBe("failure");
+        expect(hasRecord(l.files)).toBe(true);
         expect((await store.clear(KEY)).kind).toBe("failure");
-        expect(hasRecord(files)).toBe(true);
+        expect(hasRecord(l.files)).toBe(true);
       });
 
-      it("launch 1 unavailable, launch 2 refused, a sign-out there, launch 3 unavailable again: the session does not come back", async () => {
-        const files = new FakeFiles();
-        const crypto = new FakeCrypto();
-        const settleAll = async () => {
-          for (let i = 0; i < 20; i++)
-            await new Promise((r) => setTimeout(r, 0));
-        };
-        const make = (native: FakeNative, transport = new FakeJellyfin()) =>
-          createAppServices({
-            kv: new FakeKv(),
-            native,
-            cryptoFile: { crypto, files },
-            transport,
-            debugBuild: false,
-          });
-        const unavailable = new FakeNative();
-        unavailable.availability = {
-          contract: KEYSTORE_CONTRACT_VERSION,
-          status: "unavailable",
-          level: "none",
-        };
-        const first = make(unavailable);
-        await first.service.signIn({
-          address: "https://media.example",
-          username: SYNTHETIC_USER,
-          password: SYNTHETIC_PASSWORD,
+      it("a save before any read revokes what it finds as an orphan and deletes it", async () => {
+        const l = await leftover();
+        expect((await make(l, soft()).save(KEY, Y)).kind).toBe("failure");
+        expect(l.orphans).toEqual([X]);
+        expect(hasRecord(l.files)).toBe(false);
+      });
+    });
+  });
+
+  describe("through the app's wiring: a session found beside another is revoked on the server before it is deleted", () => {
+    const ORPHAN_TOKEN = "synthetic-token-orphan";
+    /** Signs in with a token of its own, and accepts it on every later call (the fake knows only one token). */
+    class TokenFake extends FakeJellyfin {
+      readonly logoutTokens: string[] = [];
+      constructor(private readonly token: string) {
+        super();
+      }
+      override send(request: RawRequest): Promise<RawResponse> {
+        const path = new URL(request.url).pathname;
+        const auth = request.headers.Authorization ?? "";
+        if (path === "/Sessions/Logout") this.logoutTokens.push(auth);
+        const swapped = auth.includes(this.token)
+          ? {
+              ...request,
+              headers: {
+                ...request.headers,
+                Authorization: auth.replace(this.token, SYNTHETIC_TOKEN),
+              },
+            }
+          : request;
+        return super.send(swapped).then((response) => {
+          if (
+            path === "/Users/AuthenticateByName" &&
+            response.kind === "response"
+          ) {
+            return {
+              ...response,
+              body: response.body.replace(SYNTHETIC_TOKEN, this.token),
+            };
+          }
+          return response;
         });
-        await settleAll();
-        expect(hasRecord(files)).toBe(true);
+      }
+    }
+    const input = {
+      address: "https://media.example",
+      username: SYNTHETIC_USER,
+      password: SYNTHETIC_PASSWORD,
+    };
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+    const unavailable = () => {
+      const n = new FakeNative();
+      n.availability = {
+        contract: KEYSTORE_CONTRACT_VERSION,
+        status: "unavailable",
+        level: "none",
+      };
+      return n;
+    };
 
-        const transport = new FakeJellyfin();
-        const second = make(soft(), transport);
-        expect(await second.service.restore()).toBe(true);
-        await second.service.signOut();
-        await settleAll();
-        expect(transport.paths).toContain("/Sessions/Logout");
-        expect(hasRecord(files)).toBe(false);
-
-        const third = make(unavailable);
-        expect(await third.service.restore()).toBe(false);
+    it("leftover unreadable -> sign in on the keystore -> next launch: the old session is logged out on the server, then deleted", async () => {
+      const files = new FakeFiles();
+      const crypto = new FakeCrypto();
+      const first = createAppServices({
+        kv: new FakeKv(),
+        native: unavailable(),
+        cryptoFile: { crypto, files },
+        transport: new TokenFake(ORPHAN_TOKEN),
+        debugBuild: false,
       });
+      await first.service.signIn(input);
+      await settle();
+      expect(hasRecord(files)).toBe(true);
+
+      const kv = new FakeKv();
+      const native = new FakeNative();
+      const path = files.files.has(A) ? A : B;
+      files.failRead.add(path);
+      const second = createAppServices({
+        kv,
+        native,
+        cryptoFile: { crypto, files },
+        transport: new FakeJellyfin(),
+        debugBuild: false,
+      });
+      expect(await second.service.signIn(input)).toEqual({ ok: true });
+      await settle();
+      expect(hasRecord(files)).toBe(true);
+
+      files.failRead.clear();
+      const transport = new TokenFake(ORPHAN_TOKEN);
+      const third = createAppServices({
+        kv,
+        native,
+        cryptoFile: { crypto, files },
+        transport,
+        debugBuild: false,
+      });
+      expect(await third.service.restore()).toBe(true);
+      await settle();
+      expect(transport.logoutTokens.some((a) => a.includes(ORPHAN_TOKEN))).toBe(
+        true,
+      );
+      expect(hasRecord(files)).toBe(false);
     });
   });
 

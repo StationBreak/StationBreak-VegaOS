@@ -9,7 +9,7 @@ import {
 import { trace, traceError } from "../debugTrace";
 import type { KeyValueStore } from "../storage/deviceStore";
 import { storageKeyFor } from "./blobCodec";
-import { CryptoFileLeftovers } from "./leftovers";
+import { CryptoFileLeftovers, type OrphanHook } from "./leftovers";
 import {
   CryptoFileSessionStore,
   type CryptoPort,
@@ -58,9 +58,9 @@ function refusal(level: string): string {
 class FallbackSessionStore implements SecretStore {
   /**
    * `leftovers`, when given, is the crypto-file backend's record from an earlier launch that used it (this launch's keystore
-   * is present but refused). The first `load` that reads it hands the session back (the app restores it in memory, and
-   * `close` revokes it, as for any session this store cannot keep) and wipes the record; `save` and `clear` wipe it only if
-   * it has been read, and a `clear` that cannot know is a failed clear (design §4b).
+   * is present but refused). `load` hands its session back (the app restores it in memory); `save` and `clear` delete it
+   * afterwards, revoking a session they find that was never handed back, and a `clear` that cannot read it is a failed
+   * clear (design §4b).
    */
   constructor(
     private readonly kv: KeyValueStore,
@@ -69,22 +69,21 @@ class FallbackSessionStore implements SecretStore {
 
   async load(key: string): Promise<SecretStoreResult<string | null>> {
     if (storageKeyFor(key) === null) return SECRET_STORE_FAILURE;
+    // Handed back, not deleted: the record goes only after the repository has had the session to revoke it (a `save` or a
+    // `clear` that follows). A TV app killed before then leaves it for the next launch to hand back again.
     const kept = await this.leftovers?.read(key);
-    if (kept?.value == null) return secretStoreSuccess(null);
-    // Handed back once: this store keeps nothing, so the record goes now; the session lives in memory and is revoked.
-    await this.leftovers?.wipe(key);
-    return secretStoreSuccess(kept.value);
+    return secretStoreSuccess(kept?.value ?? null);
   }
 
   async save(key: string): Promise<SecretStoreResult<void>> {
     await this.remove(key);
-    await this.leftovers?.wipe(key);
+    await this.leftovers?.retire(key);
     return SECRET_STORE_FAILURE;
   }
 
   async clear(key: string): Promise<SecretStoreResult<void>> {
     const removed = await this.remove(key);
-    const wiped = (await this.leftovers?.wipe(key)) ?? "wiped";
+    const wiped = (await this.leftovers?.retire(key)) ?? "wiped";
     return removed && wiped === "wiped"
       ? secretStoreSuccess(undefined)
       : SECRET_STORE_FAILURE;
@@ -109,13 +108,13 @@ class FallbackSessionStore implements SecretStore {
 /**
  * The keystore's store plus the crypto-file backend's leftovers (docs/design/secret-store.md §4b). A launch whose keystore
  * was unavailable kept its session in the crypto-file backend; a later launch whose keystore works reads only its own store,
- * so that session would be stranded (never revoked, never wiped). So:
- * - `load`: the keystore's own session if it has one; else the leftover, which is handed back (the repository then restores
- *   it, or revokes it when a sign-in replaces it) and moved into the keystore, then wiped from the crypto-file backend;
- * - `save` and `clear`: after the keystore's own, the leftover is wiped (a failed wipe fails a `clear`).
- * A leftover that is damaged is wiped by its own store; one that cannot be read decides nothing and the keystore's answer
- * stands. A leftover found beside a session the keystore already holds (only a failed wipe makes that) is wiped without
- * being revoked, since this interface cannot hand back two sessions.
+ * so that session would be stranded. See `CryptoFileLeftovers` for the rule: a leftover is deleted only after a read of it
+ * has succeeded here, and a session in it that was not handed back to the repository (found beside a different keystore
+ * session, or found only at delete time) is revoked through `onOrphan` before it is deleted.
+ * - `load`: the keystore's own session if it has one (a leftover beside it is revoked, then deleted); else the leftover,
+ *   handed back (the repository restores it, or revokes it when a sign-in replaces it) and moved into the keystore; a keystore
+ *   load that failed still hands the leftover back, unmoved;
+ * - `save` and `clear`: after the keystore's own, the leftover is retired (a clear that cannot is a failed clear).
  */
 class NativeStore implements SecretStore {
   constructor(
@@ -126,7 +125,7 @@ class NativeStore implements SecretStore {
   async load(key: string): Promise<SecretStoreResult<string | null>> {
     const mine = await this.own.load(key);
     // The leftover is read whatever the keystore answered: a keystore that failed this call must not leave a session
-    // unread, to be wiped unrevoked by a later save.
+    // unread, to be deleted unrevoked by a later save.
     const kept = await this.leftovers?.read(key);
     const left = kept?.value ?? null;
     if (mine.kind === "failure") {
@@ -134,29 +133,32 @@ class NativeStore implements SecretStore {
       return left === null ? mine : secretStoreSuccess(left);
     }
     if (mine.value !== null) {
-      if (left !== null) await this.leftovers?.wipe(key);
+      // A leftover beside a session the keystore holds cannot be handed back as well: it is revoked here (unless it is the
+      // same session, a move that left its copy), and only then deleted.
+      if (left !== null)
+        await this.leftovers?.retireBeside(key, left, mine.value);
       return mine;
     }
     if (left === null) return mine;
     // Moved, not copied: the leftover goes only once the keystore holds it. If the keystore cannot take it, the session is
     // still returned (it restores) and the leftover stays for the next launch.
     if ((await this.own.save(key, left)).kind === "success") {
-      await this.leftovers?.wipe(key);
+      await this.leftovers?.retire(key);
     }
     return secretStoreSuccess(left);
   }
 
   async save(key: string, value: string): Promise<SecretStoreResult<void>> {
     const saved = await this.own.save(key, value);
-    if (saved.kind === "success") await this.leftovers?.wipe(key);
+    if (saved.kind === "success") await this.leftovers?.retire(key);
     return saved;
   }
 
   async clear(key: string): Promise<SecretStoreResult<void>> {
     const mine = await this.own.clear(key);
-    // A leftover that has not been read cannot be wiped (it may hold a session never handed back): the clear is then
-    // incomplete, and the app says so.
-    const wiped = (await this.leftovers?.wipe(key)) ?? "wiped";
+    // A leftover that cannot be read cannot be deleted (it may hold a session never handed back): the clear is then
+    // incomplete, and the app says so (`signout:incomplete`).
+    const wiped = (await this.leftovers?.retire(key)) ?? "wiped";
     return mine.kind === "success" && wiped === "wiped"
       ? mine
       : SECRET_STORE_FAILURE;
@@ -190,6 +192,7 @@ export function createSessionStore(
   kv: KeyValueStore,
   timeoutMs: number = NATIVE_TIMEOUT_MS,
   cryptoFile: CryptoFilePorts | null = null,
+  onOrphan: OrphanHook | null = null,
 ): SecretStore {
   // `legacy` is the key-value store whose old blob the backend removes when it is the one holding the session. As the
   // keystore's leftovers it must NOT be given: that blob is then the keystore's own.
@@ -202,7 +205,7 @@ export function createSessionStore(
   // A crypto-file record an earlier launch left, seen from a launch that uses another store (never wiped unread).
   const leftovers = (): CryptoFileLeftovers | null => {
     const backend = cryptoFileStore(null);
-    return backend === null ? null : new CryptoFileLeftovers(backend);
+    return backend === null ? null : new CryptoFileLeftovers(backend, onOrphan);
   };
   // The native keystore is absent or unavailable (docs/design/secret-store.md §4b): the crypto-file backend when its ports
   // are there, else the store that keeps nothing.

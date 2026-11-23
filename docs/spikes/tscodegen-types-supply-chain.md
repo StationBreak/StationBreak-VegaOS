@@ -1,8 +1,11 @@
 # react-native-tscodegen-types@0.66.0: what it is and why it is in the lockfile (#60, crew:security on #261)
 
 Adding `@amazon-devices/keplercrypto` 2.1.4 puts `react-native-tscodegen-types@0.66.0` in `app/package-lock.json`: keplercrypto
-lists it as a dependency. npm marks that version deprecated with its generic text ("Package no longer supported. Contact
-Support at https://www.npmjs.com/support for more info."). Checked by unpacking the pinned tarball (`npm pack`, which runs no
+lists it as a dependency. npm marks that version deprecated ("Package no longer supported. Contact Support at
+https://www.npmjs.com/support for more info."). Tarball integrity (npm's `sha512`, equal to the downloaded tarball's own hash and
+to the lockfile entry): `sha512-4eIrg1iVZWRSBWx3WpmMSIPA/d83hrDc6fOLuu+H1g/1bjNsH6PhV4hZd2Jv4iujEkyp1uHgPcoG/XFme37a/w==`.
+`app/src/lockPins.test.ts` fails if its version or that hash, or keplercrypto's or the file system package's, change in the
+lockfile (so this note is redone). Checked by unpacking the pinned tarball (`npm pack`, which runs no
 scripts and installs nothing) into a new empty directory and reading it:
 
 - **No install scripts.** Its `package.json` has no `scripts` at all (so no `install`, `preinstall` or `postinstall`).
@@ -19,5 +22,6 @@ scripts and installs nothing) into a new empty directory and reading it:
   bundle includes only what is imported, so it is not in the app. Were something to import it, `index.js` would load the app's
   React Native, not a second copy.
 
-So the deprecation notice is npm's generic one for an abandoned helper package, not a finding about this one. Revisit when
+The deprecation text looks like npm's generic wording for a package that is no longer supported (likely; **not verified**
+with npm or the publisher, and it says nothing about this package's contents, which were read above). Revisit when
 keplercrypto drops the dependency (a new keplercrypto version), and remove the `overrides` entry then.
