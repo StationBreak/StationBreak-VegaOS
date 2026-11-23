@@ -263,7 +263,7 @@ What gets cached:
 app takes the keystore only when `available()` says `ok` at level `tee`; an unknown level is traced `unknown-level`. On a stick with only a software
 keystore, **the feature is inert**: sessions stay in memory, as today, and the trace says `software-refused`.
 
-**Fallback:**
+**Fallback** (the store that keeps nothing; since §4b it is used only when the crypto-file backend cannot load either):
 
 - `load` always returns none and never reads AsyncStorage. `save` keeps no copy: the session lives only in
   `SessionHolder`, as today (the `sessionHolder.ts` comment is updated to say so).
@@ -278,6 +278,67 @@ keystore, **the feature is inert**: sessions stay in memory, as today, and the t
   session in it is unknown), the blob stays, and the next launch may restore it. The trace says `replace:incomplete`.
 - The device ID is unaffected; it lives in `DEVICE_STORE`.
 - Nothing is ever written in plain text.
+
+## 4b. The second backend: keplercrypto and the file system (Phil's go, after the native keystore failed on the stick)
+
+The private keystore failed on the Fire TV stick with `NotSupportedError` (Vega OS 2.0), so the native keystore cannot be
+the only backend. The order is now: **the native keystore first; when it is not used (no module, another contract version,
+`available()` says `unavailable`, or a level this app does not accept), the crypto-file backend; when that cannot load
+either, the store that keeps nothing (§4).** A probe that *fails* (not "unavailable") still decides nothing and fails that
+call, as before. `ACCEPT_SOFTWARE_KEYSTORE` stays false.
+
+**What it is** (`app/src/keystore/cryptoFileStore.ts`; Amazon's documented approach, forum t/29745): AES-256-GCM through
+`@amazon-devices/keplercrypto`, the key and the sealed blob kept in the app's `/data` folder through
+`@amazon-devices/kepler-file-system`. Both are new app dependencies (`app/package.json`; an `overrides` entry keeps the
+package `react-native-tscodegen-types` from pulling a nested React Native 0.60 tree into the lockfile).
+
+- **Key:** `new Crypto().makeSymmetricKeyBuilder()` with `bits = 256`, `buildGenerated()`, `exportRaw()`. A **fresh key per
+  save**, so no key ever seals twice.
+- **Nonce:** 12 bytes from `new Crypto().getRandom(12)`, the **instance method** (it returns `Promise<number[]>`; the module
+  has no `getRandom` export, which is what our Nov 22 check looked for: that statement in the PIN note is corrected). Never
+  `Math.random`. Each byte is checked (an integer 0..255), the length is checked, and a nonce this process has already used
+  is refused (a broken source that repeats itself seals nothing). If `getRandom` is missing, throws, rejects or gives the
+  wrong thing, **nothing is sealed** and the call fails (`SECRET_STORE_FAILURE`, so the session stays in memory).
+- **Seal:** the GCM builder with the key, the nonce as `iv`, the key name and header bytes as `additionalData` (the same AAD
+  as the native store, `blobCodec.ts`), a 128-bit tag. The blob is the same `[version][ivLength][iv][ciphertext + tag]`.
+- **Record:** one small JSON text per slot, exactly `{v, n, k, b}`: format version, sequence number, the key (base64) and
+  the blob (base64). Strictly parsed: any other shape is corrupt.
+- **Files:** `/data/stationbreak.secret.<hash>.a` and `.b`. The File System API has **no rename**, so "write a temp file and
+  rename it" is not available. The equivalent is two slots: a save writes the slot that does *not* hold the current record,
+  **reads it back and compares**, and only then removes the old one, so a whole record exists at every moment; a load takes
+  the whole record with the higher sequence number. A slot that does not parse or does not authenticate (a torn write, a
+  flipped byte, a wrong key name) is **wiped**; with no whole record left the result is signed out. A slot the platform cannot
+  *read* decides nothing (nothing is wiped, the call fails). Clearing removes both slots (the key goes with them); a file that
+  will not go is overwritten with nothing a record can be read from, then removed, and if even that fails the clear fails.
+- **Also:** an explicit save or clear removes the blob an earlier launch's native keystore may have left in the key-value
+  store (it needs no key), so an older session cannot come back.
+- **Unchanged and tested with it:** an http session (one that needs the cleartext yes) is **never stored** (core's
+  `SessionRepository`); a sign-out **revokes the token on the server best effort** and **always** wipes the key and the
+  blobs, whether or not the revoke succeeds or even answers (`SessionService.signOut`).
+- Nothing is logged. The trace names only the fixed words `keystore:backend crypto-file`.
+
+**Threat model, honestly.** The key lives next to the blob in the same app-private folder. This is **obfuscation against
+casual reads, not a hardware-backed store**.
+- *Protects against:* the token appearing in plain text in a copied file, a backup, a support bundle or a log; another app
+  (the folder is not shared between apps); a torn or damaged file being trusted (the tag fails and the record is wiped);
+  a stale record coming back (the sequence and the explicit wipe).
+- *Does not protect against:* anyone who can read the app's `/data` folder reads both the key and the blob and can open the
+  token (a rooted device, a physical dump, a debugger on a debuggable build). It adds nothing against an attacker with
+  that access. There is no hardware root, no non-exportable key and no per-boot secret.
+- *Not protected:* replay of an older record (accepted, as in §3: `resume` rejects a revoked token); the sequence number is
+  not authenticated (the key and blob sit together, so an attacker who can write the folder can write a record).
+- *The token itself* is a Jellyfin access token: it can be revoked on the server, which is what a sign-out does.
+- *Residuals:* `writeStringToFile` is not documented to truncate an existing file, so a slot is removed before it is
+  written; a platform that reports a remove it did not do would leave an old record (the load takes the higher sequence).
+
+**Device checks for this backend** (also in `docs/spikes/vega-device-checks.md`, synthetic server only, Quick Connect
+sign-in only; Phil's go): `new Crypto().getRandom(16)` returns 16 integers 0..255 and two launches give different bytes;
+`buildGenerated()` with `bits = 256` and `exportable = true` works and `exportRaw()` gives 32 bytes; the GCM builder's
+`ivSize` is 12, `additionalData` and a 128-bit `tagLength` are honoured, `encrypt` returns the ciphertext **with the tag
+appended** (the code assumes so and a wrong assumption fails closed at the first open), and a flipped byte throws at
+`decrypt`; `writeStringToFile` creates and replaces a file under `/data`, `exists` is false for a missing file and `readFileAsString` of
+it rejects; the sign-in survives an app restart and a sideloaded update (`/data` persists across package upgrades per the
+docs); a sign-out leaves no `.a` or `.b` file.
 
 ## 5. The native module (PR B; its TS side is in PR A)
 

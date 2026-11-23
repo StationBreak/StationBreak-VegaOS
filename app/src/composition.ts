@@ -2,7 +2,12 @@
 
 import { SessionRepository, StoredDeviceIdProvider } from "@stationbreak/core";
 import type { RawTransport } from "@stationbreak/jellyfin";
-import { createSessionStore, findKeystoreNative } from "./keystore";
+import {
+  createSessionStore,
+  findCryptoPorts,
+  findKeystoreNative,
+  type CryptoFilePorts,
+} from "./keystore";
 import type { KeystoreNative } from "./keystore/nativeKeystore";
 import {
   createMediaServer,
@@ -31,6 +36,8 @@ export interface AppServices {
 export interface AppServiceOverrides {
   readonly kv?: KeyValueStore;
   readonly native?: KeystoreNative | null;
+  /** The crypto-file backend's ports; null: absent; undefined: the real ones (docs/design/secret-store.md §4b). */
+  readonly cryptoFile?: CryptoFilePorts | null;
   readonly transport?: RawTransport;
   readonly debugBuild?: boolean;
   /** React Native's `Networking` (its cookie jar is emptied on sign-out); null: absent; undefined: the real one. */
@@ -50,7 +57,14 @@ export function createAppServices(
   );
   const holder = new SessionHolder();
   const repository = new SessionRepository(
-    createSessionStore(native, kv),
+    createSessionStore(
+      native,
+      kv,
+      undefined,
+      overrides.cryptoFile === undefined
+        ? findCryptoPorts()
+        : overrides.cryptoFile,
+    ),
     media,
   );
   return {

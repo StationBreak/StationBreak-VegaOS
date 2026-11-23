@@ -9,6 +9,11 @@ import {
 import { trace, traceError } from "../debugTrace";
 import type { KeyValueStore } from "../storage/deviceStore";
 import { storageKeyFor } from "./blobCodec";
+import {
+  CryptoFileSessionStore,
+  type CryptoPort,
+  type FilePort,
+} from "./cryptoFileStore";
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
 import { KeystoreSessionStore } from "./keystoreSessionStore";
 import {
@@ -18,6 +23,14 @@ import {
 } from "./nativeKeystore";
 
 export { findKeystoreNative } from "./nativeKeystore";
+export { findCryptoPorts } from "./keplerCryptoPorts";
+export { CryptoFileSessionStore } from "./cryptoFileStore";
+
+/** The second backend's platform ports (keplercrypto and the file system); null when they cannot be loaded. */
+export interface CryptoFilePorts {
+  readonly crypto: CryptoPort;
+  readonly files: FilePort;
+}
 
 /**
  * Whether a software (REE) keystore may seal the session. FALSE until the owner decides (Phil; docs/design/secret-store.md
@@ -91,14 +104,22 @@ export function createSessionStore(
   native: KeystoreNative | null,
   kv: KeyValueStore,
   timeoutMs: number = NATIVE_TIMEOUT_MS,
+  cryptoFile: CryptoFilePorts | null = null,
 ): SecretStore {
+  // Where a session goes when the native keystore is not used (docs/design/secret-store.md §4b): the crypto-file backend
+  // when its ports are there, else the store that keeps nothing.
+  const unused = (): SecretStore => {
+    if (cryptoFile === null) return new FallbackSessionStore(kv);
+    trace("keystore:backend", "crypto-file");
+    return new CryptoFileSessionStore(cryptoFile.crypto, cryptoFile.files, kv);
+  };
   let decided: SecretStore | null = null;
   let probing: Promise<SecretStore | null> | null = null;
 
   const decide = async (): Promise<SecretStore | null> => {
     if (native === null) {
       traceError("keystore:module-missing", "absent");
-      return new FallbackSessionStore(kv);
+      return unused();
     }
     const calls = new KeystoreCalls(native, timeoutMs);
     const probe = await calls.available();
@@ -109,14 +130,14 @@ export function createSessionStore(
     const { contract, status, level } = probe.value;
     if (contract !== KEYSTORE_CONTRACT_VERSION) {
       traceError("keystore:module-missing", "contract");
-      return new FallbackSessionStore(kv);
+      return unused();
     }
     const usable =
       status === "ok" &&
       (level === "tee" || (level === "software" && ACCEPT_SOFTWARE_KEYSTORE));
     if (!usable) {
       trace("keystore:unavailable", refusal(level));
-      return new FallbackSessionStore(kv);
+      return unused();
     }
     trace("keystore:ok", level === "tee" ? "tee" : "software");
     return new KeystoreSessionStore(calls, kv);

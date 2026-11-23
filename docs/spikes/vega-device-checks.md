@@ -236,6 +236,26 @@ shape: scheme, port, a synthetic path). Never a real host, address, token or pas
 
 The owner's choice of option is on the issue; nothing here is built toward any option until it is made.
 
+## Open: the crypto-file session store on a stick (#60, `docs/design/secret-store.md` §4b)
+
+The native keystore failed here with `NotSupportedError`; the second backend (keplercrypto AES-256-GCM, key and blob in
+`/data`) has been tested off the device only, with fakes. Phil's go is given; **synthetic test server only, Quick Connect
+sign-in only, no credential through any agent**. One session, in this order:
+
+1. `new Crypto().getRandom(16)`: 16 integers 0..255; run it on two launches and compare (they must differ). This also settles
+   the PIN note's salt source, whose earlier statement checked the module and not this method.
+2. `makeSymmetricKeyBuilder()` with `bits = 256`, `exportable = true`, `buildGenerated()`, `exportRaw()`: 32 bytes.
+3. The GCM builder: `ivSize` is 12; `additionalData` and `tagLength = 128` are accepted; `encrypt` returns the ciphertext
+   **with** the 16-byte tag appended; a flipped byte makes `decrypt` throw, and so does a changed `additionalData`.
+4. The file system: `writeStringToFile('/data/...', text, 'UTF-8')` creates a file and replaces one (does it truncate?);
+   `exists` is false for a missing file; `readFileAsString` of a missing file rejects; `removeFile` removes.
+5. The app: a Quick Connect sign-in is kept (two files `.a`/`.b` under `/data`, neither readable as the token), survives a
+   force-stop and a restart, and survives a sideloaded update (`/data` persists across upgrades, per the docs).
+6. A sign-out revokes the token on the server and leaves no `.a`/`.b` file; a sign-out with the server unreachable still
+   wipes them.
+7. An http server address (the cleartext yes) is signed in but nothing appears under `/data`.
+8. Record the times of one save and one load (they run at sign-in and at launch).
+
 ## Open: sequence mode with fragmented MP4 (#164 B3)
 
 Amazon recommends Shaka's HLS sequence mode (`manifest.hls.sequenceMode`) for MPEG-2 TS segments. The app asks the server
