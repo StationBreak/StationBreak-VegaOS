@@ -13,27 +13,64 @@ import {
 
 type Any = Record<string, unknown>;
 
-/** A `keplercrypto` module whose calls are recorded. It has NO module-level getRandom, as the real one has none. */
+interface NodeCipher {
+  setAAD(b: Uint8Array): void;
+  update(b: Uint8Array): Uint8Array;
+  final(): Uint8Array;
+  getAuthTag(): Uint8Array;
+  setAuthTag(b: Uint8Array): void;
+}
+const nodeCrypto = jest.requireActual<{
+  createCipheriv(alg: string, key: Uint8Array, iv: Uint8Array): NodeCipher;
+  createDecipheriv(alg: string, key: Uint8Array, iv: Uint8Array): NodeCipher;
+}>("crypto");
+declare const Buffer: {
+  concat(list: Uint8Array[]): Uint8Array;
+};
+
+const named = (name: string, message = name) =>
+  Object.assign(new Error(message), { name });
+
+/**
+ * A `keplercrypto` module whose calls are recorded. It has NO module-level getRandom, as the real one has none. Its GCM is
+ * as strict as the stick's: `ivSize` reports 1 by default (what the stick reports, #262), any iv but 12 bytes is refused
+ * (InvalidArgumentError "Unsupported IV length"), the seal is real AES-256-GCM, and a wrong key, iv, additional data or
+ * tag is a SecurityError "Decryption failed", so a port that mixes them up is caught.
+ */
 function fakeKeplerCrypto(
   over: { random?: () => Promise<unknown>; ivSize?: number } = {},
 ) {
   const log: string[] = [];
   const set: Record<string, unknown> = {};
+  const state: {
+    key?: { raw: Uint8Array };
+    iv?: Uint8Array;
+    aad?: Uint8Array;
+  } = {};
+  const checkedIv = (): Uint8Array => {
+    if (state.iv === undefined || state.iv.length !== 12) {
+      throw named("InvalidArgumentError", "Unsupported IV length");
+    }
+    return state.iv;
+  };
   const gcm = {
     get ivSize() {
-      return over.ivSize ?? 12;
+      return "ivSize" in over ? over.ivSize : 1;
     },
     set key(k: unknown) {
       log.push("gcm.key");
       set.key = k;
+      state.key = k as { raw: Uint8Array };
     },
     set iv(v: ArrayBuffer) {
       log.push("gcm.iv");
       set.iv = new Uint8Array(v);
+      state.iv = new Uint8Array(v);
     },
     set additionalData(v: ArrayBuffer) {
       log.push("gcm.aad");
       set.aad = new Uint8Array(v);
+      state.aad = new Uint8Array(v);
     },
     set tagLength(v: number) {
       log.push("gcm.tag");
@@ -42,14 +79,45 @@ function fakeKeplerCrypto(
     buildEncryptionContext: () => ({
       encrypt: async (p: ArrayBuffer) => {
         log.push("encrypt");
-        const out = new Uint8Array(p.byteLength + 16).fill(9);
-        return out.buffer;
+        const cipher = nodeCrypto.createCipheriv(
+          "aes-256-gcm",
+          state.key?.raw ?? new Uint8Array(32),
+          checkedIv(),
+        );
+        cipher.setAAD(state.aad ?? new Uint8Array(0));
+        const body = Buffer.concat([
+          cipher.update(new Uint8Array(p)),
+          cipher.final(),
+        ]);
+        const out = Buffer.concat([body, cipher.getAuthTag()]);
+        return out.buffer.slice(out.byteOffset, out.byteOffset + out.length);
       },
     }),
     buildDecryptionContext: () => ({
       decrypt: async (c: ArrayBuffer) => {
         log.push("decrypt");
-        return new Uint8Array(c.slice(0, c.byteLength - 16)).buffer;
+        const sealed = new Uint8Array(c);
+        try {
+          const decipher = nodeCrypto.createDecipheriv(
+            "aes-256-gcm",
+            state.key?.raw ?? new Uint8Array(32),
+            checkedIv(),
+          );
+          decipher.setAAD(state.aad ?? new Uint8Array(0));
+          decipher.setAuthTag(sealed.slice(sealed.length - 16));
+          const out = Buffer.concat([
+            decipher.update(sealed.slice(0, sealed.length - 16)),
+            decipher.final(),
+          ]);
+          return out.buffer.slice(out.byteOffset, out.byteOffset + out.length);
+        } catch (rejection) {
+          if (
+            (rejection as { name?: string }).name === "InvalidArgumentError"
+          ) {
+            throw rejection;
+          }
+          throw named("SecurityError", "Decryption failed");
+        }
       },
     }),
   };
@@ -187,7 +255,7 @@ describe("cryptoPortOf", () => {
       aad,
       sealed,
     );
-    expect([...opened]).toEqual([9, 9]);
+    expect([...opened]).toEqual([7, 7]);
   });
 
   describe("decrypt faults", () => {
@@ -195,7 +263,6 @@ describe("cryptoPortOf", () => {
     const key = new Uint8Array(32);
     const nonce = new Uint8Array(12);
     const aad = new Uint8Array(1);
-    const named = (name: string) => Object.assign(new Error(name), { name });
 
     it("the decrypt call's own SecurityError is an authentication failure", async () => {
       const k = fakeKeplerCrypto();
@@ -262,6 +329,59 @@ describe("cryptoPortOf", () => {
       await expect(result).rejects.toBeDefined();
       await expect(result).rejects.not.toBeInstanceOf(AuthenticationFailed);
     });
+  });
+
+  it("a wrong key, nonce, additional data or tag, or one flipped bit, is an authentication failure, never plaintext", async () => {
+    const k = fakeKeplerCrypto();
+    const port = cryptoPortOf(k.module, k.crypto);
+    const key = new Uint8Array(32).fill(4);
+    const nonce = new Uint8Array(12).fill(5);
+    const aad = new Uint8Array([1, 2, 3]);
+    const sealed = await port.encrypt(
+      key,
+      nonce,
+      aad,
+      new Uint8Array([7, 7, 7]),
+    );
+    const flipped = (bytes: Uint8Array, at: number) => {
+      const copy = bytes.slice();
+      copy[at] ^= 1;
+      return copy;
+    };
+    for (const [name, args] of [
+      ["key", [flipped(key, 0), nonce, aad, sealed]],
+      [
+        "nonce (byte 12 of the iv only)",
+        [key, flipped(nonce, 11), aad, sealed],
+      ],
+      ["nonce (first byte)", [key, flipped(nonce, 0), aad, sealed]],
+      ["additional data", [key, nonce, new Uint8Array([1, 2, 4]), sealed]],
+      ["ciphertext", [key, nonce, aad, flipped(sealed, 0)]],
+      ["tag", [key, nonce, aad, flipped(sealed, sealed.length - 1)]],
+      ["short tag", [key, nonce, aad, sealed.slice(0, sealed.length - 4)]],
+    ] as const) {
+      await expect(
+        port.decrypt(
+          ...(args as [Uint8Array, Uint8Array, Uint8Array, Uint8Array]),
+        ),
+      ).rejects.toBeInstanceOf(AuthenticationFailed);
+      expect(name).toBeTruthy();
+    }
+  });
+
+  it("a nonce that is not 12 bytes is refused before any key reaches the platform", async () => {
+    for (const length of [0, 1, 11, 13]) {
+      const k = fakeKeplerCrypto();
+      await expect(
+        cryptoPortOf(k.module, k.crypto).encrypt(
+          new Uint8Array(32),
+          new Uint8Array(length),
+          new Uint8Array(1),
+          new Uint8Array(1),
+        ),
+      ).rejects.toBeDefined();
+      expect(k.builders).toHaveLength(0);
+    }
   });
 
   it("seals nothing when the nonce is not 12 bytes, whatever the platform's iv size says", async () => {

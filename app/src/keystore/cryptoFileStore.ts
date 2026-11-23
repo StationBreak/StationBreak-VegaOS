@@ -84,8 +84,10 @@ const RECORD_VERSION = 1;
 const DATA_DIR = "/data";
 
 // The File System API has no rename, so a write cannot be made atomic by "write a temp file and rename it". The equivalent
-// is two slots: a save writes the slot that does NOT hold the current record, reads it back, and only then removes the old
-// one, so at every moment at least one whole record exists. A load takes the whole record with the higher sequence number.
+// is two slots: a save writes the slot that does NOT hold the current record (the newest one that authenticates), reads it
+// back, and only then removes the old one, so at every moment at least one whole record exists. A load takes the whole
+// record with the higher sequence number that authenticates. The invariant the 12-byte-nonce check relies on (the platform's
+// own iv size is not compared, #262): every save makes a FRESH key, so a key never meets two nonces.
 // A slot that does not parse or authenticate (a torn write) is wiped; if no whole record remains the result is signed out.
 const SLOTS = ["a", "b"] as const;
 type Slot = (typeof SLOTS)[number];
@@ -253,7 +255,7 @@ export class CryptoFileSessionStore implements SecretStore {
     }
   }
 
-  /** Removes both slots (the key goes with them). If a slot cannot be removed it is overwritten, then removed again. */
+  /** Removes both slots (the key goes with them), the older record first; a slot that will not go fails the clear. */
   async clear(key: string): Promise<SecretStoreResult<void>> {
     const storageKey = storageKeyFor(key);
     if (storageKey === null) return SECRET_STORE_FAILURE;
@@ -305,7 +307,9 @@ export class CryptoFileSessionStore implements SecretStore {
     ) {
       return SECRET_STORE_FAILURE;
     }
-    // Which slot holds the current record, and what comes next. A read the platform failed means the state is unknown.
+    // Which slot holds the current record, and what comes next. A read the platform failed means the state is unknown. The
+    // current record is the one with the highest sequence number that AUTHENTICATES (opened as a load opens it): a slot that
+    // merely parses, a forged or damaged one, is never taken for it, so the slot written below is never the only good one.
     const reads = await Promise.all(
       SLOTS.map((slot) => this.readSlot(pathOf(storageKey, slot))),
     );
@@ -315,10 +319,12 @@ export class CryptoFileSessionStore implements SecretStore {
     let current: { slot: Slot; n: number } | null = null;
     for (let i = 0; i < SLOTS.length; i++) {
       const read = reads[i];
-      if (
-        read.kind === "whole" &&
-        (current === null || read.record.n > current.n)
-      ) {
+      if (read.kind !== "whole") continue;
+      const opened = await this.open(key, read.record);
+      if (opened === "unreadable") return SECRET_STORE_FAILURE;
+      if (opened === "damaged") continue;
+      opened.fill(0);
+      if (current === null || read.record.n > current.n) {
         current = { slot: SLOTS[i], n: read.record.n };
       }
     }
@@ -409,24 +415,28 @@ export class CryptoFileSessionStore implements SecretStore {
     if (await this.files.exists(path)) await this.files.remove(path);
   }
 
-  /** True when both slots are gone. */
+  /**
+   * True when both slots are gone. The slot with the LOWER sequence number goes first, and the first slot that will not go
+   * ends the wipe (the clear then fails): so what can survive is always the newest record, the one the sign-out read and
+   * revoked as the previous session, never an older token nobody revoked. (A write cannot replace a file on the stick, so
+   * there is no blanking of a slot that will not go: a failed clear reports it and the record stays.)
+   */
   private async wipe(storageKey: string): Promise<boolean> {
-    let all = true;
-    for (const slot of SLOTS) {
-      const path = pathOf(storageKey, slot);
+    const slots = await Promise.all(
+      SLOTS.map(async (slot) => {
+        const read = await this.readSlot(pathOf(storageKey, slot));
+        return { slot, n: read.kind === "whole" ? read.record.n : -1 };
+      }),
+    );
+    slots.sort((x, y) => x.n - y.n);
+    for (const { slot } of slots) {
       try {
-        await this.removeIfThere(path);
+        await this.removeIfThere(pathOf(storageKey, slot));
       } catch {
-        // A file that will not go is overwritten with nothing a record could be read from, then removed again.
-        try {
-          await this.files.write(path, "");
-          await this.removeIfThere(path);
-        } catch {
-          all = false;
-        }
+        return false;
       }
     }
-    return all;
+    return true;
   }
 
   /** True when there is nothing left in the key-value store (or it has no blob here to remove). */

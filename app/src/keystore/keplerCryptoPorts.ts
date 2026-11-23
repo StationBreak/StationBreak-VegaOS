@@ -73,12 +73,13 @@ export function cryptoPortOf(
     nonce: Uint8Array,
     aad: Uint8Array,
   ): Promise<KeplerCrypto.GcmContextBuilder> => {
+    // Before any key material reaches the platform.
+    if (nonce.length !== IV_LENGTH) throw new Error("iv size");
     const keyBuilder = crypto.makeSymmetricKeyBuilder();
     keyBuilder.exportable = false;
     keyBuilder.purposes = purposes;
     const key = await keyBuilder.buildFromRaw(bufferOf(rawKey));
     const gcm = crypto.makeGcmCipherContextBuilder(aes());
-    if (nonce.length !== IV_LENGTH) throw new Error("iv size");
     gcm.key = key;
     gcm.iv = bufferOf(nonce);
     gcm.additionalData = bufferOf(aad);

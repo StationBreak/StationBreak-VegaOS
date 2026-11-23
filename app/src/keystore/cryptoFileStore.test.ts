@@ -114,6 +114,115 @@ describe("CryptoFileSessionStore", () => {
     expect(removeAt).toBeLessThan(writeAt);
   });
 
+  /** Two slots: the newest record (value 1) and an older one (value 0) that a failed removal left behind. */
+  async function twoSlots() {
+    const r = rig();
+    await r.store.save(KEY, `${VALUE}-0`);
+    const olderSlot = slotsHolding(r.files)[0];
+    const olderText = r.files.files.get(olderSlot) ?? "";
+    await r.store.save(KEY, `${VALUE}-1`);
+    const newerSlot = slotsHolding(r.files)[0];
+    r.files.files.set(olderSlot, olderText);
+    return { ...r, olderSlot, newerSlot };
+  }
+
+  // A sign-out reads the newest record and revokes it, then clears. Whatever survives a clear that fails must be that
+  // record, never an older token nobody revoked: the older slot goes first, and the first one that will not go ends the wipe.
+  describe("a clear that fails leaves only the newest record, the one that was revoked", () => {
+    it.each([
+      ["the older slot will not go", "older"],
+      ["the newer slot will not go", "newer"],
+      ["neither slot will go", "both"],
+    ] as const)("%s", async (_name, stuck) => {
+      const { store, files, olderSlot, newerSlot } = await twoSlots();
+      if (stuck !== "newer") files.failRemove.add(olderSlot);
+      if (stuck !== "older") files.failRemove.add(newerSlot);
+      expect((await store.clear(KEY)).kind).toBe("failure");
+      files.failRemove.clear();
+      expect(files.files.has(newerSlot)).toBe(true);
+      expect(await store.load(KEY)).toEqual({
+        kind: "success",
+        value: `${VALUE}-1`,
+      });
+    });
+
+    it("the older slot is removed first, and a slot that will not go stops the wipe before the newer one is touched", async () => {
+      const { store, files, olderSlot, newerSlot } = await twoSlots();
+      files.failRemove.add(olderSlot);
+      files.log.length = 0;
+      await store.clear(KEY);
+      const removes = files.log.filter((l) => l.startsWith("remove "));
+      expect(removes).toEqual([`remove ${olderSlot}`]);
+      expect(files.files.has(newerSlot)).toBe(true);
+    });
+
+    it("a clear that can remove both removes the older first and then succeeds", async () => {
+      const { store, files, olderSlot, newerSlot } = await twoSlots();
+      files.log.length = 0;
+      expect((await store.clear(KEY)).kind).toBe("success");
+      const removes = files.log.filter((l) => l.startsWith("remove "));
+      expect(removes).toEqual([`remove ${olderSlot}`, `remove ${newerSlot}`]);
+      expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+    });
+  });
+
+  it("a forged slot with a high sequence number is never taken for the current record: the good one is not the save's target", async () => {
+    const { store, files } = rig();
+    await store.save(KEY, `${VALUE}-0`);
+    const good = slotsHolding(files)[0];
+    const other = good === A ? B : A;
+    const forged = JSON.parse(files.files.get(good) ?? "{}") as {
+      n: number;
+      b: string;
+    };
+    forged.n = 99;
+    // Parses, has a plausible blob, and does not authenticate: another record's key and nonce, say.
+    forged.b = forged.b.slice(0, -4) + "AAAA";
+    files.files.set(other, JSON.stringify(forged));
+    // Every write fails: if the good slot were the target it would be removed first and lost.
+    files.failWrite.add(A);
+    files.failWrite.add(B);
+    expect((await store.save(KEY, `${VALUE}-1`)).kind).toBe("failure");
+    expect(files.files.has(good)).toBe(true);
+    files.failWrite.clear();
+    expect(await store.load(KEY)).toEqual({
+      kind: "success",
+      value: `${VALUE}-0`,
+    });
+    // And a save that can write lands in the forged slot's place and sequences after the good record.
+    expect((await store.save(KEY, `${VALUE}-2`)).kind).toBe("success");
+    expect(await store.load(KEY)).toEqual({
+      kind: "success",
+      value: `${VALUE}-2`,
+    });
+  });
+
+  it.each([
+    ["a remove that fails", (f: FakeFiles, p: string) => f.failRemove.add(p)],
+    [
+      "a remove that reports success and leaves the file",
+      (f: FakeFiles, p: string) => f.silentRemove.add(p),
+    ],
+  ])(
+    "%s on the TARGET slot (where a write cannot replace) fails the save and leaves the current record whole",
+    async (_name, stick) => {
+      const { store, files } = rig();
+      await store.save(KEY, `${VALUE}-0`);
+      const current = slotsHolding(files)[0];
+      const target = current === A ? B : A;
+      files.files.set(target, "older stale file");
+      stick(files, target);
+      expect((await store.save(KEY, `${VALUE}-1`)).kind).toBe("failure");
+      expect(files.files.has(current)).toBe(true);
+      files.failRemove.clear();
+      files.silentRemove.clear();
+      expect(await store.load(KEY)).toEqual({
+        kind: "success",
+        value: `${VALUE}-0`,
+      });
+    },
+  );
+
   it("a save that fails after removing its target slot leaves the current record whole and loadable", async () => {
     const { store, files } = rig();
     await store.save(KEY, `${VALUE}-0`);
@@ -525,7 +634,8 @@ describe("CryptoFileSessionStore", () => {
       files.log.length = 0;
       const calls = crypto.decryptCalls;
       await store.save(KEY, `${VALUE}-new`);
-      expect(crypto.decryptCalls).toBe(calls + 1);
+      // One open of the current record (to know it authenticates), one of the new record (read back).
+      expect(crypto.decryptCalls).toBe(calls + 2);
       const ops = files.log.filter((l) => /^(write|remove) /.test(l));
       expect(ops[ops.length - 1].startsWith("remove ")).toBe(true);
     });
@@ -634,7 +744,7 @@ describe("CryptoFileSessionStore", () => {
       expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
     });
 
-    it("on a platform with no replace (the stick), a file that will not go cannot be blanked either: the clear fails and the file stays", async () => {
+    it("a file that will not go fails the clear and stays (there is no blanking of it: a write cannot replace on the stick)", async () => {
       const { store, files } = rig();
       await store.save(KEY, VALUE);
       const current = slotsHolding(files)[0];
@@ -642,20 +752,6 @@ describe("CryptoFileSessionStore", () => {
       expect((await store.clear(KEY)).kind).toBe("failure");
       expect(files.files.get(current)).not.toBe("");
       expect(files.files.has(current)).toBe(true);
-    });
-
-    it("a file that will not go is overwritten with nothing a record can be read from, then removed (where a write can replace)", async () => {
-      const { store, files } = rig();
-      files.rejectOverwrite = false;
-      await store.save(KEY, VALUE);
-      const current = slotsHolding(files)[0];
-      files.failRemove.add(current);
-      expect((await store.clear(KEY)).kind).toBe("failure");
-      // Removal cannot happen; the overwrite did: nothing in the file can be opened.
-      expect(files.files.get(current)).toBe("");
-      files.failRemove.clear();
-      expect(await store.load(KEY)).toEqual({ kind: "failure" });
-      expect(files.files.has(current)).toBe(false);
     });
 
     it("clearing nothing is a success", async () => {

@@ -327,6 +327,16 @@ session survives an app restart; it survives a sideloaded update.
   removes its target slot before writing it, and the target is the slot that does NOT hold the current record, so a failed
   remove or write cannot cost the only good record (tests: "rewrites over a slot that still holds an older file", "a save that
   fails after removing its target slot leaves the current record whole"). The fake file port now rejects an overwrite by
-  default. Consequence found: the clear's fallback for a file that will not go (overwrite it with nothing, then remove) cannot
-  work on the stick; there the clear fails and reports it, and the file stays. That is safe (a failed clear is reported), not
-  a hole, but the fallback is dead on the stick.
+  default. Consequence: the clear's old fallback for a file that will not go (overwrite it with nothing, then remove) cannot
+  work on the stick, so it was DELETED. Now the older slot is removed first and the first slot that will not go ends the wipe:
+  the clear fails and reports it, and what survives is the newest record, the one the sign-out read and revoked as the previous
+  session, never an older token nobody revoked (tests: "a clear that fails leaves only the newest record").
+- The invariant the dropped `ivSize` comparison relies on: every save makes a FRESH key (`buildGenerated`), so a key never
+  meets two nonces; the nonce is 12 bytes by our own check, made before any key reaches the platform. The platform enforces
+  the iv length itself.
+
+**PENDING stick checks (not run; for Phil's next device batch):**
+
+- [ ] Decrypt a record whose IV has only its 12th byte flipped: it must fail with `SecurityError` (an iv the platform honours
+      in full, not only its first bytes).
+- [ ] `getRandom(12)` works (the nonce length the store asks for; `getRandom(16)` was measured).
