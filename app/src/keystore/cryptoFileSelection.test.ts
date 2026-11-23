@@ -90,6 +90,21 @@ describe("which backend holds the session", () => {
     expect(await store.load(KEY)).toEqual({ kind: "success", value: VALUE });
   });
 
+  // Decision 3 (#262): unavailable (NotSupportedError on the stick) is the crypto-file backend, whatever level it names;
+  // only a keystore that reports itself usable (`ok`) at a level this app refuses keeps nothing. Pinned, not changed.
+  it("status unavailable goes to the crypto-file backend even when it names a software level", async () => {
+    const native = new FakeNative();
+    native.availability = {
+      contract: KEYSTORE_CONTRACT_VERSION,
+      status: "unavailable",
+      level: "software",
+    };
+    const { ports: p, files } = ports();
+    const store = storeOf(native, new FakeKv(), p);
+    expect((await store.save(KEY, VALUE)).kind).toBe("success");
+    expect(hasRecord(files)).toBe(true);
+  });
+
   // Phil accepted the crypto-file threat model for a keystore that cannot be used (absent, or unavailable on the stick);
   // a keystore that is present but refused keeps the session in memory, as before.
   it("no native module at all, and a module that rejects its probe with `unavailable`, go to the crypto-file backend", async () => {
@@ -218,13 +233,14 @@ describe("which backend holds the session", () => {
       const l = await leftover();
       const native = new FakeNative();
       const kv = new FakeKv();
-      // Next launch of: leftover unreadable -> sign in as Y -> now both exist.
-      l.files.failRead.add(slot(l.files));
+      // A session is kept by the keystore, and a record of another session turns up in the crypto-file backend beside it.
       const first = make(l, native, kv);
       expect((await first.save(KEY, Y)).kind).toBe("success");
+      // That save met the readable leftover and revoked it as the previous session; start the count again.
+      l.orphans.length = 0;
+      l.seenAtRevoke.length = 0;
+      await new CryptoFileSessionStore(l.crypto, l.files).save(KEY, X);
       expect(hasRecord(l.files)).toBe(true);
-      expect(l.orphans).toEqual([]);
-      l.files.failRead.clear();
       const next = make(l, native, kv);
       expect(await next.load(KEY)).toEqual({ kind: "success", value: Y });
       expect(l.orphans).toEqual([X]);
@@ -363,7 +379,8 @@ describe("which backend holds the session", () => {
       expect(l.orphans).toEqual([]);
     });
 
-    it("case 1 with a leftover that cannot be read either: the load fails and a later save deletes nothing", async () => {
+    // Decision (#262): a leftover that cannot be read cannot be revoked; it is wiped (once), not kept for ever.
+    it("case 1 with a leftover that cannot be read either: the load fails, and a later save wipes the unreadable leftover, unrevoked", async () => {
       const l = await leftover();
       const kv = new FakeKv();
       const store = make(l, new FakeNative(), kv);
@@ -372,28 +389,37 @@ describe("which backend holds the session", () => {
       expect((await store.load(KEY)).kind).toBe("failure");
       kv.failGet = false;
       expect((await store.save(KEY, Y)).kind).toBe("success");
-      expect(hasRecord(l.files)).toBe(true);
+      expect(hasRecord(l.files)).toBe(false);
       expect(l.orphans).toEqual([]);
     });
 
-    it("case 2: an unreadable leftover is left alone by a save and a clear (which says it is incomplete); the next readable load hands it back", async () => {
+    it("case 2: an unreadable leftover is wiped by the first save or clear that meets it, which says incomplete ONCE; the next clear is complete", async () => {
       const l = await leftover();
       const store = make(l);
       const path = slot(l.files);
       l.files.failRead.add(path);
       expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+      // The save keeps its own result (success); the leftover is wiped, never revoked (it could not be read).
       expect((await store.save(KEY, Y)).kind).toBe("success");
-      expect(l.files.files.has(path)).toBe(true);
-      expect((await store.clear(KEY)).kind).toBe("failure");
-      expect(l.files.files.has(path)).toBe(true);
-      l.files.failRead.clear();
-      // A launch with an empty keystore: the session is handed back (to be restored or revoked by the app), not an orphan.
-      expect(await make(l).load(KEY)).toEqual({ kind: "success", value: X });
+      expect(l.files.files.has(path)).toBe(false);
       expect(l.orphans).toEqual([]);
-      expect(hasRecord(l.files)).toBe(false);
+      l.files.failRead.clear();
+      expect((await store.clear(KEY)).kind).toBe("success");
+      expect(await make(l).load(KEY)).toEqual({ kind: "success", value: null });
     });
 
-    it("a clear before any read tries one read: a session is revoked and deleted, nothing is just deleted, unreadable is incomplete", async () => {
+    it("a clear that meets an unreadable leftover wipes it and reports incomplete once; the second sign-out is clean, not incomplete for ever", async () => {
+      const l = await leftover();
+      const store = make(l);
+      l.files.failRead.add(slot(l.files));
+      expect((await store.clear(KEY)).kind).toBe("failure");
+      expect(hasRecord(l.files)).toBe(false);
+      expect(l.orphans).toEqual([]);
+      expect((await store.clear(KEY)).kind).toBe("success");
+      expect((await store.clear(KEY)).kind).toBe("success");
+    });
+
+    it("a clear before any read tries one read: a session is revoked and deleted, nothing is just deleted, unreadable is wiped and incomplete once", async () => {
       const a = await leftover();
       expect((await make(a).clear(KEY)).kind).toBe("success");
       expect(a.orphans).toEqual([X]);
@@ -412,8 +438,10 @@ describe("which backend holds the session", () => {
 
       const c = await leftover();
       c.files.failRead.add(slot(c.files));
+      // Unreadable: wiped unrevoked, and the clear says incomplete this once.
       expect((await make(c).clear(KEY)).kind).toBe("failure");
-      expect(hasRecord(c.files)).toBe(true);
+      expect(hasRecord(c.files)).toBe(false);
+      expect(c.orphans).toEqual([]);
     });
 
     it("a fully damaged leftover is deleted by the read, and a clear after it succeeds", async () => {
@@ -495,15 +523,16 @@ describe("which backend holds the session", () => {
         },
       );
 
-      it("an unreadable record is left alone, and a clear says it is incomplete", async () => {
+      it("an unreadable record is wiped unrevoked by the save or clear that meets it, which says incomplete once", async () => {
         const l = await leftover();
         const store = make(l, soft());
         l.files.failRead.add(slot(l.files));
         expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+        // The store that keeps nothing never reports a save as stored; the unreadable leftover is wiped all the same.
         expect((await store.save(KEY, Y)).kind).toBe("failure");
-        expect(hasRecord(l.files)).toBe(true);
-        expect((await store.clear(KEY)).kind).toBe("failure");
-        expect(hasRecord(l.files)).toBe(true);
+        expect(hasRecord(l.files)).toBe(false);
+        expect(l.orphans).toEqual([]);
+        expect((await store.clear(KEY)).kind).toBe("success");
       });
 
       it("a save before any read revokes what it finds as an orphan and deletes it", async () => {
@@ -568,7 +597,7 @@ describe("which backend holds the session", () => {
       return n;
     };
 
-    it("leftover unreadable -> sign in on the keystore -> next launch: the old session is logged out on the server, then deleted", async () => {
+    it("leftover readable but beside a keystore session -> next launch: the old session is logged out on the server, then deleted", async () => {
       const files = new FakeFiles();
       const crypto = new FakeCrypto();
       const first = createAppServices({
@@ -580,11 +609,10 @@ describe("which backend holds the session", () => {
       await first.service.signIn(input);
       await settle();
       expect(hasRecord(files)).toBe(true);
+      const kept = new Map(files.files);
 
       const kv = new FakeKv();
       const native = new FakeNative();
-      const path = files.files.has(A) ? A : B;
-      files.failRead.add(path);
       const second = createAppServices({
         kv,
         native,
@@ -593,9 +621,11 @@ describe("which backend holds the session", () => {
       });
       expect(await second.service.signIn(input)).toEqual({ ok: true });
       await settle();
+      // The sign-in met the readable leftover: it was revoked as the previous session and deleted (the same path the
+      // third launch would have taken), so put a copy of it back as a record found beside the keystore's session.
+      for (const [file, text] of kept) files.files.set(file, text);
       expect(hasRecord(files)).toBe(true);
 
-      files.failRead.clear();
       const transport = new TokenFake(ORPHAN_TOKEN);
       const third = createAppServices({
         kv,

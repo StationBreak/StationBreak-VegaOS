@@ -318,7 +318,7 @@ describe("the cookie jar on sign-out (#52)", () => {
       Promise.reject(new Error("synthetic")),
     );
     await service.signIn(good);
-    await expect(service.signOut()).resolves.toBeUndefined();
+    await expect(service.signOut()).resolves.toBe("complete");
     expect(holder.current()).toBeNull();
     // A new sign-in after the sign-out is allowed, and signing out of it clears the jar again.
     await service.signIn(good);
