@@ -215,6 +215,25 @@ describe("CryptoFileSessionStore", () => {
     });
   });
 
+  describe("discard (an unreadable leftover that nothing can revoke)", () => {
+    it("removes both slots although one cannot be read, which clear refuses to do", async () => {
+      const { store, files, olderSlot, newerSlot } = await twoSlots();
+      files.failRead.add(newerSlot);
+      expect((await store.clear(KEY)).kind).toBe("failure");
+      expect(files.files.has(newerSlot)).toBe(true);
+      expect(await store.discard(KEY)).toBe(true);
+      expect(files.files.has(olderSlot)).toBe(false);
+      expect(files.files.has(newerSlot)).toBe(false);
+    });
+
+    it("reports a slot that will not go, or whose remove lied", async () => {
+      const { store, files, newerSlot } = await twoSlots();
+      files.silentRemove.add(newerSlot);
+      expect(await store.discard(KEY)).toBe(false);
+      expect(await store.discard("some other key")).toBe(false);
+    });
+  });
+
   it("a forged slot with a high sequence number is never taken for the current record: the good one is not the save's target", async () => {
     const { store, files } = rig();
     await store.save(KEY, `${VALUE}-0`);

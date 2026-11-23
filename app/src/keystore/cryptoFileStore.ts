@@ -267,6 +267,28 @@ export class CryptoFileSessionStore implements SecretStore {
       : SECRET_STORE_FAILURE;
   }
 
+  /**
+   * Removes both slots although a slot could not be read, for a record that cannot be revoked anyway (an unreadable
+   * leftover of an earlier launch, decision #262: wiped once, unrevoked). Unlike `clear` it does not stop at an unreadable
+   * slot, and it has no "newest record survives" guarantee: nothing here can revoke what it removes, and what stays when a
+   * slot will not go is reported (false). Never used on the session this launch holds.
+   */
+  async discard(key: string): Promise<boolean> {
+    const storageKey = storageKeyFor(key);
+    if (storageKey === null) return false;
+    let all = true;
+    for (const slot of SLOTS) {
+      const path = pathOf(storageKey, slot);
+      try {
+        await this.removeIfThere(path);
+        if (await this.files.exists(path)) all = false;
+      } catch {
+        all = false;
+      }
+    }
+    return all;
+  }
+
   // A constant: nothing about the contents may reach a log through this.
   toString(): string {
     return "CryptoFileSessionStore";

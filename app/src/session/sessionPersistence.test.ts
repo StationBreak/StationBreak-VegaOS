@@ -375,12 +375,68 @@ describe("sign-out", () => {
     }
   });
 
+  // Decision (#262): a failed or unanswered revoke still deletes the local token, and the sign-out always says incomplete.
+  it.each([
+    [
+      "a revoke the server refused",
+      () =>
+        failure({
+          kind: "ServerError",
+          causes: [],
+        } as unknown as MediaServerError),
+    ],
+    ["a revoke that timed out", () => failure(timeout)],
+  ])(
+    "%s: the local token is gone, and the sign-out is incomplete (traced and returned), with one revoke",
+    async (_name, answer) => {
+      const { service, store, revoke, holder } = launch();
+      await service.signIn(input);
+      await settle();
+      revoke.mockResolvedValue(answer());
+      const log = jest
+        .spyOn(console, "log")
+        .mockImplementation(() => undefined);
+      try {
+        expect(await service.signOut()).toBe("incomplete");
+        await settle();
+        expect(holder.current()).toBeNull();
+        expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+        expect(log).toHaveBeenCalledWith("[sb-debug] signout:incomplete");
+        expect(revoke).toHaveBeenCalledTimes(1);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  it("a revoke that throws does not keep the token: the store is cleared and the sign-out is incomplete", async () => {
+    const { service, revoke, holder } = launch();
+    await service.signIn(input);
+    await settle();
+    revoke.mockRejectedValue(new Error("synthetic"));
+    expect(await service.signOut()).toBe("incomplete");
+    expect(holder.current()).toBeNull();
+  });
+
+  it("nothing held, nothing stored: signing out is complete", async () => {
+    const { service, revoke } = launch();
+    expect(await service.signOut()).toBe("complete");
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("a held session revoked and cleared is complete", async () => {
+    const { service } = launch();
+    await service.signIn(input);
+    await settle();
+    expect(await service.signOut()).toBe("complete");
+  });
+
   it("never rejects, even when the store throws", async () => {
     const { service, store } = launch();
     await service.signIn(input);
     await settle();
     store.clear = () => Promise.reject(new Error("synthetic"));
-    await expect(service.signOut()).resolves.toBeUndefined();
+    await expect(service.signOut()).resolves.toBe("incomplete");
   });
 
   it("during a restore: the restore holds and writes nothing, the blob is cleared, and its token revoked once", async () => {
@@ -403,6 +459,32 @@ describe("sign-out", () => {
     expect(next.holder.current()).toBeNull();
     expect(store.snapshot().has(KEY)).toBe(false);
     expect(next.revoke).toHaveBeenCalledTimes(1);
+  });
+
+  // The stored session was not the held one (a sign-out during a restore): its token is deleted too, and its revoke counts.
+  it.each([
+    ["confirmed", () => ok(undefined), "complete"],
+    ["refused", () => failure(timeout), "incomplete"],
+  ] as const)(
+    "a sign-out that removes a stored session it did not hold says %s when that session's revoke was %s",
+    async (_name, answer, expected) => {
+      const { store, session } = await storedByEarlierLaunch();
+      const next = launch(store);
+      next.resume.mockImplementation(async () => ok(session));
+      next.revoke.mockResolvedValue(answer());
+      // Nothing held (the restore has not run): the stored session is "previous", revoked by the sign-out itself.
+      expect(await next.service.signOut()).toBe(expected);
+      expect(store.snapshot().has(KEY)).toBe(false);
+      expect(next.revoke).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("a stored session whose server cannot be resumed is an incomplete sign-out", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.resume.mockResolvedValue(failure(timeout));
+    expect(await next.service.signOut()).toBe("incomplete");
+    expect(store.snapshot().has(KEY)).toBe(false);
   });
 });
 

@@ -35,7 +35,11 @@ export interface ClearResult {
    * deleted it), the last one this repository read or wrote.
    */
   readonly previous: StoredSession | null;
-  /** False when the store could not remove it. */
+  /**
+   * False when the store could not remove it, or when what it removed could not be read and nothing is known of it: a record
+   * that parses but cannot be opened is wiped, but it may hold a token nobody could revoke, so the clear is incomplete
+   * (once: the next clear finds the store empty and says complete).
+   */
   readonly cleared: boolean;
 }
 
@@ -160,8 +164,10 @@ export class SessionRepository {
   /** Removes the stored session, unguarded, on the chain. Returns what it removed, so the caller can revoke it. */
   clear(): Promise<ClearResult> {
     return this.exclusive(async () => {
-      const { stored: previous } = await this.read();
-      const cleared = await this.removeBlob();
+      const { stored: previous, readable } = await this.read();
+      const removed = await this.removeBlob();
+      // Unreadable and unknown: whatever was removed may hold a token that was never revoked.
+      const cleared = removed && (readable || previous !== null);
       return { previous, cleared };
     });
   }

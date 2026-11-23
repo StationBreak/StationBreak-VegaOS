@@ -23,6 +23,13 @@ import { errorText } from "./errorText";
 import { revokeStoredSession } from "./revokeStored";
 import type { SessionHolder } from "./sessionHolder";
 
+/**
+ * How a sign-out ended. The local token is always deleted if the store can; `incomplete` means the store could not clear,
+ * the held session's server revoke failed or went unanswered, or a leftover could not be read. It never means the token
+ * is still held here.
+ */
+export type SignOutResult = "complete" | "incomplete";
+
 export interface SignInInput {
   /** What the user typed: a host, `host:port` or a full address. */
   readonly address: string;
@@ -612,22 +619,24 @@ export class SessionService {
    * runs even if it fails. A stored session the clear removed that is not the dropped one (a restore still in flight, a
    * kept blob) is revoked too. The platform's cookie jar is emptied once the revoke has settled, held or not (a proxy
    * cookie outlives a session, and this is also what a change of server goes through). Never rejects, so a caller may leave it
-   * unawaited.
+   * unawaited; it resolves to how complete the sign-out was ([SignOutResult]).
    */
-  signOut(): Promise<void> {
+  signOut(): Promise<SignOutResult> {
     this.attempt++;
     const dropped = this.holder.clear();
     this.persisted = null;
     const clearing = Promise.resolve()
       .then(() => this.repository.clear())
-      .then(({ previous, cleared }) => {
-        if (
+      .then(async ({ previous, cleared }) => {
+        // A stored session that is not the held one (a restore still in flight, a kept blob) is revoked too, and its
+        // outcome counts: a token deleted with no confirmed revoke is an incomplete sign-out (decision, #262).
+        const other =
           previous !== null &&
-          (dropped === null || !previous.token.equals(dropped.token))
-        ) {
-          this.revokeStored(previous);
-        }
-        return cleared;
+          (dropped === null || !previous.token.equals(dropped.token));
+        const otherRevoked = other
+          ? await revokeStoredSession(this.server, previous)
+          : true;
+        return cleared && otherRevoked;
       });
     const revoking =
       dropped === null
@@ -643,9 +652,13 @@ export class SessionService {
     return Promise.allSettled([clearing, revoking, cookies]).then(
       ([clear, revoke]) => {
         const cleared = clear.status === "fulfilled" && clear.value;
-        const revoked = revoke.status === "fulfilled" && revoke.value;
-        // Nothing more can be done: the next launch may restore that session (the accepted residual, design §3).
-        if (!cleared && !revoked) trace("signout:incomplete");
+        // Nothing held means nothing to revoke. A held session whose revoke failed or went unanswered is incomplete even
+        // though its local token is gone (decision, #262): the server may still honour the token. Best effort, not retried.
+        const revoked =
+          dropped === null || (revoke.status === "fulfilled" && revoke.value);
+        if (cleared && revoked) return "complete";
+        trace("signout:incomplete");
+        return "incomplete";
       },
     );
   }

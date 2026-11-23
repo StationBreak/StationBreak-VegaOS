@@ -112,6 +112,8 @@ export class FakeFiles implements FilePort {
   readonly files = new Map<string, string>();
   readonly log: string[] = [];
   failRead = new Set<string>();
+  /** A read fault that happens once and then clears (a hiccup), for the paths in the set. */
+  failReadOnce = new Set<string>();
   failExists = new Set<string>();
   failWrite = new Set<string>();
   failRemove = new Set<string>();
@@ -133,7 +135,9 @@ export class FakeFiles implements FilePort {
 
   async read(path: string): Promise<string> {
     this.log.push(`read ${path}`);
-    if (this.failRead.has(path)) throw new Error("read");
+    if (this.failRead.has(path) || this.failReadOnce.delete(path)) {
+      throw new Error("read");
+    }
     const text = this.files.get(path);
     if (text === undefined) throw new Error("missing");
     return text;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { SecretStore } from "@stationbreak/core";
+import { trace } from "../debugTrace";
+import type { CryptoFileSessionStore } from "./cryptoFileStore";
 import { decodeStoredSession } from "@stationbreak/core/src/model/storedSessionCodec";
 
 /**
@@ -19,7 +21,10 @@ export type OrphanHook = (value: string) => Promise<void>;
  *   beside a different one, or found only at delete time) is revoked here, by `onOrphan`: the attempt starts before the
  *   record is deleted, is not awaited, and its outcome does not matter to the delete. A session equal to the one the caller
  *   holds is never revoked here: it is live.
- * - A record that cannot be read is neither revoked nor deleted: the call reports it, and the next one tries again.
+ * - A record that cannot be read cannot be revoked, so it is deleted without being revoked and the call reports "unread": the
+ *   clear (sign-out) that met it says it is incomplete, once; a save that meets it returns its own result and the wipe is only
+ *   traced (`leftover:wiped-unrevoked`). The next call finds nothing and reports a clean wipe (decision, #262:
+ *   an unreadable leftover must not make every sign-out incomplete forever, nor keep a token that nothing can use).
  * `SessionRepository` runs every store call on one chain, so these calls never interleave.
  */
 export class CryptoFileLeftovers {
@@ -27,7 +32,8 @@ export class CryptoFileLeftovers {
   private readonly read_ = new Set<string>();
 
   constructor(
-    private readonly store: SecretStore,
+    private readonly store: SecretStore &
+      Pick<CryptoFileSessionStore, "discard">,
     private readonly onOrphan: OrphanHook | null = null,
   ) {}
 
@@ -42,15 +48,22 @@ export class CryptoFileLeftovers {
   /**
    * Deletes the record. If this process has not read it, it is read first: nothing -> deleted; a session -> revoked (started,
    * not awaited), then deleted, unless it is the same session as `held` (the one the caller is saving, or knows to be live:
-   * revoking that would sign it out); unreadable -> "unknown" and nothing is deleted. "failed" when the deletion fails.
+   * revoking that would sign it out); unreadable -> deleted unrevoked and "unread" (incomplete once). "failed" when the
+   * deletion fails.
    */
   async retire(
     key: string,
     held: string | null = null,
-  ): Promise<"wiped" | "failed" | "unknown"> {
+  ): Promise<"wiped" | "failed" | "unread"> {
     if (!this.read_.has(key)) {
-      const found = await this.read(key);
-      if (found === null) return "unknown";
+      // One read that failed may be a hiccup (a token that could still be revoked): read once more before giving up on it.
+      const found = (await this.read(key)) ?? (await this.read(key));
+      if (found === null) {
+        // Forced: the plain clear refuses to touch a slot it cannot read, and nothing can be revoked here. A clear reports it
+        // (incomplete); a save ignores `retire`'s answer, so the wipe is traced here, in fixed words, whoever asked.
+        trace("leftover:wiped-unrevoked");
+        return (await this.store.discard(key)) ? "unread" : "failed";
+      }
       if (
         found.value !== null &&
         !(held !== null && sameToken(found.value, held))

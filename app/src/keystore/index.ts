@@ -238,7 +238,8 @@ export function createSessionStore(
       ? null
       : new CryptoFileSessionStore(found.crypto, found.files, legacy);
   };
-  // A crypto-file record an earlier launch left, seen from a launch that uses another store (never wiped unread).
+  // A crypto-file record an earlier launch left, seen from a launch that uses another store. The ONLY place `discard` (the
+  // forced wipe of a record that cannot be read) is used: the active crypto-file store never calls it.
   const leftovers = (): CryptoFileLeftovers | null => {
     const backend = cryptoFileStore(null);
     return backend === null ? null : new CryptoFileLeftovers(backend, onOrphan);
@@ -277,8 +278,15 @@ export function createSessionStore(
       return new FallbackSessionStore(kv, leftovers());
     }
     if (status === "unavailable") {
+      // The native module (`doAvailable`) reports a keystore that is PRESENT but not accepted (a software or unknown level)
+      // as status `unavailable` with that level; only a keystore that is not there at all is `unavailable` with level
+      // `none` (NotSupportedError on the stick). So the level decides: `none` is the crypto-file backend, anything else is a
+      // refusal and keeps nothing (the crypto-file backend's weaker threat model was accepted for a keystore that cannot be
+      // used, not for one that is refused).
       trace("keystore:unavailable", refusal(level));
-      return unavailable();
+      return level === "none"
+        ? unavailable()
+        : new FallbackSessionStore(kv, leftovers());
     }
     const usable =
       status === "ok" &&

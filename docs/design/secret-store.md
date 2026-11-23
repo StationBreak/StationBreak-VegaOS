@@ -600,3 +600,31 @@ A save whose final removal of the old slot fails leaves two records (an older on
 (stops authenticating) before the next launch, `load` wipes it and returns the older one: that older record is an earlier save: its token
 was revoked as `previous` when a sign-in replaced it (so the server refuses it and the repository clears it on
 `SessionExpired`), or it is the same session. Accepted: it needs two independent faults.
+
+## Decisions on sign-out and leftovers (#262, approved by Phil)
+
+1. **A failed or unanswered server revoke still deletes the local token.** The store is cleared whatever the revoke did, and the
+   sign-out is **always incomplete** when a held session's revoke failed or went unanswered (`SessionService.signOut` resolves
+   to `"incomplete"` and traces `signout:incomplete`). Server revoke stays best effort and is not retried. Signing out with
+   nothing held is complete. The same holds for a stored session the sign-out removes that was not the held one (a sign-out during
+   a restore): its revoke is awaited and counts, and a token deleted with no confirmed revoke is an incomplete sign-out.
+2. **An unreadable crypto-file leftover is wiped, and a sign-out reports incomplete ONCE.** It cannot be read (after one more
+   read, in case of a hiccup), so it cannot be revoked; the first save or clear that meets it deletes it unrevoked. A clear
+   (sign-out) that meets it reports incomplete; a save returns its own result and the wipe is traced as
+   `leftover:wiped-unrevoked`. The next one finds nothing and
+   is clean. It is not kept, and it does not make every sign-out incomplete for ever (`CryptoFileLeftovers.retire` returns
+   `"unread"`).
+3. **Which keystore state uses which store.** The native module (`doAvailable`, `StationBreakKeystore.cpp`) reports a keystore that is
+   not there at all (`NotSupportedError` on the stick) as status `unavailable` with level `none`, and one that is PRESENT but not
+   accepted as status `unavailable` with its level (`software` or `unknown`); it never reports a refused level as `ok`. So the
+   LEVEL decides: no module, a probe rejecting `unavailable`, or status `unavailable` at level `none` -> the crypto-file
+   backend; status `unavailable` (or `ok`) at a software, unknown or any other level, or a module speaking another contract
+   version -> the store that keeps nothing (memory only, the session is never stored, nothing is written; a leftover is
+   handled as below). #261 routed every status `unavailable` to the crypto-file backend, which stored a refused device's token
+   on disk with its key beside it; that is fixed here (found in review of #272).
+4. **The orphan path is unchanged:** a leftover found beside a different keystore session is revoked (started, not awaited)
+   and then deleted.
+
+A record that parses but cannot be opened (the store's load fails and the repository knows nothing of it) is wiped by a sign-out,
+but nothing could revoke its token, so `SessionRepository.clear()` reports `cleared: false` (incomplete) that once; the next
+sign-out finds the store empty and is complete. A clear that can revoke the session it knows is complete.
