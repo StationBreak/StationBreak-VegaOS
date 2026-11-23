@@ -29,6 +29,7 @@ import {
   confirmationToSend,
   needsPasswordAgain,
   PASSWORD_AGAIN,
+  passwordFormShown,
   settle,
   type PendingYes,
 } from "./attempt";
@@ -89,7 +90,16 @@ export const SignInScreen = ({
   }, []);
   const [quick, setQuick] = useState<QuickConnectView | null>(null);
   const quickRun = useRef<QuickConnectRun | null>(null);
+  // Quick Connect is the primary way in (no on-screen keyboard on the stick): the typed form is folded away until asked for.
+  const [formAsked, setFormAsked] = useState(false);
+  const [quickDisabled, setQuickDisabled] = useState(false);
   const available = availability(address);
+  const formShown = passwordFormShown({
+    passwordAvailable: available.password,
+    quickConnectAvailable: available.quickConnect,
+    asked: formAsked,
+    quickConnectDisabled: quickDisabled,
+  });
   const yes = confirmationToSend(address, pending);
 
   const stopQuickConnect = () => {
@@ -118,6 +128,7 @@ export const SignInScreen = ({
         if (view.kind === "Ended") {
           quickRun.current = null;
           setError(view.message);
+          if (view.disabled === true) setQuickDisabled(true);
           // Over plain http the next press is the user's yes, for this address text only.
           setPending(
             view.cleartext === undefined
@@ -195,6 +206,7 @@ export const SignInScreen = ({
     setAddress(text);
     setPending(null);
     setPassword("");
+    setQuickDisabled(false);
   };
 
   return (
@@ -206,25 +218,25 @@ export const SignInScreen = ({
         label="Server address"
         value={address}
         onChangeText={changeAddress}
-        placeholder="https://jellyfin.example or 192.0.2.20:8096"
+        placeholder="For example, 192.168.1.20:8096 or media.example.com"
         preferred
         keyboardType="url"
         editable={!busy}
       />
-      {available.password && (
+      {formShown && (
         <>
           <Field
-            label="User name"
+            label="Username"
             value={username}
             onChangeText={setUsername}
-            placeholder="User name"
+            placeholder="Your username"
             editable={!busy}
           />
           <Field
             label="Password"
             value={password}
             onChangeText={setPassword}
-            placeholder="Password"
+            placeholder="Your password"
             secure
             editable={!busy}
           />
@@ -236,8 +248,8 @@ export const SignInScreen = ({
       {quick !== null && quick.kind === "Code" && (
         <Text style={styles.text} aria-live="polite">
           {quick.code === ""
-            ? "Contacting the server..."
-            : `Your code is ${quick.code}. On a signed-in device, open Quick Connect in Jellyfin and enter it.`}
+            ? "Getting a code…"
+            : `Sign in with Quick Connect. On another device signed in to this server, open Quick Connect in its settings and enter this code: ${quick.code}. Waiting for approval…`}
         </Text>
       )}
       {yes !== undefined && (
@@ -252,23 +264,8 @@ export const SignInScreen = ({
         {error ?? " "}
       </Text>
       <View style={styles.buttons}>
-        {available.password && (
-          <Button
-            label={
-              busy
-                ? "Signing in..."
-                : yes !== undefined
-                  ? "Sign in without encryption"
-                  : "Sign in"
-            }
-            hint="Signs in to the server"
-            onPress={() => {
-              submit().catch(() => undefined);
-            }}
-          />
-        )}
         {available.quickConnect &&
-          (quick === null ? (
+          (quick === null || quick.kind === "Ended" ? (
             <Button
               label={
                 yes !== undefined
@@ -280,11 +277,33 @@ export const SignInScreen = ({
             />
           ) : (
             <Button
-              label="Cancel Quick Connect"
+              label="Cancel"
               hint="Stops waiting for approval"
               onPress={stopQuickConnect}
             />
           ))}
+        {available.password && !formShown && (
+          <Button
+            label="Use username and password"
+            hint="Shows the username and password fields"
+            onPress={() => setFormAsked(true)}
+          />
+        )}
+        {formShown && (
+          <Button
+            label={
+              busy
+                ? "Signing in…"
+                : yes !== undefined
+                  ? "Sign in without encryption"
+                  : "Sign in"
+            }
+            hint="Signs in to the server"
+            onPress={() => {
+              submit().catch(() => undefined);
+            }}
+          />
+        )}
         <Button
           label="Use demo data"
           hint="Shows a made-up library, with no server"

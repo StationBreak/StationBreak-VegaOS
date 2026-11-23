@@ -65,3 +65,21 @@ export function needsPasswordAgain(
 ): boolean {
   return yes !== undefined && password === "";
 }
+
+/**
+ * Whether the username and password fields (and their Sign in button) are on the screen. Quick Connect is the primary way
+ * in on Vega, where there is no on-screen keyboard, so the typed form stays folded away until the viewer asks for it
+ * ("Use username and password"), and opens by itself when Quick Connect cannot be the way: not offered for this address,
+ * or switched off on the server. Never shown when the client does not allow a password sign-in for the address.
+ */
+export function passwordFormShown(input: {
+  readonly passwordAvailable: boolean;
+  readonly quickConnectAvailable: boolean;
+  readonly asked: boolean;
+  readonly quickConnectDisabled: boolean;
+}): boolean {
+  return (
+    input.passwordAvailable &&
+    (input.asked || !input.quickConnectAvailable || input.quickConnectDisabled)
+  );
+}
