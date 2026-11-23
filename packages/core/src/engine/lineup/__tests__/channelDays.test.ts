@@ -8,6 +8,7 @@ import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import {
   channelDays,
   Ceilings,
+  KIDS_MAX_RATING,
   displayName,
   hiddenReason,
   lineupChannelOrder,
@@ -24,6 +25,7 @@ import {
   type Lineup,
   type LineupChannel,
 } from "../lineup";
+import { ratingRank } from "../../../rules/rating";
 import { StarterCatalog } from "../starterCatalog";
 
 // The pure day build of the reference's `core:domain` (`LineupDays`, `BuiltInScheduleSource.channelDays`). The reference
@@ -297,6 +299,47 @@ describe("Ceilings", () => {
   // is still held to PG here.
   // The early `isKidChannel` return of `isPgCapped` is not redundant: a custom channel in the Kids band (1 to 33) is capped by
   // it alone (it is not in 34 to 99, and not a starter).
+  // The PG cap of a custom channel, as a table: the numbers around 34 to 99 against every kind of stored ceiling. At 34 and 99 a
+  // ceiling that is missing, unknown or above PG becomes PG (`withinLimit` is false for null and for a name off the ladder, so
+  // the cap applies) and one at or below PG is kept; at 33 (the Kids band, capped by number) and 100 (not capped) the
+  // stored value stands, except that a kid channel at 33 is capped too.
+  it("capsACustomChannelAt34And99ByItsStoredCeiling", () => {
+    expect(ratingRank(KIDS_MAX_RATING)).not.toBeNull();
+    const stored: readonly (string | null)[] = [
+      null,
+      "NotARating",
+      "R",
+      "TV-14",
+      "PG",
+      "G",
+    ];
+    for (const n of [34, 99]) {
+      for (const ceiling of stored) {
+        const expected =
+          ceiling === "PG" || ceiling === "G" ? ceiling : KIDS_MAX_RATING;
+        expect({
+          n,
+          ceiling,
+          got: ceilings.of(custom(`custom:t${n}`, n, rules("Comedy", ceiling))),
+        }).toEqual({ n, ceiling, got: expected });
+      }
+    }
+    for (const ceiling of stored) {
+      // 100 is outside: what it stored stands (an unknown name too).
+      expect({
+        ceiling,
+        got: ceilings.of(custom("custom:t100", 100, rules("Comedy", ceiling))),
+      }).toEqual({ ceiling, got: ceiling });
+      // 33 is the Kids band: a kid channel by number, capped at PG; a ceiling at or below it stands.
+      const kidsExpected =
+        ceiling === "PG" || ceiling === "G" ? ceiling : KIDS_MAX_RATING;
+      expect({
+        ceiling,
+        got: ceilings.of(custom("custom:t33", 33, rules("Comedy", ceiling))),
+      }).toEqual({ ceiling, got: kidsExpected });
+    }
+  });
+
   it("holdsACustomChannelInTheKidsBandToPgByItsNumber", () => {
     for (const n of [1, 20, 33]) {
       expect({

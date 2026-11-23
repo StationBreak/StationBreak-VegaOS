@@ -11,6 +11,18 @@ import { inRange } from "./lineupDefaults";
 import { BAND_NUMBERS, type Recipe } from "./recipe";
 import { StarterCatalog } from "./starterCatalog";
 
+// THE KID MODEL (the one definition; #223). Five predicates answer "is this kid?", and each has one job:
+//  - `Recipe.kidSafe`: a recipe in the Kids band (`BAND_NUMBERS.kids`). Derived, never set (`createRecipe`); its ceiling is PG or lower.
+//  - `EVER_KID_SAFE_KEYS` (`starterCatalog.ts`): every key that was kid-safe in any released catalog, retired or moved to
+//    Family (`KIDS_KEYS_NOW_FAMILY`) or not. It is the memory that keeps a stored copy held to PG whatever its number.
+//  - `isKidKey` (here, private): ever kid-safe and not one of the keys that moved to Family. These are kid by key.
+//  - `isKidRecipe`: `kidSafe` or `isKidKey`. What a recipe is held to (`policyOfRecipe`).
+//  - `isKidChannel`: in the Kids band (`BAND_NUMBERS.kids`) by number, or kid by key (read from the id for a retired recipe's custom channel).
+//    What a channel is held to (`basePolicyOf`, `policyOfChannel`).
+// A sixth thing, `isPgCapped` (`channelDays.ts`), is not a kid predicate but the rating CEILING: it covers kid channels, the
+// Family keys of `EVER_KID_SAFE_KEYS`, and a custom channel numbered 34 to 99 (see "kid channel versus kid ceiling" there).
+// `kidModel.test.ts` pins how these relate, so a change to one that breaks the others fails there.
+//
 // Which recipes and channels are kid ones, and so held to made-for-kids content (spec 18, ADR-0019). Here, in the
 // engine, so the planner ranks a recipe under the same hold the schedule applies to it. The Kotlin `KidStatus` object
 // is a set of functions here. Its `policyOf` overloads are `policyOfRecipe` (a recipe) and `policyOfChannel` (a channel
