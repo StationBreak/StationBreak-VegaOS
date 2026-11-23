@@ -1,4 +1,5 @@
 import { InMemorySecretStore } from "@stationbreak/core";
+import { ServerSetting } from "./serverSetting";
 import { inMemoryRepo } from "./testing";
 import {
   JellyfinMediaServer,
@@ -226,6 +227,53 @@ describe("Quick Connect from the screen", () => {
       inMemoryRepo(server, store),
     );
     expect((await restarted.restore()).kind === "held").toBe(false);
+  });
+
+  it("a Quick Connect cancelled while the server address is being written is not held, emits no SignedIn, and its session is signed out", async () => {
+    const fake = new QuickConnectFake();
+    const server = new JellyfinMediaServer(fake, IDS, CLIENT_IDENTITY, {
+      timeoutMs: 1000,
+      allowSignInOverFollowingTransport: true,
+      quickConnectLimits: { intervalMs: 1, totalMs: 50 },
+    });
+    let release: () => void = () => undefined;
+    let entered: () => void = () => undefined;
+    const enteredWrite = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const values = new Map<string, string>();
+    const kv = {
+      getItem: async (key: string) => values.get(key) ?? null,
+      setItem: async (key: string, value: string) => {
+        entered();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        values.set(key, value);
+      },
+      removeItem: async (key: string) => {
+        values.delete(key);
+      },
+    };
+    const holder = new SessionHolder();
+    const service = new SessionService(server, holder, inMemoryRepo(server), {
+      serverSetting: new ServerSetting(kv),
+    });
+    const views: string[] = [];
+    const run = service.quickConnect(
+      { address: "https://media.example" },
+      (v) => views.push(v.kind),
+    );
+    await enteredWrite;
+    run.cancel();
+    release();
+    await run.finished;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(views).not.toContain("SignedIn");
+    expect(holder.current()).toBeNull();
+    expect(fake.requests.map((r) => new URL(r.url).pathname)).toContain(
+      "/Sessions/Logout",
+    );
   });
 
   it("a yes for another address is not honoured: it is asked again, about the new one", async () => {

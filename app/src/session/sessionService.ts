@@ -146,6 +146,8 @@ export interface QuickConnectRun {
   readonly finished: Promise<void>;
 }
 
+/** How long a sign-in waits for the server address to be written (a convenience) before holding its session regardless. */
+const REMEMBER_TIMEOUT_MS = 2_000;
 const ENTER_ADDRESS = "Enter the server address.";
 const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";
@@ -179,6 +181,7 @@ export class SessionService {
   private readonly restoreDeadlineMs: number;
   private readonly cookieJar: CookieJar | null;
   private readonly serverSetting: ServerSetting | null;
+  private readonly rememberTimeoutMs: number;
 
   constructor(
     readonly server: MediaServer & SignInPolicy & SessionBindings,
@@ -190,9 +193,12 @@ export class SessionService {
       readonly cookieJar?: CookieJar;
       /** Where the last signed-in server's address is kept (no secret), so sign-in opens with it filled in. */
       readonly serverSetting?: ServerSetting;
+      /** The longest a sign-in waits for that address to be written before holding its session anyway (default 2 s). */
+      readonly rememberTimeoutMs?: number;
     } = {},
   ) {
     this.serverSetting = options.serverSetting ?? null;
+    this.rememberTimeoutMs = options.rememberTimeoutMs ?? REMEMBER_TIMEOUT_MS;
     this.restoreDeadlineMs = options.restoreDeadlineMs ?? RESTORE_DEADLINE_MS;
     this.cookieJar = options.cookieJar ?? null;
   }
@@ -354,6 +360,11 @@ export class SessionService {
             // Before the session is held: the sign-in screen's address is read when the holder tells its subscribers.
             if (this.isCurrent(attempt))
               await this.rememberServer(state.session);
+            // A cancel (or leaving the screen) during that write: the session is not held, it is signed out.
+            if (cancelled) {
+              this.revokeQuietly(state.session);
+              return;
+            }
             if (!this.store(state.session, attempt)) {
               emit(
                 ended(
@@ -652,9 +663,22 @@ export class SessionService {
     return address.viaFallback ? text.replace(/^http:\/\//, "") : text;
   }
 
-  /** Keeps the address `session` is for (what a probe landed on) so sign-in can open with it: no secret. Never rejects. */
+  /**
+   * Keeps the address `session` is for (what a probe landed on) so sign-in can open with it: no secret. Waits for the write,
+   * but at most `rememberTimeoutMs`: a stalled store never keeps an accepted sign-in from being held. Never rejects.
+   */
   private async rememberServer(session: Session): Promise<void> {
-    await this.serverSetting?.save(session.address);
+    const setting = this.serverSetting;
+    if (setting === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.rememberTimeoutMs);
+    });
+    try {
+      await Promise.race([setting.save(session.address), waited]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

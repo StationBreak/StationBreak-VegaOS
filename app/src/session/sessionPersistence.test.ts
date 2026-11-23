@@ -83,6 +83,7 @@ function launch(
     restoreDeadlineMs?: number;
     cookieJar?: { clear(): Promise<void> };
     serverSetting?: ServerSetting;
+    rememberTimeoutMs?: number;
     fake?: FakeJellyfin;
   } = {},
 ) {
@@ -1169,5 +1170,68 @@ describe("the remembered address and the cleartext yes", () => {
     expect((await second.service.restore()).kind).toBe("held");
     await settle();
     expect(set).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The address write is a convenience: it must never decide whether an accepted sign-in is held.
+describe("the address write during a sign-in", () => {
+  /** A key-value store whose `setItem` waits until the test lets it go. */
+  class HeldKv extends SettingKv {
+    release: () => void = () => undefined;
+    entered: Promise<void>;
+    private enter: () => void = () => undefined;
+    constructor(private readonly forever = false) {
+      super();
+      this.entered = new Promise((resolve) => {
+        this.enter = resolve;
+      });
+    }
+    override async setItem(key: string, value: string) {
+      this.enter();
+      if (this.forever) return new Promise<void>(() => undefined);
+      await new Promise<void>((resolve) => {
+        this.release = resolve;
+      });
+      return super.setItem(key, value);
+    }
+  }
+
+  it("a password sign-in whose attempt is superseded while the write is pending is not held, and its session is signed out", async () => {
+    const kv = new HeldKv();
+    const { service, holder, revoke } = launch(undefined, {
+      serverSetting: new ServerSetting(kv),
+    });
+    const signing = service.signIn(input);
+    await kv.entered;
+    service.abandonAttempts();
+    kv.release();
+    const outcome = await signing;
+    expect(outcome.ok).toBe(false);
+    await settle();
+    expect(holder.current()).toBeNull();
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sign-in abandoned before the server answered writes no address", async () => {
+    const kv = new SettingKv();
+    const { service, holder } = launch(undefined, {
+      serverSetting: new ServerSetting(kv),
+    });
+    const signing = service.signIn(input);
+    service.abandonAttempts();
+    expect((await signing).ok).toBe(false);
+    await settle();
+    expect(kv.values.size).toBe(0);
+    expect(holder.current()).toBeNull();
+  });
+
+  it("a write that never settles does not keep an accepted sign-in from being held", async () => {
+    const kv = new HeldKv(true);
+    const { service, holder } = launch(undefined, {
+      serverSetting: new ServerSetting(kv),
+      rememberTimeoutMs: 20,
+    });
+    expect(await service.signIn(input)).toEqual({ ok: true });
+    expect(holder.current()).not.toBeNull();
   });
 });

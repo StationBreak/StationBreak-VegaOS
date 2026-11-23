@@ -9,7 +9,8 @@ import type { KeyValueStore } from "../storage/deviceStore";
 
 // The server the viewer last signed in to, kept so a launch (and a sign-out, and a refused session) opens sign-in with the
 // address filled in, as the Fire app does with its stored server settings (`ServerSettings`). It holds NO secret: a scheme,
-// a host, a port and a subpath, written only after a sign-in succeeded (so only an address a probe landed on), kept through
+// a host, a port and a subpath, written after the server ACCEPTED the credentials (so only an address a probe landed on; a
+// sign-in that is then superseded, or whose session cannot be held, may still have written it), kept through
 // a sign-out and a refusal, and replaced by the next sign-in. It is never logged. It is NOT trusted: it only fills a text
 // field, and whatever is typed goes through the same probe, cleartext gate and origin check as any typed address. Anything
 // that does not read back as an address is no address (fail closed to the empty field).

@@ -647,3 +647,9 @@ after a sign-in succeeded (the address the probe landed on), kept through a sign
 sign-in. It only fills a text field: what is typed goes through the same probe, cleartext gate and origin check as any typed
 address, so an http address is remembered but the yes is asked again, and a setting that does not read back as a valid address
 is no address. It never makes a session storable: sessions over http are still not stored.
+
+On upgrade, a held restore copies the stored session's address (host, port, subpath, scheme, `viaFallback`) into the plain
+`stationbreak.server.v1` setting without a fresh sign-in (`saveIfChanged`, only when it differs), so every install with a
+stored session gains that plain record on its next launch. A sign-in waits at most 2 s for that write before holding its
+session, and an address may be written for a sign-in that is then superseded or cannot be held (the server accepted the
+credentials; no secret is involved).
