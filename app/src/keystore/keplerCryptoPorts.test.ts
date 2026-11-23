@@ -345,7 +345,7 @@ describe("cryptoPortOf", () => {
     );
     const flipped = (bytes: Uint8Array, at: number) => {
       const copy = bytes.slice();
-      copy[at] ^= 1;
+      copy[at] = (copy[at] + 1) % 256;
       return copy;
     };
     for (const [name, args] of [
