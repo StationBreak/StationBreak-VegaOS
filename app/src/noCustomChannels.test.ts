@@ -1,4 +1,6 @@
 // This file is a module (it exports nothing, but the empty export keeps `__dirname` below out of the global scope).
+import type { KeyValueStore } from "./storage/deviceStore";
+
 export {};
 
 // Node's `fs` and `path` are used through `requireActual`, so the app's type-check does not pull in Node's globals.
@@ -100,18 +102,25 @@ describe("custom channels (issue #222)", () => {
     }).toEqual({ writers: known, why: WHY });
   });
 
-  it("the device store's wrapper exposes only getItem, setItem and removeItem", () => {
+  // The wrapper the storage pin relies on: a type-level check, so it can neither pass nor fail vacuously. `KeyValueStore` has
+  // exactly these three methods; a fourth one (`multiSet`, `mergeItem`, `clear`) makes the record below fail to compile (a
+  // missing property), and a removed one an excess-property error.
+  it("the device store's wrapper type exposes only getItem, setItem and removeItem", () => {
+    const methods: Record<keyof KeyValueStore, true> = {
+      getItem: true,
+      setItem: true,
+      removeItem: true,
+    };
+    expect(Object.keys(methods).sort()).toEqual([
+      "getItem",
+      "removeItem",
+      "setItem",
+    ]);
+    // And the source still declares the interface (the check above is about this one).
     const text = fs.readFileSync(
       path.join(__dirname, "storage", "deviceStore.ts"),
       "utf8",
     );
-    const exposed =
-      /interface KeyValueStore \{([\s\S]*?)\n\}/.exec(text)?.[1] ?? "";
-    expect(
-      [...exposed.matchAll(/^\s*(\w+)\(/gm)].map((m) => m[1]).sort(),
-    ).toEqual(["getItem", "removeItem", "setItem"]);
-    expect(
-      /\b(multiSet|mergeItem|multiGet|multiRemove|clear)\b/.test(exposed),
-    ).toBe(false);
+    expect(text).toContain("export interface KeyValueStore");
   });
 });

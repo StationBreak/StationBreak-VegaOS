@@ -14,7 +14,21 @@ import {
 } from "./recipe";
 import { StarterCatalog } from "./starterCatalog";
 
-// Ported from CatalogRenumbering.kt (reference 94c4c413; issue #222, the "8b" step of #94).
+// Ported from CatalogRenumbering.kt (issue #222, the "8b" step of #94). The reference commit is the pinned one, recorded once
+// in the repo's `REFERENCE_COMMIT` (94c4c413 when this was ported); the Kotlin test names are kept in
+// `__tests__/catalogRenumbering.test.ts` as the contract.
+//
+// THRESHOLDS: the three catalog versions (`YOUNG_BANDS_VERSION`, `SEASONAL_VERSION`, `ODDLY_FUNNY_VERSION`) and the Oddly
+// Funny key are read from the shipped `StarterCatalog`, while the catalog the numbers come from is the one passed in. That
+// is deliberate and as in the reference (`StarterCatalog.YOUNG_BANDS_VERSION` in the Kotlin): a test catalog is compared
+// against the shipped moves.
+//
+// PORT DIVERGENCES (none in what is computed): (1) `copyLineupChannel` stands for Kotlin's `copy`, so every channel
+// rebuilt here is checked again by the lineup invariants; (2) the band's numbers are an array (`bandNumbers`), not a Kotlin
+// range; (3) the planner-level tests (a real `LineupPlanner.plan` over the move) and the boundary and idempotence tests are
+// the port's own. The `moving.length === 0 && oldKids.length === 0` shortcut is the reference's too. The PG ceiling for a
+// custom channel at 34 to 99 (`channelDays.ts`, `isPgCapped`) is a divergence of the port, outside this file: see there.
+// Channel ids are never changed by it (the planner computes its keepers from the channels before it runs).
 //
 // Moves an installed lineup to the numbers of a newer catalog (catalog 8, the young bands, #1002; catalog 12, the two holiday
 // channels into the seasonal band, #592; catalog 13, Oddly Funny into General, #1000). Until then a number never changed, so
@@ -32,8 +46,8 @@ import { StarterCatalog } from "./starterCatalog";
 // stays. From a catalog before that version, a custom channel numbered 34 to 99 was a kid channel (the Kids band was 1 to
 // 99). The Kids band is 1 to 33 now, and a kid channel is known by its number, so such a channel moves to the first free
 // number in 1 to 33. If that band is full it stays where it is, and its number stays reserved so no starter takes it (known
-// limit: the engine knows a kid channel by its number, so it then reads as a grown-up custom channel; `channelDays.ts` still
-// holds a custom channel at 34 to 99 to a PG ceiling, which covers exactly this case).
+// limit: the engine knows a kid channel by its number, so it then reads as a grown-up custom channel; see "kid channel versus
+// kid ceiling" in `channelDays.ts`).
 //
 // Nothing here persists anything: the port stores no lineup yet (#232), and creates no custom channel (#90).
 

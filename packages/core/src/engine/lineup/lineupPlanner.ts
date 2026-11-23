@@ -240,7 +240,8 @@ function refresh(
     p,
     newer,
   );
-  // The numbers of a newer catalog first (catalog 8, 12, 13), so everything below sees a lineup on the new numbers (#222).
+  // The numbers of a newer catalog first (catalog 8, 12, 13), so everything below sees a lineup on the new numbers (#222). It
+  // never changes a channel's id (`keepers` above are ids of `current.channels`, so they still name the same channels).
   const numbered = newer
     ? applyCatalogRenumbering(
         current.channels,

@@ -533,6 +533,12 @@ describe("CatalogRenumbering through the planner", () => {
     expect(isKidChannel(moved)).toBe(true);
     expect(basePolicyOf(moved)).toBe(POOL_KIDS_ONLY);
     assertNoSharedNumber([...planned.channels]);
+    // The move never changes an id: every channel that went in is still there under its id.
+    for (const c of channels) {
+      expect(planned.channels.some((n) => n.id.value === c.id.value)).toBe(
+        true,
+      );
+    }
   });
 
   it("a catalog-11 lineup holding Always December at 182 has it at 900 after planning at the shipped catalog", () => {
@@ -604,5 +610,232 @@ describe("CatalogRenumbering through the planner", () => {
     expect(
       channelNumber(byId([...planned.channels], channelId("custom:old-kids"))),
     ).toBe(50);
+  });
+});
+
+// Points from the data review of #263. Each pins what CatalogRenumbering.kt@94c4c413 does too ("same as the reference"): the
+// port is faithful, so these say what the reference does and are not a divergence. Reference-side notes are in the PR.
+describe("CatalogRenumbering: the same as the reference", () => {
+  const kidsBandFullExcept = (free: readonly number[]): LineupChannel[] =>
+    bandNumbers("kids")
+      .filter((n) => !free.includes(n))
+      .map((n) => custom(`f${n}`, n));
+
+  // 1. A kid custom that cannot move is a plain custom channel here (the reference's own "known limit"): kid status is by
+  //    number, so it loses the kids-only pool policy, and only its rating ceiling is held to PG.
+  it("anOldKidCustomThatCannotMoveIsACustomChannelHeldToPgByItsCeilingOnly", () => {
+    const reserved = new Set([
+      ...StarterCatalog.recipes.map((r) => r.number),
+      ...StarterCatalog.leftovers.map((l) => l.number),
+    ]);
+    const after = move([
+      ...installed(custom("old-kid", 36)),
+      ...bandNumbers("kids")
+        .filter((n) => !reserved.has(n))
+        .map((n) => custom(`f${n}`, n)),
+    ]);
+    const stuck = byId(after, channelId("custom:old-kid"));
+    expect(channelNumber(stuck)).toBe(36);
+    expect(isKidChannel(stuck)).toBe(false);
+    expect(basePolicyOf(stuck).kind).toBe("custom");
+    expect(new Ceilings(StarterCatalog).of(stuck)).toBe("PG");
+  });
+
+  // 2. A starter or leftovers channel with no free number is shelved with no default and is never renumbered again (the
+  //    reference's `differs` needs a non-null default). A kid LEFTOVERS channel is a kid channel by its KEY, not its number.
+  it("aKidsLeftoversChannelWithNoFreeNumberIsShelvedAndStaysAKidChannelByItsKey", () => {
+    // Every Kids number is held by a viewer's channel (none moves: they are in the Kids band already).
+    const after = move([
+      leftovers("kids-odds-and-ends", 99, "PG"),
+      ...kidsBandFullExcept([]),
+    ]);
+    const odds = byId(after, LineupIds.leftovers("kids-odds-and-ends"));
+    expect(channelNumber(odds)).toBeNull();
+    expect(odds.state).toBe("shelf");
+    expect(isKidChannel(odds)).toBe(true);
+    expect(basePolicyOf(odds)).toBe(POOL_KIDS_ONLY);
+    // Never renumbered again: its default is null, so a later move finds nothing to do.
+    expect(move(after)).toEqual(after);
+    expect(applyCatalogRenumbering(after, 7, StarterCatalog)).toEqual(after);
+  });
+
+  it("aShelvedStarterWithNoDefaultIsNeverRenumberedAgain", () => {
+    const customs = bandNumbers("kids")
+      .filter((n) => n !== 4)
+      .map((n) => custom(`c${n}`, n));
+    const first = move([starter("little-farm", 4), ...customs]);
+    expect(
+      channelNumber(byId(first, LineupIds.starter("little-farm"))),
+    ).toBeNull();
+    // The customs go away; the starter still has no default and is not renumbered.
+    const second = applyCatalogRenumbering(
+      first.filter((c) => c.source.kind !== "custom"),
+      7,
+      StarterCatalog,
+    );
+    expect(
+      channelNumber(byId([...second], LineupIds.starter("little-farm"))),
+    ).toBeNull();
+  });
+
+  // 3. `free` only asks the held numbers (the other channels') and the mover's own override: an override equal to the new
+  //    default takes it as the default, even though another channel's HIDDEN default is the same number (a default under an
+  //    override is not a live number, and numbers are unique only as shown).
+  it("anOverrideEqualToTheNewDefaultTakesItEvenWhenAnotherChannelsHiddenDefaultIsThatNumber", () => {
+    const hidden = createLineupChannel({
+      id: channelId("custom:hidden"),
+      defaultNumber: 10,
+      numberOverride: 650,
+      nameOverride: null,
+      state: "on",
+      source: customSource(someRules),
+      onSinceMs: 5n,
+    });
+    const after = move([...withCritterOverride(10), hidden]);
+    const critter = byId(after, LineupIds.starter("critter-channel"));
+    expect(channelNumber(critter)).toBe(10);
+    expect(critter.defaultNumber).toBe(10);
+    expect(critter.numberOverride).toBeNull();
+    // The other channel still shows at 650: no LIVE number is shared.
+    expect(channelNumber(byId(after, channelId("custom:hidden")))).toBe(650);
+    assertNoSharedNumber(after);
+  });
+
+  // 4. Old kid customs take first-free numbers in the order they are given, so their relative order can flip; a custom with
+  //    an override rewrites only the override and leaves its (hidden) default where it was.
+  it("oldKidCustomsTakeFirstFreeNumbersInInputOrderSoTheirOrderCanFlip", () => {
+    const after = move(installed(custom("a", 70), custom("b", 40)));
+    const a = channelNumber(byId(after, channelId("custom:a")));
+    const b = channelNumber(byId(after, channelId("custom:b")));
+    // Input order: "a" (was 70) first, so it gets the lower number although "b" (was 40) was below it.
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(a as number).toBeLessThan(b as number);
+    assertNoSharedNumber(after);
+  });
+
+  it("aMovedOldKidCustomWithAnOverrideRewritesOnlyTheOverride", () => {
+    const both = createLineupChannel({
+      id: channelId("custom:both"),
+      defaultNumber: 55,
+      numberOverride: 70,
+      nameOverride: null,
+      state: "on",
+      source: customSource(someRules),
+      onSinceMs: 5n,
+    });
+    const after = move([...installed(), both]);
+    const moved = byId(after, channelId("custom:both"));
+    expect(bandNumbers("kids")).toContain(moved.numberOverride);
+    // The hidden default stays in 34..99; the live number is the override, in the Kids band.
+    expect(moved.defaultNumber).toBe(55);
+    expect(isKidChannel(moved)).toBe(true);
+  });
+});
+
+describe("CatalogRenumbering: boundaries, bands and idempotence", () => {
+  it("theOldKidRangeIs34To99AndTheBandsAreContiguous", () => {
+    expect(BAND_NUMBERS.kids.first).toBe(1);
+    expect(BAND_NUMBERS.family.first).toBe(34);
+    expect(BAND_NUMBERS.teen.last).toBe(99);
+    expect(BAND_NUMBERS.kids.last + 1).toBe(BAND_NUMBERS.family.first);
+    expect(BAND_NUMBERS.family.last + 1).toBe(BAND_NUMBERS.teen.first);
+    expect(BAND_NUMBERS.teen.last + 1).toBe(BAND_NUMBERS.general.first);
+  });
+
+  it("aCustomChannelAt33StaysAt34And99MoveAt100Stays", () => {
+    const only = (n: number) => move([custom("c", n)]);
+    const numberAt = (n: number) =>
+      channelNumber(byId(only(n), channelId("custom:c")));
+    expect(numberAt(33)).toBe(33);
+    expect(numberAt(34)).not.toBe(34);
+    expect(bandNumbers("kids")).toContain(numberAt(34));
+    expect(numberAt(99)).not.toBe(99);
+    expect(bandNumbers("kids")).toContain(numberAt(99));
+    expect(numberAt(100)).toBe(100);
+    expect(numberAt(1)).toBe(1);
+  });
+
+  it("aCustomChannelWhoseDefaultIsInRangeButWhoseOverrideIsOutsideStaysWhereItShows", () => {
+    const shows650 = createLineupChannel({
+      id: channelId("custom:shows650"),
+      defaultNumber: 50,
+      numberOverride: 650,
+      nameOverride: null,
+      state: "on",
+      source: customSource(someRules),
+      onSinceMs: 5n,
+    });
+    const after = move([...installed(), shows650]);
+    expect(byId(after, channelId("custom:shows650"))).toEqual(shows650);
+  });
+
+  it("theYoungBandsMoveIsIdempotentInTheFallbackShelfAndOldKidCases", () => {
+    const reserved = new Set([
+      ...StarterCatalog.recipes.map((r) => r.number),
+      ...StarterCatalog.leftovers.map((l) => l.number),
+    ]);
+    const cases: Record<string, LineupChannel[]> = {
+      plain: installed(),
+      fallback: installed(custom("mine", 6)),
+      oldKids: installed(
+        custom("old-kids", 50),
+        custom("kids-override", 70, true),
+        custom("grown", 650),
+      ),
+      shelf: [
+        starter("little-farm", 4),
+        ...bandNumbers("kids")
+          .filter((n) => n !== 4)
+          .map((n) => custom(`c${n}`, n)),
+      ],
+      stuck: [
+        ...installed(custom("old-kid", 36)),
+        ...bandNumbers("kids")
+          .filter((n) => !reserved.has(n))
+          .map((n) => custom(`f${n}`, n)),
+      ],
+    };
+    for (const [name, channels] of Object.entries(cases)) {
+      const once = move(channels);
+      expect({ name, same: move(once) }).toEqual({ name, same: once });
+    }
+  });
+
+  // Gating: a lineup from before catalog 8 takes the young-bands move, which takes every recipe (the holiday channels and
+  // Oddly Funny included); one from catalog 11 takes the seasonal and Oddly Funny moves only.
+  it("aCatalogSevenLineupLandsTheHolidayChannelsAndOddlyFunnyOnTheCatalogNumbers", () => {
+    const before = [
+      ...installed(),
+      starter("always-december", 182),
+      starter("jack-o-lantern-lounge", 340, null, "shelf"),
+      starter("satire-desk", 528, null, "shelf"),
+      starter("prestige", 204),
+    ];
+    const after = [...applyCatalogRenumbering(before, 7, StarterCatalog)];
+    expect(numberOf(after, "always-december")).toBe(900);
+    expect(numberOf(after, "jack-o-lantern-lounge")).toBe(910);
+    expect(numberOf(after, "satire-desk")).toBe(190);
+    expect(numberOf(after, "prestige")).toBe(204);
+    assertNoSharedNumber(after);
+  });
+
+  it("aCatalogElevenLineupTakesTheSeasonalAndOddlyFunnyMovesAndNothingElse", () => {
+    const before = [
+      starter("snowglobe", 20),
+      starter("always-december", 182),
+      starter("jack-o-lantern-lounge", 340, null, "shelf"),
+      starter("satire-desk", 528, null, "shelf"),
+      starter("prestige", 204),
+      custom("old-kids", 50),
+    ];
+    const after = [...applyCatalogRenumbering(before, 11, StarterCatalog)];
+    expect(numberOf(after, "always-december")).toBe(900);
+    expect(numberOf(after, "jack-o-lantern-lounge")).toBe(910);
+    expect(numberOf(after, "satire-desk")).toBe(190);
+    // Nothing of the young-bands move: Snowglobe and the old kid custom stay.
+    expect(numberOf(after, "snowglobe")).toBe(20);
+    expect(channelNumber(byId(after, channelId("custom:old-kids")))).toBe(50);
+    expect(numberOf(after, "prestige")).toBe(204);
   });
 });
