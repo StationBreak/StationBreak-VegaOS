@@ -50,20 +50,8 @@ export interface JellyfinMediaServerOptions {
   readonly timeoutMs?: number;
   readonly quickConnectLimits?: QuickConnectLimits;
   readonly quickConnectClock?: QuickConnectClock;
-  /**
-   * Lets Quick Connect sign-in go through a transport that follows redirects, over an `https` address only and only
-   * when the transport is shown to strip `Authorization` and report redirects. `https` covers only the first hop: a
-   * following transport can 307 the body to an `http` target (accepted residual, issue #46). Default false. Password sign-in is never affected: it needs a transport that refuses redirects.
-   */
-  readonly allowBodySecretOverHttpsOnly?: boolean;
-  /**
-   * DEBUG BUILDS ONLY (issue #46), default false: lets password sign-in go over `http` to the literal host `10.0.2.2`
-   * (the Vega Virtual Device's address for the development host, any port) and to no other address, through a transport
-   * that follows redirects. See `ApiClientOptions.debugPasswordSignInToEmulatorHost`. A release build never sets it.
-   */
-  readonly debugPasswordSignInToEmulatorHost?: boolean;
-  /** DEBUG BUILDS ONLY (issue #46), default false: see ApiClientOptions.debugPasswordSignInToPrivateIpv4. */
-  readonly debugPasswordSignInToPrivateIpv4?: boolean;
+  /** Lets both sign-ins go through a following transport that reports final URLs: see `ApiClientOptions.allowSignInOverFollowingTransport`. Default false. */
+  readonly allowSignInOverFollowingTransport?: boolean;
   /**
    * How `trust` pins a certificate. Pinning needs a TLS layer the platform's `fetch` does not offer, so the wiring
    * that has one supplies it here; without it `trust` fails and nothing is ever pinned.
@@ -82,9 +70,9 @@ export interface JellyfinMediaServerOptions {
  * What a call may be sent through is decided per call by `ApiClient`, from the transport's flags and where the call's
  * secret lives; a call the transport can't carry fails with `TransportUnsafe` before anything is sent. Token calls (the
  * token in `Authorization`) need a transport that refuses redirects or one that is shown to strip `Authorization` on
- * a cross-origin redirect and to report it. Password sign-in needs a transport that refuses redirects (the debug-only
- * `debugPasswordSignInToEmulatorHost` excepted: `http` to `10.0.2.2` only). Quick Connect
- * sign-in needs that too, or `allowBodySecretOverHttpsOnly`, an `https` address and a strip-and-report transport. Any redirect is `Redirected`, and a
+ * a cross-origin redirect and to report it. Both sign-ins need a transport that refuses redirects, or
+ * `allowSignInOverFollowingTransport` and that strip-and-report transport. Every answer's final URL is checked against the
+ * origin the call went to (the check is after the fact, issue #46). Any redirect is `Redirected`, and a
  * redirected token call makes the client verify the server again.
  */
 export class JellyfinMediaServer implements MediaServer {
@@ -109,11 +97,8 @@ export class JellyfinMediaServer implements MediaServer {
       identity,
       options.timeoutMs,
       {
-        allowBodySecretOverHttpsOnly: options.allowBodySecretOverHttpsOnly,
-        debugPasswordSignInToEmulatorHost:
-          options.debugPasswordSignInToEmulatorHost,
-        debugPasswordSignInToPrivateIpv4:
-          options.debugPasswordSignInToPrivateIpv4,
+        allowSignInOverFollowingTransport:
+          options.allowSignInOverFollowingTransport,
       },
     );
     this.authenticator = new Authenticator(this.probe, this.api);

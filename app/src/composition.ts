@@ -12,7 +12,6 @@ import {
 import type { KeystoreNative } from "./keystore/nativeKeystore";
 import {
   createMediaServer,
-  DEBUG_BUILD,
   findNetworking,
   nativeCookieJar,
   SessionHolder,
@@ -41,7 +40,6 @@ export interface AppServiceOverrides {
   /** The crypto-file backend's ports; null: absent; undefined: the real ones (docs/design/secret-store.md §4b). */
   readonly cryptoFile?: CryptoFilePorts | null;
   readonly transport?: RawTransport;
-  readonly debugBuild?: boolean;
   /** React Native's `Networking` (its cookie jar is emptied on sign-out); null: absent; undefined: the real one. */
   readonly networking?: ClearsCookies | null;
 }
@@ -55,7 +53,6 @@ export function createAppServices(
   const media = createMediaServer(
     overrides.transport,
     new StoredDeviceIdProvider(deviceIdStore(kv)),
-    overrides.debugBuild ?? DEBUG_BUILD,
   );
   const holder = new SessionHolder();
   const repository = new SessionRepository(

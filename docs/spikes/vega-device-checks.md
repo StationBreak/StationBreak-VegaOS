@@ -155,41 +155,65 @@ The single source for the measured facts and the limits of the transport contrac
 
 Two flags, one meaning: `RawTransport.redirectsStripAuthorizationAndAreReported` is the contract (a transport shown to
 drop `Authorization` on every cross-origin hop and to report the final URL truthfully); the wiring sets it through
-`redirectsStripAuthorizationOnDevice` on `createFetchTransport`, and `app/src/session/client.ts` turns it on in debug
-builds only (`__DEV__`).
+`redirectsStripAuthorizationOnDevice` on `createFetchTransport`, and `app/src/session/client.ts` turns it on in every build.
+The origin check below is what makes that safe enough, and it needs the transport to report the final URL
+(`RawResponse.finalUrl`: `undefined` for a transport that refuses redirects, `null` when the platform's URL cannot be
+believed).
 
-Measured, on the virtual device only (x86_64, not a stick): `Authorization` dropped on a port change and a host change;
-sent again at the last hop of an A to B to A chain. Not measured: a scheme change, an A to B to C chain, a same-origin
-hop (kept), other headers (a custom one was kept), the query string. So the flag does not meet its own bar yet.
+Two sources, kept apart. The tables in this file are from the **virtual device** only (x86_64): `Authorization` dropped on
+a port change and a host change, and sent again at the last hop of an A to B to A chain. The **stick** results are the
+ones reported in the comments on issue #46, not reproduced in this file: cross-origin redirects are followed,
+`Authorization` is stripped on a cross-origin hop, custom headers, 307/308 POST bodies and cookies follow, a same-origin
+3xx re-sends `Authorization`, `response.url` is honest, and the redirect-follow loop stops at about 16 hops. **Not measured
+anywhere:** an https to http downgrade (is `Authorization` dropped, is a 307/308 body forwarded) and an A to B to C chain. The
+release flag is therefore on without a measurement of what a downgrade hop carries; the origin check fails the call
+afterwards, it does not prevent that hop.
 
-What rides on the flag (`transportAllows`, `refuses || strips`): token calls, credential-free calls, and the Quick
-Connect `Connect` call, whose code travels in the query string and is gated by the flag alone (it says nothing about the
-query, a same-origin hop, or `Referer` and `Origin`). Token calls get the cleartext acknowledgement from the client; the
-credential-free calls do not (their gate is the caller's). The query-secret allowance rests on two assumptions, neither
-measured: a redirect target receives only the URL the redirecting server chose, and the platform does not copy the query
-onto a new target.
+URL parsing: the origin check and the probe's final-address rule read URLs with `parseHttpUrl` (`origin.ts`), not `URL`.
+On React Native, including Vega (Hermes), the global `URL` is React Native's own regex-based polyfill
+(`Libraries/Blob/URL.js`, installed by `setUpXHR`), not a WHATWG parser: its `hostname` skips to the last `@` in the whole
+string and its `port` matches `:digits` anywhere, so `https://attacker.example/x@media.example/` reads as `media.example`.
+The polyfill behaviour above was READ FROM SOURCE (`react-native` 0.83 in `app/node_modules`, `Libraries/Blob/URL.js`, and `setUpXHR.js` installing it), not measured on a device; which `URL` a given Vega build runs is not measured here; the parser does not depend on it. `redirectPolicy.ts` (adopting a
+`Location`, and the final-URL rule) and the origin check use `parseHttpUrl`; `authorizedUrl.ts` (what may carry the token)
+never used `URL`: it compares the text against the session's own base URL.
 
-Body secrets: password sign-in is refused on a transport that cannot refuse redirects, except through the two debug
-options (`debugPasswordSignInToEmulatorHost`, `debugPasswordSignInToPrivateIpv4`: `http` only, to `10.0.2.2` or a
-private IPv4 literal); Quick Connect likewise, except through `allowBodySecretOverHttpsOnly` (an `https` address plus the
-flag above). The debug options skip the requirement that the transport refuse redirects, on purpose; the after-the-fact
-check still runs, but a 307/308 can already have forwarded the body to any target. These are accepted residuals for debug
-builds only.
+What rides on the flag (`transportAllows`): token calls, credential-free calls, the Quick Connect `Connect` call (its code
+travels in the query string), and, with `allowSignInOverFollowingTransport`, the two sign-ins (`Users/AuthenticateByName`,
+`Users/AuthenticateWithQuickConnect`) exactly as the builders make them. Any other route on the body-secret denylist still
+needs a transport that refuses redirects.
+
+The origin check (`ApiClient.answeredElsewhere`): after EVERY sign-in and token call (including the segment bytes call) the
+answer's final URL must be on the origin the call went to; otherwise the reply is discarded, the call is `Redirected` and
+the token's binding is forgotten. It is after the fact, so a 307/308 on a sign-in POST can already have forwarded the body.
+That, and a same-origin hop re-sending `Authorization`, are the accepted residuals. `createFetchTransport` reports `finalUrl`
+and treats a 3xx status or an opaque redirect as a redirect with no body; it no longer turns a followed redirect into one.
+
+Discovery (`probe.ts`, `addressOfFinalUrl`): one credential-free `GET /System/Info/Public`; the address it lands on is
+saved (address resolution only), but a hop may change only the scheme, the port and the subpath, NEVER the host, whatever
+scheme the probe started on. Allowed: `http` to `https` on the same host, any port; the same scheme on the same port; a
+subpath. Refused (`Redirected`): another host, `https` to `http`, another endpoint, a query, a fragment, userinfo. Why a
+start on `https` gets no exception: a network attacker can send a legitimate https server's probe through a cleartext hop,
+and from there on to an https host of their own with a valid certificate and a replayed public answer; nothing authenticates
+the hops in between and the user would never see the new host. This narrows "save the final origin it lands on" to
+same-host landings; a server that moved to another host is reached by typing the new address. `discover()` hands the http
+fallback candidate to the probe as `original`, so a fallback is held to the same rule: proved by the probe test "a scheme-less
+address whose https attempt is refused and whose http fallback lands on a foreign https host never saves it"
+(`packages/jellyfin/src/__tests__/probe.test.ts`). Certificate trust (`trust(input, pin)`) takes the typed input text, which
+the wiring supplies, and nothing in the app offers it for a landed address; `JellyfinMediaServer.trust` is the only path and
+no wiring sets it today (test in `jellyfinMediaServer.test.ts`).
+After a `Redirected` answer the binding is forgotten and the next token call
+re-probes; that re-probe must come back on the session's own address or the call is `Redirected` again, before any token
+is sent.
 
 Outside the contract: code that calls `fetch` directly (the debug test stream, the debug report to the test machine)
 and the player's own network stack.
 
-Release builds make no `ApiClient` call yet: every one is refused with `TransportUnsafe` (sign-in, a stored session, the
-library, the reports and even the credential-free calls). This rests on `__DEV__` being false in the release bundle, the
-one switch to audit. Only the address probe goes out, and it uses the transport directly. The four options for lifting
-this (a native no-follow module that also reports the `Location`, fetch with limited token calls, fetch with password
-sign-in over https, or over acknowledged http) trade safety against the http to https limit differently, and the choice is
-the owner's; nothing here builds toward one.
+Release builds carry the same client wiring as debug builds (`__DEV__` no longer changes the client), so a release build
+signs in with a password or Quick Connect over `https`, and over `http` after the user's yes.
 
-## Open: the redirect and transport measurements for release sign-in (#46)
+## Open: the redirect and transport measurements still to run (#46)
 
-All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Release builds cannot
-sign in until the owner picks an option and these exist. Run each on a stick against a synthetic server; record only
+The tables above are from the Vega Virtual Device (x86_64); the stick results are in the issue #46 comments (see above). Run each on a stick against a synthetic server; record only
 status, which header names and whether a body arrived, and whether `response.url` equals the URL asked for (plus its
 shape: scheme, port, a synthetic path). Never a real host, address, token or password; use synthetic credentials throughout.
 
@@ -266,3 +290,27 @@ device; it has not been measured on a Fire TV stick. To check on a stick: play a
 audio and video drifting apart, a stalled start, or a picture that never starts. If any shows, try sequence mode on
 (change `SHAKA_CONFIG` and `shakaEngine.test.ts`) and compare. Nothing here asks for MPEG-TS.
 
+
+## Device-check script for the final design (#46, #262): synthetic server only
+
+Run by the owner's device session, never by the builder. Synthetic server, synthetic credentials, a release build unless
+stated. Record only status, header names, whether a body arrived, `response.url` shape and pass or fail, never a real host,
+address, token or password.
+
+1. A release build reaches plain `http` to the synthetic server with, and then without, a cleartext entry in the manifest:
+   does the request go out, and what error does the platform give when it does not?
+2. `https` to `http` redirect with a trusted certificate: is it followed, and does a 307 carry the POST body (the sign-in
+   body with a synthetic password)? Does the app then fail the call as `Redirected` and hold no session?
+3. Jellyfin's "Require HTTPS" on the synthetic server, typed as an `http` address: does the app connect and save the final
+   `https` address (the one `GET /System/Info/Public`, no credential)?
+4. `response.url` on ordinary replies (GET, POST, 204, 401): present and stable in form (default port, path, an uppercase
+   host), so the origin check never fails a normal call?
+5. A same-origin redirect on a sign-in and on a token call: followed, accepted, `Authorization` re-sent to the same origin?
+6. A cross-origin redirect on a sign-in and on a token call: the call fails as `Redirected`, no session is held, the binding
+   is forgotten (the next call probes again).
+7. An A to B to A chain on a GET and a 307 POST: does the platform set `response.redirected`; if not, the check cannot see it.
+8. Password sign-in and Quick Connect over `http`: the warning shows, nothing is sent before the yes, the session is not
+   stored (a restart asks to sign in again).
+
+Pending crypto-file checks (#262): `getRandom(16)` returns 16 bytes; `buildGenerated()` succeeds on the stick; the stored
+session survives an app restart; it survives a sideloaded update.

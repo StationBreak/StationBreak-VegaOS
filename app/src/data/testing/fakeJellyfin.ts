@@ -163,6 +163,8 @@ export interface FakeOptions {
   /** Whether the transport says it refuses redirects (false on Vega's `fetch`, true for the contract's happy path). */
   readonly refusesRedirects?: boolean;
   readonly stripsAuthorization?: boolean;
+  /** On a following transport, where every answer says it ended (default: the URL asked for). */
+  readonly endsAt?: string | null;
   /** Fail the collections calls with a 500. */
   readonly collectionsFail?: boolean;
   /** Fail `Items` calls for series with a 401 (as a token that expired mid-load). */
@@ -200,7 +202,19 @@ export class FakeJellyfin implements RawTransport {
 
   send(request: RawRequest): Promise<RawResponse> {
     this.requests.push(request);
-    return Promise.resolve(this.answer(request));
+    const answer = this.answer(request);
+    // A following transport says where the answer came from: here, always the URL asked for (or `endsAt`).
+    return Promise.resolve(
+      answer.kind === "response" && !this.refusesRedirects
+        ? {
+            ...answer,
+            finalUrl:
+              this.options.endsAt === undefined
+                ? request.url
+                : this.options.endsAt,
+          }
+        : answer,
+    );
   }
 
   private answer(request: RawRequest): RawResponse {

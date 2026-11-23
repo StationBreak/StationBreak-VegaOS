@@ -30,9 +30,9 @@ const TEXT: Record<MediaServerErrorKind, string> = {
   Redirected:
     "The server sent this app somewhere else, so it stopped. Enter the server's final address.",
   TransportUnsafe:
-    "This device cannot yet sign in safely: it cannot stop a server from passing your password on. Nothing was sent.",
+    "This device cannot sign in to this address safely. Nothing was sent.",
   CleartextNotConfirmed:
-    "This server does not use encryption, so your password would travel unprotected. Choose Sign in without encryption to go on, or enter an https address.",
+    "This server does not use encryption, so what you send would travel unprotected. Choose the button without encryption to go on, or enter an https address.",
   SessionExpired: "Your session has ended. Sign in again.",
   ServerMismatch: "That is not the server this session was made for.",
   QuickConnectDisabled: "Quick Connect is switched off on this server.",

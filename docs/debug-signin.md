@@ -23,7 +23,7 @@ start and build:debug) prints a reminder while it is filled.
 
 - **Throwaway server only**, non-admin user (`SB_USER`, `SB_USER_PASSWORD`). Never a real server.
 - **Plain http to a private IPv4 literal only** (10/8, 172.16/12, 192.168/16; no loopback, no hostname, no path), the same
-  hosts the debug password sign-in allows (issue #46). The script refuses anything else, and the app checks again
+  hosts a throwaway test server on a LAN has. The script refuses anything else, and the app checks again
   (`app/src/signin/debugPreset.ts`, `debugPresetOf`).
 - **Debug builds only.** `debugPresetOf` returns null unless `DEBUG_BUILD` (`__DEV__`).
 - **Never in a release build.** `App.tsx` requires the file only under the literal `__DEV__`, which a Release bundle folds

@@ -6,6 +6,7 @@ export {
 export { watchSessions } from "./watchSessions";
 export {
   SessionService,
+  type CleartextPending,
   type QuickConnectRun,
   type QuickConnectView,
   type SignInAvailability,

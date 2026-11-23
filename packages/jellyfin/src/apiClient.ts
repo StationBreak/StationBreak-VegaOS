@@ -20,6 +20,7 @@ import {
 import { isUrlUnderItemVideos, withoutApiKey } from "./authorizedUrl";
 import { buildAuthHeader } from "./authHeader";
 import { fromStatus, mapTransportFailure } from "./errorMapper";
+import { sameOrigin } from "./origin";
 import type { Probe } from "./probe";
 import type { RawResponse, RawTransport } from "./rawTransport";
 
@@ -71,34 +72,6 @@ export interface BodySecretEndpoint extends EndpointBase {
 export type Endpoint = PlainEndpoint | BodySecretEndpoint;
 
 const PASSWORD_SIGN_IN_PATH = "Users/AuthenticateByName";
-
-/**
- * The Vega Virtual Device's address for the development host: where a throwaway test server is reached from the
- * virtual device. The one host [ApiClientOptions.debugPasswordSignInToEmulatorHost] names. A literal, compared for exact
- * equality with the parsed address's `host`: never a pattern, a range, a hostname or a setting.
- */
-const EMULATOR_HOST = "10.0.2.2";
-
-/**
- * Whether `host` is a private IPv4 literal, written exactly in canonical dotted-quad form: four decimal
- * parts 0-255, no leading zeros (except "0" itself), nothing else. Ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16.
- * Loopback (127.0.0.0/8) is deliberately excluded: on a real device it reaches other apps on the device, not a test
- * server. Hostnames, IPv6 and any other spelling are false.
- */
-export function isPrivateIpv4Literal(host: string): boolean {
-  const m =
-    /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(
-      host,
-    );
-  if (m === null) return false;
-  const p = m.slice(1).map(Number);
-  if (p.some((n) => n > 255)) return false;
-  return (
-    p[0] === 10 ||
-    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && p[1] === 168)
-  );
-}
 
 const QUICK_CONNECT_SIGN_IN_PATH = "Users/AuthenticateWithQuickConnect";
 
@@ -216,35 +189,18 @@ export function quickConnectSignInEndpoint(body: string): Endpoint {
 /** What the wiring may set on the client. */
 export interface ApiClientOptions {
   /**
-   * Lets the Quick Connect sign-in (`Users/AuthenticateWithQuickConnect`, secret in the body) go through a transport
-   * that follows redirects, when the server's address is `https` and the transport is shown to strip `Authorization`
-   * and report redirects. Default false. `https` covers only the first hop: a following transport can 307 the body to
-   * an `http` target, which is an accepted residual of issue #46. It never applies to password sign-in, which needs a
-   * transport that refuses redirects, full stop.
+   * Lets both sign-ins (`Users/AuthenticateByName`, `Users/AuthenticateWithQuickConnect`, their secret in the body) go
+   * through a transport that follows redirects, over `https` or over `http` (`http` also needs the caller's cleartext
+   * acknowledgement, which is a separate gate). Default false. It needs a transport that
+   * [RawTransport.redirectsStripAuthorizationAndAreReported] and that reports the final URL of every answer
+   * ([RawResponse.finalUrl]), because the safeguard is the check made AFTER the call: an answer whose final URL is on
+   * another origin than the call's is a failure (`Redirected`), its content is discarded and the token's binding is
+   * forgotten. ACCEPTED RESIDUAL (issue #46): that check comes after the fact. A server that answers the POST with a 307 or
+   * 308 makes a following transport send the same body, secret included, to the redirect target before the check can
+   * run; the origin check stops the reply being used, not the secret being sent. A secret already sent cannot be
+   * taken back, and a `Redirected` POST has an unknown outcome and is never retried.
    */
-  readonly allowBodySecretOverHttpsOnly?: boolean;
-  /**
-   * DEBUG BUILDS ONLY, never a production setting (issue #46). Default false. Lets the ONE password sign-in call
-   * (`Users/AuthenticateByName`, the exact call [passwordSignInEndpoint] builds) go over plain `http` to the literal host
-   * `10.0.2.2` (any port), the Vega Virtual Device's address for the development host, through a transport that
-   * follows redirects. ACCEPTED RESIDUAL, NOT TESTED AND NOT FIXED: this does not make the call safe. A server at that
-   * address that answers the POST with a 307 or 308 makes the transport send the same body, password included, to
-   * wherever the redirect points, and nothing here stops it. That is accepted for debug builds on the virtual device
-   * only, because the server there is a throwaway one with synthetic media and generated throwaway credentials. Never
-   * point such a build at a real server or use a real password with it. It is checked on the typed address and again on the resolved one, like every other sign-in rule. It
-   * allows no other host (no name, no other IPv4 address, no IPv6, no pattern), no other scheme, and no other route on
-   * the body-secret denylist. The cleartext acknowledgement step still applies.
-   */
-  readonly debugPasswordSignInToEmulatorHost?: boolean;
-  /**
-   * DEBUG BUILDS ONLY, never a production setting (issue #46). Default false. Like
-   * [debugPasswordSignInToEmulatorHost], but the host may be any private IPv4 literal
-   * ([isPrivateIpv4Literal]), so a debug build on a real device can sign in to a throwaway test server on the LAN.
-   * Same accepted residual: a 307/308 from that server forwards the password body; synthetic media and throwaway
-   * credentials only. Same rules otherwise: only the password sign-in call, only `http`, checked on the typed and
-   * the resolved address.
-   */
-  readonly debugPasswordSignInToPrivateIpv4?: boolean;
+  readonly allowSignInOverFollowingTransport?: boolean;
 }
 
 interface Binding {
@@ -266,16 +222,18 @@ function signInOf(endpoint: Endpoint): SignInKind | null {
 }
 
 /**
- * Whether `endpoint` is exactly the call [passwordSignInEndpoint] builds: its path as written, its secret in the body,
- * labelled password. A route spelled another way (other case, under a prefix) or labelled otherwise is not, however the
- * denylist sees it.
+ * Whether `endpoint` is exactly a call [passwordSignInEndpoint] or [quickConnectSignInEndpoint] builds: its path as
+ * written, its secret in the body, labelled for that route. A route spelled another way (other case, under a prefix) or
+ * labelled otherwise is not, however the denylist sees it, and so is never carried by a following transport.
  */
-function isPasswordSignIn(endpoint: Endpoint): boolean {
+function isExactSignIn(endpoint: Endpoint): boolean {
   return (
     endpoint.secret === "body" &&
-    endpoint.signIn === "password" &&
-    endpoint.path === PASSWORD_SIGN_IN_PATH &&
-    endpoint.method === "POST"
+    endpoint.method === "POST" &&
+    ((endpoint.signIn === "password" &&
+      endpoint.path === PASSWORD_SIGN_IN_PATH) ||
+      (endpoint.signIn === "quickConnect" &&
+        endpoint.path === QUICK_CONNECT_SIGN_IN_PATH))
   );
 }
 
@@ -316,20 +274,17 @@ function isAborted(signal: AbortSignal | undefined): boolean {
  *   shown to strip the `Authorization` header on every cross-origin hop and report redirects (the bar; see the note on
  *   that flag for how far the data reaches)
  *   ([RawTransport.redirectsStripAuthorizationAndAreReported]).
- * - `body`, password sign-in: only a transport that refuses redirects. Nothing else makes it safe. The one exception is
- *   the DEBUG-ONLY `debugPasswordSignInToEmulatorHost` option: the exact `Users/AuthenticateByName` call, over `http`, to
- *   the literal host `10.0.2.2` (any port), checked on the typed and the resolved address. Off by default; a release
- *   build never sets it (issue #46). Likewise `debugPasswordSignInToPrivateIpv4`: the same call, over `http`, to a
- *   private IPv4 literal ([isPrivateIpv4Literal]); also debug-only.
- * - `body`, Quick Connect sign-in: a transport that refuses redirects, or the `allowBodySecretOverHttpsOnly` option, an
- *   `https` address and a transport that is shown to strip `Authorization` and report redirects. (A following transport
- *   may forward a POST body to the redirect target, which `https` does not prevent past the first hop.)
- * - Any route on the body-secret denylist (sign-ins, password changes, `Users/New`, `Startup/User`, ...) is held to the
- *   password rule whatever its label says; the endpoint builders refuse to build one except through the body-secret
+ * - `body`, the two sign-ins (password and Quick Connect), over `https` or `http` (`http` also needs the caller's cleartext
+ *   acknowledgement, a separate gate): a transport that refuses redirects, or the `allowSignInOverFollowingTransport` option
+ *   and a transport that is shown to strip `Authorization` and to report final URLs. The safeguard on the second path is the
+ *   origin check after the call ([ApiClient.answeredElsewhere]); a following transport may forward a POST body (307/308)
+ *   before it runs, an accepted residual of issue #46.
+ * - Any other route on the body-secret denylist (password changes, `Users/New`, `Startup/User`, ...), and a sign-in route
+ *   labelled or spelled any other way, needs a transport that refuses redirects, whatever its label says; the endpoint builders refuse to build one except through the body-secret
  *   builders.
  * Neither flag can be derived by the client: only a device test can establish them.
  *
- * A 3xx on a token call is `Redirected`, and the token's binding is forgotten, so the next call must verify the server
+ * An answer that ended on another origin than the call's is `Redirected` too, on every sign-in and token call. A 3xx on a token call is `Redirected`, and the token's binding is forgotten, so the next call must verify the server
  * again. A `Redirected` POST or DELETE has an UNKNOWN outcome: on a following transport it may have run at another
  * address, and this client never repeats one automatically.
  */
@@ -350,26 +305,14 @@ export class ApiClient {
     const refuses = this.transport.refusesRedirects === true;
     const strips =
       this.transport.redirectsStripAuthorizationAndAreReported === true;
-    const signIn = signInOf(endpoint);
-    if (signIn === "password") {
+    // A sign-in carries its secret in the body, which a following transport may forward: it needs the origin check
+    // (`allowSignInOverFollowingTransport`) on top of the strip-and-report bar, or a transport that refuses redirects.
+    if (signInOf(endpoint) !== null) {
       return (
         refuses ||
-        (this.options.debugPasswordSignInToEmulatorHost === true &&
-          isPasswordSignIn(endpoint) &&
-          address.scheme === "Http" &&
-          address.host === EMULATOR_HOST) ||
-        (this.options.debugPasswordSignInToPrivateIpv4 === true &&
-          isPasswordSignIn(endpoint) &&
-          address.scheme === "Http" &&
-          isPrivateIpv4Literal(address.host))
-      );
-    }
-    if (signIn === "quickConnect") {
-      return (
-        refuses ||
-        (this.options.allowBodySecretOverHttpsOnly === true &&
-          address.scheme === "Https" &&
-          strips)
+        (this.options.allowSignInOverFollowingTransport === true &&
+          strips &&
+          isExactSignIn(endpoint))
       );
     }
     return refuses || strips;
@@ -381,8 +324,8 @@ export class ApiClient {
    * is sent to find out; a yes is never followed by a refusal for transport reasons.
    */
   /**
-   * NOTE: this checks the TYPED address. Safety also relies on `sendUnbound` checking the RESOLVED address again, and on
-   * `decideRedirect` never moving `https` to `http`. Do not drop either check.
+   * NOTE: this checks the TYPED address. `sendUnbound` checks the RESOLVED address again, and every answer's final URL
+   * is checked against the origin it was sent to ([ApiClient.answeredElsewhere]). Do not drop either check.
    */
   signInAllowed(address: ServerAddress, kind: SignInKind): boolean {
     const signIn =
@@ -509,14 +452,11 @@ export class ApiClient {
    *   them, here, and not left to the caller.
    * - every `api_key` / `ApiKey` query parameter is removed before sending ([withoutApiKey]): Jellyfin can put the token
    *   in its playlists' URIs, and a token in a URL is a token in logs and caches.
-   * - a 3xx answer, or one the transport reports as ended elsewhere, is `Redirected` and the binding is forgotten as
-   *   for any token call. LIMIT, and a release blocker with issue #46: this is noticed AFTER the fact. A transport that
-   *   follows redirects natively (Vega's `fetch` ignores `redirect: "manual"`) has already sent the next request, and
-   *   a same-origin redirect re-sends `Authorization` to wherever the server pointed, which is the server's own say. What
-   *   is known about dropping the header is limited, and only from the virtual device (docs/spikes/vega-device-checks.md,
-   *   "What the transport contract rests on"). So the
-   *   token is protected from a foreign origin by the transport contract, not by this method, which is why a release
-   *   build keeps refusing token calls until a transport that refuses redirects, or a stick measurement, exists.
+   * - a 3xx answer, or one whose final URL is on another origin ([ApiClient.answeredElsewhere]), is `Redirected` and the
+   *   binding is forgotten as for any token call. LIMIT (issue #46): this is noticed AFTER the fact. A transport that
+   *   follows redirects natively (Vega's `fetch` ignores `redirect: "manual"`) has already sent the next request, and a
+   *   same-origin redirect re-sends `Authorization` to wherever the server pointed, which is the server's own say. A foreign
+   *   origin does not get the header: the stick strips it on a cross-origin hop (measured, issue #46).
    * - at most `min(options.maxBytes, MAX_SEGMENT_BYTES)` bytes are read; more is `ServerError`. The call is cut off after
    *   `BYTES_TIMEOUT_MS`. Whether the cap is enforced while reading depends on the transport (see `readBytes`).
    * The body is handed back as it came, never decoded as text. `url` is never logged or put in an error.
@@ -586,7 +526,10 @@ export class ApiClient {
       case "tooLarge":
         return failed({ kind: "ServerError", causes: [TOO_LARGE_CAUSE] });
       case "response":
-        if (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) {
+        if (
+          (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) ||
+          this.answeredElsewhere(url, answer)
+        ) {
           return failed({ kind: "Redirected", causes: [] });
         }
         if (answer.status < 200 || answer.status > 299) {
@@ -633,6 +576,20 @@ export class ApiClient {
     return null;
   }
 
+  /**
+   * Whether an answer to a request for `url` came from somewhere else, so that it must be discarded. A transport that
+   * refuses redirects reports nothing and cannot have been redirected. Any other must report the final URL (`null` is
+   * "not believed"), and it must be on the origin asked: scheme, host and port. A redirect inside the origin is fine.
+   * Checked on EVERY sign-in and token call, after the fact: see [ApiClientOptions.allowSignInOverFollowingTransport].
+   */
+  private answeredElsewhere(url: string, answer: RawResponse): boolean {
+    if (answer.kind !== "response") return false;
+    if (answer.finalUrl === undefined) {
+      return this.transport.refusesRedirects !== true;
+    }
+    return answer.finalUrl === null || !sameOrigin(url, answer.finalUrl);
+  }
+
   private async send(
     address: ServerAddress,
     endpoint: Endpoint,
@@ -676,7 +633,10 @@ export class ApiClient {
       case "tooLarge":
         return failed({ kind: "ServerError", causes: [] });
       case "response":
-        if (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) {
+        if (
+          (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) ||
+          this.answeredElsewhere(url, answer)
+        ) {
           return failed({ kind: "Redirected", causes: [] });
         }
         if (answer.status < 200 || answer.status > 299) {

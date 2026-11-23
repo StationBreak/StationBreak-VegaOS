@@ -1,3 +1,4 @@
+import { InMemorySecretStore } from "@stationbreak/core";
 import { inMemoryRepo } from "./testing";
 import {
   JellyfinMediaServer,
@@ -11,9 +12,7 @@ import { SessionService, type QuickConnectView } from "./sessionService";
 import {
   FakeJellyfin,
   SERVER_ID,
-  SYNTHETIC_PASSWORD,
   SYNTHETIC_TOKEN,
-  SYNTHETIC_USER,
   USER_ID,
 } from "../data/testing/fakeJellyfin";
 
@@ -24,12 +23,11 @@ const IDS = { deviceId: () => Promise.resolve("synthetic-device") };
 
 function serviceFor(
   transport: RawTransport,
-  options: { debug: boolean; quickConnectIntervalMs?: number },
+  options: { quickConnectIntervalMs?: number } = {},
 ) {
   const server = new JellyfinMediaServer(transport, IDS, CLIENT_IDENTITY, {
     timeoutMs: 1000,
-    allowBodySecretOverHttpsOnly: options.debug,
-    debugPasswordSignInToEmulatorHost: options.debug,
+    allowSignInOverFollowingTransport: true,
     quickConnectLimits: {
       intervalMs: options.quickConnectIntervalMs ?? 1,
       totalMs: 50,
@@ -46,64 +44,35 @@ const vegaFetch = () =>
   new FakeJellyfin({ refusesRedirects: false, stripsAuthorization: true });
 
 describe("availability of each sign-in for the typed address", () => {
-  it("release: nothing can sign in, for any address, and one plain line says so", () => {
-    const { service } = serviceFor(vegaFetch(), { debug: false });
+  it("both are offered for https and for http", () => {
+    const { service } = serviceFor(vegaFetch());
     for (const typed of [
       "https://media.example",
       "http://10.0.2.2:8096",
+      "http://media.example:8096",
       "10.0.2.2",
       "192.0.2.20:8096",
     ]) {
-      const a = service.availability(typed);
-      expect(a.password).toBe(false);
-      expect(a.quickConnect).toBe(false);
-      expect(a.unavailableReason).toMatch(/^[A-Z][^\n]*\.$/);
-      expect(a.unavailableReason).toContain("stick");
-      expect(a.unavailableReason).toContain("#46");
+      expect(service.availability(typed)).toMatchObject({
+        password: true,
+        quickConnect: true,
+        unavailableReason: null,
+      });
     }
   });
 
-  it("debug: password only for http to 10.0.2.2, Quick Connect only for https", () => {
-    const { service } = serviceFor(vegaFetch(), { debug: true });
-    expect(service.availability("http://10.0.2.2:8096")).toMatchObject({
-      password: true,
-      quickConnect: false,
-      unavailableReason: null,
-    });
-    expect(service.availability("http://10.0.2.2")).toMatchObject({
-      password: true,
-    });
-    expect(service.availability("https://media.example")).toMatchObject({
-      password: false,
-      quickConnect: true,
-      unavailableReason: null,
-    });
-    for (const typed of [
-      "http://10.0.2.20:8096",
-      "http://10.0.2.2.example:8096",
-      "https://10.0.2.2:8096",
-      "http://media.example:8096",
-      "http://192.0.2.20:8096",
-      "http://localhost:8096",
-    ]) {
-      expect(service.availability(typed).password).toBe(false);
-    }
-    expect(service.availability("http://media.example:8096")).toMatchObject({
-      quickConnect: false,
-    });
-    expect(
-      service.availability("http://media.example:8096").unavailableReason,
-    ).toMatch(/\.$/);
-  });
-
-  it("debug: an address with no scheme could end at https or http, so needs both to be allowed", () => {
-    const { service } = serviceFor(vegaFetch(), { debug: true });
-    expect(service.availability("10.0.2.2:8096").password).toBe(false);
-    expect(service.availability("media.example").quickConnect).toBe(false);
+  it("a transport that is not shown to strip Authorization offers neither, with one plain line", () => {
+    const { service } = serviceFor(
+      new FakeJellyfin({ refusesRedirects: false }),
+    );
+    const a = service.availability("https://media.example");
+    expect(a.password).toBe(false);
+    expect(a.quickConnect).toBe(false);
+    expect(a.unavailableReason).toMatch(/^[A-Z][^\n]*\.$/);
   });
 
   it("a blank or malformed address offers nothing yet, with a line that asks for the address", () => {
-    const { service } = serviceFor(vegaFetch(), { debug: true });
+    const { service } = serviceFor(vegaFetch());
     for (const typed of ["", "   ", "http://user:pass@10.0.2.2", "ftp://x"]) {
       const a = service.availability(typed);
       expect(a).toMatchObject({ password: false, quickConnect: false });
@@ -112,27 +81,12 @@ describe("availability of each sign-in for the typed address", () => {
   });
 
   it("the line never repeats the typed address", () => {
-    const { service } = serviceFor(vegaFetch(), { debug: false });
+    const { service } = serviceFor(
+      new FakeJellyfin({ refusesRedirects: false }),
+    );
     expect(
       service.availability("https://secret-host.example").unavailableReason,
     ).not.toContain("secret-host");
-  });
-});
-
-describe("password sign-in to the emulator host (debug)", () => {
-  it("signs in over http to 10.0.2.2 and nowhere else", async () => {
-    const fake = vegaFetch();
-    const { holder, service } = serviceFor(fake, { debug: true });
-    const outcome = await service.signIn({
-      address: "http://10.0.2.2:8096",
-      username: SYNTHETIC_USER,
-      password: SYNTHETIC_PASSWORD,
-    });
-    expect(outcome).toEqual({ ok: true });
-    expect(holder.current()).not.toBeNull();
-    expect(new Set(fake.requests.map((r) => new URL(r.url).host))).toEqual(
-      new Set(["10.0.2.2:8096"]),
-    );
   });
 });
 
@@ -141,6 +95,8 @@ class QuickConnectFake implements RawTransport {
   readonly refusesRedirects = false;
   readonly redirectsStripAuthorizationAndAreReported = true;
   readonly requests: RawRequest[] = [];
+  /** Where answers say they ended: the URL asked for (an honest following transport). */
+  endsAt: string | null | undefined;
   enabled = "true";
   approve = true;
   send(request: RawRequest): Promise<RawResponse> {
@@ -151,6 +107,7 @@ class QuickConnectFake implements RawTransport {
       status,
       location: null,
       body: typeof body === "string" ? body : JSON.stringify(body),
+      finalUrl: this.endsAt === undefined ? request.url : this.endsAt,
     });
     switch (pathname) {
       case "/System/Info/Public":
@@ -193,9 +150,9 @@ async function runQuickConnect(service: SessionService, address: string) {
 }
 
 describe("Quick Connect from the screen", () => {
-  it("debug: shows the code, then signs in and holds the session", async () => {
+  it("shows the code, then signs in and holds the session", async () => {
     const fake = new QuickConnectFake();
-    const { holder, service } = serviceFor(fake, { debug: true });
+    const { holder, service } = serviceFor(fake);
     const views = await runQuickConnect(service, "https://media.example");
     expect(views[0]).toEqual({ kind: "Code", code: "123456" });
     expect(views[views.length - 1]).toEqual({ kind: "SignedIn" });
@@ -205,37 +162,112 @@ describe("Quick Connect from the screen", () => {
     expect(JSON.stringify(views)).not.toContain(SYNTHETIC_TOKEN);
   });
 
-  it("release: refused before anything is sent", async () => {
+  it("over http it asks for the yes before anything but the probe is sent, then goes through with it", async () => {
     const fake = new QuickConnectFake();
-    const { holder, service } = serviceFor(fake, { debug: false });
-    const views = await runQuickConnect(service, "https://media.example");
+    const { holder, service } = serviceFor(fake);
+    const views = await runQuickConnect(service, "http://media.example:8096");
     const last = views[views.length - 1];
-    expect(last).toMatchObject({
-      kind: "Ended",
-      message: expect.stringMatching(/\.$/),
-    });
-    expect(fake.requests.every((r) => r.body === null)).toBe(true);
+    if (last.kind !== "Ended" || last.cleartext === undefined) {
+      throw new Error("no yes asked");
+    }
+    expect(last.needsCleartextConfirmation).toBe(true);
     expect(fake.requests.map((r) => new URL(r.url).pathname)).not.toContain(
       "/QuickConnect/Initiate",
     );
     expect(holder.current()).toBeNull();
+
+    const again: QuickConnectView[] = [];
+    const run = service.quickConnect(
+      {
+        address: "http://media.example:8096",
+        cleartextConfirmation: last.cleartext,
+      },
+      (v) => again.push(v),
+    );
+    await run.finished;
+    expect(again[0]).toEqual({ kind: "Code", code: "123456" });
+    expect(again[again.length - 1]).toEqual({ kind: "SignedIn" });
+    expect(holder.current()).not.toBeNull();
   });
 
-  it("debug: over http it is refused, nothing but the probe is sent", async () => {
+  it("a Quick Connect session over http, yes given, is held but never stored: nothing is written and a restart restores nothing", async () => {
     const fake = new QuickConnectFake();
-    const { holder, service } = serviceFor(fake, { debug: true });
-    const views = await runQuickConnect(service, "http://10.0.2.2:8096");
-    expect(views[views.length - 1]).toMatchObject({ kind: "Ended" });
+    const server = new JellyfinMediaServer(fake, IDS, CLIENT_IDENTITY, {
+      timeoutMs: 1000,
+      allowSignInOverFollowingTransport: true,
+      quickConnectLimits: { intervalMs: 1, totalMs: 50 },
+    });
+    const store = new InMemorySecretStore();
+    const holder = new SessionHolder();
+    const service = new SessionService(
+      server,
+      holder,
+      inMemoryRepo(server, store),
+    );
+    const first = await runQuickConnect(service, "http://media.example:8096");
+    const asked = first[first.length - 1];
+    if (asked.kind !== "Ended" || asked.cleartext === undefined) {
+      throw new Error("no yes asked");
+    }
+    await service.quickConnect(
+      {
+        address: "http://media.example:8096",
+        cleartextConfirmation: asked.cleartext,
+      },
+      () => undefined,
+    ).finished;
+    expect(holder.current()).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.writtenKeys).toEqual([]);
+    // A restart: a fresh holder and service over the same store find nothing to restore.
+    const restarted = new SessionService(
+      server,
+      new SessionHolder(),
+      inMemoryRepo(server, store),
+    );
+    expect(await restarted.restore()).toBe(false);
+  });
+
+  it("a yes for another address is not honoured: it is asked again, about the new one", async () => {
+    const fake = new QuickConnectFake();
+    const { service } = serviceFor(fake);
+    const first = await runQuickConnect(service, "http://media.example:8096");
+    const given = first[first.length - 1];
+    if (given.kind !== "Ended" || given.cleartext === undefined) {
+      throw new Error("no yes asked");
+    }
+    const views: QuickConnectView[] = [];
+    await service.quickConnect(
+      {
+        address: "http://other.example:8096",
+        cleartextConfirmation: given.cleartext,
+      },
+      (v) => views.push(v),
+    ).finished;
+    const last = views[views.length - 1];
+    expect(last).toMatchObject({
+      kind: "Ended",
+      needsCleartextConfirmation: true,
+    });
     expect(fake.requests.map((r) => new URL(r.url).pathname)).not.toContain(
       "/QuickConnect/Initiate",
     );
+  });
+
+  it("an answer that ended on another origin ends the flow with nothing held", async () => {
+    const fake = new QuickConnectFake();
+    fake.endsAt = "https://other.example/x";
+    const { holder, service } = serviceFor(fake);
+    const views = await runQuickConnect(service, "https://media.example");
+    expect(views[views.length - 1].kind).toBe("Ended");
+    expect(JSON.stringify(views)).not.toContain("other.example");
     expect(holder.current()).toBeNull();
   });
 
   it("a server with Quick Connect off ends with fixed text", async () => {
     const fake = new QuickConnectFake();
     fake.enabled = "false";
-    const { service } = serviceFor(fake, { debug: true });
+    const { service } = serviceFor(fake);
     const views = await runQuickConnect(service, "https://media.example");
     expect(views[views.length - 1]).toEqual({
       kind: "Ended",
@@ -247,7 +279,7 @@ describe("Quick Connect from the screen", () => {
   it("a code nobody approves in time ends as expired, with a line that says to start again", async () => {
     const fake = new QuickConnectFake();
     fake.approve = false;
-    const { holder, service } = serviceFor(fake, { debug: true });
+    const { holder, service } = serviceFor(fake);
     const views = await runQuickConnect(service, "https://media.example");
     const last = views[views.length - 1];
     expect(last.kind).toBe("Ended");
@@ -259,7 +291,6 @@ describe("Quick Connect from the screen", () => {
     const fake = new QuickConnectFake();
     fake.approve = false;
     const { holder, service } = serviceFor(fake, {
-      debug: true,
       quickConnectIntervalMs: 5,
     });
     const views: QuickConnectView[] = [];
@@ -281,7 +312,7 @@ describe("Quick Connect from the screen", () => {
 
   it("a session that cannot be held is revoked on the server, and no session is held", async () => {
     const fake = new QuickConnectFake();
-    const { holder, service } = serviceFor(fake, { debug: true });
+    const { holder, service } = serviceFor(fake);
     holder.set = () => {
       throw new Error("could not hold it");
     };
@@ -296,7 +327,7 @@ describe("Quick Connect from the screen", () => {
 
   it("wants an address first", async () => {
     const fake = new QuickConnectFake();
-    const { service } = serviceFor(fake, { debug: true });
+    const { service } = serviceFor(fake);
     const views = await runQuickConnect(service, " ");
     expect(views).toEqual([
       {

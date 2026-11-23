@@ -63,10 +63,14 @@ class Recording implements RawTransport {
   ) {}
   send(request: RawRequest): Promise<RawResponse> {
     this.requests.push(request);
+    const answer: RawResponse = request.url.endsWith(`/${PROBE_ENDPOINT}`)
+      ? { kind: "response", status: 200, location: null, body: INFO }
+      : this.answer;
+    // An honest following transport says where the answer came from: the URL asked for.
     return Promise.resolve(
-      request.url.endsWith(`/${PROBE_ENDPOINT}`)
-        ? { kind: "response", status: 200, location: null, body: INFO }
-        : this.answer,
+      answer.kind === "response" && this.refusesRedirects !== true
+        ? { ...answer, finalUrl: request.url }
+        : answer,
     );
   }
   /** What was asked of the server for bytes, not the probe. */
@@ -446,5 +450,37 @@ describe("isUrlUnderItemVideos", () => {
       ),
     ).toBe(true);
     expect(isUrlUnderItemVideos(PLAIN, `${BASE}/Users/Me`, ITEM)).toBe(false);
+  });
+
+  test("a URL a regex-based URL polyfill would read as the session's host is refused, and no URL is used to decide", () => {
+    const Real = globalThis.URL;
+    class Broken {
+      constructor() {
+        throw new Error("must not be used");
+      }
+    }
+    (globalThis as { URL: unknown }).URL = Broken;
+    try {
+      for (const url of [
+        `https://attacker.example/x@media.example/videos/${ITEM.value}/main.m3u8`,
+        `https://attacker.example/a:443/media.example/videos/${ITEM.value}/main.m3u8`,
+        `https://media.example@attacker.example/videos/${ITEM.value}/main.m3u8`,
+        `https://media.example:443@attacker.example/videos/${ITEM.value}/main.m3u8`,
+      ]) {
+        expect(isUrlUnderItemVideos(SECURE, url, ITEM)).toBe(false);
+      }
+      expect(
+        isUrlUnderItemVideos(
+          SECURE,
+          `https://media.example/videos/${ITEM.value}/main.m3u8`,
+          ITEM,
+        ),
+      ).toBe(true);
+      expect(withoutApiKey("https://media.example/a?api_key=x&b=1")).toBe(
+        "https://media.example/a?b=1",
+      );
+    } finally {
+      (globalThis as { URL: unknown }).URL = Real;
+    }
   });
 });

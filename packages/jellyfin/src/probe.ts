@@ -17,7 +17,11 @@ import {
 import { candidateAt, candidateExplicit, parseAddress } from "./addressParser";
 import { fromStatus, mapTransportFailure } from "./errorMapper";
 import { checkProbeBody, PROBE_MAX_BODY_BYTES } from "./probeChecks";
-import { decideRedirect, MAX_REDIRECTS } from "./redirectPolicy";
+import {
+  addressOfFinalUrl,
+  decideRedirect,
+  MAX_REDIRECTS,
+} from "./redirectPolicy";
 import type { RawTransport } from "./rawTransport";
 
 /** `GET {base}/System/Info/Public`: asks an address who it is, with no credentials of any kind. */
@@ -32,7 +36,12 @@ const REDIRECT_MAX = 399;
 
 /** What one probe call can come back with, before the redirect policy has had its say. */
 type Answer =
-  | { readonly kind: "body"; readonly text: string }
+  | {
+      readonly kind: "body";
+      readonly text: string;
+      /** See `RawResponse.finalUrl`: undefined, null (not believed) or the URL the answer came from. */
+      readonly finalUrl: string | null | undefined;
+    }
   | { readonly kind: "redirect"; readonly location: string | null }
   | { readonly kind: "failed"; readonly error: MediaServerError };
 
@@ -87,6 +96,7 @@ function fromResponse(answer: {
   readonly status: number;
   readonly location: string | null;
   readonly body: string;
+  readonly finalUrl?: string | null;
 }): Answer {
   const status = answer.status;
   if (status >= REDIRECT_MIN && status <= REDIRECT_MAX) {
@@ -99,7 +109,7 @@ function fromResponse(answer: {
   if (status !== HTTP_OK) {
     return { kind: "failed", error: fromStatus(status) };
   }
-  return { kind: "body", text: answer.body };
+  return { kind: "body", text: answer.body, finalUrl: answer.finalUrl };
 }
 
 /** One request to `current`: only `Accept`, never an `Authorization` header and no cookie set by the app (the platform's jar may still attach one). */
@@ -127,10 +137,10 @@ async function fetchAnswer(
 }
 
 /**
- * R9 redirect adoption needs the answer's `Location`. A transport that follows redirects itself (see
- * `createFetchTransport`) reports `location: null` on every redirect, so there nothing is ever adopted and a redirect
- * is `Redirected`. That fail-closed behaviour is by design for now: a server behind an http to https redirect fails to connect
- * until it is reached at its https address.
+ * R9 redirect adoption needs the answer's `Location`; a transport that refuses redirects gives it. A transport that
+ * follows redirects itself (see `createFetchTransport`) reports a followed redirect as an ordinary answer with its final
+ * URL, and that is the address kept ([addressOfFinalUrl]): so a server behind an http to https redirect, or "Require
+ * HTTPS", connects and its final address is saved. An answer whose final URL cannot be believed is `Redirected`.
  */
 async function follow(
   transport: RawTransport,
@@ -143,7 +153,22 @@ async function follow(
   if (answer.kind === "body") {
     const checked = checkProbeBody(answer.text);
     if (checked.kind === "failure") return checked;
-    return ok(resolvedServer(current, checked.value));
+    // A transport that follows redirects says where the answer came from: that is the address to keep. It carries no
+    // credential, so this only resolves the address; every later call is checked against its own origin.
+    const landed =
+      answer.finalUrl === undefined
+        ? current
+        : answer.finalUrl === null
+          ? null
+          : addressOfFinalUrl(
+              original,
+              current,
+              answer.finalUrl,
+              PROBE_ENDPOINT,
+            );
+    return landed === null
+      ? redirected()
+      : ok(resolvedServer(landed, checked.value));
   }
   if (answer.kind === "failed") return failure(answer.error);
 

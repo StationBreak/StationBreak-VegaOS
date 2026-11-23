@@ -47,25 +47,40 @@ refused because another server now answers at that address (`ServerMismatch`) is
 The app does not tell the two apart here: it chose not leaving a proxy credential behind over that availability cost.
 This is a decision for the owner to confirm; revisit it when the device check has been run.
 
-## A server behind an http to https redirect fails to connect (issue #46)
+## Sign-in follows redirects, and the origin is checked afterwards (issue #46)
 
-On Vega the app's `fetch` follows every redirect itself and tells the app only the final answer, never the `Location` it
-was sent to. So the app cannot adopt a redirect the way the reference app does (a typed `http` address that redirects
-to `https`). It reads the final URL instead: any answer whose URL is missing, differs from the one asked for (another
-address or path, an explicit default port, a normalised path), carries `redirected: true`, or has an `X-Request-URL`
-header, is reported as "redirected" and the connection fails. This fails closed by design for now: the app would
-otherwise have to trust a hop it cannot see.
+On Vega the app's `fetch` follows every redirect itself, ignores `redirect: "manual"`, and tells the app only the final
+URL (`response.url`), never the `Location` it was sent to. Nothing can be refused before it is sent. What the app does
+instead, on every platform call that carries a password, a Quick Connect secret or a token:
 
-What a user can do: type the server's final `https` address.
+- It checks the answer's final URL against the origin the call was sent to (scheme, host, port; a change of path inside
+  the origin is fine). On any other origin, on a missing URL, on an `X-Request-URL` header, or on `redirected: true` ending
+  on the very URL asked for, the reply is discarded, the call fails as `Redirected`, and the token's saved binding is
+  forgotten, so the next call verifies the server again. A `Redirected` POST or DELETE has an unknown outcome and is never
+  retried.
+- Password and Quick Connect sign-in work over `https`, and over `http` after the user's one-time yes to an unencrypted
+  connection (nothing is sent before it). The token travels only in the standard `Authorization` header, never in a query
+  or body. A session obtained over `http` is never stored.
+- Adding a server sends one credential-free `GET /System/Info/Public` and keeps the address it lands on only when that is the
+  SAME host, so a server behind an http to https redirect, or one with Jellyfin's "Require HTTPS" on, connects and its final
+  address (scheme, port, subpath) is saved. A landing on another host, or one that would move `https` to `http`, is
+  refused: type the new address instead. (A hop never changes the host, because nothing authenticates the hops in between.)
 
-This is a safety net, not a safety guarantee. The app notices a redirect only afterwards, so the platform has already
-sent the follow-up request when the connection is failed (for a sign-in POST a 307/308 forwards its body; the probe is a
-GET and has none). A chain that ends on exactly the URL asked for is not noticed at all, and the check rests on
-`response.url` being honest, which has been measured on the virtual device only. The probe sends no `Authorization`
-header and no secret the app sets, but the platform's cookie jar may attach a cookie to it (see the cookie section
-above), and a followed hop can carry that cookie before the failure is reported.
+What this does NOT do (accepted residuals, decided by the owner):
 
-For reviewers: what a followed redirect can still carry, what the transport contract protects and what it does not,
-and the measured facts behind the strip flag are in one place: `docs/spikes/vega-device-checks.md`, section "What the
-transport contract rests on (#46)". Release builds cannot sign in yet, and the choice of how they will is the owner's
-(issue #46).
+- The check is after the fact. A same-origin 3xx re-sends `Authorization` to the same server before the call is judged. A
+  307 or 308 on a sign-in POST can forward its body, the password or Quick Connect secret included, to any origin before
+  the check runs; the check stops the reply being used, not the secret being sent. The stick results reported on issue #46 say that
+  `Authorization` is stripped on a cross-origin hop and that custom headers, 307/308 bodies and cookies are forwarded.
+  Stated plainly: the 2026-11-22 stick measurement (issue #46 comment) showed that a 307 or 308 answer to a POST keeps the
+  POST and forwards the body to a cross-origin target. So a sign-in's password or Quick Connect body CAN reach the redirect
+  target before the reply is discarded. The origin check does not prevent that; it only stops the reply being used.
+- A chain that goes to another origin and comes back to exactly the URL asked for (A to B to A) is caught only where the
+  platform sets `response.redirected`, which is unmeasured on a stick.
+- The probe sends no `Authorization` and no secret, but the platform's cookie jar may attach a cookie to it and to a
+  followed hop (see the cookie section above).
+- Whether an https to http downgrade hop drops `Authorization` is unmeasured; the origin check fails that call afterwards.
+
+For reviewers: what is measured, what the transport contract protects and what it does not are in one place,
+`docs/spikes/vega-device-checks.md`, "What the transport contract rests on (#46)", with the device-check script for the
+final design.

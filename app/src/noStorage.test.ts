@@ -104,7 +104,6 @@ describe("no plaintext storage", () => {
         kv,
         native: new FakeNative(),
         transport: new FakeJellyfin(),
-        debugBuild: false,
       });
       const outcome = await service.signIn({
         address: "https://media.example",

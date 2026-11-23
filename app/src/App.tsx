@@ -363,7 +363,6 @@ export const App = () => {
         onSignIn={(input) => service.signIn(input)}
         availability={(typed) => service.availability(typed)}
         onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
-        debugBuild={DEBUG_BUILD}
         preset={debugPresetOf(DEBUG_PRESET_RAW, DEBUG_BUILD)}
         onDemo={() => {
           // A sign-in still in flight is revoked when it answers.

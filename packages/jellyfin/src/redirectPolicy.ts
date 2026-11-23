@@ -7,6 +7,8 @@ import {
   type ServerAddress,
 } from "@stationbreak/core";
 
+import { parseHttpUrl } from "./origin";
+
 /**
  * When a request may follow a redirect (Angua (Security) R9), ported from the reference's `RedirectPolicy.kt`. A
  * redirect is adopted only if the target is the same endpoint of the same server: the same host and subpath, on
@@ -20,38 +22,11 @@ export type RedirectDecision =
 /** At most this many redirected hops are followed. */
 export const MAX_REDIRECTS = 5;
 
-function schemeOf(protocol: string): Scheme | null {
-  switch (protocol) {
-    case "http:":
-      return "Http";
-    case "https:":
-      return "Https";
-    default:
-      return null;
-  }
-}
-
-/** The URL's host without the brackets an IPv6 literal carries in a URL. */
-function hostOf(url: URL): string {
-  const host = url.hostname;
+/** The host without the brackets an IPv6 literal carries in a URL. */
+function bareHost(host: string): string {
   return host.startsWith("[") && host.endsWith("]")
     ? host.slice(1, host.length - 1)
     : host;
-}
-
-/** The URL's explicit port, or the scheme's default when it leaves the port out. */
-function portOf(url: URL, scheme: Scheme): number {
-  return url.port === "" ? defaultPort(scheme) : Number.parseInt(url.port, 10);
-}
-
-/** No query, no fragment, and no credentials smuggled into the URL. */
-function isPlain(url: URL): boolean {
-  return (
-    url.username === "" &&
-    url.password === "" &&
-    url.search === "" &&
-    url.hash === ""
-  );
 }
 
 /** The same scheme and port as where the request is now, or `http` upgraded to `https`. Never back to `http`. */
@@ -94,28 +69,21 @@ function decide(
   endpoint: string,
   current: ServerAddress,
 ): RedirectDecision {
-  // A raw '?' or '#' means a query or a fragment, even an empty one the URL parser would drop.
-  if (target.includes("?") || target.includes("#")) return { kind: "reject" };
-  let url: URL;
-  try {
-    url = new URL(target);
-  } catch {
-    return { kind: "reject" };
-  }
-  const scheme = schemeOf(url.protocol);
-  if (scheme === null) return { kind: "reject" };
-  if (!isPlain(url)) return { kind: "reject" };
+  // Read by `parseHttpUrl`, not `URL`: React Native's global `URL` is a regex polyfill that can be fooled (see origin.ts).
+  // It also refuses userinfo, another scheme and a malformed host. A raw '?' or '#' means a query or a fragment, even an
+  // empty one.
+  const url = parseHttpUrl(target);
+  if (url === null || url.hasQueryOrFragment) return { kind: "reject" };
+  const scheme: Scheme = url.scheme === "https" ? "Https" : "Http";
 
   const suffix = `/${endpoint}`;
-  const path = url.pathname;
   const sameServer =
-    hostOf(url) === original.host &&
-    path.endsWith(suffix) &&
-    path.slice(0, path.length - suffix.length) === original.subpath;
+    bareHost(url.host) === original.host &&
+    url.path.endsWith(suffix) &&
+    url.path.slice(0, url.path.length - suffix.length) === original.subpath;
   if (!sameServer) return { kind: "reject" };
 
-  const port = portOf(url, scheme);
-  if (!schemeAndPortMatch(original, current, scheme, port)) {
+  if (!schemeAndPortMatch(original, current, scheme, url.port)) {
     return { kind: "reject" };
   }
 
@@ -125,9 +93,49 @@ function decide(
     address: serverAddress(
       scheme,
       original.host,
-      port,
+      url.port,
       original.subpath,
       viaFallback,
     ),
   };
+}
+
+/**
+ * The address a probe of [endpoint] landed on, from the final URL a following transport reported, or null when it is not
+ * acceptable (the caller then answers `Redirected`). The request carried no credential, but the address saved is where
+ * every later credential goes, so the landing may change the scheme and the port but NEVER the host:
+ * - `http` to `https` on the same host, any port (the upgrade), and the same scheme on the same port.
+ * - A different host is refused whatever the start scheme. A legitimate https server can be sent through a cleartext hop
+ *   by a network attacker, who can then send the probe on to a host of their own with a valid certificate: nothing
+ *   authenticates the hops in between, and the user would never see the new host. (This narrows "keep the origin it
+ *   lands on" to same-host landings; the way to another host is to type it.)
+ * Always refused: not the probed endpoint, a query, a fragment, userinfo, another scheme, `https` to `http`.
+ * The URL is read by [parseHttpUrl], not by `URL` (React Native's polyfill is not a parser to trust).
+ */
+export function addressOfFinalUrl(
+  original: ServerAddress,
+  current: ServerAddress,
+  finalUrl: string,
+  endpoint: string,
+): ServerAddress | null {
+  try {
+    const url = parseHttpUrl(finalUrl);
+    if (url === null || url.hasQueryOrFragment) return null;
+    const scheme: Scheme = url.scheme === "https" ? "Https" : "Http";
+    if (current.scheme === "Https" && scheme === "Http") return null;
+    const host = bareHost(url.host);
+    if (host !== original.host.toLowerCase()) return null;
+    if (scheme === "Http" && url.port !== current.port) return null;
+    const suffix = `/${endpoint}`;
+    if (!url.path.endsWith(suffix)) return null;
+    return serverAddress(
+      scheme,
+      host,
+      url.port,
+      url.path.slice(0, url.path.length - suffix.length),
+      original.viaFallback && scheme === "Http",
+    );
+  } catch {
+    return null;
+  }
 }

@@ -222,24 +222,8 @@ async function readByText(
 function isRedirect(response: Response): boolean {
   return (
     response.type === "opaqueredirect" ||
-    response.redirected === true ||
     (response.status >= REDIRECT_MIN && response.status <= REDIRECT_MAX)
   );
-}
-
-/**
- * A platform whose `fetch` ignores `redirect: "manual"` (React Native's XHR-based one follows redirects natively and
- * never says so) can only be caught out by the URL the answer says it came from, so the check fails CLOSED: an answer
- * with no URL, or from anywhere but the URL that was asked for, is treated as a redirect and the probe returns
- * `Redirected`. An `X-Request-URL` header is how whatwg-fetch fills in a missing URL, and a server controls it, so an
- * answer that carries one is never trusted either. (Consequence: where the platform reports no final URL at all, every
- * probe reads as `Redirected`; that is the safe failure, and it needs a native transport to fix, not a looser check.)
- */
-function endedElsewhere(response: Response, requested: string): boolean {
-  const ended: unknown = response.url;
-  if (typeof ended !== "string" || ended === "") return true;
-  if (response.headers?.get("X-Request-URL") != null) return true;
-  return !sameUrl(ended, requested);
 }
 
 /** Scheme and host compare without case; the path and everything after it compare exactly. */
@@ -262,34 +246,53 @@ function sameUrl(a: string, b: string): boolean {
   );
 }
 
+/**
+ * The URL the answer says it came from, or null when that cannot be believed: no URL, an `X-Request-URL` header (how
+ * whatwg-fetch fills in a missing URL, and a server controls it), or `redirected` with the very URL asked for (a round
+ * trip A to B to A looks like no redirect, so a platform that says it redirected and ends where it began is not trusted).
+ * Whether that URL is acceptable is the caller's call: it checks the origin.
+ */
+function finalUrlOf(response: Response, requested: string): string | null {
+  const ended: unknown = response.url;
+  if (typeof ended !== "string" || ended === "") return null;
+  if (response.headers?.get("X-Request-URL") != null) return null;
+  if (response.redirected === true && sameUrl(ended, requested)) return null;
+  return ended;
+}
+
 async function interpret(
   response: Response,
   request: RawRequest,
   allowBytesWithoutLength: boolean,
 ): Promise<RawResponse> {
   const status = response.status;
-  const viaStatus = status >= REDIRECT_MIN && status <= REDIRECT_MAX;
-  if (
-    viaStatus ||
-    isRedirect(response) ||
-    endedElsewhere(response, request.url)
-  ) {
+  const finalUrl = finalUrlOf(response, request.url);
+  if (isRedirect(response)) {
     // A redirect's body is never read; let the connection go.
     void response.body?.cancel().catch(() => undefined);
     return {
       kind: "response",
-      status: viaStatus ? status : OPAQUE_REDIRECT_STATUS,
+      status:
+        status >= REDIRECT_MIN && status <= REDIRECT_MAX
+          ? status
+          : OPAQUE_REDIRECT_STATUS,
       // A `Location` from an answer that came from another URL belongs to that other server: never passed on.
       location:
-        viaStatus && !endedElsewhere(response, request.url)
+        status >= REDIRECT_MIN &&
+        status <= REDIRECT_MAX &&
+        finalUrl !== null &&
+        sameUrl(finalUrl, request.url)
           ? response.headers.get("Location")
           : null,
       body: "",
+      finalUrl,
     };
   }
-  return request.as === "bytes"
-    ? readBytes(response, request.maxBodyBytes, allowBytesWithoutLength)
-    : readWhole(response, request.maxBodyBytes);
+  const read =
+    request.as === "bytes"
+      ? await readBytes(response, request.maxBodyBytes, allowBytesWithoutLength)
+      : await readWhole(response, request.maxBodyBytes);
+  return read.kind === "response" ? { ...read, finalUrl } : read;
 }
 
 /** Settings for [createFetchTransport]. */
@@ -314,23 +317,19 @@ export interface FetchTransportOptions {
 }
 
 /**
- * SAFE ONLY WHERE `response.url` is the final URL the platform reports, and not for token-bearing calls until a device
- * has shown that redirects can be refused before they are sent: on a platform that follows redirects natively the
- * redirected request has already gone out, with whatever headers it carried, by the time this notices. Cookie isolation
- * (`credentials`) is likewise only as good as the platform's honouring of it: on the Vega Virtual Device a `Set-Cookie`
- * was stored and sent again despite `credentials: "omit"`, to every port of that host. Jellyfin itself uses no cookies,
- * but a reverse proxy in front of it may (a proxy session cookie is a credential), so cookie-based proxy auth is not
- * isolated here; no credential of this app may ever live in a cookie. No `cache` option is
- * passed: see the note at the call. Fetch errors
- * on such a platform carry no code, so every failure reads as "other" and `discover` never falls back to http; do not
- * "fix" that by reading an error message.
+ * The one implementation of [RawTransport]: `fetch` with redirects left alone, a whole-call timeout, and a cap on how much
+ * of a body is read. Whatever it throws, only a code (never a message) becomes the failure's kind.
  *
- * On a following transport the answer's `Location` is always null (see `interpret`), so the probe's redirect adoption
- * (R9) can never happen: a redirect is `Redirected`. That fail-closed behaviour is by design for now, and a server that sits
- * behind an http to https redirect fails to connect until it is given at its https address.
- *
- * The one implementation of [RawTransport]: `fetch` with redirects left alone, a whole-call timeout, and a cap on how
- * much of a body is read. Whatever it throws, only a code (never a message) becomes the failure's kind.
+ * A platform that follows redirects natively (Vega's `fetch`; it ignores `redirect: "manual"`) has already sent the
+ * redirected request by the time anything is noticed. So a followed redirect is an ordinary answer here, carrying its
+ * `finalUrl` ([RawResponse.finalUrl], `null` when it cannot be believed), and the caller decides: sign-in and token calls
+ * check the origin ([ApiClient]), the probe keeps the origin it landed on. A 3xx status or an opaque redirect is still
+ * handed back as a redirect, with no body. Cookie isolation (`credentials`) is only as good as the platform's honouring of
+ * it: on the Vega Virtual Device a `Set-Cookie` was stored and sent again despite `credentials: "omit"`, to every port of
+ * that host. Jellyfin itself uses no cookies, but a reverse proxy in front of it may (a proxy session cookie is a
+ * credential), so cookie-based proxy auth is not isolated here; no credential of this app may ever live in a cookie. No
+ * `cache` option is passed: see the note at the call. Fetch errors on such a platform carry no code, so every failure
+ * reads as "other" and `discover` never falls back to http; do not "fix" that by reading an error message.
  */
 export function createFetchTransport(
   fetchImpl: typeof fetch = globalThis.fetch,

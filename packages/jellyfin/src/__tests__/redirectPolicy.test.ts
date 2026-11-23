@@ -245,11 +245,26 @@ test("all cases", () => {
   expect(failures).toEqual([]);
 });
 
-test("a URL implementation that throws is a reject", () => {
+test("a URL the global URL would misread is read as the host it really goes to, and never adopted for another", () => {
+  const original = serverAddress("Https", "media.example", 443);
+  // React Native's regex URL polyfill reads each of these as host media.example.
+  for (const target of [
+    "https://attacker.example/x@media.example/System/Info/Public",
+    "https://attacker.example/a:443/media.example/System/Info/Public",
+    "https://media.example@attacker.example/System/Info/Public",
+    "https://media.example\\@attacker.example/System/Info/Public",
+  ]) {
+    expect(decideRedirect(original, target, "System/Info/Public").kind).toBe(
+      "reject",
+    );
+  }
+});
+
+test("the global URL is never consulted", () => {
   const Real = globalThis.URL;
   class Broken {
     constructor() {
-      throw new Error("not implemented");
+      throw new Error("must not be used");
     }
   }
   (globalThis as { URL: unknown }).URL = Broken;
@@ -259,7 +274,7 @@ test("a URL implementation that throws is a reject", () => {
       "https://media.example/System/Info/Public",
       "System/Info/Public",
     );
-    expect(d.kind).toBe("reject");
+    expect(d.kind).toBe("adopt");
   } finally {
     (globalThis as { URL: unknown }).URL = Real;
   }

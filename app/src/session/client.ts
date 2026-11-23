@@ -17,77 +17,54 @@ export const CLIENT_IDENTITY = clientIdentity(
 );
 
 /**
- * The ONE build-time switch for the debug-only sign-in allowances (issue #46). It is the bundler's `__DEV__`, which
- * Metro sets from the build type: `react-native build-vega --build-type Debug` bundles with `dev: true` and Release
- * with `dev: false` (the Vega CLI platform's `common/bundle.js`), so in a release bundle this is the literal `false`.
- * Nothing else in the app turns an allowance on; `client.test.ts` fails if another source file names one.
+ * The build-time switch for the debug-only parts of the app (the sign-in preset, the synthetic stream): the bundler's
+ * `__DEV__`, which Metro sets from the build type, so in a release bundle this is the literal `false`. The client's
+ * sign-in rules do NOT depend on it: password and Quick Connect sign-in work the same in both builds (issue #46).
  */
 export const DEBUG_BUILD: boolean = __DEV__;
-
-/**
- * What the debug build adds to the client, and what a release build does not (an empty object: not a `false`, nothing
- * set). Both are justified by the Vega Virtual Device measurements in `docs/spikes/vega-device-checks.md`, NOT by a
- * Fire TV stick: stick measurements are still owed (issue #46).
- *
- * - `allowBodySecretOverHttpsOnly`: Quick Connect sign-in over `https` through the platform's `fetch`, which follows
- *   redirects, on the strength of the strip flag below. A followed redirect could still carry the body; that residual is accepted
- *   for debug builds only.
- * - `debugPasswordSignInToEmulatorHost`: password sign-in over `http` to the literal host `10.0.2.2` only, where the
- *   virtual device reaches a throwaway test server (synthetic media, generated throwaway credentials).
- * - `debugPasswordSignInToPrivateIpv4`: the same, to any private IPv4 literal (not loopback), so a debug build on a real
- *   Fire TV stick can reach a throwaway test server on the LAN. Owner go-ahead 2026-11-12, mirroring the Roku rule.
- */
-export function debugClientOptions(
-  debugBuild: boolean,
-): JellyfinMediaServerOptions {
-  return debugBuild
-    ? {
-        allowBodySecretOverHttpsOnly: true,
-        debugPasswordSignInToEmulatorHost: true,
-        debugPasswordSignInToPrivateIpv4: true,
-      }
-    : {};
-}
 
 /**
  * The transport over the platform's `fetch`, with the two redirect flags the package asks the wiring to set after a
  * device test.
  *
  * - `redirectsRefusedOnDevice` stays FALSE. Vega's `fetch` follows redirects and ignores `redirect: "manual"`
- *   (docs/spikes/vega-device-checks.md), so a password sign-in is refused by the client (`TransportUnsafe`) until a
- *   transport that can refuse a redirect exists (issues #46, #47). Do not set it to get past that. A debug build gets
- *   password sign-in to `10.0.2.2` and private IPv4 literals through `debugClientOptions`, not through this flag.
- * - `redirectsStripAuthorizationOnDevice` is true ONLY in a debug build (`debugBuild`, default `DEBUG_BUILD`), on the
- *   strength of the virtual-device spike, which covers less than the flag's bar: what was measured, what rides on the
- *   flag and what is not covered are in docs/spikes/vega-device-checks.md, "What the transport contract rests on". That is
- *   the emulator, not a Fire TV stick. RELEASE BLOCKER: a release build keeps it false, so it cannot make token calls (nothing can
- *   sign in there anyway), until the stick measurements listed in issue #46 exist. Do not set it for a release build
- *   before then. It lets token calls, credential-free calls and the Quick Connect `Connect` call (its code is in the query) go; it
- *   never lets a password or Quick Connect secret in a body go.
- *   What it does NOT promise: the transport follows redirects and they are noticed only afterwards, so a SAME-origin
- *   3xx re-sends `Authorization` to the same server before the call is failed as redirected. That is part of the
- *   same release blocker (#46).
+ *   (docs/spikes/vega-device-checks.md), so nothing can be refused before it is sent. The safeguard is the check after
+ *   the call: every sign-in and token call compares the answer's final URL with the origin it was sent to and, on any
+ *   other origin, discards the answer, forgets the token's binding and fails (`Redirected`; `ApiClient`).
+ * - `redirectsStripAuthorizationOnDevice` is TRUE in every build, on the strength of the Fire TV stick measurements in
+ *   issue #46 (a cross-origin hop loses `Authorization`; `response.url` is the final URL). It lets token calls and the
+ *   credential-free calls go, and, with `allowSignInOverFollowingTransport` below, both sign-ins.
+ *   What it does NOT promise: redirects are noticed only afterwards, so a SAME-origin 3xx re-sends `Authorization` to the
+ *   same server, and a 307 or 308 on a sign-in POST can forward the body, secret included, before the origin check can
+ *   run. That is the accepted residual of issue #46 (docs/known-limitations.md).
  */
 export function createAppTransport(
   fetchImpl: typeof fetch = globalThis.fetch,
-  debugBuild: boolean = DEBUG_BUILD,
 ): RawTransport {
   return createFetchTransport(fetchImpl, {
     redirectsRefusedOnDevice: false,
-    redirectsStripAuthorizationOnDevice: debugBuild,
+    redirectsStripAuthorizationOnDevice: true,
   });
 }
+
+/**
+ * What the client is told in every build: both sign-ins (password and Quick Connect, `https` or `http`) may go through the
+ * following transport, because every answer's origin is checked. `http` still needs the user's yes to an unencrypted
+ * connection (`SessionService`).
+ */
+export const CLIENT_OPTIONS: JellyfinMediaServerOptions = {
+  allowSignInOverFollowingTransport: true,
+};
 
 /** The client, with the device ID provider the composition root hands it (`composition.ts`: kept on the device). */
 export function createMediaServer(
   transport: RawTransport | undefined,
   deviceIds: DeviceIdProvider,
-  debugBuild: boolean = DEBUG_BUILD,
 ): JellyfinMediaServer {
   return new JellyfinMediaServer(
-    transport ?? createAppTransport(undefined, debugBuild),
+    transport ?? createAppTransport(),
     deviceIds,
     CLIENT_IDENTITY,
-    debugClientOptions(debugBuild),
+    CLIENT_OPTIONS,
   );
 }

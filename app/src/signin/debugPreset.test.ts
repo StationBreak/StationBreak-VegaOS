@@ -1,4 +1,9 @@
-import { debugPresetOf, isPresetAddress, presetRefill } from "./debugPreset";
+import {
+  debugPresetOf,
+  isPresetAddress,
+  isPrivateIpv4Literal,
+  presetRefill,
+} from "./debugPreset";
 
 // Synthetic values only.
 const good = {
@@ -147,5 +152,37 @@ describe("the preset file", () => {
     };
     walk(path.join(app, "src"));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("isPrivateIpv4Literal", () => {
+  it("accepts canonical dotted-quad private literals and never loopback", () => {
+    for (const host of [
+      "10.0.0.0",
+      "10.255.255.255",
+      "172.16.0.0",
+      "172.31.0.1",
+      "192.168.0.1",
+    ]) {
+      expect(isPrivateIpv4Literal(host)).toBe(true);
+    }
+    for (const host of [
+      "010.0.0.1",
+      "10.0.0.01",
+      "10.0.0",
+      "10.0.0.0.0",
+      "256.1.1.1",
+      "10.0.0.256",
+      "0xa.0.0.1",
+      "192.168.1.1 ",
+      "+10.0.0.1",
+      "172.15.255.255",
+      "127.0.0.1",
+      "127.1.2.3",
+      "172.32.0.0",
+      "",
+    ]) {
+      expect(isPrivateIpv4Literal(host)).toBe(false);
+    }
   });
 });

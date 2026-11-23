@@ -815,7 +815,14 @@ describe("with the real client", () => {
     evilSegment = false;
     keyed = false;
     climbing = false;
-    send(request: RawRequest): Promise<RawResponse> {
+    /** An honest following transport: every answer says it came from the URL asked for. */
+    async send(request: RawRequest): Promise<RawResponse> {
+      const answer = await this.answer(request);
+      return answer.kind === "response"
+        ? { ...answer, finalUrl: request.url }
+        : answer;
+    }
+    private answer(request: RawRequest): Promise<RawResponse> {
       this.seen.push(request);
       const path = request.url.slice(ORIGIN.length).split("?")[0];
       const reply = (text: string): Promise<RawResponse> =>
@@ -1009,17 +1016,19 @@ describe("with the real client", () => {
   });
 });
 
-describe("a release build", () => {
-  it("cannot fetch a segment: the client refuses the token call before anything is sent", async () => {
-    const calls: string[] = [];
-    const fetchSpy = ((url: string) => {
-      calls.push(url);
-      return Promise.reject(new Error("must not be called"));
+describe("the app's own transport (the same in every build)", () => {
+  it("verifies the server with a credential-free probe before a token call, and sends no token when that fails", async () => {
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    const fetchSpy = ((
+      url: string,
+      init: { headers: Record<string, string> },
+    ) => {
+      calls.push({ url, headers: init.headers });
+      return Promise.reject(new Error("no network in tests"));
     }) as unknown as typeof fetch;
     const server = createMediaServer(
-      createAppTransport(fetchSpy, false),
+      createAppTransport(fetchSpy),
       memoryDeviceIds(),
-      false,
     );
     const source = new ServerPlaybackSource(
       {
@@ -1035,6 +1044,11 @@ describe("a release build", () => {
     await expect(
       target.fetch(target.playlistUrl, { headers: {} }),
     ).rejects.toMatchObject({ message: "No answer." });
-    expect(calls).toEqual([]);
+    expect(calls.map((c) => c.url.replace(/^https?:\/\/[^/]+/, ""))).toEqual([
+      "/System/Info/Public",
+    ]);
+    expect(calls.every((c) => c.headers.Authorization === undefined)).toBe(
+      true,
+    );
   });
 });
