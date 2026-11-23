@@ -70,6 +70,7 @@ import {
 import { householdFor, rulesFor } from "./lineupRoll";
 import {
   BAND_NUMBERS,
+  withinLimit,
   type LeftoversRecipe,
   type Recipe,
   type StarterCatalogView,
@@ -471,7 +472,9 @@ export class Ceilings {
   /** The ceiling `channel` is scheduled under, or null for none. */
   of(channel: LineupChannel): string | null {
     const stored = this.storedCeiling(channel.source);
-    return isPgCapped(channel) && !atMostPg(stored) ? KIDS_MAX_RATING : stored;
+    return isPgCapped(channel) && !withinLimit(stored, KIDS_MAX_RATING)
+      ? KIDS_MAX_RATING
+      : stored;
   }
 
   private storedCeiling(source: ChannelSource): string | null {
@@ -498,13 +501,6 @@ export class Ceilings {
         return null;
     }
   }
-}
-
-// True for a ceiling on the ladder at PG or lower; null (no ceiling) and unknown names are not.
-function atMostPg(rating: string | null): boolean {
-  const rank = ratingRank(rating);
-  const pg = ratingRank(KIDS_MAX_RATING);
-  return rank !== null && pg !== null && rank <= pg;
 }
 
 /** Rules to evaluate, and the policy the pool is narrowed by (ADR-0019, ADR-0020). */

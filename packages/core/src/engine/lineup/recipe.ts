@@ -64,7 +64,12 @@ export function ceilingLimitOf(band: Band): string | null {
   }
 }
 
-function withinLimit(rating: string | null, limit: string): boolean {
+/**
+ * True when `rating` is on the ladder at or below `limit` (which must be on it); null (no rating) and unknown names are not.
+ * The one "at most this rating" test: the recipe checks (`createRecipe`, `createLeftoversRecipe`) and the PG cap of
+ * `channelDays.ts` both use it.
+ */
+export function withinLimit(rating: string | null, limit: string): boolean {
   const rank = ratingRank(rating);
   const top = ratingRank(limit);
   if (top === null) throw new Error("Required value was null.");
@@ -163,6 +168,7 @@ function distinct(values: readonly string[]): readonly string[] {
 export function createRecipe(input: RecipeInput): Recipe {
   const filters = input.filters ?? null;
   const theme = input.theme ?? null;
+  // A recipe is kid-safe exactly when it is in the Kids band; the other kid predicates are defined in `kidStatus.ts` ("The kid model").
   const kidSafe = input.band === "kids";
   if (!isValidRecipeKey(input.key)) {
     throw new RangeError("The recipe key is not valid");
