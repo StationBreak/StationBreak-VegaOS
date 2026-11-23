@@ -5,6 +5,7 @@ import type {
   RuleSnapshot,
 } from "../../model/types";
 import type { ChannelRules } from "../../rules/types";
+import { applyCatalogRenumbering } from "./catalogRenumbering";
 import {
   createLineup,
   copyLineupChannel,
@@ -239,7 +240,16 @@ function refresh(
     p,
     newer,
   );
-  const refreshedChannels = current.channels.map((c) =>
+  // The numbers of a newer catalog first (catalog 8, 12, 13), so everything below sees a lineup on the new numbers (#222). It
+  // never changes a channel's id (`keepers` above are ids of `current.channels`, so they still name the same channels).
+  const numbered = newer
+    ? applyCatalogRenumbering(
+        current.channels,
+        lineup.catalogVersion,
+        p.catalog,
+      )
+    : current.channels;
+  const refreshedChannels = numbered.map((c) =>
     refreshedChannel(backToBack(c), p, newer, keepers.has(c.id.value)),
   );
   const withNew = newer

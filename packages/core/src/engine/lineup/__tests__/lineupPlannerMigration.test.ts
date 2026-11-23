@@ -431,7 +431,7 @@ describe("LineupPlanner migration", () => {
         "leftovers:teen-odds-and-ends",
       ]),
     );
-    // No live number is shared. (Installed lineups keep their numbers until the renumbering step, a separate change.)
+    // Catalog 8 moved the numbers (the owner's pre-release waiver): every channel takes the catalog's, none twice (#222).
     const numbers = next.channels
       .map((c) => channelNumber(c))
       .filter((n): n is number => n !== null);
@@ -440,13 +440,16 @@ describe("LineupPlanner migration", () => {
     const retiredSeen = new Set<string>();
     for (const old of lineup.channels) {
       const now = byId.get(old.id.value) as LineupChannel;
-      expect(channelNumber(now)).toBe(channelNumber(old));
-      // A retired recipe (catalog 9, #995) leaves as a custom channel: same ID, number and rules, nothing else.
       const key = old.id.value.slice(old.id.value.indexOf(":") + 1);
+      // A retired recipe (catalog 9, #995) leaves as a custom channel: same ID, number and rules, nothing else.
       if (
         old.source.kind === "starter" &&
         StarterCatalog.retiredKeys.has(key)
       ) {
+        expect({ id: old.id.value, n: channelNumber(now) }).toEqual({
+          id: old.id.value,
+          n: channelNumber(old),
+        });
         expect(now.source).toEqual(customSource(old.source.rules));
         // The kids-only hold is read from the ID's key, so it survives (#1044).
         expect(isKidChannel(now)).toBe(isKidChannel(old));
@@ -456,6 +459,14 @@ describe("LineupPlanner migration", () => {
         retiredSeen.add(key);
         continue;
       }
+      // The others take the catalog's number (a recipe's, or the leftovers channel's).
+      const expected =
+        StarterCatalog.recipe(key)?.number ??
+        StarterCatalog.leftovers.find((l) => l.key === key)?.number;
+      expect({ id: old.id.value, n: channelNumber(now) }).toEqual({
+        id: old.id.value,
+        n: expected,
+      });
       if (old.source.kind !== "starter") continue;
       const source = old.source;
       expect(starterOf(now).rules.seed).toBe(source.rules.seed);

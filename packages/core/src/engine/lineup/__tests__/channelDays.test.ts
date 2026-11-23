@@ -293,7 +293,19 @@ describe("Ceilings", () => {
   });
 
   // A deliberate divergence from the reference (#221, #222): before catalog 8 a custom channel numbered 34 to 99 was a kid
-  // channel by number. The port stores none, but one in that range is still held to PG until CatalogRenumbering ports.
+  // channel by number. CatalogRenumbering moves one at catalog 8; one that could not move, or that the planner made later,
+  // is still held to PG here.
+  // The early `isKidChannel` return of `isPgCapped` is not redundant: a custom channel in the Kids band (1 to 33) is capped by
+  // it alone (it is not in 34 to 99, and not a starter).
+  it("holdsACustomChannelInTheKidsBandToPgByItsNumber", () => {
+    for (const n of [1, 20, 33]) {
+      expect({
+        n,
+        ceiling: ceilings.of(custom(`custom:${n}`, n, rules("Comedy", "R"))),
+      }).toEqual({ n, ceiling: "PG" });
+    }
+  });
+
   it("holdsACustomChannelNumberedWhereTheKidsBandWasToPg", () => {
     for (const n of [34, 50, 99]) {
       expect({

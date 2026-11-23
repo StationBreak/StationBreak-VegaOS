@@ -47,7 +47,7 @@ import {
  * NEVER-REUSE WAIVER (owner-approved, pre-release only): the rule above, a shipped key or number never changes and is
  * never reused, is waived once, for the renumbering of version 8 ("bypass the veto, this is a pre release change", owner,
  * 2026-11-19). The waiver covers only this move; the rule resumes after v1 and applies to version 8's numbers as shipped.
- * An installed lineup takes the new numbers at the next refresh (the renumbering is a separate port step); the frozen
+ * An installed lineup takes the new numbers at the next refresh (`catalogRenumbering.ts`, #222); the frozen
  * manifests V1 to V7 stay as they were and `catalogManifest.test.ts` names the waived keys.
  *
  * Version 9 (three merges, #995): Lights Out folds into Little Farm, Tall Tales Club into Backyard Fort and Haunted House
@@ -72,25 +72,25 @@ import {
  * keep their keys, recipes and marks. Snowglobe (Kids 20) and Spooky Sleepover (Family 45) stay in place and take the same
  * gating. A seasonal recipe's pool is empty out of season, so the planner shelves it (reason empty) and switches it on
  * again by itself when the window opens. A viewer's own number and choice are kept. No rules format or hold version
- * changes. An installed lineup's two holiday channels take their new numbers through the renumbering step, which is not
- * ported here (issue #222).
+ * changes. An installed lineup's two holiday channels take their new numbers through the renumbering step
+ * (`catalogRenumbering.ts`, #222).
  *
  * Version 13 (#1000): Oddly Funny (key `satire-desk`) moves from 528 in Premium to 190 in General, with a tagline that
  * matches its filter. Key, name, sources and filter are unchanged, so its fingerprint is too. The old number (528) is
  * retired and never reused: a named per-key waiver of the rule, owner-approved and pre-release as at versions 8 and 12
  * (`NUMBERS_WAIVED_AT_13`, ADR-0030). One Season Only already has its Mini-Series genre and no in-order promise (catalog
  * 7), so it is unchanged. No rules format or hold version changes. An installed lineup's Oddly Funny takes its new number
- * through the renumbering step, which is not ported here (issue #222).
+ * through the renumbering step (`catalogRenumbering.ts`, #222).
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
 const VERSION = 13;
 
-/** The catalog that moved the young bands: a lineup from before it has its numbers moved (`CatalogRenumbering`). */
+/** The catalog that moved the young bands: a lineup from before it has its numbers moved (`catalogRenumbering.ts`). */
 const YOUNG_BANDS_VERSION = 8;
 
-/** The catalog that switched on the seasonal band. Reserved for the deferred `CatalogRenumbering` (issue #222): nothing reads it yet. */
+/** The catalog that switched on the seasonal band: a lineup from before it has the two holiday channels moved (`catalogRenumbering.ts`). */
 const SEASONAL_VERSION = 12;
 
 /** The catalog that moved Oddly Funny to General: a lineup from before it has that one channel moved. */
