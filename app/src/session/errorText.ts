@@ -35,7 +35,8 @@ const TEXT: Record<MediaServerErrorKind, string> = {
     "This server does not use encryption, so what you send would travel unprotected. Choose the button without encryption to go on, or enter an https address.",
   SessionExpired: "Your session has ended. Sign in again.",
   ServerMismatch: "That is not the server this session was made for.",
-  QuickConnectDisabled: "Quick Connect is switched off on this server.",
+  QuickConnectDisabled:
+    "Quick Connect is turned off on this server. Sign in with your username and password instead.",
   ServerError: "The server had a problem. Try again in a moment.",
   InvalidAddress: "That is not a valid server address.",
   NotFound: "The server does not have what was asked for.",

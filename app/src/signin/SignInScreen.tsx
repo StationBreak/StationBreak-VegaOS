@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type DebugPreset, presetRefill } from "./debugPreset";
 import { trace } from "../debugTrace";
 
@@ -29,6 +29,7 @@ import {
   confirmationToSend,
   needsPasswordAgain,
   PASSWORD_AGAIN,
+  passwordFormShown,
   settle,
   type PendingYes,
 } from "./attempt";
@@ -63,6 +64,8 @@ export interface SignInScreenProps {
    * password again when the plain-http yes is asked for, so a device test needs no typing. It never presses anything.
    */
   readonly preset?: DebugPreset | null;
+  /** The clock the "not encrypted" press window is measured on (tests pass a fake). Default: [monotonicMs]. */
+  readonly now?: () => number;
   /**
    * The last signed-in server's address, filled into the field (the Fire app opens sign-in with its stored server). Read on
    * MOUNT only: a later change of this prop does not touch what the viewer has typed.
@@ -70,6 +73,57 @@ export interface SignInScreenProps {
   readonly initialAddress?: string | null;
   /** One line shown above the form: why the stored session was refused at launch. */
   readonly notice?: string | null;
+}
+
+/**
+ * How long after the "not encrypted" question appears a press of the relabelled button is ignored. The button the viewer just
+ * pressed turns into "...without encryption" in the same place, so a remote double-tap or a key held down would give the yes
+ * before the notice could be read.
+ */
+export const YES_ARM_MS = 750;
+
+/**
+ * Milliseconds from `performance.now()` where it exists, else `Date.now()`. What React Native's own setup does (read in
+ * `react-native` 0.83, `Libraries/Core/setUpPerformance.js` and `src/private/webapis/performance/internals/Utilities.js`):
+ * `performance.now` is the native `NativePerformance.now` when that module exists, else `global.nativePerformanceNow`, else
+ * `Date.now`. So having `performance.now` does NOT prove a clock that cannot jump; whether it is one on a Vega stick is not
+ * measured (a pending stick check). A difference that comes out negative is never read as "open" (see `yesStillArming`); a
+ * FORWARD jump of a wall-clock fallback cannot be detected and is a documented residual.
+ */
+export function monotonicMs(): number {
+  const p = (globalThis as { performance?: { now?: () => number } })
+    .performance;
+  return typeof p?.now === "function" ? p.now() : Date.now();
+}
+
+/** The press window of one "not encrypted" question: `forPending` is the question it belongs to, `at` when it was shown or last pressed. */
+export interface YesStamp {
+  readonly forPending: PendingYes | null;
+  readonly at: number;
+}
+
+/**
+ * Whether a press of the relabelled button is still inside the window of `question`, and the stamp to keep. Never open when
+ * there is no question, or when the stamp belongs to another question (or none): that is ARMING, and it takes this question's
+ * stamp. An ignored press restarts the window. A press that gets through uses the yes up: the stamp is cleared, so a second
+ * press before the state change commits (a key repeat) is arming, and the yes counts once. RESIDUAL, comment only: a handler
+ * from a render held uncommitted for longer than the window could still see an old stamp for its own question.
+ */
+export function yesGate(
+  stamp: YesStamp,
+  question: PendingYes | null,
+  t: number,
+): { arming: boolean; stamp: YesStamp } {
+  if (question === null) return { arming: true, stamp };
+  if (stamp.forPending !== question) {
+    return { arming: true, stamp: { forPending: question, at: t } };
+  }
+  const quiet = t - stamp.at;
+  // The clock went backwards: the window starts again, it is never read as open.
+  if (quiet < 0 || quiet < YES_ARM_MS) {
+    return { arming: true, stamp: { forPending: question, at: t } };
+  }
+  return { arming: false, stamp: { forPending: null, at: t } };
 }
 
 export const SignInScreen = ({
@@ -80,6 +134,7 @@ export const SignInScreen = ({
   preset = null,
   initialAddress = null,
   notice = null,
+  now = monotonicMs,
 }: SignInScreenProps) => {
   const [address, setAddress] = useState(
     preset?.address ?? initialAddress ?? "",
@@ -88,7 +143,31 @@ export const SignInScreen = ({
   const [password, setPassword] = useState(preset?.password ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingYes | null>(null);
+  const [pending, setPendingState] = useState<PendingYes | null>(null);
+  // The press window of the "not encrypted" question, per QUESTION: `forPending` is the question the stamp belongs to, `at` is
+  // when it was shown or last pressed through. A press of the relabelled button needs `YES_ARM_MS` of quiet after `at`, and
+  // every ignored press restarts it, so a held key never reaches the yes. A question with NO stamp of its own (the update
+  // landed but the stamp has not, or an older question's stamp is still there) is ARMING, never open.
+  const yesStamp = useRef<YesStamp>({ forPending: null, at: 0 });
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  const setPending = (next: PendingYes | null) => {
+    // Stamped here, synchronously with the state that shows the question, not later in an effect.
+    if (next !== null)
+      yesStamp.current = { forPending: next, at: nowRef.current() };
+    setPendingState(next);
+  };
+  // Re-stamped when the question has committed to the screen (only ever later, never earlier).
+  useLayoutEffect(() => {
+    if (pending !== null) {
+      yesStamp.current = { forPending: pending, at: nowRef.current() };
+    }
+  }, [pending]);
+  const yesStillArming = (question: PendingYes | null): boolean => {
+    const gate = yesGate(yesStamp.current, question, nowRef.current());
+    yesStamp.current = gate.stamp;
+    return gate.arming;
+  };
   const addressNow = useRef(address);
   addressNow.current = address;
   const mounted = useRef(true);
@@ -100,7 +179,16 @@ export const SignInScreen = ({
   }, []);
   const [quick, setQuick] = useState<QuickConnectView | null>(null);
   const quickRun = useRef<QuickConnectRun | null>(null);
+  // Quick Connect is the primary way in (no on-screen keyboard on the stick): the typed form is folded away until asked for.
+  const [formAsked, setFormAsked] = useState(false);
+  const [quickDisabled, setQuickDisabled] = useState(false);
   const available = availability(address);
+  const formShown = passwordFormShown({
+    passwordAvailable: available.password,
+    quickConnectAvailable: available.quickConnect,
+    asked: formAsked,
+    quickConnectDisabled: quickDisabled,
+  });
   const yes = confirmationToSend(address, pending);
 
   const stopQuickConnect = () => {
@@ -115,10 +203,12 @@ export const SignInScreen = ({
     if (quickRun.current !== null) return;
     // The yes, if one was asked for this very address text, goes with this attempt and is not kept.
     const sayYes = confirmationToSend(address, pending);
+    // No password stays typed beside a Quick Connect press, ignored or not.
+    setPassword("");
+    if (sayYes !== undefined && yesStillArming(pending)) return;
     setError(null);
     // And no password confirmation stays armed beside it.
     setPending(null);
-    setPassword("");
     trace("quickconnect:start");
     const typed = address;
     const run = onQuickConnect(
@@ -129,6 +219,7 @@ export const SignInScreen = ({
         if (view.kind === "Ended") {
           quickRun.current = null;
           setError(view.message);
+          if (view.disabled === true) setQuickDisabled(true);
           // Over plain http the next press is the user's yes, for this address text only.
           setPending(
             view.cleartext === undefined
@@ -143,7 +234,9 @@ export const SignInScreen = ({
   };
 
   const submit = async () => {
-    if (busy) return;
+    // The typed form is folded away until asked for: nothing signs in with it while it is hidden.
+    if (busy || !formShown) return;
+    if (yes !== undefined && yesStillArming(pending)) return;
     // One sign-in path at a time: a Quick Connect still waiting is stopped, not left polling.
     stopQuickConnect();
     // The password was dropped when the yes was asked for; it is typed again with the yes.
@@ -206,6 +299,7 @@ export const SignInScreen = ({
     setAddress(text);
     setPending(null);
     setPassword("");
+    setQuickDisabled(false);
   };
 
   return (
@@ -222,25 +316,25 @@ export const SignInScreen = ({
         label="Server address"
         value={address}
         onChangeText={changeAddress}
-        placeholder="https://jellyfin.example or 192.0.2.20:8096"
+        placeholder="For example, 192.168.1.20:8096 or media.example.com"
         preferred
         keyboardType="url"
         editable={!busy}
       />
-      {available.password && (
+      {formShown && (
         <>
           <Field
-            label="User name"
+            label="Username"
             value={username}
             onChangeText={setUsername}
-            placeholder="User name"
+            placeholder="Your username"
             editable={!busy}
           />
           <Field
             label="Password"
             value={password}
             onChangeText={setPassword}
-            placeholder="Password"
+            placeholder="Your password"
             secure
             editable={!busy}
           />
@@ -252,12 +346,12 @@ export const SignInScreen = ({
       {quick !== null && quick.kind === "Code" && (
         <Text style={styles.text} aria-live="polite">
           {quick.code === ""
-            ? "Contacting the server..."
-            : `Your code is ${quick.code}. On a signed-in device, open Quick Connect in Jellyfin and enter it.`}
+            ? "Getting a code…"
+            : `Sign in with Quick Connect. On another device signed in to this server, open Quick Connect in its settings and enter this code: ${quick.code}. Waiting for approval…`}
         </Text>
       )}
       {yes !== undefined && (
-        <Text style={styles.text} aria-live="polite">
+        <Text style={styles.text} aria-live="assertive">
           Not encrypted: what you send to {yes.label} would travel unprotected,
           your password or a Quick Connect approval included. To go on, choose
           Quick Connect without encryption, or type your password again and
@@ -268,23 +362,8 @@ export const SignInScreen = ({
         {error ?? " "}
       </Text>
       <View style={styles.buttons}>
-        {available.password && (
-          <Button
-            label={
-              busy
-                ? "Signing in..."
-                : yes !== undefined
-                  ? "Sign in without encryption"
-                  : "Sign in"
-            }
-            hint="Signs in to the server"
-            onPress={() => {
-              submit().catch(() => undefined);
-            }}
-          />
-        )}
         {available.quickConnect &&
-          (quick === null ? (
+          (quick === null || quick.kind === "Ended" ? (
             <Button
               label={
                 yes !== undefined
@@ -296,11 +375,33 @@ export const SignInScreen = ({
             />
           ) : (
             <Button
-              label="Cancel Quick Connect"
+              label="Cancel"
               hint="Stops waiting for approval"
               onPress={stopQuickConnect}
             />
           ))}
+        {available.password && !formShown && (
+          <Button
+            label="Use username and password"
+            hint="Shows the username and password fields"
+            onPress={() => setFormAsked(true)}
+          />
+        )}
+        {formShown && (
+          <Button
+            label={
+              busy
+                ? "Signing in…"
+                : yes !== undefined
+                  ? "Sign in without encryption"
+                  : "Sign in"
+            }
+            hint="Signs in to the server"
+            onPress={() => {
+              submit().catch(() => undefined);
+            }}
+          />
+        )}
         <Button
           label="Use demo data"
           hint="Shows a made-up library, with no server"

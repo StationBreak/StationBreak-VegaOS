@@ -3,7 +3,12 @@ import type {
   CleartextPending,
   SignInOutcome,
 } from "../session/sessionService";
-import { confirmationToSend, needsPasswordAgain, settle } from "./attempt";
+import {
+  confirmationToSend,
+  needsPasswordAgain,
+  passwordFormShown,
+  settle,
+} from "./attempt";
 
 const PENDING: CleartextPending = {
   address: serverAddress("Http", "media.example", 8096),
@@ -85,5 +90,48 @@ describe("the password is never kept in what the screen holds after an attempt",
     const threw = settle(typed, typed, null);
     expect(threw.pending).toBeNull();
     expect(threw.error).toMatch(/^[A-Z].*\.$/);
+  });
+});
+
+describe("passwordFormShown: Quick Connect is primary, the typed form is the fallback", () => {
+  const base = {
+    passwordAvailable: true,
+    quickConnectAvailable: true,
+    asked: false,
+    quickConnectDisabled: false,
+  };
+
+  it("is folded away while Quick Connect is offered and nothing asked for it", () => {
+    expect(passwordFormShown(base)).toBe(false);
+  });
+
+  it("opens when the viewer asks", () => {
+    expect(passwordFormShown({ ...base, asked: true })).toBe(true);
+  });
+
+  it("opens by itself when Quick Connect is not offered for the address, or the server has it switched off", () => {
+    expect(passwordFormShown({ ...base, quickConnectAvailable: false })).toBe(
+      true,
+    );
+    expect(passwordFormShown({ ...base, quickConnectDisabled: true })).toBe(
+      true,
+    );
+  });
+
+  it("is never shown when the client does not allow a password sign-in, whatever else is true", () => {
+    for (const asked of [false, true]) {
+      for (const quickConnectAvailable of [false, true]) {
+        for (const quickConnectDisabled of [false, true]) {
+          expect(
+            passwordFormShown({
+              passwordAvailable: false,
+              quickConnectAvailable,
+              asked,
+              quickConnectDisabled,
+            }),
+          ).toBe(false);
+        }
+      }
+    }
   });
 });

@@ -138,6 +138,8 @@ export type QuickConnectView =
       readonly needsCleartextConfirmation: boolean;
       /** Present when `needsCleartextConfirmation`: what the yes would be for. Hand it back as `cleartextConfirmation`. */
       readonly cleartext?: CleartextPending;
+      /** True when the server has Quick Connect switched off: the screen then opens the username and password form. */
+      readonly disabled?: true;
     };
 
 /** A running Quick Connect attempt: `cancel` stops it at once; `finished` settles when it has ended. */
@@ -148,6 +150,13 @@ export interface QuickConnectRun {
 
 /** How long a sign-in waits for the server address to be written (a convenience) before holding its session regardless. */
 const REMEMBER_TIMEOUT_MS = 2_000;
+/** The Fire app's Quick Connect outcome copy (`quick_connect_expired`, `quick_connect_denied`). */
+const QUICK_CONNECT_EXPIRED =
+  "The code ran out of time before it was approved. Choose Quick Connect to get a new one.";
+const QUICK_CONNECT_DENIED =
+  "The sign-in was declined on the other device. Choose Quick Connect to get a new code.";
+/** Quick Connect is off and no typed sign-in is offered, or the answer came over plain http (so the text must not point to one). */
+const QUICK_CONNECT_OFF = "Quick Connect is turned off on this server.";
 const ENTER_ADDRESS = "Enter the server address.";
 const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";
@@ -296,11 +305,13 @@ export class SessionService {
     const ended = (
       message: string,
       cleartext?: CleartextPending,
+      disabled = false,
     ): QuickConnectView => ({
       kind: "Ended",
       message,
       needsCleartextConfirmation: cleartext !== undefined,
       ...(cleartext === undefined ? {} : { cleartext }),
+      ...(disabled ? { disabled: true as const } : {}),
     });
     const run = async (): Promise<void> => {
       // Never call `onView` before the caller has the run in hand.
@@ -378,18 +389,24 @@ export class SessionService {
             emit({ kind: "SignedIn" });
             return;
           case "Expired":
-            emit(ended("That code expired. Start Quick Connect again."));
+            emit(ended(QUICK_CONNECT_EXPIRED));
             return;
           case "Denied":
-            emit(ended("The server did not approve that code."));
+            emit(ended(QUICK_CONNECT_DENIED));
             return;
           case "Failed":
             emit(
               ended(
-                errorText(state.error),
+                // Over plain http that answer is unauthenticated: it must not steer the viewer to a password form.
+                state.error.kind === "QuickConnectDisabled" &&
+                  (address.scheme === "Http" ||
+                    !this.server.signInAllowed(address, "password"))
+                  ? QUICK_CONNECT_OFF
+                  : errorText(state.error),
                 state.error.kind === "CleartextNotConfirmed"
                   ? pendingFor(address)
                   : undefined,
+                state.error.kind === "QuickConnectDisabled",
               ),
             );
             return;
