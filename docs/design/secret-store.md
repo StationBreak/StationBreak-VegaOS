@@ -617,3 +617,7 @@ was revoked as `previous` when a sign-in replaced it (so the server refuses it a
    never stored); the crypto-file backend is NOT used for those, and the existing leftover handling applies.
 4. **The orphan path is unchanged:** a leftover found beside a different keystore session is revoked (started, not awaited)
    and then deleted.
+
+A record that parses but cannot be opened (the store's load fails and the repository knows nothing of it) is wiped by a sign-out,
+but nothing could revoke its token, so `SessionRepository.clear()` reports `cleared: false` (incomplete) that once; the next
+sign-out finds the store empty and is complete. A clear that can revoke the session it knows is complete.

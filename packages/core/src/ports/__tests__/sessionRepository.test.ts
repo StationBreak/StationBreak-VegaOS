@@ -426,6 +426,27 @@ describe("SessionRepository", () => {
       expect(previous?.token.equals(new AccessToken(TOKEN))).toBe(true);
     });
 
+    test("a clear whose read fails and that knows nothing wipes the record but reports itself incomplete, once", async () => {
+      await repository.save(makeSession(), yes);
+      const fresh = new SessionRepository(store, server);
+      // Never read here, and the store cannot open what it holds: the record is wiped, and nothing could be revoked.
+      store.failLoad = true;
+      const first = await fresh.clear();
+      expect(first.previous).toBeNull();
+      expect(first.cleared).toBe(false);
+      expect(store.snapshot().has(KEY)).toBe(false);
+      store.failLoad = false;
+      expect(await fresh.clear()).toEqual({ previous: null, cleared: true });
+    });
+
+    test("a clear whose read fails but that knows the session is complete: it is revoked from what is known", async () => {
+      await repository.save(makeSession(), yes);
+      store.failLoad = true;
+      const result = await repository.clear();
+      expect(result.cleared).toBe(true);
+      expect(result.previous).not.toBeNull();
+    });
+
     test("a clear whose read fails returns the session the restore loaded", async () => {
       await repository.save(makeSession(), yes);
       const fresh = new SessionRepository(store, server);
