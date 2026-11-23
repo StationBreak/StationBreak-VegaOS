@@ -458,22 +458,43 @@ describe("filePortOf", () => {
   });
 });
 
+// The two packages are real dependencies, so they are mocked WITHOUT `{ virtual: true }`. A virtual mock is registered under
+// an id of its own, but jest-resolve caches a module's id by (requiring file, name) for the whole worker, across test files:
+// if an earlier file in the same worker had already required the real package from `keplerCryptoPorts.ts`, the cached id
+// was the real path, the virtual mock was never consulted, and the real package (which throws without its native part) was
+// loaded: "gives both ports" failed in about one full run in ten. A non-virtual mock is registered under the resolved path,
+// the same id whoever asks first.
 describe("findCryptoPorts", () => {
   afterEach(() => jest.resetModules());
 
+  it("a mock registered after the real package was already required here is still the one used", () => {
+    // The real package, required first (as an earlier test file in the same worker may have): no native part, so null.
+    const first = require("./keplerCryptoPorts") as {
+      findCryptoPorts: typeof findCryptoPorts;
+    };
+    expect(first.findCryptoPorts()).toBeNull();
+    jest.resetModules();
+    jest.doMock("@amazon-devices/keplercrypto", () => ({
+      Crypto: class {},
+      SymmetricAlgorithm: { AES256: "Aes256" },
+      KeyPurpose: { ENCRYPT: "E", DECRYPT: "D" },
+    }));
+    jest.doMock("@amazon-devices/kepler-file-system", () => ({
+      KeplerFileSystem: { exists: jest.fn() },
+    }));
+    const second = require("./keplerCryptoPorts") as {
+      findCryptoPorts: typeof findCryptoPorts;
+    };
+    expect(second.findCryptoPorts()).not.toBeNull();
+  });
+
   it("is null when keplercrypto cannot be loaded, and never throws", () => {
-    jest.doMock(
-      "@amazon-devices/keplercrypto",
-      () => {
-        throw new Error("no native part");
-      },
-      { virtual: true },
-    );
-    jest.doMock(
-      "@amazon-devices/kepler-file-system",
-      () => ({ KeplerFileSystem: {} }),
-      { virtual: true },
-    );
+    jest.doMock("@amazon-devices/keplercrypto", () => {
+      throw new Error("no native part");
+    });
+    jest.doMock("@amazon-devices/kepler-file-system", () => ({
+      KeplerFileSystem: {},
+    }));
     const { findCryptoPorts: find } = require("./keplerCryptoPorts") as {
       findCryptoPorts: typeof findCryptoPorts;
     };
@@ -481,14 +502,12 @@ describe("findCryptoPorts", () => {
   });
 
   it("is null when the file system module is missing, or has no KeplerFileSystem", () => {
-    jest.doMock(
-      "@amazon-devices/keplercrypto",
-      () => ({ Crypto: class {}, SymmetricAlgorithm: {}, KeyPurpose: {} }),
-      { virtual: true },
-    );
-    jest.doMock("@amazon-devices/kepler-file-system", () => ({}), {
-      virtual: true,
-    });
+    jest.doMock("@amazon-devices/keplercrypto", () => ({
+      Crypto: class {},
+      SymmetricAlgorithm: {},
+      KeyPurpose: {},
+    }));
+    jest.doMock("@amazon-devices/kepler-file-system", () => ({}));
     const { findCryptoPorts: find } = require("./keplerCryptoPorts") as {
       findCryptoPorts: typeof findCryptoPorts;
     };
@@ -496,20 +515,14 @@ describe("findCryptoPorts", () => {
   });
 
   it("gives both ports when both load", () => {
-    jest.doMock(
-      "@amazon-devices/keplercrypto",
-      () => ({
-        Crypto: class {},
-        SymmetricAlgorithm: { AES256: "Aes256" },
-        KeyPurpose: { ENCRYPT: "E", DECRYPT: "D" },
-      }),
-      { virtual: true },
-    );
-    jest.doMock(
-      "@amazon-devices/kepler-file-system",
-      () => ({ KeplerFileSystem: { exists: jest.fn() } }),
-      { virtual: true },
-    );
+    jest.doMock("@amazon-devices/keplercrypto", () => ({
+      Crypto: class {},
+      SymmetricAlgorithm: { AES256: "Aes256" },
+      KeyPurpose: { ENCRYPT: "E", DECRYPT: "D" },
+    }));
+    jest.doMock("@amazon-devices/kepler-file-system", () => ({
+      KeplerFileSystem: { exists: jest.fn() },
+    }));
     const { findCryptoPorts: find } = require("./keplerCryptoPorts") as {
       findCryptoPorts: typeof findCryptoPorts;
     };
