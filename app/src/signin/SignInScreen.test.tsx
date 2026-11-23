@@ -53,6 +53,8 @@ function press(tree: ReactTestRenderer, label: string) {
 
 function mount(
   options: {
+    initialAddress?: string | null;
+    notice?: string | null;
     availability?: (typed: string) => SignInAvailability;
     onQuickConnect?: (
       input: { address: string },
@@ -67,6 +69,8 @@ function mount(
         onSignIn={() => Promise.resolve({ ok: true })}
         onDemo={() => undefined}
         availability={options.availability ?? (() => BOTH)}
+        initialAddress={options.initialAddress}
+        notice={options.notice}
         onQuickConnect={
           options.onQuickConnect ??
           (() => ({ cancel: () => undefined, finished: Promise.resolve() }))
@@ -204,5 +208,41 @@ describe("the sign-in screen on Vega", () => {
       }),
     );
     expect(labels(tree, "button")[0]).toBe("Quick Connect without encryption");
+  });
+
+  // Together with the persistent login (#273): the address is remembered, the refusal is said once, and Quick Connect is
+  // still the first way in.
+  it("opens after a launch with the remembered address, the refusal line, and Quick Connect first", () => {
+    const tree = mount({
+      initialAddress: "https://media.example",
+      notice: "The server no longer accepts this sign-in.",
+    });
+    const field = tree.root.find(
+      (n) =>
+        n.props["aria-label"] === "Server address" &&
+        n.props.value !== undefined,
+    );
+    expect(field.props.value).toBe("https://media.example");
+    expect(JSON.stringify(tree.toJSON())).toContain(
+      "The server no longer accepts this sign-in.",
+    );
+    expect(labels(tree, "button")).toEqual([
+      "Quick Connect",
+      "Use username and password",
+      "Use demo data",
+    ]);
+    expect(labels(tree, "field")).toEqual(["Server address"]);
+  });
+
+  it("a remembered address with no Quick Connect for it still opens the typed form at once", () => {
+    const tree = mount({
+      initialAddress: "192.168.1.20:8096",
+      availability: () => ({ ...BOTH, quickConnect: false }),
+    });
+    expect(labels(tree, "field")).toEqual([
+      "Server address",
+      "Username",
+      "Password",
+    ]);
   });
 });

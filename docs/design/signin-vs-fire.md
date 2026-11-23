@@ -42,3 +42,14 @@ username and password fields are folded away until "Use username and password" i
 
 Not built, for the UI sessions: the Show/Hide password toggle, Back cancelling Quick Connect, the "Test / Found {name} /
 Continue" address step, the cleartext dialog, the remote-app tip, the large-type code, step headings, and all styling.
+
+## Together with persistent login (#273)
+
+Sign-in opens after a launch with the last server's address in the field and, after a refused session, one line why (Fire's
+`error_session_expired_message` and `error_server_mismatch_message`). Change server on the "Can't connect to your server" screen
+opens the same screen with the address still filled in (as Fire does). Quick Connect stays the first way in on all of these.
+
+**Calls made (reversible):** Quick Connect first is a deliberate difference from Fire, which shows Username and Password
+first and Quick Connect second, decided by Phil because the stick has no on-screen keyboard. The revert is the conditional
+`passwordFormShown` in `app/src/signin/attempt.ts` (make it return `input.passwordAvailable`, so the form is shown at once) plus
+moving the Sign in button above Quick Connect in `SignInScreen.tsx` (one block).
