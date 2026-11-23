@@ -1,4 +1,4 @@
-# react-native-tscodegen-types@0.66.0: what it is and why it is in the lockfile (#60, crew:security on #261)
+# react-native-tscodegen-types@0.66.0: what it is and why it is in the lockfile (#60)
 
 Adding `@amazon-devices/keplercrypto` 2.1.4 puts `react-native-tscodegen-types@0.66.0` in `app/package-lock.json`: keplercrypto
 lists it as a dependency. npm marks that version deprecated ("Package no longer supported. Contact Support at
@@ -21,6 +21,18 @@ scripts and installs nothing) into a new empty directory and reading it:
   keplercrypto's `dist` names it (a search of each found no match); keplercrypto's TypeScript uses its own declarations. A
   bundle includes only what is imported, so it is not in the app. Were something to import it, `index.js` would load the app's
   React Native, not a second copy.
+
+**Updating the pins (the procedure).** `app/src/lockPins.test.ts` fails when keplercrypto, `@amazon-devices/kepler-file-system` or
+this package changes version or integrity in `app/package-lock.json`. To update on purpose: (1) take the new version into a
+new empty directory with `npm pack <name>@<version> --ignore-scripts` (nothing is installed or run), unpack it, and redo the
+checks above (scripts, file list, dependencies, anything importing it); (2) confirm the lockfile integrity equals the
+tarball's own `sha512`; (3) change the version and hash in the test and in this note in the same commit; (4) if keplercrypto
+no longer depends on this package, remove the `overrides` entry and this note's package section.
+
+**Maturity.** `@amazon-devices/kepler-file-system` 0.0.9 is a very early version (the 0.0.x line, one file-system turbo module
+with no rename and no documented truncation behaviour). The backend leans on it for every save and load, so it is a maturity
+risk for this feature: a change in its behaviour is caught by the device checks and, at run time, by the read-back and open
+that a save does before it replaces anything, not by a version number.
 
 The deprecation text looks like npm's generic wording for a package that is no longer supported (likely; **not verified**
 with npm or the publisher, and it says nothing about this package's contents, which were read above). Revisit when

@@ -352,7 +352,7 @@ describe("CryptoFileSessionStore", () => {
     });
   });
 
-  // crew:security on #261: only a record that does not parse, or whose data does not authenticate, is wiped. Any other
+  // Only a record that does not parse, or whose data does not authenticate, is wiped. Any other
   // fault proves nothing about the record, so the call fails and the record stays.
   describe("a decrypt fault that is not an authentication failure wipes nothing", () => {
     it.each<[string, () => Promise<Uint8Array>]>([
@@ -423,7 +423,7 @@ describe("CryptoFileSessionStore", () => {
     });
   });
 
-  // crew:security on #261: the platform's output is checked, and a record is only trusted once it has been opened.
+  // The platform's output is checked, and a record is only trusted once it has been opened.
   describe("the sealed output is checked before anything replaces the old session", () => {
     it.each<[string, (plainLength: number) => Uint8Array]>([
       ["no tag (as long as the plaintext)", (n) => new Uint8Array(n)],

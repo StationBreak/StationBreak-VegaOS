@@ -32,6 +32,21 @@ const KEY = SessionRepository.SESSION_KEY;
 const VALUE = '{"token":"synthetic-token-0001"}';
 const A = `/data/${SESSION_STORAGE_KEY}.a`;
 const B = `/data/${SESSION_STORAGE_KEY}.b`;
+const TIMEOUT_MS = 1_000;
+type Ports = { crypto: FakeCrypto; files: FakeFiles } | null;
+
+/** A session store over `native` and `kv` with the crypto-file ports (null: none) and an orphan hook. */
+const storeOf = (
+  native: FakeNative | null,
+  kv: FakeKv,
+  found: Ports,
+  onOrphan?: (value: string) => Promise<void>,
+) =>
+  createSessionStore(native, kv, {
+    timeoutMs: TIMEOUT_MS,
+    cryptoFile: () => found,
+    onOrphan,
+  });
 
 class FakeKv implements KeyValueStore {
   readonly values = new Map<string, string>();
@@ -67,7 +82,7 @@ describe("which backend holds the session", () => {
     };
     const kv = new FakeKv();
     const { ports: p, files } = ports();
-    const store = createSessionStore(native, kv, 1000, p);
+    const store = storeOf(native, kv, p);
     expect((await store.save(KEY, VALUE)).kind).toBe("success");
     expect(hasRecord(files)).toBe(true);
     expect(kv.values.size).toBe(0);
@@ -83,7 +98,7 @@ describe("which backend holds the session", () => {
       Promise.reject(new Error("unavailable"));
     for (const native of [null, rejecting]) {
       const { ports: p, files } = ports();
-      const store = createSessionStore(native, new FakeKv(), 1000, p);
+      const store = storeOf(native, new FakeKv(), p);
       expect((await store.save(KEY, VALUE)).kind).toBe("success");
       expect(hasRecord(files)).toBe(true);
     }
@@ -127,7 +142,7 @@ describe("which backend holds the session", () => {
       set(native);
       const kv = new FakeKv();
       const { ports: p, files, crypto } = ports();
-      const store = createSessionStore(native, kv, 1000, p);
+      const store = storeOf(native, kv, p);
       expect((await store.save(KEY, VALUE)).kind).toBe("failure");
       expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
       // The record an earlier launch may have left is looked at (never wiped unread), but nothing is written or sealed.
@@ -142,7 +157,7 @@ describe("which backend holds the session", () => {
     const native = new FakeNative();
     const kv = new FakeKv();
     const { ports: p, files, crypto } = ports();
-    const store = createSessionStore(native, kv, 1000, p);
+    const store = storeOf(native, kv, p);
     expect((await store.save(KEY, VALUE)).kind).toBe("success");
     expect(native.sealCalls).toBe(1);
     expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(true);
@@ -150,7 +165,7 @@ describe("which backend holds the session", () => {
     expect(crypto.randomCalls).toBe(0);
   });
 
-  // crew:security on #261, passes two and three: a leftover is deleted only once it has been READ in this process, and a
+  // A leftover is deleted only once it has been READ in this process, and a
   // session in it that was not handed back (found beside a different one, or found only at delete time) is revoked first.
   describe("a crypto-file leftover is deleted only after it has been read, and revoked first when it was not handed back", () => {
     const stored = (token: string): string =>
@@ -190,7 +205,7 @@ describe("which backend holds the session", () => {
       l: Awaited<ReturnType<typeof leftover>>,
       native: FakeNative = new FakeNative(),
       kv: FakeKv = new FakeKv(),
-    ) => createSessionStore(native, kv, 1000, l.ports, l.hook);
+    ) => storeOf(native, kv, l.ports, l.hook);
 
     it("a load that finds nothing in the keystore hands the leftover back, moves it and deletes it: nothing to revoke here", async () => {
       const l = await leftover();
@@ -224,27 +239,27 @@ describe("which backend holds the session", () => {
       const kv = new FakeKv();
       const store = make(l, native, kv);
       // Put the same session in the keystore directly, leaving the leftover.
-      await new KeystoreSessionStore(new KeystoreCalls(native, 1000), kv).save(
-        KEY,
-        X,
-      );
+      await new KeystoreSessionStore(
+        new KeystoreCalls(native, TIMEOUT_MS),
+        kv,
+      ).save(KEY, X);
       expect(await store.load(KEY)).toEqual({ kind: "success", value: X });
       expect(l.orphans).toEqual([]);
       expect(hasRecord(l.files)).toBe(false);
     });
 
-    // crew:security, fourth pass: the revoke is started before the deletion and NOT awaited (a launch restore waits on the
+    // The revoke is started before the deletion and NOT awaited (a launch restore waits on the
     // repository's one chain), so a hook that never answers delays nothing.
     it("a hook that never answers does not delay the load or hold the deletion, and was started", async () => {
       const l = await leftover();
       const native = new FakeNative();
       const kv = new FakeKv();
-      await new KeystoreSessionStore(new KeystoreCalls(native, 1000), kv).save(
-        KEY,
-        Y,
-      );
+      await new KeystoreSessionStore(
+        new KeystoreCalls(native, TIMEOUT_MS),
+        kv,
+      ).save(KEY, Y);
       const started: string[] = [];
-      const store = createSessionStore(native, kv, 1000, l.ports, (value) => {
+      const store = storeOf(native, kv, l.ports, (value) => {
         started.push(value);
         return new Promise<void>(() => undefined);
       });
@@ -257,10 +272,9 @@ describe("which backend holds the session", () => {
       for (const act of ["save", "clear"] as const) {
         const l = await leftover();
         const started: string[] = [];
-        const store = createSessionStore(
+        const store = storeOf(
           new FakeNative(),
           new FakeKv(),
-          1000,
           l.ports,
           (value) => {
             started.push(value);
@@ -275,7 +289,7 @@ describe("which backend holds the session", () => {
       }
     });
 
-    // crew:security, fourth pass: a leftover that is the SAME session as the live one is never revoked (it would sign the
+    // A leftover that is the SAME session as the live one is never revoked (it would sign the
     // live session out), whichever path finds it.
     it("a save of the same session beside an unread leftover deletes it without revoking (a transient read failure earlier)", async () => {
       const l = await leftover(X);
@@ -295,10 +309,10 @@ describe("which backend holds the session", () => {
       const l = await leftover(X);
       const native = new FakeNative();
       const kv = new FakeKv();
-      await new KeystoreSessionStore(new KeystoreCalls(native, 1000), kv).save(
-        KEY,
-        X,
-      );
+      await new KeystoreSessionStore(
+        new KeystoreCalls(native, TIMEOUT_MS),
+        kv,
+      ).save(KEY, X);
       const store = make(l, native, kv);
       // A transient read failure at the load leaves the leftover unread.
       l.files.failRead.add(slot(l.files));
@@ -320,16 +334,10 @@ describe("which backend holds the session", () => {
         const native = new FakeNative();
         const kv = new FakeKv();
         await new KeystoreSessionStore(
-          new KeystoreCalls(native, 1000),
+          new KeystoreCalls(native, TIMEOUT_MS),
           kv,
         ).save(KEY, Y);
-        const store = createSessionStore(
-          native,
-          kv,
-          1000,
-          l.ports,
-          hook as () => Promise<void>,
-        );
+        const store = storeOf(native, kv, l.ports, hook as () => Promise<void>);
         expect(await store.load(KEY)).toEqual({ kind: "success", value: Y });
         expect(hasRecord(l.files)).toBe(false);
       }
@@ -393,10 +401,9 @@ describe("which backend holds the session", () => {
 
       const b = await leftover();
       const clean = new FakeFiles();
-      const cleanStore = createSessionStore(
+      const cleanStore = storeOf(
         new FakeNative(),
         new FakeKv(),
-        1000,
         { crypto: b.crypto, files: clean },
         b.hook,
       );
@@ -608,6 +615,95 @@ describe("which backend holds the session", () => {
     });
   });
 
+  describe("the crypto-file ports are looked for lazily", () => {
+    const unavailable = () => {
+      const n = new FakeNative();
+      n.availability = {
+        contract: KEYSTORE_CONTRACT_VERSION,
+        status: "unavailable",
+        level: "none",
+      };
+      return n;
+    };
+    const fresh = () => ports();
+
+    it("not at all while the probe fails, and at most once when decisions need them", async () => {
+      const failing = new FakeNative();
+      failing.override.available = () => Promise.reject(new Error("failed"));
+      const found = jest.fn(() => fresh().ports);
+      const a = createSessionStore(failing, new FakeKv(), {
+        timeoutMs: TIMEOUT_MS,
+        cryptoFile: found,
+      });
+      expect((await a.load(KEY)).kind).toBe("failure");
+      expect((await a.load(KEY)).kind).toBe("failure");
+      expect(found).not.toHaveBeenCalled();
+
+      const b = createSessionStore(unavailable(), new FakeKv(), {
+        timeoutMs: TIMEOUT_MS,
+        cryptoFile: found,
+      });
+      await b.save(KEY, VALUE);
+      await b.load(KEY);
+      await b.clear(KEY);
+      expect(found).toHaveBeenCalledTimes(1);
+
+      // A usable keystore needs them too (to look for a leftover): once.
+      const c = createSessionStore(new FakeNative(), new FakeKv(), {
+        timeoutMs: TIMEOUT_MS,
+        cryptoFile: found,
+      });
+      await c.load(KEY);
+      await c.save(KEY, VALUE);
+      expect(found).toHaveBeenCalledTimes(2);
+    });
+
+    it.each<[string, () => never | null]>([
+      [
+        "throws",
+        () => {
+          throw new Error("no native part");
+        },
+      ],
+      ["finds nothing", () => null],
+    ])(
+      "a lookup that %s loses the backend, not the store: the session is kept in memory only",
+      async (_name, find) => {
+        const store = createSessionStore(unavailable(), new FakeKv(), {
+          timeoutMs: TIMEOUT_MS,
+          cryptoFile: find,
+        });
+        expect((await store.save(KEY, VALUE)).kind).toBe("failure");
+        expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+      },
+    );
+
+    it("the app's wiring does not look for them at startup, only when the first decision needs them", async () => {
+      const find = jest.fn(() => null);
+      jest.resetModules();
+      jest.doMock("./keplerCryptoPorts", () => ({ findCryptoPorts: find }));
+      try {
+        const { createAppServices: create } = require("../composition") as {
+          createAppServices: typeof createAppServices;
+        };
+        const app = create({
+          kv: new FakeKv(),
+          native: unavailable(),
+          transport: new FakeJellyfin(),
+          debugBuild: false,
+        });
+        expect(find).not.toHaveBeenCalled();
+        await app.service.restore();
+        expect(find).toHaveBeenCalledTimes(1);
+        await app.service.restore();
+        expect(find).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.dontMock("./keplerCryptoPorts");
+        jest.resetModules();
+      }
+    });
+  });
+
   it("with no ports either, the session is kept nowhere, as before", async () => {
     const native = new FakeNative();
     native.availability = {
@@ -616,7 +712,7 @@ describe("which backend holds the session", () => {
       level: "none",
     };
     const kv = new FakeKv();
-    const store = createSessionStore(native, kv, 1000, null);
+    const store = storeOf(native, kv, null);
     expect((await store.save(KEY, VALUE)).kind).toBe("failure");
     expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
     expect(kv.values.size).toBe(0);
@@ -626,7 +722,7 @@ describe("which backend holds the session", () => {
     const native = new FakeNative();
     native.override.available = () => Promise.reject(new Error("failed"));
     const { ports: p, files } = ports();
-    const store = createSessionStore(native, new FakeKv(), 1000, p);
+    const store = storeOf(native, new FakeKv(), p);
     expect((await store.save(KEY, VALUE)).kind).toBe("failure");
     expect(files.log).toEqual([]);
   });
@@ -748,7 +844,7 @@ describe("the crypto-file backend through the app's wiring", () => {
     expect(crypto.randomCalls).toBe(0);
   });
 
-  // crew:security on #261: a session kept by a launch whose keystore was unavailable must not be stranded when a later
+  // A session kept by a launch whose keystore was unavailable must not be stranded when a later
   // launch's keystore works.
   describe("an earlier launch used the crypto-file backend and a later one has a usable keystore", () => {
     const usable = (

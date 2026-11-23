@@ -254,7 +254,8 @@ sign-in only, no credential through any agent**. One session, in this order:
 6. A sign-out revokes the token on the server and leaves no `.a`/`.b` file; a sign-out with the server unreachable still
    wipes them.
 7. An http server address (the cleartext yes) is signed in but nothing appears under `/data`.
-8. Record the times of one save and one load (they run at sign-in and at launch).
+8. Record the times of `available()` (the first call of every launch: it decides which backend is used), one save and one
+   load (they run at sign-in and at launch). They bear on `NATIVE_TIMEOUT_MS` and the restore deadline.
 
 ## Open: sequence mode with fragmented MP4 (#164 B3)
 

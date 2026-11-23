@@ -286,8 +286,29 @@ the only backend. The order is now: **the native keystore first; when it is abse
 `available()` says `unavailable` or rejects with `unavailable`: what the stick does), the crypto-file backend; when that
 cannot load either, the store that keeps nothing (§4).** Phil accepted this backend's threat model for a keystore that cannot
 be used, **not** for one that is present and refused: **another contract version, a software level (while
-`ACCEPT_SOFTWARE_KEYSTORE` is false) or an unknown level keep the session in memory only**, as before. A probe that *fails*
-(not "unavailable") still decides nothing and fails that call.
+`ACCEPT_SOFTWARE_KEYSTORE` is false) or an unknown level keep the session in memory only**, as before. The keystore is
+probed first on every launch, and nothing about the probe is cached (it is one cheap call; a cache could go stale).
+
+**A probe that times out or fails with an error that is not `unavailable` decides nothing.** That call fails, the next call
+probes again, and no backend is chosen meanwhile, so a module that hangs (or errors) **stalls the restore and persists
+nothing**: fail closed, as designed. The crypto-file backend is not tried instead, because "the keystore did not answer" is
+not "the keystore cannot be used". (The ports of the crypto-file backend are looked for only when a decision needs them, at
+most once; a probe that fails never loads keplercrypto.)
+
+**OWNER DECISION NEEDED (not accepted): the policy trade-off.** A keystore that is *unavailable* now gets this backend, whose
+key sits beside the blob; a keystore that is present but *refused* (a software level while `ACCEPT_SOFTWARE_KEYSTORE` is
+false, an unknown level, another contract version) keeps the session in memory only, which is stricter. A stick whose keystore
+is software-only therefore stores nothing, while a stick with none stores a session with its key beside it. Routing the
+refused cases to this backend as well would be simpler (it would remove the leftovers handling in `FallbackSessionStore`) and
+store more sessions, at the cost of accepting the weaker threat model for a keystore that does exist. Which way is the
+owner's call; the code follows what Phil accepted (unavailable only).
+
+**OPEN: a smaller migration design.** When a later launch uses another store than the one that kept the session, this
+document's leftovers rule (read before delete, revoke an orphan) covers it. A smaller design was considered after the
+reviews and **not built here**: hand the leftover to the repository as the session, move it into the new store, delete it,
+with no orphan path at all, and let a save that finds an unreadable leftover fail. It would drop `onOrphan`, `retireBeside`
+and the held-session check, at the price that a save can then fail where it succeeds today. It is open, filed as a follow-up,
+not rejected.
 
 **A later launch that does not use this backend** (the earlier one kept its session here): the store that launch uses takes
 over the leftover so it is not stranded. The rule (`keystore/leftovers.ts`): a leftover is deleted only after a read of it has
@@ -375,14 +396,10 @@ casual reads, not a hardware-backed store**.
 - *Residuals:* `writeStringToFile` is not documented to truncate an existing file, so a slot is removed before it is
   written; a platform that reports a remove it did not do would leave an old record (the load takes the higher sequence).
 
-**Device checks for this backend** (also in `docs/spikes/vega-device-checks.md`, synthetic server only, Quick Connect
-sign-in only; Phil's go): `new Crypto().getRandom(16)` returns 16 integers 0..255 and two launches give different bytes;
-`buildGenerated()` with `bits = 256` and `exportable = true` works and `exportRaw()` gives 32 bytes; the GCM builder's
-`ivSize` is 12, `additionalData` and a 128-bit `tagLength` are honoured, `encrypt` returns the ciphertext **with the tag
-appended** (the code assumes so and a wrong assumption fails closed at the first open), and a flipped byte throws at
-`decrypt`; `writeStringToFile` creates and replaces a file under `/data`, `exists` is false for a missing file and `readFileAsString` of
-it rejects; the sign-in survives an app restart and a sideloaded update (`/data` persists across package upgrades per the
-docs); a sign-out leaves no `.a` or `.b` file.
+**Device checks for this backend** are in one place, `docs/spikes/vega-device-checks.md` (the crypto-file session store):
+what the stick does for `getRandom`, key generation, the GCM builder (the tag convention is assumed, and a wrong assumption
+fails closed at the first save), the file system calls, a restart and a sideloaded update, a sign-out, an http address, and the
+time of `available()`, a save and a load.
 
 ## 5. The native module (PR B; its TS side is in PR A)
 

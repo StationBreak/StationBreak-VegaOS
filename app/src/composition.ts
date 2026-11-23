@@ -59,20 +59,19 @@ export function createAppServices(
   );
   const holder = new SessionHolder();
   const repository = new SessionRepository(
-    createSessionStore(
-      native,
-      kv,
-      undefined,
-      overrides.cryptoFile === undefined
-        ? findCryptoPorts()
-        : overrides.cryptoFile,
-      // A crypto-file session found beside another one is revoked before it is deleted (design §4b): the same two calls
-      // as `SessionService.revokeStored`. Best effort; the stored text and the token are never logged.
-      async (value) => {
+    createSessionStore(native, kv, {
+      // Looked for when the first decision needs them, not at startup (keystore/index.ts).
+      cryptoFile:
+        overrides.cryptoFile === undefined
+          ? findCryptoPorts
+          : () => overrides.cryptoFile ?? null,
+      // A crypto-file session found beside another one is revoked, then deleted (design §4b): the same two calls as
+      // `SessionService.revokeStored`. Best effort; the stored text and the token are never logged.
+      onOrphan: async (value) => {
         const stored = decodeStoredSession(value);
         if (stored !== null) await revokeStoredSession(media, stored);
       },
-    ),
+    }),
     media,
   );
   return {

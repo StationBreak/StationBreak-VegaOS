@@ -11,8 +11,9 @@ import {
 // `kepler-file-system`. Only the shape of the calls is tested off the device (cryptoPorts.test.ts, with fakes); what the
 // real turbo modules do is a device check (docs/spikes/vega-device-checks.md).
 //
-// Both packages are loaded on first use, in a try, and a failure to load either is "no ports": a package's JS can throw at
-// import on an OS that lacks its native part (#120), and that must lose this backend, not the app.
+// Both packages are loaded when `findCryptoPorts` runs, which `createSessionStore` does lazily: when its first decision needs
+// them (a probe that fails never asks), at most once. It runs in a try, and a failure to load either is "no ports": a
+// package's JS can throw at import on an OS that lacks its native part (#120), and that must lose this backend, not the app.
 //
 // Randomness comes ONLY from the `Crypto` instance's `getRandom` (not a module export: the module has none, which is what
 // the Nov 22 check looked for), validated byte by byte. There is no other source and no `Math.random`.

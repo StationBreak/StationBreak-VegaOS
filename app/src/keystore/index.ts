@@ -33,6 +33,18 @@ export interface CryptoFilePorts {
   readonly files: FilePort;
 }
 
+export interface SessionStoreOptions {
+  /** The longest a native call may take before it counts as failed (default `NATIVE_TIMEOUT_MS`). */
+  readonly timeoutMs?: number;
+  /**
+   * Finds the crypto-file backend's ports. Called lazily, at most once, and only when a decision needs them (so a probe that
+   * fails never loads keplercrypto); a thunk that throws or returns null means no crypto-file backend.
+   */
+  readonly cryptoFile?: () => CryptoFilePorts | null;
+  /** Revokes a crypto-file session found beside another one (design §4b); see `OrphanHook`. */
+  readonly onOrphan?: OrphanHook | null;
+}
+
 /**
  * Whether a software (REE) keystore may seal the session. FALSE until the owner decides (Phil; docs/design/secret-store.md
  * §4): only a TEE-backed keystore is used, and where only a software one is reported the session is NOT stored at all (it
@@ -200,18 +212,32 @@ class NativeStore implements SecretStore {
 export function createSessionStore(
   native: KeystoreNative | null,
   kv: KeyValueStore,
-  timeoutMs: number = NATIVE_TIMEOUT_MS,
-  cryptoFile: CryptoFilePorts | null = null,
-  onOrphan: OrphanHook | null = null,
+  options: SessionStoreOptions = {},
 ): SecretStore {
+  const { timeoutMs = NATIVE_TIMEOUT_MS, onOrphan = null } = options;
+  // The crypto-file ports are looked for when a decision first needs them, at most once, and a thunk that throws is no
+  // ports: a module that cannot load loses this backend, never the app. A probe that fails decides nothing and never asks.
+  let ports: CryptoFilePorts | null | undefined;
+  const cryptoFile = (): CryptoFilePorts | null => {
+    if (ports === undefined) {
+      try {
+        ports = options.cryptoFile?.() ?? null;
+      } catch {
+        ports = null;
+      }
+    }
+    return ports;
+  };
   // `legacy` is the key-value store whose old blob the backend removes when it is the one holding the session. As the
   // keystore's leftovers it must NOT be given: that blob is then the keystore's own.
   const cryptoFileStore = (
     legacy: KeyValueStore | null,
-  ): CryptoFileSessionStore | null =>
-    cryptoFile === null
+  ): CryptoFileSessionStore | null => {
+    const found = cryptoFile();
+    return found === null
       ? null
-      : new CryptoFileSessionStore(cryptoFile.crypto, cryptoFile.files, legacy);
+      : new CryptoFileSessionStore(found.crypto, found.files, legacy);
+  };
   // A crypto-file record an earlier launch left, seen from a launch that uses another store (never wiped unread).
   const leftovers = (): CryptoFileLeftovers | null => {
     const backend = cryptoFileStore(null);
