@@ -432,8 +432,12 @@ const KIDS_MAX_RATING = "PG";
 // A kid channel, or a Family channel that was kid-safe before catalog 8 (an ever-kid-safe key): held to PG always.
 //
 // Also a custom channel numbered 34 to 99: before catalog 8 that was the Kids band, so such a channel was a kid channel by
-// number. A deliberate divergence from the reference, narrowing only (#222): the port stores no custom channel today, and
-// this belt-and-braces line can be deleted when CatalogRenumbering ports and moves them.
+// number. A deliberate divergence from the reference, narrowing only (#222). `catalogRenumbering.ts` now moves such a custom
+// channel into 1 to 33 at the refresh that takes catalog 8, so this line is the belt and braces for what the move cannot do:
+// a full Kids band (the channel then stays where it is, and reads as a grown-up custom channel), a starter whose recipe left
+// the catalog and turned custom at 34 to 99 (the planner makes it, and a move only happens at catalog 8), and a lineup
+// that reaches the engine without a refresh. It stays; the early `isKidChannel` return above is NOT redundant (a custom
+// channel in 1 to 33 and the kids leftovers are not covered by the rest).
 function isPgCapped(channel: LineupChannel): boolean {
   if (isKidChannel(channel)) return true;
   const source = channel.source;

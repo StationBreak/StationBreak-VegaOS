@@ -17,14 +17,21 @@ const path = jest.requireActual<{
 }>("path");
 
 // Guard for issue #222. The app persists no lineup and never creates a custom channel, so nothing it stores can sit in
-// the number range that was the Kids band before catalog 8 (34 to 99). A custom channel or a stored lineup first needs
-// CatalogRenumbering (the reference's move of installed lineups onto the young-band numbers; the old Kids band 1 to 99
-// is Kids, Family and Teen now). This test fails the moment the app starts to create or store one, so that step is not
-// skipped by accident.
+// the number range that was the Kids band before catalog 8 (34 to 99). CatalogRenumbering (the reference's move of
+// installed lineups onto the young-band numbers; the old Kids band 1 to 99 is Kids, Family and Teen now) is ported
+// (packages/core/src/engine/lineup/catalogRenumbering.ts, run by the planner's refresh), but creating a custom channel or
+// storing a lineup is still not allowed: it needs the custom channel builder (#90) and the persistence decision (#232),
+// each with its own review. This test fails the moment the app starts to create or store one, so that is not done by
+// accident; the PR that does it lifts the matching check on purpose.
+//
+// WHAT IT DOES NOT SEE: it reads the app's own text only. The planner can make a custom channel with no banned name
+// anywhere in the app (a starter whose recipe left the catalog is turned custom by `lineupPlanner.refreshedChannel`); that
+// path is covered in the engine, where the channel lands on the PG ceiling (catalogRenumbering.test.ts), not here. It is a
+// tripwire against accidents, not a barrier.
 const WHY =
-  "Custom channels and stored lineups need CatalogRenumbering first (issue #222).";
+  "Custom channels and stored lineups are not allowed yet: they need the channel builder (#90) and the persistence decision (#232); CatalogRenumbering is ported (issue #222).";
 
-// The app's own source: no tests, no vendored code, no type declarations.
+// The app's own source (ts, tsx, js and jsx): no tests, no vendored code, no type declarations.
 function appSources(): string[] {
   const files: string[] = [];
   const walk = (dir: string): void => {
@@ -35,7 +42,7 @@ function appSources(): string[] {
           walk(full);
         }
       } else if (
-        /\.(ts|tsx)$/.test(entry.name) &&
+        /\.(ts|tsx|js|jsx)$/.test(entry.name) &&
         !/\.test\./.test(entry.name) &&
         !/\.d\.ts$/.test(entry.name)
       ) {
@@ -65,17 +72,20 @@ describe("custom channels (issue #222)", () => {
     }).toEqual({ offenders: [], why: WHY });
   });
 
-  // A custom channel's kind written out. guide/channelBox.ts names it only to describe a row it is given (a UI file that
-  // shows the kind of an existing channel, and builds none), so it is the one allowed place; any other file is new.
+  // A custom channel's kind written out, in any form: a `"custom"` or `'custom'` literal anywhere. guide/channelBox.ts names it
+  // only to describe a row it is given (a UI file that shows the kind of an existing channel, and builds none), so it is the
+  // one allowed place; any other file is new.
   it("the custom kind appears only where a row is described", () => {
     expect({
-      offenders: filesMatching(appSources(), /kind:\s*["']custom["']/),
+      offenders: filesMatching(appSources(), /["']custom["']/),
       why: WHY,
     }).toEqual({ offenders: ["guide/channelBox.ts"], why: WHY });
   });
 
-  // The persisted set stays exactly the known stores: the session (keystore), the device id, the channel choices and the
-  // track choices (and the store wrapper they share). A new write is a new place a lineup or a channel could be stored.
+  // The persisted set stays exactly the known stores: the session (the keystore's store; the crypto-file backend writes files,
+  // not the key-value store), the device id, the channel choices and the track choices (and the store wrapper they share).
+  // A new write, by any call that writes a value (`setItem`, `multiSet`, `mergeItem`), is a new place a lineup or a channel
+  // could be stored. deviceStore.ts exposes only its narrow wrapper (getItem, setItem, removeItem), and a test pins that.
   it("nothing but the known stores writes to storage", () => {
     const known = [
       "channels/choicesStore.ts",
@@ -85,8 +95,23 @@ describe("custom channels (issue #222)", () => {
       "tracks/deviceTrackChoiceStore.ts",
     ];
     expect({
-      writers: filesMatching(appSources(), /\bsetItem\b/),
+      writers: filesMatching(appSources(), /\b(setItem|multiSet|mergeItem)\b/),
       why: WHY,
     }).toEqual({ writers: known, why: WHY });
+  });
+
+  it("the device store's wrapper exposes only getItem, setItem and removeItem", () => {
+    const text = fs.readFileSync(
+      path.join(__dirname, "storage", "deviceStore.ts"),
+      "utf8",
+    );
+    const exposed =
+      /interface KeyValueStore \{([\s\S]*?)\n\}/.exec(text)?.[1] ?? "";
+    expect(
+      [...exposed.matchAll(/^\s*(\w+)\(/gm)].map((m) => m[1]).sort(),
+    ).toEqual(["getItem", "removeItem", "setItem"]);
+    expect(
+      /\b(multiSet|mergeItem|multiGet|multiRemove|clear)\b/.test(exposed),
+    ).toBe(false);
   });
 });
