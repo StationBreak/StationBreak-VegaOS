@@ -1044,7 +1044,7 @@ describe("the app's own transport (the same in every build)", () => {
     await expect(
       target.fetch(target.playlistUrl, { headers: {} }),
     ).rejects.toMatchObject({ message: "No answer." });
-    expect(calls.map((c) => new URL(c.url).pathname)).toEqual([
+    expect(calls.map((c) => c.url.replace(/^https?:\/\/[^/]+/, ""))).toEqual([
       "/System/Info/Public",
     ]);
     expect(calls.every((c) => c.headers.Authorization === undefined)).toBe(

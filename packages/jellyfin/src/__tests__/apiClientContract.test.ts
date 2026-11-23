@@ -710,6 +710,96 @@ describe("the origin check", () => {
     ]);
   });
 
+  test("a sign-in whose answer ended on another origin is sent exactly once through the Authenticator", async () => {
+    for (const ended of [
+      "https://other.example/Users/AuthenticateByName",
+      null,
+      undefined,
+    ]) {
+      const t = new Recording(undefined, true);
+      t.finalUrlOf = (url) =>
+        url.endsWith("/AuthenticateByName") ? ended : url;
+      const { auth } = client(t, ORIGIN_OPTIONS);
+      const result = await auth.signIn(
+        signInRequest(
+          SECURE,
+          "synthetic-user",
+          new TextEncoder().encode("synthetic-pass"),
+          null,
+        ),
+      );
+      expect(kindOf(result)).toBe("Redirected");
+      expect(
+        t.requests.filter((r) => r.url.endsWith("/AuthenticateByName")).length,
+      ).toBe(1);
+    }
+  });
+
+  test.each([
+    ["Initiate", "/QuickConnect/Initiate"],
+    ["Connect (the poll)", "/QuickConnect/Connect"],
+    ["AuthenticateWithQuickConnect", "/Users/AuthenticateWithQuickConnect"],
+  ])(
+    "a Quick Connect call (%s) whose answer ended on another origin is sent exactly once and the flow ends",
+    async (_name, suffix) => {
+      const t = new Recording(undefined, true);
+      const body = (path: string): string =>
+        path === "/QuickConnect/Enabled"
+          ? "true"
+          : path === "/QuickConnect/Initiate"
+            ? JSON.stringify({ Secret: "synthetic-secret", Code: "123456" })
+            : path === "/QuickConnect/Connect"
+              ? JSON.stringify({ Authenticated: true })
+              : JSON.stringify({
+                  User: { Id: "user0001", Policy: { IsAdministrator: false } },
+                  AccessToken: TOKEN,
+                  ServerId: SERVER_ID,
+                });
+      const plainSend = t.send.bind(t);
+      t.send = (request) => {
+        t.answer = reply(200, body(new URL(request.url).pathname));
+        return plainSend(request);
+      };
+      t.finalUrlOf = (url) =>
+        new URL(url).pathname === suffix ? "https://other.example/x" : url;
+      const { auth, api } = client(t, ORIGIN_OPTIONS);
+      const clock: QuickConnectClock = {
+        now: () => 0,
+        sleep: () => Promise.resolve(),
+      };
+      const states: string[] = [];
+      for await (const state of runQuickConnect(
+        auth,
+        api,
+        SECURE,
+        null,
+        undefined,
+        clock,
+      )) {
+        states.push(
+          state.kind === "Failed" ? `Failed:${state.error.kind}` : state.kind,
+        );
+      }
+      expect(states[states.length - 1]).toBe("Failed:Redirected");
+      expect(
+        t.requests.filter((r) => new URL(r.url).pathname === suffix).length,
+      ).toBe(1);
+    },
+  );
+
+  test("a sign-in answered with no final URL at all on a following transport fails closed", async () => {
+    for (const endpoint of [
+      passwordSignInEndpoint("{}"),
+      quickConnectSignInEndpoint("{}"),
+    ]) {
+      const t = new Recording(undefined, true);
+      t.finalUrlOf = () => undefined;
+      const { api } = client(t, ORIGIN_OPTIONS);
+      expect(await run(api, endpoint)).toBe("Redirected");
+      expect(t.requests.length).toBe(1);
+    }
+  });
+
   test("a credential or token is sent to the configured origin only, with the token only in Authorization", async () => {
     const t = new Recording(undefined, true);
     const { api } = client(t, ORIGIN_OPTIONS);

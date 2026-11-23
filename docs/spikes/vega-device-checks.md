@@ -173,7 +173,7 @@ URL parsing: the origin check and the probe's final-address rule read URLs with 
 On React Native, including Vega (Hermes), the global `URL` is React Native's own regex-based polyfill
 (`Libraries/Blob/URL.js`, installed by `setUpXHR`), not a WHATWG parser: its `hostname` skips to the last `@` in the whole
 string and its `port` matches `:digits` anywhere, so `https://attacker.example/x@media.example/` reads as `media.example`.
-Which `URL` a given Vega build runs is not measured here; the parser does not depend on it. `redirectPolicy.ts` (adopting a
+The polyfill behaviour above was READ FROM SOURCE (`react-native` 0.83 in `app/node_modules`, `Libraries/Blob/URL.js`, and `setUpXHR.js` installing it), not measured on a device; which `URL` a given Vega build runs is not measured here; the parser does not depend on it. `redirectPolicy.ts` (adopting a
 `Location`, and the final-URL rule) and the origin check use `parseHttpUrl`; `authorizedUrl.ts` (what may carry the token)
 never used `URL`: it compares the text against the session's own base URL.
 

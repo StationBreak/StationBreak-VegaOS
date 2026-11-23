@@ -72,6 +72,9 @@ What this does NOT do (accepted residuals, decided by the owner):
   307 or 308 on a sign-in POST can forward its body, the password or Quick Connect secret included, to any origin before
   the check runs; the check stops the reply being used, not the secret being sent. The stick results reported on issue #46 say that
   `Authorization` is stripped on a cross-origin hop and that custom headers, 307/308 bodies and cookies are forwarded.
+  Stated plainly: the 2026-11-22 stick measurement (issue #46 comment) showed that a 307 or 308 answer to a POST keeps the
+  POST and forwards the body to a cross-origin target. So a sign-in's password or Quick Connect body CAN reach the redirect
+  target before the reply is discarded. The origin check does not prevent that; it only stops the reply being used.
 - A chain that goes to another origin and comes back to exactly the URL asked for (A to B to A) is caught only where the
   platform sets `response.redirected`, which is unmeasured on a stick.
 - The probe sends no `Authorization` and no secret, but the platform's cookie jar may attach a cookie to it and to a
