@@ -6,8 +6,6 @@ import type { RawRequest, RawResponse, RawTransport } from "./rawTransport";
 /** A redirect status is reported with its `Location` and no body: a redirect's body is never read. */
 const REDIRECT_MIN = 300;
 const REDIRECT_MAX = 399;
-/** The one query parameter React Native's whatwg-fetch adds to a no-store GET, at the very end of the URL. */
-const CACHE_BUSTER = /[?&]_=\d+$/;
 /** What a response with no status at all (an opaque redirect) is reported as. */
 const OPAQUE_REDIRECT_STATUS = 302;
 
@@ -258,11 +256,8 @@ function finalUrlOf(response: Response, requested: string): string | null {
   const ended: unknown = response.url;
   if (typeof ended !== "string" || ended === "") return null;
   if (response.headers?.get("X-Request-URL") != null) return null;
-  // whatwg-fetch can add a `_=<time>` cache-buster of its own to a GET's query: it is not the server's doing. It is taken
-  // off the reported URL, so the guard below and every reader of `finalUrl` see the same form.
-  const plain = ended.replace(CACHE_BUSTER, "");
-  if (response.redirected === true && sameUrl(plain, requested)) return null;
-  return plain;
+  if (response.redirected === true && sameUrl(ended, requested)) return null;
+  return ended;
 }
 
 async function interpret(

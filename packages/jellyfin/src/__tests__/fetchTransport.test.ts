@@ -264,24 +264,16 @@ describe("review hardening (fake fetch)", () => {
     expect(result).toMatchObject({ status: 200, finalUrl: null });
   });
 
-  test("a whatwg-fetch cache-buster is taken off the reported URL, and A-B-A is still caught behind it", async () => {
+  test("the app passes no cache option, so nothing adds a cache-buster; one that appears is reported as it is", async () => {
     const busted = `${URL_ASKED}?_=1700000000`;
     const plain = await fake({ status: 200, url: busted }).send(request);
-    expect(plain).toMatchObject({ status: 200, finalUrl: URL_ASKED });
+    expect(plain).toMatchObject({ status: 200, finalUrl: busted });
     const loop = await fake({
       status: 200,
       url: busted,
       redirected: true,
     }).send(request);
-    expect(loop).toMatchObject({ status: 200, finalUrl: null });
-    const other = await fake({
-      status: 200,
-      url: "https://media.example/web/index.html?_=1",
-      redirected: true,
-    }).send(request);
-    expect(other).toMatchObject({
-      finalUrl: "https://media.example/web/index.html",
-    });
+    expect(loop).toMatchObject({ status: 200, finalUrl: busted });
   });
 
   test("a 3xx or an opaque redirect is still handed back as a redirect with no body", async () => {

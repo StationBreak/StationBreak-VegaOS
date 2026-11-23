@@ -173,9 +173,9 @@ URL parsing: the origin check and the probe's final-address rule read URLs with 
 On React Native, including Vega (Hermes), the global `URL` is React Native's own regex-based polyfill
 (`Libraries/Blob/URL.js`, installed by `setUpXHR`), not a WHATWG parser: its `hostname` skips to the last `@` in the whole
 string and its `port` matches `:digits` anywhere, so `https://attacker.example/x@media.example/` reads as `media.example`.
-Which `URL` a given Vega build runs is not measured here; the parser does not depend on it. (`redirectPolicy.decideRedirect`
-and `authorizedUrl.ts` still use `URL`; the first is fed by a `Location` the following transport never reports, the
-second is checked against the session's own origin: both are worth moving to the same parser.)
+Which `URL` a given Vega build runs is not measured here; the parser does not depend on it. `redirectPolicy.ts` (adopting a
+`Location`, and the final-URL rule) and the origin check use `parseHttpUrl`; `authorizedUrl.ts` (what may carry the token)
+never used `URL`: it compares the text against the session's own base URL.
 
 What rides on the flag (`transportAllows`): token calls, credential-free calls, the Quick Connect `Connect` call (its code
 travels in the query string), and, with `allowSignInOverFollowingTransport`, the two sign-ins (`Users/AuthenticateByName`,
@@ -188,11 +188,20 @@ the token's binding is forgotten. It is after the fact, so a 307/308 on a sign-i
 That, and a same-origin hop re-sending `Authorization`, are the accepted residuals. `createFetchTransport` reports `finalUrl`
 and treats a 3xx status or an opaque redirect as a redirect with no body; it no longer turns a followed redirect into one.
 
-Discovery (`probe.ts`, `addressOfFinalUrl`): one credential-free `GET /System/Info/Public`; the origin it lands on is
-saved (address resolution only). Never a move from `https` to `http`. A probe that started on `http` (typed, or the
-fallback of a scheme-less address) may land only on the SAME host: an upgrade to `https` on any port, or `http` on the same
-port; any other host is `Redirected`, because nothing authenticates that probe. A probe that started on `https` may land
-on another host (its certificate was checked). After a `Redirected` answer the binding is forgotten and the next token call
+Discovery (`probe.ts`, `addressOfFinalUrl`): one credential-free `GET /System/Info/Public`; the address it lands on is
+saved (address resolution only), but a hop may change only the scheme, the port and the subpath, NEVER the host, whatever
+scheme the probe started on. Allowed: `http` to `https` on the same host, any port; the same scheme on the same port; a
+subpath. Refused (`Redirected`): another host, `https` to `http`, another endpoint, a query, a fragment, userinfo. Why a
+start on `https` gets no exception: a network attacker can send a legitimate https server's probe through a cleartext hop,
+and from there on to an https host of their own with a valid certificate and a replayed public answer; nothing authenticates
+the hops in between and the user would never see the new host. This narrows "save the final origin it lands on" to
+same-host landings; a server that moved to another host is reached by typing the new address. `discover()` hands the http
+fallback candidate to the probe as `original`, so a fallback is held to the same rule: proved by the probe test "a scheme-less
+address whose https attempt is refused and whose http fallback lands on a foreign https host never saves it"
+(`packages/jellyfin/src/__tests__/probe.test.ts`). Certificate trust (`trust(input, pin)`) takes the typed input text, which
+the wiring supplies, and nothing in the app offers it for a landed address; `JellyfinMediaServer.trust` is the only path and
+no wiring sets it today (test in `jellyfinMediaServer.test.ts`).
+After a `Redirected` answer the binding is forgotten and the next token call
 re-probes; that re-probe must come back on the session's own address or the call is `Redirected` again, before any token
 is sent.
 

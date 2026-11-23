@@ -61,9 +61,10 @@ instead, on every platform call that carries a password, a Quick Connect secret 
 - Password and Quick Connect sign-in work over `https`, and over `http` after the user's one-time yes to an unencrypted
   connection (nothing is sent before it). The token travels only in the standard `Authorization` header, never in a query
   or body. A session obtained over `http` is never stored.
-- Adding a server sends one credential-free `GET /System/Info/Public` and keeps the origin it lands on, so a server behind an
-  http to https redirect, or one with Jellyfin's "Require HTTPS" on, connects and its final address is saved. A landing
-  that would move `https` to `http` is refused.
+- Adding a server sends one credential-free `GET /System/Info/Public` and keeps the address it lands on only when that is the
+  SAME host, so a server behind an http to https redirect, or one with Jellyfin's "Require HTTPS" on, connects and its final
+  address (scheme, port, subpath) is saved. A landing on another host, or one that would move `https` to `http`, is
+  refused: type the new address instead. (A hop never changes the host, because nothing authenticates the hops in between.)
 
 What this does NOT do (accepted residuals, decided by the owner):
 

@@ -395,21 +395,34 @@ describe("the final address a following transport reports", () => {
     expect(Object.keys(firstRequest(transport).headers)).toEqual(["Accept"]);
   });
 
-  test("a landing on another host or port, and a subpath, is saved as it is", async () => {
+  test("a landing on the same host with another port and a subpath is saved as it is", async () => {
     const transport = new ScriptedTransport();
     transport.on(
       PLAIN_HTTPS,
-      landed(`https://jelly.example:8920/jf/${PROBE_ENDPOINT}`),
+      landed(`https://media.example:8920/jf/${PROBE_ENDPOINT}`),
     );
-
     const resolved = successValue(
       await createProbe(transport).probe(address("Https", 443)),
     );
-
-    expect(resolved.address.host).toBe("jelly.example");
+    expect(resolved.address.host).toBe("media.example");
     expect(resolved.address.port).toBe(8920);
     expect(resolved.address.subpath).toBe("/jf");
   });
+
+  test.each([
+    ["another host", `https://jelly.example/${PROBE_ENDPOINT}`],
+    ["a sibling subdomain", `https://a.media.example/${PROBE_ENDPOINT}`],
+    ["an empty IPv6 literal", `https://[:]/${PROBE_ENDPOINT}`],
+    ["an IPv4 literal", `https://192.0.2.20/${PROBE_ENDPOINT}`],
+  ])(
+    "a probe that started on https landing on %s is Redirected: a hop never changes the host",
+    async (_name, finalUrl) => {
+      const transport = new ScriptedTransport();
+      transport.on(PLAIN_HTTPS, landed(finalUrl));
+      const result = await createProbe(transport).probe(address("Https", 443));
+      expect(errorValue(result).kind).toBe("Redirected");
+    },
+  );
 
   test.each([
     [
@@ -515,33 +528,15 @@ describe("the final address a following transport reports", () => {
     expect(errorValue(result).kind).toBe("Redirected");
   });
 
-  test("a probe that started on https may land on another host: its certificate was checked", async () => {
-    const transport = new ScriptedTransport();
-    transport.on(PLAIN_HTTPS, {
-      kind: "response",
-      status: 200,
-      location: null,
-      body: PUBLIC_INFO,
-      finalUrl: `https://jelly.example/${PROBE_ENDPOINT}`,
-    });
-    const resolved = successValue(
-      await createProbe(transport).probe(address("Https", 443)),
-    );
-    expect(resolved.address.host).toBe("jelly.example");
-  });
-
-  test("a final URL a regex-based URL polyfill would misread is not trusted", async () => {
-    const transport = new ScriptedTransport();
-    transport.on(PLAIN_HTTPS, {
-      kind: "response",
-      status: 200,
-      location: null,
-      body: PUBLIC_INFO,
-      finalUrl: `https://attacker.example/x@media.example/${PROBE_ENDPOINT}`,
-    });
-    const result = await createProbe(transport).probe(address("Https", 443));
-    // Read as the attacker's host: it is the origin that was landed on, as a real parser reads it, and nothing else.
-    const resolved = successValue(result);
-    expect(resolved.address.host).toBe("attacker.example");
+  test("a final URL a regex-based URL polyfill would misread as the typed host is Redirected", async () => {
+    for (const finalUrl of [
+      `https://attacker.example/x@media.example/${PROBE_ENDPOINT}`,
+      `https://attacker.example/media.example:443/${PROBE_ENDPOINT}`,
+    ]) {
+      const transport = new ScriptedTransport();
+      transport.on(PLAIN_HTTPS, landed(finalUrl));
+      const result = await createProbe(transport).probe(address("Https", 443));
+      expect(errorValue(result).kind).toBe("Redirected");
+    }
   });
 });
