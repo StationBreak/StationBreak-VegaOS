@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type * as KeplerCrypto from "@amazon-devices/keplercrypto";
-import type { CryptoPort, FilePort } from "./cryptoFileStore";
+import {
+  AuthenticationFailed,
+  type CryptoPort,
+  type FilePort,
+} from "./cryptoFileStore";
 
 // The real ports of the crypto-file store (docs/design/secret-store.md §4b), over Amazon's `keplercrypto` and
 // `kepler-file-system`. Only the shape of the calls is tested off the device (cryptoPorts.test.ts, with fakes); what the
@@ -35,6 +39,15 @@ export interface FileSystemModule {
 /** A copy of `bytes` as its own ArrayBuffer (the API takes ArrayBuffers, and a view may be a window on a larger one). */
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
   return bytes.slice().buffer;
+}
+
+/** keplercrypto's own error classes set `name`; the module does not export `SecurityError` to compare against. */
+function isSecurityError(rejection: unknown): boolean {
+  return (
+    typeof rejection === "object" &&
+    rejection !== null &&
+    (rejection as { name?: unknown }).name === "SecurityError"
+  );
 }
 
 function bytesOf(buffer: ArrayBuffer): Uint8Array {
@@ -99,9 +112,20 @@ export function cryptoPortOf(
       return bytesOf(await context.encrypt(bufferOf(plain)));
     },
     async decrypt(key, nonce, aad, sealed) {
+      // A fault while importing the key or building the context proves nothing about the data: it passes through as it is.
       const gcm = await builderFor(key, nonce, aad);
       const context = gcm.buildDecryptionContext();
-      return bytesOf(await context.decrypt(bufferOf(sealed)));
+      let opened: ArrayBuffer;
+      try {
+        opened = await context.decrypt(bufferOf(sealed));
+      } catch (rejection) {
+        // Only the decrypt call's own SecurityError ("the decryption operation fails": the tag, the key or the additional
+        // data is wrong) is "does not authenticate". Anything else is not proof the record is damaged.
+        throw isSecurityError(rejection)
+          ? new AuthenticationFailed()
+          : rejection;
+      }
+      return bytesOf(opened);
     },
   };
 }

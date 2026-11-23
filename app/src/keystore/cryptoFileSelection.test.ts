@@ -18,6 +18,7 @@ import {
 } from "../data/testing/fakeJellyfin";
 import type { KeyValueStore } from "../storage/deviceStore";
 import { SESSION_STORAGE_KEY } from "./blobCodec";
+import { CryptoFileSessionStore } from "./cryptoFileStore";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { createSessionStore } from "./index";
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
@@ -68,20 +69,13 @@ describe("which backend holds the session", () => {
     expect(await store.load(KEY)).toEqual({ kind: "success", value: VALUE });
   });
 
-  it("no native module at all, a software-only keystore and another contract version each fall back the same way", async () => {
-    const soft = new FakeNative();
-    soft.availability = {
-      contract: KEYSTORE_CONTRACT_VERSION,
-      status: "ok",
-      level: "software",
-    };
-    const other = new FakeNative();
-    other.availability = {
-      contract: KEYSTORE_CONTRACT_VERSION + 1,
-      status: "ok",
-      level: "tee",
-    };
-    for (const native of [null, soft, other]) {
+  // Phil accepted the crypto-file threat model for a keystore that cannot be used (absent, or unavailable on the stick);
+  // a keystore that is present but refused keeps the session in memory, as before.
+  it("no native module at all, and a module that rejects its probe with `unavailable`, go to the crypto-file backend", async () => {
+    const rejecting = new FakeNative();
+    rejecting.override.available = () =>
+      Promise.reject(new Error("unavailable"));
+    for (const native of [null, rejecting]) {
       const { ports: p, files } = ports();
       const store = createSessionStore(native, new FakeKv(), 1000, p);
       expect((await store.save(KEY, VALUE)).kind).toBe("success");
@@ -89,7 +83,54 @@ describe("which backend holds the session", () => {
     }
   });
 
-  it("a usable native keystore is tried first and the crypto-file backend is not touched", async () => {
+  it.each<[string, (n: FakeNative) => void]>([
+    [
+      "a software-only keystore (refused)",
+      (n) => {
+        n.availability = {
+          contract: KEYSTORE_CONTRACT_VERSION,
+          status: "ok",
+          level: "software",
+        };
+      },
+    ],
+    [
+      "a level it does not know",
+      (n) => {
+        n.availability = {
+          contract: KEYSTORE_CONTRACT_VERSION,
+          status: "ok",
+          level: "quantum",
+        };
+      },
+    ],
+    [
+      "another contract version",
+      (n) => {
+        n.availability = {
+          contract: KEYSTORE_CONTRACT_VERSION + 1,
+          status: "ok",
+          level: "tee",
+        };
+      },
+    ],
+  ])(
+    "%s keeps the session in memory: the crypto-file backend is NOT used",
+    async (_name, set) => {
+      const native = new FakeNative();
+      set(native);
+      const kv = new FakeKv();
+      const { ports: p, files, crypto } = ports();
+      const store = createSessionStore(native, kv, 1000, p);
+      expect((await store.save(KEY, VALUE)).kind).toBe("failure");
+      expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+      expect(files.log).toEqual([]);
+      expect(crypto.randomCalls).toBe(0);
+      expect(kv.values.size).toBe(0);
+    },
+  );
+
+  it("a usable native keystore is tried first and holds the session, and the crypto-file backend keeps nothing", async () => {
     const native = new FakeNative();
     const kv = new FakeKv();
     const { ports: p, files, crypto } = ports();
@@ -97,8 +138,48 @@ describe("which backend holds the session", () => {
     expect((await store.save(KEY, VALUE)).kind).toBe("success");
     expect(native.sealCalls).toBe(1);
     expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(true);
-    expect(files.log).toEqual([]);
+    expect(hasRecord(files)).toBe(false);
     expect(crypto.randomCalls).toBe(0);
+  });
+
+  describe("the keystore's store wipes a crypto-file leftover on every save and clear", () => {
+    const leftover = async () => {
+      const crypto = new FakeCrypto();
+      const files = new FakeFiles();
+      const old = new CryptoFileSessionStore(crypto, files);
+      await old.save(KEY, VALUE);
+      expect(hasRecord(files)).toBe(true);
+      return { crypto, files, ports: { crypto, files } };
+    };
+
+    it("a save", async () => {
+      const { files, ports: p } = await leftover();
+      const store = createSessionStore(new FakeNative(), new FakeKv(), 1000, p);
+      expect((await store.save(KEY, `${VALUE}-new`)).kind).toBe("success");
+      expect(hasRecord(files)).toBe(false);
+    });
+
+    it("a clear, and a failed wipe fails the clear", async () => {
+      const a = await leftover();
+      const store = createSessionStore(
+        new FakeNative(),
+        new FakeKv(),
+        1000,
+        a.ports,
+      );
+      expect((await store.clear(KEY)).kind).toBe("success");
+      expect(hasRecord(a.files)).toBe(false);
+      const b = await leftover();
+      const stuck = createSessionStore(
+        new FakeNative(),
+        new FakeKv(),
+        1000,
+        b.ports,
+      );
+      b.files.failRemove.add(A);
+      b.files.failRemove.add(B);
+      expect((await stuck.clear(KEY)).kind).toBe("failure");
+    });
   });
 
   it("with no ports either, the session is kept nowhere, as before", async () => {
@@ -239,6 +320,109 @@ describe("the crypto-file backend through the app's wiring", () => {
     expect(app.holder.current()).not.toBeNull();
     expect(files.files.size).toBe(0);
     expect(crypto.randomCalls).toBe(0);
+  });
+
+  // crew:security on #261: a session kept by a launch whose keystore was unavailable must not be stranded when a later
+  // launch's keystore works.
+  describe("an earlier launch used the crypto-file backend and a later one has a usable keystore", () => {
+    const usable = (
+      native: FakeNative,
+      kv: FakeKv,
+      files: FakeFiles,
+      crypto: FakeCrypto,
+      transport = new FakeJellyfin(),
+    ) =>
+      createAppServices({
+        kv,
+        native,
+        cryptoFile: { crypto, files },
+        transport,
+        debugBuild: false,
+      });
+
+    it("restores that session, moves it into the keystore and wipes the crypto-file record", async () => {
+      const files = new FakeFiles();
+      const crypto = new FakeCrypto();
+      const first = launch(files, crypto);
+      await first.service.signIn(input);
+      await settle();
+      expect(hasRecord(files)).toBe(true);
+
+      const kv = new FakeKv();
+      const native = new FakeNative();
+      const second = usable(native, kv, files, crypto);
+      expect(await second.service.restore()).toBe(true);
+      expect(second.holder.current()).not.toBeNull();
+      expect(hasRecord(files)).toBe(false);
+      expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(true);
+      expect(native.sealCalls).toBe(1);
+    });
+
+    it("a sign-out on that launch revokes the token on the server and leaves nothing anywhere", async () => {
+      const files = new FakeFiles();
+      const crypto = new FakeCrypto();
+      const first = launch(files, crypto);
+      await first.service.signIn(input);
+      await settle();
+      const kv = new FakeKv();
+      const transport = new FakeJellyfin();
+      const second = usable(new FakeNative(), kv, files, crypto, transport);
+      expect(await second.service.restore()).toBe(true);
+      await second.service.signOut();
+      expect(transport.paths).toContain("/Sessions/Logout");
+      expect(hasRecord(files)).toBe(false);
+      expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(false);
+    });
+
+    it("a sign-out before any restore still revokes that session once and wipes the crypto-file record", async () => {
+      const files = new FakeFiles();
+      const crypto = new FakeCrypto();
+      const first = launch(files, crypto);
+      await first.service.signIn(input);
+      await settle();
+      const transport = new FakeJellyfin();
+      const second = usable(
+        new FakeNative(),
+        new FakeKv(),
+        files,
+        crypto,
+        transport,
+      );
+      await second.service.signOut();
+      await settle();
+      expect(hasRecord(files)).toBe(false);
+      expect(
+        transport.paths.filter((p) => p === "/Sessions/Logout"),
+      ).toHaveLength(1);
+    });
+
+    it("a new sign-in on that launch revokes the earlier session and leaves only the keystore's", async () => {
+      const files = new FakeFiles();
+      const crypto = new FakeCrypto();
+      const first = launch(files, crypto);
+      await first.service.signIn(input);
+      await settle();
+      const kv = new FakeKv();
+      const transport = new FakeJellyfin();
+      const second = usable(new FakeNative(), kv, files, crypto, transport);
+      expect(await second.service.signIn(input)).toEqual({ ok: true });
+      await settle();
+      expect(hasRecord(files)).toBe(false);
+      expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(true);
+    });
+
+    it("a leftover that cannot be read decides nothing: the keystore's answer stands and the record stays", async () => {
+      const files = new FakeFiles();
+      const crypto = new FakeCrypto();
+      const first = launch(files, crypto);
+      await first.service.signIn(input);
+      await settle();
+      const record = A in Object.fromEntries(files.files) ? A : B;
+      files.failRead.add(record);
+      const second = usable(new FakeNative(), new FakeKv(), files, crypto);
+      expect(await second.service.restore()).toBe(false);
+      expect(files.files.has(record)).toBe(true);
+    });
   });
 
   it("a random source that fails keeps the sign-in in memory only: it is held, nothing is stored", async () => {

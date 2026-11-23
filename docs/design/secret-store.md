@@ -282,10 +282,19 @@ keystore, **the feature is inert**: sessions stay in memory, as today, and the t
 ## 4b. The second backend: keplercrypto and the file system (Phil's go, after the native keystore failed on the stick)
 
 The private keystore failed on the Fire TV stick with `NotSupportedError` (Vega OS 2.0), so the native keystore cannot be
-the only backend. The order is now: **the native keystore first; when it is not used (no module, another contract version,
-`available()` says `unavailable`, or a level this app does not accept), the crypto-file backend; when that cannot load
-either, the store that keeps nothing (§4).** A probe that *fails* (not "unavailable") still decides nothing and fails that
-call, as before. `ACCEPT_SOFTWARE_KEYSTORE` stays false.
+the only backend. The order is now: **the native keystore first; when it is absent or unavailable (no module, or
+`available()` says `unavailable` or rejects with `unavailable`: what the stick does), the crypto-file backend; when that
+cannot load either, the store that keeps nothing (§4).** Phil accepted this backend's threat model for a keystore that cannot
+be used, **not** for one that is present and refused: **another contract version, a software level (while
+`ACCEPT_SOFTWARE_KEYSTORE` is false) or an unknown level keep the session in memory only**, as before. A probe that *fails*
+(not "unavailable") still decides nothing and fails that call.
+
+**A later launch with a usable keystore** (the earlier one kept its session here): the keystore's store takes over the
+leftover so it is not stranded: its first `load` hands the crypto-file session back (the app restores it, or revokes it when
+a new sign-in replaces it), moves it into the keystore, then wipes both slots; every `save` and `clear` also wipes both slots
+(a failed wipe fails the `clear`). A leftover that is damaged is wiped by its own store; one that cannot be read decides
+nothing. A leftover found beside a session the keystore already holds (only a failed wipe makes that) is wiped without a
+revoke, since the interface cannot hand back two sessions.
 
 **What it is** (`app/src/keystore/cryptoFileStore.ts`; Amazon's documented approach, forum t/29745): AES-256-GCM through
 `@amazon-devices/keplercrypto`, the key and the sealed blob kept in the app's `/data` folder through
@@ -298,9 +307,15 @@ package `react-native-tscodegen-types` from pulling a nested React Native 0.60 t
   has no `getRandom` export, which is what our Nov 22 check looked for: that statement in the PIN note is corrected). Never
   `Math.random`. Each byte is checked (an integer 0..255), the length is checked, and a nonce this process has already used
   is refused (a broken source that repeats itself seals nothing). If `getRandom` is missing, throws, rejects or gives the
-  wrong thing, **nothing is sealed** and the call fails (`SECRET_STORE_FAILURE`, so the session stays in memory).
+  wrong thing, **nothing is sealed** and the call fails (`SECRET_STORE_FAILURE`, so the session stays in memory):
+  **`getRandom` is a hard dependency for persistence**; without it this backend keeps nothing.
 - **Seal:** the GCM builder with the key, the nonce as `iv`, the key name and header bytes as `additionalData` (the same AAD
   as the native store, `blobCodec.ts`), a 128-bit tag. The blob is the same `[version][ivLength][iv][ciphertext + tag]`.
+  The output must be **exactly the plaintext's length plus 16** (a missing tag, say, stores nothing), and after the write the
+  record is read back, compared **and opened once**: only a record that gives the plaintext back replaces the old one.
+- **What wipes a record:** only a record that does not parse, or whose `decrypt` call rejects with the platform's own
+  `SecurityError` (mapped to `AuthenticationFailed` by `keplerCryptoPorts.ts`). Any other fault (a key that will not import,
+  a builder, an internal turbo-module error) proves nothing: the call fails, nothing is wiped.
 - **Record:** one small JSON text per slot, exactly `{v, n, k, b}`: format version, sequence number, the key (base64) and
   the blob (base64). Strictly parsed: any other shape is corrupt.
 - **Files:** `/data/stationbreak.secret.<hash>.a` and `.b`. The File System API has **no rename**, so "write a temp file and
@@ -310,8 +325,9 @@ package `react-native-tscodegen-types` from pulling a nested React Native 0.60 t
   flipped byte, a wrong key name) is **wiped**; with no whole record left the result is signed out. A slot the platform cannot
   *read* decides nothing (nothing is wiped, the call fails). Clearing removes both slots (the key goes with them); a file that
   will not go is overwritten with nothing a record can be read from, then removed, and if even that fails the clear fails.
-- **Also:** an explicit save or clear removes the blob an earlier launch's native keystore may have left in the key-value
-  store (it needs no key), so an older session cannot come back.
+- **Also:** when this backend holds the session, an explicit save or clear removes the blob an earlier launch's native
+  keystore may have left in the key-value store (it needs no key), so an older session cannot come back; a `clear` whose
+  removal of it fails is a failed clear.
 - **Unchanged and tested with it:** an http session (one that needs the cleartext yes) is **never stored** (core's
   `SessionRepository`); a sign-out **revokes the token on the server best effort** and **always** wipes the key and the
   blobs, whether or not the revoke succeeds or even answers (`SessionService.signOut`).

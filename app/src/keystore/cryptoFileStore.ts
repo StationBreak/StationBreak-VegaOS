@@ -50,13 +50,24 @@ export interface CryptoPort {
     aad: Uint8Array,
     plain: Uint8Array,
   ): Promise<Uint8Array>;
-  /** The inverse. Rejects when the tag does not authenticate. */
+  /** The inverse. Rejects with `AuthenticationFailed` when the data does not authenticate, and with anything else for any other fault. */
   decrypt(
     key: Uint8Array,
     nonce: Uint8Array,
     aad: Uint8Array,
     sealed: Uint8Array,
   ): Promise<Uint8Array>;
+}
+
+/**
+ * What `CryptoPort.decrypt` rejects with when the data did not authenticate (the tag, the key or the additional data is
+ * wrong): the one fault that proves a record is damaged. Every other rejection (a key that would not import, a builder that
+ * would not build, a platform hiccup) proves nothing, so the store keeps the record and fails that call.
+ */
+export class AuthenticationFailed extends Error {
+  constructor() {
+    super("authentication failed");
+  }
 }
 
 /** The files this store needs: text files by absolute path. The real one is `keplerCryptoPorts.ts`. */
@@ -183,6 +194,7 @@ export class CryptoFileSessionStore implements SecretStore {
   async load(key: string): Promise<SecretStoreResult<string | null>> {
     const storageKey = storageKeyFor(key);
     if (storageKey === null) return SECRET_STORE_FAILURE;
+    let best: { n: number; plain: Uint8Array } | null = null;
     try {
       const reads = await Promise.all(
         SLOTS.map((slot) => this.readSlot(pathOf(storageKey, slot))),
@@ -191,34 +203,41 @@ export class CryptoFileSessionStore implements SecretStore {
       if (reads.some((read) => read.kind === "unreadable")) {
         return SECRET_STORE_FAILURE;
       }
-      let best: { n: number; plain: Uint8Array } | null = null;
-      let corrupt = false;
+      const damaged: Slot[] = [];
       for (let i = 0; i < SLOTS.length; i++) {
         const read = reads[i];
         if (read.kind === "absent") continue;
-        if (read.kind === "whole") {
-          const opened = await this.open(key, read.record);
-          if (opened !== null) {
-            if (best === null || read.record.n > best.n) {
-              best?.plain.fill(0);
-              best = { n: read.record.n, plain: opened };
-            } else {
-              opened.fill(0);
-            }
-            continue;
-          }
+        if (read.kind === "corrupt") {
+          damaged.push(SLOTS[i]);
+          continue;
         }
-        // A slot that does not parse, or does not authenticate: wiped.
-        corrupt = true;
+        if (read.kind !== "whole") continue;
+        const opened = await this.open(key, read.record);
+        if (opened === "unreadable") {
+          // Not proof of damage (a key that would not import, a platform hiccup): this call fails, nothing is wiped.
+          return SECRET_STORE_FAILURE;
+        }
+        if (opened === "damaged") {
+          damaged.push(SLOTS[i]);
+        } else if (best === null || read.record.n > best.n) {
+          best?.plain.fill(0);
+          best = { n: read.record.n, plain: opened };
+        } else {
+          opened.fill(0);
+        }
+      }
+      // Only a slot that does not parse, or whose data does not authenticate, is wiped.
+      for (const slot of damaged) {
         await this.files
-          .remove(pathOf(storageKey, SLOTS[i]))
+          .remove(pathOf(storageKey, slot))
           .catch(() => undefined);
       }
       if (best === null) {
-        return corrupt ? SECRET_STORE_FAILURE : secretStoreSuccess(null);
+        return damaged.length > 0
+          ? SECRET_STORE_FAILURE
+          : secretStoreSuccess(null);
       }
       const text = decodeUtf8Strict(best.plain);
-      best.plain.fill(0);
       if (text === null) {
         await this.wipe(storageKey);
         return SECRET_STORE_FAILURE;
@@ -226,6 +245,8 @@ export class CryptoFileSessionStore implements SecretStore {
       return secretStoreSuccess(text);
     } catch {
       return SECRET_STORE_FAILURE;
+    } finally {
+      best?.plain.fill(0);
     }
   }
 
@@ -233,8 +254,10 @@ export class CryptoFileSessionStore implements SecretStore {
   async clear(key: string): Promise<SecretStoreResult<void>> {
     const storageKey = storageKeyFor(key);
     if (storageKey === null) return SECRET_STORE_FAILURE;
-    await this.removeLegacy(storageKey);
-    return (await this.wipe(storageKey))
+    // Both go, and either failing is a failed clear: an older session left in the key-value store could come back.
+    const legacyGone = await this.removeLegacy(storageKey);
+    const slotsGone = await this.wipe(storageKey);
+    return legacyGone && slotsGone
       ? secretStoreSuccess(undefined)
       : SECRET_STORE_FAILURE;
   }
@@ -271,7 +294,12 @@ export class CryptoFileSessionStore implements SecretStore {
     raw: Uint8Array,
   ): Promise<SecretStoreResult<void>> {
     const sealed = await this.crypto.encrypt(raw, nonce, aad(key), plain);
-    if (!(sealed instanceof Uint8Array) || sealed.length < TAG_LENGTH) {
+    // GCM's output is the ciphertext, as long as the plaintext, with the tag after it. Anything else is not what the
+    // platform was asked for (a missing tag, say), and nothing is stored from it.
+    if (
+      !(sealed instanceof Uint8Array) ||
+      sealed.length !== plain.length + TAG_LENGTH
+    ) {
       return SECRET_STORE_FAILURE;
     }
     // Which slot holds the current record, and what comes next. A read the platform failed means the state is unknown.
@@ -298,10 +326,22 @@ export class CryptoFileSessionStore implements SecretStore {
       encodeBlob(nonce, sealed),
     );
     const targetPath = pathOf(storageKey, target);
-    await this.removeIfThere(targetPath);
-    await this.files.write(targetPath, text);
-    // Read it back: a short or failed write is never taken for a saved session.
-    if ((await this.files.read(targetPath)) !== text) {
+    try {
+      await this.removeIfThere(targetPath);
+      await this.files.write(targetPath, text);
+      // Read it back: a short or failed write is never taken for a saved session.
+      const readBack = await this.files.read(targetPath);
+      const parsed = readBack === text ? parseRecord(readBack) : null;
+      // And open it once, as a load would: only a record that gives the plaintext back replaces the old one.
+      const opened = parsed === null ? null : await this.open(key, parsed);
+      const same =
+        opened !== null &&
+        opened !== "damaged" &&
+        opened !== "unreadable" &&
+        sameBytes(opened, plain);
+      if (opened !== null && typeof opened !== "string") opened.fill(0);
+      if (!same) throw new Error("not stored");
+    } catch {
       await this.files.remove(targetPath).catch(() => undefined);
       return SECRET_STORE_FAILURE;
     }
@@ -327,7 +367,14 @@ export class CryptoFileSessionStore implements SecretStore {
     return true;
   }
 
-  private async open(key: string, record: Parsed): Promise<Uint8Array | null> {
+  /**
+   * The plaintext of `record`, `"damaged"` when its data does not authenticate, or `"unreadable"` for any other fault (which
+   * proves nothing about the record).
+   */
+  private async open(
+    key: string,
+    record: Parsed,
+  ): Promise<Uint8Array | "damaged" | "unreadable"> {
     try {
       return await this.crypto.decrypt(
         record.key,
@@ -335,8 +382,10 @@ export class CryptoFileSessionStore implements SecretStore {
         aad(key),
         record.sealed,
       );
-    } catch {
-      return null;
+    } catch (rejection) {
+      return rejection instanceof AuthenticationFailed
+        ? "damaged"
+        : "unreadable";
     }
   }
 
@@ -377,11 +426,24 @@ export class CryptoFileSessionStore implements SecretStore {
     return all;
   }
 
-  private async removeLegacy(storageKey: string): Promise<void> {
-    if (this.legacy === null) return;
+  /** True when there is nothing left in the key-value store (or it has no blob here to remove). */
+  private async removeLegacy(storageKey: string): Promise<boolean> {
+    if (this.legacy === null) return true;
     // The same constant the native keystore's store uses: the blob an earlier launch may have left.
-    if (storageKey === SESSION_STORAGE_KEY) {
-      await this.legacy.removeItem(storageKey).catch(() => undefined);
+    if (storageKey !== SESSION_STORAGE_KEY) return true;
+    try {
+      await this.legacy.removeItem(storageKey);
+      return true;
+    } catch {
+      return false;
     }
   }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }

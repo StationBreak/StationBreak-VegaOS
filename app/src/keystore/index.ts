@@ -34,9 +34,10 @@ export interface CryptoFilePorts {
 
 /**
  * Whether a software (REE) keystore may seal the session. FALSE until the owner decides (Phil; docs/design/secret-store.md
- * §4): only a TEE-backed keystore is used, and on a stick with only a software one the feature is inert (the session
- * stays in memory, as before). The native module enforces the same rule on every getter call (PR B); this is the app's
- * own check, so a module that reports a software level as `ok` is still refused.
+ * §4): only a TEE-backed keystore is used, and where only a software one is reported the session is NOT stored at all (it
+ * stays in memory, as before): the crypto-file backend's weaker threat model (§4b) was accepted for a keystore that is
+ * unavailable, not for one that is refused. The native module enforces the same rule on every getter call (PR B); this is
+ * the app's own check, so a module that reports a software level as `ok` is still refused.
  */
 const ACCEPT_SOFTWARE_KEYSTORE: boolean = false;
 
@@ -90,15 +91,77 @@ class FallbackSessionStore implements SecretStore {
 }
 
 /**
- * The session's store (design §1, §4). Its first call decides, once, between the keystore and the fallback:
- * - no module, or one that speaks another contract version: a packaging defect, so the fallback, and a debug build
- *   says so through `console.error` (`keystore:module-missing`);
- * - `available()` says `unavailable`, or `ok` at a level this app does not accept (a software level while
- *   `ACCEPT_SOFTWARE_KEYSTORE` is false, or a level it does not know): the fallback (the trace names why:
- *   `software-refused`, `no-keystore` or `unknown-level`);
- * - `ok` at the TEE level: the keystore.
- * A probe that fails or times out decides nothing: that call fails, and the next call probes again. A fallback decision
- * never removes anything by itself.
+ * The keystore's store plus the crypto-file backend's leftovers (docs/design/secret-store.md §4b). A launch whose keystore
+ * was unavailable kept its session in the crypto-file backend; a later launch whose keystore works reads only its own store,
+ * so that session would be stranded (never revoked, never wiped). So:
+ * - `load`: the keystore's own session if it has one; else the leftover, which is handed back (the repository then restores
+ *   it, or revokes it when a sign-in replaces it) and moved into the keystore, then wiped from the crypto-file backend;
+ * - `save` and `clear`: after the keystore's own, the leftover is wiped (a failed wipe fails a `clear`).
+ * A leftover that is damaged is wiped by its own store; one that cannot be read decides nothing and the keystore's answer
+ * stands. A leftover found beside a session the keystore already holds (only a failed wipe makes that) is wiped without
+ * being revoked, since this interface cannot hand back two sessions.
+ */
+class NativeStore implements SecretStore {
+  constructor(
+    private readonly own: SecretStore,
+    private readonly leftovers: SecretStore | null,
+  ) {}
+
+  async load(key: string): Promise<SecretStoreResult<string | null>> {
+    const mine = await this.own.load(key);
+    if (this.leftovers === null || mine.kind === "failure") return mine;
+    const kept = await this.leftovers.load(key);
+    if (mine.value !== null) {
+      if (kept.kind === "success" && kept.value !== null) {
+        await this.leftovers.clear(key);
+      }
+      return mine;
+    }
+    if (kept.kind === "failure" || kept.value === null) return mine;
+    // Moved, not copied: the leftover goes only once the keystore holds it. If the keystore cannot take it, the session is
+    // still returned (it restores) and the leftover stays for the next launch.
+    if ((await this.own.save(key, kept.value)).kind === "success") {
+      await this.leftovers.clear(key);
+    }
+    return secretStoreSuccess(kept.value);
+  }
+
+  async save(key: string, value: string): Promise<SecretStoreResult<void>> {
+    const saved = await this.own.save(key, value);
+    if (saved.kind === "success") await this.leftovers?.clear(key);
+    return saved;
+  }
+
+  async clear(key: string): Promise<SecretStoreResult<void>> {
+    const mine = await this.own.clear(key);
+    const theirs = (await this.leftovers?.clear(key)) ?? mine;
+    return mine.kind === "success" && theirs.kind === "success"
+      ? mine
+      : SECRET_STORE_FAILURE;
+  }
+
+  toString(): string {
+    return "NativeStore";
+  }
+}
+
+/**
+ * The session's store (design §1, §4, §4b). Its first call decides, once, between three stores:
+ * - **the crypto-file backend** (§4b) when the native keystore is *absent or unavailable*: no module (a debug build says so
+ *   through `console.error`, `keystore:module-missing`), or `available()` says `unavailable` (or rejects with `unavailable`),
+ *   which is what the stick does (status unavailable, NotSupportedError). Without its ports (keplercrypto or the file system
+ *   cannot load) this is the store that keeps nothing;
+ * - **the store that keeps nothing** (the session lives only in memory, as before) when the keystore is present but
+ *   *refused*: a module that speaks another contract version (a packaging defect, `keystore:module-missing`), or `ok` at a
+ *   level this app does not accept (a software level while `ACCEPT_SOFTWARE_KEYSTORE` is false, or a level it does not
+ *   know; the trace names why: `software-refused` or `unknown-level`). The crypto-file backend's threat model was accepted
+ *   for a keystore that cannot be used, not for one that is refused;
+ * - **the keystore** at the TEE level, with `leftovers` (below).
+ * A probe that fails or times out decides nothing: that call fails, and the next call probes again. A decision never removes
+ * anything by itself.
+ *
+ * `leftovers` (the crypto-file backend) is handed to the keystore store, so a session an earlier launch kept there (the
+ * keystore was unavailable then and is usable now) is neither stranded nor kept past its sign-out: see `NativeStore`.
  */
 export function createSessionStore(
   native: KeystoreNative | null,
@@ -106,12 +169,21 @@ export function createSessionStore(
   timeoutMs: number = NATIVE_TIMEOUT_MS,
   cryptoFile: CryptoFilePorts | null = null,
 ): SecretStore {
-  // Where a session goes when the native keystore is not used (docs/design/secret-store.md §4b): the crypto-file backend
-  // when its ports are there, else the store that keeps nothing.
-  const unused = (): SecretStore => {
-    if (cryptoFile === null) return new FallbackSessionStore(kv);
+  // `legacy` is the key-value store whose old blob the backend removes when it is the one holding the session. As the
+  // keystore's leftovers it must NOT be given: that blob is then the keystore's own.
+  const cryptoFileStore = (
+    legacy: KeyValueStore | null,
+  ): CryptoFileSessionStore | null =>
+    cryptoFile === null
+      ? null
+      : new CryptoFileSessionStore(cryptoFile.crypto, cryptoFile.files, legacy);
+  // The native keystore is absent or unavailable (docs/design/secret-store.md §4b): the crypto-file backend when its ports
+  // are there, else the store that keeps nothing.
+  const unavailable = (): SecretStore => {
+    const backend = cryptoFileStore(kv);
+    if (backend === null) return new FallbackSessionStore(kv);
     trace("keystore:backend", "crypto-file");
-    return new CryptoFileSessionStore(cryptoFile.crypto, cryptoFile.files, kv);
+    return backend;
   };
   let decided: SecretStore | null = null;
   let probing: Promise<SecretStore | null> | null = null;
@@ -119,28 +191,42 @@ export function createSessionStore(
   const decide = async (): Promise<SecretStore | null> => {
     if (native === null) {
       traceError("keystore:module-missing", "absent");
-      return unused();
+      return unavailable();
     }
     const calls = new KeystoreCalls(native, timeoutMs);
     const probe = await calls.available();
     if (probe.kind === "error") {
+      // The module rejecting with `unavailable` is the keystore saying it cannot be used: the same as status unavailable.
+      if (probe.code === "unavailable") {
+        trace("keystore:unavailable", "no-keystore");
+        return unavailable();
+      }
       trace("keystore:probe", "failed");
       return null;
     }
     const { contract, status, level } = probe.value;
     if (contract !== KEYSTORE_CONTRACT_VERSION) {
+      // Present but wrong: a packaging defect, not an unavailable keystore. The session stays in memory.
       traceError("keystore:module-missing", "contract");
-      return unused();
+      return new FallbackSessionStore(kv);
+    }
+    if (status === "unavailable") {
+      trace("keystore:unavailable", refusal(level));
+      return unavailable();
     }
     const usable =
       status === "ok" &&
       (level === "tee" || (level === "software" && ACCEPT_SOFTWARE_KEYSTORE));
     if (!usable) {
+      // Present and working, at a level this app refuses: the session stays in memory.
       trace("keystore:unavailable", refusal(level));
-      return unused();
+      return new FallbackSessionStore(kv);
     }
     trace("keystore:ok", level === "tee" ? "tee" : "software");
-    return new KeystoreSessionStore(calls, kv);
+    return new NativeStore(
+      new KeystoreSessionStore(calls, kv),
+      cryptoFileStore(null),
+    );
   };
 
   const store = (): Promise<SecretStore | null> => {

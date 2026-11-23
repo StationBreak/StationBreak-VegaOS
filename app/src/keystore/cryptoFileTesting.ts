@@ -5,7 +5,11 @@
 // switches for faults. Imported by tests only; production wiring never sees it. Synthetic data only.
 
 /* global jest */
-import type { CryptoPort, FilePort } from "./cryptoFileStore";
+import {
+  AuthenticationFailed,
+  type CryptoPort,
+  type FilePort,
+} from "./cryptoFileStore";
 
 interface NodeCipher {
   setAAD(b: Uint8Array): void;
@@ -41,6 +45,8 @@ export class FakeCrypto implements CryptoPort {
   failRandom: (() => Promise<Uint8Array>) | null = null;
   failGenerate: (() => Promise<Uint8Array>) | null = null;
   failEncrypt: (() => Promise<Uint8Array>) | null = null;
+  /** Makes `decrypt` reject with this instead (an `AuthenticationFailed`, or any other fault), for the calls after it is set. */
+  failDecrypt: (() => Promise<Uint8Array>) | null = null;
   /** When set, the random source gives these nonces in turn (a repeat is how a test makes a reuse). */
   scriptedNonces: Uint8Array[] | null = null;
 
@@ -82,16 +88,22 @@ export class FakeCrypto implements CryptoPort {
     sealed: Uint8Array,
   ): Promise<Uint8Array> {
     this.decryptCalls++;
-    if (sealed.length < TAG) throw new Error("short");
-    const decipher = nodeCrypto.createDecipheriv("aes-256-gcm", key, nonce);
-    decipher.setAAD(aad);
-    decipher.setAuthTag(sealed.slice(sealed.length - TAG));
-    return new Uint8Array(
-      Buffer.concat([
-        decipher.update(sealed.slice(0, sealed.length - TAG)),
-        decipher.final(),
-      ]),
-    );
+    if (this.failDecrypt !== null) return this.failDecrypt();
+    // What the real platform does: a tag, key or additional data that does not authenticate is an AuthenticationFailed.
+    try {
+      if (sealed.length < TAG) throw new Error("short");
+      const decipher = nodeCrypto.createDecipheriv("aes-256-gcm", key, nonce);
+      decipher.setAAD(aad);
+      decipher.setAuthTag(sealed.slice(sealed.length - TAG));
+      return new Uint8Array(
+        Buffer.concat([
+          decipher.update(sealed.slice(0, sealed.length - TAG)),
+          decipher.final(),
+        ]),
+      );
+    } catch {
+      throw new AuthenticationFailed();
+    }
   }
 }
 

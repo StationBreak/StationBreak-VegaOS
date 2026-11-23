@@ -3,6 +3,7 @@
 // The real ports' call shapes (docs/design/secret-store.md §4b) against fake `keplercrypto` and `kepler-file-system`
 // modules. What the real turbo modules do is a device check. Synthetic values only.
 
+import { AuthenticationFailed } from "./cryptoFileStore";
 import {
   cryptoPortOf,
   filePortOf,
@@ -187,6 +188,80 @@ describe("cryptoPortOf", () => {
       sealed,
     );
     expect([...opened]).toEqual([9, 9]);
+  });
+
+  describe("decrypt faults", () => {
+    const sealedBytes = new Uint8Array(20);
+    const key = new Uint8Array(32);
+    const nonce = new Uint8Array(12);
+    const aad = new Uint8Array(1);
+    const named = (name: string) => Object.assign(new Error(name), { name });
+
+    it("the decrypt call's own SecurityError is an authentication failure", async () => {
+      const k = fakeKeplerCrypto();
+      const gcm = (
+        k.crypto as unknown as { makeGcmCipherContextBuilder(a: string): Any }
+      ).makeGcmCipherContextBuilder("x");
+      (
+        gcm as { buildDecryptionContext: () => unknown }
+      ).buildDecryptionContext = () => ({
+        decrypt: () => Promise.reject(named("SecurityError")),
+      });
+      await expect(
+        cryptoPortOf(k.module, k.crypto).decrypt(key, nonce, aad, sealedBytes),
+      ).rejects.toBeInstanceOf(AuthenticationFailed);
+    });
+
+    it.each([
+      "InternalNativeOperationError",
+      "AccessDeniedError",
+      "InvalidArgumentError",
+      "NotSupportedError",
+      "Error",
+    ])(
+      "a %s from the decrypt call is not an authentication failure",
+      async (name) => {
+        const k = fakeKeplerCrypto();
+        const gcm = (
+          k.crypto as unknown as { makeGcmCipherContextBuilder(a: string): Any }
+        ).makeGcmCipherContextBuilder("x");
+        (
+          gcm as { buildDecryptionContext: () => unknown }
+        ).buildDecryptionContext = () => ({
+          decrypt: () => Promise.reject(named(name)),
+        });
+        const result = cryptoPortOf(k.module, k.crypto).decrypt(
+          key,
+          nonce,
+          aad,
+          sealedBytes,
+        );
+        await expect(result).rejects.toBeDefined();
+        await expect(result).rejects.not.toBeInstanceOf(AuthenticationFailed);
+      },
+    );
+
+    it("a SecurityError while importing the key is not an authentication failure", async () => {
+      const k = fakeKeplerCrypto();
+      const real = (k.crypto as unknown as { makeSymmetricKeyBuilder(): Any })
+        .makeSymmetricKeyBuilder;
+      (
+        k.crypto as unknown as { makeSymmetricKeyBuilder: () => unknown }
+      ).makeSymmetricKeyBuilder = () => ({
+        ...(real() as object),
+        set exportable(_v: boolean) {},
+        set purposes(_v: unknown) {},
+        buildFromRaw: () => Promise.reject(named("SecurityError")),
+      });
+      const result = cryptoPortOf(k.module, k.crypto).decrypt(
+        key,
+        nonce,
+        aad,
+        sealedBytes,
+      );
+      await expect(result).rejects.toBeDefined();
+      await expect(result).rejects.not.toBeInstanceOf(AuthenticationFailed);
+    });
   });
 
   it("seals nothing when the platform's iv size is not the nonce's", async () => {

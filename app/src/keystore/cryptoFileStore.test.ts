@@ -6,7 +6,10 @@
 import { SessionRepository } from "@stationbreak/core";
 import type { KeyValueStore } from "../storage/deviceStore";
 import { aad, base64FromBytes, SESSION_STORAGE_KEY } from "./blobCodec";
-import { CryptoFileSessionStore } from "./cryptoFileStore";
+import {
+  AuthenticationFailed,
+  CryptoFileSessionStore,
+} from "./cryptoFileStore";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { b64, unb64, utf8Bytes, utf8Text } from "./testing";
 
@@ -315,6 +318,157 @@ describe("CryptoFileSessionStore", () => {
       expect(await store.load(KEY)).toEqual({ kind: "failure" });
       expect(files.files.has(A)).toBe(false);
     });
+  });
+
+  // crew:security on #261: only a record that does not parse, or whose data does not authenticate, is wiped. Any other
+  // fault proves nothing about the record, so the call fails and the record stays.
+  describe("a decrypt fault that is not an authentication failure wipes nothing", () => {
+    it.each<[string, () => Promise<Uint8Array>]>([
+      [
+        "a key that would not import",
+        () => Promise.reject(new Error("import")),
+      ],
+      [
+        "a builder that would not build",
+        () => Promise.reject(new TypeError("builder")),
+      ],
+      [
+        "a platform hiccup",
+        () =>
+          Promise.reject(
+            Object.assign(new Error("hiccup"), {
+              name: "InternalNativeOperationError",
+            }),
+          ),
+      ],
+      [
+        "a SecurityError from somewhere else (not the decrypt call)",
+        () =>
+          Promise.reject(
+            Object.assign(new Error("s"), { name: "SecurityError" }),
+          ),
+      ],
+      [
+        "a throw at once",
+        () => {
+          throw new Error("sync");
+        },
+      ],
+    ])(
+      "%s: the call fails, and the record is still there and opens afterwards",
+      async (_n, fault) => {
+        const { store, files, crypto } = rig();
+        await store.save(KEY, VALUE);
+        const before = new Map(files.files);
+        crypto.failDecrypt = fault;
+        expect(await store.load(KEY)).toEqual({ kind: "failure" });
+        expect(files.files).toEqual(before);
+        crypto.failDecrypt = null;
+        expect(await store.load(KEY)).toEqual({
+          kind: "success",
+          value: VALUE,
+        });
+      },
+    );
+
+    it("an authentication failure wipes the slot, and says signed out", async () => {
+      const { store, files, crypto } = rig();
+      await store.save(KEY, VALUE);
+      crypto.failDecrypt = () => Promise.reject(new AuthenticationFailed());
+      expect(await store.load(KEY)).toEqual({ kind: "failure" });
+      expect(files.files.size).toBe(0);
+    });
+
+    it("a hiccup on one slot beside a damaged other wipes neither", async () => {
+      const { store, files, crypto } = rig();
+      await store.save(KEY, VALUE);
+      const current = slotsHolding(files)[0];
+      const other = current === A ? B : A;
+      files.files.set(other, "not a record");
+      crypto.failDecrypt = () => Promise.reject(new Error("hiccup"));
+      expect(await store.load(KEY)).toEqual({ kind: "failure" });
+      expect(files.files.has(current) && files.files.has(other)).toBe(true);
+    });
+  });
+
+  // crew:security on #261: the platform's output is checked, and a record is only trusted once it has been opened.
+  describe("the sealed output is checked before anything replaces the old session", () => {
+    it.each<[string, (plainLength: number) => Uint8Array]>([
+      ["no tag (as long as the plaintext)", (n) => new Uint8Array(n)],
+      ["a tag and a byte too many", (n) => new Uint8Array(n + 17)],
+      ["a tag and a byte too few", (n) => new Uint8Array(n + 15)],
+      ["nothing", () => new Uint8Array(0)],
+    ])(
+      "an encrypt that returns %s stores nothing and leaves the old session",
+      async (_n, make) => {
+        const { store, files, crypto } = rig();
+        await store.save(KEY, VALUE);
+        const before = new Map(files.files);
+        crypto.failEncrypt = () =>
+          Promise.resolve(make(utf8Bytes(`${VALUE}-new`).length));
+        files.log.length = 0;
+        expect((await store.save(KEY, `${VALUE}-new`)).kind).toBe("failure");
+        expect(files.files).toEqual(before);
+        // Refused on its length alone: nothing was even written.
+        expect(files.log.filter((l) => l.startsWith("write "))).toEqual([]);
+        crypto.failEncrypt = null;
+        expect(await store.load(KEY)).toEqual({
+          kind: "success",
+          value: VALUE,
+        });
+      },
+    );
+
+    it("an encrypt of the right length that does not open (garbage) is caught by opening the read-back, and the old session stays", async () => {
+      const { store, files, crypto } = rig();
+      await store.save(KEY, VALUE);
+      const current = slotsHolding(files)[0];
+      const before = new Map(files.files);
+      const n = utf8Bytes(`${VALUE}-new`).length;
+      crypto.failEncrypt = () =>
+        Promise.resolve(new Uint8Array(n + 16).fill(9));
+      expect((await store.save(KEY, `${VALUE}-new`)).kind).toBe("failure");
+      // The new slot is removed again; the old one is untouched.
+      expect(files.files).toEqual(before);
+      expect(files.files.has(current)).toBe(true);
+    });
+
+    it("a read-back that opens to something else is refused", async () => {
+      const { store, files, crypto } = rig();
+      await store.save(KEY, VALUE);
+      const before = new Map(files.files);
+      const real = crypto.encrypt.bind(crypto);
+      crypto.encrypt = (key, nonce, aadBytes, _plain) =>
+        real(
+          key,
+          nonce,
+          aadBytes,
+          utf8Bytes("some other value of the same size"),
+        );
+      expect((await store.save(KEY, "x".repeat(33))).kind).toBe("failure");
+      expect(files.files).toEqual(before);
+    });
+
+    it("the old record is removed only after the new one has been opened", async () => {
+      const { store, files, crypto } = rig();
+      await store.save(KEY, VALUE);
+      files.log.length = 0;
+      const calls = crypto.decryptCalls;
+      await store.save(KEY, `${VALUE}-new`);
+      expect(crypto.decryptCalls).toBe(calls + 1);
+      const ops = files.log.filter((l) => /^(write|remove) /.test(l));
+      expect(ops[ops.length - 1].startsWith("remove ")).toBe(true);
+    });
+  });
+
+  it("a clear whose key-value blob cannot be removed is a failed clear (the older session could come back)", async () => {
+    const { store, files, kv } = rig();
+    await store.save(KEY, VALUE);
+    kv.values.set(SESSION_STORAGE_KEY, "older blob");
+    kv.failRemove = true;
+    expect((await store.clear(KEY)).kind).toBe("failure");
+    // The files still went.
+    expect(files.files.size).toBe(0);
   });
 
   describe("no partial write", () => {
