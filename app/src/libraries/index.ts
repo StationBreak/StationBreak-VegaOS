@@ -5,6 +5,8 @@ export {
 } from "./LibrariesScreen";
 export {
   LIBRARY_SELECTION_KEY,
+  MAX_CHOSEN_LIBRARIES,
+  UNREADABLE,
   LibrarySelectionSetting,
   chosenLibraries,
   defaultSelection,

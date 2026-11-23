@@ -249,6 +249,36 @@ describe("the library walk is capped", () => {
     expect(calls.all).toBe(1);
   });
 
+  it("the library cap is on what is LOADED: a server with more libraries than the cap loads when fewer are chosen", async () => {
+    const libs = Array.from({ length: MAX_LIBRARIES + 50 }, (_, i) =>
+      library(i + 1),
+    );
+    const { server, calls } = scripted({ libraries: libs });
+    const chosen = new Set([libs[0].id, libs[1].id] as string[]);
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      undefined,
+      chosen,
+    ).load(args());
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.libraries).toBe(2);
+    expect(result.value.counts.listedLibraries).toBe(MAX_LIBRARIES + 50);
+    expect(calls.items).toBe(2);
+    // Choosing more than the cap is still refused, before reading any.
+    const tooMany = new Set(libs.map((l) => l.id as string));
+    const refused = await new ServerLineupSource(
+      server,
+      await session(),
+      undefined,
+      tooMany,
+    ).load(args());
+    expect(refused).toMatchObject({
+      kind: "failure",
+      error: { kind: "ServerError" },
+    });
+  });
+
   it("leaves the collections out, but still plans, when there are too many", async () => {
     const { server, calls } = scripted({
       collectionTotal: null,

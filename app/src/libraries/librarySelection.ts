@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import type { Library } from "@stationbreak/core";
+import { normaliseId, type Library } from "@stationbreak/core";
 import type { KeyValueStore } from "../storage/deviceStore";
 
 // The libraries the viewer chose, kept so the lineup is built from them (the Fire app keeps the same choice beside its server
@@ -12,8 +12,13 @@ import type { KeyValueStore } from "../storage/deviceStore";
 /** The key the selection is kept under (plain, no secret; pinned in `noStorage.test.ts` and `noCustomChannels.test.ts`). */
 export const LIBRARY_SELECTION_KEY = "stationbreak.libraries.v1";
 const VERSION = 1;
-/** More libraries than any server has: a stored list longer than this is not one this version wrote. */
-const MAX_IDS = 200;
+/**
+ * The most libraries one lineup is built from: the load's own cap (`MAX_LIBRARIES`), counted over the CHOSEN libraries, so a
+ * server with more libraries than this still works when the viewer chooses up to this many. The picker will not offer Continue
+ * above it, `save` refuses more, and a stored list longer than this is not one this version wrote.
+ */
+export const MAX_CHOSEN_LIBRARIES = 100;
+const MAX_IDS = MAX_CHOSEN_LIBRARIES;
 const CANONICAL = /^[0-9a-f]{32}$/;
 
 /** What the picker starts with (the Fire app's `LibraryDefaults.ticked`): every library except home videos. */
@@ -33,20 +38,33 @@ export function chosenLibraries(
   return libraries.filter((l) => selection.has(l.id));
 }
 
+/** What `load` says when the store itself failed (as opposed to nothing, or something else, being stored). */
+export const UNREADABLE = "unreadable";
+
 export class LibrarySelectionSetting {
   constructor(private readonly kv: KeyValueStore) {}
 
   /**
-   * The ids chosen by `user` on `server`, or null: nothing stored, another server's or user's, or not readable. Never throws.
+   * The ids chosen by `user` on `server`; null when nothing is stored, it is another server's or user's, or what is stored does
+   * not read back as exactly what this version wrote (fail closed: the picker); [UNREADABLE] when the store itself FAILED, so
+   * the caller does not offer wide defaults that would overwrite a narrower choice it could not read. Never throws. The server
+   * and user ids are normalised as the planner does (braces, hyphens, case): a stored selection is for the normalised pair.
    * An empty selection is never stored, so a stored one is never empty.
    */
   async load(
     server: string,
     user: string,
-  ): Promise<ReadonlySet<string> | null> {
-    if (!CANONICAL.test(server) || !CANONICAL.test(user)) return null;
+  ): Promise<ReadonlySet<string> | null | typeof UNREADABLE> {
+    const s = normaliseId(server);
+    const u = normaliseId(user);
+    if (s === null || u === null) return null;
+    let text: string | null;
     try {
-      const text = await this.kv.getItem(LIBRARY_SELECTION_KEY);
+      text = await this.kv.getItem(LIBRARY_SELECTION_KEY);
+    } catch {
+      return UNREADABLE;
+    }
+    try {
       if (text === null) return null;
       const value: unknown = JSON.parse(text);
       if (typeof value !== "object" || value === null) return null;
@@ -54,8 +72,8 @@ export class LibrarySelectionSetting {
       if (
         Object.keys(record).sort().join(",") !== "ids,server,user,v" ||
         record.v !== VERSION ||
-        record.server !== server ||
-        record.user !== user ||
+        record.server !== s ||
+        record.user !== u ||
         !Array.isArray(record.ids)
       ) {
         return null;
@@ -79,13 +97,20 @@ export class LibrarySelectionSetting {
     user: string,
     ids: ReadonlySet<string>,
   ): Promise<boolean> {
-    if (!CANONICAL.test(server) || !CANONICAL.test(user)) return false;
+    const s = normaliseId(server);
+    const u = normaliseId(user);
+    if (s === null || u === null) return false;
     if (ids.size === 0 || ids.size > MAX_IDS) return false;
     for (const id of ids) if (!CANONICAL.test(id)) return false;
     try {
       await this.kv.setItem(
         LIBRARY_SELECTION_KEY,
-        JSON.stringify({ v: VERSION, server, user, ids: [...ids].sort() }),
+        JSON.stringify({
+          v: VERSION,
+          server: s,
+          user: u,
+          ids: [...ids].sort(),
+        }),
       );
       return true;
     } catch {

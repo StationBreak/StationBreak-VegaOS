@@ -27,12 +27,20 @@ const mockService = {
   }),
   abandonAttempts: jest.fn(),
 };
+// Whether the device has a key-value store at all (jest has none): a failed read with one asks again, without one keeps nothing.
+const mockStore = { present: false };
+jest.mock("./storage/deviceStore", () => ({
+  ...jest.requireActual("./storage/deviceStore"),
+  hasDeviceStore: () => mockStore.present,
+}));
+
 // The libraries the viewer chose: null shows the picker, a set loads from it.
 const CHOSEN = new Set(["a".repeat(32)]);
 const mockSelection = {
-  load: jest.fn<Promise<ReadonlySet<string> | null>, [string, string]>(
-    async () => CHOSEN,
-  ),
+  load: jest.fn<
+    Promise<ReadonlySet<string> | null | "unreadable">,
+    [string, string]
+  >(async () => CHOSEN),
   save: jest.fn<Promise<boolean>, [string, string, ReadonlySet<string>]>(
     async () => true,
   ),
@@ -112,6 +120,7 @@ const mockLibraries: {
 jest.mock("./libraries", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
+    UNREADABLE: "unreadable",
     LibrariesScreen: (props: typeof mockLibraries.props) => {
       mockLibraries.count++;
       mockLibraries.props = props;
@@ -188,6 +197,7 @@ describe("App launch", () => {
     mockSelection.save.mockResolvedValue(true);
     mockLibraries.count = 0;
     mockLibraries.props = {};
+    mockStore.present = false;
     mockService.signOut.mockClear();
     mockService.close.mockClear();
     mockLoads.length = 0;
@@ -520,6 +530,89 @@ describe("App launch", () => {
       );
       await pressedLabel(tree, "Choose libraries");
       expect(texts(tree)).toContain("libraries screen");
+      act(() => tree.unmount());
+    });
+
+    it("a store that FAILS to read the choice asks again (Retry), and never offers wide defaults over a choice it could not read", async () => {
+      mockStore.present = true;
+      mockSelection.load.mockResolvedValueOnce("unreadable");
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain(
+        "Couldn’t read your saved libraries on this TV. Choose Retry to try again.",
+      );
+      expect(mockLibraries.count).toBe(0);
+      expect(mockLoads).toHaveLength(0);
+      await pressedLabel(tree, "Retry");
+      await startLoads();
+      expect(mockSelection.load).toHaveBeenCalledTimes(2);
+      expect(mockLoads).toHaveLength(1);
+      expect(mockLoads[0].chosen).toBe(CHOSEN);
+      act(() => tree.unmount());
+    });
+
+    it("on a device with no store at all, an unreadable choice is the picker (nothing is ever kept there)", async () => {
+      mockStore.present = false;
+      mockSelection.load.mockResolvedValueOnce("unreadable");
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain("libraries screen");
+      // And Continue works: the choice applies to this run, though it cannot be stored.
+      mockSelection.save.mockResolvedValue(false);
+      expect(await mockLibraries.props.save?.(new Set(["b".repeat(32)]))).toBe(
+        true,
+      );
+      act(() => tree.unmount());
+    });
+
+    it("with a store, a choice that could not be stored is a failure the picker shows (Continue again)", async () => {
+      mockStore.present = true;
+      mockSelection.load.mockResolvedValue(null);
+      mockSelection.save.mockResolvedValue(false);
+      const tree = await held();
+      await startLoads();
+      expect(await mockLibraries.props.save?.(new Set(["b".repeat(32)]))).toBe(
+        false,
+      );
+      act(() => tree.unmount());
+    });
+
+    it("a load that says the token belongs to another server signs out, like a refused one", async () => {
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: {
+            kind: "ServerMismatch",
+            causes: [],
+          } satisfies MediaServerError,
+        });
+      });
+      expect(mockService.signOut).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("a server with no libraries at all says so with Fire's line, apart from 'the ones you chose are gone'", async () => {
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: true, listedLibraries: 0 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      expect(texts(tree)).toContain(
+        "This server has no libraries StationBreak can use. Add a movie or TV library in Synthetic, then choose Retry.",
+      );
+      expect(texts(tree)).not.toContain(
+        "None of the libraries you chose are on this server any more.",
+      );
       act(() => tree.unmount());
     });
 

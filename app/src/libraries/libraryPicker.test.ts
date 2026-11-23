@@ -1,6 +1,8 @@
 import type { Library, MediaServerError } from "@stationbreak/core";
+import { MAX_CHOSEN_LIBRARIES } from "./librarySelection";
 import {
   canFinish,
+  tooManyTicked,
   PICKER_START,
   pickerReduce,
   type PickerAction,
@@ -99,5 +101,19 @@ describe("the library picker's states", () => {
     ).toBe(PICKER_START);
     const s = choosing();
     expect(pickerReduce(s, { kind: "Retry" })).toBe(s);
+  });
+
+  it("more ticked than one lineup is built from: Continue waits until some are cleared", () => {
+    const many = Array.from({ length: MAX_CHOSEN_LIBRARIES + 1 }, (_, i) =>
+      lib(i.toString(16).padStart(32, "0"), "Movies"),
+    );
+    const s = run([{ kind: "Listed", libraries: many }]);
+    expect(s.selected.size).toBe(MAX_CHOSEN_LIBRARIES + 1);
+    expect(tooManyTicked(s)).toBe(true);
+    expect(canFinish(s)).toBe(false);
+    expect(pickerReduce(s, { kind: "Done" })).toBe(s);
+    const fewer = pickerReduce(s, { kind: "Toggle", id: many[0].id });
+    expect(tooManyTicked(fewer)).toBe(false);
+    expect(canFinish(fewer)).toBe(true);
   });
 });

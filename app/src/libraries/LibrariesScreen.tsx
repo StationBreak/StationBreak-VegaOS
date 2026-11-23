@@ -14,10 +14,12 @@ import type {
   ServerResult,
 } from "@stationbreak/core";
 import { errorText } from "../session/errorText";
+import { MAX_CHOSEN_LIBRARIES } from "./librarySelection";
 import {
   canFinish,
   PICKER_START,
   pickerReduce,
+  tooManyTicked,
   type PickerState,
 } from "./libraryPicker";
 
@@ -41,6 +43,8 @@ export const LIBRARIES_TEXT = {
   loading: "Loading your libraries…",
   continue: "Continue",
   noneTicked: "Choose at least one library to continue.",
+  // DRAFT: no Fire equivalent (Fire does not cap what it lists).
+  tooMany: (max: number) => `Choose no more than ${max} libraries to continue.`,
   next: "Next, StationBreak builds your channels. This can take a few minutes.",
   saveFailed:
     "Couldn’t save your choice on this TV. Choose Continue to try again.",
@@ -186,6 +190,11 @@ export const LibrariesScreen = ({
       {phase === "SaveFailed" && (
         <Text style={styles.error} aria-live="polite">
           {LIBRARIES_TEXT.saveFailed}
+        </Text>
+      )}
+      {tooManyTicked(state) && (
+        <Text style={styles.text} aria-live="polite">
+          {LIBRARIES_TEXT.tooMany(MAX_CHOSEN_LIBRARIES)}
         </Text>
       )}
       {editable && state.selected.size === 0 && (

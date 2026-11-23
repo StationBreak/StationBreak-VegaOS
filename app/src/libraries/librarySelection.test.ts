@@ -5,6 +5,8 @@ import {
   defaultSelection,
   LIBRARY_SELECTION_KEY,
   LibrarySelectionSetting,
+  MAX_CHOSEN_LIBRARIES,
+  UNREADABLE,
 } from "./librarySelection";
 
 const SERVER = "5".repeat(32);
@@ -103,14 +105,87 @@ describe("the library selection setting", () => {
     expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toBeNull();
   });
 
-  it("a store that fails reads as no selection and never throws", async () => {
+  it("a store that FAILS to read is UNREADABLE, not 'none': the caller must not offer wide defaults over a choice it could not read", async () => {
     const kv = new Kv();
     await new LibrarySelectionSetting(kv).save(SERVER, USER, new Set([A]));
     kv.failGet = true;
-    expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toBeNull();
+    expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toBe(
+      UNREADABLE,
+    );
+    // Nothing stored, and garbage stored, are still plain "none" (the picker).
+    const empty = new Kv();
+    expect(
+      await new LibrarySelectionSetting(empty).load(SERVER, USER),
+    ).toBeNull();
   });
 
-  it("asking with an id that is not canonical never reads anything", async () => {
+  // Jellyfin writes ids as GUIDs in several spellings; the planner normalises them (plannerId), so does the setting.
+  it.each([
+    [
+      "hyphenated",
+      "55555555-5555-5555-5555-555555555555",
+      "77777777-7777-7777-7777-777777777777",
+    ],
+    [
+      "braced",
+      "{55555555-5555-5555-5555-555555555555}",
+      "{77777777-7777-7777-7777-777777777777}",
+    ],
+    ["upper case", "ABCDEFAB".repeat(4), "FEDCBAFE".repeat(4)],
+  ])(
+    "a %s server and user id is normalised, saved and read back",
+    async (_name, server, user) => {
+      const kv = new Kv();
+      const setting = new LibrarySelectionSetting(kv);
+      expect(await setting.save(server, user, new Set([A]))).toBe(true);
+      expect(await setting.load(server, user)).toEqual(new Set([A]));
+      // The same ids in the canonical spelling find the same selection, and the stored record holds the normalised pair.
+      const stored = JSON.parse(
+        kv.values.get(LIBRARY_SELECTION_KEY) ?? "{}",
+      ) as { server: string; user: string };
+      expect(stored.server).toMatch(/^[0-9a-f]{32}$/);
+      expect(stored.user).toMatch(/^[0-9a-f]{32}$/);
+      expect(await setting.load(stored.server, stored.user)).toEqual(
+        new Set([A]),
+      );
+    },
+  );
+
+  it("an id that is not a GUID at all is no selection and cannot be saved", async () => {
+    const setting = new LibrarySelectionSetting(new Kv());
+    expect(await setting.save("not a guid", USER, new Set([A]))).toBe(false);
+    expect(await setting.load("not a guid", USER)).toBeNull();
+  });
+
+  it("at most MAX_CHOSEN_LIBRARIES ids are stored or read back", async () => {
+    const kv = new Kv();
+    const setting = new LibrarySelectionSetting(kv);
+    const ids = (n: number) =>
+      new Set(
+        Array.from({ length: n }, (_, i) => i.toString(16).padStart(32, "0")),
+      );
+    expect(await setting.save(SERVER, USER, ids(MAX_CHOSEN_LIBRARIES))).toBe(
+      true,
+    );
+    expect(
+      ((await setting.load(SERVER, USER)) as ReadonlySet<string>).size,
+    ).toBe(MAX_CHOSEN_LIBRARIES);
+    expect(
+      await setting.save(SERVER, USER, ids(MAX_CHOSEN_LIBRARIES + 1)),
+    ).toBe(false);
+    kv.values.set(
+      LIBRARY_SELECTION_KEY,
+      JSON.stringify({
+        v: 1,
+        server: SERVER,
+        user: USER,
+        ids: [...ids(MAX_CHOSEN_LIBRARIES + 1)],
+      }),
+    );
+    expect(await setting.load(SERVER, USER)).toBeNull();
+  });
+
+  it("asking with an id that is not a GUID never reads anything", async () => {
     const kv = new Kv();
     const get = jest.spyOn(kv, "getItem");
     expect(await new LibrarySelectionSetting(kv).load("x", USER)).toBeNull();

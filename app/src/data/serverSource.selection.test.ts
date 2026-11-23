@@ -10,6 +10,8 @@ import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { ServerLineupSource } from "./serverSource";
 import {
   FakeJellyfin,
+  syntheticContent,
+  type FakeContent,
   SERVER_ID,
   SYNTHETIC_TOKEN,
   USER_ID,
@@ -26,8 +28,11 @@ const ticks = () => {
 const MOVIES = hex(0xa1);
 const SHOWS = hex(0xa2);
 
-async function load(selection: ReadonlySet<string> | null) {
-  const fake = new FakeJellyfin();
+async function load(
+  selection: ReadonlySet<string> | null,
+  content?: FakeContent,
+) {
+  const fake = new FakeJellyfin(content === undefined ? {} : { content });
   const server = new JellyfinMediaServer(
     fake,
     { deviceId: () => Promise.resolve("synthetic-device") },
@@ -102,5 +107,86 @@ describe("a stored library selection and the load", () => {
     const paths = fake.requests.map((r) => new URL(r.url).pathname);
     expect(paths).not.toContain("/Items");
     expect(parentsAsked(fake)).toEqual([]);
+  });
+});
+
+// A collection (box set) is a collection of the CHOSEN libraries: the server lists boxsets across the whole server, so one whose
+// members sit only in an unchosen library must neither make a channel nor lend its name to one.
+describe("collections under a stored selection", () => {
+  const OTHER = hex(0xa9);
+  /** The synthetic movies library, a second movies library holding copies, and a box set of only the second one's movies. */
+  function content(): FakeContent {
+    const base = syntheticContent();
+    const movies = base.libraries[0];
+    const copies = movies.items.slice(0, 12).map((item, n) => ({
+      ...item,
+      Id: hex(9000 + n),
+      Name: `Hidden Movie ${n}`,
+      ParentId: OTHER,
+    }));
+    return {
+      libraries: [
+        ...base.libraries,
+        {
+          id: OTHER,
+          name: "Other Films",
+          collectionType: "movies",
+          items: copies,
+          series: [],
+        },
+      ],
+      collections: [
+        {
+          id: hex(0xb7),
+          name: "Hidden Box",
+          members: copies.map((c) => ({ id: c.Id as string, type: "Movie" })),
+        },
+        {
+          id: hex(0xb8),
+          name: "Mixed Box",
+          members: [
+            { id: copies[0].Id as string, type: "Movie" },
+            { id: base.collections[0].members[0].id, type: "Movie" },
+          ],
+        },
+      ],
+    };
+  }
+  const names = (run: Awaited<ReturnType<typeof load>>["run"]) =>
+    JSON.stringify(run.channels.map((c: { name?: string }) => c.name));
+
+  it("a box set whose members are all in an unchosen library is dropped: no collection, no channel, no leaked name", async () => {
+    const { run } = await load(new Set([MOVIES]), content());
+    expect(names(run)).not.toContain("Hidden Box");
+    expect(names(run)).not.toContain("Mixed Box");
+    // Only the box set with a member in a chosen library is kept (the synthetic content has none other).
+    expect(run.counts.collections).toBe(1);
+  });
+
+  it("a box set with members in both keeps only the chosen ones", async () => {
+    const { run } = await load(new Set([MOVIES]), content());
+    expect(run.counts.collections).toBe(1);
+    expect(run.lineup.channels.length).toBeGreaterThan(0);
+  });
+
+  it("with the other library chosen too, both box sets are there", async () => {
+    const { run } = await load(new Set([MOVIES, OTHER]), content());
+    expect(run.counts.collections).toBe(2);
+  });
+
+  it("with no selection nothing is filtered", async () => {
+    const { run } = await load(null, content());
+    expect(run.counts.collections).toBe(2);
+  });
+
+  it("a server with no libraries at all is told apart from a gone selection", async () => {
+    const { run } = await load(new Set([MOVIES]), {
+      libraries: [],
+      collections: [],
+    });
+    expect(run.counts.selectionEmpty).toBe(true);
+    expect(run.counts.listedLibraries).toBe(0);
+    const gone = await load(new Set([hex(0xfe)]));
+    expect(gone.run.counts.listedLibraries).toBe(2);
   });
 });

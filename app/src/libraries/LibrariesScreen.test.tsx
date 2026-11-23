@@ -237,4 +237,24 @@ describe("the library picker screen", () => {
       spy.mockRestore();
     }
   });
+
+  it("more than the cap ticked: the line says to choose fewer, and Continue does nothing", async () => {
+    const many = Array.from({ length: 101 }, (_, i) =>
+      lib(i.toString(16).padStart(32, "0"), `Library ${i}`, "Movies"),
+    );
+    const save = jest.fn(() => Promise.resolve(true));
+    const tree = mount({ list: () => Promise.resolve(ok(many)), save });
+    await settled();
+    expect(text(tree)).toContain(
+      "Choose no more than 100 libraries to continue.",
+    );
+    await press(tree, "Continue");
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => {
+      (rows(tree)[0].props.onPress as () => void)();
+    });
+    expect(text(tree)).not.toContain("Choose no more than 100");
+    await press(tree, "Continue");
+    expect(save).toHaveBeenCalledTimes(1);
+  });
 });

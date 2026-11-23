@@ -26,7 +26,21 @@ the pinned reference `94c4c413`:
   libraries is left, NOTHING is read (not even the collections): an empty lineup flagged `selectionEmpty`, and the App shows "None
   of the libraries you chose are on this server any more." with Choose libraries (the stored choice stays until a new one is
   saved) and Back.
-- **A refused session at the listing** (`SessionExpired`, `ServerMismatch`) signs out and opens sign-in with Fire's one line why.
+- **Ids:** the server and user ids are normalised as the planner does (`normaliseId`: braces, hyphens, case) before they are
+  stored or compared, so a hyphenated, braced or upper-case GUID works; an id that is not a GUID at all can be neither saved nor
+  read (the picker each launch; its Continue still works for the run).
+- **Limits:** the load's library cap (100) is on what is LOADED, not on what the server lists, so a server with more libraries
+  works when the viewer chooses up to 100; the picker will not offer Continue above 100 (a line says so), `save` refuses more,
+  and the decoder rejects a stored list longer. (Fire does not cap what it lists or loads.)
+- **Collections under a selection:** the server lists box sets across the whole library tree, so with a selection only a
+  collection's members that are in the snapshot are given to the planner, and a collection left with none is dropped: a box set
+  in an unchosen library makes no channel and lends no name (tested). Without a selection nothing is filtered.
+- **A store that fails to READ the choice** (as opposed to nothing stored) shows "Couldn't read your saved libraries on this TV"
+  with Retry and Back, never the picker with wide defaults, which would overwrite a narrower choice on Continue. A device with
+  no store at all (every call fails) shows the picker each launch, and Continue applies the choice to that run.
+- **A listing with no library at all** says "This server has no libraries StationBreak can use…" (Fire's line), apart from "None
+  of the libraries you chose are on this server any more."
+- **A refused session at the listing** (`SessionExpired`, `ServerMismatch`) signs out and opens sign-in with Fire's one line why; a load that says `ServerMismatch` signs out the same way as `SessionExpired`.
 
 ## Collections today (nothing silently changes)
 

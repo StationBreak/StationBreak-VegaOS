@@ -20,7 +20,10 @@ import type {
   LoadProgress,
 } from "./lineupSource";
 import type { ViewerChoices } from "../channels/viewerChoices";
-import { chosenLibraries } from "../libraries/librarySelection";
+import {
+  chosenLibraries,
+  MAX_CHOSEN_LIBRARIES,
+} from "../libraries/librarySelection";
 import { planAndBuild } from "./plan";
 import {
   buildSnapshot,
@@ -56,7 +59,7 @@ export const MAX_REQUESTS_PER_LOAD = 5_000;
  */
 export const MAX_LOAD_MS = 300_000;
 /** Libraries the user can see. */
-export const MAX_LIBRARIES = 100;
+export const MAX_LIBRARIES = MAX_CHOSEN_LIBRARIES;
 /** Collections read. More than this and the collections are left out (`collectionsSynced` false). */
 export const MAX_COLLECTIONS = 5_000;
 /** Collection members over all collections together. */
@@ -136,6 +139,19 @@ async function pageAll<T>(
 const paint = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+/** The collections with only their members that are in `present`; a collection left with none is dropped. */
+function withPresentMembers(
+  collections: readonly CollectionContent[],
+  present: ReadonlySet<string>,
+): readonly CollectionContent[] {
+  const out: CollectionContent[] = [];
+  for (const c of collections) {
+    const members = c.members.filter((m) => present.has(m.id));
+    if (members.length > 0) out.push({ ...c, members });
+  }
+  return out;
+}
+
 export class ServerLineupSource implements LineupSource {
   readonly kind = "server";
 
@@ -189,11 +205,12 @@ export class ServerLineupSource implements LineupSource {
     const libraries = await server.libraries(session);
     if (!live()) return CANCELLED;
     if (libraries.kind === "failure") return libraries;
-    if (libraries.value.length > MAX_LIBRARIES) return TOO_BIG;
     const chosen =
       this.selection === null
         ? libraries.value
         : chosenLibraries(libraries.value, this.selection);
+    // The cap is on what is LOADED: a server with more libraries still works when the viewer chose up to the cap.
+    if (chosen.length > MAX_LIBRARIES) return TOO_BIG;
     const selectionEmpty = this.selection !== null && chosen.length === 0;
     progress.libraries = chosen.length;
 
@@ -258,9 +275,19 @@ export class ServerLineupSource implements LineupSource {
     // them (`collectionsSynced` false). A token that has gone bad would have failed the item calls above already.
     report("collections");
     // Nothing chosen is still on the server: nothing is read, not even its collections.
-    const collections = selectionEmpty
+    const listed = selectionEmpty
       ? []
       : await this.collections(progress, report, live, budget);
+    // With a selection, a collection is a collection OF THE CHOSEN LIBRARIES: only members that are in the snapshot count, and
+    // one left with none is dropped, so a box set that sits in an unchosen library neither makes a channel nor lends its name
+    // to one. (The server lists boxsets across the whole library tree; the engine is given only what it can play.)
+    const collections =
+      listed === null || this.selection === null
+        ? listed
+        : withPresentMembers(
+            listed,
+            new Set(content.flatMap((c) => c.items.map((i) => i.id))),
+          );
     if (!live()) return CANCELLED;
 
     const built = buildSnapshot({
@@ -323,6 +350,7 @@ export class ServerLineupSource implements LineupSource {
       nowMs: args.nowMs,
       counts: {
         libraries: chosen.length,
+        listedLibraries: libraries.value.length,
         selectionEmpty,
         fetched: built.fetched,
         items: built.snapshot.items.length,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { Library, MediaServerError } from "@stationbreak/core";
-import { defaultSelection } from "./librarySelection";
+import { defaultSelection, MAX_CHOSEN_LIBRARIES } from "./librarySelection";
 
 // The library picker's state machine (the Fire app's `LibrariesViewModel`, `LibrariesPhase`), apart from React so it can be
 // tested without a renderer. Names and ticks only: no address, token or user.
@@ -43,7 +43,16 @@ function editable(state: PickerState): boolean {
 
 /** Done is available: the checklist is showing and something is ticked. After a failed Done it is the retry. */
 export function canFinish(state: PickerState): boolean {
-  return editable(state) && state.selected.size > 0;
+  return (
+    editable(state) &&
+    state.selected.size > 0 &&
+    state.selected.size <= MAX_CHOSEN_LIBRARIES
+  );
+}
+
+/** More ticked than one lineup is built from: Continue waits until some are cleared. */
+export function tooManyTicked(state: PickerState): boolean {
+  return editable(state) && state.selected.size > MAX_CHOSEN_LIBRARIES;
 }
 
 export function pickerReduce(
