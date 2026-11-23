@@ -96,6 +96,36 @@ export function monotonicMs(): number {
   return typeof p?.now === "function" ? p.now() : Date.now();
 }
 
+/** The press window of one "not encrypted" question: `forPending` is the question it belongs to, `at` when it was shown or last pressed. */
+export interface YesStamp {
+  readonly forPending: PendingYes | null;
+  readonly at: number;
+}
+
+/**
+ * Whether a press of the relabelled button is still inside the window of `question`, and the stamp to keep. Never open when
+ * there is no question, or when the stamp belongs to another question (or none): that is ARMING, and it takes this question's
+ * stamp. An ignored press restarts the window. A press that gets through uses the yes up: the stamp is cleared, so a second
+ * press before the state change commits (a key repeat) is arming, and the yes counts once. RESIDUAL, comment only: a handler
+ * from a render held uncommitted for longer than the window could still see an old stamp for its own question.
+ */
+export function yesGate(
+  stamp: YesStamp,
+  question: PendingYes | null,
+  t: number,
+): { arming: boolean; stamp: YesStamp } {
+  if (question === null) return { arming: true, stamp };
+  if (stamp.forPending !== question) {
+    return { arming: true, stamp: { forPending: question, at: t } };
+  }
+  const quiet = t - stamp.at;
+  // The clock went backwards: the window starts again, it is never read as open.
+  if (quiet < 0 || quiet < YES_ARM_MS) {
+    return { arming: true, stamp: { forPending: question, at: t } };
+  }
+  return { arming: false, stamp: { forPending: null, at: t } };
+}
+
 export const SignInScreen = ({
   onSignIn,
   onDemo,
@@ -118,10 +148,7 @@ export const SignInScreen = ({
   // when it was shown or last pressed through. A press of the relabelled button needs `YES_ARM_MS` of quiet after `at`, and
   // every ignored press restarts it, so a held key never reaches the yes. A question with NO stamp of its own (the update
   // landed but the stamp has not, or an older question's stamp is still there) is ARMING, never open.
-  const yesStamp = useRef<{ forPending: PendingYes | null; at: number }>({
-    forPending: null,
-    at: 0,
-  });
+  const yesStamp = useRef<YesStamp>({ forPending: null, at: 0 });
   const nowRef = useRef(now);
   nowRef.current = now;
   const setPending = (next: PendingYes | null) => {
@@ -137,17 +164,9 @@ export const SignInScreen = ({
     }
   }, [pending]);
   const yesStillArming = (question: PendingYes | null): boolean => {
-    const t = nowRef.current();
-    const stamp = yesStamp.current;
-    if (stamp.forPending !== question) {
-      yesStamp.current = { forPending: question, at: t };
-      return true;
-    }
-    const quiet = t - stamp.at;
-    // The clock went backwards: the window starts again, it is never read as open.
-    const arming = quiet < 0 || quiet < YES_ARM_MS;
-    if (arming) yesStamp.current = { forPending: question, at: t };
-    return arming;
+    const gate = yesGate(yesStamp.current, question, nowRef.current());
+    yesStamp.current = gate.stamp;
+    return gate.arming;
   };
   const addressNow = useRef(address);
   addressNow.current = address;

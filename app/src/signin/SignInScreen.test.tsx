@@ -15,7 +15,7 @@ import type {
 } from "../session";
 import type { DebugPreset } from "./debugPreset";
 import { serverAddress } from "@stationbreak/core";
-import { monotonicMs, SignInScreen } from "./SignInScreen";
+import { monotonicMs, SignInScreen, yesGate, YES_ARM_MS } from "./SignInScreen";
 
 const BOTH: SignInAvailability = {
   password: true,
@@ -328,6 +328,49 @@ describe("the sign-in screen on Vega", () => {
       expect(inputs[1].cleartextConfirmation).toBe(PENDING);
     });
 
+    it("yesGate: no question is always arming (never open), a new question arms, and a yes counts once", () => {
+      const q = { typed: "media.example:8096", cleartext: PENDING };
+      const start = { forPending: null, at: 0 };
+      // No question: arming, whatever the stamp and the clock say.
+      expect(yesGate(start, null, 9_999_999).arming).toBe(true);
+      // An unstamped question arms and takes its stamp.
+      const first = yesGate(start, q, 9_999_999);
+      expect(first.arming).toBe(true);
+      expect(first.stamp.forPending).toBe(q);
+      // Quiet for the whole window: it gets through, and the stamp is used up.
+      const through = yesGate(first.stamp, q, first.stamp.at + YES_ARM_MS);
+      expect(through.arming).toBe(false);
+      expect(through.stamp.forPending).toBeNull();
+      // A second press of the same question straight after (a key repeat before the state change) is arming again.
+      expect(yesGate(through.stamp, q, through.stamp.at + 1).arming).toBe(true);
+    });
+
+    it("two presses in one tick after the window send exactly one yes (Quick Connect)", () => {
+      const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      const tree = mount({
+        onQuickConnect: (input, onView) => {
+          inputs.push(input);
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      press(tree, "Quick Connect");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: PENDING,
+        }),
+      );
+      act(() => {
+        jest.advanceTimersByTime(800);
+      });
+      pressTimes(tree, "Quick Connect without encryption", 2);
+      expect(inputs).toHaveLength(2);
+    });
+
     it("a second question after an earlier one arms afresh: the old stamp never opens it", () => {
       const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
       let emit: (view: QuickConnectView) => void = () => undefined;
@@ -608,14 +651,15 @@ describe("the sign-in screen on Vega", () => {
       act(() => {
         jest.advanceTimersByTime(800);
       });
+      // Two presses in one tick after the window (a key repeat): exactly one yes, so one password, goes out.
       await act(async () => {
-        (
-          tree.root.find(
-            (n) =>
-              n.props.role === "button" &&
-              n.props["aria-label"] === "Sign in without encryption",
-          ).props.onPress as () => void
-        )();
+        const b = tree.root.find(
+          (n) =>
+            n.props.role === "button" &&
+            n.props["aria-label"] === "Sign in without encryption",
+        );
+        (b.props.onPress as () => void)();
+        (b.props.onPress as () => void)();
       });
       expect(inputs).toHaveLength(2);
       expect(inputs[1].cleartextConfirmation).toBe(PENDING);
