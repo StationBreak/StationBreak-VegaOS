@@ -416,22 +416,33 @@ export class CryptoFileSessionStore implements SecretStore {
   }
 
   /**
-   * True when both slots are gone. The slot with the LOWER sequence number goes first, and the first slot that will not go
-   * ends the wipe (the clear then fails): so what can survive is always the newest record, the one the sign-out read and
-   * revoked as the previous session, never an older token nobody revoked. (A write cannot replace a file on the stick, so
-   * there is no blanking of a slot that will not go: a failed clear reports it and the record stays.)
+   * True when both slots are gone. A slot the platform cannot read may hold the newest record, so if any slot is unreadable
+   * nothing is removed and the clear fails. Otherwise the slot with the LOWER sequence number goes first (one that does
+   * not parse counts as lowest), and the wipe ends, failing the clear, at the first slot that will not go or that is
+   * still there after its remove reported success. So what can survive is always the newest record, the one the sign-out
+   * read and revoked as the previous session, never an older token nobody revoked. (A write cannot replace a file on the
+   * stick, so there is no blanking of a slot that will not go: a failed clear reports it and the record stays.)
    */
   private async wipe(storageKey: string): Promise<boolean> {
     const slots = await Promise.all(
-      SLOTS.map(async (slot) => {
-        const read = await this.readSlot(pathOf(storageKey, slot));
-        return { slot, n: read.kind === "whole" ? read.record.n : -1 };
-      }),
+      SLOTS.map(async (slot) => ({
+        slot,
+        read: await this.readSlot(pathOf(storageKey, slot)),
+      })),
     );
-    slots.sort((x, y) => x.n - y.n);
-    for (const { slot } of slots) {
+    if (slots.some(({ read }) => read.kind === "unreadable")) return false;
+    const ordered = slots
+      .map(({ slot, read }) => ({
+        slot,
+        n: read.kind === "whole" ? read.record.n : -1,
+      }))
+      .sort((x, y) => x.n - y.n);
+    for (const { slot } of ordered) {
+      const path = pathOf(storageKey, slot);
       try {
-        await this.removeIfThere(pathOf(storageKey, slot));
+        await this.removeIfThere(path);
+        // A remove that reported success but left the file is a failed remove.
+        if (await this.files.exists(path)) return false;
       } catch {
         return false;
       }

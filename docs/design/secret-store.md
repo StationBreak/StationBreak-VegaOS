@@ -593,3 +593,10 @@ copies the runtime makes (small-string storage included).
 13. **Cross-app isolation:** a second test app with another package ID cannot get the key by its alias.
 
 Synthetic or throwaway test-server data only. No token, URL or address is logged.
+
+### Two faults in a row (crypto-file store)
+
+A save whose final removal of the old slot fails leaves two records (an older one beside the newest). If the newest then rots
+(stops authenticating) before the next launch, `load` wipes it and returns the older one: that older record is an earlier save: its token
+was revoked as `previous` when a sign-in replaced it (so the server refuses it and the repository clears it on
+`SessionExpired`), or it is the same session. Accepted: it needs two independent faults.

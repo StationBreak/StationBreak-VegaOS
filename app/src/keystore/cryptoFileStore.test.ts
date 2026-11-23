@@ -134,9 +134,58 @@ describe("CryptoFileSessionStore", () => {
       ["the newer slot will not go", "newer"],
       ["neither slot will go", "both"],
     ] as const)("%s", async (_name, stuck) => {
+      for (const lie of [false, true]) {
+        const { store, files, olderSlot, newerSlot } = await twoSlots();
+        // A remove that fails, and one that reports success and leaves the file (a platform that lies).
+        const stick = lie ? files.silentRemove : files.failRemove;
+        if (stuck !== "newer") stick.add(olderSlot);
+        if (stuck !== "older") stick.add(newerSlot);
+        expect((await store.clear(KEY)).kind).toBe("failure");
+        files.failRemove.clear();
+        files.silentRemove.clear();
+        expect(files.files.has(newerSlot)).toBe(true);
+        expect(await store.load(KEY)).toEqual({
+          kind: "success",
+          value: `${VALUE}-1`,
+        });
+      }
+    });
+
+    it("an older slot whose remove lies is not followed by removing the newer one", async () => {
       const { store, files, olderSlot, newerSlot } = await twoSlots();
-      if (stuck !== "newer") files.failRemove.add(olderSlot);
-      if (stuck !== "older") files.failRemove.add(newerSlot);
+      files.silentRemove.add(olderSlot);
+      files.log.length = 0;
+      expect((await store.clear(KEY)).kind).toBe("failure");
+      expect(files.log.filter((l) => l.startsWith("remove "))).toEqual([
+        `remove ${olderSlot}`,
+      ]);
+      expect(files.files.has(newerSlot)).toBe(true);
+    });
+
+    it("a slot the platform cannot read stops the clear before anything is removed (it may hold the newest record)", async () => {
+      for (const fault of ["failRead", "failExists"] as const) {
+        const { store, files, olderSlot, newerSlot } = await twoSlots();
+        files[fault].add(newerSlot);
+        files.log.length = 0;
+        expect((await store.clear(KEY)).kind).toBe("failure");
+        expect(files.log.filter((l) => l.startsWith("remove "))).toEqual([]);
+        expect(files.files.has(olderSlot)).toBe(true);
+        expect(files.files.has(newerSlot)).toBe(true);
+      }
+    });
+
+    it("a persistently unreadable slot fails a save too, before anything is removed or written", async () => {
+      const { store, files, newerSlot } = await twoSlots();
+      files.failRead.add(newerSlot);
+      files.log.length = 0;
+      expect((await store.save(KEY, `${VALUE}-2`)).kind).toBe("failure");
+      expect(files.log.filter((l) => /^(write|remove) /.test(l))).toEqual([]);
+    });
+
+    it("both slots stuck: the newest record still loads", async () => {
+      const { store, files, olderSlot, newerSlot } = await twoSlots();
+      files.failRemove.add(olderSlot);
+      files.failRemove.add(newerSlot);
       expect((await store.clear(KEY)).kind).toBe("failure");
       files.failRemove.clear();
       expect(files.files.has(newerSlot)).toBe(true);
