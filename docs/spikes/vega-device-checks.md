@@ -314,3 +314,19 @@ address, token or password.
 
 Pending crypto-file checks (#262): `getRandom(16)` returns 16 bytes; `buildGenerated()` succeeds on the stick; the stored
 session survives an app restart; it survives a sideloaded update.
+
+### Crypto-file store: what the stick showed (#262, measured by the owner's device session)
+
+- `gcm.ivSize` reports `1` (a number that is not an iv length). The store no longer compares it with the nonce: the 12-byte
+  check is ours (`IV_LENGTH`), the platform enforces the iv length itself (a 12-byte iv seals, a 1-byte iv is refused with
+  `InvalidArgumentError "Unsupported IV length"`). The sealed-length check (plaintext + 16) stays.
+- With a 12-byte iv: encrypt gives plaintext + 16 bytes and round-trips exactly; a flipped ciphertext byte, changed additional
+  data or a tag cut by 4 bytes are each refused (`SecurityError "Decryption failed"`); `tagLength` 128 works;
+  `getRandom(16)` and `buildGenerated` + `exportRaw` (32 bytes) work.
+- `writeStringToFile` over an existing file REJECTS (`AlreadyExistsError`): there is no replace. The two-slot save already
+  removes its target slot before writing it, and the target is the slot that does NOT hold the current record, so a failed
+  remove or write cannot cost the only good record (tests: "rewrites over a slot that still holds an older file", "a save that
+  fails after removing its target slot leaves the current record whole"). The fake file port now rejects an overwrite by
+  default. Consequence found: the clear's fallback for a file that will not go (overwrite it with nothing, then remove) cannot
+  work on the stick; there the clear fails and reports it, and the file stays. That is safe (a failed clear is reported), not
+  a hole, but the fallback is dead on the stick.

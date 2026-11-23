@@ -264,18 +264,44 @@ describe("cryptoPortOf", () => {
     });
   });
 
-  it("seals nothing when the platform's iv size is not the nonce's", async () => {
-    const k = fakeKeplerCrypto({ ivSize: 16 });
-    await expect(
-      cryptoPortOf(k.module, k.crypto).encrypt(
+  it("seals nothing when the nonce is not 12 bytes, whatever the platform's iv size says", async () => {
+    for (const length of [0, 1, 11, 13, 16]) {
+      const k = fakeKeplerCrypto();
+      await expect(
+        cryptoPortOf(k.module, k.crypto).encrypt(
+          new Uint8Array(32),
+          new Uint8Array(length),
+          new Uint8Array(1),
+          new Uint8Array(1),
+        ),
+      ).rejects.toBeDefined();
+      expect(k.log).not.toContain("encrypt");
+    }
+  });
+
+  // On the Fire TV stick `gcm.ivSize` reports 1, not an iv length (measured, #262): it must not stop a 12-byte nonce.
+  it.each([1, 16, 0, undefined as unknown as number])(
+    "seals and opens a 12-byte nonce when the platform reports iv size %s",
+    async (ivSize) => {
+      const k = fakeKeplerCrypto({ ivSize });
+      const port = cryptoPortOf(k.module, k.crypto);
+      const sealed = await port.encrypt(
         new Uint8Array(32),
         new Uint8Array(12),
         new Uint8Array(1),
+        new Uint8Array(5),
+      );
+      expect(sealed.length).toBe(5 + 16);
+      expect(k.log).toContain("encrypt");
+      await port.decrypt(
+        new Uint8Array(32),
+        new Uint8Array(12),
         new Uint8Array(1),
-      ),
-    ).rejects.toBeDefined();
-    expect(k.log).not.toContain("encrypt");
-  });
+        sealed,
+      );
+      expect(k.log).toContain("decrypt");
+    },
+  );
 });
 
 describe("filePortOf", () => {
