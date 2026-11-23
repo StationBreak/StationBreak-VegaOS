@@ -1,6 +1,7 @@
 import {
   AccessToken,
   clientIdentity,
+  itemId,
   serverAddress,
   serverId,
   signInRequest,
@@ -15,14 +16,12 @@ import {
   ApiClient,
   deleteEndpoint,
   getEndpoint,
-  isPrivateIpv4Literal,
   passwordSignInEndpoint,
   postEndpoint,
   quickConnectSignInEndpoint,
   type ApiClientOptions,
   type Endpoint,
 } from "../apiClient";
-import { candidateAt, parseAddress } from "../addressParser";
 import { Authenticator } from "../authenticator";
 import { createProbe, PROBE_ENDPOINT } from "../probe";
 import { runQuickConnect, type QuickConnectClock } from "../quickConnect";
@@ -49,16 +48,23 @@ function reply(status: number, body = ""): RawResponse {
 class Recording implements RawTransport {
   readonly requests: RawRequest[] = [];
   answer: RawResponse = reply(200, "{}");
+  /** Where an answer says it came from: the URL asked for (an honest following transport), unless a test says otherwise. */
+  finalUrlOf: (url: string) => string | null | undefined = (url) =>
+    this.refusesRedirects === true ? undefined : url;
   constructor(
     readonly refusesRedirects?: boolean,
     readonly redirectsStripAuthorizationAndAreReported?: boolean,
   ) {}
   send(request: RawRequest): Promise<RawResponse> {
     this.requests.push(request);
+    const answer = request.url.endsWith(`/${PROBE_ENDPOINT}`)
+      ? reply(200, INFO)
+      : this.answer;
+    const finalUrl = this.finalUrlOf(request.url);
     return Promise.resolve(
-      request.url.endsWith(`/${PROBE_ENDPOINT}`)
-        ? reply(200, INFO)
-        : this.answer,
+      answer.kind === "response" && finalUrl !== undefined
+        ? { ...answer, finalUrl }
+        : answer,
     );
   }
 }
@@ -134,35 +140,24 @@ describe("per-call transport gating", () => {
   );
 
   test.each(FLAGS)(
-    "password sign-in needs refuse, with or without the option (%s)",
-    async (_name, refuses, strips) => {
-      for (const option of [false, true]) {
-        const t = new Recording(refuses, strips);
-        const { api } = client(t, { allowBodySecretOverHttpsOnly: option });
-        const kind = await run(api, passwordSignInEndpoint("{}"));
-        expect(kind === "TransportUnsafe").toBe(refuses !== true);
-        if (refuses !== true) expect(t.requests.length).toBe(0);
-      }
-    },
-  );
-
-  test.each(FLAGS)(
-    "Quick Connect sign-in needs refuse, or the option and https (%s)",
+    "both sign-ins need refuse, or the option and strip, on https and on http (%s)",
     async (_name, refuses, strips) => {
       for (const option of [false, true]) {
         for (const address of [SECURE, PLAIN]) {
-          const t = new Recording(refuses, strips);
-          const { api } = client(t, { allowBodySecretOverHttpsOnly: option });
-          const kind = await run(
-            api,
+          for (const endpoint of [
+            passwordSignInEndpoint("{}"),
             quickConnectSignInEndpoint("{}"),
-            address,
-          );
-          const allowed =
-            refuses === true ||
-            (option && address.scheme === "Https" && strips === true);
-          expect(kind === "TransportUnsafe").toBe(!allowed);
-          expect(t.requests.length).toBe(allowed ? 1 : 0);
+          ]) {
+            const t = new Recording(refuses, strips);
+            const { api } = client(t, {
+              allowSignInOverFollowingTransport: option,
+            });
+            const allowed = refuses === true || (option && strips === true);
+            expect(await run(api, endpoint, address)).toBe(
+              allowed ? "ok" : "TransportUnsafe",
+            );
+            expect(t.requests.length).toBe(allowed ? 1 : 0);
+          }
         }
       }
     },
@@ -171,14 +166,17 @@ describe("per-call transport gating", () => {
   test("the option is off by default", async () => {
     const t = new Recording(undefined, true);
     const { api } = client(t);
-    expect(await run(api, quickConnectSignInEndpoint("{}"))).toBe(
-      "TransportUnsafe",
-    );
+    for (const endpoint of [
+      passwordSignInEndpoint("{}"),
+      quickConnectSignInEndpoint("{}"),
+    ]) {
+      expect(await run(api, endpoint)).toBe("TransportUnsafe");
+    }
   });
 
   test("a sign-in path built by hand, in any case or under a prefix, is held to the strictest rule", async () => {
     const t = new Recording(undefined, true);
-    const { api } = client(t, { allowBodySecretOverHttpsOnly: true });
+    const { api } = client(t, { allowSignInOverFollowingTransport: true });
     const paths = [
       "Users/AuthenticateByName",
       "users/authenticatebyname",
@@ -232,7 +230,7 @@ describe("per-call transport gating", () => {
 
   test("new denylisted routes, hand-built in any case, are refused unsent on a strip-only transport", async () => {
     const t = new Recording(undefined, true);
-    const { api } = client(t, { allowBodySecretOverHttpsOnly: true });
+    const { api } = client(t, { allowSignInOverFollowingTransport: true });
     for (const path of [
       "users/password",
       "USERS/PASSWORD",
@@ -278,7 +276,7 @@ describe("per-call transport gating", () => {
 
   test("a mislabelled denylisted route needs refuses-redirects, even as Quick Connect with the option", async () => {
     const t = new Recording(undefined, true);
-    const { api } = client(t, { allowBodySecretOverHttpsOnly: true });
+    const { api } = client(t, { allowSignInOverFollowingTransport: true });
     const hand = {
       method: "POST",
       path: "users/0123/password",
@@ -291,17 +289,18 @@ describe("per-call transport gating", () => {
     expect(await run(client(refusing).api, hand)).toBe("ok");
   });
 
-  test("Quick Connect's option path also needs the strip flag, and signInAllowed agrees with the flow", () => {
+  test("the option path also needs the strip flag, and signInAllowed agrees with the flow", () => {
     const neither = client(new Recording(), {
-      allowBodySecretOverHttpsOnly: true,
+      allowSignInOverFollowingTransport: true,
     });
     expect(neither.api.signInAllowed(SECURE, "quickConnect")).toBe(false);
     const strips = client(new Recording(undefined, true), {
-      allowBodySecretOverHttpsOnly: true,
+      allowSignInOverFollowingTransport: true,
     });
-    expect(strips.api.signInAllowed(SECURE, "quickConnect")).toBe(true);
-    expect(strips.api.signInAllowed(PLAIN, "quickConnect")).toBe(false);
-    expect(strips.api.signInAllowed(SECURE, "password")).toBe(false);
+    for (const address of [SECURE, PLAIN]) {
+      expect(strips.api.signInAllowed(address, "quickConnect")).toBe(true);
+      expect(strips.api.signInAllowed(address, "password")).toBe(true);
+    }
     const refuses = client(new Recording(true));
     expect(refuses.api.signInAllowed(PLAIN, "password")).toBe(true);
   });
@@ -326,9 +325,9 @@ describe("per-call transport gating", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
-  test("password sign-in on a strip-only transport sends nothing, not even the probe", async () => {
+  test("password sign-in on a strip-only transport without the option sends nothing, not even the probe", async () => {
     const t = new Recording(undefined, true);
-    const { auth } = client(t, { allowBodySecretOverHttpsOnly: true });
+    const { auth } = client(t);
     const password = new TextEncoder().encode("synthetic-pass");
     const result = await auth.signIn(
       signInRequest(SECURE, "synthetic-user", password, null),
@@ -464,434 +463,202 @@ test("stored sessions still resume on a stripping transport", async () => {
   ]);
 });
 
-// The debug-only password path (issue #46): off by default, http to the literal host 10.0.2.2 only, for the one
-// password sign-in call, on the typed AND the resolved address.
-describe("debugPasswordSignInToEmulatorHost", () => {
-  const ON: ApiClientOptions = { debugPasswordSignInToEmulatorHost: true };
-  const EMULATOR = serverAddress("Http", "10.0.2.2", 8096);
+// The origin check (issue #46): after EVERY sign-in or token call, on a transport that follows redirects, the answer's
+// final URL must be on the origin the call was sent to; anything else is discarded as Redirected.
+describe("the origin check", () => {
+  const ORIGIN_OPTIONS: ApiClientOptions = {
+    allowSignInOverFollowingTransport: true,
+  };
+  const CALL = "https://media.example/Users/Me";
 
-  /** The address the parser makes of `text` at `scheme`, or null when the parser or the address check refuses it. */
-  function typed(text: string, scheme: "Http" | "Https"): ServerAddress | null {
-    const parsed = parseAddress(text);
-    if (parsed.kind !== "ok") return null;
-    try {
-      return candidateAt(parsed.value, scheme);
-    } catch {
-      return null;
-    }
-  }
+  const CASES: readonly [string, string | null | undefined, boolean][] = [
+    ["the same URL", CALL, true],
+    [
+      "a same-origin redirect to another path",
+      "https://media.example/web/index.html",
+      true,
+    ],
+    [
+      "the same origin with the default port spelled out",
+      "https://media.example:443/x",
+      true,
+    ],
+    ["the host in another case", "https://MEDIA.example/x", true],
+    ["another host", "https://other.example/Users/Me", false],
+    ["a sibling subdomain", "https://a.media.example/Users/Me", false],
+    ["another port", "https://media.example:8920/Users/Me", false],
+    ["another scheme (a downgrade)", "http://media.example/Users/Me", false],
+    ["another scheme and port", "http://media.example:80/Users/Me", false],
+    [
+      "userinfo making another host look like this one",
+      "https://media.example@other.example/Users/Me",
+      false,
+    ],
+    ["a relative URL", "/Users/Me", false],
+    ["no URL a platform could not say (null)", null, false],
+    ["a URL that is not a URL", "not a url", false],
+    ["another scheme altogether", "ftp://media.example/Users/Me", false],
+  ];
 
-  test.each(FLAGS)(
-    "off by default: 10.0.2.2 over http is refused like any other host (%s)",
-    async (_name, refuses, strips) => {
-      for (const options of [
-        undefined,
-        {},
-        { debugPasswordSignInToEmulatorHost: false },
-      ]) {
-        const t = new Recording(refuses, strips);
-        const { api } = client(t, options);
-        expect(await run(api, passwordSignInEndpoint("{}"), EMULATOR)).toBe(
-          refuses === true ? "ok" : "TransportUnsafe",
-        );
-        expect(api.signInAllowed(EMULATOR, "password")).toBe(refuses === true);
-        expect(t.requests.length).toBe(refuses === true ? 1 : 0);
+  test.each(CASES)(
+    "a token call that ended at %s",
+    async (_name, ended, passes) => {
+      const t = new Recording(undefined, true);
+      t.answer = reply(200, '{"secret":"from-elsewhere"}');
+      t.finalUrlOf = (url) => (url.endsWith("/Users/Me") ? ended : url);
+      const { api } = client(t);
+      const s = session();
+      api.remember(s);
+      const result = await api.sendAuthorized(s, AUTH_HEADER);
+      expect(kindOf(result)).toBe(passes ? "ok" : "Redirected");
+      if (!passes) {
+        // Discarded: nothing of the answer is in the result, and the binding is forgotten.
+        expect(JSON.stringify(result)).not.toContain("from-elsewhere");
+        expect(api.isCleared(s)).toBe(false);
+      } else {
+        expect(api.isCleared(s)).toBe(true);
       }
     },
   );
 
-  test("on: password sign-in to http 10.0.2.2, any port or subpath, is sent", async () => {
-    for (const port of [80, 8096, 18080, 65535]) {
-      for (const subpath of ["", "/jf"]) {
-        const t = new Recording(false, true);
-        const { api } = client(t, ON);
-        const address = serverAddress("Http", "10.0.2.2", port, subpath);
-        expect(api.signInAllowed(address, "password")).toBe(true);
-        expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
-          "ok",
+  test("an answer with no final URL reported (undefined) on a following transport is discarded", async () => {
+    const t = new Recording(undefined, true);
+    t.finalUrlOf = () => undefined;
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("Redirected");
+    expect(api.isCleared(s)).toBe(false);
+  });
+
+  test("a transport that refuses redirects reports nothing and is not failed for it", async () => {
+    const t = new Recording(true);
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("ok");
+  });
+
+  test.each(CASES)(
+    "both sign-ins over https that ended at %s",
+    async (_name, ended, passes) => {
+      for (const endpoint of [
+        passwordSignInEndpoint("{}"),
+        quickConnectSignInEndpoint("{}"),
+      ]) {
+        const t = new Recording(undefined, true);
+        t.finalUrlOf = (url) => (ended === CALL ? url : ended);
+        const { api } = client(t, ORIGIN_OPTIONS);
+        expect(await run(api, endpoint, SECURE)).toBe(
+          passes ? "ok" : "Redirected",
         );
+        // A sign-in is sent once, whatever came back.
         expect(t.requests.length).toBe(1);
       }
-    }
-  });
+    },
+  );
 
-  test("on: the same host on https, a hostname, another address or IPv6 is refused", async () => {
-    const refused: (ServerAddress | null)[] = [
-      serverAddress("Https", "10.0.2.2", 443),
-      serverAddress("Https", "10.0.2.2", 8096),
-      serverAddress("Http", "localhost", 8096),
-      serverAddress("Http", "10.0.2.3", 8096),
-      serverAddress("Http", "10.0.2.20", 8096),
-      serverAddress("Http", "10.0.2.2.example", 8096),
-      serverAddress("Http", "10.0.0.2", 8096),
-      serverAddress("Http", "127.0.0.1", 8096),
-      serverAddress("Http", "192.0.2.20", 8096),
-      serverAddress("Http", "::ffff:10.0.2.2", 8096),
-      serverAddress("Http", "::1", 8096),
-      typed("10.0.2.20", "Http"),
-      typed("10.0.2.2.example", "Http"),
-      typed("http://10.0.2.20:8096", "Http"),
-      typed("http://[::ffff:10.0.2.2]:8096", "Http"),
-      typed("https://10.0.2.2:8096", "Https"),
-    ];
-    for (const address of refused) {
-      if (address === null) continue;
-      const t = new Recording(false, true);
-      const { api } = client(t, ON);
-      expect(api.signInAllowed(address, "password")).toBe(false);
-      expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
-        "TransportUnsafe",
-      );
-      expect(t.requests.length).toBe(0);
-    }
-  });
-
-  test("look-alikes the parser or the address check refuses never reach the client; any that survive are not allowed", async () => {
-    const texts = [
-      "010.0.2.2",
-      "http://010.0.2.2:8096",
-      "10.0.2.2@host",
-      "http://10.0.2.2@host:8096",
-      "http://host@10.0.2.2:8096",
-      "http://user:pass@10.0.2.2:8096",
-      "10.0.2.2.",
-      "http://10.0.2.2.:8096",
-      "10.0.2.2..",
-      "10.0.2",
-      "0xa.0.2.2",
-      "http://0x0a000202:8096",
-      "http://167772674:8096",
-      "http://10.0.2.2%2eexample:8096",
-      "http://10.0.2.2:8096@evil.example",
-      "http://evil.example#@10.0.2.2",
-      "http://evil.example\\@10.0.2.2",
-      "http://10.0.2.2 .example",
-      "http://10.0.2.2:8096\\x",
-    ];
-    for (const text of texts) {
-      const address = typed(text, "Http");
-      if (address === null) continue;
-      const t = new Recording(false, true);
-      const { api } = client(t, ON);
-      const allowed = api.signInAllowed(address, "password");
-      // Exact equality on the parsed host: nothing but the literal host gets through.
-      expect(allowed).toBe(
-        address.scheme === "Http" && address.host === "10.0.2.2",
-      );
-    }
-    // A trailing dot is normalised away by the parser, which is the parser's own rule; no other spelling is.
-    for (const text of [
-      "10.0.2.20",
-      "10.0.2.2.example",
-      "110.0.2.2",
-      "10.0.2.22",
+  test.each([
+    ["the same origin", "http://media.example:8096/x", "ok"],
+    ["another port", "http://media.example:9000/x", "Redirected"],
+    ["https on the same host", "https://media.example:8096/x", "Redirected"],
+    ["another host", "http://other.example:8096/x", "Redirected"],
+  ])("both sign-ins over http that ended at %s", async (_name, ended, kind) => {
+    for (const endpoint of [
+      passwordSignInEndpoint("{}"),
+      quickConnectSignInEndpoint("{}"),
     ]) {
-      const address = typed(text, "Http");
-      if (address === null) continue;
-      expect(
-        client(new Recording(false, true), ON).api.signInAllowed(
-          address,
-          "password",
-        ),
-      ).toBe(false);
-    }
-    // Hand-built records that skip the parser are held to the same exact comparison.
-    for (const host of [
-      "10.0.2.2.",
-      "10.0.2.2 ",
-      " 10.0.2.2",
-      "10.0.2.2\n",
-      "10.0.2.2@host",
-      "010.0.2.2",
-    ]) {
-      const forged = {
-        scheme: "Http",
-        host,
-        port: 8096,
-        subpath: "",
-        viaFallback: false,
-      } as unknown as ServerAddress;
-      const t = new Recording(false, true);
-      const { api } = client(t, ON);
-      expect(await run(api, passwordSignInEndpoint("{}"), forged)).toBe(
-        "TransportUnsafe",
-      );
-      expect(t.requests.length).toBe(0);
+      const t = new Recording(undefined, true);
+      t.finalUrlOf = () => ended;
+      const { api } = client(t, ORIGIN_OPTIONS);
+      expect(await run(api, endpoint, PLAIN)).toBe(kind);
+      expect(t.requests.length).toBe(1);
     }
   });
 
-  test("on: every other body-secret route stays refused at 10.0.2.2, whatever it is labelled", async () => {
-    const paths = [
-      "Users/New",
-      "users/new",
-      "Users/Password",
-      "Users/0123/Password",
-      "users/0123/EASYPASSWORD",
-      "Users/0123/Authenticate",
-      "Startup/User",
-      "Users/ForgotPassword",
-      "Users/ForgotPassword/Pin",
-      "LiveTv/ListingProviders",
-      "QuickConnect/Authorize",
-      // The password route itself, but not the exact path the builder makes.
-      "users/authenticatebyname",
-      "USERS/AUTHENTICATEBYNAME",
-      "jf/Users/AuthenticateByName",
-    ];
-    for (const path of paths) {
-      for (const secret of ["none", "authHeader", "query", "body"] as const) {
-        for (const signIn of [undefined, "password", "quickConnect"]) {
-          const forged = {
-            method: "POST",
-            path,
-            query: [],
-            body: "{}",
-            secret,
-            signIn,
-          } as unknown as Endpoint;
-          const t = new Recording(false, true);
-          const { api } = client(t, ON);
-          expect(await run(api, forged, EMULATOR)).toBe("TransportUnsafe");
-          expect(t.requests.length).toBe(0);
-        }
-      }
-    }
-    // The exact call, with its secret anywhere but the body, is not the password sign-in either.
-    for (const secret of ["none", "authHeader", "query"] as const) {
-      const forged = {
-        ...passwordSignInEndpoint("{}"),
-        secret,
-      } as unknown as Endpoint;
-      const t = new Recording(false, true);
-      expect(await run(client(t, ON).api, forged, EMULATOR)).toBe(
-        "TransportUnsafe",
-      );
-      expect(t.requests.length).toBe(0);
-    }
-    // And labelled as Quick Connect it is the strict kind too.
-    const labelled = {
-      ...passwordSignInEndpoint("{}"),
-      signIn: "quickConnect",
-    } as unknown as Endpoint;
-    expect(
-      await run(client(new Recording(false, true), ON).api, labelled, EMULATOR),
-    ).toBe("TransportUnsafe");
-  });
-
-  test("on: Quick Connect sign-in is unchanged (https only) and the token calls are unchanged", async () => {
-    const t = new Recording(false, true);
-    const { api } = client(t, ON);
-    expect(await run(api, quickConnectSignInEndpoint("{}"), EMULATOR)).toBe(
-      "TransportUnsafe",
-    );
-    expect(api.signInAllowed(EMULATOR, "quickConnect")).toBe(false);
-    // Without the https option the https address is refused too: this option does not stand in for that one.
-    expect(await run(api, quickConnectSignInEndpoint("{}"), SECURE)).toBe(
-      "TransportUnsafe",
-    );
-    expect(api.tokenCallAllowed(EMULATOR)).toBe(true);
-    const neither = client(new Recording(), ON);
-    expect(neither.api.tokenCallAllowed(EMULATOR)).toBe(false);
-  });
-
-  test("on: signInAllowed also needs the transport to strip Authorization, as for any sign-in", () => {
-    expect(
-      client(new Recording(), ON).api.signInAllowed(EMULATOR, "password"),
-    ).toBe(false);
-    expect(
-      client(new Recording(false, true), ON).api.signInAllowed(
-        EMULATOR,
-        "password",
-      ),
-    ).toBe(true);
-  });
-
-  test("on: a password sign-in through the authenticator reaches 10.0.2.2 and nowhere else", async () => {
-    const t = new Recording(false, true);
+  test("a sign-in that ended elsewhere gives the caller nothing of the reply", async () => {
+    const t = new Recording(undefined, true);
     t.answer = reply(
       200,
-      JSON.stringify({
-        User: { Id: "user0001", Policy: { IsAdministrator: false } },
-        AccessToken: TOKEN,
-        ServerId: SERVER_ID,
-      }),
+      JSON.stringify({ AccessToken: "token-from-elsewhere" }),
     );
-    const { auth } = client(t, ON);
-    const password = new TextEncoder().encode("synthetic-pass");
-    const result = await auth.signIn(
-      signInRequest(EMULATOR, "synthetic-user", password, null),
+    t.finalUrlOf = () => "https://other.example/Users/AuthenticateByName";
+    const { api } = client(t, ORIGIN_OPTIONS);
+    const result = await api.sendUnbound(SECURE, passwordSignInEndpoint("{}"));
+    expect(kindOf(result)).toBe("Redirected");
+    expect(JSON.stringify(result)).not.toContain("token-from-elsewhere");
+  });
+
+  test.each([
+    ["POST", postEndpoint("Sessions/Logout")],
+    ["DELETE", deleteEndpoint("Videos/x")],
+  ] as const)(
+    "a %s whose answer came from another origin is sent once and never retried",
+    async (_method, endpoint) => {
+      const t = new Recording(undefined, true);
+      t.finalUrlOf = () => "https://other.example/x";
+      const { api } = client(t);
+      const s = session();
+      api.remember(s);
+      expect(kindOf(await api.sendAuthorized(s, endpoint))).toBe("Redirected");
+      expect(t.requests.filter((r) => r.method === _method).length).toBe(1);
+      expect(t.requests.length).toBe(1);
+    },
+  );
+
+  test("the bytes call checks the origin too, discards the bytes and forgets the binding", async () => {
+    const t = new Recording(undefined, true);
+    t.answer = {
+      kind: "response",
+      status: 200,
+      location: null,
+      body: "",
+      bytes: new Uint8Array([1, 2, 3]),
+    };
+    t.finalUrlOf = (url) =>
+      url.includes("/videos/") ? "https://other.example/s.ts" : url;
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    const result = await api.sendAuthorizedBytes(
+      s,
+      "https://media.example/videos/item0001/main.m3u8",
+      { item: itemId("item0001") },
     );
-    expect(kindOf(result)).toBe("ok");
-    expect(t.requests.map((r) => new URL(r.url).host)).toEqual([
-      "10.0.2.2:8096",
-      "10.0.2.2:8096",
+    expect(kindOf(result)).toBe("Redirected");
+    expect(api.isCleared(s)).toBe(false);
+  });
+
+  test("a token call is forgotten after a bad answer, so the next call probes the server again", async () => {
+    const t = new Recording(undefined, true);
+    let bad = true;
+    t.finalUrlOf = (url) =>
+      bad && url.endsWith("/Users/Me") ? "https://other.example/x" : url;
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("Redirected");
+    bad = false;
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("ok");
+    expect(t.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/Users/Me",
+      `/${PROBE_ENDPOINT}`,
+      "/Users/Me",
     ]);
-    expect(password.every((b) => b === 0)).toBe(true);
   });
 
-  test("on: the cleartext step still applies when the address was reached by falling back from https", async () => {
-    const t = new Recording(false, true);
-    const { auth } = client(t, ON);
-    const viaFallback = serverAddress("Http", "10.0.2.2", 8096, "", true);
-    const password = new TextEncoder().encode("synthetic-pass");
-    const result = await auth.signIn(
-      signInRequest(viaFallback, "synthetic-user", password, null),
-    );
-    expect(kindOf(result)).toBe("CleartextNotConfirmed");
-    expect(t.requests.length).toBe(0);
-  });
-
-  test("on: a redirect answer that points elsewhere never carries the password to the other place", async () => {
-    // The probe is answered with a redirect to another host, to https on the same host, and to the same host.
-    for (const location of [
-      "http://10.0.2.3:8096/System/Info/Public",
-      "http://evil.example/System/Info/Public",
-      "https://10.0.2.2:8096/System/Info/Public",
-      "https://10.0.2.2/System/Info/Public",
-    ]) {
-      const seen: RawRequest[] = [];
-      const t: RawTransport = {
-        refusesRedirects: false,
-        redirectsStripAuthorizationAndAreReported: true,
-        send(request) {
-          seen.push(request);
-          return Promise.resolve(
-            request.url.includes("10.0.2.2:8096/System/Info/Public") &&
-              request.url.startsWith("http:")
-              ? { kind: "response", status: 302, location, body: "" }
-              : request.url.endsWith(`/${PROBE_ENDPOINT}`)
-                ? reply(200, INFO)
-                : reply(200, "{}"),
-          );
-        },
-      };
-      const { auth } = client(t, ON);
-      const password = new TextEncoder().encode("synthetic-pass");
-      const result = await auth.signIn(
-        signInRequest(EMULATOR, "synthetic-user", password, null),
-      );
-      expect(result.kind).toBe("failure");
-      expect(seen.some((r) => r.body !== null && r.body !== "")).toBe(false);
-      expect(seen.some((r) => r.url.includes("AuthenticateByName"))).toBe(
-        false,
-      );
-    }
-  });
-
-  test("on: a 3xx answer to the password POST itself is Redirected and nothing is retried", async () => {
-    const t = new Recording(false, true);
-    t.answer = reply(307);
-    const { api } = client(t, ON);
-    expect(await run(api, passwordSignInEndpoint("{}"), EMULATOR)).toBe(
-      "Redirected",
-    );
-    expect(t.requests.length).toBe(1);
-  });
-});
-
-// The debug-only private-LAN password path (issue #46): off by default, http to a private or loopback IPv4 literal
-// only, for the one password sign-in call, on the typed AND the resolved address.
-describe("debugPasswordSignInToPrivateIpv4", () => {
-  const ON: ApiClientOptions = { debugPasswordSignInToPrivateIpv4: true };
-
-  test("off by default: http 192.168.1.20 is refused like any other host", async () => {
-    const address = serverAddress("Http", "192.168.1.20", 8096);
-    for (const options of [
-      undefined,
-      {},
-      { debugPasswordSignInToPrivateIpv4: false },
-    ]) {
-      const t = new Recording(false, true);
-      const { api } = client(t, options);
-      expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
-        "TransportUnsafe",
-      );
-      expect(api.signInAllowed(address, "password")).toBe(false);
-      expect(t.requests.length).toBe(0);
-    }
-  });
-
-  test("on: password sign-in to a private or loopback IPv4 literal, any port, is sent", async () => {
-    for (const host of [
-      "10.1.2.3",
-      "172.16.0.5",
-      "172.31.255.255",
-      "192.168.1.20",
-    ]) {
-      for (const port of [80, 8096, 65535]) {
-        const t = new Recording(false, true);
-        const { api } = client(t, ON);
-        const address = serverAddress("Http", host, port);
-        expect(api.signInAllowed(address, "password")).toBe(true);
-        expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
-          "ok",
-        );
-        expect(t.requests.length).toBe(1);
-      }
-    }
-  });
-
-  test("on: https, a public address, a hostname or IPv6 is refused", async () => {
-    const refused: ServerAddress[] = [
-      serverAddress("Https", "192.168.1.20", 443),
-      serverAddress("Http", "172.15.0.1", 8096),
-      serverAddress("Http", "172.32.0.1", 8096),
-      serverAddress("Http", "192.169.0.1", 8096),
-      serverAddress("Http", "11.0.0.1", 8096),
-      serverAddress("Http", "8.8.8.8", 8096),
-      serverAddress("Http", "192.0.2.20", 8096),
-      serverAddress("Http", "localhost", 8096),
-      serverAddress("Http", "nas.local", 8096),
-      serverAddress("Http", "::1", 8096),
-      serverAddress("Http", "::ffff:192.168.1.20", 8096),
-      serverAddress("Http", "192.168.1.20.example", 8096),
-    ];
-    for (const address of refused) {
-      const t = new Recording(false, true);
-      const { api } = client(t, ON);
-      expect(api.signInAllowed(address, "password")).toBe(false);
-      expect(await run(api, passwordSignInEndpoint("{}"), address)).toBe(
-        "TransportUnsafe",
-      );
-      expect(t.requests.length).toBe(0);
-    }
-  });
-
-  test("on: Quick Connect sign-in and token calls are unaffected", () => {
-    const t = new Recording(false, true);
-    const { api } = client(t, ON);
-    const address = serverAddress("Http", "192.168.1.20", 8096);
-    expect(api.signInAllowed(address, "quickConnect")).toBe(false);
-    expect(api.tokenCallAllowed(address)).toBe(true);
-  });
-
-  test("isPrivateIpv4Literal: canonical dotted-quad private literals only, never loopback", () => {
-    for (const host of [
-      "10.0.0.0",
-      "10.255.255.255",
-      "172.16.0.0",
-      "172.31.0.1",
-      "192.168.0.1",
-    ]) {
-      expect(isPrivateIpv4Literal(host)).toBe(true);
-    }
-    for (const host of [
-      "010.0.0.1",
-      "10.0.0.01",
-      "10.0.0",
-      "10.0.0.0.0",
-      "256.1.1.1",
-      "10.0.0.256",
-      "0xa.0.0.1",
-      "192.168.1.1 ",
-      "+10.0.0.1",
-      "172.15.255.255",
-      "127.0.0.1",
-      "127.1.2.3",
-      "172.32.0.0",
-      "",
-    ]) {
-      expect(isPrivateIpv4Literal(host)).toBe(false);
+  test("a credential or token is sent to the configured origin only, with the token only in Authorization", async () => {
+    const t = new Recording(undefined, true);
+    const { api } = client(t, ORIGIN_OPTIONS);
+    const s = session();
+    api.remember(s);
+    await api.sendAuthorized(s, AUTH_HEADER);
+    await api.sendUnbound(SECURE, quickConnectSignInEndpoint("{}"));
+    for (const r of t.requests) {
+      expect(new URL(r.url).origin).toBe("https://media.example");
+      expect(r.url).not.toContain(TOKEN);
+      expect(r.body ?? "").not.toContain(TOKEN);
+      expect(r.headers["X-Emby-Authorization"]).toBeUndefined();
     }
   });
 });

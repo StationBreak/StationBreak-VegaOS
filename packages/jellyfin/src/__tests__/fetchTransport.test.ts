@@ -107,7 +107,7 @@ async function closedPort(): Promise<number> {
 test("a 200 answer is read in full", async () => {
   const result = await createFetchTransport().send(request("/ok"));
 
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     kind: "response",
     status: 200,
     location: null,
@@ -125,7 +125,7 @@ test("a body past its cap is not read to the end", async () => {
 test("a 302 is handed back and its target is never requested", async () => {
   const result = await createFetchTransport().send(request("/redirect"));
 
-  expect(result).toEqual({
+  expect(result).toMatchObject({
     kind: "response",
     status: 302,
     location: `${base}/ok`,
@@ -197,70 +197,81 @@ describe("review hardening (fake fetch)", () => {
       } as unknown as Response);
     }) as typeof fetch);
 
-  test("an answer from another URL is a redirect, whatever its status", async () => {
+  test("an answer from another URL is an ordinary answer that reports where it came from", async () => {
     const result = await fake({
       status: 200,
       url: "https://other.example/System/Info/Public",
     }).send(request);
     expect(result).toEqual({
       kind: "response",
-      status: 302,
+      status: 200,
       location: null,
-      body: "",
+      body: "{}",
+      finalUrl: "https://other.example/System/Info/Public",
     });
   });
 
-  test("an answer with no URL, or an X-Request-URL header, is never trusted", async () => {
-    const redirectLike = {
-      kind: "response",
-      status: 302,
-      location: null,
-      body: "",
-    };
+  test("an answer with no URL, or an X-Request-URL header, reports no final URL (null): never trusted", async () => {
     for (const url of ["", undefined, null]) {
       const r = await fake({
         status: 200,
         url: url as unknown as string,
       }).send(request);
-      expect(r).toEqual(redirectLike);
+      expect(r).toMatchObject({ status: 200, finalUrl: null });
     }
     const spoofed = await fake({
       status: 200,
       url: URL_ASKED,
       headers: new Headers({ "X-Request-URL": URL_ASKED }),
     }).send(request);
-    expect(spoofed).toEqual(redirectLike);
+    expect(spoofed).toMatchObject({ status: 200, finalUrl: null });
   });
 
-  test("an answer from the URL asked for is read normally", async () => {
+  test("an answer from the URL asked for reports it, host case and all", async () => {
     const result = await fake({ status: 200, url: URL_ASKED }).send(request);
     expect(result).toEqual({
       kind: "response",
       status: 200,
       location: null,
       body: "{}",
+      finalUrl: URL_ASKED,
     });
-    // Host case may differ; path case may not.
     const hostCase = await fake({
       status: 200,
       url: "https://MEDIA.example/System/Info/Public",
     }).send(request);
-    expect(hostCase).toMatchObject({ status: 200, body: "{}" });
-    const pathCase = await fake({
+    expect(hostCase).toMatchObject({
       status: 200,
-      url: "https://media.example/system/info/public",
-    }).send(request);
-    expect(pathCase).toMatchObject({ status: 302, body: "" });
+      finalUrl: "https://MEDIA.example/System/Info/Public",
+    });
   });
 
-  test("redirected: true is reported as a redirect status, not as its final 200", async () => {
-    const result = await fake({ status: 200, redirected: true }).send(request);
-    expect(result).toEqual({
-      kind: "response",
-      status: 302,
-      location: null,
-      body: "",
+  test("redirected: true ending on another path of the same origin reports that path", async () => {
+    const result = await fake({
+      status: 200,
+      redirected: true,
+      url: "https://media.example/web/index.html",
+    }).send(request);
+    expect(result).toMatchObject({
+      status: 200,
+      body: "{}",
+      finalUrl: "https://media.example/web/index.html",
     });
+  });
+
+  test("redirected: true ending on the very URL asked for (A to B to A) is not trusted: null", async () => {
+    const result = await fake({ status: 200, redirected: true }).send(request);
+    expect(result).toMatchObject({ status: 200, finalUrl: null });
+  });
+
+  test("a 3xx or an opaque redirect is still handed back as a redirect with no body", async () => {
+    const three = await fake({ status: 307 }).send(request);
+    expect(three).toMatchObject({ status: 307, body: "" });
+    const opaque = await fake({
+      status: 0,
+      type: "opaqueredirect",
+    } as never).send(request);
+    expect(opaque).toMatchObject({ status: 302, location: null, body: "" });
   });
 
   test("redirect: manual and credentials: omit are passed, and no cache option", async () => {
@@ -292,12 +303,8 @@ describe("review hardening (fake fetch)", () => {
       } as unknown as Response);
     }) as unknown as typeof fetch);
     const answer = await transport.send(request);
-    expect(answer).toEqual({
-      kind: "response",
-      status: 200,
-      location: null,
-      body: "{}",
-    });
+    // Honest about where it came from: the cache-buster is in the reported URL, which the caller's origin check ignores.
+    expect(answer).toMatchObject({ status: 200, body: "{}" });
   });
 
   test("every request asks caches not to store it, in a header", async () => {
@@ -386,7 +393,7 @@ describe("as bytes", () => {
       as: "bytes",
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       kind: "response",
       status: 302,
       location: `${base}/ok`,

@@ -177,8 +177,9 @@ The core comment at `mediaServer.ts:141` becomes "`SessionRepository.clear`, cal
 So a restore superseded by anything other than sign-out drops its session without a revoke: the blob still holds the
 token for the next launch. A sign-out supersede is covered by the clear returning `previous`. A dropped restore calls
 `server.forget(session)`, a new `JellyfinMediaServer` method over `ApiClient.forget`, so its binding does not outlive
-it. In a release build,
-`tokenCallAllowed` is false (#46), so `resume` returns `TransportUnsafe`, which is not fatal: the blob is kept.
+it. If a transport
+cannot carry a token call, `tokenCallAllowed` is false, so `resume` returns `TransportUnsafe`, which is not fatal: the blob
+is kept. (Release builds now carry token calls; see #46 in `docs/known-limitations.md`.)
 
 ### `SessionService`
 

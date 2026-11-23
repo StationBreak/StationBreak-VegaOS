@@ -370,3 +370,75 @@ test("a resolved server is the address the probe ended at", async () => {
   expect(resolved.address.subpath).toBe("");
   expect(resolved.address.viaFallback).toBe(false);
 });
+
+// Discovery on a transport that follows redirects: the answer reports its final URL, and that is the address kept.
+describe("the final address a following transport reports", () => {
+  const landed = (finalUrl: string | null): RawResponse => ({
+    kind: "response",
+    status: 200,
+    location: null,
+    body: PUBLIC_INFO,
+    finalUrl,
+  });
+
+  test("one unauthenticated GET, and the origin it lands on is saved (http to https)", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(PLAIN_HTTP, landed(`https://media.example/${PROBE_ENDPOINT}`));
+
+    const resolved = successValue(
+      await createProbe(transport).probe(address("Http", 80)),
+    );
+
+    expect(resolved.address.scheme).toBe("Https");
+    expect(resolved.address.port).toBe(443);
+    expect(transport.requests.length).toBe(1);
+    expect(Object.keys(firstRequest(transport).headers)).toEqual(["Accept"]);
+  });
+
+  test("a landing on another host or port, and a subpath, is saved as it is", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(
+      PLAIN_HTTPS,
+      landed(`https://jelly.example:8920/jf/${PROBE_ENDPOINT}`),
+    );
+
+    const resolved = successValue(
+      await createProbe(transport).probe(address("Https", 443)),
+    );
+
+    expect(resolved.address.host).toBe("jelly.example");
+    expect(resolved.address.port).toBe(8920);
+    expect(resolved.address.subpath).toBe("/jf");
+  });
+
+  test.each([
+    [
+      "https to http (never a downgrade)",
+      `http://media.example/${PROBE_ENDPOINT}`,
+    ],
+    ["another endpoint", "https://media.example/web/index.html"],
+    ["a query", `https://media.example/${PROBE_ENDPOINT}?x=1`],
+    ["userinfo", `https://user@media.example/${PROBE_ENDPOINT}`],
+    ["another scheme", `ftp://media.example/${PROBE_ENDPOINT}`],
+    ["a relative URL", `/${PROBE_ENDPOINT}`],
+    ["a URL that does not say (null)", null],
+  ])("a landing on %s is Redirected", async (_name, finalUrl) => {
+    const transport = new ScriptedTransport();
+    transport.on(PLAIN_HTTPS, landed(finalUrl));
+
+    const result = await createProbe(transport).probe(address("Https", 443));
+
+    expect(errorValue(result).kind).toBe("Redirected");
+  });
+
+  test("a transport that reports nothing (undefined) keeps the address asked for", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(SECURE, ok200());
+
+    const resolved = successValue(
+      await createProbe(transport).probe(address("Https", 8443)),
+    );
+
+    expect(resolved.address.port).toBe(8443);
+  });
+});

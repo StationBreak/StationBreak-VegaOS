@@ -57,7 +57,6 @@ describe("the composition root", () => {
       const { service } = createAppServices({
         kv,
         transport: new FakeJellyfin(),
-        debugBuild: false,
       });
       // No module linked (PR A): the restore finds nothing.
       expect(await service.restore()).toBe(false);

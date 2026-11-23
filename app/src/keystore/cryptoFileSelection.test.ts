@@ -576,7 +576,6 @@ describe("which backend holds the session", () => {
         native: unavailable(),
         cryptoFile: { crypto, files },
         transport: new TokenFake(ORPHAN_TOKEN),
-        debugBuild: false,
       });
       await first.service.signIn(input);
       await settle();
@@ -591,7 +590,6 @@ describe("which backend holds the session", () => {
         native,
         cryptoFile: { crypto, files },
         transport: new FakeJellyfin(),
-        debugBuild: false,
       });
       expect(await second.service.signIn(input)).toEqual({ ok: true });
       await settle();
@@ -604,7 +602,6 @@ describe("which backend holds the session", () => {
         native,
         cryptoFile: { crypto, files },
         transport,
-        debugBuild: false,
       });
       expect(await third.service.restore()).toBe(true);
       await settle();
@@ -690,7 +687,6 @@ describe("which backend holds the session", () => {
           kv: new FakeKv(),
           native: unavailable(),
           transport: new FakeJellyfin(),
-          debugBuild: false,
         });
         expect(find).not.toHaveBeenCalled();
         await app.service.restore();
@@ -756,7 +752,6 @@ describe("the crypto-file backend through the app's wiring", () => {
       native: unavailable(),
       cryptoFile: { crypto, files },
       transport,
-      debugBuild: false,
     });
   const readable = (files: FakeFiles): boolean =>
     [...files.files.values()].some(
@@ -859,7 +854,6 @@ describe("the crypto-file backend through the app's wiring", () => {
         native,
         cryptoFile: { crypto, files },
         transport,
-        debugBuild: false,
       });
 
     it("restores that session, moves it into the keystore and wipes the crypto-file record", async () => {

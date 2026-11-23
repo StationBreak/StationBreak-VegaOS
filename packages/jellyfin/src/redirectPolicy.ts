@@ -131,3 +131,36 @@ function decide(
     ),
   };
 }
+
+/**
+ * The address a probe of [endpoint] landed on, from the final URL a following transport reported, or null when it is not
+ * acceptable (the caller then answers `Redirected`). The origin may differ from [current]'s: this only resolves where the
+ * server is, with no credential in the request. Refused: not the probed endpoint, a query, a fragment, userinfo, a
+ * scheme other than `http` and `https`, and `https` to `http` (never a downgrade; the way back is a typed address).
+ */
+export function addressOfFinalUrl(
+  original: ServerAddress,
+  current: ServerAddress,
+  finalUrl: string,
+  endpoint: string,
+): ServerAddress | null {
+  try {
+    if (finalUrl.includes("?") || finalUrl.includes("#")) return null;
+    const url = new URL(finalUrl);
+    const scheme = schemeOf(url.protocol);
+    if (scheme === null || !isPlain(url)) return null;
+    if (current.scheme === "Https" && scheme === "Http") return null;
+    const suffix = `/${endpoint}`;
+    const path = url.pathname;
+    if (!path.endsWith(suffix)) return null;
+    return serverAddress(
+      scheme,
+      hostOf(url),
+      portOf(url, scheme),
+      path.slice(0, path.length - suffix.length),
+      original.viaFallback && scheme === "Http",
+    );
+  } catch {
+    return null;
+  }
+}

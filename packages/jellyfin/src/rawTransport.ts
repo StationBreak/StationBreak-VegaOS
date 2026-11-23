@@ -39,6 +39,15 @@ export type RawResponse =
       readonly body: string;
       /** Set only for a request made `as: "bytes"` (and then `body` is empty). */
       readonly bytes?: Uint8Array;
+      /**
+       * Where the answer says it came from, after any redirect the platform followed: the final URL. `undefined` means
+       * the transport does not report one (a transport that refuses redirects has nothing to report). `null` means the
+       * transport follows redirects and could not say, or could not be believed: the URL was missing, a server-controlled
+       * header stood in for it, or the platform said it had redirected yet ended on the very URL asked for (a round trip
+       * A to B to A cannot be told from no redirect, so it is not trusted). A caller that sends a credential or a token
+       * through a following transport checks this on every answer ([ApiClient]), and treats `null` as a failure.
+       */
+      readonly finalUrl?: string | null;
     }
   | { readonly kind: "tooLarge"; readonly status: number }
   | { readonly kind: "failure"; readonly why: TransportFailure };
@@ -70,9 +79,10 @@ export interface RawTransport {
    * was already sent to the first server; and the platform does not copy the query onto a new target by itself.
    * Absent means not shown.
    *
-   * NOTE: the virtual-device data does not meet this bar ("never restore"); what was measured is in
-   * docs/spikes/vega-device-checks.md, "What the transport contract rests on". The debug wiring sets the flag anyway, as
-   * an accepted residual for debug builds only. The two query-secret reasons above are assumed, not measured.
+   * NOTE: what was measured, on the stick and on the virtual device, is in docs/spikes/vega-device-checks.md, "What the
+   * transport contract rests on". The wiring sets the flag in every build on the strength of the stick measurements, with
+   * the origin check after every call and the accepted residuals of issue #46. The two query-secret reasons above are
+   * assumed, not measured.
    */
   readonly redirectsStripAuthorizationAndAreReported?: boolean;
 }

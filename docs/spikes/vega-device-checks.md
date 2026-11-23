@@ -155,41 +155,40 @@ The single source for the measured facts and the limits of the transport contrac
 
 Two flags, one meaning: `RawTransport.redirectsStripAuthorizationAndAreReported` is the contract (a transport shown to
 drop `Authorization` on every cross-origin hop and to report the final URL truthfully); the wiring sets it through
-`redirectsStripAuthorizationOnDevice` on `createFetchTransport`, and `app/src/session/client.ts` turns it on in debug
-builds only (`__DEV__`).
+`redirectsStripAuthorizationOnDevice` on `createFetchTransport`, and `app/src/session/client.ts` turns it on in every build.
+The origin check below is what makes that safe enough, and it needs the transport to report the final URL
+(`RawResponse.finalUrl`: `undefined` for a transport that refuses redirects, `null` when the platform's URL cannot be
+believed).
 
-Measured, on the virtual device only (x86_64, not a stick): `Authorization` dropped on a port change and a host change;
-sent again at the last hop of an A to B to A chain. Not measured: a scheme change, an A to B to C chain, a same-origin
-hop (kept), other headers (a custom one was kept), the query string. So the flag does not meet its own bar yet.
+Measured on the Fire TV stick (issue #46 comments): cross-origin redirects are followed, `Authorization` is stripped on a
+cross-origin hop, custom headers, 307/308 POST bodies and cookies follow, a same-origin 3xx re-sends `Authorization`,
+`response.url` is honest, an https to http downgrade is unmeasured, and the redirect-follow loop stops at about 16 hops.
+Measured earlier on the virtual device: `Authorization` dropped on a port change and a host change, sent again at the last
+hop of an A to B to A chain.
 
-What rides on the flag (`transportAllows`, `refuses || strips`): token calls, credential-free calls, and the Quick
-Connect `Connect` call, whose code travels in the query string and is gated by the flag alone (it says nothing about the
-query, a same-origin hop, or `Referer` and `Origin`). Token calls get the cleartext acknowledgement from the client; the
-credential-free calls do not (their gate is the caller's). The query-secret allowance rests on two assumptions, neither
-measured: a redirect target receives only the URL the redirecting server chose, and the platform does not copy the query
-onto a new target.
+What rides on the flag (`transportAllows`): token calls, credential-free calls, the Quick Connect `Connect` call (its code
+travels in the query string), and, with `allowSignInOverFollowingTransport`, the two sign-ins (`Users/AuthenticateByName`,
+`Users/AuthenticateWithQuickConnect`) exactly as the builders make them. Any other route on the body-secret denylist still
+needs a transport that refuses redirects.
 
-Body secrets: password sign-in is refused on a transport that cannot refuse redirects, except through the two debug
-options (`debugPasswordSignInToEmulatorHost`, `debugPasswordSignInToPrivateIpv4`: `http` only, to `10.0.2.2` or a
-private IPv4 literal); Quick Connect likewise, except through `allowBodySecretOverHttpsOnly` (an `https` address plus the
-flag above). The debug options skip the requirement that the transport refuse redirects, on purpose; the after-the-fact
-check still runs, but a 307/308 can already have forwarded the body to any target. These are accepted residuals for debug
-builds only.
+The origin check (`ApiClient.answeredElsewhere`): after EVERY sign-in and token call (including the segment bytes call) the
+answer's final URL must be on the origin the call went to; otherwise the reply is discarded, the call is `Redirected` and
+the token's binding is forgotten. It is after the fact, so a 307/308 on a sign-in POST can already have forwarded the body.
+That, and a same-origin hop re-sending `Authorization`, are the accepted residuals. `createFetchTransport` reports `finalUrl`
+and treats a 3xx status or an opaque redirect as a redirect with no body; it no longer turns a followed redirect into one.
+
+Discovery (`probe.ts`, `addressOfFinalUrl`): one credential-free `GET /System/Info/Public`; the origin it lands on is
+saved (address resolution only), never a move from `https` to `http`.
 
 Outside the contract: code that calls `fetch` directly (the debug test stream, the debug report to the test machine)
 and the player's own network stack.
 
-Release builds make no `ApiClient` call yet: every one is refused with `TransportUnsafe` (sign-in, a stored session, the
-library, the reports and even the credential-free calls). This rests on `__DEV__` being false in the release bundle, the
-one switch to audit. Only the address probe goes out, and it uses the transport directly. The four options for lifting
-this (a native no-follow module that also reports the `Location`, fetch with limited token calls, fetch with password
-sign-in over https, or over acknowledged http) trade safety against the http to https limit differently, and the choice is
-the owner's; nothing here builds toward one.
+Release builds carry the same client wiring as debug builds (`__DEV__` no longer changes the client), so a release build
+signs in with a password or Quick Connect over `https`, and over `http` after the user's yes.
 
-## Open: the redirect and transport measurements for release sign-in (#46)
+## Open: the redirect and transport measurements still to run (#46)
 
-All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Release builds cannot
-sign in until the owner picks an option and these exist. Run each on a stick against a synthetic server; record only
+All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Run each on a stick against a synthetic server; record only
 status, which header names and whether a body arrived, and whether `response.url` equals the URL asked for (plus its
 shape: scheme, port, a synthetic path). Never a real host, address, token or password; use synthetic credentials throughout.
 
@@ -266,3 +265,27 @@ device; it has not been measured on a Fire TV stick. To check on a stick: play a
 audio and video drifting apart, a stalled start, or a picture that never starts. If any shows, try sequence mode on
 (change `SHAKA_CONFIG` and `shakaEngine.test.ts`) and compare. Nothing here asks for MPEG-TS.
 
+
+## Device-check script for the final design (#46, #262): synthetic server only
+
+Run by the owner's device session, never by the builder. Synthetic server, synthetic credentials, a release build unless
+stated. Record only status, header names, whether a body arrived, `response.url` shape and pass or fail, never a real host,
+address, token or password.
+
+1. A release build reaches plain `http` to the synthetic server with, and then without, a cleartext entry in the manifest:
+   does the request go out, and what error does the platform give when it does not?
+2. `https` to `http` redirect with a trusted certificate: is it followed, and does a 307 carry the POST body (the sign-in
+   body with a synthetic password)? Does the app then fail the call as `Redirected` and hold no session?
+3. Jellyfin's "Require HTTPS" on the synthetic server, typed as an `http` address: does the app connect and save the final
+   `https` address (the one `GET /System/Info/Public`, no credential)?
+4. `response.url` on ordinary replies (GET, POST, 204, 401): present and stable in form (default port, path, an uppercase
+   host), so the origin check never fails a normal call?
+5. A same-origin redirect on a sign-in and on a token call: followed, accepted, `Authorization` re-sent to the same origin?
+6. A cross-origin redirect on a sign-in and on a token call: the call fails as `Redirected`, no session is held, the binding
+   is forgotten (the next call probes again).
+7. An A to B to A chain on a GET and a 307 POST: does the platform set `response.redirected`; if not, the check cannot see it.
+8. Password sign-in and Quick Connect over `http`: the warning shows, nothing is sent before the yes, the session is not
+   stored (a restart asks to sign in again).
+
+Pending crypto-file checks (#262): `getRandom(16)` returns 16 bytes; `buildGenerated()` succeeds on the stick; the stored
+session survives an app restart; it survives a sideloaded update.

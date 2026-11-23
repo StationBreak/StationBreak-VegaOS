@@ -18,6 +18,7 @@ import {
   View,
 } from "react-native";
 import type {
+  CleartextPending,
   QuickConnectRun,
   QuickConnectView,
   SignInAvailability,
@@ -51,11 +52,12 @@ export interface SignInScreenProps {
   readonly availability: (address: string) => SignInAvailability;
   /** Starts Quick Connect: shows the code through `onView`, signs in on approval. */
   readonly onQuickConnect: (
-    input: { readonly address: string },
+    input: {
+      readonly address: string;
+      readonly cleartextConfirmation?: CleartextPending;
+    },
     onView: (view: QuickConnectView) => void,
   ) => QuickConnectRun;
-  /** True when the debug-only allowances are on: the screen says so. */
-  readonly debugBuild: boolean;
   /**
    * Debug builds only (`debugPresetOf` returns null otherwise): fills the fields for a throwaway test server, and fills the
    * password again when the plain-http yes is asked for, so a device test needs no typing. It never presses anything.
@@ -68,7 +70,6 @@ export const SignInScreen = ({
   onDemo,
   availability,
   onQuickConnect,
-  debugBuild,
   preset = null,
 }: SignInScreenProps) => {
   const [address, setAddress] = useState(preset?.address ?? "");
@@ -101,19 +102,31 @@ export const SignInScreen = ({
 
   const startQuickConnect = () => {
     if (quickRun.current !== null) return;
+    // The yes, if one was asked for this very address text, goes with this attempt and is not kept.
+    const sayYes = confirmationToSend(address, pending);
     setError(null);
     // And no password confirmation stays armed beside it.
     setPending(null);
     setPassword("");
     trace("quickconnect:start");
-    const run = onQuickConnect({ address }, (view) => {
-      if (quickRun.current !== run) return;
-      setQuick(view);
-      if (view.kind === "Ended") {
-        quickRun.current = null;
-        setError(view.message);
-      }
-    });
+    const typed = address;
+    const run = onQuickConnect(
+      { address: typed, cleartextConfirmation: sayYes },
+      (view) => {
+        if (quickRun.current !== run) return;
+        setQuick(view);
+        if (view.kind === "Ended") {
+          quickRun.current = null;
+          setError(view.message);
+          // Over plain http the next press is the user's yes, for this address text only.
+          setPending(
+            view.cleartext === undefined
+              ? null
+              : { typed, cleartext: view.cleartext },
+          );
+        }
+      },
+    );
     quickRun.current = run;
     setQuick({ kind: "Code", code: "" });
   };
@@ -189,14 +202,6 @@ export const SignInScreen = ({
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>StationBreak</Text>
       <Text style={styles.text}>Sign in to your Jellyfin server</Text>
-      {debugBuild && (
-        <Text style={styles.debug}>
-          Debug build: Quick Connect over https, and password sign-in over http
-          to a private network address, are switched on. Not in release builds.
-          Use a throwaway test server and throwaway credentials only: the
-          password is sent in cleartext and a redirect can forward it.
-        </Text>
-      )}
       <Field
         label="Server address"
         value={address}
@@ -237,9 +242,10 @@ export const SignInScreen = ({
       )}
       {yes !== undefined && (
         <Text style={styles.text} aria-live="polite">
-          Not encrypted: your password would travel unprotected to {yes.label}.
-          To go on, type your password again and choose Sign in without
-          encryption.
+          Not encrypted: what you send to {yes.label} would travel unprotected,
+          your password or a Quick Connect approval included. To go on, choose
+          Quick Connect without encryption, or type your password again and
+          choose Sign in without encryption.
         </Text>
       )}
       <Text style={styles.error} aria-live="polite">
@@ -264,7 +270,11 @@ export const SignInScreen = ({
         {available.quickConnect &&
           (quick === null ? (
             <Button
-              label="Quick Connect"
+              label={
+                yes !== undefined
+                  ? "Quick Connect without encryption"
+                  : "Quick Connect"
+              }
               hint="Shows a code to approve from a device that is signed in"
               onPress={startQuickConnect}
             />

@@ -116,6 +116,8 @@ export type QuickConnectView =
       readonly kind: "Ended";
       readonly message: string;
       readonly needsCleartextConfirmation: boolean;
+      /** Present when `needsCleartextConfirmation`: what the yes would be for. Hand it back as `cleartextConfirmation`. */
+      readonly cleartext?: CleartextPending;
     };
 
 /** A running Quick Connect attempt: `cancel` stops it at once; `finished` settles when it has ended. */
@@ -129,7 +131,7 @@ const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";
 const SUPERSEDED = "That sign-in was replaced by a newer one.";
 const NONE_AVAILABLE =
-  "Signing in is not available for this address yet: it waits for measurements on a real Vega stick (issue #46).";
+  "This device cannot sign in to this address safely, so nothing will be sent.";
 
 /**
  * Sign-in, restore and sign-out over the package's `MediaServer`, holding the result in a `SessionHolder` and keeping it
@@ -248,7 +250,11 @@ export class SessionService {
    * `onView` is called in order and never after `cancel`; a sign-in that lands after a cancel is revoked by the package.
    */
   quickConnect(
-    input: { readonly address: string },
+    input: {
+      readonly address: string;
+      /** The user's yes to a plain-http connection, as for `SignInInput.cleartextConfirmation`. Never remembered. */
+      readonly cleartextConfirmation?: CleartextPending;
+    },
     onView: (view: QuickConnectView) => void,
   ): QuickConnectRun {
     const attempt = ++this.attempt;
@@ -259,11 +265,12 @@ export class SessionService {
     };
     const ended = (
       message: string,
-      needsCleartextConfirmation = false,
+      cleartext?: CleartextPending,
     ): QuickConnectView => ({
       kind: "Ended",
       message,
-      needsCleartextConfirmation,
+      needsCleartextConfirmation: cleartext !== undefined,
+      ...(cleartext === undefined ? {} : { cleartext }),
     });
     const run = async (): Promise<void> => {
       // Never call `onView` before the caller has the run in hand.
@@ -280,8 +287,28 @@ export class SessionService {
         return;
       }
       const { address } = reached.value;
-      // Quick Connect never asks for a plain-http yes: the client allows it over https only.
-      const states = this.server.quickConnect(address, null);
+      // Over plain http the yes counts only for the address it was given for, as for a password.
+      const given = input.cleartextConfirmation;
+      const needsYes = checkCleartext(address, null) !== null;
+      if (
+        needsYes &&
+        given !== undefined &&
+        !serverAddressesEqual(given.address, address)
+      ) {
+        emit(
+          ended(
+            errorText({ kind: "CleartextNotConfirmed", causes: [] }),
+            pendingFor(address),
+          ),
+        );
+        return;
+      }
+      const states = this.server.quickConnect(
+        address,
+        needsYes && given !== undefined
+          ? cleartextAcknowledgement(given.address)
+          : null,
+      );
       const flow = states[Symbol.asyncIterator]();
       iterator = flow;
       for (;;) {
@@ -322,7 +349,9 @@ export class SessionService {
             emit(
               ended(
                 errorText(state.error),
-                state.error.kind === "CleartextNotConfirmed",
+                state.error.kind === "CleartextNotConfirmed"
+                  ? pendingFor(address)
+                  : undefined,
               ),
             );
             return;

@@ -63,10 +63,14 @@ class Recording implements RawTransport {
   ) {}
   send(request: RawRequest): Promise<RawResponse> {
     this.requests.push(request);
+    const answer: RawResponse = request.url.endsWith(`/${PROBE_ENDPOINT}`)
+      ? { kind: "response", status: 200, location: null, body: INFO }
+      : this.answer;
+    // An honest following transport says where the answer came from: the URL asked for.
     return Promise.resolve(
-      request.url.endsWith(`/${PROBE_ENDPOINT}`)
-        ? { kind: "response", status: 200, location: null, body: INFO }
-        : this.answer,
+      answer.kind === "response" && this.refusesRedirects !== true
+        ? { ...answer, finalUrl: request.url }
+        : answer,
     );
   }
   /** What was asked of the server for bytes, not the probe. */

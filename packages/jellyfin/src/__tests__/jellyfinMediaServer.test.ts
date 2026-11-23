@@ -155,26 +155,37 @@ describe("construction", () => {
     expect(t.requests.every((r) => r.url === PROBE_URL)).toBe(true);
   });
 
-  test("allowBodySecretOverHttpsOnly reaches Quick Connect only, never password sign-in", async () => {
+  test("allowSignInOverFollowingTransport is off by default and reaches both sign-ins when set", async () => {
+    const off = transport(false);
+    off.redirectsStripAuthorizationAndAreReported = true;
+    const password = new TextEncoder().encode("synthetic-pass");
+    const refused = await new JellyfinMediaServer(off, IDS, IDENTITY).signIn(
+      signInRequest(secure(), "synthetic-user", password, null),
+    );
+    expect(kindOf(refused)).toBe("TransportUnsafe");
+    expect(off.requests.length).toBe(0);
+
     const t = transport(false);
     t.redirectsStripAuthorizationAndAreReported = true;
     const server = new JellyfinMediaServer(t, IDS, IDENTITY, {
-      allowBodySecretOverHttpsOnly: true,
+      allowSignInOverFollowingTransport: true,
     });
-    const password = new TextEncoder().encode("synthetic-pass");
-    const signed = await server.signIn(
-      signInRequest(secure(), "synthetic-user", password, null),
-    );
-    expect(kindOf(signed)).toBe("TransportUnsafe");
-    expect(t.requests.length).toBe(0);
-    t.on(`https://media.example/QuickConnect/Enabled`, reply(200, "false"));
     t.on(PROBE_URL, reply(200, publicInfo()));
+    await server.signIn(
+      signInRequest(
+        secure(),
+        "synthetic-user",
+        new TextEncoder().encode("synthetic-pass"),
+        null,
+      ),
+    );
+    expect(t.requests.length).toBeGreaterThan(0);
+    t.on(`https://media.example/QuickConnect/Enabled`, reply(200, "false"));
     const states: string[] = [];
     for await (const state of server.quickConnect(secure())) {
       states.push(state.kind);
     }
     expect(states).toEqual(["Failed"]);
-    expect(t.requests.length).toBeGreaterThan(0);
   });
 
   test("is built on one that has, and discover goes to the probe endpoint with no token", async () => {
