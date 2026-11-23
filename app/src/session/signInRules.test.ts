@@ -312,26 +312,30 @@ describe("Quick Connect from the screen", () => {
     expect(holder.current()).toBeNull();
   });
 
-  it("a server with Quick Connect off ends with fixed text", async () => {
+  it("a server with Quick Connect off ends with the Fire app's text, and says so for the screen to open the typed form", async () => {
     const fake = new QuickConnectFake();
     fake.enabled = "false";
     const { service } = serviceFor(fake);
     const views = await runQuickConnect(service, "https://media.example");
     expect(views[views.length - 1]).toEqual({
       kind: "Ended",
-      message: "Quick Connect is switched off on this server.",
+      message:
+        "Quick Connect is turned off on this server. Sign in with your username and password instead.",
       needsCleartextConfirmation: false,
+      disabled: true,
     });
   });
 
-  it("a code nobody approves in time ends as expired, with a line that says to start again", async () => {
+  it("a code nobody approves in time ends with the Fire app's expired text", async () => {
     const fake = new QuickConnectFake();
     fake.approve = false;
     const { holder, service } = serviceFor(fake);
     const views = await runQuickConnect(service, "https://media.example");
     const last = views[views.length - 1];
     expect(last.kind).toBe("Ended");
-    expect(last.kind === "Ended" && last.message).toContain("expired");
+    expect(last.kind === "Ended" && last.message).toBe(
+      "The code ran out of time before it was approved. Choose Quick Connect to get a new one.",
+    );
     expect(holder.current()).toBeNull();
   });
 
