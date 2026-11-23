@@ -119,6 +119,11 @@ export class FakeFiles implements FilePort {
   tearWrite = new Map<string, number>();
   /** A remove that reports success and leaves the file (a platform that lies). */
   silentRemove = new Set<string>();
+  /**
+   * Like the stick's `writeStringToFile`: a write over an EXISTING file rejects (AlreadyExists), there is no replace
+   * (measured on the stick, #262). On by default; a test that wants the old overwriting behaviour turns it off.
+   */
+  rejectOverwrite = true;
 
   async exists(path: string): Promise<boolean> {
     this.log.push(`exists ${path}`);
@@ -137,6 +142,9 @@ export class FakeFiles implements FilePort {
   async write(path: string, text: string): Promise<void> {
     this.log.push(`write ${path}`);
     if (this.failWrite.has(path)) throw new Error("write");
+    if (this.rejectOverwrite && this.files.has(path)) {
+      throw new Error("AlreadyExistsError");
+    }
     const tear = this.tearWrite.get(path);
     this.files.set(path, tear === undefined ? text : text.slice(0, tear));
   }

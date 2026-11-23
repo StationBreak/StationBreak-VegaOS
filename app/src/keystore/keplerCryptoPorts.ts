@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type * as KeplerCrypto from "@amazon-devices/keplercrypto";
+import { IV_LENGTH } from "./blobCodec";
 import {
   AuthenticationFailed,
   type CryptoPort,
@@ -63,18 +64,22 @@ export function cryptoPortOf(
     crypto.getSymmetricAlgorithmByName(kc.SymmetricAlgorithm.AES256);
   const purposes = [kc.KeyPurpose.ENCRYPT, kc.KeyPurpose.DECRYPT];
 
-  // The GCM builder for `key` and `nonce`: the iv must be the size the platform wants (12 bytes), else nothing is sealed.
+  // The GCM builder for `key` and `nonce`: the nonce must be 12 bytes, our own contract (`IV_LENGTH`), else nothing is
+  // sealed. The platform's own `gcm.ivSize` is NOT compared: on the Fire TV stick it reports 1 (a number that is not an iv
+  // length), and the iv length is what the platform enforces itself (a 12-byte iv seals, a 1-byte iv is refused with
+  // InvalidArgumentError "Unsupported IV length"; measured on the stick, #262).
   const builderFor = async (
     rawKey: Uint8Array,
     nonce: Uint8Array,
     aad: Uint8Array,
   ): Promise<KeplerCrypto.GcmContextBuilder> => {
+    // Before any key material reaches the platform.
+    if (nonce.length !== IV_LENGTH) throw new Error("iv size");
     const keyBuilder = crypto.makeSymmetricKeyBuilder();
     keyBuilder.exportable = false;
     keyBuilder.purposes = purposes;
     const key = await keyBuilder.buildFromRaw(bufferOf(rawKey));
     const gcm = crypto.makeGcmCipherContextBuilder(aes());
-    if (gcm.ivSize !== nonce.length) throw new Error("iv size");
     gcm.key = key;
     gcm.iv = bufferOf(nonce);
     gcm.additionalData = bufferOf(aad);
