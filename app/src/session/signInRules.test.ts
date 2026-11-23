@@ -1,3 +1,4 @@
+import { InMemorySecretStore } from "@stationbreak/core";
 import { inMemoryRepo } from "./testing";
 import {
   JellyfinMediaServer,
@@ -187,6 +188,44 @@ describe("Quick Connect from the screen", () => {
     expect(again[0]).toEqual({ kind: "Code", code: "123456" });
     expect(again[again.length - 1]).toEqual({ kind: "SignedIn" });
     expect(holder.current()).not.toBeNull();
+  });
+
+  it("a Quick Connect session over http, yes given, is held but never stored: nothing is written and a restart restores nothing", async () => {
+    const fake = new QuickConnectFake();
+    const server = new JellyfinMediaServer(fake, IDS, CLIENT_IDENTITY, {
+      timeoutMs: 1000,
+      allowSignInOverFollowingTransport: true,
+      quickConnectLimits: { intervalMs: 1, totalMs: 50 },
+    });
+    const store = new InMemorySecretStore();
+    const holder = new SessionHolder();
+    const service = new SessionService(
+      server,
+      holder,
+      inMemoryRepo(server, store),
+    );
+    const first = await runQuickConnect(service, "http://media.example:8096");
+    const asked = first[first.length - 1];
+    if (asked.kind !== "Ended" || asked.cleartext === undefined) {
+      throw new Error("no yes asked");
+    }
+    await service.quickConnect(
+      {
+        address: "http://media.example:8096",
+        cleartextConfirmation: asked.cleartext,
+      },
+      () => undefined,
+    ).finished;
+    expect(holder.current()).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.writtenKeys).toEqual([]);
+    // A restart: a fresh holder and service over the same store find nothing to restore.
+    const restarted = new SessionService(
+      server,
+      new SessionHolder(),
+      inMemoryRepo(server, store),
+    );
+    expect(await restarted.restore()).toBe(false);
   });
 
   it("a yes for another address is not honoured: it is asked again, about the new one", async () => {

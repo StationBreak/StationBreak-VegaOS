@@ -512,7 +512,8 @@ describe("the origin check", () => {
       const result = await api.sendAuthorized(s, AUTH_HEADER);
       expect(kindOf(result)).toBe(passes ? "ok" : "Redirected");
       if (!passes) {
-        // Discarded: nothing of the answer is in the result, and the binding is forgotten.
+        // Discarded: nothing of the answer is in the result, and no binding is held any more (`isCleared` needs one; the
+        // transport and the cleartext gate allow this session, so the binding is what is gone).
         expect(JSON.stringify(result)).not.toContain("from-elsewhere");
         expect(api.isCleared(s)).toBe(false);
       } else {
@@ -647,6 +648,68 @@ describe("the origin check", () => {
     ]);
   });
 
+  test("after a bad answer the re-probe is accepted only on the session's own address, and no token goes anywhere else", async () => {
+    for (const lands of [
+      `https://other.example/${PROBE_ENDPOINT}`,
+      `https://media.example:8920/${PROBE_ENDPOINT}`,
+      `http://media.example/${PROBE_ENDPOINT}`,
+      `https://media.example/jf/${PROBE_ENDPOINT}`,
+    ]) {
+      const t = new Recording(undefined, true);
+      let bad = true;
+      t.finalUrlOf = (url) =>
+        url.endsWith(`/${PROBE_ENDPOINT}`)
+          ? lands
+          : bad
+            ? "https://other.example/x"
+            : url;
+      const { api } = client(t);
+      const s = session();
+      api.remember(s);
+      expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe(
+        "Redirected",
+      );
+      bad = false;
+      expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe(
+        "Redirected",
+      );
+      // The call, then the re-probe: the second token call was never sent, to any origin.
+      expect(t.requests.map((r) => new URL(r.url).pathname)).toEqual([
+        "/Users/Me",
+        `/${PROBE_ENDPOINT}`,
+      ]);
+      expect(
+        t.requests.filter((r) => r.headers.Authorization?.includes(TOKEN))
+          .length,
+      ).toBe(1);
+      expect(api.isCleared(s)).toBe(false);
+    }
+  });
+
+  test("a bytes call that was Redirected forgets the binding, so the next call probes the server again", async () => {
+    const t = new Recording(undefined, true);
+    t.answer = { kind: "response", status: 200, location: null, body: "{}" };
+    let bad = true;
+    t.finalUrlOf = (url) =>
+      bad && url.includes("/videos/") ? "https://other.example/s.ts" : url;
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    const segment = "https://media.example/videos/item0001/main.m3u8";
+    expect(
+      kindOf(
+        await api.sendAuthorizedBytes(s, segment, { item: itemId("item0001") }),
+      ),
+    ).toBe("Redirected");
+    bad = false;
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("ok");
+    expect(t.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/videos/item0001/main.m3u8",
+      `/${PROBE_ENDPOINT}`,
+      "/Users/Me",
+    ]);
+  });
+
   test("a credential or token is sent to the configured origin only, with the token only in Authorization", async () => {
     const t = new Recording(undefined, true);
     const { api } = client(t, ORIGIN_OPTIONS);
@@ -659,6 +722,13 @@ describe("the origin check", () => {
       expect(r.url).not.toContain(TOKEN);
       expect(r.body ?? "").not.toContain(TOKEN);
       expect(r.headers["X-Emby-Authorization"]).toBeUndefined();
+      // No header but Authorization holds the token (X-Emby-Token, X-MediaBrowser-Token, a cookie, anything).
+      for (const [name, value] of Object.entries(r.headers)) {
+        if (name !== "Authorization") expect(value).not.toContain(TOKEN);
+      }
+      expect(Object.keys(r.headers).some((n) => /token|cookie/i.test(n))).toBe(
+        false,
+      );
     }
   });
 });

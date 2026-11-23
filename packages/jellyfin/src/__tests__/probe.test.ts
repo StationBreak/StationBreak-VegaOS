@@ -441,4 +441,107 @@ describe("the final address a following transport reports", () => {
 
     expect(resolved.address.port).toBe(8443);
   });
+
+  // A probe that started on http has no authenticity: a network attacker can answer it with any redirect.
+  test.each([
+    [
+      "a typed http address landing on a foreign https host",
+      "http://media.example/",
+      "https://attacker.example/",
+    ],
+    [
+      "a typed http address landing on a foreign http host",
+      "http://media.example/",
+      "http://attacker.example/",
+    ],
+    [
+      "a typed http address landing on the same host with another http port",
+      "http://media.example/",
+      "http://media.example:8096/",
+    ],
+    [
+      "a host that only starts like the typed one",
+      "http://media.example/",
+      "https://media.example.attacker.example/",
+    ],
+  ])("%s is Redirected", async (_name, start, landing) => {
+    const transport = new ScriptedTransport();
+    transport.on(`${start}${PROBE_ENDPOINT}`, {
+      kind: "response",
+      status: 200,
+      location: null,
+      body: PUBLIC_INFO,
+      finalUrl: `${landing}${PROBE_ENDPOINT}`,
+    });
+    const typed = new URL(start);
+    const result = await createProbe(transport).probe(
+      serverAddress("Http", typed.hostname, 80),
+    );
+    expect(errorValue(result).kind).toBe("Redirected");
+  });
+
+  test("a typed http address upgrading to https on the same host, any port, is kept", async () => {
+    for (const landing of [
+      "https://media.example/",
+      "https://media.example:8920/",
+    ]) {
+      const transport = new ScriptedTransport();
+      transport.on(PLAIN_HTTP, {
+        kind: "response",
+        status: 200,
+        location: null,
+        body: PUBLIC_INFO,
+        finalUrl: `${landing}${PROBE_ENDPOINT}`,
+      });
+      const resolved = successValue(
+        await createProbe(transport).probe(address("Http", 80)),
+      );
+      expect(resolved.address.scheme).toBe("Https");
+      expect(resolved.address.host).toBe("media.example");
+    }
+  });
+
+  test("a scheme-less address whose https attempt is refused and whose http fallback lands on a foreign https host never saves it", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(PLAIN_HTTPS, { kind: "failure", why: "refused" });
+    transport.on(PLAIN_HTTP, {
+      kind: "response",
+      status: 200,
+      location: null,
+      body: PUBLIC_INFO,
+      finalUrl: `https://attacker.example/${PROBE_ENDPOINT}`,
+    });
+    const result = await createProbe(transport).discover("media.example");
+    expect(errorValue(result).kind).toBe("Redirected");
+  });
+
+  test("a probe that started on https may land on another host: its certificate was checked", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(PLAIN_HTTPS, {
+      kind: "response",
+      status: 200,
+      location: null,
+      body: PUBLIC_INFO,
+      finalUrl: `https://jelly.example/${PROBE_ENDPOINT}`,
+    });
+    const resolved = successValue(
+      await createProbe(transport).probe(address("Https", 443)),
+    );
+    expect(resolved.address.host).toBe("jelly.example");
+  });
+
+  test("a final URL a regex-based URL polyfill would misread is not trusted", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(PLAIN_HTTPS, {
+      kind: "response",
+      status: 200,
+      location: null,
+      body: PUBLIC_INFO,
+      finalUrl: `https://attacker.example/x@media.example/${PROBE_ENDPOINT}`,
+    });
+    const result = await createProbe(transport).probe(address("Https", 443));
+    // Read as the attacker's host: it is the origin that was landed on, as a real parser reads it, and nothing else.
+    const resolved = successValue(result);
+    expect(resolved.address.host).toBe("attacker.example");
+  });
 });

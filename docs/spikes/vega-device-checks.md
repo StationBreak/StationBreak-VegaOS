@@ -160,11 +160,22 @@ The origin check below is what makes that safe enough, and it needs the transpor
 (`RawResponse.finalUrl`: `undefined` for a transport that refuses redirects, `null` when the platform's URL cannot be
 believed).
 
-Measured on the Fire TV stick (issue #46 comments): cross-origin redirects are followed, `Authorization` is stripped on a
-cross-origin hop, custom headers, 307/308 POST bodies and cookies follow, a same-origin 3xx re-sends `Authorization`,
-`response.url` is honest, an https to http downgrade is unmeasured, and the redirect-follow loop stops at about 16 hops.
-Measured earlier on the virtual device: `Authorization` dropped on a port change and a host change, sent again at the last
-hop of an A to B to A chain.
+Two sources, kept apart. The tables in this file are from the **virtual device** only (x86_64): `Authorization` dropped on
+a port change and a host change, and sent again at the last hop of an A to B to A chain. The **stick** results are the
+ones reported in the comments on issue #46, not reproduced in this file: cross-origin redirects are followed,
+`Authorization` is stripped on a cross-origin hop, custom headers, 307/308 POST bodies and cookies follow, a same-origin
+3xx re-sends `Authorization`, `response.url` is honest, and the redirect-follow loop stops at about 16 hops. **Not measured
+anywhere:** an https to http downgrade (is `Authorization` dropped, is a 307/308 body forwarded) and an A to B to C chain. The
+release flag is therefore on without a measurement of what a downgrade hop carries; the origin check fails the call
+afterwards, it does not prevent that hop.
+
+URL parsing: the origin check and the probe's final-address rule read URLs with `parseHttpUrl` (`origin.ts`), not `URL`.
+On React Native, including Vega (Hermes), the global `URL` is React Native's own regex-based polyfill
+(`Libraries/Blob/URL.js`, installed by `setUpXHR`), not a WHATWG parser: its `hostname` skips to the last `@` in the whole
+string and its `port` matches `:digits` anywhere, so `https://attacker.example/x@media.example/` reads as `media.example`.
+Which `URL` a given Vega build runs is not measured here; the parser does not depend on it. (`redirectPolicy.decideRedirect`
+and `authorizedUrl.ts` still use `URL`; the first is fed by a `Location` the following transport never reports, the
+second is checked against the session's own origin: both are worth moving to the same parser.)
 
 What rides on the flag (`transportAllows`): token calls, credential-free calls, the Quick Connect `Connect` call (its code
 travels in the query string), and, with `allowSignInOverFollowingTransport`, the two sign-ins (`Users/AuthenticateByName`,
@@ -178,7 +189,12 @@ That, and a same-origin hop re-sending `Authorization`, are the accepted residua
 and treats a 3xx status or an opaque redirect as a redirect with no body; it no longer turns a followed redirect into one.
 
 Discovery (`probe.ts`, `addressOfFinalUrl`): one credential-free `GET /System/Info/Public`; the origin it lands on is
-saved (address resolution only), never a move from `https` to `http`.
+saved (address resolution only). Never a move from `https` to `http`. A probe that started on `http` (typed, or the
+fallback of a scheme-less address) may land only on the SAME host: an upgrade to `https` on any port, or `http` on the same
+port; any other host is `Redirected`, because nothing authenticates that probe. A probe that started on `https` may land
+on another host (its certificate was checked). After a `Redirected` answer the binding is forgotten and the next token call
+re-probes; that re-probe must come back on the session's own address or the call is `Redirected` again, before any token
+is sent.
 
 Outside the contract: code that calls `fetch` directly (the debug test stream, the debug report to the test machine)
 and the player's own network stack.
@@ -188,7 +204,7 @@ signs in with a password or Quick Connect over `https`, and over `http` after th
 
 ## Open: the redirect and transport measurements still to run (#46)
 
-All redirect data above is from the Vega Virtual Device (x86_64), not a Fire TV Stick 4K Select. Run each on a stick against a synthetic server; record only
+The tables above are from the Vega Virtual Device (x86_64); the stick results are in the issue #46 comments (see above). Run each on a stick against a synthetic server; record only
 status, which header names and whether a body arrived, and whether `response.url` equals the URL asked for (plus its
 shape: scheme, port, a synthetic path). Never a real host, address, token or password; use synthetic credentials throughout.
 

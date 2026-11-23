@@ -7,6 +7,8 @@ import {
   type ServerAddress,
 } from "@stationbreak/core";
 
+import { parseHttpUrl } from "./origin";
+
 /**
  * When a request may follow a redirect (Angua (Security) R9), ported from the reference's `RedirectPolicy.kt`. A
  * redirect is adopted only if the target is the same endpoint of the same server: the same host and subpath, on
@@ -134,9 +136,14 @@ function decide(
 
 /**
  * The address a probe of [endpoint] landed on, from the final URL a following transport reported, or null when it is not
- * acceptable (the caller then answers `Redirected`). The origin may differ from [current]'s: this only resolves where the
- * server is, with no credential in the request. Refused: not the probed endpoint, a query, a fragment, userinfo, a
- * scheme other than `http` and `https`, and `https` to `http` (never a downgrade; the way back is a typed address).
+ * acceptable (the caller then answers `Redirected`). The request carried no credential, but the address saved is where
+ * every later credential goes, so what it may become depends on where the probe started:
+ * - a probe that STARTED on `http` (typed, or the fallback of a scheme-less address) has no authenticity to lean on: a
+ *   network attacker can answer it with any redirect. It may land only on the SAME host: `http` to `https` on any port (the
+ *   upgrade), or `http` on the same port. Any other host is refused.
+ * - a probe that started on `https` may land on another origin: the certificate of the host it lands on was checked.
+ * Always refused: not the probed endpoint, a query, a fragment, userinfo, another scheme, `https` to `http`.
+ * The URL is read by [parseHttpUrl], not by `URL` (React Native's polyfill is not a parser to trust).
  */
 export function addressOfFinalUrl(
   original: ServerAddress,
@@ -145,19 +152,25 @@ export function addressOfFinalUrl(
   endpoint: string,
 ): ServerAddress | null {
   try {
-    if (finalUrl.includes("?") || finalUrl.includes("#")) return null;
-    const url = new URL(finalUrl);
-    const scheme = schemeOf(url.protocol);
-    if (scheme === null || !isPlain(url)) return null;
+    const url = parseHttpUrl(finalUrl);
+    if (url === null || url.hasQueryOrFragment) return null;
+    const scheme: Scheme = url.scheme === "https" ? "Https" : "Http";
     if (current.scheme === "Https" && scheme === "Http") return null;
+    const host =
+      url.host.startsWith("[") && url.host.endsWith("]")
+        ? url.host.slice(1, url.host.length - 1)
+        : url.host;
+    if (original.scheme === "Http") {
+      if (host !== original.host.toLowerCase()) return null;
+      if (scheme === "Http" && url.port !== current.port) return null;
+    }
     const suffix = `/${endpoint}`;
-    const path = url.pathname;
-    if (!path.endsWith(suffix)) return null;
+    if (!url.path.endsWith(suffix)) return null;
     return serverAddress(
       scheme,
-      hostOf(url),
-      portOf(url, scheme),
-      path.slice(0, path.length - suffix.length),
+      host,
+      url.port,
+      url.path.slice(0, url.path.length - suffix.length),
       original.viaFallback && scheme === "Http",
     );
   } catch {
