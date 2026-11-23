@@ -108,8 +108,10 @@ export function serverAddress(
 
 /**
  * An address as a plain record. The address is configuration, not a credential: the app keeps the last server's address in
- * its plain settings (as the Fire app does). The secure-store-only rule applies to a record that holds a TOKEN (the stored
- * session, which contains an address and a token). The host is readable here: never log it or send it anywhere but the server.
+ * its plain settings (as the Fire app does). The secure-store-only rule applies to a record that holds ANY credential or secret
+ * (an access token, a Quick Connect secret, a password): the stored session is one, and this is no permission to keep another
+ * secret in plain storage. An address cannot carry one itself: `checkServerAddress` refuses userinfo in the host and a query or
+ * fragment in the subpath (pinned in `serverAddress.test.ts`). The host is readable here: never log it or send it anywhere but the server.
  */
 export interface StoredAddress {
   readonly scheme: Scheme;
