@@ -19,6 +19,7 @@ import {
   type ClearsCookies,
 } from "./session";
 import { deviceIdStore } from "./session/deviceIdStore";
+import { LibrarySelectionSetting } from "./libraries/librarySelection";
 import { ServerSetting } from "./session/serverSetting";
 import { revokeStoredSession } from "./session/revokeStored";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
@@ -32,6 +33,8 @@ export interface AppServices {
   /** One client for sign-in, the library calls and the stream: the token is held inside it and in the holder. */
   readonly media: ReturnType<typeof createMediaServer>;
   readonly service: SessionService;
+  /** The libraries the viewer chose, kept per server and user (plain storage, no secret). */
+  readonly selection: LibrarySelectionSetting;
 }
 
 /** What tests may replace: the device store, the native module (null: absent), the transport and the build type. */
@@ -75,6 +78,7 @@ export function createAppServices(
   return {
     holder,
     media,
+    selection: new LibrarySelectionSetting(kv),
     service: new SessionService(media, holder, repository, {
       serverSetting: new ServerSetting(kv),
       cookieJar: nativeCookieJar(

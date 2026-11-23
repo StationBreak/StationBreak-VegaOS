@@ -1,3 +1,4 @@
+import { ALL_LIBRARIES } from "./libraries/librarySelection";
 // Node's `fs` and `path` are used through `requireActual`, so the app's type-check does not pull in Node's globals.
 declare const __dirname: string;
 interface Dirent {
@@ -113,7 +114,11 @@ describe("no plaintext storage", () => {
       expect(outcome.ok).toBe(true);
       const session = holder.current();
       if (session === null) throw new Error("setup");
-      const loaded = await new ServerLineupSource(media, session).load({
+      const loaded = await new ServerLineupSource(
+        media,
+        session,
+        ALL_LIBRARIES,
+      ).load({
         nowMs: 1_794_427_200_000n,
         offsetMinutes: 0,
         clock: () => 0,

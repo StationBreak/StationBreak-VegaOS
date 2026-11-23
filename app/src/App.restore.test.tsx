@@ -27,17 +27,37 @@ const mockService = {
   }),
   abandonAttempts: jest.fn(),
 };
+// Whether the device has a key-value store at all (jest has none): a failed read with one asks again, without one keeps nothing.
+const mockStore = { present: false };
+jest.mock("./storage/deviceStore", () => ({
+  ...jest.requireActual("./storage/deviceStore"),
+  hasDeviceStore: () => mockStore.present,
+}));
+
+// The libraries the viewer chose: null shows the picker, a set loads from it.
+const CHOSEN = new Set(["a".repeat(32)]);
+const mockSelection = {
+  load: jest.fn<
+    Promise<ReadonlySet<string> | null | "unreadable">,
+    [string, string]
+  >(async () => CHOSEN),
+  save: jest.fn<Promise<boolean>, [string, string, ReadonlySet<string>]>(
+    async () => true,
+  ),
+};
 jest.mock("./composition", () => ({
   createAppServices: () => ({
     holder: mockHolder.current,
     media: {},
     service: mockService,
+    selection: mockSelection,
   }),
 }));
 
 // The server load: each one the App starts is recorded, and settles when the test says so.
 const mockLoads: {
   session: unknown;
+  chosen: unknown;
   settle: (result: unknown) => void;
 }[] = [];
 jest.mock("./data", () => {
@@ -47,12 +67,22 @@ jest.mock("./data", () => {
     ServerLineupSource: class {
       readonly kind = "server";
       readonly mockSession: unknown;
-      constructor(_server: unknown, mockSession: unknown) {
+      readonly mockChosen: unknown;
+      constructor(
+        _server: unknown,
+        mockSession: unknown,
+        selection: { kind: string; ids?: unknown },
+      ) {
         this.mockSession = mockSession;
+        this.mockChosen = selection.kind === "chosen" ? selection.ids : null;
       }
       load() {
         return new Promise((resolve) => {
-          mockLoads.push({ session: this.mockSession, settle: resolve });
+          mockLoads.push({
+            session: this.mockSession,
+            chosen: this.mockChosen,
+            settle: resolve,
+          });
         });
       }
     },
@@ -76,6 +106,27 @@ jest.mock("./signin", () => {
     },
   };
 });
+// The library picker: its props are kept so a test can drive what the App hands it.
+const mockLibraries: {
+  count: number;
+  props: {
+    save?: (ids: ReadonlySet<string>) => Promise<boolean>;
+    onFinished?: (ids: ReadonlySet<string>) => void;
+    onSessionLost?: (error: MediaServerError) => void;
+    onBack?: () => void;
+  };
+} = { count: 0, props: {} };
+jest.mock("./libraries", () => {
+  const { Text: T } = jest.requireActual("react-native");
+  return {
+    UNREADABLE: jest.requireActual("./libraries/librarySelection").UNREADABLE,
+    LibrariesScreen: (props: typeof mockLibraries.props) => {
+      mockLibraries.count++;
+      mockLibraries.props = props;
+      return <T>libraries screen</T>;
+    },
+  };
+});
 jest.mock("./live", () => ({
   LiveScreen: () => null,
   ServerPlaybackSource: class {},
@@ -96,7 +147,11 @@ jest.mock("./debugTrace", () => ({ trace: jest.fn(), traceError: jest.fn() }));
 
 import { App } from "./App";
 
-const SESSION = { synthetic: true } as unknown as Session;
+const SESSION = {
+  synthetic: true,
+  server: { id: { value: "5".repeat(32) }, name: "Synthetic" },
+  userId: { value: "7".repeat(32) },
+} as unknown as Session;
 
 function texts(tree: ReactTestRenderer): string[] {
   return tree.root
@@ -135,6 +190,13 @@ describe("App launch", () => {
     mockStoredAddress.mockReset();
     mockStoredAddress.mockResolvedValue(null);
     mockSignInRenders.props = {};
+    mockSelection.load.mockReset();
+    mockSelection.load.mockResolvedValue(CHOSEN);
+    mockSelection.save.mockReset();
+    mockSelection.save.mockResolvedValue(true);
+    mockLibraries.count = 0;
+    mockLibraries.props = {};
+    mockStore.present = false;
     mockService.signOut.mockClear();
     mockService.close.mockClear();
     mockLoads.length = 0;
@@ -256,6 +318,18 @@ describe("App launch", () => {
     });
   };
 
+  const pressedLabel = async (tree: ReactTestRenderer, label: string) => {
+    const target = tree.root
+      .findAll((node) => typeof node.props.onPress === "function")
+      .find((node) =>
+        node.findAllByType(Text).some((t) => t.props.children === label),
+      );
+    if (target === undefined) throw new Error(`no ${label}`);
+    await act(async () => {
+      target.props.onPress();
+    });
+  };
+
   it("a signed-out launch opens sign-in with the remembered address and no notice", async () => {
     mockStoredAddress.mockResolvedValue("https://media.example");
     mockRestore.mockResolvedValue({ kind: "signedOut" });
@@ -341,5 +415,260 @@ describe("App launch", () => {
     expect(texts(tree)).toContain("sign-in screen");
     expect(texts(tree)).not.toContain("Checking your server…");
     act(() => tree.unmount());
+  });
+
+  describe("the library picker", () => {
+    const held = async () => {
+      mockRestore.mockImplementation(async () => {
+        await Promise.resolve();
+        mockHolder.current.set(SESSION);
+        return { kind: "held" } as RestoreResult;
+      });
+      return mount(<App />);
+    };
+
+    it("a held session with a stored selection loads from it, and shows no picker", async () => {
+      const tree = await held();
+      await startLoads();
+      expect(mockLoads).toHaveLength(1);
+      expect(mockLoads[0].chosen).toBe(CHOSEN);
+      expect(mockLibraries.count).toBe(0);
+      expect(mockSelection.load).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("a held session with NO stored selection shows the picker and loads nothing", async () => {
+      mockSelection.load.mockResolvedValue(null);
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain("libraries screen");
+      expect(mockLoads).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+
+    it("a selection that cannot be read is no selection: the picker, never everything", async () => {
+      mockSelection.load.mockRejectedValue(new Error("synthetic"));
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain("libraries screen");
+      expect(mockLoads).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+
+    it("Continue loads the lineup from exactly the ids that were stored", async () => {
+      mockSelection.load.mockResolvedValue(null);
+      const tree = await held();
+      await startLoads();
+      const ids = new Set(["b".repeat(32)]);
+      await act(async () => {
+        mockLibraries.props.onFinished?.(ids);
+      });
+      await startLoads();
+      expect(mockLoads).toHaveLength(1);
+      expect(mockLoads[0].chosen).toBe(ids);
+      act(() => tree.unmount());
+    });
+
+    it("the picker stores the choice for this server and user", async () => {
+      mockSelection.load.mockResolvedValue(null);
+      const tree = await held();
+      await startLoads();
+      const ids = new Set(["b".repeat(32)]);
+      await mockLibraries.props.save?.(ids);
+      expect(mockSelection.save).toHaveBeenCalledTimes(1);
+      // For THIS server and THIS user (the session's own ids), and exactly the ids that were ticked.
+      expect(mockSelection.save.mock.calls[0][0]).toBe("5".repeat(32));
+      expect(mockSelection.save.mock.calls[0][1]).toBe("7".repeat(32));
+      expect(mockSelection.save.mock.calls[0][2]).toBe(ids);
+      act(() => tree.unmount());
+    });
+
+    it("a listing that says the session is refused signs out and opens sign-in with Fire's line", async () => {
+      mockSelection.load.mockResolvedValue(null);
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLibraries.props.onSessionLost?.({
+          kind: "SessionExpired",
+          causes: [],
+        } satisfies MediaServerError);
+      });
+      expect(mockService.signOut).toHaveBeenCalledTimes(1);
+      expect(texts(tree)).toContain("sign-in screen");
+      expect(mockSignInRenders.props.notice).toBe(
+        "The server no longer accepts this sign-in.",
+      );
+      act(() => tree.unmount());
+    });
+
+    it("Back from the picker signs out and returns to sign-in", async () => {
+      mockSelection.load.mockResolvedValue(null);
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLibraries.props.onBack?.();
+      });
+      expect(mockService.signOut).toHaveBeenCalledTimes(1);
+      expect(texts(tree)).toContain("sign-in screen");
+      act(() => tree.unmount());
+    });
+
+    it("a stored selection with none of its libraries left loads nothing as a guide: the message, with Choose libraries", async () => {
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: true },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      expect(texts(tree)).toContain(
+        "None of the libraries you chose are on this server any more.",
+      );
+      await pressedLabel(tree, "Choose libraries");
+      expect(texts(tree)).toContain("libraries screen");
+      act(() => tree.unmount());
+    });
+
+    it("a store that FAILS to read the choice asks again (Retry), and never offers wide defaults over a choice it could not read", async () => {
+      mockStore.present = true;
+      mockSelection.load.mockResolvedValueOnce("unreadable");
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain(
+        "Couldn’t read your saved libraries on this TV. Choose Retry to try again.",
+      );
+      expect(mockLibraries.count).toBe(0);
+      expect(mockLoads).toHaveLength(0);
+      await pressedLabel(tree, "Retry");
+      await startLoads();
+      expect(mockSelection.load).toHaveBeenCalledTimes(2);
+      expect(mockLoads).toHaveLength(1);
+      expect(mockLoads[0].chosen).toBe(CHOSEN);
+      act(() => tree.unmount());
+    });
+
+    it("a read that REJECTS (the store failing) is treated as unreadable: Retry, never the picker with wide defaults", async () => {
+      mockStore.present = true;
+      mockSelection.load.mockRejectedValueOnce(new Error("synthetic"));
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain(
+        "Couldn’t read your saved libraries on this TV. Choose Retry to try again.",
+      );
+      expect(mockLibraries.count).toBe(0);
+      act(() => tree.unmount());
+    });
+
+    it("on a device with no store at all, an unreadable choice is the picker (nothing is ever kept there)", async () => {
+      mockStore.present = false;
+      mockSelection.load.mockResolvedValueOnce("unreadable");
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain("libraries screen");
+      // And Continue works: the choice applies to this run, though it cannot be stored.
+      mockSelection.save.mockResolvedValue(false);
+      expect(await mockLibraries.props.save?.(new Set(["b".repeat(32)]))).toBe(
+        true,
+      );
+      act(() => tree.unmount());
+    });
+
+    it("with a store, a choice that could not be stored is a failure the picker shows (Continue again)", async () => {
+      mockStore.present = true;
+      mockSelection.load.mockResolvedValue(null);
+      mockSelection.save.mockResolvedValue(false);
+      const tree = await held();
+      await startLoads();
+      expect(await mockLibraries.props.save?.(new Set(["b".repeat(32)]))).toBe(
+        false,
+      );
+      act(() => tree.unmount());
+    });
+
+    it("a load that says the token belongs to another server signs out, like a refused one", async () => {
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: {
+            kind: "ServerMismatch",
+            causes: [],
+          } satisfies MediaServerError,
+        });
+      });
+      expect(mockService.signOut).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("a server that lists no library at all gets the no-libraries line whatever was asked (no selection flagged)", async () => {
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: false, listedLibraries: 0 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      expect(texts(tree)).toContain(
+        "This server has no libraries StationBreak can use. Add a movie or TV library in Synthetic, then choose Retry.",
+      );
+      act(() => tree.unmount());
+    });
+
+    it("a server with no libraries at all says so with Fire's line, apart from 'the ones you chose are gone'", async () => {
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: true, listedLibraries: 0 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      expect(texts(tree)).toContain(
+        "This server has no libraries StationBreak can use. Add a movie or TV library in Synthetic, then choose Retry.",
+      );
+      expect(texts(tree)).not.toContain(
+        "None of the libraries you chose are on this server any more.",
+      );
+      act(() => tree.unmount());
+    });
+
+    it("a sign-out while the selection is being read starts nothing", async () => {
+      let release: (value: ReadonlySet<string> | null) => void = () =>
+        undefined;
+      mockSelection.load.mockReturnValue(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      const tree = await held();
+      await act(async () => {
+        mockHolder.current.clear();
+      });
+      await act(async () => {
+        release(CHOSEN);
+      });
+      await startLoads();
+      expect(mockLoads).toHaveLength(0);
+      expect(mockLibraries.count).toBe(0);
+      act(() => tree.unmount());
+    });
   });
 });

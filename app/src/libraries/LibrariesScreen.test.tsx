@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// The library picker screen: Fire's states and words (libraries_* in strings.xml), the checklist, Continue, Retry, Back.
+// Synthetic values only.
+
+import React from "react";
+import { BackHandler } from "react-native";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type {
+  Library,
+  MediaServerError,
+  ServerResult,
+} from "@stationbreak/core";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
+import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
+
+const A = "a".repeat(32);
+const B = "b".repeat(32);
+const C = "c".repeat(32);
+const lib = (id: string, name: string, kind: Library["kind"]): Library =>
+  ({ id, name, kind }) as unknown as Library;
+const LIBS = [
+  lib(A, "Films", "Movies"),
+  lib(B, "Family", "HomeVideos"),
+  lib(C, "Shows", "TvShows"),
+];
+const ok = (
+  libraries: readonly Library[],
+): ServerResult<readonly Library[]> => ({
+  kind: "ok",
+  value: libraries,
+});
+const fail = (error: MediaServerError): ServerResult<readonly Library[]> => ({
+  kind: "failure",
+  error,
+});
+
+function mount(props: {
+  list: () => Promise<ServerResult<readonly Library[]>>;
+  save?: (ids: ReadonlySet<string>) => Promise<boolean>;
+  onFinished?: (ids: ReadonlySet<string>) => void;
+  onSessionLost?: (error: MediaServerError) => void;
+  onBack?: () => void;
+}) {
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <LibrariesScreen
+        list={props.list}
+        save={props.save ?? (() => Promise.resolve(true))}
+        serverName="Synthetic Server"
+        onFinished={props.onFinished ?? (() => undefined)}
+        onSessionLost={props.onSessionLost ?? (() => undefined)}
+        onBack={props.onBack ?? (() => undefined)}
+      />,
+    );
+  });
+  return tree;
+}
+
+const settled = () => act(async () => undefined);
+const text = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
+const rows = (tree: ReactTestRenderer) =>
+  tree.root.findAll(
+    (n) => n.props.role === "checkbox" && n.props["aria-label"],
+  );
+const button = (tree: ReactTestRenderer, label: string) =>
+  tree.root.find(
+    (n) => n.props.role === "button" && n.props["aria-label"] === label,
+  );
+const press = async (tree: ReactTestRenderer, label: string) => {
+  await act(async () => {
+    (button(tree, label).props.onPress as () => void)();
+  });
+};
+
+describe("the library picker screen", () => {
+  it("says Loading until the server answers, with Fire's headline and subtitle", async () => {
+    let answer: (r: ServerResult<readonly Library[]>) => void = () => undefined;
+    const tree = mount({
+      list: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+    expect(text(tree)).toContain(LIBRARIES_TEXT.headline);
+    expect(text(tree)).toContain(
+      "StationBreak will only use the libraries you choose.",
+    );
+    expect(text(tree)).toContain("Loading your libraries…");
+    expect(rows(tree)).toEqual([]);
+    await act(async () => answer(ok(LIBS)));
+    expect(text(tree)).not.toContain("Loading your libraries…");
+  });
+
+  it("lists every library with its kind, ticked except home videos", async () => {
+    const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
+    await settled();
+    const found = rows(tree).map((r) => [
+      r.props["aria-label"],
+      r.props["aria-checked"],
+    ]);
+    expect(found).toEqual([
+      ["Films, Movies", true],
+      ["Family, Home videos", false],
+      ["Shows, TV shows", true],
+    ]);
+    expect(text(tree)).toContain(
+      "Next, StationBreak builds your channels. This can take a few minutes.",
+    );
+  });
+
+  it("Continue stores exactly the ticked ids, then goes on with them", async () => {
+    const saved: ReadonlySet<string>[] = [];
+    const finished: ReadonlySet<string>[] = [];
+    const tree = mount({
+      list: () => Promise.resolve(ok(LIBS)),
+      save: (ids) => {
+        saved.push(ids);
+        return Promise.resolve(true);
+      },
+      onFinished: (ids) => finished.push(ids),
+    });
+    await settled();
+    // Tick home videos too, untick the shows.
+    await act(async () => {
+      (rows(tree)[1].props.onPress as () => void)();
+      (rows(tree)[2].props.onPress as () => void)();
+    });
+    await press(tree, "Continue");
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toEqual(new Set([A, B]));
+    expect(finished[0]).toEqual(new Set([A, B]));
+  });
+
+  it("an empty choice is never stored: the line says to choose one, and Continue does nothing", async () => {
+    const save = jest.fn(() => Promise.resolve(true));
+    const tree = mount({ list: () => Promise.resolve(ok(LIBS)), save });
+    await settled();
+    await act(async () => {
+      (rows(tree)[0].props.onPress as () => void)();
+      (rows(tree)[2].props.onPress as () => void)();
+    });
+    expect(text(tree)).toContain("Choose at least one library to continue.");
+    await press(tree, "Continue");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("a choice that cannot be stored keeps the checklist, says so, and Continue stores it again", async () => {
+    const save = jest.fn<Promise<boolean>, [ReadonlySet<string>]>();
+    save.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const onFinished = jest.fn();
+    const tree = mount({
+      list: () => Promise.resolve(ok(LIBS)),
+      save,
+      onFinished,
+    });
+    await settled();
+    await press(tree, "Continue");
+    expect(text(tree)).toContain(LIBRARIES_TEXT.saveFailed);
+    expect(rows(tree)).toHaveLength(3);
+    expect(onFinished).not.toHaveBeenCalled();
+    await press(tree, "Continue");
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(onFinished).toHaveBeenCalledTimes(1);
+  });
+
+  it("a server with no usable library says so with its name, and Retry asks again", async () => {
+    const list = jest
+      .fn<Promise<ServerResult<readonly Library[]>>, []>()
+      .mockResolvedValueOnce(ok([]))
+      .mockResolvedValueOnce(ok(LIBS));
+    const tree = mount({ list });
+    await settled();
+    expect(text(tree)).toContain(
+      "This server has no libraries StationBreak can use. Add a movie or TV library in Synthetic Server, then choose Retry.",
+    );
+    await press(tree, "Retry");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(rows(tree)).toHaveLength(3);
+  });
+
+  it("a failed listing shows the error text and Retry", async () => {
+    const list = jest
+      .fn<Promise<ServerResult<readonly Library[]>>, []>()
+      .mockResolvedValueOnce(fail({ kind: "Timeout", causes: [] }))
+      .mockResolvedValueOnce(ok(LIBS));
+    const tree = mount({ list });
+    await settled();
+    expect(text(tree)).toContain("Retry");
+    expect(rows(tree)).toEqual([]);
+    await press(tree, "Retry");
+    expect(rows(tree)).toHaveLength(3);
+  });
+
+  it.each(["SessionExpired", "ServerMismatch"] as const)(
+    "a listing that says %s hands the session over to the caller and shows no checklist",
+    async (kind) => {
+      const lost = jest.fn();
+      const error = { kind, causes: [] } as MediaServerError;
+      const tree = mount({
+        list: () => Promise.resolve(fail(error)),
+        onSessionLost: lost,
+      });
+      await settled();
+      expect(lost).toHaveBeenCalledWith(error);
+      expect(rows(tree)).toEqual([]);
+    },
+  );
+
+  it("Back goes back, except while the choice is being stored", async () => {
+    let handler: () => boolean = () => false;
+    const spy = jest
+      .spyOn(BackHandler, "addEventListener")
+      .mockImplementation(((_name: string, h: () => boolean) => {
+        handler = h;
+        return { remove: () => undefined };
+      }) as never);
+    try {
+      let finishSave: (stored: boolean) => void = () => undefined;
+      const onBack = jest.fn();
+      const tree = mount({
+        list: () => Promise.resolve(ok(LIBS)),
+        save: () =>
+          new Promise((resolve) => {
+            finishSave = resolve;
+          }),
+        onBack,
+      });
+      await settled();
+      handler();
+      expect(onBack).toHaveBeenCalledTimes(1);
+      await press(tree, "Continue");
+      handler();
+      expect(onBack).toHaveBeenCalledTimes(1);
+      await act(async () => finishSave(true));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("more than the cap ticked: the line says to choose fewer, and Continue does nothing", async () => {
+    const many = Array.from({ length: MAX_CHOSEN_LIBRARIES + 1 }, (_, i) =>
+      lib(i.toString(16).padStart(32, "0"), `Library ${i}`, "Movies"),
+    );
+    const save = jest.fn(() => Promise.resolve(true));
+    const tree = mount({ list: () => Promise.resolve(ok(many)), save });
+    await settled();
+    expect(text(tree)).toContain(
+      "Choose no more than 100 libraries to continue.",
+    );
+    await press(tree, "Continue");
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => {
+      (rows(tree)[0].props.onPress as () => void)();
+    });
+    expect(text(tree)).not.toContain("Choose no more than");
+    await press(tree, "Continue");
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+});

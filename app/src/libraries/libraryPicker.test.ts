@@ -1,0 +1,119 @@
+import type { Library, MediaServerError } from "@stationbreak/core";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
+import {
+  canFinish,
+  tooManyTicked,
+  PICKER_START,
+  pickerReduce,
+  type PickerAction,
+  type PickerState,
+} from "./libraryPicker";
+
+const A = "a".repeat(32);
+const B = "b".repeat(32);
+const C = "c".repeat(32);
+const lib = (id: string, kind: Library["kind"]): Library =>
+  ({ id, name: `Synthetic ${id.slice(0, 1)}`, kind }) as unknown as Library;
+const LIBS = [lib(A, "Movies"), lib(B, "HomeVideos"), lib(C, "TvShows")];
+const error: MediaServerError = { kind: "Timeout", causes: [] };
+
+const run = (
+  actions: readonly PickerAction[],
+  from = PICKER_START,
+): PickerState => actions.reduce(pickerReduce, from);
+const choosing = () => run([{ kind: "Listed", libraries: LIBS }]);
+
+describe("the library picker's states", () => {
+  it("starts Loading, with nothing ticked", () => {
+    expect(PICKER_START.phase).toBe("Loading");
+    expect(PICKER_START.selected.size).toBe(0);
+  });
+
+  it("a listing opens the checklist with every library ticked except home videos", () => {
+    const s = choosing();
+    expect(s.phase).toBe("Choosing");
+    expect(s.selected).toEqual(new Set([A, C]));
+    expect(s.libraries).toEqual(LIBS);
+  });
+
+  it("a listing with nothing in it is NoLibraries; a failed listing is LoadFailed with its error", () => {
+    expect(run([{ kind: "Listed", libraries: [] }]).phase).toBe("NoLibraries");
+    const failed = run([{ kind: "ListFailed", error }]);
+    expect(failed.phase).toBe("LoadFailed");
+    expect(failed.error).toBe(error);
+  });
+
+  it("Toggle ticks and unticks only a library the server listed, only while the checklist is editable", () => {
+    let s = choosing();
+    s = pickerReduce(s, { kind: "Toggle", id: B });
+    expect(s.selected).toEqual(new Set([A, B, C]));
+    s = pickerReduce(s, { kind: "Toggle", id: A });
+    expect(s.selected).toEqual(new Set([B, C]));
+    // An id the server did not list cannot be ticked.
+    expect(pickerReduce(s, { kind: "Toggle", id: "d".repeat(32) })).toBe(s);
+    // Not editable while loading, failed, empty or saving.
+    for (const state of [
+      PICKER_START,
+      run([{ kind: "ListFailed", error }]),
+      run([{ kind: "Listed", libraries: [] }]),
+      pickerReduce(choosing(), { kind: "Done" }),
+    ]) {
+      expect(pickerReduce(state, { kind: "Toggle", id: A })).toBe(state);
+    }
+  });
+
+  it("Done needs something ticked: an empty choice is never finished", () => {
+    let s = choosing();
+    s = pickerReduce(pickerReduce(s, { kind: "Toggle", id: A }), {
+      kind: "Toggle",
+      id: C,
+    });
+    expect(s.selected.size).toBe(0);
+    expect(canFinish(s)).toBe(false);
+    expect(pickerReduce(s, { kind: "Done" })).toBe(s);
+    expect(canFinish(choosing())).toBe(true);
+    expect(canFinish(PICKER_START)).toBe(false);
+  });
+
+  it("Done moves to Saving, which takes no more Done or Toggle; a failed save is SaveFailed and Done retries it", () => {
+    const saving = pickerReduce(choosing(), { kind: "Done" });
+    expect(saving.phase).toBe("Saving");
+    expect(pickerReduce(saving, { kind: "Done" })).toBe(saving);
+    expect(canFinish(saving)).toBe(false);
+    const failed = pickerReduce(saving, { kind: "SaveFailed" });
+    expect(failed.phase).toBe("SaveFailed");
+    // The choice is kept on screen, and Done (which still works) stores it again.
+    expect(failed.selected).toEqual(saving.selected);
+    expect(canFinish(failed)).toBe(true);
+    expect(pickerReduce(failed, { kind: "Done" }).phase).toBe("Saving");
+    // A SaveFailed that was not waiting on a save changes nothing.
+    expect(pickerReduce(choosing(), { kind: "SaveFailed" }).phase).toBe(
+      "Choosing",
+    );
+  });
+
+  it("Retry asks again only after a failed or empty listing", () => {
+    expect(
+      pickerReduce(run([{ kind: "ListFailed", error }]), { kind: "Retry" }),
+    ).toBe(PICKER_START);
+    expect(
+      pickerReduce(run([{ kind: "Listed", libraries: [] }]), { kind: "Retry" }),
+    ).toBe(PICKER_START);
+    const s = choosing();
+    expect(pickerReduce(s, { kind: "Retry" })).toBe(s);
+  });
+
+  it("more ticked than one lineup is built from: Continue waits until some are cleared", () => {
+    const many = Array.from({ length: MAX_CHOSEN_LIBRARIES + 1 }, (_, i) =>
+      lib(i.toString(16).padStart(32, "0"), "Movies"),
+    );
+    const s = run([{ kind: "Listed", libraries: many }]);
+    expect(s.selected.size).toBe(MAX_CHOSEN_LIBRARIES + 1);
+    expect(tooManyTicked(s)).toBe(true);
+    expect(canFinish(s)).toBe(false);
+    expect(pickerReduce(s, { kind: "Done" })).toBe(s);
+    const fewer = pickerReduce(s, { kind: "Toggle", id: many[0].id });
+    expect(tooManyTicked(fewer)).toBe(false);
+    expect(canFinish(fewer)).toBe(true);
+  });
+});

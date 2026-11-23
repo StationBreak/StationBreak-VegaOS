@@ -14,11 +14,12 @@ import {
   View,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import type { MediaServerError } from "@stationbreak/core";
+import type { MediaServerError, Session } from "@stationbreak/core";
 import { errorText, refusalText } from "./session/errorText";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices } from "./composition";
 import { SignInScreen } from "./signin";
+import { LibrariesScreen, UNREADABLE } from "./libraries";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
@@ -175,6 +176,17 @@ const RESTORING = {
 
 type Screen =
   | { readonly kind: "signin" }
+  // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
+  | { readonly kind: "libraries"; readonly session: Session }
+  // A stored selection whose libraries are all gone from the server: nothing was loaded, the choice is kept.
+  // `noneListed`: the server lists no library at all (not "the ones you chose are gone").
+  | {
+      readonly kind: "selectionGone";
+      readonly session: Session;
+      readonly noneListed: boolean;
+    }
+  // The store failed when the stored choice was read: Retry reads it again (never wide defaults over a choice it could not read).
+  | { readonly kind: "selectionUnreadable"; readonly session: Session }
   // The stored server could not be asked at launch (the Fire app's `LaunchPhase.Unavailable`): the session is kept, Retry
   // asks again, Change server goes to sign-in with the address filled in.
   | { readonly kind: "unavailable"; readonly error: MediaServerError }
@@ -230,7 +242,10 @@ const TRACK_CHOICES = new DeviceTrackChoiceStore();
 
 export const App = () => {
   // The one composition root (composition.ts): the holder, the client and the service, made once.
-  const { holder, media, service } = useMemo(() => createAppServices(), []);
+  const { holder, media, service, selection } = useMemo(
+    () => createAppServices(),
+    [],
+  );
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
   const screenNow = useRef<Screen>(screen);
@@ -305,7 +320,46 @@ export const App = () => {
       });
   }
 
-  const load = (source: LineupSource) => {
+  // The server source for a held session and the libraries chosen for it (null: none chosen yet). The viewer's stored channel
+  // choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
+  const serverSourceFor = (
+    session: Session,
+    chosen: ReadonlySet<string>,
+  ): LineupSource =>
+    new ServerLineupSource(
+      service.server,
+      session,
+      { kind: "chosen", ids: chosen },
+      (server, user) =>
+        readForPlan(() =>
+          planChoices(server, user, CHOICES_STORE, () => !hasDeviceStore()),
+        ),
+    );
+  // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
+  const beginWith = (
+    session: Session,
+    chosen: ReadonlySet<string> | null | typeof UNREADABLE,
+  ) => {
+    // Signed out, or another session, while the choice was being read: nothing to start.
+    if (!mounted.current || holder.current() !== session) return;
+    if (chosen === UNREADABLE) {
+      // A device with no store at all keeps nothing (every call fails): the picker each launch. One with a store that failed
+      // this time asks again, rather than offering wide defaults that would overwrite a narrower choice.
+      if (hasDeviceStore()) setScreen({ kind: "selectionUnreadable", session });
+      else setScreen({ kind: "libraries", session });
+      return;
+    }
+    if (chosen === null) setScreen({ kind: "libraries", session });
+    else load(serverSourceFor(session, chosen), session);
+  };
+  const readSelection = (session: Session) =>
+    selection.load(session.server.id.value, session.userId.value).then(
+      (chosen) => beginWith(session, chosen),
+      // A read that rejects is a read that failed: never the picker with wide defaults over a choice it could not read.
+      () => beginWith(session, UNREADABLE),
+    );
+
+  const load = (source: LineupSource, session?: Session) => {
     const mine = ++loadId.current;
     const current = () => mounted.current && loadId.current === mine;
     setScreen({ kind: "loading", progress: null });
@@ -327,7 +381,13 @@ export const App = () => {
         if (result.kind === "failure") {
           trace("load:failed", result.error.kind.toLowerCase());
           // signOut never rejects: nothing to wait for or catch here.
-          if (result.error.kind === "SessionExpired") service.signOut();
+          // A refused token, or a token that belongs to another server: the same end, as in the library picker.
+          if (
+            result.error.kind === "SessionExpired" ||
+            result.error.kind === "ServerMismatch"
+          ) {
+            service.signOut();
+          }
           setScreen({
             kind: "failed",
             message: errorText(result.error),
@@ -336,6 +396,20 @@ export const App = () => {
           return;
         }
         trace("load:done", undefined, result.value.channels.length);
+        // A stored selection with none of its libraries left on the server loads nothing, and a server that lists no library at
+        // all has nothing to build from (whatever was asked): say so, never show an empty guide as if it were the lineup.
+        if (
+          (result.value.counts.selectionEmpty ||
+            result.value.counts.listedLibraries === 0) &&
+          session !== undefined
+        ) {
+          setScreen({
+            kind: "selectionGone",
+            session,
+            noneListed: result.value.counts.listedLibraries === 0,
+          });
+          return;
+        }
         setScreen({ kind: "channels", run: result.value, view: "live" });
         // After the guide has had a chance to paint.
         setTimeout(() => {
@@ -372,19 +446,8 @@ export const App = () => {
             },
             () => undefined,
           );
-          // The viewer's stored channel choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
-          load(
-            new ServerLineupSource(service.server, session, (server, user) =>
-              readForPlan(() =>
-                planChoices(
-                  server,
-                  user,
-                  CHOICES_STORE,
-                  () => !hasDeviceStore(),
-                ),
-              ),
-            ),
-          );
+          // The viewer's stored library choice decides what loads: none stored shows the picker (the Fire app's Libraries screen).
+          readSelection(session);
         },
         onCleared: () => {
           if (!mounted.current) return;
@@ -470,6 +533,33 @@ export const App = () => {
     );
   }
 
+  if (screen.kind === "libraries") {
+    const held = screen.session;
+    return (
+      <LibrariesScreen
+        key={`${held.server.id.value}:${held.userId.value}`}
+        list={() => service.server.libraries(held)}
+        save={async (ids) =>
+          // A device with no store keeps nothing: the choice then applies to this run only, and the picker shows next launch.
+          (await selection.save(
+            held.server.id.value,
+            held.userId.value,
+            ids,
+          )) || !hasDeviceStore()
+        }
+        serverName={held.server.name}
+        onFinished={(ids) => load(serverSourceFor(held, ids), held)}
+        onSessionLost={(error) => {
+          // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
+          setSignInNotice(refusalText(error));
+          service.signOut();
+          setScreen({ kind: "signin" });
+        }}
+        onBack={() => leave("server")}
+      />
+    );
+  }
+
   if (screen.kind === "channels" && screen.view === "manage") {
     const run = screen.run;
     return (
@@ -518,6 +608,47 @@ export const App = () => {
         <Text style={styles.text}>
           {screen.label ?? loadingText(screen.progress)}
         </Text>
+      )}
+      {screen.kind === "selectionGone" && (
+        <>
+          <Text style={styles.error}>
+            {screen.noneListed
+              ? `This server has no libraries StationBreak can use. Add a movie or TV library in ${screen.session.server.name}, then choose Retry.`
+              : "None of the libraries you chose are on this server any more."}
+          </Text>
+          <Action
+            label={screen.noneListed ? "Retry" : "Choose libraries"}
+            hint="Shows the libraries on this server"
+            onPress={() =>
+              setScreen({ kind: "libraries", session: screen.session })
+            }
+            preferred
+          />
+          <Action
+            label="Back"
+            hint="Signs out and returns to sign-in"
+            onPress={() => leave("server")}
+          />
+        </>
+      )}
+      {screen.kind === "selectionUnreadable" && (
+        <>
+          <Text style={styles.error}>
+            Couldn’t read your saved libraries on this TV. Choose Retry to try
+            again.
+          </Text>
+          <Action
+            label="Retry"
+            hint="Reads your saved libraries again"
+            onPress={() => readSelection(screen.session)}
+            preferred
+          />
+          <Action
+            label="Back"
+            hint="Signs out and returns to sign-in"
+            onPress={() => leave("server")}
+          />
+        </>
       )}
       {screen.kind === "failed" && (
         <>

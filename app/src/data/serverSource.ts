@@ -20,6 +20,11 @@ import type {
   LoadProgress,
 } from "./lineupSource";
 import type { ViewerChoices } from "../channels/viewerChoices";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
+import {
+  chosenLibraries,
+  type LibrarySelection,
+} from "../libraries/librarySelection";
 import { planAndBuild } from "./plan";
 import {
   buildSnapshot,
@@ -55,7 +60,7 @@ export const MAX_REQUESTS_PER_LOAD = 5_000;
  */
 export const MAX_LOAD_MS = 300_000;
 /** Libraries the user can see. */
-export const MAX_LIBRARIES = 100;
+export const MAX_LIBRARIES = MAX_CHOSEN_LIBRARIES;
 /** Collections read. More than this and the collections are left out (`collectionsSynced` false). */
 export const MAX_COLLECTIONS = 5_000;
 /** Collection members over all collections together. */
@@ -135,6 +140,37 @@ async function pageAll<T>(
 const paint = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * Every id a collection member can be, among the CHOSEN libraries' content: the items (movies, episodes), their series, and the
+ * seasons their episodes sit in. A box set may hold a whole series or a season, so series and season ids count as present.
+ */
+export function presentIds(
+  content: readonly LibraryContent[],
+): ReadonlySet<string> {
+  const present = new Set<string>();
+  for (const c of content) {
+    for (const item of c.items) {
+      present.add(item.id);
+      if (item.seasonId !== null) present.add(item.seasonId);
+    }
+    for (const series of c.series) present.add(series.id);
+  }
+  return present;
+}
+
+/** The collections with only their members that are in `present`; a collection left with none is dropped. */
+export function withPresentMembers(
+  collections: readonly CollectionContent[],
+  present: ReadonlySet<string>,
+): readonly CollectionContent[] {
+  const out: CollectionContent[] = [];
+  for (const c of collections) {
+    const members = c.members.filter((m) => present.has(m.id));
+    if (members.length > 0) out.push({ ...c, members });
+  }
+  return out;
+}
+
 export class ServerLineupSource implements LineupSource {
   readonly kind = "server";
 
@@ -148,6 +184,13 @@ export class ServerLineupSource implements LineupSource {
   constructor(
     private readonly server: MediaServer,
     session: Session,
+    /**
+     * What to build the lineup from, REQUIRED and explicit: `{ kind: "all" }` loads every library the server lists (the demo and
+     * test callers say so on purpose), `{ kind: "chosen", ids }` loads the viewer's choice (`libraries/librarySelection.ts`). A
+     * choice can only NARROW what loads: it is intersected with what the server lists now, an id the server no longer has is
+     * ignored, and when none is left NOTHING loads (an empty lineup, flagged `selectionEmpty`), never everything.
+     */
+    private readonly selection: LibrarySelection,
     private readonly readChoices?: (
       server: string,
       user: string,
@@ -181,13 +224,20 @@ export class ServerLineupSource implements LineupSource {
     const libraries = await server.libraries(session);
     if (!live()) return CANCELLED;
     if (libraries.kind === "failure") return libraries;
-    if (libraries.value.length > MAX_LIBRARIES) return TOO_BIG;
-    progress.libraries = libraries.value.length;
+    const chosen =
+      this.selection.kind === "all"
+        ? libraries.value
+        : chosenLibraries(libraries.value, this.selection.ids);
+    // The cap is on what is LOADED: a server with more libraries still works when the viewer chose up to the cap.
+    if (chosen.length > MAX_LIBRARIES) return TOO_BIG;
+    const selectionEmpty =
+      this.selection.kind === "chosen" && chosen.length === 0;
+    progress.libraries = chosen.length;
 
     const content: LibraryContent[] = [];
     let itemsBefore = 0;
     let seriesBefore = 0;
-    for (const library of libraries.value) {
+    for (const library of chosen) {
       if (!live()) return CANCELLED;
       report("items");
       const items = await pageAll<MediaItem>(
@@ -244,7 +294,19 @@ export class ServerLineupSource implements LineupSource {
     // Collections are soft: a server that cannot list them still gives a lineup, with the engine told it never saw
     // them (`collectionsSynced` false). A token that has gone bad would have failed the item calls above already.
     report("collections");
-    const collections = await this.collections(progress, report, live, budget);
+    // Nothing chosen is still on the server: nothing is read, not even its collections.
+    const listed = selectionEmpty
+      ? []
+      : await this.collections(progress, report, live, budget);
+    // With a selection, a collection is a collection OF THE CHOSEN LIBRARIES: only members among what was just fetched from them
+    // (`presentIds`, not the built snapshot) count, and one left with none is dropped, so a box set that sits in an unchosen library
+    // makes no collection and lends its name to nothing. (The server lists boxsets across the whole library tree. The engine
+    // matches a collection's members against the pool's items, so an unknown member id never selects anything; what the filter
+    // really keeps out is the collection itself and its NAME.)
+    const collections =
+      listed === null || this.selection.kind === "all"
+        ? listed
+        : withPresentMembers(listed, presentIds(content));
     if (!live()) return CANCELLED;
 
     const built = buildSnapshot({
@@ -306,7 +368,9 @@ export class ServerLineupSource implements LineupSource {
       source: "server",
       nowMs: args.nowMs,
       counts: {
-        libraries: libraries.value.length,
+        libraries: chosen.length,
+        listedLibraries: libraries.value.length,
+        selectionEmpty,
         fetched: built.fetched,
         items: built.snapshot.items.length,
         series: built.snapshot.series.size,
