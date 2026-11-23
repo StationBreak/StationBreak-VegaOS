@@ -102,11 +102,15 @@ export function serverAddress(
 ): ServerAddress {
   const address: ServerAddress = { scheme, host, port, subpath, viaFallback };
   checkServerAddress(address);
-  // The host is sensitive: hide it from JSON, console and inspect. `encodeStoredAddress` is the one way out.
+  // The host is hidden from JSON, console and inspect output (logs). `encodeStoredAddress` is the one way out.
   return concealObject(address, () => serverAddressToString(address));
 }
 
-/** An address as a plain record, for the secure store only. The host is readable here: never log or send it. */
+/**
+ * An address as a plain record. The address is configuration, not a credential: the app keeps the last server's address in
+ * its plain settings (as the Fire app does). The secure-store-only rule applies to a record that holds a TOKEN (the stored
+ * session, which contains an address and a token). The host is readable here: never log it or send it anywhere but the server.
+ */
 export interface StoredAddress {
   readonly scheme: Scheme;
   readonly host: string;

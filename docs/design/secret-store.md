@@ -668,10 +668,8 @@ Pinned by `noStorage.test.ts` and `noCustomChannels.test.ts`; a new key is a del
 | `stationbreak.channels.v1.…` | the viewer's channel choices                                                                                             | no                                 |
 | `stationbreak.tracks.v1.…`   | the viewer's audio, subtitle and version choices                                                                         | no                                 |
 
-**Decision note (pending Phil's confirmation): the server address is kept in the plain key-value store.** Fire keeps its
+**Decision note (DECIDED: Phil chose A, plain storage, like Fire): the server address is kept in the plain key-value store.** Fire keeps its
 server record in a plain settings file (`FileServerSettings`; "a pin is not a secret, so this lives in settings, not the secret
-store") and keeps it through a sign-out. Core's comment that the host is sensitive (`serverAddressToString` redacts it) is about
-logs and inspection, and `encodeStoredAddress` is documented "for the secure store only"; this setting reverses that for the
-address alone. It is reversible in one place: `app/src/composition.ts` builds it as `new ServerSetting(kv)`, and the setting needs only a
+store") and keeps it through a sign-out. The host stays redacted in logs and inspect output (`serverAddressToString`), and core's comment on `encodeStoredAddress` is narrowed to match: the address is configuration, not a credential, and the secure-store-only rule applies to a record that holds a token (the stored session). It is reversible in one place: `app/src/composition.ts` builds it as `new ServerSetting(kv)`, and the setting needs only a
 `KeyValueStore`, so passing another store (or deleting the setting) moves or removes it. Keeping it in the secret store instead
 would need a second sealed key in the keystore and crypto-file stores, and gives no prefill on a refused-keystore device.
