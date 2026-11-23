@@ -29,7 +29,8 @@ const path = jest.requireActual<{
 // WHAT IT DOES NOT SEE: it reads the app's own text only. The planner can make a custom channel with no banned name
 // anywhere in the app (a starter whose recipe left the catalog is turned custom by `lineupPlanner.refreshedChannel`); that
 // path is covered in the engine, where the channel lands on the PG ceiling (catalogRenumbering.test.ts), not here. It is a
-// tripwire against accidents, not a barrier.
+// tripwire against accidents, not a barrier. The findings that must be resolved before the guard is lifted are listed in
+// docs/design/custom-channels-and-persistence-blockers.md.
 const WHY =
   "Custom channels and stored lineups are not allowed yet: they need the channel builder (#90) and the persistence decision (#232); CatalogRenumbering is ported (issue #222).";
 
@@ -57,6 +58,15 @@ function appSources(): string[] {
   return files;
 }
 
+/** The trimmed lines of `file` (relative to the app source) that match `pattern`. */
+function linesMatching(file: string, pattern: RegExp): string[] {
+  return fs
+    .readFileSync(path.join(__dirname, file), "utf8")
+    .split("\n")
+    .filter((line) => pattern.test(line))
+    .map((line) => line.trim());
+}
+
 function filesMatching(files: readonly string[], pattern: RegExp): string[] {
   return files
     .filter((file) => pattern.test(fs.readFileSync(file, "utf8")))
@@ -74,14 +84,47 @@ describe("custom channels (issue #222)", () => {
     }).toEqual({ offenders: [], why: WHY });
   });
 
-  // A custom channel's kind written out, in any form: a `"custom"` or `'custom'` literal anywhere. guide/channelBox.ts names it
-  // only to describe a row it is given (a UI file that shows the kind of an existing channel, and builds none), so it is the
-  // one allowed place; any other file is new.
-  it("the custom kind appears only where a row is described", () => {
+  // A custom channel's kind or id written out, in any form: a "custom", 'custom' or `custom` literal, and the id forms
+  // "custom:" / `custom:${...}` / "custom:" + x. guide/channelBox.ts names the kind only to describe a row it is given (a UI file
+  // that shows the kind of an existing channel, and builds none), so it is the one allowed file, and only on the lines below:
+  // a new literal in it is as new as one anywhere else. Any other file is new.
+  const CUSTOM_LITERAL = /["'`]custom["'`:]/;
+  it("the custom kind appears only where a row is described, and only on the lines that describe one", () => {
     expect({
-      offenders: filesMatching(appSources(), /["']custom["']/),
+      offenders: filesMatching(appSources(), CUSTOM_LITERAL),
       why: WHY,
     }).toEqual({ offenders: ["guide/channelBox.ts"], why: WHY });
+    expect({
+      lines: linesMatching("guide/channelBox.ts", CUSTOM_LITERAL),
+      why: WHY,
+    }).toEqual({
+      lines: [
+        'export type ChannelKind = "starter" | "custom" | "leftovers";',
+        'case "custom":',
+        'return { kind: "custom", kid: false, ceiling: null, personality: null };',
+        'case "custom":',
+      ],
+      why: WHY,
+    });
+  });
+
+  // The pattern itself: every form of a custom kind or id is seen (so this is not a test that passes because it looks for
+  // nothing). A line that merely says the word is not.
+  it("the custom pattern sees every form and not plain prose", () => {
+    for (const line of [
+      'const k = "custom";',
+      "const k = 'custom';",
+      "const k = `custom`;",
+      'const id = "custom:" + name;',
+      "const id = `custom:${name}`;",
+      'kind: "custom",',
+    ]) {
+      expect({ line, seen: CUSTOM_LITERAL.test(line) }).toEqual({
+        line,
+        seen: true,
+      });
+    }
+    expect(CUSTOM_LITERAL.test("a custom channel, or a customer")).toBe(false);
   });
 
   // The persisted set stays exactly the known stores: the session (the keystore's store; the crypto-file backend writes files,
@@ -102,9 +145,34 @@ describe("custom channels (issue #222)", () => {
     }).toEqual({ writers: known, why: WHY });
   });
 
-  // The wrapper the storage pin relies on: a type-level check, so it can neither pass nor fail vacuously. `KeyValueStore` has
-  // exactly these three methods; a fourth one (`multiSet`, `mergeItem`, `clear`) makes the record below fail to compile (a
-  // missing property), and a removed one an excess-property error.
+  // The KEYS the known stores write under are pinned too: a known store that starts writing a lineup under a new key trips this.
+  // Every string literal that starts a StationBreak storage key, by file. A new one is a new place something is kept.
+  it("the known stores write only under the known keys", () => {
+    const keys: string[] = [];
+    for (const file of appSources()) {
+      const text = fs.readFileSync(file, "utf8");
+      for (const match of text.matchAll(
+        /["'`](stationbreak\.[A-Za-z0-9_.-]*)/g,
+      )) {
+        keys.push(`${path.relative(__dirname, file)} ${match[1]}`);
+      }
+    }
+    expect({ keys: keys.sort(), why: WHY }).toEqual({
+      keys: [
+        "channels/choicesStore.ts stationbreak.channels.v1.",
+        "keystore/blobCodec.ts stationbreak.secret.3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175",
+        "session/deviceIdStore.ts stationbreak.device_id",
+        "tracks/deviceTrackChoiceStore.ts stationbreak.tracks.v1.",
+      ],
+      why: WHY,
+    });
+  });
+
+  // The wrapper the storage pin relies on: a type-level check. `KeyValueStore` has exactly these three methods; a fourth one
+  // (`multiSet`, `mergeItem`, `clear`) makes the record below fail to compile (a missing property), and a removed one an
+  // excess-property error. NOTE: Jest strips types (Babel), so the guarantee comes from the app's `npm run typecheck`, which CI
+  // runs, and not from this test run; what this test checks at run time is only the method names the record lists and that the
+  // interface is still declared.
   it("the device store's wrapper type exposes only getItem, setItem and removeItem", () => {
     const methods: Record<keyof KeyValueStore, true> = {
       getItem: true,
