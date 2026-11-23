@@ -388,6 +388,36 @@ describe("Quick Connect from the screen", () => {
     });
   });
 
+  it("an http address reached by the bare-host fallback gets the short 'turned off' text too", async () => {
+    class HttpOnly extends QuickConnectFake {
+      override send(request: RawRequest): Promise<RawResponse> {
+        if (request.url.startsWith("https:")) {
+          this.requests.push(request);
+          return Promise.resolve({ kind: "failure", why: "refused" });
+        }
+        return super.send(request);
+      }
+    }
+    const fake = new HttpOnly();
+    fake.enabled = "false";
+    const { service } = serviceFor(fake);
+    const views: QuickConnectView[] = [];
+    await service.quickConnect(
+      {
+        address: "media.example:8096",
+        cleartextConfirmation: {
+          address: serverAddress("Http", "media.example", 8096, "", true),
+          label: "media.example:8096",
+        },
+      },
+      (v) => views.push(v),
+    ).finished;
+    expect(views[views.length - 1]).toMatchObject({
+      message: "Quick Connect is turned off on this server.",
+      disabled: true,
+    });
+  });
+
   it("the 'turned off' text points to username and password only when a typed sign-in is offered", async () => {
     const fake = new QuickConnectFake();
     fake.enabled = "false";

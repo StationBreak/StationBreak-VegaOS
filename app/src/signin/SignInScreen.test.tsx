@@ -328,6 +328,100 @@ describe("the sign-in screen on Vega", () => {
       expect(inputs[1].cleartextConfirmation).toBe(PENDING);
     });
 
+    it("a second question after an earlier one arms afresh: the old stamp never opens it", () => {
+      const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      const tree = mount({
+        onQuickConnect: (input, onView) => {
+          inputs.push(input);
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      const BTN = "Quick Connect without encryption";
+      const ask = (pending: CleartextPending) =>
+        act(() =>
+          emit({
+            kind: "Ended",
+            message: "Not encrypted.",
+            needsCleartextConfirmation: true,
+            cleartext: pending,
+          }),
+        );
+      press(tree, "Quick Connect");
+      ask(PENDING);
+      act(() => {
+        jest.advanceTimersByTime(800);
+      });
+      press(tree, BTN);
+      expect(inputs).toHaveLength(2);
+      // The next question (a new one), shown a long time after the first one's stamp: the very next press is not a yes.
+      const second: CleartextPending = {
+        ...PENDING,
+        label: "http://media.example:8096/",
+      };
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+      ask(second);
+      pressTimes(tree, BTN, 2);
+      expect(inputs).toHaveLength(2);
+      act(() => {
+        jest.advanceTimersByTime(800);
+      });
+      press(tree, BTN);
+      expect(inputs).toHaveLength(3);
+      expect(inputs[2].cleartextConfirmation).toBe(second);
+    });
+
+    it("a press from a stale render (before the new question had a stamp of its own) is not a yes", () => {
+      const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      const tree = mount({
+        onQuickConnect: (input, onView) => {
+          inputs.push(input);
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      const BTN = "Quick Connect without encryption";
+      press(tree, "Quick Connect");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: PENDING,
+        }),
+      );
+      act(() => {
+        jest.advanceTimersByTime(800);
+      });
+      // A handler from the render that showed the FIRST question, called after a second one replaced it.
+      const stale = tree.root.find(
+        (n) => n.props.role === "button" && n.props["aria-label"] === BTN,
+      ).props.onPress as () => void;
+      act(() => {
+        press(tree, BTN);
+      });
+      expect(inputs).toHaveLength(2);
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: { ...PENDING, label: "http://media.example:8096/x" },
+        }),
+      );
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+      act(() => {
+        stale();
+      });
+      expect(inputs).toHaveLength(2);
+    });
+
     it("the window survives a clock that jumps: backwards is armed again, never open; the screen uses the clock it is given", () => {
       const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
       let emit: (view: QuickConnectView) => void = () => undefined;

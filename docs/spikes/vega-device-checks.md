@@ -15,13 +15,13 @@ Port 18731 answers each request with the redirect code it asks for, pointing at 
 18732 records which headers and body reach it. Every request sends `Authorization: MediaBrowser Token="..."`, uses
 `redirect: "manual"`, and POSTs carry a synthetic secret in the body.
 
-| Code | GET | POST | DELETE |
-|------|-----|------|--------|
-| 301 | followed, auth stripped | followed **as GET**, auth stripped, body dropped | followed, auth stripped |
-| 302 | followed, auth stripped | followed **as GET**, auth stripped, body dropped | followed, auth stripped |
-| 303 | followed, auth stripped | followed **as GET**, auth stripped, body dropped | followed, auth stripped |
-| 307 | followed, auth stripped | followed as POST, auth stripped, **body forwarded** | followed, auth stripped |
-| 308 | followed, auth stripped | followed as POST, auth stripped, **body forwarded** | followed, auth stripped |
+| Code | GET                     | POST                                                | DELETE                  |
+| ---- | ----------------------- | --------------------------------------------------- | ----------------------- |
+| 301  | followed, auth stripped | followed **as GET**, auth stripped, body dropped    | followed, auth stripped |
+| 302  | followed, auth stripped | followed **as GET**, auth stripped, body dropped    | followed, auth stripped |
+| 303  | followed, auth stripped | followed **as GET**, auth stripped, body dropped    | followed, auth stripped |
+| 307  | followed, auth stripped | followed as POST, auth stripped, **body forwarded** | followed, auth stripped |
+| 308  | followed, auth stripped | followed as POST, auth stripped, **body forwarded** | followed, auth stripped |
 
 `XMLHttpRequest` behaves the same way (a 302 GET is followed and its auth is stripped).
 
@@ -51,16 +51,16 @@ What the transport may then rely on is a security decision, tracked in an issue.
 
 ## Hermes: Unicode property escapes and other built-ins
 
-| Check | Result |
-|-------|--------|
-| `/^[\p{Cf}\p{Cn}\p{Co}\p{Cs}]$/u` on U+200B, U+0378, U+E000, lone U+D800 | true for all four |
-| the same on `A` | false |
-| `/^[\p{Mn}\p{Me}]$/u` on U+0301 and U+20DD | true |
-| `/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u` on U+2028; the wider class on U+0007 | true |
-| `/^[\p{Cn}]$/u` on U+E0080 (unassigned, astral) and U+1D400 (a letter) | true, false |
-| `2n ** 64n - 1n` | `18446744073709551615` |
-| `'é'.normalize('NFC') === 'é'` | true |
-| `typeof Intl.Segmenter` | `undefined` (nothing in the port uses it) |
+| Check                                                                    | Result                                    |
+| ------------------------------------------------------------------------ | ----------------------------------------- |
+| `/^[\p{Cf}\p{Cn}\p{Co}\p{Cs}]$/u` on U+200B, U+0378, U+E000, lone U+D800 | true for all four                         |
+| the same on `A`                                                          | false                                     |
+| `/^[\p{Mn}\p{Me}]$/u` on U+0301 and U+20DD                               | true                                      |
+| `/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u` on U+2028; the wider class on U+0007     | true                                      |
+| `/^[\p{Cn}]$/u` on U+E0080 (unassigned, astral) and U+1D400 (a letter)   | true, false                               |
+| `2n ** 64n - 1n`                                                         | `18446744073709551615`                    |
+| `'é'.normalize('NFC') === 'é'`                                           | true                                      |
+| `typeof Intl.Segmenter`                                                  | `undefined` (nothing in the port uses it) |
 
 **The `\p{...}` classes in `serverText.ts`, `wire.ts` and `probeChecks.ts` work as written on Vega's Hermes**,
 astral characters included. `BigInt` exists, as the 64-bit spike assumed.
@@ -98,15 +98,15 @@ run also passed `cache: "no-store"`; the cache run below did not. Hosts as the v
 (the desktop's loopback) and `172.18.0.1` (a local bridge, not the LAN). The app variant for the cache run is
 `App-cache.tsx`.
 
-| Case | What reached the server |
-|------|-------------------------|
-| 302 to another host, same port (GET) | followed; `Authorization` stripped |
-| 307 to another host (POST) | followed as POST; `Authorization` stripped; **body forwarded** |
-| A to B to A (302, 302) | `Authorization` stripped at B, then **sent again at A**; the POST became a GET at the first hop |
-| same-origin 302 to another path | `Authorization` kept (the Fetch rule) |
-| `Set-Cookie` on a same-origin 302 | the cookie was **stored and sent** on the next hop and on later requests to that host, despite `credentials: "omit"`. Cookies ignore ports, so another port on the same host received it too |
-| 301 fetched twice, no `cache` option | both requests reached the server |
-| `Cache-Control: public, max-age=600` 200 fetched twice, no `cache` option | both requests reached the server |
+| Case                                                                      | What reached the server                                                                                                                                                                      |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 302 to another host, same port (GET)                                      | followed; `Authorization` stripped                                                                                                                                                           |
+| 307 to another host (POST)                                                | followed as POST; `Authorization` stripped; **body forwarded**                                                                                                                               |
+| A to B to A (302, 302)                                                    | `Authorization` stripped at B, then **sent again at A**; the POST became a GET at the first hop                                                                                              |
+| same-origin 302 to another path                                           | `Authorization` kept (the Fetch rule)                                                                                                                                                        |
+| `Set-Cookie` on a same-origin 302                                         | the cookie was **stored and sent** on the next hop and on later requests to that host, despite `credentials: "omit"`. Cookies ignore ports, so another port on the same host received it too |
+| 301 fetched twice, no `cache` option                                      | both requests reached the server                                                                                                                                                             |
+| `Cache-Control: public, max-age=600` 200 fetched twice, no `cache` option | both requests reached the server                                                                                                                                                             |
 
 `response.url` was the final URL in every case, and `redirected` was `undefined`. When the chain ended on another path
 of the first origin, `response.url` showed that path, so the transport's after-the-fact check catches it. A chain that
@@ -290,7 +290,6 @@ device; it has not been measured on a Fire TV stick. To check on a stick: play a
 audio and video drifting apart, a stalled start, or a picture that never starts. If any shows, try sequence mode on
 (change `SHAKA_CONFIG` and `shakaEngine.test.ts`) and compare. Nothing here asks for MPEG-TS.
 
-
 ## Device-check script for the final design (#46, #262): synthetic server only
 
 Run by the owner's device session, never by the builder. Synthetic server, synthetic credentials, a release build unless
@@ -340,3 +339,11 @@ session survives an app restart; it survives a sideloaded update.
 - [ ] Decrypt a record whose IV has only its 12th byte flipped: it must fail with `SecurityError` (an iv the platform honours
       in full, not only its first bytes).
 - [ ] `getRandom(12)` works (the nonce length the store asks for; `getRandom(16)` was measured).
+
+## PENDING stick checks: the clock behind the "not encrypted" press window (#276; not run)
+
+- [ ] Log `performance.now()` and `Date.now()` across a clock change (set the TV's time or let it re-sync): does `performance.now`
+      keep counting steadily while `Date.now` jumps?
+- [ ] Is `global.nativePerformanceNow` defined on the stick, and is `NativePerformance` (the modern Performance API) present?
+      In `react-native` 0.83 `performance.now` is the native clock when one exists, else `nativePerformanceNow`, else `Date.now`
+      (`Libraries/Core/setUpPerformance.js`); Kepler's own setup file is a stub that is not read here.

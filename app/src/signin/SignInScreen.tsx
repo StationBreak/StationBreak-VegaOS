@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type DebugPreset, presetRefill } from "./debugPreset";
 import { trace } from "../debugTrace";
 
@@ -83,9 +83,12 @@ export interface SignInScreenProps {
 export const YES_ARM_MS = 750;
 
 /**
- * Milliseconds on a clock that does not jump: `performance.now()` where the platform has it (React Native's `performance` is
- * monotonic; whether Hermes on a Vega stick provides it is NOT measured), else the wall clock, which can jump at boot or on a
- * network time update. A difference that comes out negative is never read as "open" (see `yesStillArming`).
+ * Milliseconds from `performance.now()` where it exists, else `Date.now()`. What React Native's own setup does (read in
+ * `react-native` 0.83, `Libraries/Core/setUpPerformance.js` and `src/private/webapis/performance/internals/Utilities.js`):
+ * `performance.now` is the native `NativePerformance.now` when that module exists, else `global.nativePerformanceNow`, else
+ * `Date.now`. So having `performance.now` does NOT prove a clock that cannot jump; whether it is one on a Vega stick is not
+ * measured (a pending stick check). A difference that comes out negative is never read as "open" (see `yesStillArming`); a
+ * FORWARD jump of a wall-clock fallback cannot be detected and is a documented residual.
  */
 export function monotonicMs(): number {
   const p = (globalThis as { performance?: { now?: () => number } })
@@ -110,21 +113,40 @@ export const SignInScreen = ({
   const [password, setPassword] = useState(preset?.password ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingYes | null>(null);
-  // When the "not encrypted" question was last shown or pressed through: a press of the relabelled button needs
-  // `YES_ARM_MS` of quiet after that. Stamped once the question has COMMITTED to the screen (not when it is set), and again by
-  // every ignored press, so a held key never reaches the yes.
-  const yesQuietSince = useRef(0);
-  useEffect(() => {
-    if (pending !== null) yesQuietSince.current = now();
-  }, [pending, now]);
-  const yesStillArming = (): boolean => {
-    const t = now();
-    const quiet = t - yesQuietSince.current;
+  const [pending, setPendingState] = useState<PendingYes | null>(null);
+  // The press window of the "not encrypted" question, per QUESTION: `forPending` is the question the stamp belongs to, `at` is
+  // when it was shown or last pressed through. A press of the relabelled button needs `YES_ARM_MS` of quiet after `at`, and
+  // every ignored press restarts it, so a held key never reaches the yes. A question with NO stamp of its own (the update
+  // landed but the stamp has not, or an older question's stamp is still there) is ARMING, never open.
+  const yesStamp = useRef<{ forPending: PendingYes | null; at: number }>({
+    forPending: null,
+    at: 0,
+  });
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  const setPending = (next: PendingYes | null) => {
+    // Stamped here, synchronously with the state that shows the question, not later in an effect.
+    if (next !== null)
+      yesStamp.current = { forPending: next, at: nowRef.current() };
+    setPendingState(next);
+  };
+  // Re-stamped when the question has committed to the screen (only ever later, never earlier).
+  useLayoutEffect(() => {
+    if (pending !== null) {
+      yesStamp.current = { forPending: pending, at: nowRef.current() };
+    }
+  }, [pending]);
+  const yesStillArming = (question: PendingYes | null): boolean => {
+    const t = nowRef.current();
+    const stamp = yesStamp.current;
+    if (stamp.forPending !== question) {
+      yesStamp.current = { forPending: question, at: t };
+      return true;
+    }
+    const quiet = t - stamp.at;
     // The clock went backwards: the window starts again, it is never read as open.
     const arming = quiet < 0 || quiet < YES_ARM_MS;
-    // Every ignored press restarts the window: only a press after YES_ARM_MS of quiet counts.
-    if (arming) yesQuietSince.current = t;
+    if (arming) yesStamp.current = { forPending: question, at: t };
     return arming;
   };
   const addressNow = useRef(address);
@@ -164,7 +186,7 @@ export const SignInScreen = ({
     const sayYes = confirmationToSend(address, pending);
     // No password stays typed beside a Quick Connect press, ignored or not.
     setPassword("");
-    if (sayYes !== undefined && yesStillArming()) return;
+    if (sayYes !== undefined && yesStillArming(pending)) return;
     setError(null);
     // And no password confirmation stays armed beside it.
     setPending(null);
@@ -195,7 +217,7 @@ export const SignInScreen = ({
   const submit = async () => {
     // The typed form is folded away until asked for: nothing signs in with it while it is hidden.
     if (busy || !formShown) return;
-    if (yes !== undefined && yesStillArming()) return;
+    if (yes !== undefined && yesStillArming(pending)) return;
     // One sign-in path at a time: a Quick Connect still waiting is stopped, not left polling.
     stopQuickConnect();
     // The password was dropped when the yes was asked for; it is typed again with the yes.
