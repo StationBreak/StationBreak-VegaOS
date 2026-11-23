@@ -551,6 +551,18 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("a read that REJECTS (the store failing) is treated as unreadable: Retry, never the picker with wide defaults", async () => {
+      mockStore.present = true;
+      mockSelection.load.mockRejectedValueOnce(new Error("synthetic"));
+      const tree = await held();
+      await startLoads();
+      expect(texts(tree)).toContain(
+        "Couldn’t read your saved libraries on this TV. Choose Retry to try again.",
+      );
+      expect(mockLibraries.count).toBe(0);
+      act(() => tree.unmount());
+    });
+
     it("on a device with no store at all, an unreadable choice is the picker (nothing is ever kept there)", async () => {
       mockStore.present = false;
       mockSelection.load.mockResolvedValueOnce("unreadable");

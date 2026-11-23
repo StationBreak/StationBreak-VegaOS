@@ -189,4 +189,26 @@ describe("collections under a stored selection", () => {
     const gone = await load(new Set([hex(0xfe)]));
     expect(gone.run.counts.listedLibraries).toBe(2);
   });
+
+  // A box set may hold a whole SERIES (or a season): its member ids are series ids, which are not item ids.
+  it("a box set of a series is kept when the series' library is chosen, and dropped when it is not", async () => {
+    const base = syntheticContent();
+    const seriesId = base.libraries[1].series[0].Id as string;
+    const withSeriesBox: FakeContent = {
+      libraries: base.libraries,
+      collections: [
+        {
+          id: hex(0xb9),
+          name: "Series Box",
+          members: [{ id: seriesId, type: "Series" }],
+        },
+      ],
+    };
+    const chosen = await load(new Set([SHOWS]), withSeriesBox);
+    expect(chosen.run.counts.collections).toBe(1);
+    const unchosen = await load(new Set([MOVIES]), withSeriesBox);
+    expect(unchosen.run.counts.collections).toBe(0);
+    expect(names(unchosen.run)).not.toContain("Series Box");
+    expect((await load(null, withSeriesBox)).run.counts.collections).toBe(1);
+  });
 });

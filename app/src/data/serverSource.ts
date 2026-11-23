@@ -139,6 +139,22 @@ async function pageAll<T>(
 const paint = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * Every id a collection member can be, among the CHOSEN libraries' content: the items (movies, episodes), their series, and the
+ * seasons their episodes sit in. A box set may hold a whole series or a season, so series and season ids count as present.
+ */
+function presentIds(content: readonly LibraryContent[]): ReadonlySet<string> {
+  const present = new Set<string>();
+  for (const c of content) {
+    for (const item of c.items) {
+      present.add(item.id);
+      if (item.seasonId !== null) present.add(item.seasonId);
+    }
+    for (const series of c.series) present.add(series.id);
+  }
+  return present;
+}
+
 /** The collections with only their members that are in `present`; a collection left with none is dropped. */
 function withPresentMembers(
   collections: readonly CollectionContent[],
@@ -284,10 +300,7 @@ export class ServerLineupSource implements LineupSource {
     const collections =
       listed === null || this.selection === null
         ? listed
-        : withPresentMembers(
-            listed,
-            new Set(content.flatMap((c) => c.items.map((i) => i.id))),
-          );
+        : withPresentMembers(listed, presentIds(content));
     if (!live()) return CANCELLED;
 
     const built = buildSnapshot({

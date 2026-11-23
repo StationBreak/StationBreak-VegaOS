@@ -355,7 +355,8 @@ export const App = () => {
   const readSelection = (session: Session) =>
     selection.load(session.server.id.value, session.userId.value).then(
       (chosen) => beginWith(session, chosen),
-      () => beginWith(session, null),
+      // A read that rejects is a read that failed: never the picker with wide defaults over a choice it could not read.
+      () => beginWith(session, UNREADABLE),
     );
 
   const load = (source: LineupSource, session?: Session) => {

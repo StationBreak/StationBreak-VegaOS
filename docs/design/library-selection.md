@@ -33,11 +33,11 @@ the pinned reference `94c4c413`:
   works when the viewer chooses up to 100; the picker will not offer Continue above 100 (a line says so), `save` refuses more,
   and the decoder rejects a stored list longer. (Fire does not cap what it lists or loads.)
 - **Collections under a selection:** the server lists box sets across the whole library tree, so with a selection only a
-  collection's members that are in the snapshot are given to the planner, and a collection left with none is dropped: a box set
+  collection's members that are among the chosen libraries' content (items, their series and their seasons) are given to the planner, and a collection left with none is dropped: a box set
   in an unchosen library makes no channel and lends no name (tested). Without a selection nothing is filtered.
 - **A store that fails to READ the choice** (as opposed to nothing stored) shows "Couldn't read your saved libraries on this TV"
   with Retry and Back, never the picker with wide defaults, which would overwrite a narrower choice on Continue. A device with
-  no store at all (every call fails) shows the picker each launch, and Continue applies the choice to that run.
+  no store at all (every call fails) shows the picker each launch, and Continue applies the choice to that run. With a store whose SAVE fails, the picker stays on "Couldn't save your choice on this TV" and Continue tries again: nothing is applied until it is stored. A read that REJECTS is treated as a failed read.
 - **A listing with no library at all** says "This server has no libraries StationBreak can use…" (Fire's line), apart from "None
   of the libraries you chose are on this server any more."
 - **A refused session at the listing** (`SessionExpired`, `ServerMismatch`) signs out and opens sign-in with Fire's one line why; a load that says `ServerMismatch` signs out the same way as `SessionExpired`.
@@ -55,3 +55,10 @@ input and the "takes effect tomorrow" signal are confirmed.
 - The "Use my collections" switch.
 - A re-pick path: Fire has it in Settings, which Vega does not have, and Kids Mode locks it (held, #232 and the kids-lock code).
 - Spec 26's repair record, add pass and expiry: Vega rebuilds the lineup on launch rather than running sync runners.
+
+## Checked in the real code
+
+- Library ids from `libraries()` are canonical (`wire.ts` `decodeLibraries` uses `canonicalOrNull`, lower-case 32 hex), the same
+  spelling `Library.id` has and the picker stores, so the raw comparison in `chosenLibraries` cannot make a selection read as gone.
+- The failed screen has only Back (it signs out, and the next sign-in reads the stored selection again); there is no Retry there,
+  so nothing reuses an in-memory selection.
