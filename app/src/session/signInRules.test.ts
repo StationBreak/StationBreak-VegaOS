@@ -365,6 +365,29 @@ describe("Quick Connect from the screen", () => {
     );
   });
 
+  it("over plain http the 'turned off' answer never points to a password form (it is unauthenticated: a downgrade lure)", async () => {
+    const fake = new QuickConnectFake();
+    fake.enabled = "false";
+    const { service } = serviceFor(fake);
+    const asked = await runQuickConnect(service, "http://media.example:8096");
+    const yes = asked[asked.length - 1];
+    if (yes.kind !== "Ended" || yes.cleartext === undefined) {
+      throw new Error("no yes asked");
+    }
+    const views: QuickConnectView[] = [];
+    await service.quickConnect(
+      {
+        address: "http://media.example:8096",
+        cleartextConfirmation: yes.cleartext,
+      },
+      (v) => views.push(v),
+    ).finished;
+    expect(views[views.length - 1]).toMatchObject({
+      message: "Quick Connect is turned off on this server.",
+      disabled: true,
+    });
+  });
+
   it("the 'turned off' text points to username and password only when a typed sign-in is offered", async () => {
     const fake = new QuickConnectFake();
     fake.enabled = "false";

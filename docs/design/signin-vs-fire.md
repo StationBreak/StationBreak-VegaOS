@@ -58,8 +58,12 @@ moving the Sign in button above Quick Connect in `SignInScreen.tsx` (one block).
 
 - Before the viewer's yes only the credential-free probe goes out: no `QuickConnect/Enabled`, no `Initiate` (tested, over a
   transport that records every request).
-- The question's button is the same button, relabelled. A press in the 750 ms after the question appears is ignored (a double
-  tap or a held key is not a yes); a press after it sends the yes. The same for "Sign in without encryption".
+- The question's button is the same button, relabelled. The guard stops a double tap and a key's auto-repeat from sending the yes
+  (it does NOT mean the notice was read): a press needs 750 ms of quiet after the question has appeared on screen, and every
+  ignored press restarts that window. The same for "Sign in without encryption". The window is measured on `performance.now()`
+  where the platform has it (not measured on a Vega stick; the fallback is the wall clock, where a backwards jump is read as
+  "armed again", never as open). The notice is an assertive live region (`aria-live="assertive"`; whether the stick's screen
+  reader honours it is not measured).
 - The yes is the screen's state, for one run: a run that used it ends, and the next press carries none. It is for one exact
   address, the http-fallback flag included (`serverAddressesEqual` in the service, and again in the core gate's
   `acknowledgementMatches`).
@@ -67,5 +71,6 @@ moving the Sign in button above Quick Connect in `SignInScreen.tsx` (one block).
   yes was for Quick Connect (tested: no `AuthenticateByName` is sent).
 - A cancelled run cannot touch the run that replaced it: its late views are dropped, and `cancel()` stops it polling.
 - Nothing signs in with the typed form while it is hidden: no keyboard submit, no button, and `submit()` returns at once.
-- "Turned off" text: Fire's, which points to username and password, only when a typed sign-in is offered; otherwise "Quick
+- "Turned off" text: Fire's, which points to username and password, only over https and when a typed sign-in is offered;
+  otherwise, and always over plain http (an unauthenticated answer must not steer the viewer to a password form), "Quick
   Connect is turned off on this server."

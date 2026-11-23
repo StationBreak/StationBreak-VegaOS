@@ -15,7 +15,7 @@ import type {
 } from "../session";
 import type { DebugPreset } from "./debugPreset";
 import { serverAddress } from "@stationbreak/core";
-import { SignInScreen } from "./SignInScreen";
+import { monotonicMs, SignInScreen } from "./SignInScreen";
 
 const BOTH: SignInAvailability = {
   password: true,
@@ -77,6 +77,7 @@ function mount(
     ) => QuickConnectRun;
     onSignIn?: (input: SignInInput) => Promise<SignInOutcome>;
     preset?: DebugPreset | null;
+    now?: () => number;
   } = {},
 ) {
   let tree!: ReactTestRenderer;
@@ -85,6 +86,7 @@ function mount(
       <SignInScreen
         onSignIn={options.onSignIn ?? (() => Promise.resolve({ ok: true }))}
         preset={options.preset ?? null}
+        now={options.now}
         onDemo={() => undefined}
         availability={options.availability ?? (() => BOTH)}
         initialAddress={options.initialAddress}
@@ -278,7 +280,7 @@ describe("the sign-in screen on Vega", () => {
       label: "http://media.example:8096",
     };
 
-    it("Quick Connect: presses on the relabelled button right after the question appears send no yes; one press after the delay does", () => {
+    it("Quick Connect: only a press after 750 ms of QUIET counts: every ignored press (a held key) restarts the window", () => {
       const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
       let emit: (view: QuickConnectView) => void = () => undefined;
       const tree = mount({
@@ -301,19 +303,134 @@ describe("the sign-in screen on Vega", () => {
       expect(labels(tree, "button")[0]).toBe(
         "Quick Connect without encryption",
       );
-      // A double-tap, then a held key's repeats: none of them is the yes.
-      pressTimes(tree, "Quick Connect without encryption", 2);
-      act(() => {
-        jest.advanceTimersByTime(300);
-      });
-      pressTimes(tree, "Quick Connect without encryption", 3);
+      const BTN = "Quick Connect without encryption";
+      // A double-tap, then a key held down for longer than 750 ms in total: presses at 0, 300, 600 and 900 ms.
+      pressTimes(tree, BTN, 2);
+      for (const gap of [300, 300, 300]) {
+        act(() => {
+          jest.advanceTimersByTime(gap);
+        });
+        pressTimes(tree, BTN, 1);
+      }
       expect(inputs).toHaveLength(1);
+      // Not yet 750 ms after the LAST press (900): still nothing.
       act(() => {
-        jest.advanceTimersByTime(500);
+        jest.advanceTimersByTime(700);
       });
-      press(tree, "Quick Connect without encryption");
+      pressTimes(tree, BTN, 1);
+      expect(inputs).toHaveLength(1);
+      // That press restarted the window too: 760 ms of quiet after it, and the next press is the yes.
+      act(() => {
+        jest.advanceTimersByTime(760);
+      });
+      press(tree, BTN);
       expect(inputs).toHaveLength(2);
       expect(inputs[1].cleartextConfirmation).toBe(PENDING);
+    });
+
+    it("the window survives a clock that jumps: backwards is armed again, never open; the screen uses the clock it is given", () => {
+      const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      let clock = 5_000_000;
+      const tree = mount({
+        now: () => clock,
+        onQuickConnect: (input, onView) => {
+          inputs.push(input);
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      press(tree, "Quick Connect");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: PENDING,
+        }),
+      );
+      const BTN = "Quick Connect without encryption";
+      // The clock jumps back an hour (NTP, boot): the press is ignored, and the window starts again from there.
+      clock -= 3_600_000;
+      pressTimes(tree, BTN, 1);
+      expect(inputs).toHaveLength(1);
+      clock += 500;
+      pressTimes(tree, BTN, 1);
+      expect(inputs).toHaveLength(1);
+      // 750 ms of quiet on the (new) clock after the last ignored press: now it counts.
+      clock += 760;
+      press(tree, BTN);
+      expect(inputs).toHaveLength(2);
+    });
+
+    it("the default clock is monotonic where the platform has one", () => {
+      const spy = jest.spyOn(performance, "now").mockReturnValue(123);
+      try {
+        expect(monotonicMs()).toBe(123);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("the not-encrypted notice is an assertive live region", () => {
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      const tree = mount({
+        onQuickConnect: (_input, onView) => {
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      press(tree, "Quick Connect");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: PENDING,
+        }),
+      );
+      const notice = tree.root.find(
+        (n) =>
+          n.props["aria-live"] === "assertive" &&
+          JSON.stringify(n.props.children).includes("Not encrypted"),
+      );
+      expect(notice).toBeDefined();
+    });
+
+    it("an ignored Quick Connect press leaves no typed password behind", () => {
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      const tree = mount({
+        onQuickConnect: (_input, onView) => {
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      press(tree, "Use username and password");
+      const password = () =>
+        tree.root.find(
+          (n) =>
+            n.props["aria-label"] === "Password" && n.props.value !== undefined,
+        );
+      act(() => {
+        (password().props.onChangeText as (t: string) => void)("typed-secret");
+      });
+      expect(password().props.value).toBe("typed-secret");
+      press(tree, "Quick Connect");
+      expect(password().props.value).toBe("");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: PENDING,
+        }),
+      );
+      act(() => {
+        (password().props.onChangeText as (t: string) => void)("typed-again");
+      });
+      // An ignored press (inside the window) still clears it.
+      pressTimes(tree, "Quick Connect without encryption", 1);
+      expect(password().props.value).toBe("");
     });
 
     it("Quick Connect: the yes does not outlive the run that used it", () => {

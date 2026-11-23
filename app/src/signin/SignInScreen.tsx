@@ -64,6 +64,8 @@ export interface SignInScreenProps {
    * password again when the plain-http yes is asked for, so a device test needs no typing. It never presses anything.
    */
   readonly preset?: DebugPreset | null;
+  /** The clock the "not encrypted" press window is measured on (tests pass a fake). Default: [monotonicMs]. */
+  readonly now?: () => number;
   /**
    * The last signed-in server's address, filled into the field (the Fire app opens sign-in with its stored server). Read on
    * MOUNT only: a later change of this prop does not touch what the viewer has typed.
@@ -80,6 +82,17 @@ export interface SignInScreenProps {
  */
 export const YES_ARM_MS = 750;
 
+/**
+ * Milliseconds on a clock that does not jump: `performance.now()` where the platform has it (React Native's `performance` is
+ * monotonic; whether Hermes on a Vega stick provides it is NOT measured), else the wall clock, which can jump at boot or on a
+ * network time update. A difference that comes out negative is never read as "open" (see `yesStillArming`).
+ */
+export function monotonicMs(): number {
+  const p = (globalThis as { performance?: { now?: () => number } })
+    .performance;
+  return typeof p?.now === "function" ? p.now() : Date.now();
+}
+
 export const SignInScreen = ({
   onSignIn,
   onDemo,
@@ -88,6 +101,7 @@ export const SignInScreen = ({
   preset = null,
   initialAddress = null,
   notice = null,
+  now = monotonicMs,
 }: SignInScreenProps) => {
   const [address, setAddress] = useState(
     preset?.address ?? initialAddress ?? "",
@@ -96,14 +110,23 @@ export const SignInScreen = ({
   const [password, setPassword] = useState(preset?.password ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPendingState] = useState<PendingYes | null>(null);
-  // When the pending yes appeared: a press of the relabelled button before `YES_ARM_MS` has passed is not the viewer's yes.
-  const yesShownAt = useRef(0);
-  const setPending = (next: PendingYes | null) => {
-    if (next !== null) yesShownAt.current = Date.now();
-    setPendingState(next);
+  const [pending, setPending] = useState<PendingYes | null>(null);
+  // When the "not encrypted" question was last shown or pressed through: a press of the relabelled button needs
+  // `YES_ARM_MS` of quiet after that. Stamped once the question has COMMITTED to the screen (not when it is set), and again by
+  // every ignored press, so a held key never reaches the yes.
+  const yesQuietSince = useRef(0);
+  useEffect(() => {
+    if (pending !== null) yesQuietSince.current = now();
+  }, [pending, now]);
+  const yesStillArming = (): boolean => {
+    const t = now();
+    const quiet = t - yesQuietSince.current;
+    // The clock went backwards: the window starts again, it is never read as open.
+    const arming = quiet < 0 || quiet < YES_ARM_MS;
+    // Every ignored press restarts the window: only a press after YES_ARM_MS of quiet counts.
+    if (arming) yesQuietSince.current = t;
+    return arming;
   };
-  const yesStillArming = () => Date.now() - yesShownAt.current < YES_ARM_MS;
   const addressNow = useRef(address);
   addressNow.current = address;
   const mounted = useRef(true);
@@ -139,11 +162,12 @@ export const SignInScreen = ({
     if (quickRun.current !== null) return;
     // The yes, if one was asked for this very address text, goes with this attempt and is not kept.
     const sayYes = confirmationToSend(address, pending);
+    // No password stays typed beside a Quick Connect press, ignored or not.
+    setPassword("");
     if (sayYes !== undefined && yesStillArming()) return;
     setError(null);
     // And no password confirmation stays armed beside it.
     setPending(null);
-    setPassword("");
     trace("quickconnect:start");
     const typed = address;
     const run = onQuickConnect(
@@ -286,7 +310,7 @@ export const SignInScreen = ({
         </Text>
       )}
       {yes !== undefined && (
-        <Text style={styles.text} aria-live="polite">
+        <Text style={styles.text} aria-live="assertive">
           Not encrypted: what you send to {yes.label} would travel unprotected,
           your password or a Quick Connect approval included. To go on, choose
           Quick Connect without encryption, or type your password again and
