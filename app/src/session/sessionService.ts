@@ -7,6 +7,7 @@ import {
   serverAddressesEqual,
   signInRequest,
   type MediaServer,
+  type MediaServerError,
   type MediaServerErrorKind,
   type ServerAddress,
   type Session,
@@ -20,6 +21,7 @@ import {
 } from "@stationbreak/jellyfin";
 import type { CookieJar } from "./cookieJar";
 import { errorText } from "./errorText";
+import type { ServerSetting } from "./serverSetting";
 import { revokeStoredSession } from "./revokeStored";
 import type { SessionHolder } from "./sessionHolder";
 
@@ -29,6 +31,17 @@ import type { SessionHolder } from "./sessionHolder";
  * is still held here.
  */
 export type SignOutResult = "complete" | "incomplete";
+
+/**
+ * What a launch's restore found (the Fire app's `RestoreOutcome`, `LaunchRouter`): the stored session is `held`; there was
+ * none (`signedOut`); the server `refused` it (the record is gone, the sign-in screen says why); or the server could not be
+ * asked (`unavailable`: the record is KEPT, the launch screen offers Retry). The restore deadline is `unavailable`.
+ */
+export type RestoreResult =
+  | { readonly kind: "held" }
+  | { readonly kind: "signedOut" }
+  | { readonly kind: "refused"; readonly error: MediaServerError }
+  | { readonly kind: "unavailable"; readonly error: MediaServerError };
 
 export interface SignInInput {
   /** What the user typed: a host, `host:port` or a full address. */
@@ -165,6 +178,7 @@ export class SessionService {
     null;
   private readonly restoreDeadlineMs: number;
   private readonly cookieJar: CookieJar | null;
+  private readonly serverSetting: ServerSetting | null;
 
   constructor(
     readonly server: MediaServer & SignInPolicy & SessionBindings,
@@ -174,8 +188,11 @@ export class SessionService {
       readonly restoreDeadlineMs?: number;
       /** Emptied on every sign-out (#52): a proxy's login cookie may sit in the platform's jar. */
       readonly cookieJar?: CookieJar;
+      /** Where the last signed-in server's address is kept (no secret), so sign-in opens with it filled in. */
+      readonly serverSetting?: ServerSetting;
     } = {},
   ) {
+    this.serverSetting = options.serverSetting ?? null;
     this.restoreDeadlineMs = options.restoreDeadlineMs ?? RESTORE_DEADLINE_MS;
     this.cookieJar = options.cookieJar ?? null;
   }
@@ -344,6 +361,7 @@ export class SessionService {
               );
               return;
             }
+            this.rememberServer(state.session);
             emit({ kind: "SignedIn" });
             return;
           case "Expired":
@@ -439,6 +457,7 @@ export class SessionService {
           ? failed("Unknown", errorText({ kind: "Unknown", causes: [] }))
           : failed("Superseded", SUPERSEDED);
       }
+      this.rememberServer(signedIn.value);
       return { ok: true };
     } catch (thrown) {
       // The package does not throw for server problems; if something does, say nothing about it. A debug trace names
@@ -546,12 +565,15 @@ export class SessionService {
   }
 
   /**
-   * Restores the stored session at launch, if the server confirms it within the deadline: true when it is held (the
-   * holder's subscribers then start the load). Anything else is false and the caller shows sign-in: no session stored,
-   * an unreadable or refused one (cleared), the server not reachable (kept for the next launch), the deadline passed,
-   * or a sign-in, demo data, sign-out or close that came first. Never throws.
+   * Restores the stored session at launch, if the server confirms it within the deadline (the Fire app's launch routing, see
+   * [RestoreResult]): `held` when it is held (the holder's subscribers then start the load); `signedOut` when nothing was
+   * stored, or a sign-in, demo data, sign-out or close came first; `refused` when the server refused the stored session (it
+   * is cleared, and so is its proxy cookie); `unavailable` when the server could not be asked, the deadline passed, or
+   * something threw (the stored session is KEPT for the next launch, and the caller offers Retry). The session's token goes
+   * only where the stored session's own address and server ID say (the client's binding): never to another origin. Never
+   * throws.
    */
-  async restore(): Promise<boolean> {
+  async restore(): Promise<RestoreResult> {
     const attempt = ++this.attempt;
     const current = () => this.isCurrent(attempt);
     const restoring = this.repository.restore(current);
@@ -577,11 +599,11 @@ export class SessionService {
         () => undefined,
       );
       trace("restore", "deadline");
-      return false;
+      return { kind: "unavailable", error: { kind: "Timeout", causes: [] } };
     }
     if (outcome === "thrown") {
       trace("restore", "thrown");
-      return false;
+      return { kind: "unavailable", error: { kind: "Unknown", causes: [] } };
     }
     trace("restore", outcome.kind.toLowerCase());
     // The server refused the stored session, so it has ended without a sign-out: its proxy cookie goes too, unless a
@@ -589,14 +611,37 @@ export class SessionService {
     if (outcome.kind === "Rejected" && this.isCurrent(attempt)) {
       this.clearCookies().catch(() => undefined);
     }
-    if (outcome.kind !== "Restored") return false;
-    // A restored session is stored: it came from the store.
-    return this.holdRecorded(
-      outcome.session,
-      attempt,
-      "forget",
-      Promise.resolve(true),
-    );
+    switch (outcome.kind) {
+      case "Rejected":
+        return { kind: "refused", error: outcome.error };
+      case "Unavailable":
+        return { kind: "unavailable", error: outcome.error };
+      case "SignedOut":
+        return { kind: "signedOut" };
+      case "Restored": {
+        // A restored session is stored: it came from the store.
+        const held = this.holdRecorded(
+          outcome.session,
+          attempt,
+          "forget",
+          Promise.resolve(true),
+        );
+        if (!held) return { kind: "signedOut" };
+        this.rememberServer(outcome.session);
+        return { kind: "held" };
+      }
+    }
+  }
+
+  /** The last signed-in server's address as text for the address field, or null. Never throws, never logged. */
+  async storedAddress(): Promise<string | null> {
+    const address = (await this.serverSetting?.load()) ?? null;
+    return address === null ? null : serverAddressBaseUrl(address);
+  }
+
+  /** Keeps the address `session` is for (what a probe landed on) so sign-in can open with it: no secret. Not awaited. */
+  private rememberServer(session: Session): void {
+    this.serverSetting?.save(session.address).catch(() => undefined);
   }
 
   /**

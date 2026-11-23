@@ -45,3 +45,18 @@ const TEXT: Record<MediaServerErrorKind, string> = {
 export function errorText(error: MediaServerError): string {
   return TEXT[error.kind];
 }
+
+/**
+ * The one line shown on the sign-in screen when the stored session was refused at launch. The Fire app's words
+ * (`error_session_expired_message`, `error_server_mismatch_message`); any other error uses the table above.
+ */
+export function refusalText(error: MediaServerError): string {
+  switch (error.kind) {
+    case "SessionExpired":
+      return "The server no longer accepts this sign-in.";
+    case "ServerMismatch":
+      return "The server at this address is not the one you signed in to before.";
+    default:
+      return errorText(error);
+  }
+}

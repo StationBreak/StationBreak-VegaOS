@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The App's launch with a stored session (issue #60, docs/design/secret-store.md §3, §6): "Signing in..." until the
+// The App's launch with a stored session (issue #60, docs/design/secret-store.md §3, §6): "Checking your server…" until the
 // restore settles; a held restore starts the server load through the real holder and `watchSessions`; sign-in when
 // nothing was restored; nothing set after an unmount or by a superseded restore; Back on the failed screen signs out.
 // The screens, the load and the service are stood in for; the holder is the real one. Synthetic data only.
@@ -9,13 +9,16 @@ import React from "react";
 import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { Session } from "@stationbreak/core";
+import type { RestoreResult } from "./session";
 import { SessionHolder } from "./session/sessionHolder";
 
 const mockHolder = { current: new SessionHolder() };
-const mockRestore = jest.fn<Promise<boolean>, []>();
+const mockRestore = jest.fn<Promise<RestoreResult>, []>();
+const mockStoredAddress = jest.fn<Promise<string | null>, []>(async () => null);
 const mockService = {
   server: {},
   restore: () => mockRestore(),
+  storedAddress: () => mockStoredAddress(),
   reopen: jest.fn(),
   close: jest.fn(),
   signOut: jest.fn(() => {
@@ -56,12 +59,19 @@ jest.mock("./data", () => {
   };
 });
 // Every render of the sign-in screen, so a test can see that none happened.
-const mockSignInRenders = { count: 0 };
+const mockSignInRenders: {
+  count: number;
+  props: { initialAddress?: string | null; notice?: string | null };
+} = { count: 0, props: {} };
 jest.mock("./signin", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
-    SignInScreen: () => {
+    SignInScreen: (props: {
+      initialAddress?: string | null;
+      notice?: string | null;
+    }) => {
       mockSignInRenders.count++;
+      mockSignInRenders.props = props;
       return <T>sign-in screen</T>;
     },
   };
@@ -122,6 +132,9 @@ describe("App launch", () => {
     jest.useFakeTimers();
     mockHolder.current = new SessionHolder();
     mockRestore.mockReset();
+    mockStoredAddress.mockReset();
+    mockStoredAddress.mockResolvedValue(null);
+    mockSignInRenders.props = {};
     mockService.signOut.mockClear();
     mockService.close.mockClear();
     mockLoads.length = 0;
@@ -131,17 +144,17 @@ describe("App launch", () => {
     jest.useRealTimers();
   });
 
-  it('shows "Signing in..." while the restore runs, then sign-in when nothing was restored', async () => {
-    const restore = deferred<boolean>();
+  it('shows "Checking your server…" while the restore runs, then sign-in when nothing was restored', async () => {
+    const restore = deferred<RestoreResult>();
     mockRestore.mockReturnValue(restore.promise);
     const tree = await mount(<App />);
-    expect(texts(tree)).toContain("Signing in...");
+    expect(texts(tree)).toContain("Checking your server…");
     expect(texts(tree)).not.toContain("sign-in screen");
     await act(async () => {
-      restore.resolve(false);
+      restore.resolve({ kind: "signedOut" });
     });
     expect(texts(tree)).toContain("sign-in screen");
-    expect(texts(tree)).not.toContain("Signing in...");
+    expect(texts(tree)).not.toContain("Checking your server…");
     act(() => tree.unmount());
   });
 
@@ -151,7 +164,7 @@ describe("App launch", () => {
       // effects have subscribed.
       await Promise.resolve();
       mockHolder.current.set(SESSION);
-      return true;
+      return { kind: "held" } as RestoreResult;
     });
     const tree = await mount(<App />);
     await startLoads();
@@ -168,7 +181,7 @@ describe("App launch", () => {
       // effects have subscribed.
       await Promise.resolve();
       mockHolder.current.set(SESSION);
-      return true;
+      return { kind: "held" } as RestoreResult;
     });
     const tree = await mount(<App />);
     await startLoads();
@@ -195,8 +208,8 @@ describe("App launch", () => {
   });
 
   it("a restore superseded by a remount (StrictMode) sets nothing; the current one decides", async () => {
-    const first = deferred<boolean>();
-    const second = deferred<boolean>();
+    const first = deferred<RestoreResult>();
+    const second = deferred<RestoreResult>();
     mockRestore
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
@@ -207,12 +220,12 @@ describe("App launch", () => {
     );
     expect(mockRestore).toHaveBeenCalledTimes(2);
     await act(async () => {
-      first.resolve(false);
+      first.resolve({ kind: "signedOut" });
     });
-    expect(texts(tree)).toContain("Signing in...");
+    expect(texts(tree)).toContain("Checking your server…");
     expect(texts(tree)).not.toContain("sign-in screen");
     await act(async () => {
-      second.resolve(false);
+      second.resolve({ kind: "signedOut" });
     });
     expect(texts(tree)).toContain("sign-in screen");
     act(() => tree.unmount());
@@ -220,14 +233,105 @@ describe("App launch", () => {
 
   it("a restore that settles after the unmount sets nothing: the sign-in screen is never rendered", async () => {
     // React 18 no longer warns about a state update after an unmount, so what is checked is that nothing renders.
-    const restore = deferred<boolean>();
+    const restore = deferred<RestoreResult>();
     mockRestore.mockReturnValue(restore.promise);
     const tree = await mount(<App />);
     act(() => tree.unmount());
     await act(async () => {
-      restore.resolve(false);
+      restore.resolve({ kind: "signedOut" });
     });
     expect(mockService.close).toHaveBeenCalled();
     expect(mockSignInRenders.count).toBe(0);
+  });
+
+  const pressed = async (tree: ReactTestRenderer, label: string) => {
+    const target = tree.root
+      .findAll((node) => typeof node.props.onPress === "function")
+      .find((node) =>
+        node.findAllByType(Text).some((t) => t.props.children === label),
+      );
+    if (target === undefined) throw new Error(`no ${label}`);
+    await act(async () => {
+      target.props.onPress();
+    });
+  };
+
+  it("a signed-out launch opens sign-in with the remembered address and no notice", async () => {
+    mockStoredAddress.mockResolvedValue("https://media.example");
+    mockRestore.mockResolvedValue({ kind: "signedOut" });
+    const tree = await mount(<App />);
+    expect(texts(tree)).toContain("sign-in screen");
+    expect(mockSignInRenders.props.initialAddress).toBe(
+      "https://media.example",
+    );
+    expect(mockSignInRenders.props.notice ?? null).toBeNull();
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["SessionExpired", "The server no longer accepts this sign-in."],
+    [
+      "ServerMismatch",
+      "The server at this address is not the one you signed in to before.",
+    ],
+  ])(
+    "a refused session (%s) opens sign-in with Fire's one line why",
+    async (kind, line) => {
+      mockRestore.mockResolvedValue({
+        kind: "refused",
+        error: { kind, causes: [] } as never,
+      });
+      const tree = await mount(<App />);
+      expect(texts(tree)).toContain("sign-in screen");
+      expect(mockSignInRenders.props.notice).toBe(line);
+      act(() => tree.unmount());
+    },
+  );
+
+  it("an unavailable server keeps the user on the launch screen with the Fire title, Retry and Change server", async () => {
+    mockRestore.mockResolvedValue({
+      kind: "unavailable",
+      error: { kind: "Timeout", causes: [] },
+    });
+    const tree = await mount(<App />);
+    expect(texts(tree)).toContain("Can’t connect to your server");
+    expect(texts(tree)).not.toContain("sign-in screen");
+    expect(mockSignInRenders.count).toBe(0);
+    act(() => tree.unmount());
+  });
+
+  it("Retry asks again: the checking line shows, then the new answer decides", async () => {
+    const again = deferred<RestoreResult>();
+    mockRestore
+      .mockResolvedValueOnce({
+        kind: "unavailable",
+        error: { kind: "Timeout", causes: [] },
+      })
+      .mockReturnValueOnce(again.promise);
+    const tree = await mount(<App />);
+    await pressed(tree, "Retry");
+    expect(mockRestore).toHaveBeenCalledTimes(2);
+    expect(texts(tree)).toContain("Checking your server…");
+    await act(async () => {
+      again.resolve({ kind: "signedOut" });
+    });
+    expect(texts(tree)).toContain("sign-in screen");
+    act(() => tree.unmount());
+  });
+
+  it("Change server opens sign-in with the stored address still in the field (as the Fire app does)", async () => {
+    mockStoredAddress.mockResolvedValue("https://media.example");
+    mockRestore.mockResolvedValue({
+      kind: "unavailable",
+      error: { kind: "Timeout", causes: [] },
+    });
+    const tree = await mount(<App />);
+    // An unavailable launch has not read the address yet; Change server must still show it.
+    await pressed(tree, "Change server");
+    expect(texts(tree)).toContain("sign-in screen");
+    expect(mockSignInRenders.props.initialAddress).toBe(
+      "https://media.example",
+    );
+    act(() => tree.unmount());
   });
 });

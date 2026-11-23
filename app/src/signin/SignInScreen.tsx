@@ -63,6 +63,10 @@ export interface SignInScreenProps {
    * password again when the plain-http yes is asked for, so a device test needs no typing. It never presses anything.
    */
   readonly preset?: DebugPreset | null;
+  /** The last signed-in server's address, filled into the field (the Fire app opens sign-in with its stored server). */
+  readonly initialAddress?: string | null;
+  /** One line shown above the form: why the stored session was refused at launch. */
+  readonly notice?: string | null;
 }
 
 export const SignInScreen = ({
@@ -71,8 +75,12 @@ export const SignInScreen = ({
   availability,
   onQuickConnect,
   preset = null,
+  initialAddress = null,
+  notice = null,
 }: SignInScreenProps) => {
-  const [address, setAddress] = useState(preset?.address ?? "");
+  const [address, setAddress] = useState(
+    preset?.address ?? initialAddress ?? "",
+  );
   const [username, setUsername] = useState(preset?.username ?? "");
   const [password, setPassword] = useState(preset?.password ?? "");
   const [busy, setBusy] = useState(false);
@@ -202,6 +210,11 @@ export const SignInScreen = ({
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>StationBreak</Text>
       <Text style={styles.text}>Sign in to your Jellyfin server</Text>
+      {notice !== null && (
+        <Text style={styles.text} aria-live="polite">
+          {notice}
+        </Text>
+      )}
       <Field
         label="Server address"
         value={address}

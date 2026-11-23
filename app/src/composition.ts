@@ -19,6 +19,7 @@ import {
   type ClearsCookies,
 } from "./session";
 import { deviceIdStore } from "./session/deviceIdStore";
+import { ServerSetting } from "./session/serverSetting";
 import { revokeStoredSession } from "./session/revokeStored";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
 
@@ -75,6 +76,7 @@ export function createAppServices(
     holder,
     media,
     service: new SessionService(media, holder, repository, {
+      serverSetting: new ServerSetting(kv),
       cookieJar: nativeCookieJar(
         overrides.networking === undefined
           ? findNetworking()

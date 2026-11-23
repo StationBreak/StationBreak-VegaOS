@@ -9,6 +9,7 @@ export {
   type CleartextPending,
   type QuickConnectRun,
   type QuickConnectView,
+  type RestoreResult,
   type SignInAvailability,
   type SignInInput,
   type SignInOutcome,
@@ -21,4 +22,4 @@ export {
   type ClearsCookies,
   type CookieJar,
 } from "./cookieJar";
-export { errorText } from "./errorText";
+export { errorText, refusalText } from "./errorText";

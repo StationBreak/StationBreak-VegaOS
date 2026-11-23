@@ -628,3 +628,22 @@ was revoked as `previous` when a sign-in replaced it (so the server refuses it a
 A record that parses but cannot be opened (the store's load fails and the repository knows nothing of it) is wiped by a sign-out,
 but nothing could revoke its token, so `SessionRepository.clear()` reports `cleared: false` (incomplete) that once; the next
 sign-out finds the store empty and is complete. A clear that can revoke the session it knows is complete.
+
+## Persistent login: launch routing (checklist 2)
+
+A launch asks `SessionService.restore()`, which answers (the Fire app's `LaunchRouter`, `RestoreOutcome`):
+
+| Result | Meaning | Screen |
+| --- | --- | --- |
+| `held` | the stored session is confirmed (probe, binding, `Users/Me`) and held | the lineup loads |
+| `signedOut` | nothing stored, or a sign-in / demo data / sign-out came first | sign-in, address filled in |
+| `refused(error)` | the server refused it (`SessionExpired`, `ServerMismatch`); the record and the proxy cookie are cleared | sign-in, address filled in, one line why (Fire's words) |
+| `unavailable(error)` | the server could not be asked, the 20 s deadline passed, or the restore threw; the record is KEPT | "Can't connect to your server" with Retry (asks again) and Change server (sign-in, address filled in) |
+
+The token goes only where the stored session's own address and server ID say (the client's binding): a probe that lands on
+another origin is `unavailable` and no token is sent. The server's address is a separate plain setting
+(`stationbreak.server.v1`, `session/serverSetting.ts`): scheme, host, port and subpath, no secret, never logged, written only
+after a sign-in succeeded (the address the probe landed on), kept through a sign-out and a refusal, replaced by the next
+sign-in. It only fills a text field: what is typed goes through the same probe, cleartext gate and origin check as any typed
+address, so an http address is remembered but the yes is asked again, and a setting that does not read back as a valid address
+is no address. It never makes a session storable: sessions over http are still not stored.

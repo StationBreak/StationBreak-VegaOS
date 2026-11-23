@@ -225,7 +225,7 @@ describe("Quick Connect from the screen", () => {
       new SessionHolder(),
       inMemoryRepo(server, store),
     );
-    expect(await restarted.restore()).toBe(false);
+    expect((await restarted.restore()).kind === "held").toBe(false);
   });
 
   it("a yes for another address is not honoured: it is asked again, about the new one", async () => {

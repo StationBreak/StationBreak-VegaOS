@@ -14,7 +14,8 @@ import {
   View,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { errorText } from "./session/errorText";
+import type { MediaServerError } from "@stationbreak/core";
+import { errorText, refusalText } from "./session/errorText";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices } from "./composition";
 import { SignInScreen } from "./signin";
@@ -168,11 +169,15 @@ const ms = (value: number) => `${value.toFixed(1)} ms`;
 const RESTORING = {
   kind: "loading",
   progress: null,
-  label: "Signing in...",
+  // The Fire app's launch line (`launch_checking`).
+  label: "Checking your server…",
 } as const;
 
 type Screen =
   | { readonly kind: "signin" }
+  // The stored server could not be asked at launch (the Fire app's `LaunchPhase.Unavailable`): the session is kept, Retry
+  // asks again, Change server goes to sign-in with the address filled in.
+  | { readonly kind: "unavailable"; readonly error: MediaServerError }
   | {
       readonly kind: "loading";
       readonly progress: LoadProgress | null;
@@ -228,6 +233,8 @@ export const App = () => {
   const { holder, media, service } = useMemo(() => createAppServices(), []);
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
+  const screenNow = useRef<Screen>(screen);
+  screenNow.current = screen;
   // The fully drawn marker (#164): once a screen the viewer can use is up (not while restoring or loading), and again
   // on each return from the background.
   useFullyDrawn(screen.kind !== "loading");
@@ -239,24 +246,51 @@ export const App = () => {
   const loadId = useRef(0);
   const mounted = useRef(true);
   const restoreId = useRef(0);
+  // The last signed-in server's address, for the sign-in field, and the one line why a stored session was refused.
+  const [rememberedAddress, setRememberedAddress] = useState<string | null>(
+    null,
+  );
+  const [signInNotice, setSignInNotice] = useState<string | null>(null);
   useEffect(() => {
     mounted.current = true;
     // Undoes a `close` from a cleanup that was followed by a mount with this same service (Fast Refresh, StrictMode).
     service.reopen();
     // Restore the stored session. A held one reaches `watchSessions` below, which starts the load; anything else shows
-    // sign-in, but only if this mount and this restore are still the current ones and nothing has moved the screen on.
-    const mine = ++restoreId.current;
-    service.restore().then((held) => {
-      if (held || !mounted.current || restoreId.current !== mine) return;
-      setScreen((now) => (now === RESTORING ? { kind: "signin" } : now));
-    });
+    // sign-in (with the server's address filled in, and why if the session was refused) or the unavailable screen, but only
+    // if this mount and this restore are still the current ones and nothing has moved the screen on.
+    runRestore();
     return () => {
       mounted.current = false;
       // Signs out, and a sign-in that answers after this is revoked, not held. A load still running sees `current()`
       // turn false (it checks `mounted`) and sends nothing more.
       service.close();
     };
+    // `runRestore` only reads refs and the stable service.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [service]);
+
+  // Launch routing (the Fire app's `LaunchRouter`): the screen is "Checking your server…" until the restore settles.
+  function runRestore(): void {
+    const mine = ++restoreId.current;
+    service.restore().then(async (result) => {
+      if (result.kind === "held") return;
+      // The remembered address is read before the screen changes, so sign-in opens with it already in the field.
+      if (result.kind !== "unavailable") {
+        const stored = await service.storedAddress();
+        if (!mounted.current || restoreId.current !== mine) return;
+        setRememberedAddress(stored);
+      }
+      if (!mounted.current || restoreId.current !== mine) return;
+      // Nothing moved the screen on while the server was being asked (a sign-in, the demo data).
+      if (screenNow.current !== RESTORING) return;
+      if (result.kind === "unavailable") {
+        setScreen({ kind: "unavailable", error: result.error });
+        return;
+      }
+      if (result.kind === "refused") setSignInNotice(refusalText(result.error));
+      setScreen({ kind: "signin" });
+    });
+  }
 
   const load = (source: LineupSource) => {
     const mine = ++loadId.current;
@@ -316,6 +350,15 @@ export const App = () => {
       watchSessions(holder, service, {
         wanted: () => mounted.current,
         onSession: (session) => {
+          setSignInNotice(null);
+          // The sign-in just stored the address; the field shows it after a sign-out.
+          service.storedAddress().then(
+            (stored) => {
+              if (mounted.current && stored !== null)
+                setRememberedAddress(stored);
+            },
+            () => undefined,
+          );
           // The viewer's stored channel choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
           load(
             new ServerLineupSource(service.server, session, (server, user) =>
@@ -357,6 +400,42 @@ export const App = () => {
     setScreen({ kind: "signin" });
   };
 
+  if (screen.kind === "unavailable") {
+    return (
+      <View style={styles.screen}>
+        <Text style={styles.title}>StationBreak</Text>
+        <Text style={styles.text}>Can’t connect to your server</Text>
+        <Text style={styles.error} aria-live="polite">
+          {errorText(screen.error)}
+        </Text>
+        <Action
+          label="Retry"
+          hint="Checks your server again"
+          onPress={() => {
+            setScreen(RESTORING);
+            runRestore();
+          }}
+          preferred
+        />
+        <Action
+          label="Change server"
+          hint="Goes to sign-in with the server address filled in"
+          onPress={() => {
+            // The address is read first, so sign-in opens with it already in the field.
+            service.storedAddress().then(
+              (stored) => {
+                if (!mounted.current) return;
+                setRememberedAddress(stored);
+                setScreen({ kind: "signin" });
+              },
+              () => undefined,
+            );
+          }}
+        />
+      </View>
+    );
+  }
+
   if (screen.kind === "signin") {
     return (
       <SignInScreen
@@ -364,6 +443,8 @@ export const App = () => {
         availability={(typed) => service.availability(typed)}
         onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
         preset={debugPresetOf(DEBUG_PRESET_RAW, DEBUG_BUILD)}
+        initialAddress={rememberedAddress}
+        notice={signInNotice}
         onDemo={() => {
           // A sign-in still in flight is revoked when it answers.
           service.abandonAttempts();
