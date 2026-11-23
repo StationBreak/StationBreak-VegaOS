@@ -90,19 +90,57 @@ describe("which backend holds the session", () => {
     expect(await store.load(KEY)).toEqual({ kind: "success", value: VALUE });
   });
 
-  // Decision 3 (#262): unavailable (NotSupportedError on the stick) is the crypto-file backend, whatever level it names;
-  // only a keystore that reports itself usable (`ok`) at a level this app refuses keeps nothing. Pinned, not changed.
-  it("status unavailable goes to the crypto-file backend even when it names a software level", async () => {
+  // Decision 3 (#262), as the real module reports it (native `doAvailable`, StationBreakKeystore.cpp): a keystore that is not
+  // there at all (NotSupportedError on the stick) is status `unavailable` with level `none`; one that is PRESENT but not
+  // accepted is status `unavailable` with its level (`software` or `unknown`). Only `none` may use the crypto-file backend: a
+  // refused keystore keeps nothing, and nothing is written.
+  it.each([
+    ["none", true],
+    ["software", false],
+    ["unknown", false],
+    ["quantum", false],
+    ["", false],
+    ["tee", false],
+  ])(
+    "status unavailable at level %j: the crypto-file backend is used only for none (%s)",
+    async (level, cryptoFile) => {
+      const native = new FakeNative();
+      native.availability = {
+        contract: KEYSTORE_CONTRACT_VERSION,
+        status: "unavailable",
+        level,
+      };
+      const kv = new FakeKv();
+      const { ports: p, files, crypto } = ports();
+      const store = storeOf(native, kv, p);
+      expect((await store.save(KEY, VALUE)).kind).toBe(
+        cryptoFile ? "success" : "failure",
+      );
+      expect(hasRecord(files)).toBe(cryptoFile);
+      if (!cryptoFile) {
+        expect(kv.values.size).toBe(0);
+        expect(crypto.randomCalls).toBe(0);
+        expect(crypto.generateCalls).toBe(0);
+        expect(native.sealCalls).toBe(0);
+        expect(await store.load(KEY)).toEqual({ kind: "success", value: null });
+      }
+    },
+  );
+
+  it("a software-level refusal with an earlier crypto-file record hands it back unmoved and wipes it on the next save", async () => {
     const native = new FakeNative();
     native.availability = {
       contract: KEYSTORE_CONTRACT_VERSION,
       status: "unavailable",
       level: "software",
     };
-    const { ports: p, files } = ports();
+    const { ports: p, files, crypto } = ports();
+    await new CryptoFileSessionStore(crypto, files).save(KEY, VALUE);
     const store = storeOf(native, new FakeKv(), p);
-    expect((await store.save(KEY, VALUE)).kind).toBe("success");
+    expect(await store.load(KEY)).toEqual({ kind: "success", value: VALUE });
     expect(hasRecord(files)).toBe(true);
+    expect((await store.save(KEY, VALUE)).kind).toBe("failure");
+    expect(hasRecord(files)).toBe(false);
   });
 
   // Phil accepted the crypto-file threat model for a keystore that cannot be used (absent, or unavailable on the stick);
@@ -406,6 +444,30 @@ describe("which backend holds the session", () => {
       l.files.failRead.clear();
       expect((await store.clear(KEY)).kind).toBe("success");
       expect(await make(l).load(KEY)).toEqual({ kind: "success", value: null });
+    });
+
+    it("a read that fails once is read again before a leftover is given up on: a hiccup does not discard a token that can be revoked", async () => {
+      const l = await leftover();
+      l.files.failReadOnce.add(slot(l.files));
+      expect((await make(l).clear(KEY)).kind).toBe("success");
+      expect(l.orphans).toEqual([X]);
+      expect(hasRecord(l.files)).toBe(false);
+    });
+
+    it("a leftover that fails to read twice is wiped unrevoked, and a save that does it leaves a fixed-word trace", async () => {
+      const l = await leftover();
+      l.files.failRead.add(slot(l.files));
+      const log = jest
+        .spyOn(console, "log")
+        .mockImplementation(() => undefined);
+      try {
+        expect((await make(l).save(KEY, Y)).kind).toBe("success");
+        expect(log).toHaveBeenCalledWith("[sb-debug] leftover:wiped-unrevoked");
+        expect(hasRecord(l.files)).toBe(false);
+        expect(l.orphans).toEqual([]);
+      } finally {
+        log.mockRestore();
+      }
     });
 
     it("a clear that meets an unreadable leftover wipes it and reports incomplete once; the second sign-out is clean, not incomplete for ever", async () => {

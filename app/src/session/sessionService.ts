@@ -627,14 +627,16 @@ export class SessionService {
     this.persisted = null;
     const clearing = Promise.resolve()
       .then(() => this.repository.clear())
-      .then(({ previous, cleared }) => {
-        if (
+      .then(async ({ previous, cleared }) => {
+        // A stored session that is not the held one (a restore still in flight, a kept blob) is revoked too, and its
+        // outcome counts: a token deleted with no confirmed revoke is an incomplete sign-out (decision, #262).
+        const other =
           previous !== null &&
-          (dropped === null || !previous.token.equals(dropped.token))
-        ) {
-          this.revokeStored(previous);
-        }
-        return cleared;
+          (dropped === null || !previous.token.equals(dropped.token));
+        const otherRevoked = other
+          ? await revokeStoredSession(this.server, previous)
+          : true;
+        return cleared && otherRevoked;
       });
     const revoking =
       dropped === null

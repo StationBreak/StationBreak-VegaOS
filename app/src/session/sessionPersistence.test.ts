@@ -460,6 +460,32 @@ describe("sign-out", () => {
     expect(store.snapshot().has(KEY)).toBe(false);
     expect(next.revoke).toHaveBeenCalledTimes(1);
   });
+
+  // The stored session was not the held one (a sign-out during a restore): its token is deleted too, and its revoke counts.
+  it.each([
+    ["confirmed", () => ok(undefined), "complete"],
+    ["refused", () => failure(timeout), "incomplete"],
+  ] as const)(
+    "a sign-out that removes a stored session it did not hold says %s when that session's revoke was %s",
+    async (_name, answer, expected) => {
+      const { store, session } = await storedByEarlierLaunch();
+      const next = launch(store);
+      next.resume.mockImplementation(async () => ok(session));
+      next.revoke.mockResolvedValue(answer());
+      // Nothing held (the restore has not run): the stored session is "previous", revoked by the sign-out itself.
+      expect(await next.service.signOut()).toBe(expected);
+      expect(store.snapshot().has(KEY)).toBe(false);
+      expect(next.revoke).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("a stored session whose server cannot be resumed is an incomplete sign-out", async () => {
+    const { store } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.resume.mockResolvedValue(failure(timeout));
+    expect(await next.service.signOut()).toBe("incomplete");
+    expect(store.snapshot().has(KEY)).toBe(false);
+  });
 });
 
 describe("restore", () => {

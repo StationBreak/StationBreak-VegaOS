@@ -129,6 +129,7 @@ const REVIEWED: Record<string, string> = {
   '"restore", "thrown"': "fixed words",
   '"restore", outcome.kind.toLowerCase()':
     "a restore outcome kind (an enum of four fixed words)",
+  '"leftover:wiped-unrevoked"': "a fixed word",
   '"signout:incomplete"': "a fixed word",
   '"replace:incomplete"': "a fixed word",
 };
