@@ -418,3 +418,47 @@ test("a subpath may not carry a query, fragment, backslash, line separator or do
   }
   expect(failures).toEqual([]);
 });
+
+// The stored address is plain configuration (decision, #273): it can hold no credential. A host may not carry userinfo
+// (`user:pass@host`), and a subpath may not carry a query or fragment (`?api_key=...`), so neither can smuggle a secret in.
+test("a host may not carry userinfo, so no credential can ride in an address", () => {
+  const bad = [
+    "user:pass@a.example",
+    "user@a.example",
+    ":pass@a.example",
+    "a.example@b.example",
+    "user:pass@10.0.0.5",
+    "user:pass@[::1]",
+  ];
+  const failures: string[] = [];
+  for (const host of bad) {
+    try {
+      address("Https", host, 443);
+      failures.push(host);
+    } catch {
+      // refused
+    }
+  }
+  expect(failures).toEqual([]);
+});
+
+test("a subpath may not carry a token in a query or fragment", () => {
+  const bad = [
+    "/jf?api_key=abc",
+    "/jf?ApiKey=abc",
+    "/jf#api_key=abc",
+    "/jf/?api_key=abc",
+    "?api_key=abc",
+    "#t",
+  ];
+  const failures: string[] = [];
+  for (const subpath of bad) {
+    try {
+      address("Https", "media.example.com", 443, subpath);
+      failures.push(subpath);
+    } catch {
+      // refused
+    }
+  }
+  expect(failures).toEqual([]);
+});
