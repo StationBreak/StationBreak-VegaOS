@@ -1,5 +1,5 @@
 import type { Library, MediaServerError } from "@stationbreak/core";
-import { MAX_CHOSEN_LIBRARIES } from "./librarySelection";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   canFinish,
   tooManyTicked,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { normaliseId, type Library } from "@stationbreak/core";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import type { KeyValueStore } from "../storage/deviceStore";
 
 // The libraries the viewer chose, kept so the lineup is built from them (the Fire app keeps the same choice beside its server
@@ -12,14 +13,16 @@ import type { KeyValueStore } from "../storage/deviceStore";
 /** The key the selection is kept under (plain, no secret; pinned in `noStorage.test.ts` and `noCustomChannels.test.ts`). */
 export const LIBRARY_SELECTION_KEY = "stationbreak.libraries.v1";
 const VERSION = 1;
-/**
- * The most libraries one lineup is built from: the load's own cap (`MAX_LIBRARIES`), counted over the CHOSEN libraries, so a
- * server with more libraries than this still works when the viewer chooses up to this many. The picker will not offer Continue
- * above it, `save` refuses more, and a stored list longer than this is not one this version wrote.
- */
-export const MAX_CHOSEN_LIBRARIES = 100;
 const MAX_IDS = MAX_CHOSEN_LIBRARIES;
 const CANONICAL = /^[0-9a-f]{32}$/;
+
+/** What a lineup is built from: every library the server lists (demo and tests, on purpose), or exactly the chosen ones. */
+export type LibrarySelection =
+  | { readonly kind: "all" }
+  | { readonly kind: "chosen"; readonly ids: ReadonlySet<string> };
+
+/** Every library: the explicit spelling of "no selection" for callers that mean it. */
+export const ALL_LIBRARIES: LibrarySelection = { kind: "all" };
 
 /** What the picker starts with (the Fire app's `LibraryDefaults.ticked`): every library except home videos. */
 export function defaultSelection(

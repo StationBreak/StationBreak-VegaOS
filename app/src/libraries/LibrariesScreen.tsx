@@ -14,7 +14,7 @@ import type {
   ServerResult,
 } from "@stationbreak/core";
 import { errorText } from "../session/errorText";
-import { MAX_CHOSEN_LIBRARIES } from "./librarySelection";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   canFinish,
   PICKER_START,
@@ -120,7 +120,8 @@ export const LibrariesScreen = ({
     return () => {
       current = false;
     };
-    // One listing per attempt; the callbacks are the App's and read what they need when called.
+    // One listing per attempt. `list` and the callbacks are captured from the render that ran this effect; the App's own are
+    // stable in what they read (the held session), so an older capture is never stale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
 

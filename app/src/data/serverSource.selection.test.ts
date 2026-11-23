@@ -7,7 +7,12 @@ import {
   userId,
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
-import { ServerLineupSource } from "./serverSource";
+import { ALL_LIBRARIES } from "../libraries/librarySelection";
+import {
+  presentIds,
+  ServerLineupSource,
+  withPresentMembers,
+} from "./serverSource";
 import {
   FakeJellyfin,
   syntheticContent,
@@ -52,8 +57,7 @@ async function load(
   const result = await new ServerLineupSource(
     server,
     resumed.value,
-    undefined,
-    selection,
+    selection === null ? ALL_LIBRARIES : { kind: "chosen", ids: selection },
   ).load({ nowMs: NOW_MS, offsetMinutes: 0, clock: ticks() });
   if (result.kind !== "ok") throw new Error(result.error.kind);
   return { run: result.value, fake };
@@ -210,5 +214,45 @@ describe("collections under a stored selection", () => {
     expect(unchosen.run.counts.collections).toBe(0);
     expect(names(unchosen.run)).not.toContain("Series Box");
     expect((await load(null, withSeriesBox)).run.counts.collections).toBe(1);
+  });
+});
+
+// What is handed to the planner: only members of what was fetched from the chosen libraries. (The starter catalog never names a
+// channel after a collection, so no channel-level positive control exists; these assert the members themselves, and
+// `counts.collections` above is the control that a collection IS kept when it has a member in a chosen library.)
+describe("presentIds and withPresentMembers", () => {
+  const id = (n: number) => n.toString(16).padStart(32, "0");
+  const content = [
+    {
+      library: { id: id(1), name: "L", kind: "Movies" },
+      items: [
+        { id: id(10), seasonId: null },
+        { id: id(11), seasonId: id(50) },
+      ],
+      series: [{ id: id(60) }],
+    },
+  ] as never;
+  const members = (...ns: number[]) =>
+    ns.map((n) => ({ id: id(n), kind: "Movie" })) as never;
+
+  it("is the items, their seasons and their series: nothing else", () => {
+    expect(presentIds(content)).toEqual(
+      new Set([id(10), id(11), id(50), id(60)]),
+    );
+  });
+
+  it("keeps ONLY the members that are present, and drops a collection left with none", () => {
+    const kept = withPresentMembers(
+      [
+        {
+          info: { id: id(90), name: "Mixed" },
+          members: members(10, 99, 60, 98),
+        },
+        { info: { id: id(91), name: "Hidden" }, members: members(98, 99) },
+      ] as never,
+      presentIds(content),
+    );
+    expect(kept).toHaveLength(1);
+    expect(kept[0].members.map((m) => m.id)).toEqual([id(10), id(60)]);
   });
 });

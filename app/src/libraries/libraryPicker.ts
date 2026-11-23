@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { Library, MediaServerError } from "@stationbreak/core";
-import { defaultSelection, MAX_CHOSEN_LIBRARIES } from "./librarySelection";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
+import { defaultSelection } from "./librarySelection";
 
 // The library picker's state machine (the Fire app's `LibrariesViewModel`, `LibrariesPhase`), apart from React so it can be
 // tested without a renderer. Names and ticks only: no address, token or user.

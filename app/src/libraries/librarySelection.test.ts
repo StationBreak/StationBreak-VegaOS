@@ -5,9 +5,9 @@ import {
   defaultSelection,
   LIBRARY_SELECTION_KEY,
   LibrarySelectionSetting,
-  MAX_CHOSEN_LIBRARIES,
   UNREADABLE,
 } from "./librarySelection";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
 
 const SERVER = "5".repeat(32);
 const USER = "7".repeat(32);

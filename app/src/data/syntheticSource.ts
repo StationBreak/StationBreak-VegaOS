@@ -22,6 +22,8 @@ export class SyntheticLineupSource implements LineupSource {
         nowMs: args.nowMs,
         counts: {
           libraries: 1,
+          listedLibraries: 1,
+          selectionEmpty: false,
           fetched: run.librarySize,
           items: run.itemCount,
           series: 0,

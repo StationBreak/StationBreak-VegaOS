@@ -20,9 +20,9 @@ export interface LoadProgress {
 export interface LoadCounts {
   readonly libraries: number;
   /** A selection was stored and none of its libraries is on the server any more: nothing was loaded (the screen says so). */
-  readonly selectionEmpty?: boolean;
+  readonly selectionEmpty: boolean;
   /** How many libraries the server listed (before a stored selection narrowed them): 0 is a server with none. */
-  readonly listedLibraries?: number;
+  readonly listedLibraries: number;
   /** Items the server sent (movies, episodes and any other video kind). */
   readonly fetched: number;
   /** Items the snapshot holds: movies and episodes with a runtime and a creation time. */

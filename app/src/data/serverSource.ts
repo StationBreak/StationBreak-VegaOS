@@ -20,9 +20,10 @@ import type {
   LoadProgress,
 } from "./lineupSource";
 import type { ViewerChoices } from "../channels/viewerChoices";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   chosenLibraries,
-  MAX_CHOSEN_LIBRARIES,
+  type LibrarySelection,
 } from "../libraries/librarySelection";
 import { planAndBuild } from "./plan";
 import {
@@ -143,7 +144,9 @@ const paint = (): Promise<void> =>
  * Every id a collection member can be, among the CHOSEN libraries' content: the items (movies, episodes), their series, and the
  * seasons their episodes sit in. A box set may hold a whole series or a season, so series and season ids count as present.
  */
-function presentIds(content: readonly LibraryContent[]): ReadonlySet<string> {
+export function presentIds(
+  content: readonly LibraryContent[],
+): ReadonlySet<string> {
   const present = new Set<string>();
   for (const c of content) {
     for (const item of c.items) {
@@ -156,7 +159,7 @@ function presentIds(content: readonly LibraryContent[]): ReadonlySet<string> {
 }
 
 /** The collections with only their members that are in `present`; a collection left with none is dropped. */
-function withPresentMembers(
+export function withPresentMembers(
   collections: readonly CollectionContent[],
   present: ReadonlySet<string>,
 ): readonly CollectionContent[] {
@@ -181,17 +184,17 @@ export class ServerLineupSource implements LineupSource {
   constructor(
     private readonly server: MediaServer,
     session: Session,
+    /**
+     * What to build the lineup from, REQUIRED and explicit: `{ kind: "all" }` loads every library the server lists (the demo and
+     * test callers say so on purpose), `{ kind: "chosen", ids }` loads the viewer's choice (`libraries/librarySelection.ts`). A
+     * choice can only NARROW what loads: it is intersected with what the server lists now, an id the server no longer has is
+     * ignored, and when none is left NOTHING loads (an empty lineup, flagged `selectionEmpty`), never everything.
+     */
+    private readonly selection: LibrarySelection,
     private readonly readChoices?: (
       server: string,
       user: string,
     ) => Promise<ViewerChoices>,
-    /**
-     * The library ids the viewer chose (`libraries/librarySelection.ts`), or null for no selection (everything listed loads: the
-     * demo and test paths). A selection can only NARROW what loads: it is intersected with what the server lists now, an id the
-     * server no longer has is ignored, and when none is left NOTHING loads (an empty lineup, flagged `selectionEmpty`), never
-     * everything.
-     */
-    private readonly selection: ReadonlySet<string> | null = null,
   ) {
     this.session = session;
   }
@@ -222,12 +225,13 @@ export class ServerLineupSource implements LineupSource {
     if (!live()) return CANCELLED;
     if (libraries.kind === "failure") return libraries;
     const chosen =
-      this.selection === null
+      this.selection.kind === "all"
         ? libraries.value
-        : chosenLibraries(libraries.value, this.selection);
+        : chosenLibraries(libraries.value, this.selection.ids);
     // The cap is on what is LOADED: a server with more libraries still works when the viewer chose up to the cap.
     if (chosen.length > MAX_LIBRARIES) return TOO_BIG;
-    const selectionEmpty = this.selection !== null && chosen.length === 0;
+    const selectionEmpty =
+      this.selection.kind === "chosen" && chosen.length === 0;
     progress.libraries = chosen.length;
 
     const content: LibraryContent[] = [];
@@ -294,11 +298,13 @@ export class ServerLineupSource implements LineupSource {
     const listed = selectionEmpty
       ? []
       : await this.collections(progress, report, live, budget);
-    // With a selection, a collection is a collection OF THE CHOSEN LIBRARIES: only members that are in the snapshot count, and
-    // one left with none is dropped, so a box set that sits in an unchosen library neither makes a channel nor lends its name
-    // to one. (The server lists boxsets across the whole library tree; the engine is given only what it can play.)
+    // With a selection, a collection is a collection OF THE CHOSEN LIBRARIES: only members among what was just fetched from them
+    // (`presentIds`, not the built snapshot) count, and one left with none is dropped, so a box set that sits in an unchosen library
+    // makes no collection and lends its name to nothing. (The server lists boxsets across the whole library tree. The engine
+    // matches a collection's members against the pool's items, so an unknown member id never selects anything; what the filter
+    // really keeps out is the collection itself and its NAME.)
     const collections =
-      listed === null || this.selection === null
+      listed === null || this.selection.kind === "all"
         ? listed
         : withPresentMembers(listed, presentIds(content));
     if (!live()) return CANCELLED;

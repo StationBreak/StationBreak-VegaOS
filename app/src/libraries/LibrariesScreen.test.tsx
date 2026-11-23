@@ -11,6 +11,7 @@ import type {
   MediaServerError,
   ServerResult,
 } from "@stationbreak/core";
+import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
 
 const A = "a".repeat(32);
@@ -239,7 +240,7 @@ describe("the library picker screen", () => {
   });
 
   it("more than the cap ticked: the line says to choose fewer, and Continue does nothing", async () => {
-    const many = Array.from({ length: 101 }, (_, i) =>
+    const many = Array.from({ length: MAX_CHOSEN_LIBRARIES + 1 }, (_, i) =>
       lib(i.toString(16).padStart(32, "0"), `Library ${i}`, "Movies"),
     );
     const save = jest.fn(() => Promise.resolve(true));
@@ -253,7 +254,7 @@ describe("the library picker screen", () => {
     await act(async () => {
       (rows(tree)[0].props.onPress as () => void)();
     });
-    expect(text(tree)).not.toContain("Choose no more than 100");
+    expect(text(tree)).not.toContain("Choose no more than");
     await press(tree, "Continue");
     expect(save).toHaveBeenCalledTimes(1);
   });

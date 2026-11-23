@@ -1,3 +1,4 @@
+import { ALL_LIBRARIES } from "../libraries/librarySelection";
 import {
   AccessToken,
   clientIdentity,
@@ -175,9 +176,11 @@ describe("the library walk is capped", () => {
   it("fails with a fixed error on endless full pages, and stops asking", async () => {
     // Every page is full of new ids and the total says there is more, for ever.
     const { server, calls } = scripted({ total: null });
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     expect(result).toEqual({
       kind: "failure",
       error: { kind: "ServerError", causes: [] },
@@ -189,9 +192,11 @@ describe("the library walk is capped", () => {
 
   it("fails at once on an enormous total, after one page", async () => {
     const { server, calls } = scripted({ total: 2_000_000_000 });
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     expect(result).toMatchObject({
       kind: "failure",
       error: { kind: "ServerError" },
@@ -209,9 +214,11 @@ describe("the library walk is capped", () => {
               movie(start + i + 1),
             ),
     });
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(result.value.counts.fetched).toBe(250);
     // 200 rows, 50 rows, then the empty page that ends it.
@@ -225,9 +232,11 @@ describe("the library walk is capped", () => {
       items: (_start, limit) =>
         Array.from({ length: limit }, (_, i) => movie(i + 1)),
     });
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(calls.items).toBe(2);
     expect(result.value.counts.fetched).toBe(200);
@@ -239,9 +248,11 @@ describe("the library walk is capped", () => {
         library(i + 1),
       ),
     });
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     expect(result).toMatchObject({
       kind: "failure",
       error: { kind: "ServerError" },
@@ -255,24 +266,20 @@ describe("the library walk is capped", () => {
     );
     const { server, calls } = scripted({ libraries: libs });
     const chosen = new Set([libs[0].id, libs[1].id] as string[]);
-    const result = await new ServerLineupSource(
-      server,
-      await session(),
-      undefined,
-      chosen,
-    ).load(args());
+    const result = await new ServerLineupSource(server, await session(), {
+      kind: "chosen",
+      ids: chosen,
+    }).load(args());
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(result.value.counts.libraries).toBe(2);
     expect(result.value.counts.listedLibraries).toBe(MAX_LIBRARIES + 50);
     expect(calls.items).toBe(2);
     // Choosing more than the cap is still refused, before reading any.
     const tooMany = new Set(libs.map((l) => l.id as string));
-    const refused = await new ServerLineupSource(
-      server,
-      await session(),
-      undefined,
-      tooMany,
-    ).load(args());
+    const refused = await new ServerLineupSource(server, await session(), {
+      kind: "chosen",
+      ids: tooMany,
+    }).load(args());
     expect(refused).toMatchObject({
       kind: "failure",
       error: { kind: "ServerError" },
@@ -285,9 +292,11 @@ describe("the library walk is capped", () => {
       collections: (start) =>
         Array.from({ length: 200 }, (_, i) => id(start + i + 1_000_000)),
     });
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(result.value.counts.collectionsSynced).toBe(false);
     expect(result.value.counts.collections).toBe(0);
@@ -322,9 +331,11 @@ describe("the whole load is budgeted, not just each walk", () => {
         ),
     });
     expect(5 * per).toBeGreaterThan(MAX_SERIES_TOTAL);
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     expect(result).toEqual({
       kind: "failure",
       error: { kind: "ServerError", causes: [] },
@@ -347,9 +358,11 @@ describe("the whole load is budgeted, not just each walk", () => {
 
   it("fails after the request budget, however well each walk ends", async () => {
     const { server, calls } = slow();
-    const result = await new ServerLineupSource(server, await session()).load(
-      args(),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
     expect(result).toEqual({
       kind: "failure",
       error: { kind: "ServerError", causes: [] },
@@ -361,7 +374,11 @@ describe("the whole load is budgeted, not just each walk", () => {
   it("fails once the load has run past its time, with the clock the caller gave", async () => {
     const { server, calls } = slow();
     let now = 0;
-    const result = await new ServerLineupSource(server, await session()).load({
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load({
       ...args(),
       // Each look at the clock is a minute later.
       clock: () => (now += 60_000),
@@ -392,7 +409,11 @@ describe("a load that is walked away from", () => {
       current = false;
       return original(...a);
     };
-    const source = new ServerLineupSource(server, await session());
+    const source = new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    );
     const result = await source.load(args({ isCurrent: () => current }));
     expect(result.kind).toBe("failure");
     expect(calls.items).toBe(1);
@@ -405,9 +426,11 @@ describe("a load that is walked away from", () => {
 
   it("sends nothing at all when already cancelled", async () => {
     const { server, calls } = scripted({});
-    const result = await new ServerLineupSource(server, await session()).load(
-      args({ isCurrent: () => false }),
-    );
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args({ isCurrent: () => false }));
     expect(result.kind).toBe("failure");
     expect(calls.all).toBe(0);
   });

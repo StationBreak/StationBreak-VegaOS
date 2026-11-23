@@ -329,11 +329,11 @@ export const App = () => {
     new ServerLineupSource(
       service.server,
       session,
+      { kind: "chosen", ids: chosen },
       (server, user) =>
         readForPlan(() =>
           planChoices(server, user, CHOICES_STORE, () => !hasDeviceStore()),
         ),
-      chosen,
     );
   // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
   const beginWith = (
@@ -396,10 +396,11 @@ export const App = () => {
           return;
         }
         trace("load:done", undefined, result.value.channels.length);
-        // A stored selection with none of its libraries left on the server loads nothing: say so, never show an empty guide
-        // as if it were the lineup.
+        // A stored selection with none of its libraries left on the server loads nothing, and a server that lists no library at
+        // all has nothing to build from (whatever was asked): say so, never show an empty guide as if it were the lineup.
         if (
-          result.value.counts.selectionEmpty === true &&
+          (result.value.counts.selectionEmpty ||
+            result.value.counts.listedLibraries === 0) &&
           session !== undefined
         ) {
           setScreen({

@@ -1,3 +1,4 @@
+import { ALL_LIBRARIES } from "../libraries/librarySelection";
 import {
   AccessToken,
   serverAddress,
@@ -41,7 +42,7 @@ async function signedIn(fake: FakeJellyfin) {
     ),
   );
   if (resumed.kind !== "ok") throw new Error("setup");
-  return new ServerLineupSource(server, resumed.value);
+  return new ServerLineupSource(server, resumed.value, ALL_LIBRARIES);
 }
 
 describe("ServerLineupSource", () => {

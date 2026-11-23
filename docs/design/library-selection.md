@@ -20,7 +20,7 @@ the pinned reference `94c4c413`:
   continue.". Defaults: every library ticked except Home videos. An empty choice is never stored.
 - **What is stored:** `stationbreak.libraries.v1` in the plain key-value store: `{ v, server, user, ids }`. One selection is kept,
   for one server AND one user; it reads back only for that pair (anything else is no selection), is strictly decoded (exact keys,
-  canonical 32-hex ids, at most 200, never empty) and fails closed. No secret, never logged.
+  canonical 32-hex ids, at most `MAX_CHOSEN_LIBRARIES` (100, `app/src/limits.ts`), never empty) and fails closed. No secret, never logged.
 - **How it feeds the lineup:** `ServerLineupSource` intersects the stored ids with what the server lists now. It can only NARROW
   what loads: an id the server no longer has is ignored, an id that was never listed never widens it. When none of the chosen
   libraries is left, NOTHING is read (not even the collections): an empty lineup flagged `selectionEmpty`, and the App shows "None
@@ -33,14 +33,24 @@ the pinned reference `94c4c413`:
   works when the viewer chooses up to 100; the picker will not offer Continue above 100 (a line says so), `save` refuses more,
   and the decoder rejects a stored list longer. (Fire does not cap what it lists or loads.)
 - **Collections under a selection:** the server lists box sets across the whole library tree, so with a selection only a
-  collection's members that are among the chosen libraries' content (items, their series and their seasons) are given to the planner, and a collection left with none is dropped: a box set
-  in an unchosen library makes no channel and lends no name (tested). Without a selection nothing is filtered.
+  collection's members that are among what was fetched from the chosen libraries (items, their series and their seasons) are given
+  to the planner, and a collection left with none is dropped. (The engine matches a collection's members against the pool's items, so an unknown
+  member id never selects anything: what the filter keeps out is the collection and its NAME.) A box set in an unchosen library
+  makes no collection and lends no name (tested). Without a selection nothing is filtered.
 - **A store that fails to READ the choice** (as opposed to nothing stored) shows "Couldn't read your saved libraries on this TV"
   with Retry and Back, never the picker with wide defaults, which would overwrite a narrower choice on Continue. A device with
   no store at all (every call fails) shows the picker each launch, and Continue applies the choice to that run. With a store whose SAVE fails, the picker stays on "Couldn't save your choice on this TV" and Continue tries again: nothing is applied until it is stored. A read that REJECTS is treated as a failed read.
 - **A listing with no library at all** says "This server has no libraries StationBreak can use…" (Fire's line), apart from "None
   of the libraries you chose are on this server any more."
 - **A refused session at the listing** (`SessionExpired`, `ServerMismatch`) signs out and opens sign-in with Fire's one line why; a load that says `ServerMismatch` signs out the same way as `SessionExpired`.
+
+## The stored format
+
+`stationbreak.libraries.v1` is `{ v: 1, server, user, ids }` read by an exact-keys decoder: any other shape, version or length is
+no selection. The planned "Use my collections" field forces a `v2`; a v1 reader treats a v2 record as no selection (the picker
+again, whose Continue overwrites it). The storage is ONE slot: a choice for another user or server replaces the first, so switching
+user means choosing again. The same plain-setting pattern (version, exact keys, fail closed, never throws) now exists three times
+(device id, server address, library selection): a fourth copy should become a shared helper.
 
 ## Collections today (nothing silently changes)
 

@@ -71,11 +71,10 @@ jest.mock("./data", () => {
       constructor(
         _server: unknown,
         mockSession: unknown,
-        _readChoices: unknown,
-        chosen: unknown,
+        selection: { kind: string; ids?: unknown },
       ) {
         this.mockSession = mockSession;
-        this.mockChosen = chosen;
+        this.mockChosen = selection.kind === "chosen" ? selection.ids : null;
       }
       load() {
         return new Promise((resolve) => {
@@ -120,7 +119,7 @@ const mockLibraries: {
 jest.mock("./libraries", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
-    UNREADABLE: "unreadable",
+    UNREADABLE: jest.requireActual("./libraries/librarySelection").UNREADABLE,
     LibrariesScreen: (props: typeof mockLibraries.props) => {
       mockLibraries.count++;
       mockLibraries.props = props;
@@ -477,6 +476,9 @@ describe("App launch", () => {
       const ids = new Set(["b".repeat(32)]);
       await mockLibraries.props.save?.(ids);
       expect(mockSelection.save).toHaveBeenCalledTimes(1);
+      // For THIS server and THIS user (the session's own ids), and exactly the ids that were ticked.
+      expect(mockSelection.save.mock.calls[0][0]).toBe("5".repeat(32));
+      expect(mockSelection.save.mock.calls[0][1]).toBe("7".repeat(32));
       expect(mockSelection.save.mock.calls[0][2]).toBe(ids);
       act(() => tree.unmount());
     });
@@ -602,6 +604,26 @@ describe("App launch", () => {
         });
       });
       expect(mockService.signOut).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("a server that lists no library at all gets the no-libraries line whatever was asked (no selection flagged)", async () => {
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: false, listedLibraries: 0 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      expect(texts(tree)).toContain(
+        "This server has no libraries StationBreak can use. Add a movie or TV library in Synthetic, then choose Retry.",
+      );
       act(() => tree.unmount());
     });
 
