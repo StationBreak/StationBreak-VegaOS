@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { channelId } from "../../../model/channelId";
-import { ratingRank } from "../../../rules/rating";
 import { rules, sourceGenre } from "../../../testing/curationFixtures";
-import { Ceilings } from "../channelDays";
+import { Ceilings, KIDS_MAX_RATING } from "../channelDays";
 import { isKidChannel, isKidRecipe, policyOfRecipe } from "../kidStatus";
 import {
   createLineupChannel,
@@ -106,17 +105,29 @@ describe("the kid model", () => {
     expect(isKidChannel(odds)).toBe(true);
   });
 
-  it("every ever-kid-safe key's channel is held to PG at any number, and a kid channel never exceeds it", () => {
+  it("every ever-kid-safe key's channel is held to PG at any number", () => {
     const ceilings = new Ceilings(StarterCatalog);
     for (const key of ever) {
-      const channel = starterChannel(key, 650);
-      const ceiling = ceilings.of(channel);
-      expect({
+      const ceiling = ceilings.of(starterChannel(key, 650));
+      expect({ key, ok: withinLimit(ceiling, KIDS_MAX_RATING) }).toEqual({
         key,
-        ok: ceiling !== null && withinLimit(ceiling, "PG"),
-      }).toEqual({ key, ok: true });
+        ok: true,
+      });
     }
-    expect(ratingRank("PG")).not.toBeNull();
+  });
+
+  it("every shipped kid channel, at its catalog number, is held to PG", () => {
+    const ceilings = new Ceilings(StarterCatalog);
+    const kidChannels = StarterCatalog.recipes
+      .map((r) => starterChannel(r.key, r.number))
+      .filter(isKidChannel);
+    expect(kidChannels.length).toBeGreaterThan(0);
+    for (const channel of kidChannels) {
+      expect({
+        id: channel.id.value,
+        ok: withinLimit(ceilings.of(channel), KIDS_MAX_RATING),
+      }).toEqual({ id: channel.id.value, ok: true });
+    }
   });
 });
 

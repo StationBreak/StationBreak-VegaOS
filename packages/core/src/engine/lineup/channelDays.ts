@@ -428,7 +428,7 @@ function lineupDayOf(settings: SchedulerSettings, atMs: bigint): LineupDay {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** The most a kids' channel may air: the Kids band's maximum. */
-const KIDS_MAX_RATING = "PG";
+export const KIDS_MAX_RATING = "PG";
 
 // A kid channel, or a Family channel that was kid-safe before catalog 8 (an ever-kid-safe key): held to PG always.
 //
