@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { SecretStore } from "@stationbreak/core";
+import type { CryptoFileSessionStore } from "./cryptoFileStore";
 import { decodeStoredSession } from "@stationbreak/core/src/model/storedSessionCodec";
 
 /**
@@ -29,7 +30,8 @@ export class CryptoFileLeftovers {
   private readonly read_ = new Set<string>();
 
   constructor(
-    private readonly store: SecretStore,
+    private readonly store: SecretStore &
+      Pick<CryptoFileSessionStore, "discard">,
     private readonly onOrphan: OrphanHook | null = null,
   ) {}
 
@@ -54,8 +56,8 @@ export class CryptoFileLeftovers {
     if (!this.read_.has(key)) {
       const found = await this.read(key);
       if (found === null) {
-        const gone = await this.delete(key);
-        return gone === "wiped" ? "unread" : "failed";
+        // Forced: the plain clear refuses to touch a slot it cannot read, and nothing can be revoked here.
+        return (await this.store.discard(key)) ? "unread" : "failed";
       }
       if (
         found.value !== null &&
