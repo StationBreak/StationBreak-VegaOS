@@ -3,6 +3,7 @@
 // Test helpers for the session wiring. Production wiring is `composition.ts` alone, and `composition.test.ts` checks
 // that it uses none of these.
 
+import type { RestoreResult } from "./sessionService";
 import {
   InMemoryDeviceIdStore,
   InMemorySecretStore,
@@ -23,4 +24,9 @@ export function inMemoryRepo(
   store: InMemorySecretStore = new InMemorySecretStore(),
 ): SessionRepository {
   return new SessionRepository(store, server);
+}
+
+/** The kind of a restore's result, so a test asserts exactly what a launch found (`held`, `signedOut`, `refused`, `unavailable`). */
+export function kindOf(result: RestoreResult): RestoreResult["kind"] {
+  return result.kind;
 }

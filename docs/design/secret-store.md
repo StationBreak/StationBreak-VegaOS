@@ -53,9 +53,9 @@ In production the module is absent, so the factory picks the fallback. That is t
   `StoredDeviceIdProvider` (core) takes a narrower, keyless port, `DeviceIdStore`, with `loadDeviceId()` and
   `saveDeviceId(id)`, declared in `ports/deviceId.ts`. Its method names differ, so a `SecretStore` never satisfies it.
   The core tests pass an in-memory `DeviceIdStore`. The app passes `deviceIdStore(DEVICE_STORE)`, which reads and
-  writes one key only, `stationbreak.device_id`. The ID comes from `crypto.getRandomValues` where the runtime has it.
-  Otherwise it is `Math.random`, as `randomUuid` already does; whether Hermes on a stick has it is device check 11. So
-  the sealed store holds one key, `session`. The device ID never waits on the
+  writes one key only, `stationbreak.device_id` (the plain device store holds other keys too: see "Keys in the device store" below). The ID comes from `crypto.getRandomValues` where the runtime has it.
+  Otherwise it is `Math.random`, as `randomUuid` already does; whether Hermes on a stick has it is device check 11. The
+  sealed store holds one key, `session`, and nothing else is sealed. The device ID never waits on the
   keystore, and a keystore fault never loses it. `memoryDeviceIds()` stops being the default of
   `createMediaServer`, whose `deviceIds` parameter becomes required.
 - **The session store** comes from `createSessionStore(nativeOrNull, kv)` in `app/src/keystore/index.ts`, one
@@ -210,6 +210,7 @@ is kept. (Release builds now carry token calls; see #46 in `docs/known-limitatio
   next launch may restore that session. A marker would need the same failed storage. Likewise, when a sign-in replaces
   a stored session of another token but cannot remove its blob, the trace says `replace:incomplete`; that session is
   revoked if its server can be reached; otherwise the next launch may restore it (accepted residual).
+
 - **`close()`** (unmount) drops the in-memory session and moves the attempt on. It revokes
   only an **unsaved** session; a saved one stays for the next launch. If its save is still pending, the decision
   waits for that save's outcome. The guard turns false at the drop, so either the blob was already written (no
@@ -296,8 +297,8 @@ nothing**: fail closed, as designed. The crypto-file backend is not tried instea
 not "the keystore cannot be used". (The ports of the crypto-file backend are looked for only when a decision needs them, at
 most once; a probe that fails never loads keplercrypto.)
 
-**OWNER DECISION NEEDED (not accepted): the policy trade-off.** A keystore that is *unavailable* now gets this backend, whose
-key sits beside the blob; a keystore that is present but *refused* (a software level while `ACCEPT_SOFTWARE_KEYSTORE` is
+**OWNER DECISION NEEDED (not accepted): the policy trade-off.** A keystore that is _unavailable_ now gets this backend, whose
+key sits beside the blob; a keystore that is present but _refused_ (a software level while `ACCEPT_SOFTWARE_KEYSTORE` is
 false, an unknown level, another contract version) keeps the session in memory only, which is stricter. A stick whose keystore
 is software-only therefore stores nothing, while a stick with none stores a session with its key beside it. Routing the
 refused cases to this backend as well would be simpler (it would remove the leftovers handling in `FallbackSessionStore`) and
@@ -320,7 +321,8 @@ one this process holds (it loaded or saved it) is live and is **never** revoked 
 was handed back is revoked by the repository as the previous session (it restores it, or revokes it when a new sign-in
 replaces it). A record that cannot be read is neither revoked nor deleted: it stays for the next launch. The repository runs
 every store call on one chain, so these calls never interleave.
-- *The keystore's store* (`NativeStore`): `load` reads the leftover whatever the keystore answered. If the keystore had
+
+- _The keystore's store_ (`NativeStore`): `load` reads the leftover whatever the keystore answered. If the keystore had
   nothing, a leftover session is handed back, moved into the keystore, and deleted. If the keystore's own load **failed**
   (a timeout, say), the leftover is still handed back (not moved: the keystore's state is unknown), so a later save deletes it
   after the repository has revoked it. If the keystore **holds a different session** (reachable: the leftover was unreadable,
@@ -328,7 +330,7 @@ every store call on one chain, so these calls never interleave.
   (a move that left its copy) is just deleted. `save` and `clear` delete a leftover this process has read; one it has not read
   is **read first** (nothing: deleted; a session: revoked, then deleted; unreadable: left, and a `clear` is then a **failed
   clear**, which the app reports as `signout:incomplete`; a sign-out still revokes the held session and drops it from memory).
-- *The store that keeps nothing* (`FallbackSessionStore`, a keystore that is present but refused: another contract, a software
+- _The store that keeps nothing_ (`FallbackSessionStore`, a keystore that is present but refused: another contract, a software
   or unknown level): `load` hands the session back and does **not** delete it (a TV app killed before the repository has revoked
   it leaves it for the next launch); the `save` or `clear` that follows deletes it, with the same read-first rule. So
   launch 1 unavailable, launch 2 refused, a sign-out there, launch 3 unavailable again does **not** bring the session back.
@@ -361,11 +363,11 @@ package `react-native-tscodegen-types` from pulling a nested React Native 0.60 t
 - **Record:** one small JSON text per slot, exactly `{v, n, k, b}`: format version, sequence number, the key (base64) and
   the blob (base64). Strictly parsed: any other shape is corrupt.
 - **Files:** `/data/stationbreak.secret.<hash>.a` and `.b`. The File System API has **no rename**, so "write a temp file and
-  rename it" is not available. The equivalent is two slots: a save writes the slot that does *not* hold the current record,
+  rename it" is not available. The equivalent is two slots: a save writes the slot that does _not_ hold the current record,
   **reads it back and compares**, and only then removes the old one, so a whole record exists at every moment; a load takes
   the whole record with the higher sequence number. A slot that does not parse or does not authenticate (a torn write, a
   flipped byte, a wrong key name) is **wiped**; with no whole record left the result is signed out. A slot the platform cannot
-  *read* decides nothing (nothing is wiped, the call fails). Clearing removes both slots (the key goes with them); a file that
+  _read_ decides nothing (nothing is wiped, the call fails). Clearing removes both slots (the key goes with them); a file that
   will not go is overwritten with nothing a record can be read from, then removed, and if even that fails the clear fails.
 - **Also:** when this backend holds the session, an explicit save or clear removes the blob an earlier launch's native
   keystore may have left in the key-value store (it needs no key), so an older session cannot come back; a `clear` whose
@@ -377,15 +379,16 @@ package `react-native-tscodegen-types` from pulling a nested React Native 0.60 t
 
 **Threat model, honestly.** The key lives next to the blob in the same app-private folder. This is **obfuscation against
 casual reads, not a hardware-backed store**.
-- *Protects against:* the token appearing in plain text in a copied file, a backup, a support bundle or a log; another app
+
+- _Protects against:_ the token appearing in plain text in a copied file, a backup, a support bundle or a log; another app
   (the folder is not shared between apps); a torn or damaged file being trusted (the tag fails and the record is wiped);
   a stale record coming back (the sequence and the explicit wipe).
-- *Does not protect against:* anyone who can read the app's `/data` folder reads both the key and the blob and can open the
+- _Does not protect against:_ anyone who can read the app's `/data` folder reads both the key and the blob and can open the
   token (a rooted device, a physical dump, a debugger on a debuggable build). It adds nothing against an attacker with
   that access. There is no hardware root, no non-exportable key and no per-boot secret.
-- *Not protected:* replay of an older record (accepted, as in §3: `resume` rejects a revoked token); the sequence number is
+- _Not protected:_ replay of an older record (accepted, as in §3: `resume` rejects a revoked token); the sequence number is
   not authenticated (the key and blob sit together, so an attacker who can write the folder can write a record).
-- *The token itself* is a Jellyfin access token: it can be revoked on the server, which is what a sign-out does.
+- _The token itself_ is a Jellyfin access token: it can be revoked on the server, which is what a sign-out does.
 - **Known gaps** (a session deleted without a revoke): (1) when this backend holds the session, a save or clear **deletes the
   legacy keystore blob** an earlier launch left in the key-value store **without reading or revoking it** (it needs the
   keystore's key; the store that keeps nothing always did the same); (4) a record damaged beyond parsing or authentication is
@@ -394,7 +397,7 @@ casual reads, not a hardware-backed store**.
   administrator removes it; (3) a leftover that can never be read (a file the file system will not return) is never deleted
   or revoked, and every sign-out then reports incomplete for good. No escape for either is built. A token is
   admin-revocable on the server in every case.
-- *Residuals:* `writeStringToFile` is not documented to truncate an existing file, so a slot is removed before it is
+- _Residuals:_ `writeStringToFile` is not documented to truncate an existing file, so a slot is removed before it is
   written; a platform that reports a remove it did not do would leave an old record (the load takes the higher sequence).
 
 **Device checks for this backend** are in one place, `docs/spikes/vega-device-checks.md` (the crypto-file session store):
@@ -432,13 +435,13 @@ never rethrows, logs or traces it. Plaintext vectors are zeroed in C++. Hermes s
 accepted. So are the copies the C++ cannot reach: those in the APMF marshalling and IPC buffers, and in `std::string`
 copies the runtime makes (small-string storage included).
 
-| Code          | Raised for                                                                                       | Effect                       |
-| ------------- | ------------------------------------------------------------------------------------------------ | ---------------------------- |
-| `unavailable` | `NotSupportedError`, `NoSuchKeystoreError` or `SecurityError` from the getter; a refused software level | fallback                     |
-| `keyMissing`  | `keystore::NoSuchKeyError` from `getKey`                                                         | delete the key and the blob  |
-| `keyInvalid`  | our C++ spec check (not an `ISymmetricKey`, not AES-256, exportable)                             | delete the key and the blob  |
-| `badTag`      | the type that `decrypt` throws on a tag failure. The IDL declares none, so it is empty until device check 3 | delete the blob              |
-| `failed`      | everything else, and a timeout                                                                   | delete nothing; not cached   |
+| Code          | Raised for                                                                                                  | Effect                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `unavailable` | `NotSupportedError`, `NoSuchKeystoreError` or `SecurityError` from the getter; a refused software level     | fallback                    |
+| `keyMissing`  | `keystore::NoSuchKeyError` from `getKey`                                                                    | delete the key and the blob |
+| `keyInvalid`  | our C++ spec check (not an `ISymmetricKey`, not AES-256, exportable)                                        | delete the key and the blob |
+| `badTag`      | the type that `decrypt` throws on a tag failure. The IDL declares none, so it is empty until device check 3 | delete the blob             |
+| `failed`      | everything else, and a timeout                                                                              | delete nothing; not cached  |
 
 **Packaging** (recorded now, built in PR B):
 
@@ -628,3 +631,47 @@ was revoked as `previous` when a sign-in replaced it (so the server refuses it a
 A record that parses but cannot be opened (the store's load fails and the repository knows nothing of it) is wiped by a sign-out,
 but nothing could revoke its token, so `SessionRepository.clear()` reports `cleared: false` (incomplete) that once; the next
 sign-out finds the store empty and is complete. A clear that can revoke the session it knows is complete.
+
+## Persistent login: launch routing (checklist 2)
+
+A launch asks `SessionService.restore()`, which answers (the Fire app's `LaunchRouter`, `RestoreOutcome`):
+
+| Result               | Meaning                                                                                                 | Screen                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `held`               | the stored session is confirmed (probe, binding, `Users/Me`) and held                                   | the lineup loads                                                                                      |
+| `signedOut`          | nothing stored, or a sign-in / demo data / sign-out came first                                          | sign-in, address filled in                                                                            |
+| `refused(error)`     | the server refused it (`SessionExpired`, `ServerMismatch`); the record and the proxy cookie are cleared | sign-in, address filled in, one line why (Fire's words)                                               |
+| `unavailable(error)` | the server could not be asked, the 20 s deadline passed, or the restore threw; the record is KEPT       | "Can't connect to your server" with Retry (asks again) and Change server (sign-in, address filled in) |
+
+The token goes only where the stored session's own address and server ID say (the client's binding): a probe that lands on
+another origin is `unavailable` and no token is sent. The server's address is a separate plain setting
+(`stationbreak.server.v1`, `session/serverSetting.ts`): scheme, host, port and subpath, no secret, never logged, written only
+after a sign-in succeeded (the address the probe landed on), kept through a sign-out and a refusal, replaced by the next
+sign-in. It only fills a text field: what is typed goes through the same probe, cleartext gate and origin check as any typed
+address, so an http address is remembered but the yes is asked again, and a setting that does not read back as a valid address
+is no address. It never makes a session storable: sessions over http are still not stored.
+
+A held restore is read-only: it writes no address. An install that has a stored session but no address (one that predates the setting) opens
+sign-in with an empty field until its next sign-in. A sign-in waits at most 2 s for the address write before holding its session,
+and an address may be written for a sign-in that is then superseded or cannot be held (the server accepted the credentials; no
+secret is involved).
+
+## Keys in the device store (plain `DEVICE_STORE`)
+
+Pinned by `noStorage.test.ts` and `noCustomChannels.test.ts`; a new key is a deliberate change.
+
+| Key                          | Holds                                                                                                                    | Secret?                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `stationbreak.device_id`     | the device id                                                                                                            | no (it names the device, ADR-0006) |
+| `stationbreak.secret.<hash>` | the sealed session blob, when the native keystore holds the session (the crypto-file backend writes files, not this key) | sealed                             |
+| `stationbreak.server.v1`     | the last signed-in server's address: scheme, host, port, subpath, `viaFallback`                                          | no secret; see the decision below  |
+| `stationbreak.channels.v1.…` | the viewer's channel choices                                                                                             | no                                 |
+| `stationbreak.tracks.v1.…`   | the viewer's audio, subtitle and version choices                                                                         | no                                 |
+
+**Decision note (pending Phil's confirmation): the server address is kept in the plain key-value store.** Fire keeps its
+server record in a plain settings file (`FileServerSettings`; "a pin is not a secret, so this lives in settings, not the secret
+store") and keeps it through a sign-out. Core's comment that the host is sensitive (`serverAddressToString` redacts it) is about
+logs and inspection, and `encodeStoredAddress` is documented "for the secure store only"; this setting reverses that for the
+address alone. It is reversible in one place: `app/src/composition.ts` builds it as `new ServerSetting(kv)`, and the setting needs only a
+`KeyValueStore`, so passing another store (or deleting the setting) moves or removes it. Keeping it in the secret store instead
+would need a second sealed key in the keystore and crypto-file stores, and gives no prefill on a refused-keystore device.

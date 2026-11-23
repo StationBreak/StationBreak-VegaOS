@@ -7,6 +7,7 @@ import {
   serverAddressesEqual,
   signInRequest,
   type MediaServer,
+  type MediaServerError,
   type MediaServerErrorKind,
   type ServerAddress,
   type Session,
@@ -20,6 +21,7 @@ import {
 } from "@stationbreak/jellyfin";
 import type { CookieJar } from "./cookieJar";
 import { errorText } from "./errorText";
+import type { ServerSetting } from "./serverSetting";
 import { revokeStoredSession } from "./revokeStored";
 import type { SessionHolder } from "./sessionHolder";
 
@@ -29,6 +31,17 @@ import type { SessionHolder } from "./sessionHolder";
  * is still held here.
  */
 export type SignOutResult = "complete" | "incomplete";
+
+/**
+ * What a launch's restore found (the Fire app's `RestoreOutcome`, `LaunchRouter`): the stored session is `held`; there was
+ * none (`signedOut`); the server `refused` it (the record is gone, the sign-in screen says why); or the server could not be
+ * asked (`unavailable`: the record is KEPT, the launch screen offers Retry). The restore deadline is `unavailable`.
+ */
+export type RestoreResult =
+  | { readonly kind: "held" }
+  | { readonly kind: "signedOut" }
+  | { readonly kind: "refused"; readonly error: MediaServerError }
+  | { readonly kind: "unavailable"; readonly error: MediaServerError };
 
 export interface SignInInput {
   /** What the user typed: a host, `host:port` or a full address. */
@@ -133,6 +146,8 @@ export interface QuickConnectRun {
   readonly finished: Promise<void>;
 }
 
+/** How long a sign-in waits for the server address to be written (a convenience) before holding its session regardless. */
+const REMEMBER_TIMEOUT_MS = 2_000;
 const ENTER_ADDRESS = "Enter the server address.";
 const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";
@@ -165,6 +180,8 @@ export class SessionService {
     null;
   private readonly restoreDeadlineMs: number;
   private readonly cookieJar: CookieJar | null;
+  private readonly serverSetting: ServerSetting | null;
+  private readonly rememberTimeoutMs: number;
 
   constructor(
     readonly server: MediaServer & SignInPolicy & SessionBindings,
@@ -174,8 +191,14 @@ export class SessionService {
       readonly restoreDeadlineMs?: number;
       /** Emptied on every sign-out (#52): a proxy's login cookie may sit in the platform's jar. */
       readonly cookieJar?: CookieJar;
+      /** Where the last signed-in server's address is kept (no secret), so sign-in opens with it filled in. */
+      readonly serverSetting?: ServerSetting;
+      /** The longest a sign-in waits for that address to be written before holding its session anyway (default 2 s). */
+      readonly rememberTimeoutMs?: number;
     } = {},
   ) {
+    this.serverSetting = options.serverSetting ?? null;
+    this.rememberTimeoutMs = options.rememberTimeoutMs ?? REMEMBER_TIMEOUT_MS;
     this.restoreDeadlineMs = options.restoreDeadlineMs ?? RESTORE_DEADLINE_MS;
     this.cookieJar = options.cookieJar ?? null;
   }
@@ -334,6 +357,14 @@ export class SessionService {
           case "Waiting":
             break;
           case "SignedIn":
+            // Before the session is held: the sign-in screen's address is read when the holder tells its subscribers.
+            if (this.isCurrent(attempt))
+              await this.rememberServer(state.session);
+            // A cancel (or leaving the screen) during that write: the session is not held, it is signed out.
+            if (cancelled) {
+              this.revokeQuietly(state.session);
+              return;
+            }
             if (!this.store(state.session, attempt)) {
               emit(
                 ended(
@@ -433,6 +464,9 @@ export class SessionService {
       if (signedIn.kind === "failure") {
         return failed(signedIn.error.kind, errorText(signedIn.error), address);
       }
+      // Before the session is held: the address is read when the holder tells its subscribers (the sign-in screen after a
+      // sign-out), so it must already be there.
+      if (this.isCurrent(attempt)) await this.rememberServer(signedIn.value);
       if (!this.store(signedIn.value, attempt)) {
         trace("signin:store", "refused");
         return this.isCurrent(attempt)
@@ -546,12 +580,15 @@ export class SessionService {
   }
 
   /**
-   * Restores the stored session at launch, if the server confirms it within the deadline: true when it is held (the
-   * holder's subscribers then start the load). Anything else is false and the caller shows sign-in: no session stored,
-   * an unreadable or refused one (cleared), the server not reachable (kept for the next launch), the deadline passed,
-   * or a sign-in, demo data, sign-out or close that came first. Never throws.
+   * Restores the stored session at launch, if the server confirms it within the deadline (the Fire app's launch routing, see
+   * [RestoreResult]): `held` when it is held (the holder's subscribers then start the load); `signedOut` when nothing was
+   * stored, or a sign-in, demo data, sign-out or close came first; `refused` when the server refused the stored session (it
+   * is cleared, and so is its proxy cookie); `unavailable` when the server could not be asked, the deadline passed, or
+   * something threw (the stored session is KEPT for the next launch, and the caller offers Retry). The session's token goes
+   * only where the stored session's own address and server ID say (the client's binding): never to another origin. Never
+   * throws.
    */
-  async restore(): Promise<boolean> {
+  async restore(): Promise<RestoreResult> {
     const attempt = ++this.attempt;
     const current = () => this.isCurrent(attempt);
     const restoring = this.repository.restore(current);
@@ -577,11 +614,11 @@ export class SessionService {
         () => undefined,
       );
       trace("restore", "deadline");
-      return false;
+      return { kind: "unavailable", error: { kind: "Timeout", causes: [] } };
     }
     if (outcome === "thrown") {
       trace("restore", "thrown");
-      return false;
+      return { kind: "unavailable", error: { kind: "Unknown", causes: [] } };
     }
     trace("restore", outcome.kind.toLowerCase());
     // The server refused the stored session, so it has ended without a sign-out: its proxy cookie goes too, unless a
@@ -589,14 +626,55 @@ export class SessionService {
     if (outcome.kind === "Rejected" && this.isCurrent(attempt)) {
       this.clearCookies().catch(() => undefined);
     }
-    if (outcome.kind !== "Restored") return false;
-    // A restored session is stored: it came from the store.
-    return this.holdRecorded(
-      outcome.session,
-      attempt,
-      "forget",
-      Promise.resolve(true),
-    );
+    switch (outcome.kind) {
+      case "Rejected":
+        return { kind: "refused", error: outcome.error };
+      case "Unavailable":
+        return { kind: "unavailable", error: outcome.error };
+      case "SignedOut":
+        return { kind: "signedOut" };
+      case "Restored": {
+        // A restored session is stored: it came from the store.
+        const held = this.holdRecorded(
+          outcome.session,
+          attempt,
+          "forget",
+          Promise.resolve(true),
+        );
+        if (!held) return { kind: "signedOut" };
+        return { kind: "held" };
+      }
+    }
+  }
+
+  /**
+   * The last signed-in server's address as text for the address field, or null. Never throws, never logged. An address that
+   * was reached by the http FALLBACK of a bare host is given WITHOUT its scheme, so the fallback (and with it the cleartext
+   * yes, even on a private host) is derived again when the text is probed: `http://host` typed out would drop it.
+   */
+  async storedAddress(): Promise<string | null> {
+    const address = (await this.serverSetting?.load()) ?? null;
+    if (address === null) return null;
+    const text = serverAddressBaseUrl(address);
+    return address.viaFallback ? text.replace(/^http:\/\//, "") : text;
+  }
+
+  /**
+   * Keeps the address `session` is for (what a probe landed on) so sign-in can open with it: no secret. Waits for the write,
+   * but at most `rememberTimeoutMs`: a stalled store never keeps an accepted sign-in from being held. Never rejects.
+   */
+  private async rememberServer(session: Session): Promise<void> {
+    const setting = this.serverSetting;
+    if (setting === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.rememberTimeoutMs);
+    });
+    try {
+      await Promise.race([setting.save(session.address), waited]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

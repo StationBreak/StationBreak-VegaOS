@@ -135,7 +135,11 @@ describe("no plaintext storage", () => {
     }
     const keys = new Set(kv.writes.map(([key]) => key));
     expect([...keys].sort()).toEqual(
-      [DEVICE_ID_STORAGE_KEY, SESSION_STORAGE_KEY].sort(),
+      [
+        DEVICE_ID_STORAGE_KEY,
+        SESSION_STORAGE_KEY,
+        "stationbreak.server.v1",
+      ].sort(),
     );
     for (const [key, value] of kv.writes) {
       expect({ key, token: holdsToken(value) }).toEqual({ key, token: false });
