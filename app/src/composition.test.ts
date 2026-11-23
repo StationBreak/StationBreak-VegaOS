@@ -86,7 +86,7 @@ describe("the composition root", () => {
       native: null,
       networking: null,
     });
-    await expect(service.signOut()).resolves.toBeUndefined();
+    await expect(service.signOut()).resolves.toBe("complete");
   });
 
   it("signing out clears the platform's cookie jar (#52)", async () => {

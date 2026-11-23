@@ -12,6 +12,7 @@ export {
   type SignInAvailability,
   type SignInInput,
   type SignInOutcome,
+  type SignOutResult,
 } from "./sessionService";
 export { createMediaServer, DEBUG_BUILD } from "./client";
 export {
