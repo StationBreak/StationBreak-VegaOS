@@ -53,3 +53,19 @@ opens the same screen with the address still filled in (as Fire does). Quick Con
 first and Quick Connect second, decided by Phil because the stick has no on-screen keyboard. The revert is the conditional
 `passwordFormShown` in `app/src/signin/attempt.ts` (make it return `input.passwordAvailable`, so the form is shown at once) plus
 moving the Sign in button above Quick Connect in `SignInScreen.tsx` (one block).
+
+## Quick Connect over plain http (security review of #276)
+
+- Before the viewer's yes only the credential-free probe goes out: no `QuickConnect/Enabled`, no `Initiate` (tested, over a
+  transport that records every request).
+- The question's button is the same button, relabelled. A press in the 750 ms after the question appears is ignored (a double
+  tap or a held key is not a yes); a press after it sends the yes. The same for "Sign in without encryption".
+- The yes is the screen's state, for one run: a run that used it ends, and the next press carries none. It is for one exact
+  address, the http-fallback flag included (`serverAddressesEqual` in the service, and again in the core gate's
+  `acknowledgementMatches`).
+- A "Quick Connect is turned off" answer over http opens the typed form, and the typed sign-in asks for its own yes: the earlier
+  yes was for Quick Connect (tested: no `AuthenticateByName` is sent).
+- A cancelled run cannot touch the run that replaced it: its late views are dropped, and `cancel()` stops it polling.
+- Nothing signs in with the typed form while it is hidden: no keyboard submit, no button, and `submit()` returns at once.
+- "Turned off" text: Fire's, which points to username and password, only when a typed sign-in is offered; otherwise "Quick
+  Connect is turned off on this server."

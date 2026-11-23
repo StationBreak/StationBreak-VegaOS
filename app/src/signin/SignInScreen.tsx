@@ -73,6 +73,13 @@ export interface SignInScreenProps {
   readonly notice?: string | null;
 }
 
+/**
+ * How long after the "not encrypted" question appears a press of the relabelled button is ignored. The button the viewer just
+ * pressed turns into "...without encryption" in the same place, so a remote double-tap or a key held down would give the yes
+ * before the notice could be read.
+ */
+export const YES_ARM_MS = 750;
+
 export const SignInScreen = ({
   onSignIn,
   onDemo,
@@ -89,7 +96,14 @@ export const SignInScreen = ({
   const [password, setPassword] = useState(preset?.password ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingYes | null>(null);
+  const [pending, setPendingState] = useState<PendingYes | null>(null);
+  // When the pending yes appeared: a press of the relabelled button before `YES_ARM_MS` has passed is not the viewer's yes.
+  const yesShownAt = useRef(0);
+  const setPending = (next: PendingYes | null) => {
+    if (next !== null) yesShownAt.current = Date.now();
+    setPendingState(next);
+  };
+  const yesStillArming = () => Date.now() - yesShownAt.current < YES_ARM_MS;
   const addressNow = useRef(address);
   addressNow.current = address;
   const mounted = useRef(true);
@@ -125,6 +139,7 @@ export const SignInScreen = ({
     if (quickRun.current !== null) return;
     // The yes, if one was asked for this very address text, goes with this attempt and is not kept.
     const sayYes = confirmationToSend(address, pending);
+    if (sayYes !== undefined && yesStillArming()) return;
     setError(null);
     // And no password confirmation stays armed beside it.
     setPending(null);
@@ -154,7 +169,9 @@ export const SignInScreen = ({
   };
 
   const submit = async () => {
-    if (busy) return;
+    // The typed form is folded away until asked for: nothing signs in with it while it is hidden.
+    if (busy || !formShown) return;
+    if (yes !== undefined && yesStillArming()) return;
     // One sign-in path at a time: a Quick Connect still waiting is stopped, not left polling.
     stopQuickConnect();
     // The password was dropped when the yes was asked for; it is typed again with the yes.

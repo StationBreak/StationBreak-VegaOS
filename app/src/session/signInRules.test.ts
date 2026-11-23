@@ -1,4 +1,4 @@
-import { InMemorySecretStore } from "@stationbreak/core";
+import { InMemorySecretStore, serverAddress } from "@stationbreak/core";
 import { ServerSetting } from "./serverSetting";
 import { inMemoryRepo, kindOf } from "./testing";
 import {
@@ -13,7 +13,9 @@ import { SessionService, type QuickConnectView } from "./sessionService";
 import {
   FakeJellyfin,
   SERVER_ID,
+  SYNTHETIC_PASSWORD,
   SYNTHETIC_TOKEN,
+  SYNTHETIC_USER,
   USER_ID,
 } from "../data/testing/fakeJellyfin";
 
@@ -274,6 +276,119 @@ describe("Quick Connect from the screen", () => {
     expect(fake.requests.map((r) => new URL(r.url).pathname)).toContain(
       "/Sessions/Logout",
     );
+  });
+
+  // The order of a Quick Connect over plain http (security review of #276): nothing but the credential-free probe goes out
+  // before the viewer's yes, and a "turned off" answer over http does not carry the yes on to the password.
+  it("over http, before the yes, nothing but the credential-free probe is sent: no Quick Connect call at all", async () => {
+    const fake = new QuickConnectFake();
+    const { service } = serviceFor(fake);
+    const views = await runQuickConnect(service, "http://media.example:8096");
+    expect(views[views.length - 1]).toMatchObject({
+      kind: "Ended",
+      needsCleartextConfirmation: true,
+    });
+    expect(fake.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/System/Info/Public",
+    ]);
+    expect(fake.requests.every((r) => r.body === null)).toBe(true);
+  });
+
+  it("a 'turned off' answer received over http after the yes does not carry the yes to the password: the typed sign-in asks for its own", async () => {
+    const fake = new QuickConnectFake();
+    fake.enabled = "false";
+    const { service, holder } = serviceFor(fake);
+    const asked = await runQuickConnect(service, "http://media.example:8096");
+    const yes = asked[asked.length - 1];
+    if (yes.kind !== "Ended" || yes.cleartext === undefined) {
+      throw new Error("no yes asked");
+    }
+    const views: QuickConnectView[] = [];
+    await service.quickConnect(
+      {
+        address: "http://media.example:8096",
+        cleartextConfirmation: yes.cleartext,
+      },
+      (v) => views.push(v),
+    ).finished;
+    expect(views[views.length - 1]).toMatchObject({
+      kind: "Ended",
+      disabled: true,
+    });
+    // The viewer now types a password: the earlier yes was for Quick Connect, and is gone.
+    const outcome = await service.signIn({
+      address: "http://media.example:8096",
+      username: SYNTHETIC_USER,
+      password: SYNTHETIC_PASSWORD,
+    });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw new Error("signed in without a yes");
+    expect(outcome.needsCleartextConfirmation).toBe(true);
+    expect(
+      fake.requests.filter(
+        (r) => new URL(r.url).pathname === "/Users/AuthenticateByName",
+      ),
+    ).toEqual([]);
+    expect(holder.current()).toBeNull();
+  });
+
+  it("the yes is for one exact address, the http fallback flag included: a yes for a typed http address is not honoured for the same host reached by fallback", async () => {
+    class HttpOnly extends QuickConnectFake {
+      override send(request: RawRequest): Promise<RawResponse> {
+        if (request.url.startsWith("https:")) {
+          this.requests.push(request);
+          return Promise.resolve({ kind: "failure", why: "refused" });
+        }
+        return super.send(request);
+      }
+    }
+    const fake = new HttpOnly();
+    const { service } = serviceFor(fake);
+    const views: QuickConnectView[] = [];
+    await service.quickConnect(
+      {
+        address: "media.example:8096",
+        cleartextConfirmation: {
+          address: serverAddress("Http", "media.example", 8096, "", false),
+          label: "http://media.example:8096",
+        },
+      },
+      (v) => views.push(v),
+    ).finished;
+    const last = views[views.length - 1];
+    expect(last).toMatchObject({
+      kind: "Ended",
+      needsCleartextConfirmation: true,
+    });
+    expect(fake.requests.map((r) => new URL(r.url).pathname)).not.toContain(
+      "/QuickConnect/Initiate",
+    );
+  });
+
+  it("the 'turned off' text points to username and password only when a typed sign-in is offered", async () => {
+    const fake = new QuickConnectFake();
+    fake.enabled = "false";
+    const offered = serviceFor(fake);
+    const withForm = await runQuickConnect(
+      offered.service,
+      "https://media.example",
+    );
+    expect(withForm[withForm.length - 1]).toMatchObject({
+      message:
+        "Quick Connect is turned off on this server. Sign in with your username and password instead.",
+    });
+    const none = serviceFor(fake);
+    jest
+      .spyOn(none.service.server, "signInAllowed")
+      .mockImplementation((_address, kind) => kind !== "password");
+    const without = await runQuickConnect(
+      none.service,
+      "https://media.example",
+    );
+    expect(without[without.length - 1]).toMatchObject({
+      message: "Quick Connect is turned off on this server.",
+      disabled: true,
+    });
   });
 
   it("a yes for another address is not honoured: it is asked again, about the new one", async () => {

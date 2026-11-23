@@ -155,6 +155,8 @@ const QUICK_CONNECT_EXPIRED =
   "The code ran out of time before it was approved. Choose Quick Connect to get a new one.";
 const QUICK_CONNECT_DENIED =
   "The sign-in was declined on the other device. Choose Quick Connect to get a new code.";
+/** Quick Connect is off and no typed sign-in is offered either (so the text must not point to one). */
+const QUICK_CONNECT_OFF = "Quick Connect is turned off on this server.";
 const ENTER_ADDRESS = "Enter the server address.";
 const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";
@@ -395,7 +397,10 @@ export class SessionService {
           case "Failed":
             emit(
               ended(
-                errorText(state.error),
+                state.error.kind === "QuickConnectDisabled" &&
+                  !this.server.signInAllowed(address, "password")
+                  ? QUICK_CONNECT_OFF
+                  : errorText(state.error),
                 state.error.kind === "CleartextNotConfirmed"
                   ? pendingFor(address)
                   : undefined,
