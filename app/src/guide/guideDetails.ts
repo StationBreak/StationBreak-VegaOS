@@ -143,6 +143,7 @@ export function keyOf(eventType: string): GuideKey | null {
     case "right":
     case "select":
     case "back":
+    case "menu":
       return eventType;
     default:
       return null;

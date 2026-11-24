@@ -23,7 +23,7 @@ import type { PlaybackReporter } from "./report/playbackReporter";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
 import { backFromLive } from "./liveBack";
-import { pictureKeyOf } from "./liveKeys";
+import { eventWordOf, pictureKeyOf } from "./liveKeys";
 import {
   BANNER_MS,
   CLOCK_TICK_MS,
@@ -757,7 +757,7 @@ export function LiveScreen(props: LiveScreenProps) {
     const seen = pictureKeyOf(event.eventType, debugBuild);
     trace(
       "tv:key",
-      seen === null ? "other" : seen.toLowerCase(),
+      seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
       event.eventKeyAction,
     );
     try {
@@ -858,12 +858,21 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (guideOpen) return undefined;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (backFromLive({ guideOpen: false }).kind !== "openGuide") return false;
+      // Debug builds only: whether the platform's Back reaches the picture's handler at all, and what it does.
+      if (backFromLive({ guideOpen: false }).kind !== "openGuide") {
+        trace("back:press", "ignored");
+        return false;
+      }
+      trace("back:press", "openguide");
       setBanner(null);
       setGuideOpen(true);
       return true;
     });
-    return () => sub.remove();
+    trace("back:handler", "registered");
+    return () => {
+      sub.remove();
+      trace("back:handler", "removed");
+    };
   }, [guideOpen]);
 
   // The day after, for a guide window that crosses the boundary; built when the guide opens.

@@ -16,7 +16,8 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 // wrap as before. Focus here is by (row, cell index), which is valid for one model; build the model once per window and
 // rebuild the state if the window changes.
 
-export type GuideKey = "up" | "down" | "left" | "right" | "select" | "back";
+export type GuideKey =
+  "up" | "down" | "left" | "right" | "select" | "back" | "menu";
 
 /** A row of the menu above the grid (the Roku port's three items). */
 export type MenuItem = "channels" | "signOut" | "exit";
@@ -351,6 +352,9 @@ export function reduce(
       case "back":
         // The ladder's last step: out of the guide, as before the menu row (the caller leaves live TV).
         return { state, effect: { type: "close" } };
+      case "menu":
+        // The Menu key closes what it opened (the reference's menu sheet), back on the grid at the same focus.
+        return { state: { ...state, menu: null }, effect: null };
       case "select":
         return { state, effect: { type: "menu", item: MENU_ITEMS[menu] } };
       default:
@@ -361,6 +365,14 @@ export function reduce(
 
   const cell =
     focus === null ? undefined : model.rows[focus.row]?.cells[focus.cellIndex];
+
+  if (key === "menu") {
+    // The Menu key opens the menu row on its first item, over whatever the grid shows (the reference's menu sheet).
+    return {
+      state: { ...state, menu: 0, infoOpen: false, onChannel: false },
+      effect: null,
+    };
+  }
 
   if (key === "back") {
     // The ladder (reference `back()`): info, then the channel column, then the playing cell, then the menu row on Exit,

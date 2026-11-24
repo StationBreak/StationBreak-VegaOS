@@ -105,3 +105,38 @@ describe("menu row", () => {
     expect(press(menu, "up")).toEqual({ s: menu, effect: null });
   });
 });
+
+describe("the Menu key (the reference opens the menu sheet from the guide with it, and closes it with it)", () => {
+  const start = initialState(model, ctx());
+
+  it("opens the menu row on Channels from the grid, without moving the grid focus", () => {
+    const r = press(start, "menu");
+    expect(r.s.menu).toBe(0);
+    expect(at(r.s)).toEqual(at(start));
+    expect(r.effect).toBeNull();
+  });
+
+  it("closes the info it was pressed over, and leaves the channel column", () => {
+    const over = { ...start, infoOpen: true, onChannel: true };
+    const r = press(over, "menu");
+    expect(r.s.menu).toBe(0);
+    expect(r.s.infoOpen).toBe(false);
+  });
+
+  it("closes the menu row again, back on the grid at the same focus", () => {
+    const r = press(start, "menu", "menu");
+    expect(r.s.menu).toBeNull();
+    expect(at(r.s)).toEqual(at(start));
+  });
+
+  it("reaches Sign out in two more presses: Menu, Right, then Select reports it", () => {
+    const r = press(start, "menu", "right", "select");
+    expect(r.effect).toEqual({ type: "menu", item: "signOut" });
+  });
+
+  it("works from an empty guide too", () => {
+    const empty = buildGuideModel(inputOf([dayOf(1, EMPTY)]));
+    const s0 = initialState(empty, ctx());
+    expect(reduce(empty, s0, "menu", ctx()).state.menu).toBe(0);
+  });
+});

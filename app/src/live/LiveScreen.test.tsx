@@ -39,6 +39,7 @@ jest.mock(
   { virtual: true },
 );
 // The debug trace prints in a test run; the screen's own behaviour is what these tests look at.
+import { trace } from "../debugTrace";
 jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",
@@ -940,6 +941,22 @@ describe("LiveScreen", () => {
       playback: source,
       onExit: jest.fn(),
       onSignOut,
+    });
+
+    it("traces that the handler is registered and what a Back press did (debug words only)", async () => {
+      const { source, pending } = fakePlayback();
+      mountedProps = signOutProps(source, jest.fn());
+      const traced = (trace as jest.Mock).mock;
+      traced.calls.length = 0;
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      expect(traced.calls).toContainEqual(["back:handler", "registered"]);
+      act(() => {
+        pressBack();
+      });
+      expect(traced.calls).toContainEqual(["back:press", "openguide"]);
     });
 
     it("stops the player, sends the final report, releases the source, then signs out, in that order, once", async () => {
