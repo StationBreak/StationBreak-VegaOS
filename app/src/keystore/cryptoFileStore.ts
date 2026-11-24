@@ -91,7 +91,7 @@ const DATA_DIR = "/data";
 // A slot that does not parse or authenticate (a torn write) is wiped; if no whole record remains the result is signed out.
 const SLOTS = ["a", "b"] as const;
 type Slot = (typeof SLOTS)[number];
-const pathOf = (storageKey: string, slot: Slot): string =>
+export const pathOf = (storageKey: string, slot: Slot): string =>
   `${DATA_DIR}/${storageKey}.${slot}`;
 
 /** What one slot's file holds: strict JSON, exactly these keys. */

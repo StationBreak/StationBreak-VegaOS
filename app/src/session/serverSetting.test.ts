@@ -158,4 +158,24 @@ describe("the server address setting", () => {
       setting.save(serverAddress("Https", "media.example", 443)),
     ).resolves.toBeUndefined();
   });
+
+  it("a stored record whose host carries userinfo is no address", async () => {
+    const kv = new Kv();
+    for (const host of ["user:pass@a.example", "user@a.example"]) {
+      kv.values.set(
+        KEY,
+        JSON.stringify({
+          v: 1,
+          address: {
+            scheme: "Https",
+            host,
+            port: 443,
+            subpath: "",
+            viaFallback: false,
+          },
+        }),
+      );
+      expect(await new ServerSetting(kv).load()).toBeNull();
+    }
+  });
 });

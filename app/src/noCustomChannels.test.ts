@@ -148,6 +148,23 @@ describe("custom channels (issue #222)", () => {
     }).toEqual({ writers: known, why: WHY });
   });
 
+  // Who may name the device's plain store (the file-or-AsyncStorage store holds no secret: that is only as true as this list).
+  // A new caller is a new place something could be put there, and fails here until it is reviewed.
+  it("only the known callers name the device store", () => {
+    expect({
+      callers: filesMatching(appSources(), /\bDEVICE_STORE\b/),
+      why: WHY,
+    }).toEqual({
+      callers: [
+        "channels/choicesStore.ts",
+        "composition.ts",
+        "storage/deviceStore.ts",
+        "tracks/deviceTrackChoiceStore.ts",
+      ],
+      why: WHY,
+    });
+  });
+
   // The KEYS the known stores write under are pinned too: a known store that starts writing a lineup under a new key trips this.
   // Every string literal that starts a StationBreak storage key, by file. A new one is a new place something is kept.
   it("the known stores write only under the known keys", () => {

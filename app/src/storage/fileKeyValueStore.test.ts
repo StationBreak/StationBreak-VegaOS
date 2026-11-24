@@ -1,4 +1,6 @@
 import type { FilePort } from "../keystore/cryptoFileStore";
+import { storageKeyFor } from "../keystore/blobCodec";
+import { pathOf } from "../keystore/cryptoFileStore";
 import { fileKeyValueStore } from "./fileKeyValueStore";
 
 class FakeFiles implements FilePort {
@@ -82,5 +84,23 @@ describe("fileKeyValueStore", () => {
     const files = new FakeFiles();
     await fileKeyValueStore(files).setItem("stationbreak.session.v1", "v");
     expect([...files.files.keys()].every((p) => p.endsWith(".kv"))).toBe(true);
+  });
+
+  it("no key's file is one of the session store's real slot files", async () => {
+    const sessionKey = storageKeyFor("session");
+    if (sessionKey === null) throw new Error("no session key");
+    const slots = [pathOf(sessionKey, "a"), pathOf(sessionKey, "b")];
+    const files = new FakeFiles();
+    const store = fileKeyValueStore(files);
+    // The session's own storage key, and the other keys the app keeps, as the store would name them.
+    for (const key of [
+      sessionKey,
+      "stationbreak.libraries.v1",
+      "stationbreak.server.v1",
+      "stationbreak.device_id",
+    ]) {
+      await store.setItem(key, "v");
+    }
+    for (const path of files.files.keys()) expect(slots).not.toContain(path);
   });
 });
