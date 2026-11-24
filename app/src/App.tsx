@@ -342,6 +342,14 @@ export const App = () => {
   ) => {
     // Signed out, or another session, while the choice was being read: nothing to start.
     if (!mounted.current || holder.current() !== session) return;
+    trace(
+      "selection",
+      chosen === UNREADABLE
+        ? "unreadable"
+        : chosen === null
+          ? "none"
+          : "chosen",
+    );
     if (chosen === UNREADABLE) {
       // A device with no store at all keeps nothing (every call fails): the picker each launch. One with a store that failed
       // this time asks again, rather than offering wide defaults that would overwrite a narrower choice.

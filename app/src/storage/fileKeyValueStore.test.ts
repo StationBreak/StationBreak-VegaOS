@@ -1,0 +1,67 @@
+import type { FilePort } from "../keystore/cryptoFileStore";
+import { fileKeyValueStore } from "./fileKeyValueStore";
+
+class FakeFiles implements FilePort {
+  readonly files = new Map<string, string>();
+  async exists(path: string) {
+    return this.files.has(path);
+  }
+  async read(path: string) {
+    const text = this.files.get(path);
+    if (text === undefined) throw new Error("missing");
+    return text;
+  }
+  async write(path: string, text: string) {
+    this.files.set(path, text);
+  }
+  async remove(path: string) {
+    this.files.delete(path);
+  }
+}
+
+describe("fileKeyValueStore", () => {
+  it("keeps a value across a new store over the same files", async () => {
+    const files = new FakeFiles();
+    await fileKeyValueStore(files).setItem("stationbreak.libraries.v1", "x");
+    expect(
+      await fileKeyValueStore(files).getItem("stationbreak.libraries.v1"),
+    ).toBe("x");
+  });
+
+  it("reads null for a key never written, and a replaced value reads as the new one", async () => {
+    const store = fileKeyValueStore(new FakeFiles());
+    expect(await store.getItem("a.b")).toBeNull();
+    await store.setItem("a.b", "one");
+    await store.setItem("a.b", "two");
+    expect(await store.getItem("a.b")).toBe("two");
+  });
+
+  it("removes a value, and removing a missing one is fine", async () => {
+    const store = fileKeyValueStore(new FakeFiles());
+    await store.setItem("a.b", "one");
+    await store.removeItem("a.b");
+    await store.removeItem("a.b");
+    expect(await store.getItem("a.b")).toBeNull();
+  });
+
+  it("a read that fails on an existing file rejects (not null: the caller must not take it for nothing stored)", async () => {
+    const files = new FakeFiles();
+    const store = fileKeyValueStore(files);
+    await store.setItem("a.b", "one");
+    files.read = () => Promise.reject(new Error("io"));
+    await expect(store.getItem("a.b")).rejects.toThrow();
+  });
+
+  it("refuses a key that is not a plain word with dots (no path can be built from it)", async () => {
+    const store = fileKeyValueStore(new FakeFiles());
+    await expect(store.setItem("../x", "v")).rejects.toThrow();
+    await expect(store.getItem("a/b")).rejects.toThrow();
+    await expect(store.removeItem("")).rejects.toThrow();
+  });
+
+  it("never collides with the crypto-file store's slot files", async () => {
+    const files = new FakeFiles();
+    await fileKeyValueStore(files).setItem("stationbreak.session.v1", "v");
+    expect([...files.files.keys()].every((p) => p.endsWith(".kv"))).toBe(true);
+  });
+});

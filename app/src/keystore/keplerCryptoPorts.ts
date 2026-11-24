@@ -147,21 +147,30 @@ export function filePortOf(fs: FileSystemModule): FilePort {
   };
 }
 
+/** The real file port, or null when the file system package cannot be loaded here. Never throws. */
+export function findFilePort(): FilePort | null {
+  try {
+    const fsModule = require("@amazon-devices/kepler-file-system") as {
+      KeplerFileSystem?: FileSystemModule;
+    };
+    return fsModule.KeplerFileSystem === undefined
+      ? null
+      : filePortOf(fsModule.KeplerFileSystem);
+  } catch {
+    return null;
+  }
+}
+
 /** The real ports, or null when either package cannot be loaded here. Never throws. */
 export function findCryptoPorts(): {
   readonly crypto: CryptoPort;
   readonly files: FilePort;
 } | null {
+  const files = findFilePort();
+  if (files === null) return null;
   try {
     const kc = require("@amazon-devices/keplercrypto") as KeplerCryptoModule;
-    const fsModule = require("@amazon-devices/kepler-file-system") as {
-      KeplerFileSystem?: FileSystemModule;
-    };
-    if (fsModule.KeplerFileSystem === undefined) return null;
-    return {
-      crypto: cryptoPortOf(kc, new kc.Crypto()),
-      files: filePortOf(fsModule.KeplerFileSystem),
-    };
+    return { crypto: cryptoPortOf(kc, new kc.Crypto()), files };
   } catch {
     return null;
   }

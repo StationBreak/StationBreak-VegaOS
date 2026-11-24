@@ -139,6 +139,7 @@ describe("custom channels (issue #222)", () => {
       "session/deviceIdStore.ts",
       "session/serverSetting.ts",
       "storage/deviceStore.ts",
+      "storage/fileKeyValueStore.ts",
       "tracks/deviceTrackChoiceStore.ts",
     ];
     expect({

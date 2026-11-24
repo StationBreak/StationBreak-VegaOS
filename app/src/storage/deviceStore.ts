@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { TurboModuleRegistry } from "@amazon-devices/keplerscript-turbomodule-api";
+import { findFilePort } from "../keystore/keplerCryptoPorts";
+import { trace } from "../debugTrace";
+import { fileKeyValueStore } from "./fileKeyValueStore";
 
 // The device's plain, unencrypted key-value store (Vega's system-deployed AsyncStorage), shared by everything the app
 // keeps between launches: the viewer's channel choices (channels/choicesStore.ts), track choices
@@ -41,7 +44,14 @@ function hasNativeStore(): boolean {
 function deviceStore(): KeyValueStore | null {
   if (loaded !== undefined) return loaded;
   loaded = null;
-  if (!hasNativeStore()) return loaded;
+  if (!hasNativeStore()) {
+    // No AsyncStorage library (the stick): keep the same plain values in files, as the session store already does, so a
+    // choice (the libraries, the channels, the tracks, the device ID) survives a relaunch there.
+    const files = findFilePort();
+    loaded = files === null ? null : fileKeyValueStore(files);
+    trace("kv", loaded === null ? "none" : "file");
+    return loaded;
+  }
   try {
     const mod = require("@react-native-async-storage/async-storage") as
       { default?: KeyValueStore } | undefined;
@@ -49,10 +59,11 @@ function deviceStore(): KeyValueStore | null {
   } catch {
     loaded = null;
   }
+  trace("kv", loaded === null ? "none" : "native");
   return loaded;
 }
 
-/** The device's store, or a store whose every call fails when the device has none. */
+/** The device's store (AsyncStorage, else files), or a store whose every call fails when the device has neither. */
 export const DEVICE_STORE: KeyValueStore = {
   getItem: (key) => withStore((store) => store.getItem(key)),
   setItem: (key, value) => withStore((store) => store.setItem(key, value)),
