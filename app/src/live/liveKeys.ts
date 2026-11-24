@@ -17,6 +17,22 @@ export type PictureKey =
  * (spec 20): Vega OS 1.2 sends the step keys by raw name (`rewind`, `fastforward`), later releases by their named
  * forms (`skip_backward`, `skip_forward`), and both are accepted. `results` is for debug builds only.
  */
+/**
+ * A trace word for a key event: only these names, else "other" (a key's name is the platform's text, never printed as it
+ * is). For the keys the picture does not use, so a stick run shows whether Back, Guide, Home or Stop reach the screen.
+ */
+export function eventWordOf(eventType: string): string {
+  switch (eventType) {
+    case "back":
+    case "guide":
+    case "home":
+    case "stop":
+      return eventType;
+    default:
+      return "other";
+  }
+}
+
 export function pictureKeyOf(
   eventType: string,
   debugBuild: boolean,

@@ -108,11 +108,11 @@ describe("formatClock", () => {
 });
 
 describe("keyOf", () => {
-  it("maps the D-pad, select and back, and ignores the rest", () => {
+  it("maps the D-pad, select, back and menu, and ignores the rest", () => {
     expect(keyOf("up")).toBe("up");
     expect(keyOf("select")).toBe("select");
     expect(keyOf("back")).toBe("back");
     expect(keyOf("playpause")).toBeNull();
-    expect(keyOf("menu")).toBeNull();
+    expect(keyOf("menu")).toBe("menu");
   });
 });

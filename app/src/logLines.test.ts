@@ -71,8 +71,12 @@ const REVIEWED: Record<string, string> = {
   '"flip:press", "notuned"': "fixed words",
   '"flip:press", shown === null || shown === undefined ? "none" : "shown", shown ?? undefined':
     "fixed words and a channel number the app assigns",
-  '"tv:key", seen === null ? "other" : seen.toLowerCase(), event.eventKeyAction':
-    "fixed words, a picture key (enum) and the key action (0 or 1)",
+  '"tv:key", seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(), event.eventKeyAction':
+    "a picture key (enum) or one of four fixed key names (eventWordOf), else other; and the key action (0 or 1)",
+  '"back:press", "ignored"': "fixed words",
+  '"back:press", "openguide"': "fixed words",
+  '"back:handler", "registered"': "fixed words",
+  '"back:handler", "removed"': "fixed words",
   '"tv:threw", errorClass(e)': "an error's class name",
   '"play:positionthrew", errorClass(e)': "an error's class name",
   '"caps:probe", outcome, capabilities.videoCodecs.length':

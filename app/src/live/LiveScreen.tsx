@@ -23,7 +23,8 @@ import type { PlaybackReporter } from "./report/playbackReporter";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
 import { backFromLive } from "./liveBack";
-import { pictureKeyOf } from "./liveKeys";
+import { eventWordOf, pictureKeyOf } from "./liveKeys";
+import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
   CLOCK_TICK_MS,
@@ -757,7 +758,7 @@ export function LiveScreen(props: LiveScreenProps) {
     const seen = pictureKeyOf(event.eventType, debugBuild);
     trace(
       "tv:key",
-      seen === null ? "other" : seen.toLowerCase(),
+      seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
       event.eventKeyAction,
     );
     try {
@@ -858,12 +859,21 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (guideOpen) return undefined;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (backFromLive({ guideOpen: false }).kind !== "openGuide") return false;
+      // Debug builds only: whether the platform's Back reaches the picture's handler at all, and what it does.
+      if (backFromLive({ guideOpen: false }).kind !== "openGuide") {
+        trace("back:press", "ignored");
+        return false;
+      }
+      trace("back:press", "openguide");
       setBanner(null);
       setGuideOpen(true);
       return true;
     });
-    return () => sub.remove();
+    trace("back:handler", "registered");
+    return () => {
+      sub.remove();
+      trace("back:handler", "removed");
+    };
   }, [guideOpen]);
 
   // The day after, for a guide window that crosses the boundary; built when the guide opens.
@@ -891,36 +901,57 @@ export function LiveScreen(props: LiveScreenProps) {
     onExit();
   }, [onExit]);
 
+  // The Fire asks "Sign out?" before it signs out (SignOutDestination): Select on the menu's Sign out only opens the question.
+  const [askSignOut, setAskSignOut] = useState(false);
+  // A question left up when the guide goes away is gone with it.
+  useEffect(() => {
+    if (!guideOpen) setAskSignOut(false);
+  }, [guideOpen]);
+
+  // Whether a sign-out started: false when there is none to run (no handler, or one already running), or the first step
+  // threw (the question then falls back to Stay and the guard is released).
+  const startSignOut = useCallback((): boolean => {
+    if (onSignOut === undefined || signingOut.current) return false;
+    signingOut.current = true;
+    let reports: LiveReporting | null = null;
+    try {
+      // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
+      // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
+      // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
+      // report call starts (one already in flight was started while the session was current).
+      // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
+      dropTune();
+      reports = reporting.current;
+    } catch {
+      signingOut.current = false;
+      return false;
+    }
+    void (async () => {
+      try {
+        await reports?.closeAndJoin(SIGN_OUT_REPORT_LIMIT_MS);
+      } catch {
+        // Reporting never holds up a sign-out.
+      }
+      try {
+        playback.release?.();
+      } finally {
+        // Only while this screen is still there: one that has gone has nothing left to sign out.
+        if (mountedRef.current) onSignOut();
+      }
+    })();
+    return true;
+  }, [onSignOut, playback, dropTune]);
+
   const onGuideMenu = useCallback(
     (item: "channels" | "signOut") => {
       if (item === "signOut") {
         if (onSignOut === undefined || signingOut.current) return;
-        signingOut.current = true;
-        // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
-        // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
-        // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
-        // report call starts (one already in flight was started while the session was current).
-        // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
-        dropTune();
-        const reports = reporting.current;
-        void (async () => {
-          try {
-            await reports?.closeAndJoin(SIGN_OUT_REPORT_LIMIT_MS);
-          } catch {
-            // Reporting never holds up a sign-out.
-          }
-          try {
-            playback.release?.();
-          } finally {
-            // Only while this screen is still there: one that has gone has nothing left to sign out.
-            if (mountedRef.current) onSignOut();
-          }
-        })();
+        setAskSignOut(true);
       } else {
         onChannels?.();
       }
     },
-    [onSignOut, onChannels, playback, dropTune],
+    [onSignOut, onChannels],
   );
 
   return (
@@ -992,7 +1023,14 @@ export function LiveScreen(props: LiveScreenProps) {
             onTune={onGuideTune}
             onClose={onGuideClose}
             onMenu={onGuideMenu}
+            disabled={askSignOut}
           />
+          {askSignOut && (
+            <SignOutQuestion
+              onStay={() => setAskSignOut(false)}
+              onSignOut={startSignOut}
+            />
+          )}
         </View>
       )}
     </View>

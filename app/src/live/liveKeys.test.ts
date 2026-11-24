@@ -1,4 +1,4 @@
-import { pictureKeyOf } from "./liveKeys";
+import { eventWordOf, pictureKeyOf } from "./liveKeys";
 
 describe("pictureKeyOf", () => {
   it("maps the play/pause key in every spelling", () => {
@@ -43,5 +43,16 @@ describe("pictureKeyOf", () => {
   it("answers null for a name it does not know", () => {
     expect(pictureKeyOf("blue", false)).toBeNull();
     expect(pictureKeyOf("", false)).toBeNull();
+  });
+});
+
+describe("eventWordOf (the trace word for a key the picture does not use)", () => {
+  it("names the keys a stick investigation needs, and nothing else", () => {
+    for (const name of ["back", "guide", "home", "stop"]) {
+      expect(eventWordOf(name)).toBe(name);
+    }
+    for (const name of ["unknown", "num_5", "Some Text 1.2.3.4", "", "BACK"]) {
+      expect(eventWordOf(name)).toBe("other");
+    }
   });
 });

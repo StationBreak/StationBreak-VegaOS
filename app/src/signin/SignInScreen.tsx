@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type DebugPreset, presetRefill } from "./debugPreset";
 import { trace } from "../debugTrace";
+import { isQuiet, monotonicMs, YES_ARM_MS } from "../input/quietGate";
 
 // A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
 const slug = (label: string) =>
@@ -75,26 +76,7 @@ export interface SignInScreenProps {
   readonly notice?: string | null;
 }
 
-/**
- * How long after the "not encrypted" question appears a press of the relabelled button is ignored. The button the viewer just
- * pressed turns into "...without encryption" in the same place, so a remote double-tap or a key held down would give the yes
- * before the notice could be read.
- */
-export const YES_ARM_MS = 750;
-
-/**
- * Milliseconds from `performance.now()` where it exists, else `Date.now()`. What React Native's own setup does (read in
- * `react-native` 0.83, `Libraries/Core/setUpPerformance.js` and `src/private/webapis/performance/internals/Utilities.js`):
- * `performance.now` is the native `NativePerformance.now` when that module exists, else `global.nativePerformanceNow`, else
- * `Date.now`. So having `performance.now` does NOT prove a clock that cannot jump; whether it is one on a Vega stick is not
- * measured (a pending stick check). A difference that comes out negative is never read as "open" (see `yesStillArming`); a
- * FORWARD jump of a wall-clock fallback cannot be detected and is a documented residual.
- */
-export function monotonicMs(): number {
-  const p = (globalThis as { performance?: { now?: () => number } })
-    .performance;
-  return typeof p?.now === "function" ? p.now() : Date.now();
-}
+export { monotonicMs, YES_ARM_MS };
 
 /** The press window of one "not encrypted" question: `forPending` is the question it belongs to, `at` when it was shown or last pressed. */
 export interface YesStamp {
@@ -118,9 +100,8 @@ export function yesGate(
   if (stamp.forPending !== question) {
     return { arming: true, stamp: { forPending: question, at: t } };
   }
-  const quiet = t - stamp.at;
-  // The clock went backwards: the window starts again, it is never read as open.
-  if (quiet < 0 || quiet < YES_ARM_MS) {
+  // The clock went backwards: the window starts again, it is never read as open (`isQuiet`).
+  if (!isQuiet(stamp.at, t)) {
     return { arming: true, stamp: { forPending: question, at: t } };
   }
   return { arming: false, stamp: { forPending: null, at: t } };
