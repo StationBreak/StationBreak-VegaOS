@@ -77,6 +77,9 @@ const REVIEWED: Record<string, string> = {
   '"back:press", "openguide"': "fixed words",
   '"back:handler", "registered"': "fixed words",
   '"back:handler", "removed"': "fixed words",
+  '"guide:open", "requested"': "fixed words",
+  '"guide:open", "mounted"': "fixed words",
+  '"guide:shown", "layout"': "fixed words",
   '"tv:threw", errorClass(e)': "an error's class name",
   '"play:positionthrew", errorClass(e)': "an error's class name",
   '"caps:probe", outcome, capabilities.videoCodecs.length':

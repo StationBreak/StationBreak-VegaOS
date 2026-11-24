@@ -1,7 +1,13 @@
 import { DATA_DIR } from "../platform/filePort";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { AuthenticationFailed } from "./cryptoFileStore";
-import { keystoreWord, runProbe, type ProbeLine } from "./debugProbe";
+import {
+  faultNameWord,
+  keystoreWord,
+  runProbe,
+  type ProbeFaults,
+  type ProbeLine,
+} from "./debugProbe";
 import { FakeNative } from "./testing";
 
 declare const __dirname: string;
@@ -23,9 +29,10 @@ async function probe(
   crypto: FakeCrypto | null,
   native: FakeNative | null,
   files = new FakeFiles(),
+  faults: ProbeFaults = { last: null },
 ) {
   const lines: ProbeLine[] = [];
-  await runProbe({ crypto, files, native }, (stage, word) =>
+  await runProbe({ crypto, files, native, faults }, (stage, word) =>
     lines.push({ stage, word }),
   );
   return { lines, files };
@@ -181,6 +188,100 @@ describe("the debug probe", () => {
     crypto.decrypt = () => Promise.reject(new Error("io"));
     const { files } = await probe(crypto, null);
     expect(files.files.size).toBe(0);
+  });
+});
+
+describe("naming the platform's fault when iv-flip is other", () => {
+  const rejectingFlip = (
+    faults: ProbeFaults,
+    name: string,
+    where: "build" | "decrypt" | "ivsize",
+  ) => {
+    const crypto = new FakeCrypto();
+    const real = crypto.decrypt.bind(crypto);
+    let n = 0;
+    crypto.decrypt = (...a) => {
+      if (++n === 1) return real(...a);
+      const e = Object.assign(
+        new Error("a message that must never be logged"),
+        { name },
+      );
+      faults.last = { stage: where, rejection: e };
+      return Promise.reject(e);
+    };
+    return crypto;
+  };
+
+  it.each([
+    ["OperationError", "operationerror"],
+    ["InvalidAccessError", "invalidaccesserror"],
+    ["DataError", "dataerror"],
+    ["NotSupportedError", "notsupportederror"],
+    ["TypeError", "typeerror"],
+    ["RangeError", "rangeerror"],
+    ["InvalidArgumentError", "invalidargumenterror"],
+  ])("a %s is named, with where it was thrown", async (name, word) => {
+    const faults: ProbeFaults = { last: null };
+    const { lines } = await probe(
+      rejectingFlip(faults, name, "decrypt"),
+      null,
+      new FakeFiles(),
+      faults,
+    );
+    expect(wordOf(lines, "probe:iv-flip")).toBe("other");
+    expect(wordOf(lines, "probe:iv-fault")).toBe(word);
+    expect(wordOf(lines, "probe:iv-where")).toBe("decrypt");
+  });
+
+  it("says where for each stage", async () => {
+    for (const where of ["build", "decrypt", "ivsize"] as const) {
+      const faults: ProbeFaults = { last: null };
+      const { lines } = await probe(
+        rejectingFlip(faults, "OperationError", where),
+        null,
+        new FakeFiles(),
+        faults,
+      );
+      expect(wordOf(lines, "probe:iv-where")).toBe(where);
+    }
+  });
+
+  it("a name outside the list is unknown, and its text and message are never in a line", async () => {
+    const faults: ProbeFaults = { last: null };
+    const { lines } = await probe(
+      rejectingFlip(faults, "Some Odd Name 10.0.0.5", "decrypt"),
+      null,
+      new FakeFiles(),
+      faults,
+    );
+    expect(wordOf(lines, "probe:iv-fault")).toBe("unknown");
+    expect(JSON.stringify(lines)).not.toMatch(/10\.0\.0\.5|must never/);
+  });
+
+  it("no observed fault gives unknown for both words", async () => {
+    const crypto = new FakeCrypto();
+    const real = crypto.decrypt.bind(crypto);
+    let n = 0;
+    crypto.decrypt = (...a) =>
+      ++n === 1 ? real(...a) : Promise.reject(new Error("io"));
+    const { lines } = await probe(crypto, null);
+    expect(wordOf(lines, "probe:iv-fault")).toBe("unknown");
+    expect(wordOf(lines, "probe:iv-where")).toBe("unknown");
+  });
+
+  it("securityerror and ok say no fault words", async () => {
+    const { lines } = await probe(new FakeCrypto(), null);
+    expect(wordOf(lines, "probe:iv-flip")).toBe("securityerror");
+    expect(wordOf(lines, "probe:iv-fault")).toBeUndefined();
+  });
+
+  it("faultNameWord maps only the closed list", () => {
+    expect(
+      faultNameWord(Object.assign(new Error("x"), { name: "SecurityError" })),
+    ).toBe("securityerror");
+    expect(faultNameWord("a string")).toBe("unknown");
+    expect(faultNameWord(null)).toBe("unknown");
+    expect(faultNameWord({ name: 42 })).toBe("unknown");
   });
 });
 

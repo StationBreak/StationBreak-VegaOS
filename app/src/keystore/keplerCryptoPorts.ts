@@ -40,9 +40,16 @@ function bytesOf(buffer: ArrayBuffer): Uint8Array {
   return new Uint8Array(buffer.slice(0));
 }
 
+/** Where a decrypt rejection came from: our nonce-length check, building the key or context, or the decrypt call itself. */
+export type FaultStage = "ivsize" | "build" | "decrypt";
+
+/** Told of every rejection a decrypt gets, before it is mapped. Only the debug probe passes one; it changes nothing the port does. */
+export type FaultObserver = (stage: FaultStage, rejection: unknown) => void;
+
 export function cryptoPortOf(
   kc: KeplerCryptoModule,
   crypto: CryptoInstance,
+  observe?: FaultObserver,
 ): CryptoPort {
   const aes = (): KeplerCrypto.SymmetricAlgorithm =>
     crypto.getSymmetricAlgorithmByName(kc.SymmetricAlgorithm.AES256);
@@ -103,12 +110,18 @@ export function cryptoPortOf(
     },
     async decrypt(key, nonce, aad, sealed) {
       // A fault while importing the key or building the context proves nothing about the data: it passes through as it is.
-      const gcm = await builderFor(key, nonce, aad);
-      const context = gcm.buildDecryptionContext();
+      let context: KeplerCrypto.DecryptionContext;
+      try {
+        context = (await builderFor(key, nonce, aad)).buildDecryptionContext();
+      } catch (rejection) {
+        observe?.(nonce.length !== IV_LENGTH ? "ivsize" : "build", rejection);
+        throw rejection;
+      }
       let opened: ArrayBuffer;
       try {
         opened = await context.decrypt(bufferOf(sealed));
       } catch (rejection) {
+        observe?.("decrypt", rejection);
         // Only the decrypt call's own SecurityError ("the decryption operation fails": the tag, the key or the additional
         // data is wrong) is "does not authenticate". Anything else is not proof the record is damaged.
         throw isSecurityError(rejection)
@@ -121,7 +134,7 @@ export function cryptoPortOf(
 }
 
 /** The real ports, or null when either package cannot be loaded here. Never throws. */
-export function findCryptoPorts(): {
+export function findCryptoPorts(observe?: FaultObserver): {
   readonly crypto: CryptoPort;
   readonly files: FilePort;
 } | null {
@@ -129,7 +142,7 @@ export function findCryptoPorts(): {
   if (files === null) return null;
   try {
     const kc = require("@amazon-devices/keplercrypto") as KeplerCryptoModule;
-    return { crypto: cryptoPortOf(kc, new kc.Crypto()), files };
+    return { crypto: cryptoPortOf(kc, new kc.Crypto(), observe), files };
   } catch {
     return null;
   }
