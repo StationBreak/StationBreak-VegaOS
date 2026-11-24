@@ -55,14 +55,20 @@ function deviceStore(): KeyValueStore | null {
   if (loaded !== undefined) return loaded;
   const native = hasNativeStore();
   loaded = native ? nativeStore() : null;
-  if (native) trace("kv", loaded === null ? "none" : "native");
-  if (loaded !== null) return loaded;
+  if (loaded !== null) {
+    trace("kv", "native");
+    return loaded;
+  }
   // No usable AsyncStorage (the stick lacks the library): keep the same plain values in files, as the session store does, so a
   // choice (the libraries, the channels, the tracks, the device ID) survives a relaunch. A device that later gains the native
-  // library starts empty there; the .kv files are left behind unread (no migration).
+  // library starts empty there and the .kv files are left behind unread (no migration): to the viewer that looks like lost
+  // choices (libraries, channels, tracks) and a new device ID, once.
   const files = findFilePort();
   loaded = files === null ? null : fileKeyValueStore(files);
-  trace("kv", loaded === null ? "none" : "file");
+  trace(
+    "kv",
+    loaded === null ? "none" : native ? "file-native-load-failed" : "file",
+  );
   return loaded;
 }
 

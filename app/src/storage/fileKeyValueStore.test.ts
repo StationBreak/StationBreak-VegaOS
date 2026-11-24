@@ -1,7 +1,7 @@
 import { storageKeyFor } from "../keystore/blobCodec";
 import { pathOf } from "../keystore/cryptoFileStore";
 import type { FilePort } from "../platform/filePort";
-import { fileKeyValueStore } from "./fileKeyValueStore";
+import { CHAIN_WAIT_MS, fileKeyValueStore } from "./fileKeyValueStore";
 
 class FakeFiles implements FilePort {
   readonly files = new Map<string, string>();
@@ -161,6 +161,41 @@ describe("fileKeyValueStore", () => {
       files.write = () => new Promise<void>(() => undefined);
       store.setItem("a.b", "stuck").catch(() => undefined);
       await expect(store.getItem("c.d")).resolves.toBeNull();
+    });
+  });
+
+  describe("a call that never settles", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("holds up the next call on its key only for a bound, then the next one runs", async () => {
+      const files = new FakeFiles();
+      files.files.set("/data/a.b.kv", "old");
+      const realExists = files.exists.bind(files);
+      let first = true;
+      files.exists = (path: string) => {
+        if (first) {
+          first = false;
+          return new Promise<boolean>(() => undefined);
+        }
+        return realExists(path);
+      };
+      const store = fileKeyValueStore(files);
+      store.getItem("a.b").catch(() => undefined); // never settles
+      const next = store.setItem("a.b", "new");
+      let done = false;
+      next.then(() => (done = true));
+      await jest.advanceTimersByTimeAsync(CHAIN_WAIT_MS - 1);
+      expect(done).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+      expect(files.files.get("/data/a.b.kv")).toBe("new");
+    });
+
+    it("leaves no timer behind when the predecessor settles", async () => {
+      const store = fileKeyValueStore(new FakeFiles());
+      await Promise.all([store.setItem("a.b", "1"), store.setItem("a.b", "2")]);
+      expect(jest.getTimerCount()).toBe(0);
     });
   });
 });

@@ -37,8 +37,9 @@ const REVIEWED: Record<string, string> = {
   '"play:audiofocus", event':
     "one of three fixed words (paused, granted, lost), from a typed union",
   '"fullydrawn"': "a fixed word",
-  '"kv", loaded === null ? "none" : "file"': "fixed words",
-  '"kv", loaded === null ? "none" : "native"': "fixed words",
+  '"kv", "native"': "a fixed word",
+  '"kv", loaded === null ? "none" : native ? "file-native-load-failed" : "file"':
+    "fixed words",
   '"selection", chosen === UNREADABLE ? "unreadable" : chosen === null ? "none" : "chosen"':
     "fixed words",
   '"play:waiting"': "a fixed word",

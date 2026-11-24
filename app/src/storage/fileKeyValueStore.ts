@@ -9,7 +9,12 @@ import type { KeyValueStore } from "./keyValueStore";
 // file), so a crash between the two, or a torn file, leaves nothing stored or something that does not decode: a deleted
 // file and a torn one both read as nothing stored (every reader decodes strictly and fails closed). There is no A/B slot
 // scheme here and no rename in the file API. Calls on one key run one after another, so a read never lands between a
-// save's remove and its write, and two saves never overlap.
+// save's remove and its write, and two saves never overlap. The wait is bounded: nothing in the file API times out, so a call
+// that never settles would otherwise hold every later call on its key (the session's own removal included) for the run; a
+// call waits for its predecessor at most `CHAIN_WAIT_MS` (the keystore's native-call limit), then runs anyway.
+
+/** The longest a call waits for the one before it on the same key. Same value as the keystore's `NATIVE_TIMEOUT_MS`. */
+export const CHAIN_WAIT_MS = 5_000;
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -24,7 +29,18 @@ export function fileKeyValueStore(files: FilePort): KeyValueStore {
   const tails = new Map<string, Promise<unknown>>();
   const inOrder = <T>(key: string, call: (path: string) => Promise<T>) => {
     const run = async (): Promise<T> => call(pathOf(key));
-    const done = (tails.get(key) ?? Promise.resolve()).then(run, run);
+    const before = tails.get(key);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited =
+      before === undefined
+        ? Promise.resolve()
+        : Promise.race([
+            before,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, CHAIN_WAIT_MS);
+            }),
+          ]).then(() => clearTimeout(timer));
+    const done = waited.then(run, run);
     const tail = done.then(
       () => undefined,
       () => undefined,
