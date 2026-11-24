@@ -139,12 +139,31 @@ describe("custom channels (issue #222)", () => {
       "session/deviceIdStore.ts",
       "session/serverSetting.ts",
       "storage/deviceStore.ts",
+      "storage/fileKeyValueStore.ts",
+      "storage/keyValueStore.ts",
       "tracks/deviceTrackChoiceStore.ts",
     ];
     expect({
       writers: filesMatching(appSources(), /\b(setItem|multiSet|mergeItem)\b/),
       why: WHY,
     }).toEqual({ writers: known, why: WHY });
+  });
+
+  // Who may name the device's plain store (the file-or-AsyncStorage store holds no secret: that is only as true as this list).
+  // A new caller is a new place something could be put there, and fails here until it is reviewed.
+  it("only the known callers name the device store", () => {
+    expect({
+      callers: filesMatching(appSources(), /\bDEVICE_STORE\b/),
+      why: WHY,
+    }).toEqual({
+      callers: [
+        "channels/choicesStore.ts",
+        "composition.ts",
+        "storage/deviceStore.ts",
+        "tracks/deviceTrackChoiceStore.ts",
+      ],
+      why: WHY,
+    });
   });
 
   // The KEYS the known stores write under are pinned too: a known store that starts writing a lineup under a new key trips this.
@@ -190,7 +209,7 @@ describe("custom channels (issue #222)", () => {
     ]);
     // And the source still declares the interface (the check above is about this one).
     const text = fs.readFileSync(
-      path.join(__dirname, "storage", "deviceStore.ts"),
+      path.join(__dirname, "storage", "keyValueStore.ts"),
       "utf8",
     );
     expect(text).toContain("export interface KeyValueStore");
