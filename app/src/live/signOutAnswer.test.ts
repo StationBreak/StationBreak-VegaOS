@@ -1,4 +1,4 @@
-import { YES_ARM_MS } from "../signin/SignInScreen";
+import { YES_ARM_MS } from "../input/quietGate";
 import {
   openQuestion,
   pressQuestion,

@@ -74,8 +74,10 @@ jest.mock("../guide/Guide", () => ({
 }));
 
 // The sign-out question is stood in for, with its props kept: the viewer's answer is a call to them.
-let mockQuestionProps: { onStay: () => void; onSignOut: () => void } | null =
-  null;
+let mockQuestionProps: {
+  onStay: () => void;
+  onSignOut: () => boolean;
+} | null = null;
 jest.mock("./SignOutQuestion", () => ({
   SignOutQuestion: (props: typeof mockQuestionProps) => {
     mockQuestionProps = props;
@@ -986,6 +988,37 @@ describe("LiveScreen", () => {
       await act(async () => undefined);
       expect(onSignOut).not.toHaveBeenCalled();
       expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("a question left open when the guide goes away is not still open when the guide comes back", async () => {
+      await mountAndOpenGuide(jest.fn());
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      expect(mockGuideProps?.disabled).toBe(true);
+      // The guide closes by a tune, with the question still up.
+      act(() => {
+        mockGuideProps?.onTune(2);
+      });
+      openGuide();
+      expect(mockGuideProps?.disabled).toBe(false);
+    });
+
+    it("the question's Sign out says whether a sign-out started: yes once, no while one is already running", async () => {
+      await mountAndOpenGuide(jest.fn());
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      let first = false;
+      let second = true;
+      act(() => {
+        first = mockQuestionProps?.onSignOut() ?? false;
+      });
+      act(() => {
+        second = mockQuestionProps?.onSignOut() ?? true;
+      });
+      expect(first).toBe(true);
+      expect(second).toBe(false);
     });
 
     it("Stay signed in closes the question and gives the guide its keys back", async () => {

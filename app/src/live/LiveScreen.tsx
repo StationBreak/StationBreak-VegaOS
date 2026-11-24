@@ -903,17 +903,29 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // The Fire asks "Sign out?" before it signs out (SignOutDestination): Select on the menu's Sign out only opens the question.
   const [askSignOut, setAskSignOut] = useState(false);
+  // A question left up when the guide goes away is gone with it.
+  useEffect(() => {
+    if (!guideOpen) setAskSignOut(false);
+  }, [guideOpen]);
 
-  const startSignOut = useCallback(() => {
-    if (onSignOut === undefined || signingOut.current) return;
+  // Whether a sign-out started: false when there is none to run (no handler, or one already running), or the first step
+  // threw (the question then falls back to Stay and the guard is released).
+  const startSignOut = useCallback((): boolean => {
+    if (onSignOut === undefined || signingOut.current) return false;
     signingOut.current = true;
-    // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
-    // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
-    // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
-    // report call starts (one already in flight was started while the session was current).
-    // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
-    dropTune();
-    const reports = reporting.current;
+    let reports: LiveReporting | null = null;
+    try {
+      // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
+      // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
+      // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
+      // report call starts (one already in flight was started while the session was current).
+      // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
+      dropTune();
+      reports = reporting.current;
+    } catch {
+      signingOut.current = false;
+      return false;
+    }
     void (async () => {
       try {
         await reports?.closeAndJoin(SIGN_OUT_REPORT_LIMIT_MS);
@@ -927,6 +939,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (mountedRef.current) onSignOut();
       }
     })();
+    return true;
   }, [onSignOut, playback, dropTune]);
 
   const onGuideMenu = useCallback(

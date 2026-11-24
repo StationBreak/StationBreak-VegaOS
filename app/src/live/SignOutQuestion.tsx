@@ -1,7 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BackHandler,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
-import { monotonicMs } from "../signin/SignInScreen";
+import { monotonicMs } from "../input/quietGate";
+import { scaleFor } from "../layout/designScale";
 import {
   openQuestion,
   pressQuestion,
@@ -25,8 +32,11 @@ const KEYS: Readonly<Record<string, QuestionKey>> = {
 export interface SignOutQuestionProps {
   /** Back, or Select on "Stay signed in": close the question. Called at most once. */
   readonly onStay: () => void;
-  /** Select on "Sign out", after the quiet window. Called at most once. */
-  readonly onSignOut: () => void;
+  /**
+   * Select on "Sign out", after the quiet window. Called at most once. True when a sign-out started; false when none did
+   * (none is possible, or one is already running): the question then falls back to Stay, never stuck on "Signing out…".
+   */
+  readonly onSignOut: () => boolean;
   /** The clock of the quiet window; tests pass their own. */
   readonly now?: () => number;
 }
@@ -41,6 +51,8 @@ export function SignOutQuestion({
   const state = useRef<QuestionState>(openQuestion(clock.current()));
   const [focus, setFocus] = useState(state.current.focus);
   const [busy, setBusy] = useState(false);
+  const { width } = useWindowDimensions();
+  const styles = useMemo(() => stylesFor(width), [width]);
   const stay = useRef(onStay);
   stay.current = onStay;
   const out = useRef(onSignOut);
@@ -52,8 +64,8 @@ export function SignOutQuestion({
     setFocus(result.state.focus);
     if (result.answer === "stay") stay.current();
     else if (result.answer === "signOut") {
-      setBusy(true);
-      out.current();
+      if (out.current()) setBusy(true);
+      else stay.current();
     }
   };
 
@@ -62,7 +74,8 @@ export function SignOutQuestion({
     const key = KEYS[event.eventType];
     if (key !== undefined && event.eventKeyAction !== 1) press(key);
   });
-  // Registered after the guide's, so it is asked first; it always consumes Back (a Back while signing out does nothing).
+  // Always consumes Back (a Back while signing out does nothing). Which handler is asked first does not matter: the guide
+  // returns false while it is disabled, so Back reaches this one whichever registered last.
   const pressRef = useRef(press);
   pressRef.current = press;
   useEffect(() => {
@@ -99,34 +112,38 @@ export function SignOutQuestion({
   );
 }
 
-const styles = StyleSheet.create({
-  panel: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 640,
-    padding: 48,
-    backgroundColor: "rgba(8, 10, 18, 0.96)",
-  },
-  title: { color: "#FFFFFF", fontSize: 44, fontWeight: "700" },
-  note: { color: "#C9CDD6", fontSize: 28, marginTop: 16 },
-  answers: { marginTop: 32 },
-  answer: {
-    color: "#FFFFFF",
-    fontSize: 32,
-    fontWeight: "600",
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    marginTop: 8,
-    borderWidth: 3,
-    borderColor: "transparent",
-    borderRadius: 8,
-  },
-  focused: {
-    borderColor: "#FFFFFF",
-    backgroundColor: "rgba(255,255,255,0.14)",
-  },
-  hints: { marginTop: "auto" },
-  hint: { color: "#C9CDD6", fontSize: 24, marginTop: 6 },
-});
+// Sized like the guide: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
+function stylesFor(width: number) {
+  const s = scaleFor(width);
+  return StyleSheet.create({
+    panel: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      bottom: 0,
+      width: s(640),
+      padding: s(48),
+      backgroundColor: "rgba(8, 10, 18, 0.96)",
+    },
+    title: { color: "#FFFFFF", fontSize: s(44), fontWeight: "700" },
+    note: { color: "#C9CDD6", fontSize: s(28), marginTop: s(16) },
+    answers: { marginTop: s(32) },
+    answer: {
+      color: "#FFFFFF",
+      fontSize: s(32),
+      fontWeight: "600",
+      paddingVertical: s(14),
+      paddingHorizontal: s(20),
+      marginTop: s(8),
+      borderWidth: s(3),
+      borderColor: "transparent",
+      borderRadius: s(8),
+    },
+    focused: {
+      borderColor: "#FFFFFF",
+      backgroundColor: "rgba(255,255,255,0.14)",
+    },
+    hints: { marginTop: "auto" },
+    hint: { color: "#C9CDD6", fontSize: s(24), marginTop: s(6) },
+  });
+}

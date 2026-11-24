@@ -1,7 +1,7 @@
 import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { YES_ARM_MS } from "../signin/SignInScreen";
+import { YES_ARM_MS } from "../input/quietGate";
 import { SignOutQuestion } from "./SignOutQuestion";
 
 let mockKeys:
@@ -41,7 +41,7 @@ const release = (eventType: string) =>
 function mount(
   clock: { t: number },
   onStay = jest.fn(),
-  onSignOut = jest.fn(),
+  onSignOut: jest.Mock<boolean, []> = jest.fn(() => true),
 ) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -129,5 +129,17 @@ describe("SignOutQuestion", () => {
     });
     expect(consumed).toBe(true);
     expect(onStay).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Stay, never stuck on Signing out…, when the sign-out did not start", () => {
+    const clock = { t: 0 };
+    const onSignOut = jest.fn(() => false);
+    const { onStay, tree } = mount(clock, jest.fn(), onSignOut);
+    press("down");
+    clock.t = YES_ARM_MS + 5;
+    press("select");
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(shown(tree)).not.toContain("Signing out…");
+    expect(onStay).toHaveBeenCalledTimes(1);
   });
 });

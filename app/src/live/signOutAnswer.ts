@@ -3,10 +3,10 @@
 // The Fire's question (SignOutViewModel, feature/settings): two answers, "Stay signed in" first and focused on open; Up is
 // Stay, Down is Sign out, Select chooses, Back stays. Its protection is that default focus: a press (or a run of them) of
 // Select straight after opening stays signed in. It has no timing gate. This one adds the sign-in "yes" window
-// (`YES_ARM_MS`, signin/SignInScreen.tsx): Select on Sign out counts only after that much quiet since the last key, and an
+// (`YES_ARM_MS`, input/quietGate.ts): Select on Sign out counts only after that much quiet since the last key, and an
 // ignored Select restarts the window, so a held or repeated key never signs out, whatever the focus.
 
-import { YES_ARM_MS } from "../signin/SignInScreen";
+import { isQuiet } from "../input/quietGate";
 
 export type QuestionKey = "up" | "down" | "select" | "back";
 export type QuestionChoice = "stay" | "signOut";
@@ -42,9 +42,7 @@ export function pressQuestion(
       if (state.focus === "stay") {
         return { state: { ...stamped, done: true }, answer: "stay" };
       }
-      const quiet = at - state.lastKeyAt;
-      // A clock that went backwards is never quiet.
-      if (quiet < 0 || quiet < YES_ARM_MS)
+      if (!isQuiet(state.lastKeyAt, at))
         return { state: stamped, answer: null };
       return { state: { ...stamped, done: true }, answer: "signOut" };
     }

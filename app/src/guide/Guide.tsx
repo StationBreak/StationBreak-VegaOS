@@ -23,6 +23,7 @@ import {
   tagLineOf,
   type ChannelIdentity,
 } from "./channelBox";
+import { scaleFor } from "../layout/designScale";
 import { detailsOf, formatClock, keyOf } from "./guideDetails";
 import {
   buildGuideModel,
@@ -55,7 +56,6 @@ import {
 // now-line and the status text. Sizes are written for a 1920-wide screen and scaled by the real width.
 
 export const VISIBLE_ROWS = 5;
-const DESIGN_WIDTH = 1920;
 /**
  * The width, in design pixels, below which a cell shows no label: the reference's `CompactBelow` (48 dp, which is
  * 96 px on a 1920-pixel-wide screen). A break narrower than it is not a focus stop either (`narrowBreakBelowMs`).
@@ -115,7 +115,7 @@ interface Layout {
 }
 
 function layoutFor(width: number): Layout {
-  const s = (px: number) => Math.round((px * width) / DESIGN_WIDTH);
+  const s = scaleFor(width);
   const margin = s(80);
   const channelWidth = s(300);
   return {
