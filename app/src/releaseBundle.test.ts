@@ -1,0 +1,71 @@
+export {};
+// The release bundle holds none of the debug-only probe (keystore/debugProbe.ts), and the debug bundle does (so the check
+// can fail). It builds both with Metro, as `react-native bundle`; no Vega SDK is needed for that. Source pins alone only look
+// at the text; this looks at what would ship.
+
+declare const __dirname: string;
+const cp = jest.requireActual<{
+  execFile(
+    file: string,
+    args: string[],
+    options: { cwd: string },
+    callback: (error: Error | null) => void,
+  ): void;
+}>("child_process");
+const fs = jest.requireActual<{
+  mkdtempSync(prefix: string): string;
+  readFileSync(file: string, encoding: "utf8"): string;
+  rmSync(file: string, o: { recursive: true; force: true }): void;
+}>("fs");
+const os = jest.requireActual<{ tmpdir(): string }>("os");
+const path = jest.requireActual<{ join(...p: string[]): string }>("path");
+
+const APP = path.join(__dirname, "..");
+const PROBE_STRINGS = [
+  "probe:iv-flip",
+  "probe:getrandom",
+  "probe-iv",
+  "debugProbe",
+];
+
+function bundle(dev: boolean, out: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    cp.execFile(
+      path.join(APP, "node_modules", ".bin", "react-native"),
+      [
+        "bundle",
+        "--entry-file",
+        "index.js",
+        "--platform",
+        "android",
+        "--dev",
+        String(dev),
+        "--minify",
+        "false",
+        "--bundle-output",
+        out,
+      ],
+      { cwd: APP },
+      (error) =>
+        error ? reject(error) : resolve(fs.readFileSync(out, "utf8")),
+    );
+  });
+}
+
+describe("the debug probe and the release bundle", () => {
+  it("is in the debug bundle and not in the release bundle", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-bundle-"));
+    try {
+      const [dev, release] = await Promise.all([
+        bundle(true, path.join(dir, "dev.js")),
+        bundle(false, path.join(dir, "release.js")),
+      ]);
+      // The debug bundle has it, so a release bundle without it means something.
+      expect(dev).toContain("probe:iv-flip");
+      expect(dev).toContain("probe-iv");
+      expect(PROBE_STRINGS.filter((s) => release.includes(s))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 240_000);
+});

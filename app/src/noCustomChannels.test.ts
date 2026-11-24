@@ -134,6 +134,7 @@ describe("custom channels (issue #222)", () => {
   it("nothing but the known stores writes to storage", () => {
     const known = [
       "channels/choicesStore.ts",
+      "keystore/debugProbe.ts",
       "keystore/keystoreSessionStore.ts",
       "libraries/librarySelection.ts",
       "session/deviceIdStore.ts",
