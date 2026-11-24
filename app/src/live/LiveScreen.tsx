@@ -24,6 +24,7 @@ import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
 import { backFromLive } from "./liveBack";
 import { eventWordOf, pictureKeyOf } from "./liveKeys";
+import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
   CLOCK_TICK_MS,
@@ -900,36 +901,44 @@ export function LiveScreen(props: LiveScreenProps) {
     onExit();
   }, [onExit]);
 
+  // The Fire asks "Sign out?" before it signs out (SignOutDestination): Select on the menu's Sign out only opens the question.
+  const [askSignOut, setAskSignOut] = useState(false);
+
+  const startSignOut = useCallback(() => {
+    if (onSignOut === undefined || signingOut.current) return;
+    signingOut.current = true;
+    // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
+    // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
+    // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
+    // report call starts (one already in flight was started while the session was current).
+    // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
+    dropTune();
+    const reports = reporting.current;
+    void (async () => {
+      try {
+        await reports?.closeAndJoin(SIGN_OUT_REPORT_LIMIT_MS);
+      } catch {
+        // Reporting never holds up a sign-out.
+      }
+      try {
+        playback.release?.();
+      } finally {
+        // Only while this screen is still there: one that has gone has nothing left to sign out.
+        if (mountedRef.current) onSignOut();
+      }
+    })();
+  }, [onSignOut, playback, dropTune]);
+
   const onGuideMenu = useCallback(
     (item: "channels" | "signOut") => {
       if (item === "signOut") {
         if (onSignOut === undefined || signingOut.current) return;
-        signingOut.current = true;
-        // Everything that uses the session's token finishes first (crew:security on #117): the player stops, the final
-        // Stopped report is sent and the server transcode is stopped while the session is still the signed-in one,
-        // then the sign-out. Reporting gets at most SIGN_OUT_REPORT_LIMIT_MS; after that it is cut off and no further
-        // report call starts (one already in flight was started while the session was current).
-        // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
-        dropTune();
-        const reports = reporting.current;
-        void (async () => {
-          try {
-            await reports?.closeAndJoin(SIGN_OUT_REPORT_LIMIT_MS);
-          } catch {
-            // Reporting never holds up a sign-out.
-          }
-          try {
-            playback.release?.();
-          } finally {
-            // Only while this screen is still there: one that has gone has nothing left to sign out.
-            if (mountedRef.current) onSignOut();
-          }
-        })();
+        setAskSignOut(true);
       } else {
         onChannels?.();
       }
     },
-    [onSignOut, onChannels, playback, dropTune],
+    [onSignOut, onChannels],
   );
 
   return (
@@ -1001,7 +1010,14 @@ export function LiveScreen(props: LiveScreenProps) {
             onTune={onGuideTune}
             onClose={onGuideClose}
             onMenu={onGuideMenu}
+            disabled={askSignOut}
           />
+          {askSignOut && (
+            <SignOutQuestion
+              onStay={() => setAskSignOut(false)}
+              onSignOut={startSignOut}
+            />
+          )}
         </View>
       )}
     </View>

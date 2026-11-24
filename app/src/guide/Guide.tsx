@@ -77,6 +77,8 @@ export interface GuideProps {
   readonly onClose: () => void;
   /** Select on the menu row's Channels or Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
   readonly onMenu?: (item: Exclude<MenuItem, "exit">) => void;
+  /** A question is over the guide (the sign-out question): the guide takes no key, and leaves Back to the question. */
+  readonly disabled?: boolean;
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
@@ -269,6 +271,8 @@ function CellView(props: {
 
 export function Guide(props: GuideProps) {
   const { days, nextDays, nowMs, describe, onTune, onClose, onMenu } = props;
+  const disabled = useRef(props.disabled === true);
+  disabled.current = props.disabled === true;
   const { width } = useWindowDimensions();
   const layout = useMemo(() => layoutFor(width), [width]);
   const { s } = layout;
@@ -325,6 +329,7 @@ export function Guide(props: GuideProps) {
 
   const press = useCallback(
     (key: GuideKey) => {
+      if (disabled.current) return;
       const { model: m, state } = latest.current;
       const result = reduce(m, state, key, latestCtx.current);
       latest.current = { model: m, state: result.state };
@@ -351,6 +356,8 @@ export function Guide(props: GuideProps) {
   // Back goes through the platform's back handler, which this consumes so the app does not exit under the guide.
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      // A question over the guide takes Back itself: not consumed here, so it reaches that handler.
+      if (disabled.current) return false;
       press("back");
       return true;
     });

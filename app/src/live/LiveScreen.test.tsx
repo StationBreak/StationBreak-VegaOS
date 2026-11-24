@@ -64,6 +64,7 @@ let mockGuideProps: {
   onTune: (number: number) => void;
   onMenu: (item: "channels" | "signOut") => void;
   onClose: () => void;
+  disabled?: boolean;
 } | null = null;
 jest.mock("../guide/Guide", () => ({
   Guide: (props: typeof mockGuideProps) => {
@@ -71,6 +72,25 @@ jest.mock("../guide/Guide", () => ({
     return null;
   },
 }));
+
+// The sign-out question is stood in for, with its props kept: the viewer's answer is a call to them.
+let mockQuestionProps: { onStay: () => void; onSignOut: () => void } | null =
+  null;
+jest.mock("./SignOutQuestion", () => ({
+  SignOutQuestion: (props: typeof mockQuestionProps) => {
+    mockQuestionProps = props;
+    return null;
+  },
+}));
+/** The viewer picks Sign out on the guide's menu and answers the question with Sign out. */
+function chooseSignOut(): void {
+  act(() => {
+    mockGuideProps?.onMenu("signOut");
+  });
+  act(() => {
+    mockQuestionProps?.onSignOut();
+  });
+}
 
 // The player controller is the screen's collaborator under test, not the unit: every one the screen makes is recorded.
 const mockControllers: {
@@ -196,6 +216,7 @@ beforeEach(() => {
   mockControllers.length = 0;
   mockKeyHandler = null;
   mockGuideProps = null;
+  mockQuestionProps = null;
   app = fakeAppState();
 });
 
@@ -943,6 +964,44 @@ describe("LiveScreen", () => {
       onSignOut,
     });
 
+    async function mountAndOpenGuide(onSignOut: () => void) {
+      const { source, pending } = fakePlayback();
+      mountedProps = signOutProps(source, onSignOut);
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+    }
+
+    it("Sign out on the menu only asks: nothing is signed out until the question is answered with Sign out", async () => {
+      const onSignOut = jest.fn();
+      await mountAndOpenGuide(onSignOut);
+      expect(mockQuestionProps).toBeNull();
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      expect(mockQuestionProps).not.toBeNull();
+      expect(mockGuideProps?.disabled).toBe(true);
+      await act(async () => undefined);
+      expect(onSignOut).not.toHaveBeenCalled();
+      expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("Stay signed in closes the question and gives the guide its keys back", async () => {
+      const onSignOut = jest.fn();
+      await mountAndOpenGuide(onSignOut);
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      act(() => {
+        mockQuestionProps?.onStay();
+      });
+      expect(mockGuideProps?.disabled).toBe(false);
+      await act(async () => undefined);
+      expect(onSignOut).not.toHaveBeenCalled();
+    });
+
     it("traces that the handler is registered and what a Back press did (debug words only)", async () => {
       const { source, pending } = fakePlayback();
       mountedProps = signOutProps(source, jest.fn());
@@ -983,13 +1042,9 @@ describe("LiveScreen", () => {
         return Promise.resolve();
       });
       openGuide();
-      act(() => {
-        mockGuideProps?.onMenu("signOut");
-      });
+      chooseSignOut();
       // A second press while the first is still finishing does nothing.
-      act(() => {
-        mockGuideProps?.onMenu("signOut");
-      });
+      chooseSignOut();
       await act(async () => undefined);
       // The token is still the signed-in one until the report is done: nothing after it has run yet.
       expect(order).toEqual(["stop", "report"]);
@@ -999,7 +1054,7 @@ describe("LiveScreen", () => {
       expect(order).toEqual(["stop", "report", "release", "signOut"]);
       expect(onSignOut).toHaveBeenCalledTimes(1);
       // And a press after it finished does nothing either.
-      await act(async () => mockGuideProps?.onMenu("signOut"));
+      chooseSignOut();
       expect(order).toEqual(["stop", "report", "release", "signOut"]);
     });
 
@@ -1012,9 +1067,7 @@ describe("LiveScreen", () => {
       });
       await act(async () => pending[0].answer(TARGET));
       openGuide();
-      act(() => {
-        mockGuideProps?.onMenu("signOut");
-      });
+      chooseSignOut();
       app.send("background");
       app.send("active");
       await act(async () => undefined);
@@ -1038,9 +1091,7 @@ describe("LiveScreen", () => {
       });
       await act(async () => pending[0].answer(TARGET));
       openGuide();
-      act(() => {
-        mockGuideProps?.onMenu("signOut");
-      });
+      chooseSignOut();
       act(() => mounted?.unmount());
       mounted = null;
       // The unmount released the source once; the sign-out's own release is still to come, after the report.
@@ -1065,9 +1116,7 @@ describe("LiveScreen", () => {
       });
       await act(async () => pending[0].answer(TARGET));
       openGuide();
-      act(() => {
-        mockGuideProps?.onMenu("signOut");
-      });
+      chooseSignOut();
       expect(controller().stop).not.toHaveBeenCalled();
       expect(source.release).not.toHaveBeenCalled();
     });
@@ -1142,7 +1191,7 @@ describe("LiveScreen", () => {
       mount(source, { onExit, onSignOut: jest.fn() });
       await act(async () => pending[0].answer(TARGET));
       openGuide();
-      act(() => mockGuideProps?.onMenu("signOut"));
+      chooseSignOut();
       const stops = controller().stop.mock.calls.length;
       act(() => mockGuideProps?.onTune(2));
       act(() => mockGuideProps?.onClose());
@@ -1296,9 +1345,7 @@ describe("LiveScreen", () => {
       });
       expect(outcome?.result).toBe("ignored");
       // The guide's sign-out begins: a choice made meanwhile is not acted on either.
-      act(() => {
-        mockGuideProps?.onMenu("signOut");
-      });
+      chooseSignOut();
       act(() => {
         outcome = chooserRef.current?.choose(CHOICE);
       });

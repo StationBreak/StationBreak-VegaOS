@@ -1,0 +1,133 @@
+import React from "react";
+import { BackHandler } from "react-native";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { YES_ARM_MS } from "../signin/SignInScreen";
+import { SignOutQuestion } from "./SignOutQuestion";
+
+let mockKeys:
+  ((e: { eventType: string; eventKeyAction: number }) => void) | null = null;
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useTVEventHandler: (
+      h: (e: { eventType: string; eventKeyAction: number }) => void,
+    ) => {
+      mockKeys = h;
+    },
+  }),
+  { virtual: true },
+);
+
+let back: () => boolean = () => false;
+beforeEach(() => {
+  jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
+    back = h as () => boolean;
+    return { remove: jest.fn() } as unknown as ReturnType<
+      typeof BackHandler.addEventListener
+    >;
+  });
+});
+afterEach(() => jest.restoreAllMocks());
+
+const press = (eventType: string) =>
+  act(() => {
+    mockKeys?.({ eventType, eventKeyAction: 0 });
+  });
+const release = (eventType: string) =>
+  act(() => {
+    mockKeys?.({ eventType, eventKeyAction: 1 });
+  });
+
+function mount(
+  clock: { t: number },
+  onStay = jest.fn(),
+  onSignOut = jest.fn(),
+) {
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <SignOutQuestion
+        onStay={onStay}
+        onSignOut={onSignOut}
+        now={() => clock.t}
+      />,
+    );
+  });
+  return { tree, onStay, onSignOut };
+}
+const shown = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
+
+describe("SignOutQuestion", () => {
+  it("shows the Fire's words, and no others", () => {
+    const { tree } = mount({ t: 0 });
+    const text = shown(tree);
+    for (const s of [
+      "Sign out?",
+      "You'll need to sign in again on this TV.",
+      "Stay signed in",
+      "Sign out",
+      "OK",
+      "Choose",
+      "Back",
+    ]) {
+      expect(text).toContain(s);
+    }
+  });
+
+  it("Select on the opening answer stays; it does not sign out", () => {
+    const { onStay, onSignOut } = mount({ t: 0 });
+    press("select");
+    expect(onStay).toHaveBeenCalledTimes(1);
+    expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it("Back stays signed in, and the handler consumes the key", () => {
+    const { onStay } = mount({ t: 0 });
+    let consumed = false;
+    act(() => {
+      consumed = back();
+    });
+    expect(consumed).toBe(true);
+    expect(onStay).toHaveBeenCalledTimes(1);
+  });
+
+  it("Down then a quiet Select signs out once, and a held Select cannot repeat it", () => {
+    const clock = { t: 0 };
+    const { onSignOut, onStay, tree } = mount(clock);
+    clock.t = 10;
+    press("down");
+    clock.t = 10 + 100;
+    press("select");
+    expect(onSignOut).not.toHaveBeenCalled();
+    clock.t = 10 + 100 + YES_ARM_MS + 1;
+    press("select");
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    press("select");
+    press("select");
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(onStay).not.toHaveBeenCalled();
+    expect(shown(tree)).toContain("Signing out…");
+  });
+
+  it("key releases do nothing", () => {
+    const { onStay, onSignOut } = mount({ t: 0 });
+    release("select");
+    release("down");
+    expect(onStay).not.toHaveBeenCalled();
+    expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it("while signing out, Back is consumed and does nothing", () => {
+    const clock = { t: 0 };
+    const { onStay } = mount(clock);
+    press("down");
+    clock.t = YES_ARM_MS + 5;
+    press("select");
+    let consumed = false;
+    act(() => {
+      consumed = back();
+    });
+    expect(consumed).toBe(true);
+    expect(onStay).not.toHaveBeenCalled();
+  });
+});
