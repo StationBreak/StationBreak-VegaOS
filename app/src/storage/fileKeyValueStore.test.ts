@@ -11,7 +11,9 @@ class FakeFiles implements FilePort {
     if (text === undefined) throw new Error("missing");
     return text;
   }
+  // The platform: writing over an existing file rejects (AlreadyExists), as on the stick.
   async write(path: string, text: string) {
+    if (this.files.has(path)) throw new Error("AlreadyExists");
     this.files.set(path, text);
   }
   async remove(path: string) {
@@ -34,6 +36,23 @@ describe("fileKeyValueStore", () => {
     await store.setItem("a.b", "one");
     await store.setItem("a.b", "two");
     expect(await store.getItem("a.b")).toBe("two");
+  });
+
+  it("saving the same key twice keeps the second value, across a new store too", async () => {
+    const files = new FakeFiles();
+    const store = fileKeyValueStore(files);
+    await store.setItem("a.b", "one");
+    await store.setItem("a.b", "two");
+    expect(await fileKeyValueStore(files).getItem("a.b")).toBe("two");
+  });
+
+  it("a removal that fails makes the save reject, never succeed silently", async () => {
+    const files = new FakeFiles();
+    const store = fileKeyValueStore(files);
+    await store.setItem("a.b", "one");
+    files.remove = () => Promise.reject(new Error("io"));
+    await expect(store.setItem("a.b", "two")).rejects.toThrow();
+    expect(await store.getItem("a.b")).toBe("one");
   });
 
   it("removes a value, and removing a missing one is fine", async () => {
