@@ -304,6 +304,104 @@ describe("cryptoPortOf", () => {
       },
     );
 
+    describe("the optional fault observer (the debug probe's eyes; it changes nothing the port does)", () => {
+      const withDecryptFault = (fault: Error) => {
+        const k = fakeKeplerCrypto();
+        const gcm = (
+          k.crypto as unknown as { makeGcmCipherContextBuilder(a: string): Any }
+        ).makeGcmCipherContextBuilder("x");
+        (
+          gcm as { buildDecryptionContext: () => unknown }
+        ).buildDecryptionContext = () => ({
+          decrypt: () => Promise.reject(fault),
+        });
+        return k;
+      };
+
+      it("is told where a decrypt rejection came from, and the same error still comes out", async () => {
+        const fault = named("OperationError");
+        const k = withDecryptFault(fault);
+        const seen: unknown[][] = [];
+        const port = cryptoPortOf(k.module, k.crypto, (...a) => seen.push(a));
+        await expect(port.decrypt(key, nonce, aad, sealedBytes)).rejects.toBe(
+          fault,
+        );
+        expect(seen).toEqual([["decrypt", fault]]);
+      });
+
+      it("is told of the SecurityError too, while the port still reports an authentication failure", async () => {
+        const fault = named("SecurityError");
+        const k = withDecryptFault(fault);
+        const seen: unknown[][] = [];
+        const port = cryptoPortOf(k.module, k.crypto, (...a) => seen.push(a));
+        await expect(
+          port.decrypt(key, nonce, aad, sealedBytes),
+        ).rejects.toBeInstanceOf(AuthenticationFailed);
+        expect(seen).toEqual([["decrypt", fault]]);
+      });
+
+      it("says build for a fault importing the key or building the context", async () => {
+        const k = fakeKeplerCrypto();
+        const fault = named("DataError");
+        const real = (k.crypto as unknown as { makeSymmetricKeyBuilder(): Any })
+          .makeSymmetricKeyBuilder;
+        (
+          k.crypto as unknown as { makeSymmetricKeyBuilder: () => unknown }
+        ).makeSymmetricKeyBuilder = () => ({
+          ...(real() as object),
+          set exportable(_v: boolean) {},
+          set purposes(_v: unknown) {},
+          buildFromRaw: () => Promise.reject(fault),
+        });
+        const seen: unknown[][] = [];
+        const port = cryptoPortOf(k.module, k.crypto, (...a) => seen.push(a));
+        await expect(port.decrypt(key, nonce, aad, sealedBytes)).rejects.toBe(
+          fault,
+        );
+        expect(seen).toEqual([["build", fault]]);
+      });
+
+      it("says ivsize for the port's own nonce-length refusal", async () => {
+        const k = fakeKeplerCrypto();
+        const seen: unknown[][] = [];
+        const port = cryptoPortOf(k.module, k.crypto, (...a) => seen.push(a));
+        await expect(
+          port.decrypt(key, new Uint8Array(11), aad, sealedBytes),
+        ).rejects.toBeDefined();
+        expect(seen.map((s) => s[0])).toEqual(["ivsize"]);
+      });
+
+      it("a SecurityError from building the decryption context is a build fault, not an authentication failure", async () => {
+        const k = fakeKeplerCrypto();
+        const fault = named("SecurityError");
+        const gcm = (
+          k.crypto as unknown as { makeGcmCipherContextBuilder(a: string): Any }
+        ).makeGcmCipherContextBuilder("x");
+        (
+          gcm as { buildDecryptionContext: () => unknown }
+        ).buildDecryptionContext = () => {
+          throw fault;
+        };
+        const seen: unknown[][] = [];
+        const port = cryptoPortOf(k.module, k.crypto, (...a) => seen.push(a));
+        const result = port.decrypt(key, nonce, aad, sealedBytes);
+        await expect(result).rejects.toBe(fault);
+        expect(seen).toEqual([["build", fault]]);
+      });
+
+      it("a port made without an observer behaves as before", async () => {
+        const k = withDecryptFault(named("OperationError"));
+        await expect(
+          cryptoPortOf(k.module, k.crypto).decrypt(
+            key,
+            nonce,
+            aad,
+            sealedBytes,
+          ),
+        ).rejects.toBeDefined();
+      });
+    });
+
     it("a SecurityError while importing the key is not an authentication failure", async () => {
       const k = fakeKeplerCrypto();
       const real = (k.crypto as unknown as { makeSymmetricKeyBuilder(): Any })

@@ -23,6 +23,7 @@ import {
   tagLineOf,
   type ChannelIdentity,
 } from "./channelBox";
+import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { detailsOf, formatClock, keyOf } from "./guideDetails";
 import {
@@ -346,6 +347,18 @@ export function Guide(props: GuideProps) {
     [onTune, onClose, onMenu],
   );
 
+  // Debug builds only: the guide mounted, and its root was laid out (drawn) once: a stick run can then tell a guide that
+  // was asked for but never drawn from one that was drawn and not captured.
+  useEffect(() => {
+    trace("guide:open", "mounted");
+  }, []);
+  const laidOut = useRef(false);
+  const onRootLayout = useCallback(() => {
+    if (laidOut.current) return;
+    laidOut.current = true;
+    trace("guide:shown", "layout");
+  }, []);
+
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
   useTVEventHandler((event) => {
     const key = keyOf(event.eventType);
@@ -386,7 +399,7 @@ export function Guide(props: GuideProps) {
   const nowVisible = nowX >= 0 && nowX <= layout.gridWidth;
 
   return (
-    <View style={styles.fill} accessible={false}>
+    <View style={styles.fill} accessible={false} onLayout={onRootLayout}>
       <View
         style={[
           styles.menuRow,

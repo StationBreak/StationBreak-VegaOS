@@ -865,6 +865,8 @@ export function LiveScreen(props: LiveScreenProps) {
         return false;
       }
       trace("back:press", "openguide");
+      // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
+      trace("guide:open", "requested");
       setBanner(null);
       setGuideOpen(true);
       return true;

@@ -5,7 +5,7 @@ import { findFilePort, type FilePort } from "../platform/filePort";
 import { fileKeyValueStore } from "../storage/fileKeyValueStore";
 import { base64FromBytes, bytesFromBase64 } from "./blobCodec";
 import { AuthenticationFailed, type CryptoPort } from "./cryptoFileStore";
-import { findCryptoPorts } from "./keplerCryptoPorts";
+import { findCryptoPorts, type FaultStage } from "./keplerCryptoPorts";
 import {
   findKeystoreNative,
   KeystoreCalls,
@@ -30,10 +30,17 @@ export interface ProbeLine {
   readonly word: string;
 }
 
+/** The last decrypt rejection the crypto port saw, as it saw it (see `FaultObserver`). Never printed as it is. */
+export interface ProbeFaults {
+  last: { readonly stage: FaultStage; readonly rejection: unknown } | null;
+}
+
 export interface ProbeDeps {
   readonly crypto: CryptoPort | null;
   readonly files: FilePort | null;
   readonly native: KeystoreNative | null;
+  /** Filled by the crypto port's fault observer, when the probe made the port; absent in tests that do not need it. */
+  readonly faults?: ProbeFaults;
 }
 
 type Say = (probeStage: string, probeWord: string) => void;
@@ -68,6 +75,32 @@ export function keystoreWord(
   return `${status === "ok" ? "ok" : "unavailable"}-${levelWord}`;
 }
 
+// The platform error names a bad decrypt may carry, as log words. Anything else is "unknown": a name is the platform's text.
+const FAULT_NAMES: Readonly<Record<string, string>> = {
+  SecurityError: "securityerror",
+  OperationError: "operationerror",
+  InvalidAccessError: "invalidaccesserror",
+  DataError: "dataerror",
+  NotSupportedError: "notsupportederror",
+  TypeError: "typeerror",
+  RangeError: "rangeerror",
+  InvalidArgumentError: "invalidargumenterror",
+};
+
+/** The word for a rejection's `name` through the closed list above; never the message. */
+export function faultNameWord(rejection: unknown): string {
+  const name =
+    typeof rejection === "object" && rejection !== null
+      ? (rejection as { name?: unknown }).name
+      : undefined;
+  return typeof name === "string" &&
+    Object.prototype.hasOwnProperty.call(FAULT_NAMES, name)
+    ? FAULT_NAMES[name]
+    : "unknown";
+}
+
+const STAGE_WORDS: readonly string[] = ["ivsize", "build", "decrypt"];
+
 const PLAINTEXT = "synthetic";
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -79,6 +112,7 @@ async function ivChecks(
   files: FilePort,
   nonce: Uint8Array,
   say: Say,
+  faults: ProbeFaults | undefined,
 ): Promise<void> {
   const store = fileKeyValueStore(files);
   try {
@@ -120,14 +154,25 @@ async function ivChecks(
     // Byte 12 (index 11) changed: an IV the platform honours in full does not open the record.
     const flipped = iv.slice();
     flipped[IV_LENGTH - 1] = (flipped[IV_LENGTH - 1] + 1) % 256;
+    if (faults !== undefined) faults.last = null;
     try {
       await crypto.decrypt(key, flipped, aad, ct);
       say("probe:iv-flip", "ok");
     } catch (rejection) {
-      say(
-        "probe:iv-flip",
-        rejection instanceof AuthenticationFailed ? "securityerror" : "other",
-      );
+      if (rejection instanceof AuthenticationFailed) {
+        say("probe:iv-flip", "securityerror");
+      } else {
+        say("probe:iv-flip", "other");
+        // Which platform fault, and where it was thrown (the names are a closed list; the message is never read).
+        const seen = faults?.last ?? null;
+        say("probe:iv-fault", faultNameWord(seen?.rejection ?? rejection));
+        say(
+          "probe:iv-where",
+          seen !== null && STAGE_WORDS.includes(seen.stage)
+            ? seen.stage
+            : "unknown",
+        );
+      }
     }
   } catch {
     say("probe:iv-control", "failed");
@@ -151,7 +196,7 @@ export async function runProbe(deps: ProbeDeps, say: Say): Promise<void> {
   }
   if (deps.crypto !== null && deps.files !== null && nonce !== null) {
     try {
-      await ivChecks(deps.crypto, deps.files, nonce, say);
+      await ivChecks(deps.crypto, deps.files, nonce, say, deps.faults);
     } catch {
       // A fault in saying a result or in the cleanup must not lose the keystore line below.
     }
@@ -173,12 +218,16 @@ export async function runProbe(deps: ProbeDeps, say: Say): Promise<void> {
 /** The debug launch hook (index.js): finds the real ports and runs the probe once. Never throws. */
 export function startProbe(): void {
   if (!__DEV__) return;
-  const ports = findCryptoPorts();
+  const faults: ProbeFaults = { last: null };
+  const ports = findCryptoPorts((stage, rejection) => {
+    faults.last = { stage, rejection };
+  });
   runProbe(
     {
       crypto: ports?.crypto ?? null,
       files: ports?.files ?? findFilePort(),
       native: findKeystoreNative(),
+      faults,
     },
     (probeStage, probeWord) => trace(probeStage, probeWord),
   ).catch(() => undefined);

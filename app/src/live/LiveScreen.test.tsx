@@ -1035,6 +1035,21 @@ describe("LiveScreen", () => {
       expect(onSignOut).not.toHaveBeenCalled();
     });
 
+    it("traces that the guide was asked to open", async () => {
+      const { source, pending } = fakePlayback();
+      mountedProps = signOutProps(source, jest.fn());
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      const traced = (trace as jest.Mock).mock;
+      traced.calls.length = 0;
+      act(() => {
+        pressBack();
+      });
+      expect(traced.calls).toContainEqual(["guide:open", "requested"]);
+    });
+
     it("traces that the handler is registered and what a Back press did (debug words only)", async () => {
       const { source, pending } = fakePlayback();
       mountedProps = signOutProps(source, jest.fn());
