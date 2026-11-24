@@ -76,6 +76,9 @@ describe("the crypto-file backend's sources", () => {
       }
     };
     walk(root);
-    expect(found).toEqual(["keystore/keplerCryptoPorts.ts"]);
+    expect(found.sort()).toEqual([
+      "keystore/keplerCryptoPorts.ts",
+      "platform/filePort.ts",
+    ]);
   });
 });

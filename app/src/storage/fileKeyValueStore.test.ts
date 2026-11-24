@@ -1,6 +1,6 @@
-import type { FilePort } from "../keystore/cryptoFileStore";
 import { storageKeyFor } from "../keystore/blobCodec";
 import { pathOf } from "../keystore/cryptoFileStore";
+import type { FilePort } from "../platform/filePort";
 import { fileKeyValueStore } from "./fileKeyValueStore";
 
 class FakeFiles implements FilePort {
@@ -102,5 +102,65 @@ describe("fileKeyValueStore", () => {
       await store.setItem(key, "v");
     }
     for (const path of files.files.keys()) expect(slots).not.toContain(path);
+  });
+
+  describe("calls on one key run in order (a fake that yields between the steps)", () => {
+    class SlowFiles extends FakeFiles {
+      private readonly later = () => new Promise<void>((r) => setTimeout(r, 0));
+      async exists(path: string) {
+        await this.later();
+        return super.exists(path);
+      }
+      async remove(path: string) {
+        await this.later();
+        return super.remove(path);
+      }
+      async write(path: string, text: string) {
+        await this.later();
+        return super.write(path, text);
+      }
+    }
+
+    it("two overlapping saves of one key both succeed and the second wins", async () => {
+      const store = fileKeyValueStore(new SlowFiles());
+      await store.setItem("a.b", "zero");
+      await Promise.all([
+        store.setItem("a.b", "one"),
+        store.setItem("a.b", "two"),
+      ]);
+      expect(await store.getItem("a.b")).toBe("two");
+    });
+
+    it("a read queued during a save sees the new value, never null from between its remove and write", async () => {
+      const store = fileKeyValueStore(new SlowFiles());
+      await store.setItem("a.b", "old");
+      const saving = store.setItem("a.b", "new");
+      const reading = store.getItem("a.b");
+      await saving;
+      expect(await reading).toBe("new");
+    });
+
+    it("a rejected save does not stop the next call on the key", async () => {
+      const files = new SlowFiles();
+      const store = fileKeyValueStore(files);
+      await store.setItem("a.b", "old");
+      const realRemove = files.remove.bind(files);
+      files.remove = () => Promise.reject(new Error("io"));
+      const failing = store.setItem("a.b", "lost");
+      const after = store.getItem("a.b");
+      await expect(failing).rejects.toThrow();
+      expect(await after).toBe("old");
+      files.remove = realRemove;
+      await store.setItem("a.b", "again");
+      expect(await store.getItem("a.b")).toBe("again");
+    });
+
+    it("different keys do not wait for each other", async () => {
+      const files = new SlowFiles();
+      const store = fileKeyValueStore(files);
+      files.write = () => new Promise<void>(() => undefined);
+      store.setItem("a.b", "stuck").catch(() => undefined);
+      await expect(store.getItem("c.d")).resolves.toBeNull();
+    });
   });
 });

@@ -4,12 +4,8 @@
 // modules. What the real turbo modules do is a device check. Synthetic values only.
 
 import { AuthenticationFailed } from "./cryptoFileStore";
-import {
-  cryptoPortOf,
-  filePortOf,
-  findCryptoPorts,
-  type FileSystemModule,
-} from "./keplerCryptoPorts";
+import { filePortOf, type FileSystemModule } from "../platform/filePort";
+import { cryptoPortOf, findCryptoPorts } from "./keplerCryptoPorts";
 
 type Any = Record<string, unknown>;
 

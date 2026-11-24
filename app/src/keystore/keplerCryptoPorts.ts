@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type * as KeplerCrypto from "@amazon-devices/keplercrypto";
+import { findFilePort, type FilePort } from "../platform/filePort";
 import { IV_LENGTH } from "./blobCodec";
-import {
-  AuthenticationFailed,
-  type CryptoPort,
-  type FilePort,
-} from "./cryptoFileStore";
+import { AuthenticationFailed, type CryptoPort } from "./cryptoFileStore";
 
 // The real ports of the crypto-file store (docs/design/secret-store.md §4b), over Amazon's `keplercrypto` and
 // `kepler-file-system`. Only the shape of the calls is tested off the device (cryptoPorts.test.ts, with fakes); what the
@@ -21,22 +18,9 @@ import {
 
 const KEY_BITS = 256;
 const TAG_BITS = 128;
-const TEXT_ENCODING = "UTF-8";
 
 type KeplerCryptoModule = typeof KeplerCrypto;
 type CryptoInstance = KeplerCrypto.Crypto;
-
-/** The part of `KeplerFileSystem` this store calls. */
-export interface FileSystemModule {
-  exists(path: string): Promise<boolean>;
-  readFileAsString(path: string, encoding: string): Promise<string>;
-  writeStringToFile(
-    path: string,
-    content: string,
-    encoding: string,
-  ): Promise<number>;
-  removeFile(path: string): Promise<void>;
-}
 
 /** A copy of `bytes` as its own ArrayBuffer (the API takes ArrayBuffers, and a view may be a window on a larger one). */
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
@@ -134,31 +118,6 @@ export function cryptoPortOf(
       return bytesOf(opened);
     },
   };
-}
-
-export function filePortOf(fs: FileSystemModule): FilePort {
-  return {
-    exists: (path) => fs.exists(path),
-    read: (path) => fs.readFileAsString(path, TEXT_ENCODING),
-    async write(path, text) {
-      await fs.writeStringToFile(path, text, TEXT_ENCODING);
-    },
-    remove: (path) => fs.removeFile(path),
-  };
-}
-
-/** The real file port, or null when the file system package cannot be loaded here. Never throws. */
-export function findFilePort(): FilePort | null {
-  try {
-    const fsModule = require("@amazon-devices/kepler-file-system") as {
-      KeplerFileSystem?: FileSystemModule;
-    };
-    return fsModule.KeplerFileSystem === undefined
-      ? null
-      : filePortOf(fsModule.KeplerFileSystem);
-  } catch {
-    return null;
-  }
 }
 
 /** The real ports, or null when either package cannot be loaded here. Never throws. */

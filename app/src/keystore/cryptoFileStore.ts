@@ -8,7 +8,8 @@ import {
   type SecretStore,
   type SecretStoreResult,
 } from "@stationbreak/core";
-import type { KeyValueStore } from "../storage/deviceStore";
+import { DATA_DIR, type FilePort } from "../platform/filePort";
+import type { KeyValueStore } from "../storage/keyValueStore";
 import {
   aad,
   base64FromBytes,
@@ -70,18 +71,8 @@ export class AuthenticationFailed extends Error {
   }
 }
 
-/** The files this store needs: text files by absolute path. The real one is `keplerCryptoPorts.ts`. */
-export interface FilePort {
-  exists(path: string): Promise<boolean>;
-  read(path: string): Promise<string>;
-  /** Replaces the file's whole content; it need not be atomic (see the two slots below). */
-  write(path: string, text: string): Promise<void>;
-  remove(path: string): Promise<void>;
-}
-
 const KEY_LENGTH = 32;
 const RECORD_VERSION = 1;
-const DATA_DIR = "/data";
 
 // The File System API has no rename, so a write cannot be made atomic by "write a temp file and rename it". The equivalent
 // is two slots: a save writes the slot that does NOT hold the current record (the newest one that authenticates), reads it

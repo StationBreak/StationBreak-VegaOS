@@ -140,6 +140,7 @@ describe("custom channels (issue #222)", () => {
       "session/serverSetting.ts",
       "storage/deviceStore.ts",
       "storage/fileKeyValueStore.ts",
+      "storage/keyValueStore.ts",
       "tracks/deviceTrackChoiceStore.ts",
     ];
     expect({
@@ -208,7 +209,7 @@ describe("custom channels (issue #222)", () => {
     ]);
     // And the source still declares the interface (the check above is about this one).
     const text = fs.readFileSync(
-      path.join(__dirname, "storage", "deviceStore.ts"),
+      path.join(__dirname, "storage", "keyValueStore.ts"),
       "utf8",
     );
     expect(text).toContain("export interface KeyValueStore");

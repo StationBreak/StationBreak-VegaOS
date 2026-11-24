@@ -7,14 +7,11 @@ import {
   type SecretStoreResult,
 } from "@stationbreak/core";
 import { trace, traceError } from "../debugTrace";
-import type { KeyValueStore } from "../storage/deviceStore";
+import type { FilePort } from "../platform/filePort";
+import type { KeyValueStore } from "../storage/keyValueStore";
 import { storageKeyFor } from "./blobCodec";
 import { CryptoFileLeftovers, type OrphanHook } from "./leftovers";
-import {
-  CryptoFileSessionStore,
-  type CryptoPort,
-  type FilePort,
-} from "./cryptoFileStore";
+import { CryptoFileSessionStore, type CryptoPort } from "./cryptoFileStore";
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
 import { KeystoreSessionStore } from "./keystoreSessionStore";
 import {

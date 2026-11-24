@@ -4,6 +4,15 @@ jest.mock("@amazon-devices/keplerscript-turbomodule-api", () => ({
 }));
 const mockFiles = new Map<string, string>();
 let mockHasFs = true;
+let mockLoadThrows = false;
+jest.mock(
+  "@react-native-async-storage/async-storage",
+  () => {
+    if (mockLoadThrows) throw new Error("no native library");
+    return { __esModule: true, default: undefined };
+  },
+  { virtual: true },
+);
 jest.mock("@amazon-devices/kepler-file-system", () => ({
   get KeplerFileSystem() {
     return mockHasFs
@@ -39,6 +48,7 @@ beforeEach(() => {
   mockRegistryGet.mockReset().mockReturnValue(null);
   mockFiles.clear();
   mockHasFs = true;
+  mockLoadThrows = false;
 });
 
 describe("the device store without AsyncStorage's native library (the stick)", () => {
@@ -57,5 +67,14 @@ describe("the device store without AsyncStorage's native library (the stick)", (
     const store = fresh();
     expect(store.hasDeviceStore()).toBe(false);
     await expect(store.DEVICE_STORE.getItem("a.b")).rejects.toThrow();
+  });
+
+  it("falls back to files when the native library is there but its package cannot be loaded", async () => {
+    mockRegistryGet.mockReturnValue({});
+    mockLoadThrows = true;
+    const store = fresh();
+    expect(store.hasDeviceStore()).toBe(true);
+    await store.DEVICE_STORE.setItem("a.b", "kept");
+    expect(await fresh().DEVICE_STORE.getItem("a.b")).toBe("kept");
   });
 });

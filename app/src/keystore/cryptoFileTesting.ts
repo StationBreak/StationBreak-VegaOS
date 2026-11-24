@@ -5,11 +5,8 @@
 // switches for faults. Imported by tests only; production wiring never sees it. Synthetic data only.
 
 /* global jest */
-import {
-  AuthenticationFailed,
-  type CryptoPort,
-  type FilePort,
-} from "./cryptoFileStore";
+import type { FilePort } from "../platform/filePort";
+import { AuthenticationFailed, type CryptoPort } from "./cryptoFileStore";
 
 interface NodeCipher {
   setAAD(b: Uint8Array): void;

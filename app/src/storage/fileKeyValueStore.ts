@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import type { FilePort } from "../keystore/cryptoFileStore";
-import type { KeyValueStore } from "./deviceStore";
+import { DATA_DIR, type FilePort } from "../platform/filePort";
+import type { KeyValueStore } from "./keyValueStore";
 
 // A plain key-value store over files, for a device that has no AsyncStorage native library (the stick, OS 2.0 TV Ship/536):
 // one file per key under the app's data directory. Holds only what the app already keeps in the plain store (no secret:
-// a secret reaches it only sealed). A save removes the old file, then writes: a crash between, or a torn file, reads as nothing
-// stored (every reader decodes strictly and fails closed).
+// a secret reaches it only sealed). A save removes the old file, then writes (the platform's write rejects over an existing
+// file), so a crash between the two, or a torn file, leaves nothing stored or something that does not decode: a deleted
+// file and a torn one both read as nothing stored (every reader decodes strictly and fails closed). There is no A/B slot
+// scheme here and no rename in the file API. Calls on one key run one after another, so a read never lands between a
+// save's remove and its write, and two saves never overlap.
 
-const DATA_DIR = "/data";
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function pathOf(key: string): string {
@@ -18,21 +20,34 @@ function pathOf(key: string): string {
 }
 
 export function fileKeyValueStore(files: FilePort): KeyValueStore {
+  // The last call queued on each key. A rejected call does not stop the next one (the chain waits for settling, not success).
+  const tails = new Map<string, Promise<unknown>>();
+  const inOrder = <T>(key: string, call: (path: string) => Promise<T>) => {
+    const run = async (): Promise<T> => call(pathOf(key));
+    const done = (tails.get(key) ?? Promise.resolve()).then(run, run);
+    const tail = done.then(
+      () => undefined,
+      () => undefined,
+    );
+    tails.set(key, tail);
+    tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return done;
+  };
   return {
-    async getItem(key) {
-      const path = pathOf(key);
-      return (await files.exists(path)) ? files.read(path) : null;
-    },
-    async setItem(key, value) {
-      const path = pathOf(key);
-      // The platform's write rejects over an existing file, so the old one goes first (as in the session store). A crash
-      // between the two leaves nothing stored, which every reader treats as "nothing"; a failed removal rejects the save.
-      if (await files.exists(path)) await files.remove(path);
-      await files.write(path, value);
-    },
-    async removeItem(key) {
-      const path = pathOf(key);
-      if (await files.exists(path)) await files.remove(path);
-    },
+    getItem: (key) =>
+      inOrder(key, async (path) =>
+        (await files.exists(path)) ? files.read(path) : null,
+      ),
+    setItem: (key, value) =>
+      inOrder(key, async (path) => {
+        if (await files.exists(path)) await files.remove(path);
+        await files.write(path, value);
+      }),
+    removeItem: (key) =>
+      inOrder(key, async (path) => {
+        if (await files.exists(path)) await files.remove(path);
+      }),
   };
 }
