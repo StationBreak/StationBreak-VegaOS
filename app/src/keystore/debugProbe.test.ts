@@ -1,7 +1,7 @@
 import { DATA_DIR } from "../platform/filePort";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { AuthenticationFailed } from "./cryptoFileStore";
-import { runProbe, type ProbeLine } from "./debugProbe";
+import { keystoreWord, runProbe, type ProbeLine } from "./debugProbe";
 import { FakeNative } from "./testing";
 
 declare const __dirname: string;
@@ -56,9 +56,42 @@ describe("the debug probe", () => {
     expect(differing).toEqual([11]);
   });
 
+  it("a control that opens to other bytes than the plaintext is a failed control", async () => {
+    const crypto = new FakeCrypto();
+    crypto.decrypt = async () => new TextEncoder().encode("something else");
+    const { lines } = await probe(crypto, null);
+    expect(wordOf(lines, "probe:iv-control")).toBe("failed");
+    expect(wordOf(lines, "probe:iv-flip")).toBe("skipped");
+  });
+
+  it("a fault while saying one result cannot lose the keystore line", async () => {
+    const lines: ProbeLine[] = [];
+    await runProbe(
+      {
+        crypto: new FakeCrypto(),
+        files: new FakeFiles(),
+        native: new FakeNative(),
+      },
+      (stage, word) => {
+        if (stage === "probe:iv-flip") throw new Error("say");
+        lines.push({ stage, word });
+      },
+    );
+    expect(wordOf(lines, "probe:keystore")).toBe("ok-tee");
+  });
+
+  it("an error code outside the known ones is error-other, never echoed", () => {
+    expect(keystoreWord({ kind: "error", code: "badTag" as never })).toBe(
+      "error-badtag",
+    );
+    expect(
+      keystoreWord({ kind: "error", code: "Some Message 1.2.3.4" as never }),
+    ).toBe("error-other");
+  });
+
   it("says ok when the platform opens a record whose IV was changed (an IV not honoured in full)", async () => {
     const crypto = new FakeCrypto();
-    crypto.decrypt = async () => new Uint8Array(1);
+    crypto.decrypt = async () => new TextEncoder().encode("synthetic");
     expect(wordOf((await probe(crypto, null)).lines, "probe:iv-flip")).toBe(
       "ok",
     );
@@ -170,7 +203,10 @@ describe("the probe is debug-only (source pins)", () => {
         const full = path.join(dir, e.name);
         if (e.isDirectory()) {
           if (e.name !== "vendor" && e.name !== "node_modules") walk(full);
-        } else if (/\.(ts|tsx)$/.test(e.name) && !/\.test\./.test(e.name)) {
+        } else if (
+          /\.(ts|tsx|js|jsx)$/.test(e.name) &&
+          !/\.test\./.test(e.name)
+        ) {
           if (/debugProbe/.test(fs.readFileSync(full, "utf8"))) {
             found.push(full.slice(src.length + 1));
           }

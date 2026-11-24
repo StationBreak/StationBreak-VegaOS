@@ -36,24 +36,42 @@ export interface ProbeDeps {
   readonly native: KeystoreNative | null;
 }
 
-type Say = (stage: string, word: string) => void;
+type Say = (probeStage: string, probeWord: string) => void;
 
 const PROBE_KEY = "probe-iv";
 const IV_LENGTH = 12;
 
-function keystoreWord(
+// The words for a failed native call: an explicit table over the contract's codes, so nothing else can reach a log line.
+const ERROR_WORDS: Readonly<Record<string, string>> = {
+  unavailable: "error-unavailable",
+  keyMissing: "error-keymissing",
+  keyInvalid: "error-keyinvalid",
+  badTag: "error-badtag",
+  failed: "error-failed",
+};
+
+export function keystoreWord(
   result:
     | { kind: "ok"; value: { status: string; level: string } }
     | { kind: "error"; code: string },
 ): string {
-  if (result.kind === "error") return `error-${result.code.toLowerCase()}`;
+  if (result.kind === "error") {
+    return Object.prototype.hasOwnProperty.call(ERROR_WORDS, result.code)
+      ? ERROR_WORDS[result.code]
+      : "error-other";
+  }
   const { status, level } = result.value;
   const levelWord =
     level === "tee" || level === "software" || level === "none"
       ? level
       : "other";
-  if (status === "ok") return `ok-${levelWord}`;
-  return `unavailable-${levelWord}`;
+  return `${status === "ok" ? "ok" : "unavailable"}-${levelWord}`;
+}
+
+const PLAINTEXT = "synthetic";
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 async function ivChecks(
@@ -70,7 +88,7 @@ async function ivChecks(
       key,
       nonce,
       aad,
-      new TextEncoder().encode("synthetic"),
+      new TextEncoder().encode(PLAINTEXT),
     );
     // Through a stored record, as the real store keeps one: read back, then decoded.
     await store.setItem(
@@ -89,7 +107,11 @@ async function ivChecks(
     if (iv === null || ct === null) throw new Error("record");
     let opened = true;
     try {
-      await crypto.decrypt(key, iv, aad, ct);
+      // The control must give back the plaintext, not merely not throw.
+      opened = sameBytes(
+        await crypto.decrypt(key, iv, aad, ct),
+        new TextEncoder().encode(PLAINTEXT),
+      );
     } catch {
       opened = false;
     }
@@ -128,7 +150,11 @@ export async function runProbe(deps: ProbeDeps, say: Say): Promise<void> {
     say("probe:getrandom", "unavailable");
   }
   if (deps.crypto !== null && deps.files !== null && nonce !== null) {
-    await ivChecks(deps.crypto, deps.files, nonce, say);
+    try {
+      await ivChecks(deps.crypto, deps.files, nonce, say);
+    } catch {
+      // A fault in saying a result or in the cleanup must not lose the keystore line below.
+    }
   } else {
     say("probe:iv-flip", "skipped");
   }
@@ -154,6 +180,6 @@ export function startProbe(): void {
       files: ports?.files ?? findFilePort(),
       native: findKeystoreNative(),
     },
-    (stage, word) => trace(stage, word),
+    (probeStage, probeWord) => trace(probeStage, probeWord),
   ).catch(() => undefined);
 }
