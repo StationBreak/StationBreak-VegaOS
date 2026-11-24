@@ -37,6 +37,8 @@ const REVIEWED: Record<string, string> = {
   '"play:audiofocus", event':
     "one of three fixed words (paused, granted, lost), from a typed union",
   '"fullydrawn"': "a fixed word",
+  "stage, word":
+    "the debug probe's fixed words (keystore/debugProbe.ts): a stage and a result word chosen in that file from closed lists, never a byte or a message",
   '"kv", "native"': "a fixed word",
   '"kv", loaded === null ? "none" : native ? "file-native-load-failed" : "file"':
     "fixed words",
