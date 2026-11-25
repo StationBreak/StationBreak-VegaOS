@@ -2,6 +2,7 @@ import { buildGuideModel, SLOT_MS } from "./guideModel";
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
   firstRowFor,
+  carriedState,
   initialState,
   reduce,
   type GuideKey,
@@ -353,5 +354,33 @@ describe("narrow station breaks (reference GuideBreakFocusTest)", () => {
     ).state;
     expect(again.focus?.row).toBe(2);
     expect(breaks.rows[2].cells[again.focus!.cellIndex].itemId).toBe("f");
+  });
+});
+
+describe("carriedState (a rebuilt model that only gained cells keeps the viewer where they are)", () => {
+  const ctxNow = ctx();
+  const moved = press(initialState(model, ctxNow), "down", "right").s;
+
+  it("keeps the state when the rows are the same and the focus is still there", () => {
+    const grown = buildGuideModel(
+      inputOf([dayOf(1, ROW1), dayOf(2, ROW2), dayOf(3, ROW3), dayOf(4, ROW4)]),
+    );
+    expect(carriedState(model, moved, grown, ctxNow)).toBe(moved);
+  });
+
+  it("opens afresh when the rows differ", () => {
+    const fewer = buildGuideModel(inputOf([dayOf(1, ROW1), dayOf(2, ROW2)]));
+    const result = carriedState(model, moved, fewer, ctxNow);
+    expect(result).not.toBe(moved);
+    expect(result).toEqual(initialState(fewer, ctxNow));
+  });
+
+  it("opens afresh when the focus is no longer a cell of the new model", () => {
+    const lost = {
+      ...moved,
+      focus: { ...(moved.focus as object), cellIndex: 99 },
+    } as GuideNavState;
+    const result = carriedState(model, lost, model, ctxNow);
+    expect(result).toEqual(initialState(model, ctxNow));
   });
 });

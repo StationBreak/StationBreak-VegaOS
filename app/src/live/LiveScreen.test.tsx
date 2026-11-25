@@ -66,6 +66,8 @@ let mockGuideProps: {
   onClose: () => void;
   disabled?: boolean;
   nextDays?: readonly unknown[];
+  dayEndMs?: number;
+  onNeedNextDay?: () => void;
 } | null = null;
 jest.mock("../guide/Guide", () => ({
   Guide: (props: typeof mockGuideProps) => {
@@ -1063,24 +1065,62 @@ describe("LiveScreen", () => {
         expect(mockGuideProps?.nextDays).toBeUndefined();
       });
 
-      it("draws the guide first when the window crosses the day's end, and builds the next day after", async () => {
+      it("builds nothing at open even when the window crosses the day's end (#287: the build froze the stick's JS thread, and Up and Back with it)", async () => {
         jest.setSystemTime(DAY_START + 22 * 60 * MIN);
         const daysAt = await mountCounting();
         openGuide();
-        // The guide is on screen without the next day, and nothing was built while it opened.
+        act(() => {
+          jest.advanceTimersByTime(60_000);
+        });
+        expect(daysAt).not.toHaveBeenCalled();
         expect(mockGuideProps?.nextDays).toBeUndefined();
+      });
+
+      it("tells the guide where the day ends, so it can ask for the next day when the viewer scrolls there", async () => {
+        await mountCounting();
+        openGuide();
+        expect(mockGuideProps?.dayEndMs).toBe(DAY_START + 24 * 60 * MIN);
+      });
+
+      it("builds the next day once the guide asks for it, after that frame, and says so", async () => {
+        const daysAt = await mountCounting();
+        openGuide();
+        const traced = (trace as jest.Mock).mock;
+        traced.calls.length = 0;
+        act(() => {
+          mockGuideProps?.onNeedNextDay?.();
+        });
         expect(daysAt).not.toHaveBeenCalled();
         act(() => {
           jest.advanceTimersByTime(1);
         });
         expect(daysAt).toHaveBeenCalledTimes(1);
         expect(mockGuideProps?.nextDays).toBeDefined();
+        expect(traced.calls).toContainEqual(["guide:nextday", "start"]);
+        expect(traced.calls.map((c: unknown[]) => c[0] + ":" + c[1])).toContain(
+          "guide:nextday:built",
+        );
       });
 
-      it("does not build it for a guide that has closed before it was time", async () => {
-        jest.setSystemTime(DAY_START + 22 * 60 * MIN);
+      it("asked twice, it builds once", async () => {
         const daysAt = await mountCounting();
         openGuide();
+        act(() => {
+          mockGuideProps?.onNeedNextDay?.();
+          mockGuideProps?.onNeedNextDay?.();
+        });
+        act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(daysAt).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not build it for a guide that closed before it was time", async () => {
+        const daysAt = await mountCounting();
+        openGuide();
+        act(() => {
+          mockGuideProps?.onNeedNextDay?.();
+        });
         act(() => {
           mockGuideProps?.onTune(2);
         });
