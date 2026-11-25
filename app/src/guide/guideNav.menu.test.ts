@@ -140,3 +140,43 @@ describe("the Menu key (the reference opens the menu sheet from the guide with i
     expect(reduce(empty, s0, "menu", ctx()).state.menu).toBe(0);
   });
 });
+
+describe("Back on the menu row (the reference: a menu the Menu key opened is closed by Back; one the Back ladder opened is left by Back)", () => {
+  const start = initialState(model, ctx());
+
+  it("a menu row the Menu key opened is closed by Back, back on the grid at the same focus", () => {
+    const r = press(start, "menu", "back");
+    expect(r.s.menu).toBeNull();
+    expect(at(r.s)).toEqual(at(start));
+    expect(r.effect).toBeNull();
+  });
+
+  it("still closes after moving along the row", () => {
+    const r = press(start, "menu", "right", "right", "back");
+    expect(r.s.menu).toBeNull();
+    expect(r.effect).toBeNull();
+  });
+
+  it("a second Back after that climbs the ladder to the menu row and a third leaves, as from the grid", () => {
+    const r = press(start, "menu", "back", "back");
+    expect(r.s.menu).toBe(MENU_ITEMS.length - 1);
+    expect(r.effect).toBeNull();
+    expect(press(r.s, "back").effect).toEqual({ type: "close" });
+  });
+
+  it("the menu row the Back ladder opened is still left by one more Back", () => {
+    const r = press(start, "back", "back");
+    expect(r.effect).toEqual({ type: "close" });
+  });
+
+  it("a menu row opened by Back, then closed by Down and opened by Menu, is closed by Back (the opener is the last one)", () => {
+    const r = press(start, "back", "down", "menu", "back");
+    expect(r.s.menu).toBeNull();
+    expect(r.effect).toBeNull();
+  });
+
+  it("a menu row opened by Menu, closed by Down and reopened by the Back ladder, is left by Back", () => {
+    const r = press(start, "menu", "down", "back", "back");
+    expect(r.effect).toEqual({ type: "close" });
+  });
+});
