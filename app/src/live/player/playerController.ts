@@ -1,5 +1,6 @@
 import type { PlaybackTarget } from "../playbackSource";
 import { errorClass, trace } from "../../debugTrace";
+import { checkSeek } from "./seekCheck";
 import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
 import { ViewHandle } from "./viewHandle";
 
@@ -357,9 +358,27 @@ export class PlayerController<P extends PlayerLike> {
       });
     }
     let updates = 0;
+    // Debug builds only (Fire's SeekCheck, traced and acted on by nothing): whether the first position the player reports after
+    // the load is where the tune asked to start, within the check's tolerance. Said once per tune, never for a position the
+    // player cannot give.
+    let loaded = false;
+    let landingSaid = false;
     onAny("waiting", () => trace("play:waiting"));
     onAny("ended", () => trace("play:ended"));
     onAny("timeupdate", () => {
+      if (loaded && !landingSaid && !stale()) {
+        let seconds: number;
+        try {
+          seconds = player.currentTime;
+        } catch {
+          seconds = Number.NaN;
+        }
+        if (Number.isFinite(seconds)) {
+          landingSaid = true;
+          const verdict = checkSeek(target.startOffsetMs, seconds * 1000);
+          trace("play:landing", verdict.kind, verdict.errorMs);
+        }
+      }
       updates += 1;
       if (updates === 1 || updates % 20 === 0) {
         trace("play:timeupdate", undefined, Math.round(player.currentTime));
@@ -421,6 +440,7 @@ export class PlayerController<P extends PlayerLike> {
     }
     this.startMs = target.startOffsetMs;
     this.placed = true;
+    loaded = true;
     // Debug builds only: where the element really is after the engine's seek, and where its buffer ends, in whole
     // milliseconds.
     const atMs = Math.round(player.currentTime * 1000);

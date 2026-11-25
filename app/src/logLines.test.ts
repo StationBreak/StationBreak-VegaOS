@@ -29,6 +29,8 @@ const REVIEWED: Record<string, string> = {
     "the player's numeric error code",
   '"play:enginefailed", failure.kind, failure.code ?? undefined':
     "an engine failure kind (enum) and Shaka's numeric error code",
+  '"play:landing", verdict.kind, verdict.errorMs':
+    "a verdict word (landed or missed, from checkSeek) and the error in whole milliseconds",
   '"play:load", undefined, Math.round(target.startOffsetMs)':
     "a start offset in milliseconds",
   '"play:loadfailed", failure.kind, failure.code ?? undefined':

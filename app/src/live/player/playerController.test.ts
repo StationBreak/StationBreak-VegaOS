@@ -512,3 +512,119 @@ describe("PlayerController", () => {
     expect(t.errors).toEqual([]);
   });
 });
+
+describe("the landing trace (Fire's SeekCheck, trace only)", () => {
+  /** The `[sb-debug] play:landing ...` lines printed while `run` runs. */
+  async function landingLines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.filter((l) => l.includes("play:landing"));
+  }
+
+  it("says landed, with the error in ms, for the first position within 2 s of the requested start", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 41.5;
+      t.players[0].emit("timeupdate");
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=landed n=1500"]);
+  });
+
+  it("says missed when it is further off, either side", async () => {
+    for (const [at, line] of [
+      [45, "[sb-debug] play:landing kind=missed n=5000"],
+      [36, "[sb-debug] play:landing kind=missed n=4000"],
+      [0, "[sb-debug] play:landing kind=missed n=40000"],
+    ] as const) {
+      const t = setup();
+      const lines = await landingLines(async () => {
+        t.controller.start(t.target(40_000));
+        await settle();
+        t.players[0].currentTime = at;
+        t.players[0].emit("timeupdate");
+      });
+      expect(lines).toEqual([line]);
+    }
+  });
+
+  it("says it once per tune, not at every timeupdate", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      for (const at of [40.2, 41, 50]) {
+        t.players[0].currentTime = at;
+        t.players[0].emit("timeupdate");
+      }
+    });
+    expect(lines).toHaveLength(1);
+  });
+
+  it("says nothing for a position the player cannot give, and says it at the first one it can", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = Number.NaN;
+      t.players[0].emit("timeupdate");
+      t.players[0].currentTime = 40.4;
+      t.players[0].emit("timeupdate");
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=landed n=400"]);
+  });
+
+  it("says nothing for a timeupdate before the load has finished", async () => {
+    const t = setup();
+    const release = t.holdLoad();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 0;
+      t.players[0].emit("timeupdate");
+    });
+    expect(lines).toEqual([]);
+    release();
+    await settle();
+  });
+
+  it("a new tune is judged against its own start", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 40;
+      t.players[0].emit("timeupdate");
+      t.controller.start(t.target(100_000));
+      await settle();
+      const next = t.players[t.players.length - 1];
+      next.currentTime = 90;
+      next.emit("timeupdate");
+    });
+    expect(lines).toEqual([
+      "[sb-debug] play:landing kind=landed n=0",
+      "[sb-debug] play:landing kind=missed n=10000",
+    ]);
+  });
+
+  it("prints no url, token or id", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 41;
+      t.players[0].emit("timeupdate");
+    });
+    expect(lines.join("\n")).not.toMatch(
+      /http|api_key|test\.invalid|[0-9a-f]{16}/,
+    );
+  });
+});
