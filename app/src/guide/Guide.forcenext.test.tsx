@@ -1,0 +1,184 @@
+import React from "react";
+import * as ReactNative from "react-native";
+import { act, create } from "react-test-renderer";
+import { trace } from "../debugTrace";
+import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
+import { Guide } from "./Guide";
+
+// The debug-only way to ask for the next day on demand (#287), and the guide's ask across midnight. The trigger goes through
+// the same `onNeedNextDay` the viewport crossing calls, so the live screen runs its real build; here that call is what is
+// counted. The key is the colour key "red": no stick remote has it, the guide gives it no meaning, and a release build does
+// not look at it.
+
+type KeyEvent = { eventType: string; eventKeyAction: number };
+let mockKeys: ((e: KeyEvent) => void) | null = null;
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useTVEventHandler: (h: (e: KeyEvent) => void) => {
+      mockKeys = h;
+    },
+  }),
+  { virtual: true },
+);
+jest.mock("../debugTrace", () => ({
+  trace: jest.fn(),
+  errorClass: () => "error",
+}));
+
+// A synthetic day whose minute 0 is 06:00 and whose minute 1440 is the next 06:00, the day's end. One channel: a long
+// evening block, a block to 05:00, and a last one from 05:00 to 06:00, so a viewer who scrolls to the end reaches 06:00.
+// `at(h, m)` is the wall-clock time h:m of the night: 23:50 is minute 1070, 00:10 is minute 1090.
+const base = dayOf(1, [
+  [0, 720, "a", 0],
+  [720, 1380, "b", 0],
+  [1380, 1440, "c", 0],
+]);
+// The fixture's channel has no source; the guide reads one for the channel box.
+const DAYS = [
+  { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
+] as unknown as React.ComponentProps<typeof Guide>["days"];
+const DAY_END = DAY_START + 1440 * MIN;
+const at = (h: number, m: number) =>
+  DAY_START + ((h < 6 ? h + 24 : h) * 60 + m - 6 * 60) * MIN;
+
+const key = (eventType: string, eventKeyAction = 0) =>
+  act(() => mockKeys?.({ eventType, eventKeyAction }));
+
+function mount(
+  nowMs: number,
+  over: Partial<React.ComponentProps<typeof Guide>> = {},
+) {
+  const onNeedNextDay = jest.fn();
+  act(() => {
+    create(
+      <Guide
+        days={DAYS}
+        nowMs={nowMs}
+        describe={() => null}
+        onTune={jest.fn()}
+        onClose={jest.fn()}
+        dayEndMs={DAY_END}
+        onNeedNextDay={onNeedNextDay}
+        {...over}
+      />,
+    );
+  });
+  return onNeedNextDay;
+}
+const traced = () => (trace as jest.Mock).mock.calls as unknown[][];
+/** Presses Right until the viewport stops moving or the guide has asked: at most 40 steps. */
+const scrollRight = (ask: jest.Mock) => {
+  for (let i = 0; i < 40 && ask.mock.calls.length === 0; i++) key("right");
+};
+
+beforeEach(() => {
+  traced().splice(0);
+  // The stick's 1920-wide screen: a narrow test window would make most cells "narrow", which Right passes over.
+  jest.spyOn(ReactNative, "useWindowDimensions").mockReturnValue({
+    width: 1920,
+    height: 1080,
+    scale: 1,
+    fontScale: 1,
+  });
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe("the debug trigger for the next day", () => {
+  it("the colour key asks once through onNeedNextDay and says it was forced", () => {
+    const ask = mount(at(20, 0));
+    expect(ask).not.toHaveBeenCalled();
+    key("red");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(traced()).toContainEqual(["guide:nextday", "forced"]);
+    key("red");
+    key("red");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a no-op once the viewport crossing has asked", () => {
+    const ask = mount(at(5, 15));
+    expect(ask).toHaveBeenCalledTimes(1);
+    key("red");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(traced()).not.toContainEqual(["guide:nextday", "forced"]);
+  });
+
+  it("and the viewport crossing does not ask again after it", () => {
+    const ask = mount(at(0, 40));
+    key("red");
+    expect(ask).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 20; i++) key("right");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the key's release, and a guide with a question over it", () => {
+    const ask = mount(at(20, 0));
+    key("red", 1);
+    expect(ask).not.toHaveBeenCalled();
+    const covered = mount(at(20, 0), { disabled: true });
+    key("red");
+    expect(covered).not.toHaveBeenCalled();
+  });
+
+  it("does nothing in a release build (__DEV__ false)", () => {
+    const g = globalThis as { __DEV__?: boolean };
+    const before = g.__DEV__;
+    g.__DEV__ = false;
+    try {
+      const ask = mount(at(20, 0));
+      key("red");
+      expect(ask).not.toHaveBeenCalled();
+      expect(traced()).not.toContainEqual(["guide:nextday", "forced"]);
+    } finally {
+      g.__DEV__ = before;
+    }
+  });
+
+  it("without an onNeedNextDay it does nothing and says nothing", () => {
+    mount(at(20, 0), { onNeedNextDay: undefined });
+    key("red");
+    expect(traced()).not.toContainEqual(["guide:nextday", "forced"]);
+  });
+});
+
+describe("the guide's ask for the next day across midnight (the day ends at 06:00)", () => {
+  it.each([
+    ["23:50", at(23, 50)],
+    ["00:10", at(0, 10)],
+    ["00:40", at(0, 40)],
+  ])(
+    "at %s nothing is asked at open, and scrolling to the last block (05:00 to 06:00) asks once",
+    (_label, now) => {
+      const ask = mount(now);
+      expect(ask).not.toHaveBeenCalled();
+      scrollRight(ask);
+      expect(ask).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 10; i++) key("right");
+      expect(ask).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("at 05:15 the opening viewport (05:00 to 06:30) already reaches past 06:00: it asks at open, once", () => {
+    const ask = mount(at(5, 15));
+    expect(ask).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 10; i++) key("right");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("known limit: when the last block starts before 04:30, scrolling alone never reaches past 06:00 (the colour key does)", () => {
+    const early = dayOf(1, [
+      [0, 720, "a", 0],
+      [720, 1300, "b", 0],
+      [1300, 1440, "c", 0],
+    ]);
+    const days = [
+      { ...early, channel: { ...early.channel, source: { kind: "custom" } } },
+    ] as unknown as React.ComponentProps<typeof Guide>["days"];
+    const ask = mount(at(23, 50), { days });
+    for (let i = 0; i < 40; i++) key("right");
+    expect(ask).not.toHaveBeenCalled();
+    key("red");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+});

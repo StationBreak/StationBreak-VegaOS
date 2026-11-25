@@ -21,6 +21,7 @@ const os = jest.requireActual<{ tmpdir(): string }>("os");
 const path = jest.requireActual<{ join(...p: string[]): string }>("path");
 
 const APP = path.join(__dirname, "..");
+const FORCED_TRACE = /guide:nextday["',\s]+forced/;
 const PROBE_STRINGS = [
   "probe:iv-flip",
   "probe:getrandom",
@@ -64,6 +65,9 @@ describe("the debug probe and the release bundle", () => {
       expect(dev).toContain("probe:iv-flip");
       expect(dev).toContain("probe-iv");
       expect(PROBE_STRINGS.filter((s) => release.includes(s))).toEqual([]);
+      // The guide's debug trigger for the next day (the colour key, Guide.tsx): in the debug bundle, folded away in release.
+      expect(dev).toMatch(FORCED_TRACE);
+      expect(release).not.toMatch(FORCED_TRACE);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

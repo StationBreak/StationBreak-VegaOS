@@ -381,6 +381,22 @@ export function Guide(props: GuideProps) {
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
   useTVEventHandler((event) => {
+    // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): the colour key "red", which no stick
+    // remote has and the guide gives no meaning, asks for the next day on demand, through the same `onNeedNextDay` the viewport
+    // crossing calls and at most once with it, so the real build and its traces run (#287).
+    if (
+      __DEV__ &&
+      event.eventType === "red" &&
+      event.eventKeyAction !== 1 &&
+      !disabled.current &&
+      !askedNextDay.current &&
+      onNeedNextDay !== undefined
+    ) {
+      askedNextDay.current = true;
+      trace("guide:nextday", "forced");
+      onNeedNextDay();
+      return;
+    }
     const key = keyOf(event.eventType);
     if (key !== null && key !== "back" && event.eventKeyAction !== 1) {
       press(key);
