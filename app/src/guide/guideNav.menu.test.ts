@@ -180,3 +180,45 @@ describe("Back on the menu row (the reference: a menu the Menu key opened is clo
     expect(r.effect).toEqual({ type: "close" });
   });
 });
+
+describe("the reference's parity rules for the menu row (Back from any row, Select on Exit)", () => {
+  const start = initialState(model, ctx());
+  const exitEffect = { type: "menu", item: "exit" };
+
+  it("a row the Back ladder opened is left by Back from ANY item, Exit or not", () => {
+    for (const lefts of [0, 1, 2]) {
+      const keys: GuideKey[] = [
+        "back",
+        ...Array<GuideKey>(lefts).fill("left"),
+        "back",
+      ];
+      expect(press(start, ...keys).effect).toEqual({ type: "close" });
+    }
+  });
+
+  it("a row the Menu key opened is closed by Back from ANY item, Exit or not", () => {
+    for (const rights of [0, 1, 2]) {
+      const keys: GuideKey[] = [
+        "menu",
+        ...Array<GuideKey>(rights).fill("right"),
+        "back",
+      ];
+      const r = press(start, ...keys);
+      expect(r.s.menu).toBeNull();
+      expect(r.effect).toBeNull();
+    }
+  });
+
+  it("Select on Exit leaves whichever way the row was opened", () => {
+    expect(press(start, "menu", "right", "right", "select").effect).toEqual(
+      exitEffect,
+    );
+    expect(press(start, "back", "select").effect).toEqual(exitEffect);
+  });
+
+  it("Select on Exit leaves even after a Back closed a Menu-opened row and the Back ladder reopened it", () => {
+    expect(press(start, "menu", "back", "back", "select").effect).toEqual(
+      exitEffect,
+    );
+  });
+});

@@ -104,3 +104,24 @@ describe("Guide with a question over it", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe("Select on the menu row's Exit leaves the guide, however the row was opened (the reference)", () => {
+  it("on a row the Menu key opened", () => {
+    const { onClose, onMenu } = mount(false);
+    key("menu");
+    key("right");
+    key("right");
+    key("select");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onMenu).not.toHaveBeenCalled();
+  });
+
+  it("on a row the Back ladder opened", () => {
+    const { onClose } = mount(false);
+    act(() => {
+      back();
+    });
+    key("select");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
