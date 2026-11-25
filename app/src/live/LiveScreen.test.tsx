@@ -1131,6 +1131,23 @@ describe("LiveScreen", () => {
       });
     });
 
+    it("traces the raw name of every key, lower-cased, for finding what the stick's remote sends (debug only)", async () => {
+      const { source, pending } = fakePlayback();
+      mountedProps = signOutProps(source, jest.fn());
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      const traced = (trace as jest.Mock).mock;
+      traced.calls.length = 0;
+      act(() =>
+        mockKeyHandler?.({ eventType: "Page_Down", eventKeyAction: 0 }),
+      );
+      act(() => mockKeyHandler?.({ eventType: "info", eventKeyAction: 1 }));
+      expect(traced.calls).toContainEqual(["tv:raw", "page_down", 0]);
+      expect(traced.calls).toContainEqual(["tv:raw", "info", 1]);
+    });
+
     it("traces that the guide was asked to open", async () => {
       const { source, pending } = fakePlayback();
       mountedProps = signOutProps(source, jest.fn());

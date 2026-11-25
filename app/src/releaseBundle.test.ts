@@ -21,7 +21,7 @@ const os = jest.requireActual<{ tmpdir(): string }>("os");
 const path = jest.requireActual<{ join(...p: string[]): string }>("path");
 
 const APP = path.join(__dirname, "..");
-const FORCED_TRACE = /guide:nextday["',\s]+forced/;
+const FORCED_TRACE = /guide:nextday["',\s]+(forced|ignored-asked)/;
 const PROBE_STRINGS = [
   "probe:iv-flip",
   "probe:getrandom",
