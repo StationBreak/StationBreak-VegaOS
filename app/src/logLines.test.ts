@@ -78,6 +78,9 @@ const REVIEWED: Record<string, string> = {
   '"back:handler", "registered"': "fixed words",
   '"back:handler", "removed"': "fixed words",
   '"guide:open", "requested"': "fixed words",
+  '"guide:nextday", "start"': "fixed words",
+  '"guide:nextday", "built", Date.now() - started':
+    "fixed words and the build's duration in whole milliseconds",
   '"guide:open", "mounted"': "fixed words",
   '"guide:shown", "layout"': "fixed words",
   '"tv:threw", errorClass(e)': "an error's class name",

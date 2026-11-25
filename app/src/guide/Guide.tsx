@@ -38,6 +38,7 @@ import {
 } from "./guideModel";
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
+  carriedState,
   initialState,
   reduce,
   type GuideKey,
@@ -80,6 +81,10 @@ export interface GuideProps {
   readonly onMenu?: (item: Exclude<MenuItem, "exit">) => void;
   /** A question is over the guide (the sign-out question): the guide takes no key, and leaves Back to the question. */
   readonly disabled?: boolean;
+  /** Where today's broadcast day ends (ms). With `onNeedNextDay`: asked once when the viewport reaches past it. */
+  readonly dayEndMs?: number;
+  /** The viewport reaches past the end of today's day: the next day is wanted (it is slow to build, so only now). */
+  readonly onNeedNextDay?: () => void;
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
@@ -320,9 +325,12 @@ export function Guide(props: GuideProps) {
   const [nav, setNav] = useState<{ model: GuideModel; state: GuideNavState }>(
     () => ({ model, state: initialState(model, ctx) }),
   );
-  // A rebuilt model (new days) invalidates the indices: open afresh on it.
+  // A rebuilt model invalidates the indices: the same state when it only gained cells (the next day arrived) and the focus is
+  // still there; else open afresh on it.
   const current =
-    nav.model === model ? nav : { model, state: initialState(model, ctx) };
+    nav.model === model
+      ? nav
+      : { model, state: carriedState(nav.model, nav.state, model, ctx) };
   const latest = useRef(current);
   latest.current = current;
   const latestCtx = useRef(ctx);
@@ -346,6 +354,18 @@ export function Guide(props: GuideProps) {
     },
     [onTune, onClose, onMenu],
   );
+
+  // The next day is wanted once the viewport reaches past the end of today's day, and asked for once.
+  const askedNextDay = useRef(false);
+  const viewportStartMs = current.state.viewportStartMs;
+  const { dayEndMs, onNeedNextDay } = props;
+  useEffect(() => {
+    if (askedNextDay.current || dayEndMs === undefined) return;
+    if (viewportStartMs + spanMs > dayEndMs) {
+      askedNextDay.current = true;
+      onNeedNextDay?.();
+    }
+  }, [viewportStartMs, spanMs, dayEndMs, onNeedNextDay]);
 
   // Debug builds only: the guide mounted, and its root was laid out (drawn) once: a stick run can then tell a guide that
   // was asked for but never drawn from one that was drawn and not captured.

@@ -263,6 +263,27 @@ function opened(
 }
 
 /** Where the guide opens: the playing channel's cell on air now, else the first row with cells. */
+/**
+ * The state to keep when the model was rebuilt with more cells (the next day arrived): the same state when every row is
+ * still there in the same order and the focus is still a cell of the new model (cells only gain a tail, so the indices hold),
+ * else the guide opens afresh on the new model. Keeps a viewer who has already moved where they are.
+ */
+export function carriedState(
+  old: GuideModel,
+  state: GuideNavState,
+  next: GuideModel,
+  ctx: GuideNavContext,
+): GuideNavState {
+  const sameRows =
+    old.rows.length === next.rows.length &&
+    old.rows.every((row, i) => row.channelId === next.rows[i].channelId);
+  const focus = state.focus;
+  const focusKept =
+    focus === null ||
+    next.rows[focus.row]?.cells[focus.cellIndex] !== undefined;
+  return sameRows && focusKept ? state : initialState(next, ctx);
+}
+
 export function initialState(
   model: GuideModel,
   ctx: GuideNavContext,

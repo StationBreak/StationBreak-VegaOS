@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { errorClass, trace } from "../debugTrace";
 import {
@@ -16,7 +22,7 @@ import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
-import { nextDayNeeded } from "./guideDays";
+import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
 import { eventWordOf, pictureKeyOf } from "./liveKeys";
 import { SignOutQuestion } from "./SignOutQuestion";
@@ -873,24 +879,32 @@ export function LiveScreen(props: LiveScreenProps) {
     };
   }, [guideOpen]);
 
-  // The day after, for a guide window that crosses the boundary. Never built while the guide opens: it is the engine's whole
-  // schedule for every channel, which on the stick held the JS thread for long enough that the guide was not drawn (#284).
-  // Only when the window needs it, and after the guide is on screen.
+  // The day after, for a guide window that crosses the boundary. It is the engine's whole schedule for every channel, and it
+  // runs on the JS thread, where no key is handled until it is done: built at open (#284) or just after (#285) it froze the
+  // stick's guide for seconds (#287). So it is built only when the guide says the viewer's viewport has reached the end of today,
+  // and after the frame that showed it. The guide keeps the viewer's place when it arrives.
   const [nextDays, setNextDays] = useState<ReturnType<
     typeof followingDays
   > | null>(null);
+  const [nextDayWanted, setNextDayWanted] = useState(false);
   useEffect(() => {
     if (!guideOpen) {
       setNextDays(null);
+      setNextDayWanted(false);
       return undefined;
     }
-    if (!nextDayNeeded(days, Date.now())) return undefined;
-    const timer = setTimeout(
-      () => setNextDays(followingDays(days, run.daysAt)),
-      0,
-    );
+    if (!nextDayWanted) return undefined;
+    const timer = setTimeout(() => {
+      // Debug builds only: how long the build holds the JS thread (whole milliseconds).
+      trace("guide:nextday", "start");
+      const started = Date.now();
+      setNextDays(followingDays(days, run.daysAt));
+      trace("guide:nextday", "built", Date.now() - started);
+    }, 0);
     return () => clearTimeout(timer);
-  }, [guideOpen, days, run]);
+  }, [guideOpen, nextDayWanted, days, run]);
+  const guideDayEnd = useMemo(() => dayEndMs(days), [days]);
+  const onNeedNextDay = useCallback(() => setNextDayWanted(true), []);
 
   const onGuideTune = useCallback(
     (number: number) => {
@@ -1027,6 +1041,8 @@ export function LiveScreen(props: LiveScreenProps) {
           <Guide
             days={days}
             nextDays={nextDays ?? undefined}
+            dayEndMs={guideDayEnd}
+            onNeedNextDay={onNeedNextDay}
             nowMs={nowMs}
             describe={describe}
             currentChannel={channel}
