@@ -82,6 +82,13 @@ const REVIEWED: Record<string, string> = {
   '"guide:open", "requested"': "fixed words",
   '"guide:nextday", "start"': "fixed words",
   '"guide:nextday", "forced"': "fixed words",
+  '"guide:nextday", "ignored-disabled"': "fixed words",
+  '"guide:nextday", "ignored-asked"': "fixed words",
+  '"guide:nextday", "ignored-unwired"': "fixed words",
+  '"guide:dayend", undefined, Math.round((dayEndMs - nowMs) / 60000)':
+    "whole minutes from now to the day's end",
+  '"tv:raw", String(event.eventType).toLowerCase(), event.eventKeyAction':
+    "the key's name, lower-cased and held to the trace's word rules by traceLine (anything else prints as invalid), and the key action (0 or 1)",
   '"guide:nextday", "built", Date.now() - started':
     "fixed words and the build's duration in whole milliseconds",
   '"guide:open", "mounted"': "fixed words",

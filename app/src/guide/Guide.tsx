@@ -371,6 +371,12 @@ export function Guide(props: GuideProps) {
   // was asked for but never drawn from one that was drawn and not captured.
   useEffect(() => {
     trace("guide:open", "mounted");
+    // Debug builds only: whole minutes from now to the end of today's day, what the viewport must reach to ask for the next one.
+    if (dayEndMs !== undefined) {
+      trace("guide:dayend", undefined, Math.round((dayEndMs - nowMs) / 60000));
+    }
+    // Once, at mount: the later values are not this trace's business.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const laidOut = useRef(false);
   const onRootLayout = useCallback(() => {
@@ -381,20 +387,27 @@ export function Guide(props: GuideProps) {
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
   useTVEventHandler((event) => {
-    // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): the colour key "red", which no stick
-    // remote has and the guide gives no meaning, asks for the next day on demand, through the same `onNeedNextDay` the viewport
-    // crossing calls and at most once with it, so the real build and its traces run (#287).
+    // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
+    // next day on demand, through the same `onNeedNextDay` the viewport crossing calls and at most once with it, so the real
+    // build and its traces run (#287). The colour key "red" never reached the stick's handler (run 5); these are names the Vega
+    // docs list for useTVEventHandler: `info` and `page_down` from the Fire TV remote's set, `num_5` from a universal remote.
+    // A press that is ignored says which guard held.
     if (
       __DEV__ &&
-      event.eventType === "red" &&
-      event.eventKeyAction !== 1 &&
-      !disabled.current &&
-      !askedNextDay.current &&
-      onNeedNextDay !== undefined
+      ["info", "page_down", "num_5"].includes(event.eventType) &&
+      event.eventKeyAction !== 1
     ) {
-      askedNextDay.current = true;
-      trace("guide:nextday", "forced");
-      onNeedNextDay();
+      if (disabled.current) {
+        trace("guide:nextday", "ignored-disabled");
+      } else if (askedNextDay.current) {
+        trace("guide:nextday", "ignored-asked");
+      } else if (onNeedNextDay === undefined) {
+        trace("guide:nextday", "ignored-unwired");
+      } else {
+        askedNextDay.current = true;
+        trace("guide:nextday", "forced");
+        onNeedNextDay();
+      }
       return;
     }
     const key = keyOf(event.eventType);

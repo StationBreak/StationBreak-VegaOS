@@ -762,6 +762,13 @@ export function LiveScreen(props: LiveScreenProps) {
       seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
       event.eventKeyAction,
     );
+    // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
+    // run can show which names the stick's remote and inputd-cli really deliver.
+    trace(
+      "tv:raw",
+      String(event.eventType).toLowerCase(),
+      event.eventKeyAction,
+    );
     try {
       handleKey(event);
     } catch (e) {

@@ -7,8 +7,8 @@ import { Guide } from "./Guide";
 
 // The debug-only way to ask for the next day on demand (#287), and the guide's ask across midnight. The trigger goes through
 // the same `onNeedNextDay` the viewport crossing calls, so the live screen runs its real build; here that call is what is
-// counted. The key is the colour key "red": no stick remote has it, the guide gives it no meaning, and a release build does
-// not look at it.
+// counted. The keys are ones the Vega docs list for useTVEventHandler (info, page_down, num_5) that the guide gives no
+// meaning; the colour key "red" never reached the stick's handler (run 5).
 
 type KeyEvent = { eventType: string; eventKeyAction: number };
 let mockKeys: ((e: KeyEvent) => void) | null = null;
@@ -85,28 +85,64 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("the debug trigger for the next day", () => {
-  it("the colour key asks once through onNeedNextDay and says it was forced", () => {
+  it("the info key asks once through onNeedNextDay and says it was forced", () => {
     const ask = mount(at(20, 0));
     expect(ask).not.toHaveBeenCalled();
-    key("red");
+    key("info");
     expect(ask).toHaveBeenCalledTimes(1);
     expect(traced()).toContainEqual(["guide:nextday", "forced"]);
-    key("red");
-    key("red");
+    key("info");
+    key("info");
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["info", "page_down", "num_5"])(
+    "%s is a trigger key and red is not (it never reached the stick's handler)",
+    (name) => {
+      const ask = mount(at(20, 0));
+      key("red");
+      expect(ask).not.toHaveBeenCalled();
+      key(name);
+      expect(ask).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("says which guard held when a trigger key is pressed and ignored", () => {
+    const asked = mount(at(5, 15)); // asked at open
+    expect(asked).toHaveBeenCalledTimes(1);
+    key("info");
+    expect(traced()).toContainEqual(["guide:nextday", "ignored-asked"]);
+    traced().splice(0);
+    mount(at(20, 0), { disabled: true });
+    key("info");
+    expect(traced()).toContainEqual(["guide:nextday", "ignored-disabled"]);
+    traced().splice(0);
+    mount(at(20, 0), { onNeedNextDay: undefined });
+    key("info");
+    expect(traced()).toContainEqual(["guide:nextday", "ignored-unwired"]);
+  });
+
+  it("says how many minutes the day has left when the guide mounts", () => {
+    mount(at(20, 0));
+    expect(traced()).toContainEqual(["guide:dayend", undefined, 600]);
+  });
+
+  it("says nothing about the day's end when it does not know it", () => {
+    mount(at(20, 0), { dayEndMs: undefined });
+    expect(traced().some((c) => c[0] === "guide:dayend")).toBe(false);
   });
 
   it("is a no-op once the viewport crossing has asked", () => {
     const ask = mount(at(5, 15));
     expect(ask).toHaveBeenCalledTimes(1);
-    key("red");
+    key("info");
     expect(ask).toHaveBeenCalledTimes(1);
     expect(traced()).not.toContainEqual(["guide:nextday", "forced"]);
   });
 
   it("and the viewport crossing does not ask again after it", () => {
     const ask = mount(at(0, 40));
-    key("red");
+    key("info");
     expect(ask).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 20; i++) key("right");
     expect(ask).toHaveBeenCalledTimes(1);
@@ -114,10 +150,10 @@ describe("the debug trigger for the next day", () => {
 
   it("ignores the key's release, and a guide with a question over it", () => {
     const ask = mount(at(20, 0));
-    key("red", 1);
+    key("info", 1);
     expect(ask).not.toHaveBeenCalled();
     const covered = mount(at(20, 0), { disabled: true });
-    key("red");
+    key("info");
     expect(covered).not.toHaveBeenCalled();
   });
 
@@ -127,7 +163,7 @@ describe("the debug trigger for the next day", () => {
     g.__DEV__ = false;
     try {
       const ask = mount(at(20, 0));
-      key("red");
+      key("info");
       expect(ask).not.toHaveBeenCalled();
       expect(traced()).not.toContainEqual(["guide:nextday", "forced"]);
     } finally {
@@ -137,7 +173,7 @@ describe("the debug trigger for the next day", () => {
 
   it("without an onNeedNextDay it does nothing and says nothing", () => {
     mount(at(20, 0), { onNeedNextDay: undefined });
-    key("red");
+    key("info");
     expect(traced()).not.toContainEqual(["guide:nextday", "forced"]);
   });
 });
@@ -166,7 +202,7 @@ describe("the guide's ask for the next day across midnight (the day ends at 06:0
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
-  it("known limit: when the last block starts before 04:30, scrolling alone never reaches past 06:00 (the colour key does)", () => {
+  it("known limit: when the last block starts before 04:30, scrolling alone never reaches past 06:00 (the info key does)", () => {
     const early = dayOf(1, [
       [0, 720, "a", 0],
       [720, 1300, "b", 0],
@@ -178,7 +214,7 @@ describe("the guide's ask for the next day across midnight (the day ends at 06:0
     const ask = mount(at(23, 50), { days });
     for (let i = 0; i < 40; i++) key("right");
     expect(ask).not.toHaveBeenCalled();
-    key("red");
+    key("info");
     expect(ask).toHaveBeenCalledTimes(1);
   });
 });
