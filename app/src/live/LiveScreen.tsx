@@ -1,10 +1,4 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { errorClass, trace } from "../debugTrace";
 import {
@@ -22,6 +16,7 @@ import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
+import { nextDayNeeded } from "./guideDays";
 import { backFromLive } from "./liveBack";
 import { eventWordOf, pictureKeyOf } from "./liveKeys";
 import { SignOutQuestion } from "./SignOutQuestion";
@@ -878,11 +873,24 @@ export function LiveScreen(props: LiveScreenProps) {
     };
   }, [guideOpen]);
 
-  // The day after, for a guide window that crosses the boundary; built when the guide opens.
-  const nextDays = useMemo(
-    () => (guideOpen ? followingDays(days, run.daysAt) : undefined),
-    [guideOpen, days, run],
-  );
+  // The day after, for a guide window that crosses the boundary. Never built while the guide opens: it is the engine's whole
+  // schedule for every channel, which on the stick held the JS thread for long enough that the guide was not drawn (#284).
+  // Only when the window needs it, and after the guide is on screen.
+  const [nextDays, setNextDays] = useState<ReturnType<
+    typeof followingDays
+  > | null>(null);
+  useEffect(() => {
+    if (!guideOpen) {
+      setNextDays(null);
+      return undefined;
+    }
+    if (!nextDayNeeded(days, Date.now())) return undefined;
+    const timer = setTimeout(
+      () => setNextDays(followingDays(days, run.daysAt)),
+      0,
+    );
+    return () => clearTimeout(timer);
+  }, [guideOpen, days, run]);
 
   const onGuideTune = useCallback(
     (number: number) => {
@@ -1018,7 +1026,7 @@ export function LiveScreen(props: LiveScreenProps) {
         <View style={StyleSheet.absoluteFill}>
           <Guide
             days={days}
-            nextDays={nextDays}
+            nextDays={nextDays ?? undefined}
             nowMs={nowMs}
             describe={describe}
             currentChannel={channel}
