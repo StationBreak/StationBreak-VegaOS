@@ -77,7 +77,16 @@ describe("Guide with a question over it", () => {
       consumed = back();
     });
     expect(consumed).toBe(true);
-    // On the menu row, Back is the ladder's last step: out of the guide.
+    // A menu row the Menu key opened is closed by that Back (the reference); the Back ladder then reaches the menu row, and
+    // the Back after that is its last step: out of the guide.
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => {
+      back();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => {
+      back();
+    });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -93,5 +102,26 @@ describe("Guide with a question over it", () => {
     });
     expect(consumed).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("Select on the menu row's Exit leaves the guide, however the row was opened (the reference)", () => {
+  it("on a row the Menu key opened", () => {
+    const { onClose, onMenu } = mount(false);
+    key("menu");
+    key("right");
+    key("right");
+    key("select");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onMenu).not.toHaveBeenCalled();
+  });
+
+  it("on a row the Back ladder opened", () => {
+    const { onClose } = mount(false);
+    act(() => {
+      back();
+    });
+    key("select");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

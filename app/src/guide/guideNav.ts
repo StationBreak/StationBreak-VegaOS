@@ -46,6 +46,11 @@ export interface GuideNavState {
   readonly firstRow: number;
   /** The focused menu item's index while the focus is on the menu row, else null. */
   readonly menu: number | null;
+  /**
+   * The menu row was reached by the Back ladder rather than the Menu key (the reference's `menuByBack`): Back there leaves
+   * the guide; on a row the Menu key opened, Back closes it. Only meaningful while `menu` is not null.
+   */
+  readonly menuByBack: boolean;
 }
 
 export type GuideEffect =
@@ -259,6 +264,7 @@ function opened(
       Math.max(0, model.rows.length - ctx.visibleRows),
     ),
     menu: null,
+    menuByBack: false,
   };
 }
 
@@ -301,6 +307,7 @@ export function initialState(
       viewportStartMs: model.startMs,
       firstRow: 0,
       menu: null,
+      menuByBack: false,
     };
   }
   const cells = model.rows[row].cells;
@@ -371,8 +378,11 @@ export function reduce(
         // Down returns to the grid at the focus the menu was reached from.
         return { state: { ...state, menu: null }, effect: null };
       case "back":
-        // The ladder's last step: out of the guide, as before the menu row (the caller leaves live TV).
-        return { state, effect: { type: "close" } };
+        // A row the Menu key opened is closed by Back, the focus where it was (the reference: Back in a sheet the Menu key
+        // opened closes it). One the Back ladder opened is its last step: out of the guide (the caller leaves live TV).
+        return state.menuByBack
+          ? { state, effect: { type: "close" } }
+          : { state: { ...state, menu: null }, effect: null };
       case "menu":
         // The Menu key closes what it opened (the reference's menu sheet), back on the grid at the same focus.
         return { state: { ...state, menu: null }, effect: null };
@@ -390,7 +400,13 @@ export function reduce(
   if (key === "menu") {
     // The Menu key opens the menu row on its first item, over whatever the grid shows (the reference's menu sheet).
     return {
-      state: { ...state, menu: 0, infoOpen: false, onChannel: false },
+      state: {
+        ...state,
+        menu: 0,
+        menuByBack: false,
+        infoOpen: false,
+        onChannel: false,
+      },
       effect: null,
     };
   }
@@ -412,7 +428,10 @@ export function reduce(
     ) {
       return { state: opened(model, playing, ctx), effect: null };
     }
-    return { state: { ...state, menu: MENU_ITEMS.length - 1 }, effect: null };
+    return {
+      state: { ...state, menu: MENU_ITEMS.length - 1, menuByBack: true },
+      effect: null,
+    };
   }
 
   if (focus === null || cell === undefined || state.infoOpen) {

@@ -313,6 +313,7 @@ describe("narrow station breaks (reference GuideBreakFocusTest)", () => {
     viewportStartMs: breaks.startMs,
     firstRow: 0,
     menu: null,
+    menuByBack: false,
   });
   const go = (state: GuideNavState, key: GuideKey, c = narrow()) =>
     reduce(breaks, state, key, c).state;
