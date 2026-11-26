@@ -124,6 +124,36 @@ function query(url: string): Map<string, string> {
   return out;
 }
 
+describe("the limits trace", () => {
+  it("says the six limits of the stream it asked for, as whole numbers, at each describe, and no url", async () => {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(console, "log")
+      .mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+    try {
+      const { media } = stubMedia();
+      await new ServerPlaybackSource(media, () => SESSION).describe(ITEM, 0);
+    } finally {
+      spy.mockRestore();
+    }
+    const limits = lines.filter((l) => l.includes("play:limits"));
+    expect(limits).toHaveLength(6);
+    expect(limits[0]).toMatch(
+      /^\[sb-debug\] play:limits kind=maxbitrate n=\d+$/,
+    );
+    expect(limits.join("\n")).toMatch(/kind=videobitrate n=\d+/);
+    expect(limits.join("\n")).toMatch(/kind=width n=\d+/);
+    expect(limits.join("\n")).toMatch(/kind=height n=\d+/);
+    expect(limits.join("\n")).toMatch(/kind=level n=\d+/);
+    expect(limits.join("\n")).toMatch(/kind=bitdepth n=\d+/);
+    expect(limits.join("\n")).not.toMatch(
+      /http|media\.example|play-|api_key|synthetic-token/,
+    );
+  });
+});
+
 describe("ServerPlaybackSource.describe", () => {
   it("asks for the item and points the player at its master playlist on the session's origin, with no header", async () => {
     const { media, asked } = stubMedia();

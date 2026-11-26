@@ -27,6 +27,8 @@ const REVIEWED: Record<string, string> = {
   '"play:initialized"': "a fixed word",
   '"play:error", undefined, typeof code === "number" ? code : undefined':
     "the player's numeric error code",
+  '"play:limits", word, n':
+    "one of six fixed words from limitsOf (maxbitrate, videobitrate, width, height, level, bitdepth) and a whole number read from a named query parameter",
   '"play:failstatus", undefined, failure.httpStatus':
     "an HTTP status, a whole number from 100 to 599 (shakaEngine.readHttpStatus)",
   '"play:enginefailed", failure.kind, failure.code ?? undefined':

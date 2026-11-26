@@ -49,6 +49,7 @@ import type {
 import type { TextSubtitle } from "./player/streamEngine";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { trace } from "../debugTrace";
+import { limitsOf } from "./streamLimits";
 import { monotonicMs } from "../input/quietGate";
 
 // The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
@@ -340,6 +341,10 @@ export class ServerPlaybackSource implements PlaybackSource {
         fragmentedMp4: true,
       },
     );
+    // Debug builds only: the limits the stream was asked for (whole numbers of six named parameters; nothing else of the URL).
+    for (const [word, n] of limitsOf(playlistUrl)) {
+      trace("play:limits", word, n);
+    }
     this.programme = {
       item,
       session,
