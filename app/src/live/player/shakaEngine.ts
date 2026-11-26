@@ -188,7 +188,7 @@ export function failureOf(e: unknown): EngineFailure {
 function readHttpStatus(value: unknown): number | null {
   if (typeof value !== "object" || value === null) return null;
   try {
-    const data = (value as Record<string, unknown>)["data"];
+    const data = (value as Record<string, unknown>).data;
     if (!Array.isArray(data)) return null;
     const status: unknown = data[1];
     return typeof status === "number" &&
