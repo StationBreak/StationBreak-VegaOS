@@ -31,6 +31,7 @@ import {
   type RawTransport,
 } from "@stationbreak/jellyfin";
 import { createAppTransport, createMediaServer } from "../session/client";
+import { SessionHolder } from "../session/sessionHolder";
 import { makeShakaFetch, type ShakaFailure } from "./player/shakaFetch";
 import {
   CONFIRM_LIMIT_MS,
@@ -837,6 +838,8 @@ describe("a 403 on the media path", () => {
     } finally {
       spy.mockRestore();
     }
+    // The sink really is what `trace` writes to: the verdict line is in it, so the absence below means something.
+    expect(lines).toContain("[sb-debug] play:sessioncheck kind=expired");
     expect(lines.join("\n")).not.toMatch(
       /SECRET|api_key|media\.example|synthetic-token/,
     );
@@ -878,22 +881,12 @@ describe("the confirm of a 403, bounded and kept to the held session", () => {
   });
 
   it("does not ask at all for a session that is no longer the held one", async () => {
-    let held: Session | null = SESSION;
-    const { media, checks } = withListing(() =>
-      Promise.resolve(ok([] as never)),
-    );
-    const fetchIt = await fetcherOf(media, () => held, {
-      onSessionExpired: () => undefined,
-    });
-    await fetchIt(`${ORIGIN}/a`, { headers: {} });
-    expect(checks).toHaveLength(1);
-    held = null;
-    // The answer of a request that was sent before the sign-out: the session is gone, so nothing is asked.
     const late = withListing(() => Promise.resolve(ok([] as never)));
     let current: Session | null = SESSION;
     const lateFetch = await fetcherOf(
       {
         ...late.media,
+        // The answer of a request that was sent before the sign-out: the session is gone by the time it lands.
         authorizedBytes: async () => {
           current = null;
           return refused("HttpForbidden");
@@ -904,6 +897,45 @@ describe("the confirm of a 403, bounded and kept to the held session", () => {
     );
     await lateFetch(`${ORIGIN}/a`, { headers: {} });
     expect(late.checks).toHaveLength(0);
+  });
+
+  it("an answer that comes after the bound signs nobody out", async () => {
+    jest.useFakeTimers({ now: 2_000_000 });
+    let answer!: (v: unknown) => void;
+    let signedOut = 0;
+    const { media } = withListing(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await jest.advanceTimersByTimeAsync(CONFIRM_LIMIT_MS);
+    answer(refused("SessionExpired"));
+    await jest.advanceTimersByTimeAsync(1);
+    expect(signedOut).toBe(0);
+  });
+
+  it("a release ends a pending confirm: its timer is cleared and a late refusal signs nobody out", async () => {
+    jest.useFakeTimers({ now: 3_000_000 });
+    let answer!: (v: unknown) => void;
+    let signedOut = 0;
+    const { media, checks } = withListing(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const source = new ServerPlaybackSource(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    });
+    const target = await source.describe(ITEM, 0);
+    if (target.kind !== "hlsMse") throw new Error("setup");
+    await target.fetch(`${ORIGIN}/a`, { headers: {} });
+    expect(checks).toHaveLength(1);
+    expect(jest.getTimerCount()).toBeGreaterThan(0);
+    source.release();
+    expect(jest.getTimerCount()).toBe(0);
+    answer(refused("SessionExpired"));
+    await jest.advanceTimersByTimeAsync(1);
+    expect(signedOut).toBe(0);
   });
 
   it("a valid answer is remembered for a while: a later 403 does not ask again until it has passed", async () => {
@@ -921,6 +953,69 @@ describe("the confirm of a 403, bounded and kept to the held session", () => {
     expect(checks).toHaveLength(1);
     await jest.advanceTimersByTimeAsync(VALID_FOR_MS);
     await fetchIt(`${ORIGIN}/c`, { headers: {} });
+    expect(checks).toHaveLength(2);
+  });
+
+  it("a clock that steps back does not stretch the cache: the verdict is stale when the clock is before it was given", async () => {
+    let now = 100_000;
+    const { media, checks } = withListing(() =>
+      Promise.resolve(ok([] as never)),
+    );
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => undefined,
+      now: () => now,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await settle();
+    expect(checks).toHaveLength(1);
+    now += VALID_FOR_MS - 1;
+    await fetchIt(`${ORIGIN}/b`, { headers: {} });
+    expect(checks).toHaveLength(1);
+    now = 50_000; // stepped back (a clock set after boot)
+    await fetchIt(`${ORIGIN}/c`, { headers: {} });
+    await settle();
+    expect(checks).toHaveLength(2);
+  });
+
+  it("a 401 seen from a session that is no longer the held one still clears the remembered verdict", async () => {
+    let now = 10_000;
+    let held: Session | null = SESSION;
+    let step: "403" | "401" = "403";
+    const checks: Session[] = [];
+    const media = {
+      ...stubMedia({
+        authorizedBytes: () => {
+          if (step === "401") held = null; // the sign-out happens while this request is in flight
+          return Promise.resolve(
+            failure({
+              kind: step === "403" ? "HttpForbidden" : "SessionExpired",
+              causes: [],
+            } as MediaServerError),
+          );
+        },
+      }).media,
+      libraries: (s: Session) => {
+        checks.push(s);
+        return Promise.resolve(ok([] as never));
+      },
+    } as unknown as ServerMedia;
+    let signedOut = 0;
+    const fetchIt = await fetcherOf(media, () => held, {
+      onSessionExpired: () => signedOut++,
+      now: () => now,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await settle();
+    expect(checks).toHaveLength(1);
+    step = "401";
+    await fetchIt(`${ORIGIN}/b`, { headers: {} });
+    expect(signedOut).toBe(0);
+    // The same session is held again (as a sign-in of the same object would): the old verdict is not trusted.
+    held = SESSION;
+    step = "403";
+    now += 1_000;
+    await fetchIt(`${ORIGIN}/c`, { headers: {} });
+    await settle();
     expect(checks).toHaveLength(2);
   });
 
@@ -942,6 +1037,45 @@ describe("the confirm of a 403, bounded and kept to the held session", () => {
     await jest.advanceTimersByTimeAsync(1);
     expect(checks).toHaveLength(2);
     expect(signedOut).toBe(1);
+  });
+});
+
+describe("the held session is compared by reference, and the holder keeps one", () => {
+  it("with the real holder (one stable object until sign-out) a 401 signs out", async () => {
+    const holder = new SessionHolder();
+    holder.set(SESSION);
+    expect(holder.current()).toBe(holder.current());
+    let signedOut = 0;
+    const media = stubMedia({
+      authorizedBytes: () =>
+        Promise.resolve(
+          failure({ kind: "SessionExpired", causes: [] } as MediaServerError),
+        ),
+    }).media;
+    const fetchIt = await fetcherOf(media, () => holder.current(), {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    expect(signedOut).toBe(1);
+  });
+
+  it("a getter that returned a copy every time would be refused before any request is sent (so no 401 is ever dropped silently)", async () => {
+    let sent = 0;
+    const media = stubMedia({
+      authorizedBytes: () => {
+        sent++;
+        return Promise.resolve(
+          failure({ kind: "SessionExpired", causes: [] } as MediaServerError),
+        );
+      },
+    }).media;
+    const target = await new ServerPlaybackSource(
+      media,
+      () => ({ ...SESSION }) as Session,
+    ).describe(ITEM, 0);
+    // The held-session check compares by reference at every step, so a copy is "no session": nothing is described or fetched.
+    expect(target).toEqual({ kind: "none", reason: "noSession" });
+    expect(sent).toBe(0);
   });
 });
 
