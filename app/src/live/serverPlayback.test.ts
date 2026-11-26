@@ -33,6 +33,8 @@ import {
 import { createAppTransport, createMediaServer } from "../session/client";
 import { makeShakaFetch, type ShakaFailure } from "./player/shakaFetch";
 import {
+  CONFIRM_LIMIT_MS,
+  VALID_FOR_MS,
   ServerPlaybackSource,
   type ServerMedia,
   type ServerPlaybackOptions,
@@ -838,6 +840,148 @@ describe("a 403 on the media path", () => {
     expect(lines.join("\n")).not.toMatch(
       /SECRET|api_key|media\.example|synthetic-token/,
     );
+  });
+});
+
+describe("the confirm of a 403, bounded and kept to the held session", () => {
+  const refused = (kind: MediaServerError["kind"]) =>
+    failure({ kind, causes: [] } as MediaServerError);
+  const forbiddenBytes = () => Promise.resolve(refused("HttpForbidden"));
+  function withListing(answer: () => Promise<unknown>) {
+    const checks: Session[] = [];
+    const media = {
+      ...stubMedia({ authorizedBytes: forbiddenBytes }).media,
+      libraries: (session: Session) => {
+        checks.push(session);
+        return answer();
+      },
+    } as unknown as ServerMedia;
+    return { media, checks };
+  }
+
+  afterEach(() => jest.useRealTimers());
+
+  it("a listing that never settles counts as unknown after a bound, and the next 403 can ask again", async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    let signedOut = 0;
+    const { media, checks } = withListing(() => new Promise(() => undefined));
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await fetchIt(`${ORIGIN}/b`, { headers: {} });
+    expect(checks).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(CONFIRM_LIMIT_MS);
+    expect(signedOut).toBe(0);
+    await fetchIt(`${ORIGIN}/c`, { headers: {} });
+    expect(checks).toHaveLength(2);
+  });
+
+  it("does not ask at all for a session that is no longer the held one", async () => {
+    let held: Session | null = SESSION;
+    const { media, checks } = withListing(() =>
+      Promise.resolve(ok([] as never)),
+    );
+    const fetchIt = await fetcherOf(media, () => held, {
+      onSessionExpired: () => undefined,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    expect(checks).toHaveLength(1);
+    held = null;
+    // The answer of a request that was sent before the sign-out: the session is gone, so nothing is asked.
+    const late = withListing(() => Promise.resolve(ok([] as never)));
+    let current: Session | null = SESSION;
+    const lateFetch = await fetcherOf(
+      {
+        ...late.media,
+        authorizedBytes: async () => {
+          current = null;
+          return refused("HttpForbidden");
+        },
+      } as ServerMedia,
+      () => current,
+      { onSessionExpired: () => undefined },
+    );
+    await lateFetch(`${ORIGIN}/a`, { headers: {} });
+    expect(late.checks).toHaveLength(0);
+  });
+
+  it("a valid answer is remembered for a while: a later 403 does not ask again until it has passed", async () => {
+    jest.useFakeTimers({ now: 5_000_000 });
+    const { media, checks } = withListing(() =>
+      Promise.resolve(ok([] as never)),
+    );
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => undefined,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await jest.advanceTimersByTimeAsync(1);
+    expect(checks).toHaveLength(1);
+    await fetchIt(`${ORIGIN}/b`, { headers: {} });
+    expect(checks).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(VALID_FOR_MS);
+    await fetchIt(`${ORIGIN}/c`, { headers: {} });
+    expect(checks).toHaveLength(2);
+  });
+
+  it("a refusal is never remembered as valid", async () => {
+    jest.useFakeTimers({ now: 9_000_000 });
+    let n = 0;
+    const { media, checks } = withListing(() =>
+      Promise.resolve(
+        n++ === 0 ? refused("Timeout") : refused("SessionExpired"),
+      ),
+    );
+    let signedOut = 0;
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await jest.advanceTimersByTimeAsync(1);
+    await fetchIt(`${ORIGIN}/b`, { headers: {} });
+    await jest.advanceTimersByTimeAsync(1);
+    expect(checks).toHaveLength(2);
+    expect(signedOut).toBe(1);
+  });
+});
+
+describe("a late 401 from a session that is no longer the held one", () => {
+  it("on a media fetch signs nobody out", async () => {
+    let held: Session | null = SESSION;
+    let signedOut = 0;
+    const media = stubMedia({
+      authorizedBytes: async () => {
+        // The viewer signed out (and another session may have signed in) while this request was in flight.
+        held = null;
+        return failure({
+          kind: "SessionExpired",
+          causes: [],
+        } as MediaServerError);
+      },
+    }).media;
+    const fetchIt = await fetcherOf(media, () => held, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} }).catch(() => undefined);
+    expect(signedOut).toBe(0);
+  });
+
+  it("on the stream request signs nobody out", async () => {
+    let held: Session | null = SESSION;
+    let signedOut = 0;
+    const { media } = stubMedia({
+      playbackInfo: async () => {
+        held = null;
+        return failure({
+          kind: "SessionExpired",
+          causes: [],
+        } as MediaServerError);
+      },
+    });
+    await new ServerPlaybackSource(media, () => held, {
+      onSessionExpired: () => signedOut++,
+    }).describe(ITEM, 0);
+    expect(signedOut).toBe(0);
   });
 });
 
