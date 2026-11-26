@@ -73,6 +73,8 @@ const FORCE_TRANSCODE = true;
 export interface ServerMedia {
   playbackInfo: MediaServer["playbackInfo"];
   stopEncoding: MediaServer["stopEncoding"];
+  /** The library listing, used only to confirm a 403 (see `confirmRefused`); a media without it confirms nothing. */
+  libraries?: MediaServer["libraries"];
   authorizedBytes(
     session: Session,
     url: string,
@@ -104,6 +106,13 @@ export interface ServerPlaybackOptions {
    */
   readonly tracks?: TrackChoiceStore;
 }
+
+/** What a confirming token call may answer for the session to be taken as refused (the Fire's rule: 401 or 403). */
+const REFUSED_KINDS: ReadonlySet<MediaServerError["kind"]> = new Set([
+  "SessionExpired",
+  "HttpUnauthorized",
+  "HttpForbidden",
+]);
 
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
@@ -187,6 +196,9 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   private expiredSignalled = false;
 
+  // A confirming library call is in flight: a burst of 403s asks once.
+  private confirming = false;
+
   // What plays now, for the pickers (#88): set when a describe completes, none while one is in flight or after a release.
   private programme: Programme | null = null;
 
@@ -252,6 +264,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     );
     if (info.kind !== "ok") {
       if (info.error.kind === "SessionExpired") this.expired();
+      else if (info.error.kind === "HttpForbidden")
+        this.confirmRefused(session);
       return { kind: "none", reason: "noStream" };
     }
     // The answer came back after a sign-out: nothing from it is used.
@@ -481,6 +495,44 @@ export class ServerPlaybackSource implements PlaybackSource {
     this.stopPrevious();
   }
 
+  /**
+   * A 403 on the media path. The Fire ends the tune as SessionExpired on any 401 or 403 on a media load (ADR-0016 §4); a 401 on
+   * a token call is already that here. A 403 can also refuse only THIS item for a session that is fine (a rating limit, no right
+   * to play or transcode), and signing the viewer out for that would be wrong, so it is confirmed first with one cheap token call,
+   * the library listing: the session is signed out only when that call is refused too (401 or 403). An answer, a server error or
+   * no answer leaves it alone. Once at a time; and not for a session that is no longer the held one.
+   */
+  private confirmRefused(session: Session): void {
+    if (this.expiredSignalled || this.confirming) return;
+    let asked: ReturnType<NonNullable<ServerMedia["libraries"]>> | undefined;
+    try {
+      asked = this.media.libraries?.(session);
+    } catch {
+      return;
+    }
+    if (asked === undefined) return;
+    this.confirming = true;
+    const done = (word: "expired" | "valid" | "unknown"): void => {
+      this.confirming = false;
+      // Debug builds only: the verdict, in one word.
+      trace("play:sessioncheck", word);
+      if (word === "expired" && this.currentSession() === session) {
+        this.expired();
+      }
+    };
+    asked.then(
+      (answer) =>
+        done(
+          answer.kind === "ok"
+            ? "valid"
+            : REFUSED_KINDS.has(answer.error.kind)
+              ? "expired"
+              : "unknown",
+        ),
+      () => done("unknown"),
+    );
+  }
+
   private expired(): void {
     if (this.expiredSignalled) return;
     this.expiredSignalled = true;
@@ -549,6 +601,8 @@ export class ServerPlaybackSource implements PlaybackSource {
       );
       if (answer.kind === "failure") {
         if (answer.error.kind === "SessionExpired") this.expired();
+        else if (answer.error.kind === "HttpForbidden")
+          this.confirmRefused(bound);
         const status = NOT_OK_STATUS.get(answer.error.kind);
         if (status === undefined) throw new NoAnswer();
         return {
