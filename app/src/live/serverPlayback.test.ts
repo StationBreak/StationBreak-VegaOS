@@ -1019,6 +1019,28 @@ describe("the confirm of a 403, bounded and kept to the held session", () => {
     expect(checks).toHaveLength(2);
   });
 
+  it("a valid verdict that lands after the session left is not remembered for anyone", async () => {
+    let held: Session | null = SESSION;
+    let answer!: (v: unknown) => void;
+    const { media, checks } = withListing(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const fetchIt = await fetcherOf(media, () => held, {
+      onSessionExpired: () => undefined,
+      now: () => 1_000,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    expect(checks).toHaveLength(1);
+    held = null; // signed out while the listing was in flight
+    answer(ok([] as never));
+    await settle();
+    // The same object held again (as a sign-in of it would): the late verdict is not trusted, so a 403 asks again.
+    held = SESSION;
+    await fetchIt(`${ORIGIN}/b`, { headers: {} });
+    await settle();
+    expect(checks).toHaveLength(2);
+  });
+
   it("a refusal is never remembered as valid", async () => {
     jest.useFakeTimers({ now: 9_000_000 });
     let n = 0;
