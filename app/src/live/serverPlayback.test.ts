@@ -1039,6 +1039,10 @@ describe("the confirm of a 403, bounded and kept to the held session", () => {
     await fetchIt(`${ORIGIN}/b`, { headers: {} });
     await settle();
     expect(checks).toHaveLength(2);
+    // The second listing is pending too, with its 20 s timer: answer it so no real timer outlives the test (a leaked one fires
+    // in a later test file of the same worker and logs after the tests are done).
+    answer(ok([] as never));
+    await settle();
   });
 
   it("a refusal is never remembered as valid", async () => {
