@@ -275,9 +275,12 @@ async function firstRung(
 export async function probeCapabilities(decodingInfo: DecodingInfo): Promise<{
   readonly capabilities: DeviceCapabilities;
   readonly outcome: ProbeOutcome;
+  /** For each codec found, the index of the ladder rung it was kept at (0 is the top); empty when the conservative table is used. */
+  readonly rungs: readonly { readonly codec: string; readonly index: number }[];
 }> {
   try {
     const videoCodecs: VideoCodecSupport[] = [];
+    const rungs: { codec: string; index: number }[] = [];
     let h264Found = false;
 
     for (const ladder of VIDEO_LADDERS) {
@@ -301,6 +304,7 @@ export async function probeCapabilities(decodingInfo: DecodingInfo): Promise<{
       }
 
       if (ladder.codec === Codecs.H264) h264Found = true;
+      rungs.push({ codec: ladder.codec, index: ladder.rungs.indexOf(rung) });
 
       videoCodecs.push(
         videoCodecSupport(
@@ -328,7 +332,11 @@ export async function probeCapabilities(decodingInfo: DecodingInfo): Promise<{
     const surround = await ask(decodingInfo, BASE_VIDEO, SURROUND_AUDIO);
 
     if (!h264Found || !aacFound) {
-      return { capabilities: FALLBACK_CAPABILITIES, outcome: "noh264" };
+      return {
+        capabilities: FALLBACK_CAPABILITIES,
+        outcome: "noh264",
+        rungs: [],
+      };
     }
 
     return {
@@ -341,8 +349,9 @@ export async function probeCapabilities(decodingInfo: DecodingInfo): Promise<{
         MAX_STREAMING_BITRATE,
       ),
       outcome: "probed",
+      rungs,
     };
   } catch {
-    return { capabilities: FALLBACK_CAPABILITIES, outcome: "threw" };
+    return { capabilities: FALLBACK_CAPABILITIES, outcome: "threw", rungs: [] };
   }
 }

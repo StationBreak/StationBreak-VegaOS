@@ -276,3 +276,31 @@ test("every question names the media source and both halves", async () => {
     expect(query.audio.samplerate).toBe(48_000);
   }
 });
+
+describe("the rung each codec was kept at (for the debug trace)", () => {
+  it("is the index of the first rung the platform said yes to, 0 being the top", async () => {
+    const top = await probeCapabilities(
+      fake(
+        accepts(
+          qkey(AVC_4K, 3840, 2160, AAC, "2"),
+          qkey(AVC_40, 1920, 1080, AAC, "2"), // the audio question's own video half
+          qkey(HEVC_1080, 1920, 1080, AAC, "2"),
+        ),
+      ).info,
+    );
+    expect(top.rungs).toEqual([
+      { codec: Codecs.H264, index: 0 },
+      { codec: Codecs.HEVC, index: 1 },
+    ]);
+    const third = await probeCapabilities(
+      fake(accepts(qkey(AVC_40, 1920, 1080, AAC, "2"))).info,
+    );
+    expect(third.rungs).toEqual([{ codec: Codecs.H264, index: 2 }]);
+  });
+
+  it("is empty for a device that falls back", async () => {
+    const result = await probeCapabilities(fake(() => false).info);
+    expect(result.outcome).toBe("noh264");
+    expect(result.rungs).toEqual([]);
+  });
+});

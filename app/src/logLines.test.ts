@@ -101,6 +101,12 @@ const REVIEWED: Record<string, string> = {
   '"guide:shown", "layout"': "fixed words",
   '"tv:threw", errorClass(e)': "an error's class name",
   '"play:positionthrew", errorClass(e)': "an error's class name",
+  '"caps:display", "width", Math.round(width)':
+    "a fixed word and the screen width in whole pixels",
+  '"caps:display", "height", Math.round(height)':
+    "a fixed word and the screen height in whole pixels",
+  '"caps:rung", codec, index':
+    "a codec name from the probe's own ladder (h264, hevc, av1) and the kept rung's index",
   '"caps:probe", outcome, capabilities.videoCodecs.length':
     "a probe outcome (enum) and a codec count",
   '"play:subtitlefailed", undefined, failureOf(e).code ?? undefined':
