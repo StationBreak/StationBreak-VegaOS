@@ -422,6 +422,9 @@ export class PlayerController<P extends PlayerLike> {
     this.engine = engine;
     engine.onError((failure) => {
       trace("play:enginefailed", failure.kind, failure.code ?? undefined);
+      if (failure.httpStatus !== undefined) {
+        trace("play:failstatus", undefined, failure.httpStatus);
+      }
       if (!stale()) this.deps.onError(failure.kind);
     });
     trace("play:load", undefined, Math.round(target.startOffsetMs));
@@ -435,6 +438,9 @@ export class PlayerController<P extends PlayerLike> {
     if (stale()) return;
     if (failure !== null) {
       trace("play:loadfailed", failure.kind, failure.code ?? undefined);
+      if (failure.httpStatus !== undefined) {
+        trace("play:failstatus", undefined, failure.httpStatus);
+      }
       this.deps.onError(failure.kind);
       return;
     }

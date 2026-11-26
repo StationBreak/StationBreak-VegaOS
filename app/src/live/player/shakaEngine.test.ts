@@ -409,6 +409,63 @@ describe("failureOf", () => {
     }
   });
 
+  describe("the HTTP status of a bad-status failure (Fire's PlayerFailure: the code and the status, never a URL or message)", () => {
+    const bad = (data: unknown) => ({ code: 1001, category: 1, data });
+
+    it("is the whole number at index 1 of the data of a BAD_HTTP_STATUS error, and nothing else of it", () => {
+      const failure = failureOf(
+        bad(["https://media.example/x?api_key=SECRET", 403, "body SECRET", {}]),
+      );
+      expect(failure).toEqual({ kind: "stream", code: 1001, httpStatus: 403 });
+      expect(JSON.stringify(failure)).not.toMatch(/SECRET|media\.example/);
+    });
+
+    it("reads our own plugin's shape too: an empty uri then the status", () => {
+      expect(failureOf(bad(["", 404]))).toEqual({
+        kind: "stream",
+        code: 1001,
+        httpStatus: 404,
+      });
+    });
+
+    it("is left out for any other code, even one with data", () => {
+      expect(failureOf({ code: 1002, category: 1, data: ["", 403] })).toEqual({
+        kind: "stream",
+        code: 1002,
+      });
+    });
+
+    it("is left out when the status is not a whole number from 100 to 599, or the data is not an array", () => {
+      for (const data of [
+        ["", "403"],
+        ["", 403.5],
+        ["", 99],
+        ["", 600],
+        ["", Number.NaN],
+        ["", null],
+        ["only one"],
+        "403",
+        { 1: 403 },
+        undefined,
+        null,
+      ]) {
+        expect(failureOf(bad(data))).toEqual({ kind: "stream", code: 1001 });
+      }
+    });
+
+    it("survives a data getter that throws", () => {
+      const hostile = {
+        code: 1001,
+        category: 1,
+        get data(): unknown {
+          throw new Error("no");
+        },
+      };
+      expect(() => failureOf(hostile)).not.toThrow();
+      expect(failureOf(hostile)).toEqual({ kind: "stream", code: 1001 });
+    });
+  });
+
   it("never reads anything but code and category", () => {
     const hostile = {
       get message(): string {

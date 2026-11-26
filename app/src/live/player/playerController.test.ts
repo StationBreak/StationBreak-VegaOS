@@ -628,3 +628,57 @@ describe("the landing trace (Fire's SeekCheck, trace only)", () => {
     );
   });
 });
+
+describe("the failure status trace", () => {
+  async function failureLines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.filter((l) =>
+      /play:(enginefailed|loadfailed|failstatus)/.test(l),
+    );
+  }
+
+  it("says the status as a whole number beside the failure, for a failure after the load", async () => {
+    const t = setup();
+    const lines = await failureLines(async () => {
+      t.controller.start(t.target());
+      await settle();
+      t.engines[0].fail({ kind: "stream", code: 1001, httpStatus: 403 });
+    });
+    expect(lines).toEqual([
+      "[sb-debug] play:enginefailed kind=stream n=1001",
+      "[sb-debug] play:failstatus n=403",
+    ]);
+  });
+
+  it("says it for a failure of the load too", async () => {
+    const t = setup({
+      loadFailure: { kind: "stream", code: 1001, httpStatus: 404 },
+    });
+    const lines = await failureLines(async () => {
+      t.controller.start(t.target());
+      await settle();
+    });
+    expect(lines).toEqual([
+      "[sb-debug] play:loadfailed kind=stream n=1001",
+      "[sb-debug] play:failstatus n=404",
+    ]);
+  });
+
+  it("says nothing extra when there is no status", async () => {
+    const t = setup();
+    const lines = await failureLines(async () => {
+      t.controller.start(t.target());
+      await settle();
+      t.engines[0].fail({ kind: "player", code: 3016 });
+    });
+    expect(lines).toEqual(["[sb-debug] play:enginefailed kind=player n=3016"]);
+  });
+});

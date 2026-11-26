@@ -30,6 +30,8 @@ export interface EngineFailure {
   readonly kind: "stream" | "player";
   /** Shaka's numeric error code, or null when there is none. */
   readonly code: number | null;
+  /** For a bad-status network failure: the HTTP status, a whole number from 100 to 599. Absent otherwise. */
+  readonly httpStatus?: number;
 }
 
 /** Plays one tune on one player. Made by the platform for each tune; destroyed before the player is released. */
