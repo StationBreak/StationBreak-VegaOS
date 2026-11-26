@@ -235,7 +235,8 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   /**
    * `currentSession` is asked for the session at every call, so a sign-out is seen at once: a fetch after it gets nothing
-   * and fails.
+   * and fails. It must return the one held `Session` object, the same reference every time until a sign-out (the holder
+   * does): the source compares sessions by reference, and a getter that returned copies would see no session at all.
    */
   constructor(
     private readonly media: ServerMedia,
@@ -560,7 +561,8 @@ export class ServerPlaybackSource implements PlaybackSource {
       this.cancelConfirm = null;
       // Debug builds only: the verdict, in one word.
       trace("play:sessioncheck", word);
-      if (word === "valid") {
+      // Remembered only while the session it was asked for is still the held one.
+      if (word === "valid" && this.currentSession() === session) {
         this.validFor = session;
         this.validAt = this.now();
       }
