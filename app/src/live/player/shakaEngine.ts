@@ -156,7 +156,8 @@ let prepared = false;
 /**
  * Reduces anything Shaka throws, rejects with, or hands an "error" event to, to a kind and a code. It reads only
  * `code` and `category`, and only when they are numbers: Shaka's error text (`message`, `data`, `toString`) holds
- * request URIs and headers, and must never be read, formatted or logged.
+ * request URIs and headers, and must never be read, formatted or logged. The one exception is a BAD_HTTP_STATUS error's status:
+ * a whole number at index 1 of its `data`, read by `readHttpStatus` and nothing else of it.
  */
 export function failureOf(e: unknown): EngineFailure {
   const category = readNumber(e, "category");
@@ -172,7 +173,33 @@ export function failureOf(e: unknown): EngineFailure {
     shaka !== null &&
     (category === shaka.util.Error.Category.NETWORK ||
       category === shaka.util.Error.Category.MANIFEST);
-  return { kind: stream ? "stream" : "player", code: readNumber(e, "code") };
+  const code = readNumber(e, "code");
+  const failure = { kind: stream ? "stream" : "player", code } as const;
+  // Fire's PlayerFailure reads the status of an HTTP error beside the code. Shaka's BAD_HTTP_STATUS carries it as the second
+  // element of its data (the first is the request URI, which is never read).
+  if (shaka !== null && code === shaka.util.Error.Code.BAD_HTTP_STATUS) {
+    const httpStatus = readHttpStatus(e);
+    if (httpStatus !== null) return { ...failure, httpStatus };
+  }
+  return failure;
+}
+
+/** The status at index 1 of a bad-status error's data, as a whole number from 100 to 599; null for anything else. Reads that element and no other. */
+function readHttpStatus(value: unknown): number | null {
+  if (typeof value !== "object" || value === null) return null;
+  try {
+    const data = (value as Record<string, unknown>)["data"];
+    if (!Array.isArray(data)) return null;
+    const status: unknown = data[1];
+    return typeof status === "number" &&
+      Number.isInteger(status) &&
+      status >= 100 &&
+      status <= 599
+      ? status
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

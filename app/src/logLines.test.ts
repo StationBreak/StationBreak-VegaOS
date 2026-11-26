@@ -27,6 +27,8 @@ const REVIEWED: Record<string, string> = {
   '"play:initialized"': "a fixed word",
   '"play:error", undefined, typeof code === "number" ? code : undefined':
     "the player's numeric error code",
+  '"play:failstatus", undefined, failure.httpStatus':
+    "an HTTP status, a whole number from 100 to 599 (shakaEngine.readHttpStatus)",
   '"play:enginefailed", failure.kind, failure.code ?? undefined':
     "an engine failure kind (enum) and Shaka's numeric error code",
   '"play:landing", verdict.kind, verdict.errorMs':
