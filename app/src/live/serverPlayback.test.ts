@@ -655,6 +655,192 @@ describe("an expired session", () => {
   });
 });
 
+// A 403 on the media path (Fire: HTTP 401 or 403 on a media load ends the tune as SessionExpired, ADR-0016 §4). A 401 is a dead
+// token on a call that sent one, and signs out at once. A 403 can also be a refusal of THIS item (a rating limit, no right to
+// play or transcode) on a good session, so it is confirmed first with one cheap token call, the library listing: signed out
+// only when that call is refused too (401 or 403). Anything else, an answer or no answer, leaves the session alone.
+describe("a 403 on the media path", () => {
+  const refused = (kind: MediaServerError["kind"]) =>
+    failure({ kind, causes: [] } as MediaServerError);
+  const listed = () => ok([] as never);
+  const forbiddenBytes = () => Promise.resolve(refused("HttpForbidden"));
+  /** A media whose bytes are 403 and whose confirming listing answers `answer`; `checks` counts the listings. */
+  function forbidden(
+    answer: () => Promise<unknown>,
+    over: Partial<ServerMedia> = {},
+  ) {
+    const checks: Session[] = [];
+    const media = {
+      ...stubMedia({ authorizedBytes: forbiddenBytes, ...over }).media,
+      libraries: (session: Session) => {
+        checks.push(session);
+        return answer();
+      },
+    } as unknown as ServerMedia;
+    return { media, checks };
+  }
+  it("signs out, once, when the library listing is refused too (a dead or blocked session)", async () => {
+    for (const kind of [
+      "SessionExpired",
+      "HttpForbidden",
+      "HttpUnauthorized",
+    ] as const) {
+      let signedOut = 0;
+      const { media, checks } = forbidden(() => Promise.resolve(refused(kind)));
+      const fetchIt = await fetcherOf(media, () => SESSION, {
+        onSessionExpired: () => signedOut++,
+      });
+      const first = await fetchIt(`${ORIGIN}/a`, { headers: {} });
+      await fetchIt(`${ORIGIN}/b`, { headers: {} });
+      await settle();
+      expect(first).toMatchObject({ ok: false, status: 403 });
+      expect(checks.length).toBeGreaterThan(0);
+      expect(signedOut).toBe(1);
+    }
+  });
+
+  it("does NOT sign out when the listing works: a 403 for this item on a good session (a rating limit, no right to play)", async () => {
+    let signedOut = 0;
+    const { media, checks } = forbidden(() => Promise.resolve(listed()));
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await settle();
+    expect(checks).toHaveLength(1);
+    expect(signedOut).toBe(0);
+  });
+
+  it("does NOT sign out when the listing gets no answer, or a server error, or when there is no listing to ask", async () => {
+    for (const answer of [
+      () => Promise.resolve(refused("Timeout")),
+      () => Promise.resolve(refused("ServerError")),
+      () => Promise.reject(new Error("boom")),
+    ]) {
+      let signedOut = 0;
+      const { media } = forbidden(answer);
+      const fetchIt = await fetcherOf(media, () => SESSION, {
+        onSessionExpired: () => signedOut++,
+      });
+      await fetchIt(`${ORIGIN}/a`, { headers: {} });
+      await settle();
+      expect(signedOut).toBe(0);
+    }
+    let signedOut = 0;
+    const fetchIt = await fetcherOf(
+      stubMedia({ authorizedBytes: forbiddenBytes }).media,
+      () => SESSION,
+      { onSessionExpired: () => signedOut++ },
+    );
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    await settle();
+    expect(signedOut).toBe(0);
+  });
+
+  it("a burst of 403s asks the listing once while it is pending", async () => {
+    let release!: (v: unknown) => void;
+    const { media, checks } = forbidden(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => undefined,
+    });
+    await Promise.all(
+      [1, 2, 3, 4].map((n) => fetchIt(`${ORIGIN}/${n}`, { headers: {} })),
+    );
+    expect(checks).toHaveLength(1);
+    release(listed());
+    await settle();
+  });
+
+  it("does not sign out a session that is no longer the held one when the listing comes back", async () => {
+    let held: Session | null = SESSION;
+    let release!: (v: unknown) => void;
+    let signedOut = 0;
+    const { media } = forbidden(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    const fetchIt = await fetcherOf(media, () => held, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    held = null;
+    release(refused("SessionExpired"));
+    await settle();
+    expect(signedOut).toBe(0);
+  });
+
+  it("a 403 while asking for the stream is confirmed the same way, and gives nothing to play", async () => {
+    let signedOut = 0;
+    const { media } = forbidden(
+      () => Promise.resolve(refused("SessionExpired")),
+      {
+        playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
+      },
+    );
+    const target = await new ServerPlaybackSource(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    }).describe(ITEM, 0);
+    await settle();
+    expect(target).toEqual({ kind: "none", reason: "noStream" });
+    expect(signedOut).toBe(1);
+
+    let kept = 0;
+    const good = forbidden(() => Promise.resolve(listed()), {
+      playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
+    });
+    await new ServerPlaybackSource(good.media, () => SESSION, {
+      onSessionExpired: () => kept++,
+    }).describe(ITEM, 0);
+    await settle();
+    expect(kept).toBe(0);
+  });
+
+  it("a 401 still signs out at once, without asking the listing", async () => {
+    let signedOut = 0;
+    const checks: Session[] = [];
+    const media = {
+      ...stubMedia({
+        authorizedBytes: () => Promise.resolve(refused("SessionExpired")),
+      }).media,
+      libraries: (s: Session) => {
+        checks.push(s);
+        return Promise.resolve(listed());
+      },
+    } as unknown as ServerMedia;
+    const fetchIt = await fetcherOf(media, () => SESSION, {
+      onSessionExpired: () => signedOut++,
+    });
+    await fetchIt(`${ORIGIN}/a`, { headers: {} });
+    expect(signedOut).toBe(1);
+    expect(checks).toHaveLength(0);
+  });
+
+  it("prints no url or token while it checks", async () => {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(console, "log")
+      .mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+    try {
+      const { media } = forbidden(() =>
+        Promise.resolve(refused("SessionExpired")),
+      );
+      const fetchIt = await fetcherOf(media, () => SESSION, {
+        onSessionExpired: () => undefined,
+      });
+      await fetchIt(`${ORIGIN}/a?api_key=SECRET`, { headers: {} });
+      await settle();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lines.join("\n")).not.toMatch(
+      /SECRET|api_key|media\.example|synthetic-token/,
+    );
+  });
+});
+
 async function fetcherOf(
   media: ServerMedia,
   session: () => Session | null,
