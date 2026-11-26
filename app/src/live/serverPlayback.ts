@@ -49,6 +49,7 @@ import type {
 import type { TextSubtitle } from "./player/streamEngine";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { trace } from "../debugTrace";
+import { monotonicMs } from "../input/quietGate";
 
 // The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
 // stream decoded garbled and failed with MEDIA_ERR_DECODE (code 3) half a second after the first segment; fragmented MP4
@@ -94,6 +95,8 @@ export interface ServerPlaybackOptions {
    * wiring signs out through the session service, as it does for an expired session during a load.
    */
   readonly onSessionExpired?: () => void;
+  /** The clock of the "valid" memory, in ms: monotonic where the runtime has one (tests pass their own). */
+  readonly now?: () => number;
   /**
    * This device's capabilities for the server's playback request and the stream URL. The wiring passes the platform probe
    * (`vegaCapabilities`); without it the conservative table is used.
@@ -106,6 +109,11 @@ export interface ServerPlaybackOptions {
    */
   readonly tracks?: TrackChoiceStore;
 }
+
+/** The longest the confirming call may take: the transport has its own timeout, but a platform fetch may not honour it. */
+export const CONFIRM_LIMIT_MS = 20_000;
+/** How long a "valid" answer is trusted: a later 403 inside it is a refusal of an item, and asks nothing. */
+export const VALID_FOR_MS = 45_000;
 
 /** What a confirming token call may answer for the session to be taken as refused (the Fire's rule: 401 or 403). */
 const REFUSED_KINDS: ReadonlySet<MediaServerError["kind"]> = new Set([
@@ -199,6 +207,17 @@ export class ServerPlaybackSource implements PlaybackSource {
   // A confirming library call is in flight: a burst of 403s asks once.
   private confirming = false;
 
+  // The session the last confirm found valid, and when (on `now`'s clock).
+  private validFor: Session | null = null;
+  private validAt = 0;
+
+  private now(): number {
+    return (this.options.now ?? monotonicMs)();
+  }
+
+  // Ends the confirm in flight as unknown (a release), or null.
+  private cancelConfirm: (() => void) | null = null;
+
   // What plays now, for the pickers (#88): set when a describe completes, none while one is in flight or after a release.
   private programme: Programme | null = null;
 
@@ -263,7 +282,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       playbackRequest(capabilities, 0n, null, null, FORCE_TRANSCODE),
     );
     if (info.kind !== "ok") {
-      if (info.error.kind === "SessionExpired") this.expired();
+      if (info.error.kind === "SessionExpired") this.expiredFor(session);
       else if (info.error.kind === "HttpForbidden")
         this.confirmRefused(session);
       return { kind: "none", reason: "noStream" };
@@ -490,6 +509,8 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   release(): void {
     this.programme = null;
+    // A confirm still waiting ends as unknown: its timer goes, and a late answer signs nobody out.
+    this.cancelConfirm?.();
     // A describe still in flight is overtaken by this: it stops its own transcode when it lands.
     this.epoch++;
     this.stopPrevious();
@@ -504,6 +525,18 @@ export class ServerPlaybackSource implements PlaybackSource {
    */
   private confirmRefused(session: Session): void {
     if (this.expiredSignalled || this.confirming) return;
+    // A request sent before a sign-out (or a newer sign-in) is none of this session's business: nothing is asked for it.
+    if (this.currentSession() !== session) return;
+    // Trusted only within VALID_FOR_MS after it was given, and never when the clock reads before that moment (a clock set
+    // backwards, as after the boot of a stick, must not stretch the trust).
+    const at = this.now();
+    if (
+      this.validFor === session &&
+      at >= this.validAt &&
+      at - this.validAt < VALID_FOR_MS
+    ) {
+      return;
+    }
     let asked: ReturnType<NonNullable<ServerMedia["libraries"]>> | undefined;
     try {
       asked = this.media.libraries?.(session);
@@ -512,14 +545,27 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
     if (asked === undefined) return;
     this.confirming = true;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const done = (word: "expired" | "valid" | "unknown"): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       this.confirming = false;
+      this.cancelConfirm = null;
       // Debug builds only: the verdict, in one word.
       trace("play:sessioncheck", word);
+      if (word === "valid") {
+        this.validFor = session;
+        this.validAt = this.now();
+      }
       if (word === "expired" && this.currentSession() === session) {
         this.expired();
       }
     };
+    // A call that never settles is an unknown answer, and does not hold the next confirm off for good.
+    timer = setTimeout(() => done("unknown"), CONFIRM_LIMIT_MS);
+    this.cancelConfirm = () => done("unknown");
     asked.then(
       (answer) =>
         done(
@@ -531,6 +577,14 @@ export class ServerPlaybackSource implements PlaybackSource {
         ),
       () => done("unknown"),
     );
+  }
+
+  // A refusal seen for `session` signs out only while it is still the held one: a late answer to a request sent before a sign-out
+  // must not end a newer session.
+  private expiredFor(session: Session): void {
+    // A 401 seen at all says whatever was remembered as valid is not to be trusted.
+    this.validFor = null;
+    if (this.currentSession() === session) this.expired();
   }
 
   private expired(): void {
@@ -600,7 +654,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         answer.kind === "ok" ? answer.value.byteLength : undefined,
       );
       if (answer.kind === "failure") {
-        if (answer.error.kind === "SessionExpired") this.expired();
+        if (answer.error.kind === "SessionExpired") this.expiredFor(bound);
         else if (answer.error.kind === "HttpForbidden")
           this.confirmRefused(bound);
         const status = NOT_OK_STATUS.get(answer.error.kind);
