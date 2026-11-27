@@ -417,6 +417,9 @@ export function LiveScreen(props: LiveScreenProps) {
         (target) => {
           if (tuneToken.current !== token) return;
           if (target.kind === "none") {
+            // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
+            // tell a "not available" card from a dead tune's slate by.
+            trace("play:none", target.reason.toLowerCase());
             airing.current = null;
             transport.current = null;
             pendingSeek.current = null;
