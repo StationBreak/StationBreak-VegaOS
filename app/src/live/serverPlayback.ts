@@ -1,5 +1,6 @@
 import {
   itemId,
+  type PlaybackRoute,
   LanguageCodes,
   libraryAccount,
   subtitlesOn,
@@ -43,6 +44,7 @@ import {
 } from "./trackChoice";
 import type {
   Chosen,
+  DescribeOptions,
   PlaybackSource,
   PlaybackTarget,
   TrackChoosing,
@@ -58,7 +60,7 @@ import { monotonicMs } from "../input/quietGate";
 // was only ever measured with a forced transcode (docs in packages/jellyfin/src/hlsUrls.ts). That failure was seen before
 // the manifest declared the audio services (#96), so it may have been the missing audio sink; whether a copied stream now
 // plays is a device check in the playback matrix (#99). Until then the forced transcode is the configuration that plays.
-const FORCE_TRANSCODE = true;
+const FORCE_TRANSCODE = true; // The one switch: true keeps every tune a transcode; false turns the route ladder on (L2).
 
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the player a `fetch` that goes through the Jellyfin client's authorised bytes
@@ -97,6 +99,11 @@ export interface ServerPlaybackOptions {
    * wiring signs out through the session service, as it does for an expired session during a load.
    */
   readonly onSessionExpired?: () => void;
+  /**
+   * A test seam: whether the route ladder is on (the server is asked with the real flags and the video is copied when it says
+   * it can be, `routeOf`, else always re-encoded). Absent: `!FORCE_TRANSCODE`, and that constant is the app's one switch.
+   */
+  readonly ladder?: boolean;
   /** The clock of the "valid" memory, in ms: monotonic where the runtime has one (tests pass their own). */
   readonly now?: () => number;
   /**
@@ -192,6 +199,7 @@ function textSubtitle(
 interface Programme extends PlayingProgramme {
   readonly item: ItemId;
   readonly session: Session;
+  readonly route: PlaybackRoute;
 }
 
 export class ServerPlaybackSource implements PlaybackSource {
@@ -245,7 +253,14 @@ export class ServerPlaybackSource implements PlaybackSource {
     private readonly options: ServerPlaybackOptions = {},
   ) {}
 
-  async describe(id: string, offsetMs: number): Promise<PlaybackTarget> {
+  async describe(
+    id: string,
+    offsetMs: number,
+    options: DescribeOptions = {},
+  ): Promise<PlaybackTarget> {
+    // Re-encoded unless the ladder is on, and whenever the caller asks (the fallback of a tune whose copy failed).
+    const ladderOn = this.options.ladder ?? !FORCE_TRANSCODE;
+    const forceTranscode = !ladderOn || options.forceTranscode === true;
     // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
     this.stopPrevious();
     const mine = ++this.epoch;
@@ -282,7 +297,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     const info = await this.media.playbackInfo(
       session,
       item,
-      playbackRequest(capabilities, 0n, null, null, FORCE_TRANSCODE),
+      playbackRequest(capabilities, 0n, null, null, forceTranscode),
     );
     if (info.kind !== "ok") {
       if (info.error.kind === "SessionExpired") this.expiredFor(session);
@@ -305,6 +320,11 @@ export class ServerPlaybackSource implements PlaybackSource {
     const choice = this.chosen;
     const remembered = TrackCarry.version(choices.version, sources);
     const source =
+      // The version that just failed, while the item still offers it (the fallback plays the same one).
+      sources.find(
+        (s) =>
+          options.sourceId !== undefined && s.id.value === options.sourceId,
+      ) ??
       sources.find(
         (s) => choice !== null && s.id.value === choice.sourceId.value,
       ) ??
@@ -331,29 +351,25 @@ export class ServerPlaybackSource implements PlaybackSource {
       carried.tracks.subtitles,
       carried.subtitleChosen,
     );
+    // ONE computed route for the request above, the URL, the report and the pickers' label.
+    const route = routeOf(source, {
+      burnedIn: shown.burnIn !== undefined,
+      forceTranscode,
+    });
     const playlistUrl = urls.hls(
       source,
       carried.tracks.audioIndex,
       shown.burnIn ?? null,
       capabilities,
-      FORCE_TRANSCODE,
+      route === "transcode",
       {
         // Fragmented MP4 is the container measured to play through the media source (see hlsUrls.ts); the server serves it
         // (measured, Jellyfin 12.4).
         fragmentedMp4: true,
       },
     );
-    // Debug builds only: the route that ran (always a transcode while FORCE_TRANSCODE holds), and the one the ladder would pick
-    // without it, so a run over real clips shows how many items could be copied. Nothing here changes what plays.
-    const burnedIn = shown.burnIn !== undefined;
-    trace(
-      "play:route",
-      routeOf(source, { burnedIn, forceTranscode: FORCE_TRANSCODE }),
-    );
-    trace(
-      "play:routewould",
-      routeOf(source, { burnedIn, forceTranscode: false }),
-    );
+    // Debug builds only: the route that runs.
+    trace("play:route", route);
     // Debug builds only: the limits the stream was asked for (whole numbers of six named parameters; nothing else of the URL).
     for (const [word, n] of limitsOf(playlistUrl)) {
       trace("play:limits", word, n);
@@ -372,6 +388,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         shown.burnIn !== undefined
           ? carried.tracks.subtitles
           : { kind: "off" },
+      route,
     };
     return {
       kind: "hlsMse",
@@ -380,11 +397,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       fetch: this.fetchFor(session, info.value.itemId),
       startOffsetMs: Math.max(0, offsetMs),
       ...(shown.subtitle === undefined ? {} : { subtitle: shown.subtitle }),
-      // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
+      ...(route === "stream" ? { route, pin: source.id.value } : { route }),
       report: {
         sourceId: source.id,
         playSessionId,
-        playMethod: "Transcode",
+        playMethod: route === "stream" ? "DirectStream" : "Transcode",
         runtime: source.runtime === null ? null : Number(source.runtime),
       },
     };
@@ -438,8 +455,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       sourceId: now.source.id,
       audioIndex: now.audioIndex,
       subtitle: now.subtitle,
-      // Forced transcode: the server always transcodes this stream (FORCE_TRANSCODE).
-      transcoding: FORCE_TRANSCODE,
+      transcoding: now.route === "transcode",
     };
   }
 

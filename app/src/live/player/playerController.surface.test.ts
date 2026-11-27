@@ -80,6 +80,7 @@ const target: Extract<PlaybackTarget, { kind: "hlsMse" }> = {
     throw new Error("the controller must not fetch");
   },
   startOffsetMs: 0,
+  route: "transcode",
 };
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));

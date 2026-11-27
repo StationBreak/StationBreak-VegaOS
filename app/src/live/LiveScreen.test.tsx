@@ -15,7 +15,11 @@ import {
   type TrackPickerChoice,
 } from "@stationbreak/core";
 import { SETTLE_MS } from "./liveTimings";
-import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+import type {
+  DescribeOptions,
+  PlaybackSource,
+  PlaybackTarget,
+} from "./playbackSource";
 
 // A mounted live screen with its platform edges stood in for (the Kepler hooks, the w3cmedia views, the player, the
 // guide) and a fake playback source, so the screen's own wiring is what runs: the tune, the background gate, the
@@ -107,7 +111,7 @@ const mockControllers: {
   positionMs: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
-    onError: (kind: string) => void;
+    onError: (kind: string, httpStatus?: number) => void;
     onAudioFocus: (event: string) => void;
     onPlaying: () => void;
   };
@@ -125,12 +129,12 @@ jest.mock("./player/playerController", () => ({
     attachCaptions = jest.fn();
     detachCaptions = jest.fn();
     deps: {
-      onError: (kind: string) => void;
+      onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
     };
     constructor(deps: {
-      onError: (kind: string) => void;
+      onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
     }) {
@@ -159,15 +163,19 @@ const NEXT_TARGET = {
 function fakePlayback() {
   const pending: {
     id: string;
+    offsetMs: number | undefined;
+    options: DescribeOptions | undefined;
     answer: (t: PlaybackTarget) => void;
     reject: () => void;
   }[] = [];
   const source = {
     describe: jest.fn(
-      (id: string, _offsetMs?: number) =>
+      (id: string, offsetMs?: number, options?: DescribeOptions) =>
         new Promise<PlaybackTarget>((answer, reject) =>
           pending.push({
             id,
+            offsetMs,
+            options,
             answer,
             reject: () => reject(new Error("synthetic")),
           }),
@@ -433,6 +441,132 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(81 * MIN);
       });
       expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+    });
+  });
+
+  describe("the one fallback of a tune that ran as a stream (Fire's TuneController: a failed first attempt on a route that is not a transcode)", () => {
+    const STREAM_TARGET = {
+      kind: "hlsMse",
+      tag: "copy",
+      route: "stream",
+      pin: "src00002",
+    } as unknown as PlaybackTarget;
+    const TRANSCODE_TARGET = {
+      kind: "hlsMse",
+      tag: "enc",
+      route: "transcode",
+    } as unknown as PlaybackTarget;
+
+    it("describes again once, forced, with the same version, at the same offset, under the same tune", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(2);
+      expect(pending[1].id).toBe(pending[0].id);
+      expect(pending[1].offsetMs).toBe(pending[0].offsetMs);
+      expect(pending[1].options).toEqual({
+        forceTranscode: true,
+        sourceId: "src00002",
+      });
+      // No card, no retry-of-the-block yet: the fallback came first.
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+      await act(async () => pending[1].answer(TRANSCODE_TARGET));
+      expect(controller().start).toHaveBeenLastCalledWith(TRANSCODE_TARGET);
+    });
+
+    it("never twice for one tune: the fallback's own failure goes to the block's retry and then the slate", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      await act(async () => pending[1].answer(TRANSCODE_TARGET));
+      // The forced attempt fails: it ran as a transcode, so no second fallback; the block's retry takes it (a new tune).
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(3);
+      expect(pending[2].options).toBeUndefined();
+      await act(async () => pending[2].answer(TRANSCODE_TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(3);
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+    });
+
+    it("one flag per tune: even a forced describe that comes back as a stream cannot fall back a second time", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(pending[1].options?.forceTranscode).toBe(true);
+      // A server that ignored the force: the answer is a copy again.
+      await act(async () => pending[1].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      // The block's retry (a new tune, not forced), never a second forced describe for this tune.
+      expect(pending).toHaveLength(3);
+      expect(pending[2].options).toBeUndefined();
+    });
+
+    it("not for an attempt that already transcoded", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TRANSCODE_TARGET));
+      act(() => controller().deps.onError("player"));
+      // The block's quiet retry, not a forced describe.
+      expect(pending).toHaveLength(2);
+      expect(pending[1].options).toBeUndefined();
+    });
+
+    it("not for a timeout", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("timeout"));
+      expect(pending).toHaveLength(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+    });
+
+    it.each([401, 403])(
+      "not for an HTTP %i: that is the session's business, never a transcode",
+      async (status) => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(STREAM_TARGET));
+        act(() => controller().deps.onError("stream", status));
+        expect(pending.every((p) => p.options === undefined)).toBe(true);
+        // The rest of the failure path is untouched: the block's one retry (a plain describe) still runs.
+        expect(pending).toHaveLength(2);
+      },
+    );
+
+    it("another HTTP status still falls back", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream", 404));
+      expect(pending[1]?.options?.forceTranscode).toBe(true);
+    });
+
+    it("a new tune starts without the fallback taken", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      await act(async () => pending[1].answer(TRANSCODE_TARGET));
+      // The viewer flips: a new tune whose first attempt is a stream again may fall back.
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      const flipped = pending.length - 1;
+      await act(async () => pending[flipped].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(pending[pending.length - 1].options?.forceTranscode).toBe(true);
     });
   });
 

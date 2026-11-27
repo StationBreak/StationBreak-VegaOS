@@ -72,7 +72,11 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   readonly sleep: (ms: number) => Promise<void>;
   /** The player to draw, or null when there is none. Called on the JS thread, in order. */
   readonly onPlayer: (player: P | null) => void;
-  readonly onError: (kind: PlayerErrorKind) => void;
+  /**
+   * `httpStatus` is the failure's HTTP status when it came from a bad-status answer (never a URL or message); a 401 or 403 is
+   * the session's business, which a caller must not answer with a transcode.
+   */
+  readonly onError: (kind: PlayerErrorKind, httpStatus?: number) => void;
   /** The current tune's player gained, lost or regained audio focus (#199). Optional; never called for a stopped tune. */
   readonly onAudioFocus?: (event: AudioFocusEvent) => void;
   /** Debug: after this long without "playing", trace the player's state once. Unset: no watchdog. */
@@ -447,7 +451,7 @@ export class PlayerController<P extends PlayerLike> {
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
       }
-      if (!stale()) this.deps.onError(failure.kind);
+      if (!stale()) this.deps.onError(failure.kind, failure.httpStatus);
     });
     trace("play:load", undefined, Math.round(target.startOffsetMs));
     this.loading = engine;
@@ -463,7 +467,7 @@ export class PlayerController<P extends PlayerLike> {
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
       }
-      this.deps.onError(failure.kind);
+      this.deps.onError(failure.kind, failure.httpStatus);
       return;
     }
     this.startMs = target.startOffsetMs;

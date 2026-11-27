@@ -17,8 +17,17 @@ export type NoPlaybackReason =
   /** The server has no stream the device can play for this item, or the describe was overtaken (see `describe`). */
   | "noStream";
 
+/**
+ * How the stream reaches the screen: a re-encode ("transcode"), or a copy of the video ("stream"). A copy carries `pin`, the
+ * version (media source id) it plays, so the fallback to a transcode can ask for that same version: a copy without its
+ * pin cannot be written.
+ */
+export type TargetRoute =
+  | { readonly route: "transcode" }
+  | { readonly route: "stream"; readonly pin: string };
+
 export type PlaybackTarget =
-  | {
+  | ({
       readonly kind: "hlsMse";
       /** Master or media playlist. The player fetches it and everything it names, from this origin only. */
       readonly playlistUrl: string;
@@ -37,7 +46,7 @@ export type PlaybackTarget =
       readonly report?: ReportFacts;
       /** A text subtitle to show (#88): the source's default one, when the server sends it as a separate file. */
       readonly subtitle?: TextSubtitle;
-    }
+    } & TargetRoute)
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
 /**
@@ -72,14 +81,30 @@ export interface TrackChoosing {
   choose(choice: TrackPickerChoice): Chosen;
 }
 
+/** What a describe may be asked beyond the item and the offset: the fallback of a tune whose first attempt failed. */
+export interface DescribeOptions {
+  /** Re-encode the video whatever the server would allow (the fallback: no second one is made). */
+  readonly forceTranscode?: boolean;
+  /**
+   * Prefer this version (a media source id): the one that just failed. A preference, not a guarantee: when the item no
+   * longer offers it, the usual choice plays and that is not an error.
+   */
+  readonly sourceId?: string;
+}
+
 export interface PlaybackSource {
   /**
    * What to play for `itemId`, starting `offsetMs` into it. A later `describe`, or a `release`, overtakes one still in
    * flight: that one may resolve to `none` (and a source that holds something elsewhere frees it), so the caller must drop
    * an answer it has already superseded and never show it. A source whose `describe` has already resolved (the synthetic
-   * source's does at once) keeps that answer.
+   * source's does at once) keeps that answer. The overtaking is synchronous: the previous stream's transcode is told to stop
+   * before the new one's playback request is made, so a fallback never starts its encode beside the one it replaces.
    */
-  describe(itemId: string, offsetMs: number): Promise<PlaybackTarget>;
+  describe(
+    itemId: string,
+    offsetMs: number,
+    options?: DescribeOptions,
+  ): Promise<PlaybackTarget>;
   /**
    * Called when nothing is to play and the source need not hold anything: the app goes to the background, a sign-out is
    * under way and its final report is sent, a block ends into a slate or off air, the screen goes, or the source is
