@@ -26,6 +26,7 @@ export interface FallbackAttempt {
 /** The fallback's describe: always a forced transcode, pinned to the version that failed. */
 export type FallbackDecision = Required<DescribeOptions>;
 
+// "Inert while the route constant is true" is emergent: every target is then a transcode, so `decide` returns null.
 export class FallbackPolicy {
   private takenFor: number | null = null;
 

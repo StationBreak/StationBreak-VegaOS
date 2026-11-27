@@ -461,10 +461,13 @@ describe("LiveScreen", () => {
     } as unknown as PlaybackTarget;
 
     it("describes again once, forced, with the same version, at the same offset, under the same tune", async () => {
+      const failed = jest.spyOn(LiveReporting.prototype, "failed");
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(STREAM_TARGET));
       act(() => controller().deps.onError("stream"));
+      // The failure's fallback does not close the report (the miss's does): the error path never reached a second close.
+      expect(failed).not.toHaveBeenCalled();
       expect(pending).toHaveLength(2);
       expect(pending[1].id).toBe(pending[0].id);
       expect(pending[1].offsetMs).toBe(pending[0].offsetMs);

@@ -581,16 +581,91 @@ describe("the landing check (Fire's SeekCheck): judged when the picture plays", 
     expect(t.misses()).toBe(0);
   });
 
-  it("the stick's 0 right after the load is not a miss: the position is hidden, so it is said unjudged and nothing is handed on", async () => {
+  /** `playing` and then `count - 1` timeupdates at `at` seconds: the reads the check makes. */
+  function reads(
+    player: { currentTime: number; emit(e: string): void },
+    at: number,
+    count: number,
+  ) {
+    player.currentTime = at;
+    player.emit("playing");
+    for (let n = 1; n < count; n += 1) player.emit("timeupdate");
+  }
+
+  it("the stick's 0 right after the load is not a miss: after the few reads it is said hidden, once, and nothing is handed on", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      reads(t.players[0], 0, 8);
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=hidden n=5"]);
+    expect(t.misses()).toBe(0);
+  });
+
+  it("the check is one-sided: a finite position well before the start (a copy seeking back to a keyframe) stays hidden, not a miss", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      reads(t.players[0], 30, 5);
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=hidden n=5"]);
+    expect(t.misses()).toBe(0);
+  });
+
+  it("a position hidden at first and then at the start is judged at the later read, landed", async () => {
     const t = setup();
     const lines = await landingLines(async () => {
       t.controller.start(t.target(40_000));
       await settle();
       t.players[0].currentTime = 0;
       t.players[0].emit("playing");
+      t.players[0].emit("timeupdate");
+      t.players[0].currentTime = 40.5;
+      t.players[0].emit("timeupdate");
     });
-    expect(lines).toEqual(["[sb-debug] play:landing kind=unjudged"]);
+    expect(lines).toEqual(["[sb-debug] play:landing kind=landed n=500"]);
     expect(t.misses()).toBe(0);
+  });
+
+  it("a position hidden at first and then past the tolerance is judged at the later read, a miss", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 0;
+      t.players[0].emit("playing");
+      t.players[0].currentTime = 45;
+      t.players[0].emit("timeupdate");
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=missed n=5000"]);
+    expect(t.misses()).toBe(1);
+  });
+
+  it("gives up after the bound: a position that arrives later is not judged, so a playhead is never taken for a landing", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      reads(t.players[0], 0, 5);
+      t.players[0].currentTime = 40;
+      t.players[0].emit("timeupdate");
+      t.players[0].emit("playing");
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=hidden n=5"]);
+    expect(t.misses()).toBe(0);
+  });
+
+  it("timeupdates before the first playing are not reads", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 0;
+      for (let n = 0; n < 6; n += 1) t.players[0].emit("timeupdate");
+    });
+    expect(lines).toEqual([]);
   });
 
   it("is judged at `playing`, not at a timeupdate", async () => {
@@ -619,15 +694,14 @@ describe("the landing check (Fire's SeekCheck): judged when the picture plays", 
     expect(t.misses()).toBe(0);
   });
 
-  it("a position the player cannot give is unjudged too", async () => {
+  it("a position the player cannot give is said unreadable after the reads", async () => {
     const t = setup();
     const lines = await landingLines(async () => {
       t.controller.start(t.target(40_000));
       await settle();
-      t.players[0].currentTime = Number.NaN;
-      t.players[0].emit("playing");
+      reads(t.players[0], Number.NaN, 5);
     });
-    expect(lines).toEqual(["[sb-debug] play:landing kind=unjudged"]);
+    expect(lines).toEqual(["[sb-debug] play:landing kind=unreadable n=5"]);
     expect(t.misses()).toBe(0);
   });
 
