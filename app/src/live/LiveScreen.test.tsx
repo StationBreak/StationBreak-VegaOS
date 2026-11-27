@@ -114,6 +114,7 @@ const mockControllers: {
     onError: (kind: string, httpStatus?: number) => void;
     onAudioFocus: (event: string) => void;
     onPlaying: () => void;
+    onLandingMiss: () => void;
   };
 }[] = [];
 jest.mock("./player/playerController", () => ({
@@ -132,11 +133,13 @@ jest.mock("./player/playerController", () => ({
       onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
+      onLandingMiss: () => void;
     };
     constructor(deps: {
       onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
+      onLandingMiss: () => void;
     }) {
       this.deps = deps;
       mockControllers.push(this);
@@ -458,10 +461,13 @@ describe("LiveScreen", () => {
     } as unknown as PlaybackTarget;
 
     it("describes again once, forced, with the same version, at the same offset, under the same tune", async () => {
+      const failed = jest.spyOn(LiveReporting.prototype, "failed");
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(STREAM_TARGET));
       act(() => controller().deps.onError("stream"));
+      // The failure's fallback does not close the report (the miss's does): the error path never reached a second close.
+      expect(failed).not.toHaveBeenCalled();
       expect(pending).toHaveLength(2);
       expect(pending[1].id).toBe(pending[0].id);
       expect(pending[1].offsetMs).toBe(pending[0].offsetMs);
@@ -567,6 +573,123 @@ describe("LiveScreen", () => {
       await act(async () => pending[flipped].answer(STREAM_TARGET));
       act(() => controller().deps.onError("stream"));
       expect(pending[pending.length - 1].options?.forceTranscode).toBe(true);
+    });
+  });
+
+  describe("a landing miss takes the same single fallback (the picture plays, but later than it was asked to start)", () => {
+    const STREAM_TARGET = {
+      kind: "hlsMse",
+      tag: "copy",
+      route: "stream",
+      pin: "src00002",
+    } as unknown as PlaybackTarget;
+    const TRANSCODE_TARGET = {
+      kind: "hlsMse",
+      tag: "enc",
+      route: "transcode",
+    } as unknown as PlaybackTarget;
+
+    it("a copy that missed is described again once: forced, the same version, the same place, the abandoned encode stopped", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      const first = controller();
+      act(() => first.deps.onLandingMiss());
+      expect(first.stop).toHaveBeenCalled();
+      expect(pending).toHaveLength(2);
+      expect(pending[1].id).toBe(pending[0].id);
+      expect(pending[1].offsetMs).toBe(pending[0].offsetMs);
+      expect(pending[1].options).toEqual({
+        forceTranscode: true,
+        sourceId: "src00002",
+      });
+      await act(async () => pending[1].answer(TRANSCODE_TARGET));
+      expect(controller().start).toHaveBeenLastCalledWith(TRANSCODE_TARGET);
+    });
+
+    it("the retry's own miss, or a second miss, takes no further fallback and no block retry", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      await act(async () => pending[1].answer(TRANSCODE_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      act(() => controller().deps.onLandingMiss());
+      expect(pending).toHaveLength(2);
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+    });
+
+    it("one flag per tune, shared with a failure: a failure after the fallback goes to the block's retry, not a second fallback", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      // A server that ignored the force: a copy again, which fails.
+      await act(async () => pending[1].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(3);
+      expect(pending[2].options).toBeUndefined();
+    });
+
+    it("and the other way round: a copy that failed and fell back is not given a second one for a miss", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onError("stream"));
+      await act(async () => pending[1].answer(STREAM_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      expect(pending).toHaveLength(2);
+    });
+
+    it("is inert for a transcode, which has nowhere to fall to (the app's default)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TRANSCODE_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      expect(pending).toHaveLength(1);
+      expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("not for a player that is no longer the tune's (a describe is in flight)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      const old = controller();
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      const before = pending.length;
+      act(() => old.deps.onLandingMiss());
+      expect(pending).toHaveLength(before);
+    });
+
+    it("a new tune has its own fallback", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      await act(async () => pending[1].answer(TRANSCODE_TARGET));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[pending.length - 1].answer(STREAM_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      expect(pending[pending.length - 1].options?.forceTranscode).toBe(true);
+    });
+
+    it("tells the report the play stopped while the replacement loads", async () => {
+      const failed = jest.spyOn(LiveReporting.prototype, "failed");
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      act(() => controller().deps.onLandingMiss());
+      expect(failed).toHaveBeenCalledTimes(1);
     });
   });
 

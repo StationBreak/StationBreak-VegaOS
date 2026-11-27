@@ -284,6 +284,15 @@ export function LiveScreen(props: LiveScreenProps) {
         controller.current?.stop();
         latest.current.playback.release?.();
       },
+      onLandingMiss: () => {
+        // The picture plays, but later than it was asked to start (Fire's SeekCheck): a copy gets the tune's one fallback, the
+        // same as a failure; a transcode, or a tune that already had it, has nowhere to go and plays on.
+        if (playerToken.current !== tuneToken.current) return;
+        // A visit already open is not watching while the replacement loads, as for a failed play.
+        if (fallbackRef.current({ kind: "landingMiss" })) {
+          reporting.current?.failed();
+        }
+      },
       onPlaying: () => {
         // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
         // its first picture (#87).

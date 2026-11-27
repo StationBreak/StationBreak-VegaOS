@@ -37,6 +37,13 @@ export interface PlayerLike {
 /** How far below the loaded start the reported position may be and still count (a keyframe before it). */
 const START_TOLERANCE_MS = 2000;
 
+/**
+ * How many reads (the first `playing`, then the next `playing` and `timeupdate` events) the landing check gives a position it
+ * cannot say yet before it says so and stops. Small on purpose: a position is hidden below the start, so waiting long would end
+ * with an ordinary playhead judged as a landing.
+ */
+const LANDING_READS = 5;
+
 export interface PlayerPlatform<P extends PlayerLike> {
   createPlayer(): P;
   /** Makes the engine that plays one tune on `player` (Shaka on Vega). Called after the player is initialised. */
@@ -87,6 +94,13 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    */
   readonly playTimeoutMs?: number;
   readonly onPlaying?: () => void;
+  /**
+   * The first picture of a tune played, but not within the check's tolerance of where it was asked to start (Fire's SeekCheck,
+   * 2 s): a position later than that. Deliberately one-sided: a position below the start by more than the tolerance is hidden
+   * (a player reports 0 right after a load until it reaches the start, see `positionMs`), so an early landing is never a miss,
+   * and nothing is called for it, for a position that cannot be read, or for a stopped tune. Optional.
+   */
+  readonly onLandingMiss?: () => void;
   /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
   readonly attachDelayMs: number;
   /**
@@ -240,21 +254,34 @@ export class PlayerController<P extends PlayerLike> {
   positionMs(): number | null {
     const player = this.current;
     if (player === null || !this.placed) return null;
+    const read = this.readPosition(player);
+    return read.kind === "at" ? read.ms : null;
+  }
+
+  /**
+   * What `player` says its position is: `at` a position, `hidden` (a number the controller does not trust yet), or
+   * `unreadable` (the getter threw, or it is not a finite number).
+   */
+  private readPosition(
+    player: P,
+  ):
+    | { readonly kind: "at"; readonly ms: number }
+    | { readonly kind: "hidden" | "unreadable" } {
     let seconds: number;
     try {
       seconds = player.currentTime;
     } catch (e) {
       // The platform's getter can throw for a player in a bad state; a caller such as the key handler must not.
       trace("play:positionthrew", errorClass(e));
-      return null;
+      return { kind: "unreadable" };
     }
-    if (!Number.isFinite(seconds)) return null;
+    if (!Number.isFinite(seconds)) return { kind: "unreadable" };
     const ms = Math.round(seconds * 1000);
     // Right after a load the element reports 0 until it reaches the start it was loaded at (measured on the stick: about
     // 5 s); a Rewind read then stepped back from 0 and restarted the item. Until it is there, it cannot say. A position
     // never falls back below the start without a new load, which sets a new start.
-    if (ms < this.startMs - START_TOLERANCE_MS) return null;
-    return ms;
+    if (ms < this.startMs - START_TOLERANCE_MS) return { kind: "hidden" };
+    return { kind: "at", ms };
   }
 
   /** Takes back every listener the current tune put on `player`, so the next tune starts from none (#124). */
@@ -371,33 +398,38 @@ export class PlayerController<P extends PlayerLike> {
       });
     }
     let updates = 0;
-    // Debug builds only (Fire's SeekCheck, traced and acted on by nothing): whether the first position the player reports after
-    // the load is where the tune asked to start, within the check's tolerance. Said once per tune, never for a position the
-    // player cannot give.
+    // Fire's SeekCheck, judged once per tune from its first `playing` after the load, from the position the controller can say
+    // (not the 0 a player gives right after a load). A position it cannot say is not judged, so it is never a miss; the next
+    // few `playing` and `timeupdate` events read it again (LANDING_READS in all), and the last unjudged read is said as it is.
     let loaded = false;
     let landingSaid = false;
+    let landingReads = 0;
+    const judgeLanding = (): void => {
+      if (!loaded || landingSaid || stale()) return;
+      landingReads += 1;
+      const read = this.readPosition(player);
+      if (read.kind !== "at") {
+        if (landingReads >= LANDING_READS) {
+          landingSaid = true;
+          trace("play:landing", read.kind, landingReads);
+        }
+        return;
+      }
+      landingSaid = true;
+      const verdict = checkSeek(this.startMs, read.ms);
+      trace("play:landing", verdict.kind, verdict.errorMs);
+      if (verdict.kind === "missed") this.deps.onLandingMiss?.();
+    };
     onAny("waiting", () => trace("play:waiting"));
     onAny("ended", () => trace("play:ended"));
+    let playing = false;
     onAny("timeupdate", () => {
-      if (loaded && !landingSaid && !stale()) {
-        let seconds: number;
-        try {
-          seconds = player.currentTime;
-        } catch {
-          seconds = Number.NaN;
-        }
-        if (Number.isFinite(seconds)) {
-          landingSaid = true;
-          const verdict = checkSeek(target.startOffsetMs, seconds * 1000);
-          trace("play:landing", verdict.kind, verdict.errorMs);
-        }
-      }
+      if (playing) judgeLanding();
       updates += 1;
       if (updates === 1 || updates % 20 === 0) {
         trace("play:timeupdate", undefined, Math.round(player.currentTime));
       }
     });
-    let playing = false;
     const watchdogMs = this.deps.watchdogMs;
     if (watchdogMs !== undefined) {
       if (this.watchdog !== null) clearTimeout(this.watchdog);
@@ -431,6 +463,7 @@ export class PlayerController<P extends PlayerLike> {
       this.playTimeout = null;
       trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
+      judgeLanding();
     };
     player.addEventListener("playing", onPlaying);
     this.tuneListeners.push(["playing", onPlaying]);
