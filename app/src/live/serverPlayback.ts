@@ -345,13 +345,14 @@ export class ServerPlaybackSource implements PlaybackSource {
     );
     // Debug builds only: the route that ran (always a transcode while FORCE_TRANSCODE holds), and the one the ladder would pick
     // without it, so a run over real clips shows how many items could be copied. Nothing here changes what plays.
+    const burnedIn = shown.burnIn !== undefined;
     trace(
       "play:route",
-      routeOf(source, shown.burnIn !== undefined, FORCE_TRANSCODE),
+      routeOf(source, { burnedIn, forceTranscode: FORCE_TRANSCODE }),
     );
     trace(
       "play:routewould",
-      routeOf(source, shown.burnIn !== undefined, false),
+      routeOf(source, { burnedIn, forceTranscode: false }),
     );
     // Debug builds only: the limits the stream was asked for (whole numbers of six named parameters; nothing else of the URL).
     for (const [word, n] of limitsOf(playlistUrl)) {
