@@ -39,6 +39,8 @@ const REVIEWED: Record<string, string> = {
     "one of three fixed words (expired, valid, unknown), from a closed union",
   '"play:landing", verdict.kind, verdict.errorMs':
     "a verdict word (landed or missed, from checkSeek) and the error in whole milliseconds",
+  '"play:none", target.reason.toLowerCase()':
+    "one of three fixed words (notavailableinrelease, nosession, nostream), from a closed union",
   '"play:landing", read.kind, landingReads':
     "a fixed word (hidden or unreadable) and the number of reads made",
   '"play:load", undefined, Math.round(target.startOffsetMs)':

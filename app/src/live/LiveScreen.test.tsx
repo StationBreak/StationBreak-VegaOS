@@ -426,7 +426,9 @@ describe("LiveScreen", () => {
     it("is not shown for a channel with no stream to offer or one that is off the air", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
-      await act(async () => pending[0].answer({ kind: "none" } as never));
+      await act(async () =>
+        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+      );
       expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
     });
 
@@ -996,12 +998,30 @@ describe("LiveScreen", () => {
       expect(failed).not.toHaveBeenCalled();
     });
 
+    it("a describe that finds nothing to play says why, as a fixed word, in the debug trace (a stick log cannot otherwise tell it from a timeout's card)", async () => {
+      (trace as jest.Mock).mockClear();
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () =>
+        pending[0].answer({
+          kind: "none",
+          reason: "noSession",
+        } as unknown as PlaybackTarget),
+      );
+      expect(
+        (trace as jest.Mock).mock.calls.filter((c) => c[0] === "play:none"),
+      ).toEqual([["play:none", "nosession"]]);
+    });
+
     it("a describe that finds nothing to play reports the failed play, and stops the player", async () => {
       const failed = jest.spyOn(LiveReporting.prototype, "failed");
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () =>
-        pending[0].answer({ kind: "none" } as unknown as PlaybackTarget),
+        pending[0].answer({
+          kind: "none",
+          reason: "noStream",
+        } as unknown as PlaybackTarget),
       );
       expect(controller().stop).toHaveBeenCalledTimes(1);
       expect(failed).toHaveBeenCalledTimes(1);
@@ -1031,7 +1051,10 @@ describe("LiveScreen", () => {
 
       // The old source's answer arrives late, and says there is nothing to play: it is not this tune's any more.
       await act(async () =>
-        old.pending[0].answer({ kind: "none" } as unknown as PlaybackTarget),
+        old.pending[0].answer({
+          kind: "none",
+          reason: "noStream",
+        } as unknown as PlaybackTarget),
       );
       expect(JSON.stringify(mounted?.toJSON())).not.toContain(
         "isn't available",
