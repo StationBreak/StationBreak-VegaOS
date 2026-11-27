@@ -53,6 +53,7 @@ const REVIEWED: Record<string, string> = {
   '"selection", chosen === UNREADABLE ? "unreadable" : chosen === null ? "none" : "chosen"':
     "fixed words",
   '"play:waiting"': "a fixed word",
+  '"play:timeout"': "a fixed word",
   '"play:ended"': "a fixed word",
   '"play:timeupdate", undefined, Math.round(player.currentTime)':
     "a position in seconds",
@@ -75,6 +76,7 @@ const REVIEWED: Record<string, string> = {
     "fixed words",
   '"tune:skipped", "background"': "fixed words",
   '"tune:same", undefined, number': "a channel number the app assigns",
+  '"tune:retry"': "a fixed word",
   '"flip:guide"': "a fixed word",
   '"flip:press", "notuned"': "fixed words",
   '"flip:press", shown === null || shown === undefined ? "none" : "shown", shown ?? undefined':

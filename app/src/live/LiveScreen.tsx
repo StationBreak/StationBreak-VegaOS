@@ -29,6 +29,7 @@ import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
   CLOCK_TICK_MS,
+  PLAY_TIMEOUT_MS,
   SETTLE_MS,
   SURFACE_ATTACH_MS,
 } from "./liveTimings";
@@ -109,6 +110,8 @@ type Status =
 const CARD_TEXT = {
   none: "Playback isn't available for this channel yet.",
   stream: "This channel can't be played right now.",
+  // A tune that never showed a picture in time: the same words, as the card does not say why.
+  timeout: "This channel can't be played right now.",
   player: "The player stopped. Try another channel.",
   offAir: "Off air.",
   // No channel is on the air at all: the Fire's NoChannels screen text (live_stan_spoken_no_channels), words only.
@@ -181,6 +184,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
   // The air the transport is on, for a seek that replays the same item from another place.
   const onAirNow = useRef<ProgramAir | null>(null);
+  // The block whose one retry was taken (Fire's BlockRetries: one per block, whatever came of it), as "channel:blockStart".
+  const retried = useRef<string | null>(null);
+  // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
+  const retryRef = useRef<() => boolean>(() => false);
   const transport = useRef<LiveTransport | null>(null);
   // The key event type last seen down, so a press while it is still down counts as a repeat.
   const keyDown = useRef<string | null>(null);
@@ -236,6 +243,9 @@ export function LiveScreen(props: LiveScreenProps) {
         // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
         // that player fails, and acting on it would undo the describe that is about to recover.
         if (playerToken.current !== tuneToken.current) return;
+        // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
+        // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
+        if (kind !== "timeout" && retryRef.current()) return;
         // Tuning the same channel again is a retry.
         airing.current = null;
         pendingSeek.current = null;
@@ -267,6 +277,7 @@ export function LiveScreen(props: LiveScreenProps) {
       },
       attachDelayMs: SURFACE_ATTACH_MS,
       watchdogMs: debugBuild ? 10000 : undefined,
+      playTimeoutMs: PLAY_TIMEOUT_MS,
     });
   }
 
@@ -626,6 +637,33 @@ export function LiveScreen(props: LiveScreenProps) {
   }, [tune]);
 
   // Back from the background: the channel that was on, or the opening one when the screen opened while away.
+  retryRef.current = () => {
+    const air = onAirNow.current;
+    if (air === null) return false;
+    const key = `${air.channel}:${air.blockStartMs}`;
+    if (retried.current === key) return false;
+    retried.current = key;
+    const now = Date.now();
+    const fresh = onAirAt(refreshDays(now), air.channel, now);
+    // The block is over, or another one is on: there is nothing to retry.
+    if (
+      fresh === null ||
+      fresh.kind !== "program" ||
+      fresh.blockStartMs !== air.blockStartMs
+    ) {
+      return false;
+    }
+    // Debug builds only: the one retry of a block.
+    trace("tune:retry");
+    reporting.current?.failed();
+    pendingSeek.current = null;
+    controller.current?.stop();
+    latest.current.playback.release?.();
+    airing.current = null;
+    playAirRef.current(fresh, true);
+    return true;
+  };
+
   retuneRef.current = () => {
     const back = latest.current.channel;
     if (back !== null) tune(back);

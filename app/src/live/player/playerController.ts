@@ -50,8 +50,9 @@ export interface PlayerPlatform<P extends PlayerLike> {
 
 /**
  * `stream`: the feed failed (network, a missing part, a stream the app cannot play). `player`: the player itself did.
+ * `timeout`: nothing played within `playTimeoutMs` (the Fire's TuneFailure.TIMEOUT).
  */
-export type PlayerErrorKind = "stream" | "player";
+export type PlayerErrorKind = "stream" | "player" | "timeout";
 
 /**
  * What the platform's player says about the audio focus it holds for the app (#199): `paused`, it paused itself for a
@@ -76,6 +77,11 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   readonly onAudioFocus?: (event: AudioFocusEvent) => void;
   /** Debug: after this long without "playing", trace the player's state once. Unset: no watchdog. */
   readonly watchdogMs?: number;
+  /**
+   * How long a tune may go without a first picture before it is reported as a "timeout" (the Fire's PLAYING_TIMEOUT, 20 s,
+   * which covers the load too). Unset: no timeout.
+   */
+  readonly playTimeoutMs?: number;
   readonly onPlaying?: () => void;
   /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
   readonly attachDelayMs: number;
@@ -123,6 +129,7 @@ export class PlayerController<P extends PlayerLike> {
   private tuneListeners: Array<[string, () => void]> = [];
 
   private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private playTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // Starts and stops run one after another, so a player is released before the next one is made.
   private job: Promise<void> = Promise.resolve();
@@ -270,6 +277,8 @@ export class PlayerController<P extends PlayerLike> {
     this.engine = null;
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = null;
+    if (this.playTimeout !== null) clearTimeout(this.playTimeout);
+    this.playTimeout = null;
     this.removeTuneListeners(player);
     this.deps.onPlayer(null);
     this.captions.release(player);
@@ -399,10 +408,23 @@ export class PlayerController<P extends PlayerLike> {
         trace("play:buffered", undefined, player.buffered.length);
       }, watchdogMs);
     }
+    const playTimeoutMs = this.deps.playTimeoutMs;
+    if (playTimeoutMs !== undefined) {
+      if (this.playTimeout !== null) clearTimeout(this.playTimeout);
+      this.playTimeout = setTimeout(() => {
+        this.playTimeout = null;
+        if (stale() || playing) return;
+        // Debug builds only: nothing played in time.
+        trace("play:timeout");
+        this.deps.onError("timeout");
+      }, playTimeoutMs);
+    }
     const onPlaying = (): void => {
       playing = true;
       if (this.watchdog !== null) clearTimeout(this.watchdog);
       this.watchdog = null;
+      if (this.playTimeout !== null) clearTimeout(this.playTimeout);
+      this.playTimeout = null;
       trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
     };

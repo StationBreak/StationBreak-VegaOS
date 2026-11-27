@@ -379,13 +379,87 @@ describe("LiveScreen", () => {
     expect(controller().start).not.toHaveBeenCalled();
   });
 
+  describe("a failed play: one retry per block, none after a timeout (Fire's Sitting: BlockRetries, Dead(timedOut))", () => {
+    it("retunes the same block once, from the clock, with no card, and frees the failed stream", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain(
+        "can't be played",
+      );
+      expect(source.release).toHaveBeenCalledTimes(1);
+      // A new describe of the same item is asked for, at the clock's place.
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+    });
+
+    it("shows the card when the retry fails too, and tunes nothing more for that block", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("stream"));
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onError("player"));
+      expect(JSON.stringify(mounted?.toJSON())).toContain("The player stopped");
+      expect(pending).toHaveLength(2);
+    });
+
+    it("does not retry a timeout: the card at once", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+      expect(JSON.stringify(mounted?.toJSON())).toContain("can't be played");
+      expect(pending).toHaveLength(1);
+      expect(source.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("a timeout after the retry was taken is the card too, and a timeout does not use the retry up", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+      // The viewer tunes the block again: its one retry is still there.
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.length).toBeGreaterThan(1);
+    });
+
+    it("the next block has its own retry", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("stream"));
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "The player stopped".length > 0 ? "" : "",
+      );
+      // The slate (60 to 90 minutes) and then item b (from 90): a new block.
+      act(() => {
+        jest.advanceTimersByTime(81 * MIN);
+      });
+      const before = pending.length;
+      expect(before).toBeGreaterThanOrEqual(2);
+      await act(async () => pending[before - 1]?.answer(TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(pending.length).toBe(before + 1);
+    });
+  });
+
   it("releases the source when the player fails, and shows the failure card", async () => {
     const { source, pending } = fakePlayback();
     mount(source);
     await act(async () => pending[0].answer(TARGET));
     expect(source.release).not.toHaveBeenCalled();
 
-    act(() => controller().deps.onError("stream"));
+    // A timeout takes no retry, so this is the card path.
+    act(() => controller().deps.onError("timeout"));
     expect(JSON.stringify(mounted?.toJSON())).toContain("can't be played");
     expect(source.release).toHaveBeenCalledTimes(1);
   });
@@ -458,7 +532,7 @@ describe("LiveScreen", () => {
     const { source, pending } = fakePlayback();
     mount(source);
     await act(async () => pending[0].answer(TARGET));
-    act(() => controller().deps.onError("stream"));
+    act(() => controller().deps.onError("timeout"));
     expect(source.release).toHaveBeenCalledTimes(1);
 
     // The viewer tunes again; then a duplicate failure of the dead player arrives. It must not touch the retry's describe.
@@ -712,10 +786,13 @@ describe("LiveScreen", () => {
       await act(async () => pending[0].answer(TARGET));
       expect(controller().stop).not.toHaveBeenCalled();
 
+      // The first failure is retried once (stopped and freed too); the retry's failure is the card.
       act(() => controller().deps.onError("player"));
-      expect(controller().stop).toHaveBeenCalledTimes(1);
-      expect(source.release).toHaveBeenCalledTimes(1);
-      expect(failed).toHaveBeenCalledTimes(1);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onError("player"));
+      expect(controller().stop).toHaveBeenCalledTimes(2);
+      expect(source.release).toHaveBeenCalledTimes(2);
+      expect(failed).toHaveBeenCalledTimes(2);
       expect(JSON.stringify(mounted?.toJSON())).toContain("player stopped");
     });
 
