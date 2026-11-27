@@ -41,6 +41,11 @@ const REVIEWED: Record<string, string> = {
     "a verdict word (landed or missed, from checkSeek) and the error in whole milliseconds",
   '"play:none", target.reason.toLowerCase()':
     "one of three fixed words (notavailableinrelease, nosession, nostream), from a closed union",
+  '"play:summary", target.route, Date.now() - playCalledAt':
+    "one of two fixed words (stream, transcode) and the milliseconds since play() was called",
+  '"play:summary", "playing", playing ? 1 : 0': "a fixed word and 0 or 1",
+  '"play:summary", "timer", this.playTimeout !== null ? 1 : 0':
+    "a fixed word and 0 or 1",
   '"play:landing", read.kind, landingReads':
     "a fixed word (hidden or unreadable) and the number of reads made",
   '"play:load", undefined, Math.round(target.startOffsetMs)':

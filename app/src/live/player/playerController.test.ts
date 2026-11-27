@@ -766,6 +766,107 @@ describe("the landing check (Fire's SeekCheck): judged when the picture plays", 
   });
 });
 
+describe("the per-tune summary line (a redundant trace for a log that loses single event lines, #85 run 10)", () => {
+  /** The `[sb-debug] play:summary ...` lines printed while `run` runs. */
+  async function summaryLines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.filter((l) => l.includes("play:summary"));
+  }
+
+  it("is said once per tune, at the first timeupdate after play(), with the route, whether playing ran and whether the timer is pending", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    const lines = await summaryLines(async () => {
+      t.controller.start({ ...t.target(0), route: "stream", pin: "p" });
+      await settle();
+      t.players[0].emit("playing");
+      t.players[0].emit("timeupdate");
+      t.players[0].emit("timeupdate");
+      await t.controller.stop();
+    });
+    expect(lines).toEqual([
+      expect.stringMatching(/^\[sb-debug\] play:summary kind=stream n=\d+$/),
+      "[sb-debug] play:summary kind=playing n=1",
+      "[sb-debug] play:summary kind=timer n=0",
+    ]);
+  });
+
+  it("a timeupdate before the `playing` event reads playing=0 and the timer still pending", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    const lines = await summaryLines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("timeupdate");
+      await t.controller.stop();
+    });
+    expect(lines).toEqual([
+      expect.stringMatching(/^\[sb-debug\] play:summary kind=transcode n=\d+$/),
+      "[sb-debug] play:summary kind=playing n=0",
+      "[sb-debug] play:summary kind=timer n=1",
+    ]);
+  });
+
+  it("each tune says its own, once: a second tune is not silenced by the first", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    const lines = await summaryLines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("timeupdate");
+      t.players[0].emit("timeupdate");
+      t.controller.start({ ...t.target(0), route: "stream", pin: "p" });
+      await settle();
+      const next = t.players[t.players.length - 1];
+      next.emit("timeupdate");
+      next.emit("timeupdate");
+      await t.controller.stop();
+    });
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toContain("kind=transcode");
+    expect(lines[3]).toContain("kind=stream");
+  });
+
+  it("says nothing for a timeupdate before play() (the load's own), nor for a stopped tune", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    const release = t.holdLoad();
+    const lines = await summaryLines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("timeupdate");
+    });
+    expect(lines).toEqual([]);
+    release();
+    await settle();
+    const stopped = await summaryLines(async () => {
+      const old = t.players[0];
+      t.controller.start(t.target(0));
+      await settle();
+      old.emit("timeupdate");
+      await t.controller.stop();
+    });
+    expect(stopped).toEqual([]);
+  });
+
+  it("prints no url, token or id", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    const lines = await summaryLines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("timeupdate");
+      await t.controller.stop();
+    });
+    expect(lines.join("\n")).not.toMatch(
+      /http|api_key|test\.invalid|[0-9a-f]{16}/,
+    );
+  });
+});
+
 describe("the failure status trace", () => {
   async function failureLines(run: () => Promise<void>): Promise<string[]> {
     const printed: string[] = [];
