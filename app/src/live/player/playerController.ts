@@ -404,6 +404,10 @@ export class PlayerController<P extends PlayerLike> {
     let loaded = false;
     let landingSaid = false;
     let landingReads = 0;
+    // Debug builds only: when `play()` was called, for the one summary line a tune prints at its first timeupdate after it
+    // (a periodic event that reaches the log when single event lines have not, stick run 10 on #85).
+    let playCalledAt: number | null = null;
+    let summarySaid = false;
     const judgeLanding = (): void => {
       if (!loaded || landingSaid || stale()) return;
       landingReads += 1;
@@ -425,6 +429,14 @@ export class PlayerController<P extends PlayerLike> {
     let playing = false;
     onAny("timeupdate", () => {
       if (playing) judgeLanding();
+      if (playCalledAt !== null && !summarySaid && !stale()) {
+        summarySaid = true;
+        // Fixed words and whole numbers: how the stream reaches the screen and the ms from play() to here; whether the
+        // `playing` handler has run (1) or not (0); whether the first-play timer is still pending (1) or not (0).
+        trace("play:summary", target.route, Date.now() - playCalledAt);
+        trace("play:summary", "playing", playing ? 1 : 0);
+        trace("play:summary", "timer", this.playTimeout !== null ? 1 : 0);
+      }
       updates += 1;
       if (updates === 1 || updates % 20 === 0) {
         trace("play:timeupdate", undefined, Math.round(player.currentTime));
@@ -516,6 +528,7 @@ export class PlayerController<P extends PlayerLike> {
       );
       trace("play:bufferend", undefined, endMs);
     }
+    playCalledAt = Date.now();
     try {
       // A W3C play() may answer with a promise; its rejection is not this tune's error, and must not go unhandled.
       const played: unknown = player.play();
