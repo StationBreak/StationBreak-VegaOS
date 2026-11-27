@@ -86,6 +86,7 @@ function setup() {
       throw new Error("the controller must not fetch");
     },
     startOffsetMs: 0,
+    route: "transcode",
   };
   return {
     controller,

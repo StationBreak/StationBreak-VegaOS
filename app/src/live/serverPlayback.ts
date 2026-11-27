@@ -100,8 +100,8 @@ export interface ServerPlaybackOptions {
    */
   readonly onSessionExpired?: () => void;
   /**
-   * Whether the route ladder is on: the server is asked with the real flags and the video is copied when it says it can be
-   * (`routeOf`), else always re-encoded. Absent: `!FORCE_TRANSCODE`, so the app's one switch decides.
+   * A test seam: whether the route ladder is on (the server is asked with the real flags and the video is copied when it says
+   * it can be, `routeOf`, else always re-encoded). Absent: `!FORCE_TRANSCODE`, and that constant is the app's one switch.
    */
   readonly ladder?: boolean;
   /** The clock of the "valid" memory, in ms: monotonic where the runtime has one (tests pass their own). */
@@ -258,10 +258,9 @@ export class ServerPlaybackSource implements PlaybackSource {
     offsetMs: number,
     options: DescribeOptions = {},
   ): Promise<PlaybackTarget> {
-    // Re-encoded when the ladder is off, or when the caller asks (the fallback of a tune whose copy failed).
-    const forceTranscode =
-      !(this.options.ladder ?? !FORCE_TRANSCODE) ||
-      options.forceTranscode === true;
+    // Re-encoded unless the ladder is on, and whenever the caller asks (the fallback of a tune whose copy failed).
+    const ladderOn = this.options.ladder ?? !FORCE_TRANSCODE;
+    const forceTranscode = !ladderOn || options.forceTranscode === true;
     // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
     this.stopPrevious();
     const mine = ++this.epoch;
@@ -398,7 +397,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       fetch: this.fetchFor(session, info.value.itemId),
       startOffsetMs: Math.max(0, offsetMs),
       ...(shown.subtitle === undefined ? {} : { subtitle: shown.subtitle }),
-      route,
+      ...(route === "stream" ? { route, pin: source.id.value } : { route }),
       report: {
         sourceId: source.id,
         playSessionId,

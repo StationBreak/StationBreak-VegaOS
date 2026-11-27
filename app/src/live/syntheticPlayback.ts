@@ -29,6 +29,8 @@ export class SyntheticPlaybackSource implements PlaybackSource {
       // Loopback test server, debug builds only: the platform's own fetch, and no header at all.
       fetch: platformFetch,
       startOffsetMs: start,
+      // Nothing cheaper than the test stream to fall back from.
+      route: "transcode",
     });
   }
 }

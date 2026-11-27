@@ -15,7 +15,11 @@ import {
   type TrackPickerChoice,
 } from "@stationbreak/core";
 import { SETTLE_MS } from "./liveTimings";
-import type { PlaybackSource, PlaybackTarget } from "./playbackSource";
+import type {
+  DescribeOptions,
+  PlaybackSource,
+  PlaybackTarget,
+} from "./playbackSource";
 
 // A mounted live screen with its platform edges stood in for (the Kepler hooks, the w3cmedia views, the player, the
 // guide) and a fake playback source, so the screen's own wiring is what runs: the tune, the background gate, the
@@ -160,17 +164,13 @@ function fakePlayback() {
   const pending: {
     id: string;
     offsetMs: number | undefined;
-    options: { forceTranscode?: boolean; sourceId?: string } | undefined;
+    options: DescribeOptions | undefined;
     answer: (t: PlaybackTarget) => void;
     reject: () => void;
   }[] = [];
   const source = {
     describe: jest.fn(
-      (
-        id: string,
-        offsetMs?: number,
-        options?: { forceTranscode?: boolean; sourceId?: string },
-      ) =>
+      (id: string, offsetMs?: number, options?: DescribeOptions) =>
         new Promise<PlaybackTarget>((answer, reject) =>
           pending.push({
             id,
@@ -449,13 +449,12 @@ describe("LiveScreen", () => {
       kind: "hlsMse",
       tag: "copy",
       route: "stream",
-      report: { sourceId: { value: "src00002" } },
+      pin: "src00002",
     } as unknown as PlaybackTarget;
     const TRANSCODE_TARGET = {
       kind: "hlsMse",
       tag: "enc",
       route: "transcode",
-      report: { sourceId: { value: "src00002" } },
     } as unknown as PlaybackTarget;
 
     it("describes again once, forced, with the same version, at the same offset, under the same tune", async () => {
@@ -539,6 +538,8 @@ describe("LiveScreen", () => {
         await act(async () => pending[0].answer(STREAM_TARGET));
         act(() => controller().deps.onError("stream", status));
         expect(pending.every((p) => p.options === undefined)).toBe(true);
+        // The rest of the failure path is untouched: the block's one retry (a plain describe) still runs.
+        expect(pending).toHaveLength(2);
       },
     );
 
@@ -548,14 +549,6 @@ describe("LiveScreen", () => {
       await act(async () => pending[0].answer(STREAM_TARGET));
       act(() => controller().deps.onError("stream", 404));
       expect(pending[1]?.options?.forceTranscode).toBe(true);
-    });
-
-    it("is inert for a source that says nothing about its route (the existing sources)", async () => {
-      const { source, pending } = fakePlayback();
-      mount(source);
-      await act(async () => pending[0].answer(TARGET));
-      act(() => controller().deps.onError("stream"));
-      expect(pending[1]?.options).toBeUndefined();
     });
 
     it("a new tune starts without the fallback taken", async () => {

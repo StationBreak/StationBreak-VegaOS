@@ -41,7 +41,12 @@ import {
   onAirAt,
   type OnAir,
 } from "./onAir";
-import type { PlaybackSource } from "./playbackSource";
+import type { DescribeOptions, PlaybackSource } from "./playbackSource";
+import {
+  FallbackPolicy,
+  type FallbackAttempt,
+  type FallbackTrigger,
+} from "./fallbackPolicy";
 import { PlayerController } from "./player/playerController";
 import {
   clearMediaControlTarget,
@@ -192,18 +197,20 @@ export function LiveScreen(props: LiveScreenProps) {
   const retried = useRef<string | null>(null);
   // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
   const retryRef = useRef<() => boolean>(() => false);
-  // What the current tune's stream was: its token, the air and offset it was described for, how it reaches the screen and
-  // which version it plays. `fallbackTaken` is the token of the tune that has used its one fallback.
-  const attempt = useRef<{
-    readonly token: number;
-    readonly air: ProgramAir;
-    readonly offsetMs: number;
-    readonly route: "stream" | "transcode";
-    readonly sourceId: string | undefined;
-  } | null>(null);
-  const fallbackTaken = useRef<number | null>(null);
-  // Describes the failed stream again, forced to a transcode, once per tune; false when there is none to make.
-  const fallbackRef = useRef<() => boolean>(() => false);
+  // Carries out the tune's one fallback when the policy allows it; false when there is none to make.
+  const fallbackRef = useRef<(trigger: FallbackTrigger) => boolean>(
+    () => false,
+  );
+  // What the current tune's stream was: the air and offset it was described for, its token and how it reaches the screen.
+  const attempt = useRef<
+    | (FallbackAttempt & {
+        readonly air: ProgramAir;
+        readonly offsetMs: number;
+      })
+    | null
+  >(null);
+  // Decides the tune's one fallback; the screen only carries the decision out.
+  const fallback = useRef(new FallbackPolicy());
   const transport = useRef<LiveTransport | null>(null);
   // The key event type last seen down, so a press while it is still down counts as a repeat.
   const keyDown = useRef<string | null>(null);
@@ -259,18 +266,12 @@ export function LiveScreen(props: LiveScreenProps) {
         // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
         // that player fails, and acting on it would undo the describe that is about to recover.
         if (playerToken.current !== tuneToken.current) return;
+        // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a
+        // timeout, a 401 or a 403 (the session's), so those go on to the retry below like any other failure.
+        if (fallbackRef.current({ kind: "error", failure: kind, httpStatus }))
+          return;
         // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
         // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
-        // The tune's one fallback first (Fire: a failed first attempt on a route that is not a transcode goes to a forced
-        // transcode of the same version, once). Never for a timeout, and never for a 401 or 403: those are the session's.
-        if (
-          kind !== "timeout" &&
-          httpStatus !== 401 &&
-          httpStatus !== 403 &&
-          fallbackRef.current()
-        ) {
-          return;
-        }
         if (kind !== "timeout" && retryRef.current()) return;
         // Tuning the same channel again is a retry.
         airing.current = null;
@@ -397,7 +398,7 @@ export function LiveScreen(props: LiveScreenProps) {
       air: ProgramAir,
       offsetMs: number,
       token: number,
-      options?: { forceTranscode?: boolean; sourceId?: string },
+      options?: DescribeOptions,
     ) => {
       const { playback: source } = latest.current;
       setStatus({ kind: "loading" });
@@ -420,13 +421,9 @@ export function LiveScreen(props: LiveScreenProps) {
               air,
               offsetMs,
               route:
-                target.kind === "hlsMse"
-                  ? (target.route ?? "transcode")
-                  : "transcode",
-              sourceId:
-                target.kind === "hlsMse"
-                  ? target.report?.sourceId.value
-                  : undefined,
+                target.route === "stream"
+                  ? { route: "stream", pin: target.pin }
+                  : { route: "transcode" },
             };
             playerToken.current = token;
             controller.current?.start(target);
@@ -680,28 +677,21 @@ export function LiveScreen(props: LiveScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune]);
 
-  // Back from the background: the channel that was on, or the opening one when the screen opened while away.
-  fallbackRef.current = () => {
+  // The tune's one fallback: when the policy allows it, the failed stream is stopped and described again as the decision says.
+  fallbackRef.current = (trigger) => {
     const was = attempt.current;
-    if (
-      was === null ||
-      was.route !== "stream" ||
-      was.token !== tuneToken.current ||
-      fallbackTaken.current === was.token
-    ) {
-      return false;
-    }
-    fallbackTaken.current = was.token;
+    const decision = fallback.current.decide(was, trigger, tuneToken.current);
+    if (was === null || decision === null) return false;
+    fallback.current.take(was.token);
     // Debug builds only: a copy that failed, replaced once by a forced transcode of the same version at the same place.
     trace("play:fallback");
+    // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`).
     controller.current?.stop();
-    startAt(was.air, was.offsetMs, was.token, {
-      forceTranscode: true,
-      sourceId: was.sourceId,
-    });
+    startAt(was.air, was.offsetMs, was.token, decision);
     return true;
   };
 
+  // The block's one retry (see `retried`): the same block again from the clock, under the snow.
   retryRef.current = () => {
     const air = onAirNow.current;
     if (air === null) return false;
@@ -729,6 +719,7 @@ export function LiveScreen(props: LiveScreenProps) {
     return true;
   };
 
+  // Back from the background: the channel that was on, or the opening one when the screen opened while away.
   retuneRef.current = () => {
     const back = latest.current.channel;
     if (back !== null) tune(back);

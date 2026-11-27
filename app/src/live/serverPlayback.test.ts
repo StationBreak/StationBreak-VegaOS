@@ -1,3 +1,4 @@
+import type { DescribeOptions } from "./playbackSource";
 import { memoryDeviceIds } from "../session/testing";
 import {
   AccessToken,
@@ -159,7 +160,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
   const describeWith = async (
     sources: ReturnType<typeof copyable>[],
     options: ConstructorParameters<typeof ServerPlaybackSource>[2] = {},
-    describeOptions?: { forceTranscode?: boolean; sourceId?: string },
+    describeOptions?: DescribeOptions,
   ) => {
     const { media, requests } = ladderMedia(sources);
     const source = new ServerPlaybackSource(media, () => SESSION, options);
@@ -188,6 +189,8 @@ describe("the route ladder (one computed route for the request, the URL and the 
     expect(copyParam(target.playlistUrl)).toBe("true");
     expect(target.report?.playMethod).toBe("DirectStream");
     expect(target.route).toBe("stream");
+    // A copy carries the version it plays, for the fallback to ask for the same one.
+    expect(target.route === "stream" && target.pin).toBe("src00001");
     expect(source.tracks?.playing()?.transcoding).toBe(false);
   });
 
@@ -214,6 +217,39 @@ describe("the route ladder (one computed route for the request, the URL and the 
     expect(target.route).toBe("transcode");
     expect(target.report?.sourceId.value).toBe("src00002");
     expect(target.report?.playMethod).toBe("Transcode");
+  });
+
+  it("the fallback stops the abandoned encode before it asks for the new one", async () => {
+    const events: string[] = [];
+    const { media } = stubMedia({
+      playbackInfo: (_s, item) => {
+        events.push("info");
+        return Promise.resolve(
+          ok(
+            playbackInfo(
+              item,
+              playSessionId(`play-${events.length}`),
+              [copyable("src00001", true)],
+              new HlsUrls(ADDRESS, item, null),
+            ),
+          ),
+        );
+      },
+      stopEncoding: () => {
+        events.push("stop");
+        return Promise.resolve(ok(undefined));
+      },
+    });
+    const source = new ServerPlaybackSource(media, () => SESSION, {
+      ladder: true,
+    });
+    await source.describe(ITEM, 0);
+    // The screen does not wait for anything between the failure and the fallback's describe.
+    await source.describe(ITEM, 0, {
+      forceTranscode: true,
+      sourceId: "src00001",
+    });
+    expect(events).toEqual(["info", "stop", "info"]);
   });
 
   it("a pinned version the item no longer offers is the usual choice, not an error", async () => {
