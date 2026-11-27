@@ -1,4 +1,8 @@
-import type { PlayingTracks, TrackPickerChoice } from "@stationbreak/core";
+import type {
+  PlaybackRoute,
+  PlayingTracks,
+  TrackPickerChoice,
+} from "@stationbreak/core";
 import type { ReportFacts } from "./report/liveReporting";
 // What the player is told to play for a programme. The one seam between "which item, how far in" (the schedule) and
 // "which bytes" (a test stream, or the server). No React or Vega imports.
@@ -37,6 +41,11 @@ export type PlaybackTarget =
       readonly report?: ReportFacts;
       /** A text subtitle to show (#88): the source's default one, when the server sends it as a separate file. */
       readonly subtitle?: TextSubtitle;
+      /**
+       * How the stream reaches the screen: a copy of the video ("stream") or a re-encode ("transcode"). Absent for a source that
+       * does not say (it is then taken as a transcode: there is nothing cheaper to fall back from).
+       */
+      readonly route?: PlaybackRoute;
     }
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
@@ -72,6 +81,14 @@ export interface TrackChoosing {
   choose(choice: TrackPickerChoice): Chosen;
 }
 
+/** What a describe may be asked beyond the item and the offset: the fallback of a tune whose first attempt failed. */
+export interface DescribeOptions {
+  /** Re-encode the video whatever the server would allow (the fallback: no second one is made). */
+  readonly forceTranscode?: boolean;
+  /** Play exactly this version (a media source id), while the item still offers it: the version that just failed. */
+  readonly sourceId?: string;
+}
+
 export interface PlaybackSource {
   /**
    * What to play for `itemId`, starting `offsetMs` into it. A later `describe`, or a `release`, overtakes one still in
@@ -79,7 +96,11 @@ export interface PlaybackSource {
    * an answer it has already superseded and never show it. A source whose `describe` has already resolved (the synthetic
    * source's does at once) keeps that answer.
    */
-  describe(itemId: string, offsetMs: number): Promise<PlaybackTarget>;
+  describe(
+    itemId: string,
+    offsetMs: number,
+    options?: DescribeOptions,
+  ): Promise<PlaybackTarget>;
   /**
    * Called when nothing is to play and the source need not hold anything: the app goes to the background, a sign-out is
    * under way and its final report is sent, a block ends into a slate or off air, the screen goes, or the source is

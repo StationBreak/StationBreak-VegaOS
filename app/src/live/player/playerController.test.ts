@@ -131,6 +131,7 @@ function setup(
   const engines: FakeEngine[] = [];
   const drawn: (FakePlayer | null)[] = [];
   const errors: PlayerErrorKind[] = [];
+  const statuses: (number | undefined)[] = [];
   const focus: string[] = [];
   let plays = 0;
   let engineThrows = false;
@@ -164,7 +165,10 @@ function setup(
       drawn.push(player);
       log.push(player === null ? "onPlayer null" : `onPlayer p${player.id}`);
     },
-    onError: (kind) => errors.push(kind),
+    onError: (kind, httpStatus) => {
+      errors.push(kind);
+      statuses.push(httpStatus);
+    },
     onAudioFocus: (event) => focus.push(event),
     onPlaying: () => {
       plays += 1;
@@ -189,6 +193,7 @@ function setup(
     engines,
     drawn,
     errors,
+    statuses,
     focus,
     plays: () => plays,
     breakEngine: (broken: boolean) => {
@@ -740,5 +745,34 @@ describe("the first-play timeout (Fire's TuneFailure.TIMEOUT, 20 s)", () => {
     await new Promise((r) => setTimeout(r, 120));
     expect(t.errors).toEqual([]);
     await t.controller.stop();
+  });
+});
+
+describe("the status handed to the error callback (it decides fallback versus sign-out)", () => {
+  it("is the failure's HTTP status for a failure after the load", async () => {
+    const t = setup();
+    t.controller.start(t.target());
+    await settle();
+    t.engines[0].fail({ kind: "stream", code: 1001, httpStatus: 403 });
+    expect(t.errors).toEqual(["stream"]);
+    expect(t.statuses).toEqual([403]);
+  });
+
+  it("is the failure's HTTP status for a failure of the load", async () => {
+    const t = setup({
+      loadFailure: { kind: "stream", code: 1001, httpStatus: 401 },
+    });
+    t.controller.start(t.target());
+    await settle();
+    expect(t.statuses).toEqual([401]);
+  });
+
+  it("is absent for a failure with no status, and for a timeout", async () => {
+    const t = setup({ playTimeoutMs: 40 });
+    t.controller.start(t.target());
+    await settle();
+    t.engines[0].fail({ kind: "player", code: 3016 });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(t.statuses).toEqual([undefined]);
   });
 });

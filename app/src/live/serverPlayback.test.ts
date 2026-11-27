@@ -124,11 +124,108 @@ function query(url: string): Map<string, string> {
   return out;
 }
 
-describe("the route traces (what ran, and what the ladder would pick)", () => {
-  const linesOf = async (over: {
-    directStream: boolean;
-    burnedIn?: boolean;
-  }): Promise<string[]> => {
+describe("the route ladder (one computed route for the request, the URL and the report)", () => {
+  const copyable = (id: string, directStream: boolean) =>
+    mediaSource(
+      mediaSourceId(id),
+      null,
+      "mkv",
+      null,
+      false,
+      directStream,
+      true,
+    );
+
+  /** A media whose PlaybackInfo answers with `sources`, recording the request each time it is asked. */
+  function ladderMedia(sources: ReturnType<typeof copyable>[]) {
+    const requests: { forceTranscode: boolean }[] = [];
+    const { media } = stubMedia({
+      playbackInfo: (_s, item, request) => {
+        requests.push({ forceTranscode: request.forceTranscode });
+        return Promise.resolve(
+          ok(
+            playbackInfo(
+              item,
+              playSessionId("play-1"),
+              sources,
+              new HlsUrls(ADDRESS, item, null),
+            ),
+          ),
+        );
+      },
+    });
+    return { media, requests };
+  }
+  const describeWith = async (
+    sources: ReturnType<typeof copyable>[],
+    options: ConstructorParameters<typeof ServerPlaybackSource>[2] = {},
+    describeOptions?: { forceTranscode?: boolean; sourceId?: string },
+  ) => {
+    const { media, requests } = ladderMedia(sources);
+    const source = new ServerPlaybackSource(media, () => SESSION, options);
+    const target = await source.describe(ITEM, 5_000, describeOptions);
+    if (target.kind !== "hlsMse") throw new Error("setup");
+    return { target, requests, source };
+  };
+  const copyParam = (url: string) => query(url).get("AllowVideoStreamCopy");
+
+  it("is inert by default: the request, the URL and the report are all a transcode", async () => {
+    const { target, requests } = await describeWith([
+      copyable("src00001", true),
+    ]);
+    expect(requests).toEqual([{ forceTranscode: true }]);
+    expect(copyParam(target.playlistUrl)).toBe("false");
+    expect(target.report?.playMethod).toBe("Transcode");
+    expect(target.route).toBe("transcode");
+  });
+
+  it("with the ladder on and a server that can copy the video, all three say stream", async () => {
+    const { target, requests, source } = await describeWith(
+      [copyable("src00001", true)],
+      { ladder: true },
+    );
+    expect(requests).toEqual([{ forceTranscode: false }]);
+    expect(copyParam(target.playlistUrl)).toBe("true");
+    expect(target.report?.playMethod).toBe("DirectStream");
+    expect(target.route).toBe("stream");
+    expect(source.tracks?.playing()?.transcoding).toBe(false);
+  });
+
+  it("with the ladder on and a server that cannot copy it, all three say transcode", async () => {
+    const { target, source } = await describeWith(
+      [copyable("src00001", false)],
+      { ladder: true },
+    );
+    expect(copyParam(target.playlistUrl)).toBe("false");
+    expect(target.report?.playMethod).toBe("Transcode");
+    expect(target.route).toBe("transcode");
+    expect(source.tracks?.playing()?.transcoding).toBe(true);
+  });
+
+  it("the fallback describe re-asks forced, with the same version pinned, whatever the ladder says", async () => {
+    const sources = [copyable("src00001", true), copyable("src00002", true)];
+    const { target, requests } = await describeWith(
+      sources,
+      { ladder: true },
+      { forceTranscode: true, sourceId: "src00002" },
+    );
+    expect(requests).toEqual([{ forceTranscode: true }]);
+    expect(copyParam(target.playlistUrl)).toBe("false");
+    expect(target.route).toBe("transcode");
+    expect(target.report?.sourceId.value).toBe("src00002");
+    expect(target.report?.playMethod).toBe("Transcode");
+  });
+
+  it("a pinned version the item no longer offers is the usual choice, not an error", async () => {
+    const { target } = await describeWith(
+      [copyable("src00001", true)],
+      { ladder: true },
+      { sourceId: "gone0001" },
+    );
+    expect(target.report?.sourceId.value).toBe("src00001");
+  });
+
+  it("the route that ran is traced, and the old would-be trace is gone", async () => {
     const lines: string[] = [];
     const spy = jest
       .spyOn(console, "log")
@@ -136,48 +233,12 @@ describe("the route traces (what ran, and what the ladder would pick)", () => {
         lines.push(String(line));
       });
     try {
-      const { media } = stubMedia({
-        playbackInfo: (_s, item) =>
-          Promise.resolve(
-            ok(
-              playbackInfo(
-                item,
-                playSessionId("play-1"),
-                [
-                  mediaSource(
-                    mediaSourceId("src00001"),
-                    null,
-                    "mkv",
-                    null,
-                    false,
-                    over.directStream,
-                    true,
-                  ),
-                ],
-                new HlsUrls(ADDRESS, item, null),
-              ),
-            ),
-          ),
-      });
-      await new ServerPlaybackSource(media, () => SESSION).describe(ITEM, 0);
+      await describeWith([copyable("src00001", true)], { ladder: true });
     } finally {
       spy.mockRestore();
     }
-    return lines.filter((l) => l.includes("play:route"));
-  };
-
-  it("says transcode ran, and that a server that allows a copy would be a stream", async () => {
-    expect(await linesOf({ directStream: true })).toEqual([
-      "[sb-debug] play:route kind=transcode",
-      "[sb-debug] play:routewould kind=stream",
-    ]);
-  });
-
-  it("would be a transcode when the server cannot copy the video", async () => {
-    expect(await linesOf({ directStream: false })).toEqual([
-      "[sb-debug] play:route kind=transcode",
-      "[sb-debug] play:routewould kind=transcode",
-    ]);
+    const routes = lines.filter((l) => l.includes("play:route"));
+    expect(routes).toEqual(["[sb-debug] play:route kind=stream"]);
   });
 });
 

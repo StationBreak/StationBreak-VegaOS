@@ -27,9 +27,7 @@ const REVIEWED: Record<string, string> = {
   '"play:initialized"': "a fixed word",
   '"play:error", undefined, typeof code === "number" ? code : undefined':
     "the player's numeric error code",
-  '"play:route", routeOf(source, { burnedIn, forceTranscode: FORCE_TRANSCODE })':
-    "one of two fixed words (stream, transcode) from routeOf",
-  '"play:routewould", routeOf(source, { burnedIn, forceTranscode: false })':
+  '"play:route", route':
     "one of two fixed words (stream, transcode) from routeOf",
   '"play:limits", word, n':
     "one of six fixed words from limitsOf (maxbitrate, videobitrate, width, height, level, bitdepth) and a whole number read from a named query parameter",
@@ -81,6 +79,7 @@ const REVIEWED: Record<string, string> = {
   '"tune:skipped", "background"': "fixed words",
   '"tune:same", undefined, number': "a channel number the app assigns",
   '"tune:retry"': "a fixed word",
+  '"play:fallback"': "a fixed word",
   '"flip:guide"': "a fixed word",
   '"flip:press", "notuned"': "fixed words",
   '"flip:press", shown === null || shown === undefined ? "none" : "shown", shown ?? undefined':
