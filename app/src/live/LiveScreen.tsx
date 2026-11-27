@@ -42,10 +42,7 @@ import {
   type OnAir,
 } from "./onAir";
 import type { PlaybackSource } from "./playbackSource";
-import {
-  PlayerController,
-  type PlayerErrorKind,
-} from "./player/playerController";
+import { PlayerController } from "./player/playerController";
 import {
   clearMediaControlTarget,
   setMediaControlTarget,
@@ -105,14 +102,15 @@ const SIGN_OUT_REPORT_LIMIT_MS = 2000;
 type Status =
   | { readonly kind: "loading" }
   | { readonly kind: "playing" }
-  | { readonly kind: "card"; readonly text: string };
+  | {
+      readonly kind: "card";
+      readonly text: string;
+      /** What a screen reader says instead of `text`, when it differs. */
+      readonly spoken?: string;
+    };
 
 const CARD_TEXT = {
   none: "Playback isn't available for this channel yet.",
-  stream: "This channel can't be played right now.",
-  // A tune that never showed a picture in time: the same words, as the card does not say why.
-  timeout: "This channel can't be played right now.",
-  player: "The player stopped. Try another channel.",
   offAir: "Off air.",
   // No channel is on the air at all: the Fire's NoChannels screen text (live_stan_spoken_no_channels), words only.
   noChannels:
@@ -121,9 +119,15 @@ const CARD_TEXT = {
   audioLost: "Another app took the sound. Pick a channel to tune again.",
 } as const;
 
-function cardFor(kind: PlayerErrorKind): Status {
-  return { kind: "card", text: CARD_TEXT[kind] };
-}
+// A tune that is dead (a failed play with no retry left, a timeout, a stream that could not be described): the Fire's
+// "Technical difficulties" slate (feature/live strings live_stan_trouble_status and live_stan_spoken_trouble_status, verbatim).
+// Its headline and "playing something else shortly" detail belong to the Fire's move-on to the next show or a stand-in, which
+// Vega does not do (it holds until the block ends), so they are not shown: nothing promises what will not happen.
+const TROUBLE: Status = {
+  kind: "card",
+  text: "TECHNICAL DIFFICULTIES",
+  spoken: "Technical difficulties.",
+};
 
 interface Banner {
   readonly channel: number;
@@ -250,7 +254,7 @@ export function LiveScreen(props: LiveScreenProps) {
         airing.current = null;
         pendingSeek.current = null;
         reporting.current?.failed();
-        setStatus(cardFor(kind));
+        setStatus(TROUBLE);
         // Nothing plays now: the failed player is stopped (Shaka does not retry an on-demand stream after an error event,
         // #182, so it would only sit there holding the decoder) and the source frees the failed stream's transcode, as for
         // a slate.
@@ -398,7 +402,7 @@ export function LiveScreen(props: LiveScreenProps) {
           reporting.current?.failed();
           controller.current?.stop();
           source.release?.();
-          setStatus(cardFor("stream"));
+          setStatus(TROUBLE);
         },
       );
     },
@@ -1054,7 +1058,9 @@ export function LiveScreen(props: LiveScreenProps) {
       {status.kind === "card" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
           <View style={styles.card} role="alert">
-            <Text style={styles.cardText}>{status.text}</Text>
+            <Text style={styles.cardText} aria-label={status.spoken}>
+              {status.text}
+            </Text>
           </View>
         </View>
       )}
