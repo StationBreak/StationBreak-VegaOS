@@ -134,6 +134,7 @@ function setup(
   const statuses: (number | undefined)[] = [];
   const focus: string[] = [];
   let plays = 0;
+  let misses = 0;
   let engineThrows = false;
   const config: FakeConfig = {
     failInit: options.failInit ?? false,
@@ -173,6 +174,9 @@ function setup(
     onPlaying: () => {
       plays += 1;
     },
+    onLandingMiss: () => {
+      misses += 1;
+    },
     attachDelayMs: 0,
     playTimeoutMs: options.playTimeoutMs,
   });
@@ -197,6 +201,7 @@ function setup(
     statuses,
     focus,
     plays: () => plays,
+    misses: () => misses,
     breakEngine: (broken: boolean) => {
       engineThrows = broken;
     },
@@ -521,7 +526,7 @@ describe("PlayerController", () => {
   });
 });
 
-describe("the landing trace (Fire's SeekCheck, trace only)", () => {
+describe("the landing check (Fire's SeekCheck): judged when the picture plays", () => {
   /** The `[sb-debug] play:landing ...` lines printed while `run` runs. */
   async function landingLines(run: () => Promise<void>): Promise<string[]> {
     const printed: string[] = [];
@@ -536,72 +541,121 @@ describe("the landing trace (Fire's SeekCheck, trace only)", () => {
     return printed.filter((l) => l.includes("play:landing"));
   }
 
-  it("says landed, with the error in ms, for the first position within 2 s of the requested start", async () => {
+  it("says landed, with the error in ms, for a position within 2 s of the requested start, and calls nothing", async () => {
     const t = setup();
     const lines = await landingLines(async () => {
       t.controller.start(t.target(40_000));
       await settle();
       t.players[0].currentTime = 41.5;
-      t.players[0].emit("timeupdate");
+      t.players[0].emit("playing");
     });
     expect(lines).toEqual(["[sb-debug] play:landing kind=landed n=1500"]);
+    expect(t.misses()).toBe(0);
   });
 
-  it("says missed when it is further off, either side", async () => {
+  it("a position later than the tolerance is a miss: it is said and the miss is handed on, once", async () => {
     for (const [at, line] of [
       [45, "[sb-debug] play:landing kind=missed n=5000"],
-      [36, "[sb-debug] play:landing kind=missed n=4000"],
-      [0, "[sb-debug] play:landing kind=missed n=40000"],
+      [42.5, "[sb-debug] play:landing kind=missed n=2500"],
     ] as const) {
       const t = setup();
       const lines = await landingLines(async () => {
         t.controller.start(t.target(40_000));
         await settle();
         t.players[0].currentTime = at;
-        t.players[0].emit("timeupdate");
+        t.players[0].emit("playing");
       });
       expect(lines).toEqual([line]);
+      expect(t.misses()).toBe(1);
     }
   });
 
-  it("says it once per tune, not at every timeupdate", async () => {
+  it("exactly 2 s off is still landed (inclusive)", async () => {
+    const t = setup();
+    await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 42;
+      t.players[0].emit("playing");
+    });
+    expect(t.misses()).toBe(0);
+  });
+
+  it("the stick's 0 right after the load is not a miss: the position is hidden, so it is said unjudged and nothing is handed on", async () => {
     const t = setup();
     const lines = await landingLines(async () => {
       t.controller.start(t.target(40_000));
       await settle();
-      for (const at of [40.2, 41, 50]) {
+      t.players[0].currentTime = 0;
+      t.players[0].emit("playing");
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=unjudged"]);
+    expect(t.misses()).toBe(0);
+  });
+
+  it("is judged at `playing`, not at a timeupdate", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 50;
+      t.players[0].emit("timeupdate");
+    });
+    expect(lines).toEqual([]);
+    expect(t.misses()).toBe(0);
+  });
+
+  it("is judged once per tune: a later playing (after a stall or a pause) is not judged again", async () => {
+    const t = setup();
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      for (const at of [40.2, 50, 60]) {
         t.players[0].currentTime = at;
-        t.players[0].emit("timeupdate");
+        t.players[0].emit("playing");
       }
     });
     expect(lines).toHaveLength(1);
+    expect(t.misses()).toBe(0);
   });
 
-  it("says nothing for a position the player cannot give, and says it at the first one it can", async () => {
+  it("a position the player cannot give is unjudged too", async () => {
     const t = setup();
     const lines = await landingLines(async () => {
       t.controller.start(t.target(40_000));
       await settle();
       t.players[0].currentTime = Number.NaN;
-      t.players[0].emit("timeupdate");
-      t.players[0].currentTime = 40.4;
-      t.players[0].emit("timeupdate");
+      t.players[0].emit("playing");
     });
-    expect(lines).toEqual(["[sb-debug] play:landing kind=landed n=400"]);
+    expect(lines).toEqual(["[sb-debug] play:landing kind=unjudged"]);
+    expect(t.misses()).toBe(0);
   });
 
-  it("says nothing for a timeupdate before the load has finished", async () => {
+  it("says nothing for a playing before the load has finished", async () => {
     const t = setup();
     const release = t.holdLoad();
     const lines = await landingLines(async () => {
       t.controller.start(t.target(40_000));
       await settle();
-      t.players[0].currentTime = 0;
-      t.players[0].emit("timeupdate");
+      t.players[0].currentTime = 50;
+      t.players[0].emit("playing");
     });
     expect(lines).toEqual([]);
+    expect(t.misses()).toBe(0);
     release();
     await settle();
+  });
+
+  it("a stopped tune's playing is not judged", async () => {
+    const t = setup();
+    t.controller.start(t.target(40_000));
+    await settle();
+    const old = t.players[0];
+    t.controller.start(t.target(100_000));
+    await settle();
+    old.currentTime = 50;
+    old.emit("playing");
+    expect(t.misses()).toBe(0);
   });
 
   it("a new tune is judged against its own start", async () => {
@@ -610,17 +664,18 @@ describe("the landing trace (Fire's SeekCheck, trace only)", () => {
       t.controller.start(t.target(40_000));
       await settle();
       t.players[0].currentTime = 40;
-      t.players[0].emit("timeupdate");
+      t.players[0].emit("playing");
       t.controller.start(t.target(100_000));
       await settle();
       const next = t.players[t.players.length - 1];
-      next.currentTime = 90;
-      next.emit("timeupdate");
+      next.currentTime = 110;
+      next.emit("playing");
     });
     expect(lines).toEqual([
       "[sb-debug] play:landing kind=landed n=0",
       "[sb-debug] play:landing kind=missed n=10000",
     ]);
+    expect(t.misses()).toBe(1);
   });
 
   it("prints no url, token or id", async () => {
@@ -629,7 +684,7 @@ describe("the landing trace (Fire's SeekCheck, trace only)", () => {
       t.controller.start(t.target(40_000));
       await settle();
       t.players[0].currentTime = 41;
-      t.players[0].emit("timeupdate");
+      t.players[0].emit("playing");
     });
     expect(lines.join("\n")).not.toMatch(
       /http|api_key|test\.invalid|[0-9a-f]{16}/,

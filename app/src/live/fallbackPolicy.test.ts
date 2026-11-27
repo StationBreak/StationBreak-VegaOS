@@ -2,8 +2,9 @@ import { FallbackPolicy, type FallbackTrigger } from "./fallbackPolicy";
 
 const COPY = { token: 7, route: { route: "stream", pin: "src1" } } as const;
 const ENCODE = { token: 7, route: { route: "transcode" } } as const;
+const MISS: FallbackTrigger = { kind: "landingMiss" };
 const failed = (
-  failure: FallbackTrigger["failure"],
+  failure: Extract<FallbackTrigger, { kind: "error" }>["failure"],
   httpStatus?: number,
 ): FallbackTrigger => ({ kind: "error", failure, httpStatus });
 
@@ -24,6 +25,32 @@ describe("the tune's one fallback (Fire's TuneController)", () => {
     ["an attempt of an older tune", COPY, failed("stream"), 8],
   ] as const)("none for %s", (_name, attempt, trigger, tune) => {
     expect(new FallbackPolicy().decide(attempt, trigger, tune)).toBeNull();
+  });
+
+  describe("a landing miss (the same single fallback)", () => {
+    it("is a forced transcode of the version that missed", () => {
+      expect(new FallbackPolicy().decide(COPY, MISS, 7)).toEqual({
+        forceTranscode: true,
+        sourceId: "src1",
+      });
+    });
+
+    it.each([
+      ["no attempt", null, 7],
+      ["a transcode, which has nowhere to fall to", ENCODE, 7],
+      ["an attempt of an older tune", COPY, 8],
+    ] as const)("none for %s", (_name, attempt, tune) => {
+      expect(new FallbackPolicy().decide(attempt, MISS, tune)).toBeNull();
+    });
+
+    it("shares the tune's one flag with a failure: either one used it, the other gets none", () => {
+      const afterFailure = new FallbackPolicy();
+      afterFailure.take(7);
+      expect(afterFailure.decide(COPY, MISS, 7)).toBeNull();
+      const afterMiss = new FallbackPolicy();
+      afterMiss.take(7);
+      expect(afterMiss.decide(COPY, failed("stream"), 7)).toBeNull();
+    });
   });
 
   it("another status still falls back", () => {

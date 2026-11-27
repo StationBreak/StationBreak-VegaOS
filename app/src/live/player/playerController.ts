@@ -87,6 +87,12 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    */
   readonly playTimeoutMs?: number;
   readonly onPlaying?: () => void;
+  /**
+   * The first picture of a tune played, but not within the check's tolerance of where it was asked to start (Fire's SeekCheck,
+   * 2 s): a position later than that. Never called when the position cannot be said (a player reports 0 right after a load
+   * until it reaches the start, see `positionMs`), nor for a stopped tune. Optional.
+   */
+  readonly onLandingMiss?: () => void;
   /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
   readonly attachDelayMs: number;
   /**
@@ -371,27 +377,13 @@ export class PlayerController<P extends PlayerLike> {
       });
     }
     let updates = 0;
-    // Debug builds only (Fire's SeekCheck, traced and acted on by nothing): whether the first position the player reports after
-    // the load is where the tune asked to start, within the check's tolerance. Said once per tune, never for a position the
-    // player cannot give.
+    // Fire's SeekCheck, judged once per tune at its first `playing` after the load, from the position the controller can say
+    // (`positionMs`: not the 0 a player gives right after a load). A position it cannot say is not judged, so it is never a miss.
     let loaded = false;
     let landingSaid = false;
     onAny("waiting", () => trace("play:waiting"));
     onAny("ended", () => trace("play:ended"));
     onAny("timeupdate", () => {
-      if (loaded && !landingSaid && !stale()) {
-        let seconds: number;
-        try {
-          seconds = player.currentTime;
-        } catch {
-          seconds = Number.NaN;
-        }
-        if (Number.isFinite(seconds)) {
-          landingSaid = true;
-          const verdict = checkSeek(target.startOffsetMs, seconds * 1000);
-          trace("play:landing", verdict.kind, verdict.errorMs);
-        }
-      }
       updates += 1;
       if (updates === 1 || updates % 20 === 0) {
         trace("play:timeupdate", undefined, Math.round(player.currentTime));
@@ -431,6 +423,17 @@ export class PlayerController<P extends PlayerLike> {
       this.playTimeout = null;
       trace("play:playing");
       if (!stale()) this.deps.onPlaying?.();
+      if (loaded && !landingSaid && !stale()) {
+        landingSaid = true;
+        const at = this.positionMs();
+        if (at === null) {
+          trace("play:landing", "unjudged");
+        } else {
+          const verdict = checkSeek(target.startOffsetMs, at);
+          trace("play:landing", verdict.kind, verdict.errorMs);
+          if (verdict.kind === "missed") this.deps.onLandingMiss?.();
+        }
+      }
     };
     player.addEventListener("playing", onPlaying);
     this.tuneListeners.push(["playing", onPlaying]);

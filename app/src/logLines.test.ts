@@ -39,6 +39,7 @@ const REVIEWED: Record<string, string> = {
     "one of three fixed words (expired, valid, unknown), from a closed union",
   '"play:landing", verdict.kind, verdict.errorMs':
     "a verdict word (landed or missed, from checkSeek) and the error in whole milliseconds",
+  '"play:landing", "unjudged"': "a fixed word",
   '"play:load", undefined, Math.round(target.startOffsetMs)':
     "a start offset in milliseconds",
   '"play:loadfailed", failure.kind, failure.code ?? undefined':

@@ -1,16 +1,21 @@
 // The one place that decides whether a failed attempt gets the tune's fallback (Fire's TuneController: a failed first
 // attempt that was not a transcode is described again, once, as a forced transcode of the same version at the same place).
-// Pure: no React, no player, no source. The screen executes what `decide` returns. A failure of the player now is a trigger;
-// the landing check's miss joins as a second one and takes the same single fallback.
+// Pure: no React, no player, no source. The screen executes what `decide` returns. A failure of the player and a landing
+// miss (the picture plays but not where it was asked to start) are the two triggers, and they share the one flag.
 import type { PlayerErrorKind } from "./player/playerController";
 import type { DescribeOptions, TargetRoute } from "./playbackSource";
 
-/** What happened to the attempt. A 401 or 403 is the session's business, and a timeout would only cost another wait. */
-export interface FallbackTrigger {
-  readonly kind: "error";
-  readonly failure: PlayerErrorKind;
-  readonly httpStatus?: number;
-}
+/**
+ * What happened to the attempt. A 401 or 403 is the session's business, and a timeout would only cost another wait. A landing
+ * miss is a picture that plays, so it has neither.
+ */
+export type FallbackTrigger =
+  | {
+      readonly kind: "error";
+      readonly failure: PlayerErrorKind;
+      readonly httpStatus?: number;
+    }
+  | { readonly kind: "landingMiss" };
 
 /** The attempt the tune's current stream was: its token and how it reached the screen. */
 export interface FallbackAttempt {
@@ -35,9 +40,10 @@ export class FallbackPolicy {
       attempt.route.route !== "stream" ||
       attempt.token !== tuneToken ||
       this.takenFor === attempt.token ||
-      trigger.failure === "timeout" ||
-      trigger.httpStatus === 401 ||
-      trigger.httpStatus === 403
+      (trigger.kind === "error" &&
+        (trigger.failure === "timeout" ||
+          trigger.httpStatus === 401 ||
+          trigger.httpStatus === 403))
     ) {
       return null;
     }
