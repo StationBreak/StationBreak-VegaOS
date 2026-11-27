@@ -379,6 +379,63 @@ describe("LiveScreen", () => {
     expect(controller().start).not.toHaveBeenCalled();
   });
 
+  describe("the slate for a dead tune (Fire's deadItem: TechnicalDifficulties; no move-on or stand-ins on Vega yet)", () => {
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("shows Fire's status line, and none of the other lines, for a failure with no retry left", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      // The headline and the detail belong to the move-on, which is not built: nothing promises something else shortly.
+      expect(shown()).not.toContain("SOMETHING ELSE");
+      expect(shown()).not.toContain("NOT RIGHT");
+      // The card's old invented words are gone.
+      expect(shown()).not.toContain("can't be played");
+      expect(shown()).not.toContain("Try another channel");
+    });
+
+    it("is spoken as Fire's spoken status line", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+      expect(shown()).toContain("Technical difficulties.");
+    });
+
+    it("also covers a stream that could not be described at all", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      pending[0].reject();
+      await act(async () => undefined);
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+    });
+
+    it("is not shown for a channel with no stream to offer or one that is off the air", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer({ kind: "none" } as never));
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+    });
+
+    it("holds until the block ends, and the next block then plays and takes the slate away", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+      act(() => {
+        jest.advanceTimersByTime(30 * MIN);
+      });
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      // Past the block's end (item a ends at 60 min; the slate block and then item b from 90 min).
+      act(() => {
+        jest.advanceTimersByTime(81 * MIN);
+      });
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+    });
+  });
+
   describe("a failed play: one retry per block, none after a timeout (Fire's Sitting: BlockRetries, Dead(timedOut))", () => {
     it("retunes the same block once, from the clock, with no card, and frees the failed stream", async () => {
       const { source, pending } = fakePlayback();
@@ -386,7 +443,7 @@ describe("LiveScreen", () => {
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onError("stream"));
       expect(JSON.stringify(mounted?.toJSON())).not.toContain(
-        "can't be played",
+        "TECHNICAL DIFFICULTIES",
       );
       expect(source.release).toHaveBeenCalledTimes(1);
       // A new describe of the same item is asked for, at the clock's place.
@@ -402,7 +459,9 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onError("stream"));
       await act(async () => pending[1].answer(NEXT_TARGET));
       act(() => controller().deps.onError("player"));
-      expect(JSON.stringify(mounted?.toJSON())).toContain("The player stopped");
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
       expect(pending).toHaveLength(2);
     });
 
@@ -411,7 +470,9 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onError("timeout"));
-      expect(JSON.stringify(mounted?.toJSON())).toContain("can't be played");
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
       expect(pending).toHaveLength(1);
       expect(source.release).toHaveBeenCalledTimes(1);
     });
@@ -438,7 +499,7 @@ describe("LiveScreen", () => {
       await act(async () => pending[1].answer(NEXT_TARGET));
       act(() => controller().deps.onError("stream"));
       expect(JSON.stringify(mounted?.toJSON())).toContain(
-        "The player stopped".length > 0 ? "" : "",
+        "TECHNICAL DIFFICULTIES",
       );
       // The slate (60 to 90 minutes) and then item b (from 90): a new block.
       act(() => {
@@ -460,7 +521,9 @@ describe("LiveScreen", () => {
 
     // A timeout takes no retry, so this is the card path.
     act(() => controller().deps.onError("timeout"));
-    expect(JSON.stringify(mounted?.toJSON())).toContain("can't be played");
+    expect(JSON.stringify(mounted?.toJSON())).toContain(
+      "TECHNICAL DIFFICULTIES",
+    );
     expect(source.release).toHaveBeenCalledTimes(1);
   });
 
@@ -502,7 +565,9 @@ describe("LiveScreen", () => {
     act(() => controller().deps.onError("stream"));
     expect(source.release).not.toHaveBeenCalled();
     expect(failed).not.toHaveBeenCalled();
-    expect(JSON.stringify(mounted?.toJSON())).not.toContain("can't be played");
+    expect(JSON.stringify(mounted?.toJSON())).not.toContain(
+      "TECHNICAL DIFFICULTIES",
+    );
     // Nor did it end the air: the same channel asked for again after it is still not a retry that describes anew.
     expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
 
@@ -547,7 +612,7 @@ describe("LiveScreen", () => {
     // The duplicate left the retry as it was: still tuning, not the failure card (#183).
     const shown = JSON.stringify(mounted?.toJSON());
     expect(shown).toContain("Tuning...");
-    expect(shown).not.toContain("can't be played");
+    expect(shown).not.toContain("TECHNICAL DIFFICULTIES");
   });
 
   it("stops the player and releases the source when the screen goes", async () => {
@@ -636,7 +701,9 @@ describe("LiveScreen", () => {
       expect(controller().stop).toHaveBeenCalledTimes(1);
       expect(source.release).toHaveBeenCalledTimes(1);
       expect(failed).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(mounted?.toJSON())).toContain("can't be played");
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
     });
 
     it("a rejected describe of a seek stops the player that was playing and releases the source", async () => {
@@ -793,7 +860,9 @@ describe("LiveScreen", () => {
       expect(controller().stop).toHaveBeenCalledTimes(2);
       expect(source.release).toHaveBeenCalledTimes(2);
       expect(failed).toHaveBeenCalledTimes(2);
-      expect(JSON.stringify(mounted?.toJSON())).toContain("player stopped");
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
     });
 
     it("an old player's failure while the next describe is in flight stops nothing: that tune is about to recover", async () => {
