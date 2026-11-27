@@ -123,6 +123,7 @@ function setup(
     failInit?: boolean;
     failDeinit?: boolean;
     loadFailure?: EngineFailure | null;
+    playTimeoutMs?: number;
   } = {},
 ) {
   const log: Log = [];
@@ -169,6 +170,7 @@ function setup(
       plays += 1;
     },
     attachDelayMs: 0,
+    playTimeoutMs: options.playTimeoutMs,
   });
   const target = (startOffsetMs = 0): Target => ({
     kind: "hlsMse",
@@ -680,5 +682,63 @@ describe("the failure status trace", () => {
       t.engines[0].fail({ kind: "player", code: 3016 });
     });
     expect(lines).toEqual(["[sb-debug] play:enginefailed kind=player n=3016"]);
+  });
+});
+
+describe("the first-play timeout (Fire's TuneFailure.TIMEOUT, 20 s)", () => {
+  it("reports a timeout when nothing plays within the limit, once", async () => {
+    const t = setup({ playTimeoutMs: 60 });
+    t.controller.start(t.target());
+    await settle();
+    expect(t.errors).toEqual([]);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(t.errors).toEqual(["timeout"]);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(t.errors).toEqual(["timeout"]);
+  });
+
+  it("counts a load that never finishes as nothing playing", async () => {
+    const t = setup({ playTimeoutMs: 60 });
+    const release = t.holdLoad();
+    t.controller.start(t.target());
+    await new Promise((r) => setTimeout(r, 140));
+    expect(t.errors).toEqual(["timeout"]);
+    release();
+    await settle();
+  });
+
+  it("says nothing when the picture plays in time", async () => {
+    const t = setup({ playTimeoutMs: 80 });
+    t.controller.start(t.target());
+    await settle();
+    t.players[0].emit("playing");
+    await new Promise((r) => setTimeout(r, 160));
+    expect(t.errors).toEqual([]);
+  });
+
+  it("says nothing for a tune that was stopped, or replaced by the next one", async () => {
+    const stopped = setup({ playTimeoutMs: 80 });
+    stopped.controller.start(stopped.target());
+    await settle();
+    await stopped.controller.stop();
+    await new Promise((r) => setTimeout(r, 160));
+    expect(stopped.errors).toEqual([]);
+
+    const replaced = setup({ playTimeoutMs: 80 });
+    replaced.controller.start(replaced.target());
+    await settle();
+    replaced.controller.start(replaced.target());
+    await settle();
+    replaced.players[replaced.players.length - 1].emit("playing");
+    await new Promise((r) => setTimeout(r, 160));
+    expect(replaced.errors).toEqual([]);
+  });
+
+  it("has no timeout when none is given", async () => {
+    const t = setup();
+    t.controller.start(t.target());
+    await new Promise((r) => setTimeout(r, 120));
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
   });
 });
