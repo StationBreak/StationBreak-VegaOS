@@ -42,10 +42,7 @@ import {
   type OnAir,
 } from "./onAir";
 import type { PlaybackSource } from "./playbackSource";
-import {
-  PlayerController,
-  type PlayerErrorKind,
-} from "./player/playerController";
+import { PlayerController } from "./player/playerController";
 import {
   clearMediaControlTarget,
   setMediaControlTarget,
@@ -1061,7 +1058,7 @@ export function LiveScreen(props: LiveScreenProps) {
       {status.kind === "card" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
           <View style={styles.card} role="alert">
-            <Text style={styles.cardText} accessibilityLabel={status.spoken}>
+            <Text style={styles.cardText} aria-label={status.spoken}>
               {status.text}
             </Text>
           </View>
