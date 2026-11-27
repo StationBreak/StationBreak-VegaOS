@@ -474,8 +474,12 @@ export class PlayerController<P extends PlayerLike> {
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);
       this.playTimeout = null;
       trace("play:playing");
-      if (!stale()) this.deps.onPlaying?.();
-      judgeLanding();
+      try {
+        if (!stale()) this.deps.onPlaying?.();
+      } finally {
+        // The screen's handler must not be able to skip the landing check by throwing.
+        judgeLanding();
+      }
     };
     player.addEventListener("playing", onPlaying);
     this.tuneListeners.push(["playing", onPlaying]);

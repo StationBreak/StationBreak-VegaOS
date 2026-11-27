@@ -124,6 +124,8 @@ function setup(
     failDeinit?: boolean;
     loadFailure?: EngineFailure | null;
     playTimeoutMs?: number;
+    /** The screen's `onPlaying` throws, as a UI handler could. */
+    playingThrows?: boolean;
   } = {},
 ) {
   const log: Log = [];
@@ -173,6 +175,7 @@ function setup(
     onAudioFocus: (event) => focus.push(event),
     onPlaying: () => {
       plays += 1;
+      if (options.playingThrows === true) throw new Error("synthetic");
     },
     onLandingMiss: () => {
       misses += 1;
@@ -678,6 +681,18 @@ describe("the landing check (Fire's SeekCheck): judged when the picture plays", 
     });
     expect(lines).toEqual([]);
     expect(t.misses()).toBe(0);
+  });
+
+  it("a throwing `onPlaying` handler of the screen does not skip the landing check", async () => {
+    const t = setup({ playingThrows: true });
+    const lines = await landingLines(async () => {
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 45;
+      expect(() => t.players[0].emit("playing")).toThrow("synthetic");
+    });
+    expect(lines).toEqual(["[sb-debug] play:landing kind=missed n=5000"]);
+    expect(t.misses()).toBe(1);
   });
 
   it("is judged once per tune: a later playing (after a stall or a pause) is not judged again", async () => {
