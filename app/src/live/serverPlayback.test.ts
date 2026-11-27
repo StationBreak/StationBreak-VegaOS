@@ -124,6 +124,63 @@ function query(url: string): Map<string, string> {
   return out;
 }
 
+describe("the route traces (what ran, and what the ladder would pick)", () => {
+  const linesOf = async (over: {
+    directStream: boolean;
+    burnedIn?: boolean;
+  }): Promise<string[]> => {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(console, "log")
+      .mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+    try {
+      const { media } = stubMedia({
+        playbackInfo: (_s, item) =>
+          Promise.resolve(
+            ok(
+              playbackInfo(
+                item,
+                playSessionId("play-1"),
+                [
+                  mediaSource(
+                    mediaSourceId("src00001"),
+                    null,
+                    "mkv",
+                    null,
+                    false,
+                    over.directStream,
+                    true,
+                  ),
+                ],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          ),
+      });
+      await new ServerPlaybackSource(media, () => SESSION).describe(ITEM, 0);
+    } finally {
+      spy.mockRestore();
+    }
+    return lines.filter((l) => l.includes("play:route"));
+  };
+
+  it("says transcode ran, and that a server that allows a copy would be a stream", async () => {
+    expect(await linesOf({ directStream: true })).toEqual([
+      "[sb-debug] play:route kind=transcode",
+      "[sb-debug] play:routewould kind=stream",
+    ]);
+  });
+
+  it("would be a transcode when the server cannot copy the video", async () => {
+    expect(await linesOf({ directStream: false })).toEqual([
+      "[sb-debug] play:route kind=transcode",
+      "[sb-debug] play:routewould kind=transcode",
+    ]);
+  });
+});
+
 describe("the limits trace", () => {
   it("says the six limits of the stream it asked for, as whole numbers, at each describe, and no url", async () => {
     const lines: string[] = [];

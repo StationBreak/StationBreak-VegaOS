@@ -70,6 +70,7 @@ export type {
 export * from "./model/codecs";
 export * from "./model/deviceCapabilities";
 export * from "./model/playback";
+export * from "./model/route";
 export * from "./model/languageCodes";
 export * from "./model/trackFlags";
 export * from "./model/libraryAccount";
