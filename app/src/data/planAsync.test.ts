@@ -6,6 +6,7 @@ import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
 import { planAndBuild, planAndBuildAsync } from "./plan";
+import { CURATION_CHUNK_ITEMS } from "@stationbreak/core/src/engine/lineup/curation/chunking";
 import { stableHash } from "./testing/stableHash";
 import { yieldNow } from "./yieldNow";
 
@@ -91,8 +92,12 @@ describe("planAndBuildAsync", () => {
       now: busy(),
     });
     expect(planned.days.length).toBeGreaterThan(5);
-    // One pause per channel with a day.
-    expect(pauses).toBe(planned.days.length);
+    // A floor, tied to both sources of pauses with a clock that spends the budget at every step: one per channel with a day,
+    // plus one per chunk of snapshot items the shared curation's title build goes through.
+    expect(pauses).toBeGreaterThanOrEqual(
+      planned.days.length +
+        Math.floor(snapshot.items.length / CURATION_CHUNK_ITEMS),
+    );
   });
 
   it("is paced by its own clock, never by the plan's: a plan clock that stands still changes nothing", async () => {
@@ -135,6 +140,41 @@ describe("planAndBuildAsync", () => {
     });
     await expect(done).rejects.toBeInstanceOf(StepsCancelled);
     expect(pauses).toBe(2);
+  });
+
+  it("two builds running at once on the same snapshot, pausing in turn, both give the golden days (each build's curation memo is its own)", async () => {
+    const pace = () => ({
+      pause: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+      now: busy(),
+    });
+    const [a, b] = await Promise.all([
+      planAndBuildAsync(snapshot, names, ARGS, pace()),
+      planAndBuildAsync(snapshot, names, { ...ARGS }, pace()),
+    ]);
+    expect(stableHash(a.days)).toBe(GOLDEN[1500].days);
+    expect(stableHash(b.days)).toBe(GOLDEN[1500].days);
+  });
+
+  it("a build given up in the middle of its curation leaves nothing behind: the next build is the golden one", async () => {
+    let live = true;
+    let pauses = 0;
+    await expect(
+      planAndBuildAsync(snapshot, names, ARGS, {
+        pause: () => {
+          pauses += 1;
+          // The first pauses are inside the curation (a chunk of items each), before any channel's day is done.
+          if (pauses === 2) live = false;
+          return Promise.resolve();
+        },
+        now: busy(),
+        isLive: () => live,
+      }),
+    ).rejects.toBeInstanceOf(StepsCancelled);
+    const next = await planAndBuildAsync(snapshot, names, ARGS, {
+      pause: noPause,
+      now: busy(),
+    });
+    expect(stableHash(next.days)).toBe(GOLDEN[1500].days);
   });
 
   it("is not disturbed by another build, a replan and a later day made while it is paused (nothing shared is mutated)", async () => {

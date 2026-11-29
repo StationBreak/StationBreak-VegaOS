@@ -11,6 +11,12 @@ import {
   type Homing,
 } from "./curation";
 import { CurationDefaults, minLong, wrapLong } from "./curationDefaults";
+import {
+  runAsync,
+  runSync,
+  type StepOptions,
+  type Steps,
+} from "../../stepping";
 
 /**
  * The starters chosen to be on, and why each other candidate is on the shelf. Both are in channel-number order (ties
@@ -87,6 +93,64 @@ export const Selection = {
       channels: readonly CurationChannel[],
     ) => Homing = Curation.homing,
   ): Selected {
+    return runSync(
+      Selection.selectSteps(snapshot, candidates, {
+        pinned,
+        optIn,
+        room,
+        unranked,
+        homing: function* (snap, channels) {
+          return homingOf(snap, channels);
+        },
+      }),
+    );
+  },
+
+  /**
+   * `select`, paced for a caller on a thread that must stay responsive (see `runAsync`): the same choice. The arguments are
+   * `select`'s, then the pacing; the lanes it builds are steps. (No production caller yet: the planner's first choice will
+   * call it.)
+   */
+  selectAsync(
+    snapshot: RuleSnapshot,
+    candidates: readonly CurationChannel[],
+    pinned: ReadonlySet<ChannelId>,
+    optIn: ReadonlySet<ChannelId>,
+    room: number,
+    unranked: ReadonlySet<ChannelId>,
+    options: StepOptions,
+  ): Promise<Selected> {
+    return runAsync(
+      Selection.selectSteps(snapshot, candidates, {
+        pinned,
+        optIn,
+        room,
+        unranked,
+        homing: Curation.homingSteps,
+      }),
+      options,
+    );
+  },
+
+  /**
+   * The one algorithm behind `select` and `selectAsync`: the lanes are built by `inputs.homing` (steps: the long part, which
+   * yields); the rounds that follow are one slice. The snapshot and the candidates must not be mutated while it is paused.
+   */
+  *selectSteps(
+    snapshot: RuleSnapshot,
+    candidates: readonly CurationChannel[],
+    inputs: {
+      readonly pinned: ReadonlySet<ChannelId>;
+      readonly optIn: ReadonlySet<ChannelId>;
+      readonly room: number;
+      readonly unranked: ReadonlySet<ChannelId>;
+      readonly homing: (
+        snapshot: RuleSnapshot,
+        channels: readonly CurationChannel[],
+      ) => Steps<Homing>;
+    },
+  ): Steps<Selected> {
+    const { pinned, optIn, room, unranked } = inputs;
     const places = Math.max(room, 0);
     const pinnedKeys = keysOf(pinned);
     const optInKeys = keysOf(optIn);
@@ -95,7 +159,7 @@ export const Selection = {
       (c) => pinnedKeys.has(c.id.value) || !optInKeys.has(c.id.value),
     );
     // The lanes are built once: every later homing is of a subset of these channels.
-    const homing = homingOf(snapshot, all);
+    const homing = yield* inputs.homing(snapshot, all);
     let on = new Map<string, ChannelId>(pinnedKeys);
     let scores = new Map<string, bigint>();
     let first: Homes | null = null;

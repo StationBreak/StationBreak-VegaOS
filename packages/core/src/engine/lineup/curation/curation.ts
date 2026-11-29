@@ -18,6 +18,12 @@ import { QUALIFYING_BAR, type Recipe } from "../recipe";
 import { CurationDefaults, minLong, wrapLong } from "./curationDefaults";
 import { LaneBuilder, TONES, type Lane } from "./curationLanes";
 import { lateOnPool, type LateOnPool } from "./lateOnPool";
+import {
+  runAsync,
+  runSync,
+  type StepOptions,
+  type Steps,
+} from "../../stepping";
 
 /**
  * One channel the curation reads: its recipe, whether it is a kid channel, its resolved `rules` (household sources
@@ -144,8 +150,8 @@ export interface Homing {
 class CurationHoming implements Homing {
   private readonly built: LaneBuilder;
 
-  constructor(snapshot: RuleSnapshot, channels: readonly CurationChannel[]) {
-    this.built = new LaneBuilder(snapshot, sortedChannels(channels));
+  constructor(built: LaneBuilder) {
+    this.built = built;
   }
 
   homes(channels: ReadonlySet<ChannelId> | null): Homes {
@@ -178,12 +184,22 @@ export const Curation = {
 
   /** Homes every candidate title onto `channels` and gives each channel's stats. */
   homes(snapshot: RuleSnapshot, channels: readonly CurationChannel[]): Homes {
-    return new CurationHoming(snapshot, channels).homes(null);
+    return Curation.homing(snapshot, channels).homes(null);
   },
 
   /** A homing over `channels` that works out their lanes once and homes any subset of them. */
   homing(snapshot: RuleSnapshot, channels: readonly CurationChannel[]): Homing {
-    return new CurationHoming(snapshot, channels);
+    return runSync(Curation.homingSteps(snapshot, channels));
+  },
+
+  /** `homing`, as steps (the lanes are the long part): the same work, yielding every `CURATION_CHUNK_ITEMS` items. */
+  *homingSteps(
+    snapshot: RuleSnapshot,
+    channels: readonly CurationChannel[],
+  ): Steps<Homing> {
+    return new CurationHoming(
+      yield* LaneBuilder.steps(snapshot, sortedChannels(channels)),
+    );
   },
 
   /**
@@ -211,10 +227,32 @@ export const Curation = {
    * on in the middle of a day airs what the basis channels do not home as its own and the rest as guests, `lateOn`).
    */
   curate(snapshot: RuleSnapshot, on: readonly CurationChannel[]): Curated {
-    const run = new CurationRun(new LaneBuilder(snapshot, sortedChannels(on)));
+    return runSync(Curation.curateSteps(snapshot, on));
+  },
+
+  /**
+   * `curate`, as steps: the one algorithm behind it and `curateAsync`. The lanes (the long part) yield every
+   * `CURATION_CHUNK_ITEMS` items; what follows (the homes, the guests and the keeps) is one slice here.
+   */
+  *curateSteps(
+    snapshot: RuleSnapshot,
+    on: readonly CurationChannel[],
+  ): Steps<Curated> {
+    const run = new CurationRun(
+      yield* LaneBuilder.steps(snapshot, sortedChannels(on)),
+    );
     // The homes first: the guests and their cap, which pools() places, never move a home.
     const homes = run.homes();
     return { pools: run.pools(), homes };
+  },
+
+  /** `curate`, paced for a caller on a thread that must stay responsive (see `runAsync`). */
+  curateAsync(
+    snapshot: RuleSnapshot,
+    on: readonly CurationChannel[],
+    options: StepOptions,
+  ): Promise<Curated> {
+    return runAsync(Curation.curateSteps(snapshot, on), options);
   },
 };
 

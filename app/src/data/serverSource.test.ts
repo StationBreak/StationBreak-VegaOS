@@ -7,6 +7,7 @@ import {
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { clientIdentity, storedSession } from "@stationbreak/core";
+import { CURATION_CHUNK_ITEMS } from "@stationbreak/core/src/engine/lineup/curation/chunking";
 import { ServerLineupSource } from "./serverSource";
 import type { LoadProgress } from "./lineupSource";
 import {
@@ -124,7 +125,7 @@ describe("ServerLineupSource: a load given up while the days are built", () => {
     ).rejects.toThrow("synthetic");
   });
 
-  it("a load that is never given up pauses at every step and still gives the lineup", async () => {
+  it("a load that is never given up pauses at least once per channel and still gives the lineup", async () => {
     let pauses = 0;
     const source = await pacedSource(() => {
       pauses += 1;
@@ -136,7 +137,13 @@ describe("ServerLineupSource: a load given up while the days are built", () => {
       clock: ticks(),
     });
     expect(result.kind).toBe("ok");
-    if (result.kind === "ok") expect(pauses).toBe(result.value.days.length);
+    if (result.kind === "ok") {
+      // A floor: one pause per channel with a day, plus one per chunk of snapshot items the curation's title build goes through.
+      expect(pauses).toBeGreaterThanOrEqual(
+        result.value.days.length +
+          Math.floor(result.value.itemCount / CURATION_CHUNK_ITEMS),
+      );
+    }
   });
 });
 
