@@ -49,7 +49,12 @@ export type RawResponse =
        */
       readonly finalUrl?: string | null;
     }
-  | { readonly kind: "tooLarge"; readonly status: number }
+  | {
+      readonly kind: "tooLarge";
+      readonly status: number;
+      /** As [RawResponse.finalUrl] on a response: an over-size answer may be a redirect target's or a refusal, and is checked the same. */
+      readonly finalUrl?: string | null;
+    }
   | { readonly kind: "failure"; readonly why: TransportFailure };
 
 /** The seam all HTTP goes through: nothing above it knows about `fetch`, or may follow a redirect itself. */

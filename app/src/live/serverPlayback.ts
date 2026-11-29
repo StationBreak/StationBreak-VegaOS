@@ -714,9 +714,11 @@ export class ServerPlaybackSource implements PlaybackSource {
           this.confirmRefused(bound);
         // An answer past the size cap is a 413, not "no answer": the player retries a network failure (three tries, each reading
         // up to the cap again, with backoff) but not a 4xx, so the tune fails at once and gets its fallback or its slate.
-        const status = answer.error.causes.includes(TOO_LARGE_CAUSE)
-          ? TOO_LARGE_STATUS
-          : NOT_OK_STATUS.get(answer.error.kind);
+        const status =
+          answer.error.kind === "ServerError" &&
+          answer.error.causes.includes(TOO_LARGE_CAUSE)
+            ? TOO_LARGE_STATUS
+            : NOT_OK_STATUS.get(answer.error.kind);
         if (status === undefined) throw new NoAnswer();
         return {
           ok: false,
