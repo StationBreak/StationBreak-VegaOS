@@ -729,6 +729,21 @@ describe("LiveScreen", () => {
       expect(pending.map((p) => p.id)).toEqual(["a", "e"]);
     });
 
+    it("a release of ANOTHER key between the repeats does not make the next repeat a fresh press", async () => {
+      const pending = await mountFour();
+      key("up", 0);
+      // The same fast remote, with a stray release of a different key event after every repeat.
+      for (let t = 0; t < 700; t += 50) {
+        wait(50);
+        key("up", 0);
+        key("dpad_up", 1);
+      }
+      key("up", 1);
+      wait(SETTLE_MS + 1);
+      // The grid still holds: press (2), 400 ms (3), 650 ms (4), channel 4's item, not channel 15 wrapped.
+      expect(pending.map((p) => p.id)).toEqual(["a", "e"]);
+    });
+
     it("a tap tunes 400 ms after its press, as before", async () => {
       const pending = await mountFour();
       key("up", 0);
