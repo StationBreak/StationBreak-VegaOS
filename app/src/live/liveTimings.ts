@@ -16,5 +16,7 @@ export const FLIP_REPEAT_DELAY_MS = 400;
 export const FLIP_REPEAT_EVERY_MS = 250;
 /** How long after a held key's last down or repeat the channel is tuned when its release never arrives (Fire's flipReleaseFallback). */
 export const FLIP_RELEASE_FALLBACK_MS = 1000;
+/** How long after a day is held the next one starts to be built in the background (it waits for the picture and the first key). */
+export const PREPARE_DAYS_DELAY_MS = 30_000;
 /** How long the screen waits for the saved last channel before it opens on the first channel instead (a store that hangs). */
 export const LAST_CHANNEL_READ_MS = 400;

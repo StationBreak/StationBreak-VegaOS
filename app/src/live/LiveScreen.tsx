@@ -20,7 +20,13 @@ import type { TrackPickerChoice } from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
-import { currentDays, followingDays, type LineupResult } from "../data";
+import {
+  currentDays,
+  followingDays,
+  earliestEnd,
+  type LineupResult,
+} from "../data";
+import { isStepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { FlipSettler } from "./flipSettler";
 import { ChannelHistory, recallTarget } from "./channelHistory";
 import {
@@ -39,6 +45,7 @@ import {
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
+  PREPARE_DAYS_DELAY_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
   FLIP_RELEASE_FALLBACK_MS,
@@ -184,6 +191,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const { describe } = run;
   // Today's days, replaced by the days for the moment once the planned day is over (`refreshDays`).
   const [days, setDays] = useState(run.days);
+  // Whether a first picture has played: the next days are not built before there is one.
+  const [hasPlayed, setHasPlayed] = useState(false);
   const debugBuild = onDebugResults !== undefined;
 
   const [channel, setChannel] = useState<number | null>(null);
@@ -322,6 +331,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       },
       onPlaying: () => {
+        setHasPlayed(true);
         // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
         // its first picture (#87).
         if (playerToken.current === tuneToken.current) {
@@ -402,6 +412,53 @@ export function LiveScreen(props: LiveScreenProps) {
       },
     });
   }
+
+  // The days after the ones held are built in the background, paused between steps (8 ms slices), PREPARE_DAYS_DELAY_MS after
+  // the first picture is up (never before there is one), for the moment the first channel's day ends (the rollover needs new
+  // days as soon as ANY channel's day is over), so the rollover and the guide's next-day ask find them ready instead of building
+  // them on the spot. `prepareDays` keeps what it built and `daysAt` hands it back only for a moment whose schedule is the same
+  // (`channelDaysKey`); with nothing prepared, or any difference, `daysAt` builds synchronously as it always did, so a rollover
+  // that comes during the delay or the preparation pays the full build. The slices compete with key input for the thread, a
+  // slice at a time. It stops when the screen goes, a sign-out starts or the end changes (the effect runs again for the new
+  // days), writes nothing to a run that is dead, waits while the app is in the background, and is NOT retried when it fails or
+  // is cancelled (the next days, or `daysAt`, build). Keyed on the END (a string), not the days array, so a refresh that
+  // returns the same days cannot restart the wait or cancel a build in flight.
+  const prepareEnd = useMemo(() => {
+    const end = earliestEnd(days);
+    return end === null ? null : end.toString();
+  }, [days]);
+  useEffect(() => {
+    const prepare = run.prepareDays;
+    // (A fake result in a test may have none.)
+    if (prepare === undefined || !hasPlayed || prepareEnd === null) {
+      return undefined;
+    }
+    const boundary = BigInt(prepareEnd);
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const go = () => {
+      timer = null;
+      if (!live) return;
+      if (gate.current?.inBackground) {
+        timer = setTimeout(go, PREPARE_DAYS_DELAY_MS);
+        return;
+      }
+      // Debug builds only: the next day's preparation, by fixed words.
+      trace("days:prepare", "start");
+      prepare(boundary, {
+        isLive: () => live && mountedRef.current && !signingOut.current,
+      }).then(
+        () => trace("days:prepare", "done"),
+        (e: unknown) =>
+          trace("days:prepare", isStepsCancelled(e) ? "cancelled" : "failed"),
+      );
+    };
+    timer = setTimeout(go, PREPARE_DAYS_DELAY_MS);
+    return () => {
+      live = false;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [run, prepareEnd, hasPlayed]);
 
   // The days to read at `now`: the held ones while they hold the moment, else the rebuilt ones, so a channel never sits
   // on "Off air" for a lineup that has content. Read through `latest`, so a caller sees the new days at once.

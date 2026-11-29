@@ -8,7 +8,7 @@ export type {
   SourceKind,
 } from "./lineupSource";
 export type { ChannelRow, LiveData } from "./plan";
-export { currentDays, daysStale, followingDays } from "./liveDays";
+export { currentDays, daysStale, earliestEnd, followingDays } from "./liveDays";
 export type { DaysAt } from "./liveDays";
 export { displayText, MAX_TITLE_CHARS } from "./titles";
 export { SyntheticLineupSource } from "./syntheticSource";

@@ -161,6 +161,8 @@ describe("ServerLineupSource", () => {
     if (result.kind !== "ok") throw new Error(result.error.kind);
     const run = result.value;
     expect(run.source).toBe("server");
+    // A loaded run can build the next day ahead.
+    expect(typeof run.prepareDays).toBe("function");
     // 230 movies + 240 episodes are usable; the zero-runtime movie and the Video are left out.
     expect(run.counts).toMatchObject({
       libraries: 2,

@@ -18,6 +18,30 @@ export function daysStale(days: readonly ChannelDay[], nowMs: number): boolean {
 }
 
 /**
+ * The first moment at which `days` are stale (`daysStale`): the earliest end of any channel's day, or null when no channel has
+ * content. The channels' days can end at different moments (a channel's own epoch length), and the rollover is needed as soon
+ * as ANY of them is over, so this is the moment to have the next days ready for.
+ */
+export function earliestEnd(days: readonly ChannelDay[]): bigint | null {
+  let end: bigint | null = null;
+  for (const day of days) {
+    if (!LIVE(day)) continue;
+    if (end === null || day.day.endMs < end) end = day.day.endMs;
+  }
+  return end;
+}
+
+/** The first moment past the latest end of any channel's day, or null when no channel has content. */
+export function nextBoundary(days: readonly ChannelDay[]): bigint | null {
+  let boundary: bigint | null = null;
+  for (const day of days) {
+    if (!LIVE(day)) continue;
+    if (boundary === null || day.day.endMs > boundary) boundary = day.day.endMs;
+  }
+  return boundary;
+}
+
+/**
  * The days to use at `nowMs`: `days` while every channel's day holds the moment, else the days built for it. If the
  * build throws, or gives back nothing, the old days stay (an old day is a plain "Off air", not a crash).
  */
@@ -43,11 +67,7 @@ export function followingDays(
   days: readonly ChannelDay[],
   daysAt: DaysAt,
 ): readonly ChannelDay[] {
-  let boundary: bigint | null = null;
-  for (const day of days) {
-    if (!LIVE(day)) continue;
-    if (boundary === null || day.day.endMs > boundary) boundary = day.day.endMs;
-  }
+  const boundary = nextBoundary(days);
   if (boundary === null) return [];
   try {
     return daysAt(boundary);

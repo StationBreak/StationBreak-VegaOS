@@ -13,9 +13,14 @@ import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanne
 import {
   channelDays,
   channelDaysAsync,
+  channelDaysKey,
   type ChannelDay,
 } from "@stationbreak/core/src/engine/lineup/channelDays";
-import type { StepOptions } from "@stationbreak/core/src/engine/stepping";
+import { trace } from "../debugTrace";
+import {
+  StepsCancelled,
+  type StepOptions,
+} from "@stationbreak/core/src/engine/stepping";
 import { pacingNow } from "./pacingClock";
 import { yieldNow } from "./yieldNow";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
@@ -54,6 +59,16 @@ export interface PlanTimings {
 export interface LiveData {
   readonly describe: (itemId: string) => ProgramInfo | null;
   readonly daysAt: DaysAt;
+  /**
+   * Builds the days for the moment `atMs` ahead of time, in the background (paused between steps: `pacing` as for
+   * `planAndBuildAsync`), and keeps them: `daysAt` and `nextDays` then hand them back for any moment those days hold, without
+   * a build. Nothing prepared (or a moment outside it) is the synchronous build `daysAt` always was. Stops with
+   * `StepsCancelled` when `pacing.isLive` turns false, and then keeps nothing.
+   */
+  readonly prepareDays: (
+    atMs: bigint,
+    pacing?: Partial<StepOptions>,
+  ) => Promise<void>;
   readonly nextDays: () => readonly ChannelDay[];
   /** The next broadcast day's start after the moment the lineup was planned for; the channel edits need it. */
   readonly boundaryMs: bigint;
@@ -193,10 +208,11 @@ function assemble(
   names: ReadonlyMap<string, string>,
   args: PlanArgs,
   built: ReturnType<typeof plannedLineup>,
-  daysAt: DaysAt,
+  builds: DayBuilds,
   days: readonly ChannelDay[],
   t3: number,
 ): Planned {
+  const daysAt = builds.daysAt;
   const { lineup, boundaryMs, t1, t2 } = built;
   const channels = days.map((day) => ({
     number: channelNumber(day.channel) ?? 0,
@@ -211,6 +227,7 @@ function assemble(
     timings: { planMs: t2 - t1, daysMs: t3 - t2 },
     describe: describerFor(snapshot, names),
     daysAt,
+    prepareDays: builds.prepareDays,
     nextDays: () => {
       following ??= followingDays(days, daysAt);
       return following;
@@ -222,15 +239,91 @@ function assemble(
   };
 }
 
-const daysFor =
-  (lineup: Lineup, snapshot: RuleSnapshot): DaysAt =>
-  (atMs) =>
-    channelDays(
-      lineup,
+/**
+ * The days of one planned lineup at any moment: `daysAt` builds them synchronously, as it always did, unless `prepareDays` has
+ * built them ahead for a moment whose SCHEDULE is the same. The schedule is `channelDaysKey`: every channel's epoch, settings,
+ * curation and snapshot cut-off at the moment, which is everything a day is built from besides the snapshot, so equal keys are
+ * equal days (a channel that is empty, late-starting, shelved or leaving, or whose day ends at another time, changes the key
+ * and the prepared days are not used). Checked per request: a moment past the prepared days' window gives another key and
+ * releases them; a moment before them is never served from them. One instance belongs to one planned run; a preparation that
+ * started later and finished first is not overwritten by an older one finishing after it; nothing is retried (a failed or
+ * cancelled preparation is simply not there, and `daysAt` builds); the days handed back are shared and nobody may change them.
+ */
+class DayBuilds {
+  private prepared: {
+    readonly atMs: bigint;
+    readonly key: string;
+    readonly days: readonly ChannelDay[];
+  } | null = null;
+
+  // The preparations started, and the number of the one whose result is kept.
+  private started = 0;
+
+  private stored = 0;
+
+  constructor(
+    private readonly lineup: Lineup,
+    private readonly snapshot: RuleSnapshot,
+  ) {}
+
+  private readonly reader = (cutoffMs: bigint): RuleSnapshot => ({
+    ...this.snapshot,
+    cutoffMs,
+  });
+
+  private keyAt(atMs: bigint): string {
+    return channelDaysKey(this.lineup, atMs, daysOptions);
+  }
+
+  private held(atMs: bigint): readonly ChannelDay[] | null {
+    const kept = this.prepared;
+    if (kept === null || atMs < kept.atMs) return null;
+    if (this.keyAt(atMs) === kept.key) return kept.days;
+    // The prepared days' window is over (or the schedule changed in it): no later moment can use them.
+    this.prepared = null;
+    return null;
+  }
+
+  readonly daysAt: DaysAt = (atMs) => {
+    const held = this.held(atMs);
+    // Debug builds only: whether the days came from a preparation or were built on the spot.
+    trace("days:at", held === null ? "built" : "prepared");
+    return held ?? channelDays(this.lineup, atMs, this.reader, daysOptions);
+  };
+
+  readonly prepareDays = async (
+    atMs: bigint,
+    pacing: Partial<StepOptions> = {},
+  ): Promise<void> => {
+    if (this.held(atMs) !== null) return;
+    const mine = ++this.started;
+    const key = this.keyAt(atMs);
+    const stepOptions = stepOptionsOf(pacing);
+    const days = await channelDaysAsync(
+      this.lineup,
       atMs,
-      (cutoffMs) => ({ ...snapshot, cutoffMs }),
+      this.reader,
       daysOptions,
+      stepOptions,
     );
+    // Given up while the last slice ran: the run is dead, and nothing is written to it.
+    if (stepOptions.isLive?.() === false) throw new StepsCancelled();
+    // A later preparation that finished first is the newer result: this older one is dropped.
+    if (mine < this.stored) return;
+    this.stored = mine;
+    this.prepared = { atMs, key, days };
+  };
+}
+
+// What `pacing` leaves out (or leaves undefined) is the app's: no entry can disable the pause or the clock.
+function stepOptionsOf(pacing: Partial<StepOptions>): StepOptions {
+  return {
+    pause: pacing.pause ?? yieldNow,
+    now: pacing.now ?? pacingNow,
+    budgetMs: pacing.budgetMs,
+    isLive: pacing.isLive,
+  };
+}
 
 /** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
 export function planAndBuild(
@@ -239,9 +332,9 @@ export function planAndBuild(
   args: PlanArgs,
 ): Planned {
   const built = plannedLineup(snapshot, args);
-  const daysAt = daysFor(built.lineup, snapshot);
-  const days = daysAt(args.nowMs);
-  return assemble(snapshot, names, args, built, daysAt, days, args.clock());
+  const builds = new DayBuilds(built.lineup, snapshot);
+  const days = builds.daysAt(args.nowMs);
+  return assemble(snapshot, names, args, built, builds, days, args.clock());
 }
 
 /**
@@ -259,15 +352,9 @@ export async function planAndBuildAsync(
   args: PlanArgs,
   pacing: Partial<StepOptions> = {},
 ): Promise<Planned> {
-  // What `pacing` leaves out (or leaves undefined) is the app's: no entry can disable the pause or the clock.
-  const stepOptions: StepOptions = {
-    pause: pacing.pause ?? yieldNow,
-    now: pacing.now ?? pacingNow,
-    budgetMs: pacing.budgetMs,
-    isLive: pacing.isLive,
-  };
+  const stepOptions = stepOptionsOf(pacing);
   const built = await plannedLineupAsync(snapshot, args, stepOptions);
-  const daysAt = daysFor(built.lineup, snapshot);
+  const builds = new DayBuilds(built.lineup, snapshot);
   const days = await channelDaysAsync(
     built.lineup,
     args.nowMs,
@@ -275,5 +362,5 @@ export async function planAndBuildAsync(
     daysOptions,
     stepOptions,
   );
-  return assemble(snapshot, names, args, built, daysAt, days, args.clock());
+  return assemble(snapshot, names, args, built, builds, days, args.clock());
 }

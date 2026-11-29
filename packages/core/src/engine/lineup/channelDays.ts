@@ -167,6 +167,37 @@ export function channelDaysAsync(
   return build.daysAsync(scheduled, stepOptions);
 }
 
+/**
+ * What `channelDays` would work from at `atMs`, as text: for every scheduled channel its ID, the day (epoch) number that
+ * holds `atMs`, its scheduler settings, whether its day is empty because it starts later, the curation it reads and the
+ * snapshot cut-off it is built from. A day's content is a function of these and of the snapshot alone (`Build.days` reads
+ * nothing else), so two moments with the same key give the SAME days: days built for one may be handed back for the other.
+ * Cheap: it schedules the lineup and builds no day.
+ */
+export function channelDaysKey(
+  lineup: Lineup,
+  atMs: bigint,
+  options: ChannelDaysOptions,
+): string {
+  const scheduled = new LineupDays(options.catalog ?? StarterCatalog).scheduled(
+    lineup,
+    atMs,
+    options.extrasFromMs,
+  );
+  return JSON.stringify(
+    scheduled.map((s) => [
+      s.channel.id.value,
+      s.n,
+      s.extras,
+      s.starting,
+      s.curation === null ? null : s.curation.text,
+      s.cut.key,
+      s.settings,
+    ]),
+    (_key, value: unknown) => (typeof value === "bigint" ? `${value}n` : value),
+  );
+}
+
 // The lineup's channels scheduled at `atMs`, and the build that makes their days: the setup both entry points share.
 function prepare(
   lineup: Lineup,
