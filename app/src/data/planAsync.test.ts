@@ -91,8 +91,8 @@ describe("planAndBuildAsync", () => {
       now: busy(),
     });
     expect(planned.days.length).toBeGreaterThan(5);
-    // One pause per channel with a day.
-    expect(pauses).toBe(planned.days.length);
+    // At least one pause per channel with a day, and more: the shared curation yields in chunks of items too.
+    expect(pauses).toBeGreaterThan(planned.days.length);
   });
 
   it("is paced by its own clock, never by the plan's: a plan clock that stands still changes nothing", async () => {

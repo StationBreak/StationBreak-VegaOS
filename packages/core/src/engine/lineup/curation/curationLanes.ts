@@ -20,6 +20,8 @@ import {
 import type { CurationChannel } from "./curation";
 import { wrapLong } from "./curationDefaults";
 import { fitPointsQ16, specificityQ16 } from "./fitScore";
+import { runSync, type Steps } from "../../stepping";
+import { CURATION_CHUNK_ITEMS } from "./chunking";
 import { Titles, TITLE_FORMATS, type Title } from "./titles";
 
 /** The number of tones: made for kids or not, adult animation or not, times the three formats. */
@@ -93,7 +95,8 @@ export function createLane(
 export class LaneBuilder {
   private readonly snapshot: RuleSnapshot;
 
-  private readonly pools: readonly (readonly ScheduleItem[])[];
+  // The fields `init` makes are assigned there (it runs as steps), once, before anything reads them.
+  private pools!: readonly (readonly ScheduleItem[])[];
 
   private readonly entries = new Map<CanonicalId, RuleItem>();
 
@@ -101,51 +104,93 @@ export class LaneBuilder {
   readonly titleIndex = new Map<CanonicalId, number>();
 
   /** The titles of every airable pool item the snapshot holds, ascending by ID. */
-  readonly titles: readonly FoldedTitle[];
+  titles!: readonly FoldedTitle[];
 
   // Indexed by title; each lane leaves them as it found them (0 and -1), so one pair serves every lane.
-  private readonly scratchMs: bigint[];
+  private scratchMs!: bigint[];
 
-  private readonly scratchPos: Int32Array;
+  private scratchPos!: Int32Array;
 
-  readonly lanes: readonly Lane[];
+  lanes!: readonly Lane[];
 
-  constructor(snapshot: RuleSnapshot, channels: readonly CurationChannel[]) {
-    // The Kotlin property initialisers run in this order, and each reads the ones before it.
+  /**
+   * Works out the lanes of `channels` at once. `deferred` leaves the work to `LaneBuilder.steps` (the same work, as steps).
+   */
+  constructor(
+    snapshot: RuleSnapshot,
+    channels: readonly CurationChannel[],
+    deferred = false,
+  ) {
     this.snapshot = snapshot;
-    this.pools = channels.map((channel) => airable(channel));
-    this.titles = this.foldTitles();
-    this.scratchMs = this.titles.map(() => 0n);
-    this.scratchPos = new Int32Array(this.titles.length).fill(-1);
-    this.lanes = channels.map((channel, i) =>
-      this.build(channel, this.pools[i]),
-    );
+    if (!deferred) runSync(this.init(channels));
   }
 
-  private foldTitles(): readonly FoldedTitle[] {
-    const distinct = distinctItems(this.pools);
+  /**
+   * The lanes of `channels`, as steps: the same work as the constructor, yielding every `CURATION_CHUNK_ITEMS` items of its
+   * loops and after each channel's lane, so a caller on a thread that must stay responsive can pause in between.
+   */
+  static *steps(
+    snapshot: RuleSnapshot,
+    channels: readonly CurationChannel[],
+  ): Steps<LaneBuilder> {
+    const built = new LaneBuilder(snapshot, channels, true);
+    yield* built.init(channels);
+    return built;
+  }
+
+  private *init(channels: readonly CurationChannel[]): Steps<void> {
+    // The Kotlin property initialisers run in this order, and each reads the ones before it.
+    const pools: ScheduleItem[][] = [];
+    for (const channel of channels) {
+      pools.push(yield* airableSteps(channel));
+      yield;
+    }
+    this.pools = pools;
+    this.titles = yield* this.foldTitles();
+    this.scratchMs = this.titles.map(() => 0n);
+    this.scratchPos = new Int32Array(this.titles.length).fill(-1);
+    const lanes: Lane[] = [];
+    for (let i = 0; i < channels.length; i++) {
+      lanes.push(yield* this.build(channels[i], this.pools[i]));
+      yield;
+    }
+    this.lanes = lanes;
+  }
+
+  private *foldTitles(): Steps<readonly FoldedTitle[]> {
+    const distinct = yield* distinctItemsSteps(this.pools);
     const wanted = new Set<CanonicalId>();
-    for (const item of distinct) wanted.add(item.id);
+    let count = 0;
+    for (const item of distinct) {
+      wanted.add(item.id);
+      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
+    }
     for (const entry of this.snapshot.items) {
       if (wanted.has(entry.item.id)) this.entries.set(entry.item.id, entry);
+      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
     }
-    const byId = Titles.of(this.snapshot, distinct);
+    const byId = yield* Titles.ofSteps(this.snapshot, distinct);
     const ids = [...byId.keys()];
     ids.sort(idOrder);
     const out: FoldedTitle[] = [];
     for (let i = 0; i < ids.length; i++) {
       this.titleIndex.set(ids[i], i);
       out.push(foldTitle(byId.get(ids[i]) as Title));
+      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
     }
     return out;
   }
 
-  private build(channel: CurationChannel, pool: readonly ScheduleItem[]): Lane {
+  private *build(
+    channel: CurationChannel,
+    pool: readonly ScheduleItem[],
+  ): Steps<Lane> {
     const titles = this.titles;
     const itemTitle = new Int32Array(pool.length);
     const touched = new Int32Array(pool.length);
     let count = 0;
     for (let i = 0; i < pool.length; i++) {
+      if (i % CURATION_CHUNK_ITEMS === CURATION_CHUNK_ITEMS - 1) yield;
       const t = this.titleOf(pool[i]);
       itemTitle[i] = t >= 0 && admits(channel, titles[t].title) ? t : -1;
       if (itemTitle[i] < 0) continue;
@@ -161,6 +206,7 @@ export class LaneBuilder {
     const candTone: bigint[] = new Array<bigint>(TONES).fill(0n);
     let candMs = 0n;
     for (let p = 0; p < cand.length; p++) {
+      if (p % CURATION_CHUNK_ITEMS === CURATION_CHUNK_ITEMS - 1) yield;
       this.scratchPos[cand[p]] = p;
       ms[p] = this.scratchMs[cand[p]];
       const tone = titles[cand[p]].tone;
@@ -169,14 +215,15 @@ export class LaneBuilder {
     }
     const itemPos = new Int32Array(pool.length);
     for (let i = 0; i < pool.length; i++) {
+      if (i % CURATION_CHUNK_ITEMS === CURATION_CHUNK_ITEMS - 1) yield;
       itemPos[i] = itemTitle[i] >= 0 ? this.scratchPos[itemTitle[i]] : -1;
     }
     for (const t of cand) {
       this.scratchPos[t] = -1;
       this.scratchMs[t] = 0n;
     }
-    const anchor = this.anchorsOf(channel, pool, itemPos, cand);
-    const score = this.scoresOf(channel, cand, anchor, candTone, candMs);
+    const anchor = yield* this.anchorsOf(channel, pool, itemPos, cand);
+    const score = yield* this.scoresOf(channel, cand, anchor, candTone, candMs);
     return createLane({
       channel,
       pool,
@@ -200,17 +247,18 @@ export class LaneBuilder {
   // anchors(n): an item matched by a Collection, Series or Item source of the rules, or a studio matching a Studio
   // anchor of the theme. Anchors resolve into exactly those source kinds; a Studio source cannot tell an anchor
   // studio from a theme studio, so studio anchors are read from the theme through the same fold.
-  private anchorsOf(
+  private *anchorsOf(
     channel: CurationChannel,
     pool: readonly ScheduleItem[],
     itemPos: Int32Array,
     cand: Int32Array,
-  ): boolean[] {
+  ): Steps<boolean[]> {
     const anchor: boolean[] = new Array<boolean>(cand.length).fill(false);
     const idSources = idSourcesOf(channel.rules.sources);
     if (idSources.length > 0) {
       const matcher = new SourceMatcher(idSources, this.snapshot);
       for (let i = 0; i < pool.length; i++) {
+        if (i % CURATION_CHUNK_ITEMS === CURATION_CHUNK_ITEMS - 1) yield;
         const pos = itemPos[i];
         if (pos < 0 || anchor[pos]) continue;
         const entry = this.entries.get(pool[i].id) as RuleItem;
@@ -234,13 +282,13 @@ export class LaneBuilder {
   }
 
   // score(n, t) for t in cand(n): the channel's specificity once, plus each title's points (no allocation).
-  private scoresOf(
+  private *scoresOf(
     channel: CurationChannel,
     cand: Int32Array,
     anchor: readonly boolean[],
     candTone: readonly bigint[],
     candMs: bigint,
-  ): bigint[] {
+  ): Steps<bigint[]> {
     const recipe = channel.recipe;
     const genres = foldedDistinct(recipe.themeGenres);
     const tags = foldedDistinct(recipe.themeTags);
@@ -250,6 +298,7 @@ export class LaneBuilder {
     const specificity = specificityQ16(cand.length);
     const score: bigint[] = new Array<bigint>(cand.length).fill(0n);
     for (let p = 0; p < cand.length; p++) {
+      if (p % CURATION_CHUNK_ITEMS === CURATION_CHUNK_ITEMS - 1) yield;
       const t = this.titles[cand[p]];
       score[p] = wrapLong(
         specificity +
@@ -277,24 +326,35 @@ export class LaneBuilder {
 export function distinctItems(
   pools: readonly (readonly ScheduleItem[])[],
 ): ScheduleItem[] {
+  return runSync(distinctItemsSteps(pools));
+}
+
+/** `distinctItems`, as steps. */
+function* distinctItemsSteps(
+  pools: readonly (readonly ScheduleItem[])[],
+): Steps<ScheduleItem[]> {
   const seen = new Set<CanonicalId>();
   const out: ScheduleItem[] = [];
+  let count = 0;
   for (const pool of pools) {
     for (const item of pool) {
       if (!seen.has(item.id)) {
         seen.add(item.id);
         out.push(item);
       }
+      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
     }
   }
   return out;
 }
 
 // A4: only what can air is curated or claimed, in canonical-ID order (a stable sort, as Kotlin's `sortWith`).
-function airable(channel: CurationChannel): ScheduleItem[] {
+function* airableSteps(channel: CurationChannel): Steps<ScheduleItem[]> {
   const out: ScheduleItem[] = [];
+  let count = 0;
   for (const item of channel.pool) {
     if (isAirable(channel.settings, item.runtimeMs, item.kind)) out.push(item);
+    if (++count % CURATION_CHUNK_ITEMS === 0) yield;
   }
   out.sort(itemOrder);
   return out;

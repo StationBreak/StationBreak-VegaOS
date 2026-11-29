@@ -17,6 +17,8 @@ import { ratingRank } from "../../../rules/rating";
 import { isMadeForKids, isSeriesMadeForKids } from "../../kidHold";
 import { CurationTables } from "../curationTables";
 import { matcherMatches, type NameMatcher } from "../theme";
+import { runSync, type Steps } from "../../stepping";
+import { CURATION_CHUNK_ITEMS } from "./chunking";
 
 /** How a title is made: live action, animation, or anime. The order is the Kotlin enum's ordinal order. */
 export const TITLE_FORMATS = ["live", "animation", "anime"] as const;
@@ -61,10 +63,23 @@ export const Titles = {
     snapshot: RuleSnapshot,
     items: Iterable<ScheduleItem>,
   ): Map<CanonicalId, Title> {
+    return runSync(Titles.ofSteps(snapshot, items));
+  },
+
+  /** `of`, as steps: the same work, yielding every `CURATION_CHUNK_ITEMS` items of each of its loops. */
+  *ofSteps(
+    snapshot: RuleSnapshot,
+    items: Iterable<ScheduleItem>,
+  ): Steps<Map<CanonicalId, Title>> {
+    let count = 0;
     const wanted = new Set<CanonicalId>();
-    for (const item of items) wanted.add(scheduleItemGroupId(item));
+    for (const item of items) {
+      wanted.add(scheduleItemGroupId(item));
+      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
+    }
     const groups = new Map<CanonicalId, RuleItem[]>();
     for (const entry of snapshot.items) {
+      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
       const group = scheduleItemGroupId(entry.item);
       if (!wanted.has(group)) continue;
       const held = groups.get(group);
@@ -80,6 +95,7 @@ export const Titles = {
       const isSeries = first.item.seriesId !== null;
       const series = isSeries ? (snapshot.series.get(id) ?? null) : null;
       titles.set(id, build(id, isSeries, series, entries));
+      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
     }
     return titles;
   },

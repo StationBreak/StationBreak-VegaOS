@@ -811,7 +811,10 @@ class Build {
     for (const s of scheduled.filter(
       (x) => x.channel.source.kind !== "leftovers",
     )) {
-      ruled.set(s, s.starting ? this.startingDay(s) : this.ruledDay(s));
+      ruled.set(
+        s,
+        s.starting ? this.startingDay(s) : yield* this.ruledDaySteps(s),
+      );
       yield;
     }
     // The leftovers claim exactly: the epoch pool of every channel that is on and not curated, and per cut the curated
@@ -960,12 +963,21 @@ class Build {
   }
 
   private ruledDay(s: Scheduled): ChannelDay {
+    return runSync(this.ruledDaySteps(s));
+  }
+
+  // The one algorithm behind `ruledDay` and the day build's steps. A curated channel's day first has its curation worked out
+  // (`curatedSteps`, which yields: it is the long part of a day build, shared by every curated channel of the cut), so the
+  // day itself finds it in the memo.
+  private *ruledDaySteps(s: Scheduled): Steps<ChannelDay> {
     const snapshot = this.snapshotOf(s.cut);
     const rules = this.rulesAt(s.channel, s.cut.dayStartMs, snapshot);
     if (rules === null) return this.householdOffDay(s, snapshot);
-    return s.curation !== null && this.isCuratedDay(s)
-      ? this.curatedDay(s, s.curation, rules, snapshot)
-      : this.plainDay(s, rules, snapshot);
+    if (s.curation !== null && this.isCuratedDay(s)) {
+      yield* this.curatedSteps(s.cut, s.curation);
+      return this.curatedDay(s, s.curation, rules, snapshot);
+    }
+    return this.plainDay(s, rules, snapshot);
   }
 
   // A day that is not curated: the channel's pool for the epoch, as its rules give it.
@@ -1150,6 +1162,11 @@ class Build {
   // The curation of `cut`'s snapshot over `curation`'s on-set: `Curation.curate` once per cut and curation, for every
   // channel that reads it. A member that is not curated that day, or has no rules left (household), takes no part.
   private curated(cut: Cut, curation: DayCuration): DayCurated {
+    return runSync(this.curatedSteps(cut, curation));
+  }
+
+  // The one algorithm behind `curated` and the day build's steps: yields after each channel's members and inside the curation.
+  private *curatedSteps(cut: Cut, curation: DayCuration): Steps<DayCurated> {
     const key = `${cut.key}#${curation.text}`;
     const held = this.curations.get(key);
     if (held !== undefined) return held;
@@ -1160,12 +1177,13 @@ class Build {
       if (channel === undefined) continue;
       const member = this.curationChannel(channel, cut, snapshot);
       if (member !== null) on.push(member);
+      yield;
     }
     let made: DayCurated;
     if (on.length === 0) {
       made = { pools: new Map(), homes: null, claimed: new Set() };
     } else {
-      const result = Curation.curate(snapshot, on);
+      const result = yield* Curation.curateSteps(snapshot, on);
       const claimed = new Set<CanonicalId>();
       for (const pool of result.pools.values()) {
         for (const item of pool.claimed) claimed.add(item.id);
