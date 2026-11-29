@@ -1,4 +1,4 @@
-import { traceLine } from "./debugTrace";
+import { trace, traceError, traceLine } from "./debugTrace";
 
 describe("traceLine", () => {
   it("prints fixed words and whole numbers in a debug build", () => {
@@ -38,5 +38,23 @@ describe("traceLine", () => {
     expect(traceLine(true, "load:done", undefined, Number.NaN)).toBe(
       "[sb-debug] load:done n=invalid",
     );
+  });
+});
+
+describe("a trace never changes control flow", () => {
+  it("does not throw when the console does", () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => {
+      throw new Error("synthetic");
+    });
+    const error = jest.spyOn(console, "error").mockImplementation(() => {
+      throw new Error("synthetic");
+    });
+    try {
+      expect(() => trace("signin:start")).not.toThrow();
+      expect(() => traceError("keystore:missing")).not.toThrow();
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
   });
 });

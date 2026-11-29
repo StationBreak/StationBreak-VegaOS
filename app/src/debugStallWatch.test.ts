@@ -26,7 +26,7 @@ describe("the debug stall watch (a JS thread that did not answer, #85 sign-out)"
     expect(out).toEqual([]);
   });
 
-  it("says the gap, in whole ms, when more than a second went missing", async () => {
+  it("says the gap, in whole ms, when more than two seconds went missing between two runs", async () => {
     const out = await lines(() => {
       const stop = startStallWatch();
       jest.advanceTimersByTime(1000);

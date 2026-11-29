@@ -276,7 +276,7 @@ describe("the cookie jar on sign-out (#52)", () => {
     expect([...steps].sort()).toEqual([
       "[sb-debug] signout:step kind=cleared",
       "[sb-debug] signout:step kind=cookies",
-      "[sb-debug] signout:step kind=revoked",
+      "[sb-debug] signout:step kind=revoke-settled",
       "[sb-debug] signout:step kind=stored",
     ]);
   });

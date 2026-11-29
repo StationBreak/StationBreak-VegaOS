@@ -486,6 +486,49 @@ describe("sign-out", () => {
     },
   );
 
+  /** The `[sb-debug] signout:step ...` lines printed while `run` runs. */
+  async function stepLines(run: () => Promise<unknown>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.filter((l) => l.includes("signout:step"));
+  }
+
+  it("a stored session revoked by the sign-out itself says so in the step trace, after its revoke", async () => {
+    const { store, session } = await storedByEarlierLaunch();
+    const next = launch(store);
+    next.resume.mockImplementation(async () => ok(session));
+    next.revoke.mockResolvedValue(ok(undefined));
+    const steps = await stepLines(() => next.service.signOut());
+    expect(steps).toContain("[sb-debug] signout:step kind=other");
+    expect(steps.indexOf("[sb-debug] signout:step kind=stored")).toBeLessThan(
+      steps.indexOf("[sb-debug] signout:step kind=other"),
+    );
+  });
+
+  it("a revoke that is refused and one that rejects look different in the step trace", async () => {
+    const refused = launch();
+    await refused.service.signIn(input);
+    await settle();
+    refused.revoke.mockResolvedValue(failure(timeout));
+    expect(await stepLines(() => refused.service.signOut())).toContain(
+      "[sb-debug] signout:step kind=revoke-settled",
+    );
+    const rejected = launch();
+    await rejected.service.signIn(input);
+    await settle();
+    rejected.revoke.mockRejectedValue(new Error("synthetic"));
+    const steps = await stepLines(() => rejected.service.signOut());
+    expect(steps).toContain("[sb-debug] signout:step kind=revoke-failed");
+    expect(steps).not.toContain("[sb-debug] signout:step kind=revoke-settled");
+  });
+
   it("a stored session whose server cannot be resumed is an incomplete sign-out", async () => {
     const { store } = await storedByEarlierLaunch();
     const next = launch(store);

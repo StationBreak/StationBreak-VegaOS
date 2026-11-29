@@ -26,7 +26,12 @@ export const errorClass = (e: unknown): string =>
 
 export function trace(stage: string, kind?: string, n?: number): void {
   const line = traceLine(__DEV__, stage, kind, n);
-  if (line !== null) console.log(line);
+  // A trace is only evidence: a console that throws must never change what the app does next.
+  try {
+    if (line !== null) console.log(line);
+  } catch {
+    // Nothing to do.
+  }
 }
 
 /**
@@ -35,5 +40,9 @@ export function trace(stage: string, kind?: string, n?: number): void {
  */
 export function traceError(stage: string, kind?: string): void {
   const line = traceLine(__DEV__, stage, kind);
-  if (line !== null) console.error(line);
+  try {
+    if (line !== null) console.error(line);
+  } catch {
+    // Same: a trace never changes control flow.
+  }
 }

@@ -734,6 +734,8 @@ export class SessionService {
         const otherRevoked = other
           ? await revokeStoredSession(this.server, previous)
           : true;
+        // Debug builds only: the stored session's own revoke has answered, so a hang there shows as the line missing.
+        if (other) trace("signout:step", "other");
         return cleared && otherRevoked;
       });
     const revoking =
@@ -741,10 +743,18 @@ export class SessionService {
         ? Promise.resolve(false)
         : Promise.resolve()
             .then(() => this.server.revoke(dropped))
-            .then((result) => {
-              trace("signout:step", "revoked");
-              return result.kind === "ok";
-            });
+            .then(
+              (result) => {
+                // Debug builds only: the revoke answered (whatever the answer was: this line does not say it worked).
+                trace("signout:step", "revoke-settled");
+                return result.kind === "ok";
+              },
+              (e: unknown) => {
+                // Debug builds only: the revoke threw, so a failed revoke and one that never answered look different.
+                trace("signout:step", "revoke-failed");
+                throw e;
+              },
+            );
     // After the revoke has settled: behind a login-cookie proxy the revoke may need that cookie to get through.
     const clearCookies = (): Promise<void> =>
       this.clearCookies().finally(() => {
