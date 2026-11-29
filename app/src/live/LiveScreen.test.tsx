@@ -449,6 +449,89 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("Menu tunes the channel before this one, at once (Fire's previous-channel toggle)", () => {
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    const flipTo = async (
+      pending: { answer: (t: PlaybackTarget) => void }[],
+    ) => {
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+    };
+
+    it("goes back to the channel before, with no settle, and again forth (a toggle)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      await flipTo(pending);
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      press("menu");
+      // No wait for a settle: the describe is asked for now.
+      expect(pending.map((p) => p.id)).toEqual(["a", "c", "a"]);
+      await act(async () => pending[2].answer(TARGET));
+      press("menu");
+      expect(pending.map((p) => p.id)).toEqual(["a", "c", "a", "c"]);
+    });
+
+    it("does nothing when there is no channel before this one, and does not take a flip that is settling", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      press("menu");
+      expect(pending).toHaveLength(1);
+      press("up");
+      press("menu");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("is the newest intent: a flip still settling is dropped, not tuned after Menu", async () => {
+      // Three channels, so the flip's channel (3) is not Menu's (1).
+      const three = [
+        dayOf(1, FULL),
+        dayOf(2, [[0, 24 * 60, "c", 0]]),
+        dayOf(3, [[0, 24 * 60, "d", 0]]),
+      ];
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        run: {
+          days: three,
+          daysAt: () => three,
+          describe: () => null,
+        } as unknown as LineupResult,
+      });
+      await act(async () => pending[0].answer(TARGET));
+      await flipTo(pending);
+      press("up");
+      press("menu");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c", "a"]);
+    });
+
+    it("no longer opens the banner (Select does)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      const quiet = JSON.stringify(mounted?.toJSON());
+      press("menu");
+      expect(JSON.stringify(mounted?.toJSON())).toBe(quiet);
+      press("select");
+      expect(JSON.stringify(mounted?.toJSON())).not.toBe(quiet);
+    });
+  });
+
   describe("the one fallback of a tune that ran as a stream (Fire's TuneController: a failed first attempt on a route that is not a transcode)", () => {
     const STREAM_TARGET = {
       kind: "hlsMse",

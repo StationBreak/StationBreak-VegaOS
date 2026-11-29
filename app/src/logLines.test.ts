@@ -46,6 +46,8 @@ const REVIEWED: Record<string, string> = {
   '"play:summary", "playing", playing ? 1 : 0': "a fixed word and 0 or 1",
   '"play:summary", "timer", this.playTimeout !== null ? 1 : 0':
     "a fixed word and 0 or 1",
+  '"recall:press", wanted === null ? "none" : "tune", wanted ?? undefined':
+    "one of two fixed words (none, tune) and the app's own channel number",
   '"play:landing", read.kind, landingReads':
     "a fixed word (hidden or unreadable) and the number of reads made",
   '"play:load", undefined, Math.round(target.startOffsetMs)':

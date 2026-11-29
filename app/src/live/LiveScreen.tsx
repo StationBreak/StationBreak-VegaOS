@@ -22,6 +22,7 @@ import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
+import { ChannelHistory, recallTarget } from "./channelHistory";
 import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
 import { eventWordOf, pictureKeyOf } from "./liveKeys";
@@ -237,6 +238,8 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // The flip settler is made once `tune` exists (below); declared here so the teardown can reach it.
   const settler = useRef<FlipSettler | null>(null);
+  // The channel before this one, for Menu; kept for this run of the screen only.
+  const history = useRef(new ChannelHistory());
 
   // What the player's audio focus events do (#199); made below, where the teardown it uses exists.
   const focusPolicy = useRef<AudioFocusPolicy | null>(null);
@@ -497,6 +500,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // A new tune: a seek that had not landed is over (#87).
       pendingSeek.current = null;
       setChannel(number);
+      history.current.moveTo(number);
       setTransportLine("");
       if (!quiet) showBanner(air);
 
@@ -959,6 +963,19 @@ export function LiveScreen(props: LiveScreenProps) {
         if (shown !== null && shown !== undefined) {
           const air = onAirAt(current, shown, now);
           if (air !== null) showBanner(air);
+        }
+      } else if (key === "recall" && tuned !== null) {
+        const wanted = recallTarget(history.current, refreshDays(now));
+        // Debug builds only: whether Menu had a channel to go back to (the app's own number).
+        trace(
+          "recall:press",
+          wanted === null ? "none" : "tune",
+          wanted ?? undefined,
+        );
+        if (wanted !== null) {
+          // The newest intent: a flip still settling is dropped, and the channel is tuned now, with no settle.
+          settler.current?.cancel();
+          tune(wanted);
         }
       } else if (key === "banner" && tuned !== null) {
         const air = onAirAt(refreshDays(now), tuned, now);
