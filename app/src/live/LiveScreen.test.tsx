@@ -112,6 +112,7 @@ const mockControllers: {
   pause: jest.Mock;
   resume: jest.Mock;
   dropPosition: jest.Mock;
+  dropEngine: jest.Mock;
   positionMs: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
@@ -125,6 +126,7 @@ jest.mock("./player/playerController", () => ({
   PlayerController: class {
     start = jest.fn();
     stop = jest.fn(() => Promise.resolve());
+    dropEngine = jest.fn();
     pause = jest.fn();
     resume = jest.fn();
     positionMs = jest.fn(() => null);
@@ -930,8 +932,13 @@ describe("LiveScreen", () => {
       expect(JSON.stringify(mounted?.toJSON())).not.toContain(
         "TECHNICAL DIFFICULTIES",
       );
+      // The player is kept: only its engine is dropped, and that starts before the second answer comes.
+      expect(controller().dropEngine).toHaveBeenCalledTimes(1);
+      expect(controller().stop).not.toHaveBeenCalled();
       await act(async () => pending[1].answer(TRANSCODE_TARGET));
-      expect(controller().start).toHaveBeenLastCalledWith(TRANSCODE_TARGET);
+      expect(controller().start).toHaveBeenLastCalledWith(TRANSCODE_TARGET, {
+        keepPlayer: true,
+      });
     });
 
     it("never twice for one tune: the fallback's own failure goes to the block's retry and then the slate", async () => {
@@ -1040,13 +1047,53 @@ describe("LiveScreen", () => {
       route: "transcode",
     } as unknown as PlaybackTarget;
 
-    it("a copy that missed is described again once: forced, the same version, the same place, the abandoned encode stopped", async () => {
+    it("the screen asks for the player reuse (the controller's kill switch is on)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      expect((controller().deps as { reusePlayer?: boolean }).reusePlayer).toBe(
+        true,
+      );
+    });
+
+    it("a fallback describe that fails after the engine was dropped stops the player, so none sits paused on the screen", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      const first = controller();
+      act(() => first.deps.onError("stream"));
+      expect(first.dropEngine).toHaveBeenCalledTimes(1);
+      expect(first.stop).not.toHaveBeenCalled();
+      await act(async () => pending[1].reject());
+      expect(first.stop).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+    });
+
+    it("a fallback describe that finds nothing to play stops the player and shows the card", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      const first = controller();
+      act(() => first.deps.onError("stream"));
+      await act(async () =>
+        pending[1].answer({
+          kind: "none",
+          reason: "UNAVAILABLE",
+        } as unknown as PlaybackTarget),
+      );
+      expect(first.stop).toHaveBeenCalledTimes(1);
+      expect(first.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("a copy that missed is described again once: forced, the same version, the same place, the abandoned encode dropped, the player kept", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(STREAM_TARGET));
       const first = controller();
       act(() => first.deps.onLandingMiss());
-      expect(first.stop).toHaveBeenCalled();
+      expect(first.dropEngine).toHaveBeenCalled();
       expect(pending).toHaveLength(2);
       expect(pending[1].id).toBe(pending[0].id);
       expect(pending[1].offsetMs).toBe(pending[0].offsetMs);
@@ -1055,7 +1102,9 @@ describe("LiveScreen", () => {
         sourceId: "src00002",
       });
       await act(async () => pending[1].answer(TRANSCODE_TARGET));
-      expect(controller().start).toHaveBeenLastCalledWith(TRANSCODE_TARGET);
+      expect(controller().start).toHaveBeenLastCalledWith(TRANSCODE_TARGET, {
+        keepPlayer: true,
+      });
     });
 
     it("the retry's own miss, or a second miss, takes no further fallback and no block retry", async () => {

@@ -106,6 +106,23 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * time for the platform to finish freeing it (#124). Optional; 0 when absent.
    */
   readonly releaseSettleMs?: number;
+  /**
+   * Whether the fallback may reuse a player (`dropEngine`, `start` with `keepPlayer`). Not true: both do what `stop` and
+   * `start(target)` do, the full release and a new player every tune, as before the reuse existed; so this is also the kill
+   * switch. Optional; false when absent: the app asks for the reuse (`LiveScreen`).
+   */
+  readonly reusePlayer?: boolean;
+}
+
+/** How `start` begins the tune. */
+export interface StartOptions {
+  /**
+   * Keep the current player, with its surface and captions, and replace only its engine (the fallback of a failed copy,
+   * after `dropEngine`). It is a request: a player that is gone, was never initialized, or has reported an error (its
+   * element or its `play()`) is released in full and a new one made, and so is one that was kept already: a player is kept
+   * once, whatever the caller does (`FallbackPolicy.take` is the caller's own once per tune). `reusePlayer` not true refuses it.
+   */
+  readonly keepPlayer?: boolean;
 }
 
 type HlsTarget = Extract<PlaybackTarget, { kind: "hlsMse" }>;
@@ -120,6 +137,16 @@ export class PlayerController<P extends PlayerLike> {
 
   // Where the current tune's load started, in milliseconds: the player reports a position before it is there.
   private startMs = 0;
+
+  // Whether the current player has reported an error (its element's error event, at any time until it is released, even while
+  // an engine is being torn down; or a `play()` that threw): such a player is never kept for a second stream.
+  private playerFailed = false;
+
+  // Whether the current player has been kept for a second stream already: it is kept once.
+  private reused = false;
+
+  // The player's own error listener, put on in `openPlayer` and taken off in `release` only (the tune's listeners go sooner).
+  private failureListener: (() => void) | null = null;
 
   // Whether the current player has finished `initialize()`. Its surface handle is only given after that, as on Vega.
   private initialised = false;
@@ -152,19 +179,45 @@ export class PlayerController<P extends PlayerLike> {
 
   constructor(private readonly deps: PlayerControllerDeps<P>) {}
 
-  /** Plays `target`, replacing whatever plays now. */
-  start(target: HlsTarget): void {
+  /** Plays `target`, replacing whatever plays now: the player is released in full and a new one made (#124), unless `options` keep it. */
+  start(target: HlsTarget, options: StartOptions = {}): void {
     const run = ++this.generation;
     this.interrupt();
     this.job = this.job
-      .then(() => this.release())
-      .then(() => this.play(run, target))
+      .then(async () => {
+        // Decided when the turn comes, not when asked: the player may have failed or gone meanwhile.
+        const refusal = options.keepPlayer === true ? this.refusal() : null;
+        const keep = options.keepPlayer === true && refusal === null;
+        // Debug builds only: why a reuse that was asked for was not made (a fixed word), so a stick run shows whether it happens.
+        if (refusal !== null) trace("play:reuserefused", refusal);
+        if (keep) this.reused = true;
+        await (keep ? this.releaseEngine() : this.release());
+        return keep;
+      })
+      .then((keep) => this.play(run, target, keep))
       .catch((e: unknown) => {
         // Anything a tune throws (the platform, the engine's setup) ends that tune, reported once, and never the chain:
         // a rejected chain would skip every later release and leave the player playing.
         trace("play:threw", errorClass(e));
         if (this.generation === run) this.deps.onError("player");
       });
+  }
+
+  /**
+   * Gives up the current tune, for a fallback that follows: the engine is destroyed (now, in the job chain) and the tune's
+   * listeners are taken back, and the player stays initialized with its surface, for `start(target, { keepPlayer: true })`.
+   * The caller asks for the next stream meanwhile, so the teardown and that request overlap. Until that `start`, the player
+   * has no engine and `resume` does nothing. Whether the player is kept is decided by that `start`; a `stop`, or a `start`
+   * without `keepPlayer`, releases it in full. Without `reusePlayer: true` this is `stop`.
+   */
+  dropEngine(): void {
+    if (this.deps.reusePlayer !== true) {
+      this.stop();
+      return;
+    }
+    this.generation++;
+    this.interrupt();
+    this.job = this.job.then(() => this.releaseEngine());
   }
 
   /** Stops the tune and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
@@ -226,10 +279,13 @@ export class PlayerController<P extends PlayerLike> {
     }
   }
 
-  /** Plays the current player on, if there is one. Errors are ignored, including a promise the platform rejects. */
+  /**
+   * Plays the current player on, if there is one and it has an engine (between `dropEngine` and the next stream it has none,
+   * and playing it would only start a player with nothing loaded). Errors are ignored, including a promise the platform rejects.
+   */
   resume(): void {
     const player = this.current;
-    if (player === null) return;
+    if (player === null || this.engine === null) return;
     try {
       const played: unknown = player.play();
       if (played instanceof Promise) void played.catch(() => undefined);
@@ -294,26 +350,38 @@ export class PlayerController<P extends PlayerLike> {
     this.tuneListeners = [];
   }
 
-  /**
-   * Lets go of the current player and its engine, in Amazon's documented order: the tune's listeners, the surface
-   * handle, a pause, the engine, then the player itself. Resolves when everything is freed.
-   */
-  private async release(): Promise<void> {
-    const player = this.current;
-    if (player === null) return;
-    this.current = null;
-    const engine = this.engine;
-    this.engine = null;
+  private clearTuneTimers(): void {
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = null;
     if (this.playTimeout !== null) clearTimeout(this.playTimeout);
     this.playTimeout = null;
-    this.removeTuneListeners(player);
-    this.deps.onPlayer(null);
-    this.captions.release(player);
-    this.surface.release(player);
-    this.initialised = false;
-    this.placed = false;
+  }
+
+  private removeFailureListener(player: P): void {
+    const listener = this.failureListener;
+    this.failureListener = null;
+    if (listener === null) return;
+    try {
+      player.removeEventListener?.("error", listener);
+    } catch {
+      // The platform's message is not kept.
+    }
+  }
+
+  /** Why `start` may not keep the current player (a fixed word, see `StartOptions.keepPlayer`), or null when it may. */
+  private refusal():
+    "switch-off" | "not-initialised" | "failed" | "already-reused" | null {
+    if (this.deps.reusePlayer !== true) return "switch-off";
+    if (this.current === null || !this.initialised) return "not-initialised";
+    if (this.playerFailed) return "failed";
+    return this.reused ? "already-reused" : null;
+  }
+
+  /** Pauses `player` and destroys its `engine`, whatever either says (the end of both releases). */
+  private async stopEngine(
+    player: P,
+    engine: StreamEngine | null,
+  ): Promise<void> {
     try {
       player.pause();
     } catch {
@@ -326,6 +394,39 @@ export class PlayerController<P extends PlayerLike> {
         // The engine is being dropped either way; its message is not kept.
       }
     }
+  }
+
+  /** Lets go of the current tune's engine and listeners and keeps the player, its surface and its captions. */
+  private async releaseEngine(): Promise<void> {
+    const player = this.current;
+    if (player === null) return;
+    const engine = this.engine;
+    this.engine = null;
+    this.clearTuneTimers();
+    this.removeTuneListeners(player);
+    this.placed = false;
+    await this.stopEngine(player, engine);
+  }
+
+  /**
+   * Lets go of the current player and its engine, in Amazon's documented order: the tune's listeners, the surface
+   * handle, a pause, the engine, then the player itself. Resolves when everything is freed.
+   */
+  private async release(): Promise<void> {
+    const player = this.current;
+    if (player === null) return;
+    this.current = null;
+    const engine = this.engine;
+    this.engine = null;
+    this.clearTuneTimers();
+    this.removeTuneListeners(player);
+    this.removeFailureListener(player);
+    this.deps.onPlayer(null);
+    this.captions.release(player);
+    this.surface.release(player);
+    this.initialised = false;
+    this.placed = false;
+    await this.stopEngine(player, engine);
     try {
       await player.deinitialize();
     } catch {
@@ -335,24 +436,32 @@ export class PlayerController<P extends PlayerLike> {
     if (settleMs > 0) await this.deps.sleep(settleMs);
   }
 
-  private async play(run: number, target: HlsTarget): Promise<void> {
-    const stale = (): boolean => this.generation !== run;
-    if (stale()) return;
+  /** Makes the player, initializes it, and gives it the surface, captions and controls; null when that failed or is stale. */
+  private async openPlayer(stale: () => boolean): Promise<P | null> {
     const { platform } = this.deps;
     const player = platform.createPlayer();
     this.current = player;
     this.placed = false;
     this.initialised = false;
+    this.playerFailed = false;
+    this.reused = false;
     trace("play:create");
     try {
       await player.initialize();
     } catch (e) {
       trace("play:initfailed", errorClass(e));
       if (!stale()) this.deps.onError("player");
-      return;
+      return null;
     }
     trace("play:initialized");
-    if (stale()) return;
+    if (stale()) return null;
+    // Watches the player itself for an error for as long as it is held, so one that comes while an engine is being torn
+    // down (the source is detached then) is not missed: such a player is not kept.
+    const failed = (): void => {
+      if (this.current === player) this.playerFailed = true;
+    };
+    this.failureListener = failed;
+    player.addEventListener("error", failed);
     // The player can take a surface only once it is initialized; give it the view's handle if the view has one (#124).
     this.initialised = true;
     this.surface.ready(player);
@@ -366,6 +475,21 @@ export class PlayerController<P extends PlayerLike> {
     this.deps.onPlayer(player);
     // No wait for the surface: Amazon's Shaka sample loads right after initialize and setSurfaceHandle. A surface that comes
     // later is given to the player by `attachSurface`.
+    return player;
+  }
+
+  private async play(
+    run: number,
+    target: HlsTarget,
+    keep: boolean,
+  ): Promise<void> {
+    const stale = (): boolean => this.generation !== run;
+    if (stale()) return;
+    const kept = keep ? this.current : null;
+    const player = kept ?? (await this.openPlayer(stale));
+    if (player === null) return;
+    if (kept !== null) trace("play:reuse");
+    const { platform } = this.deps;
 
     const onPlayerError = (): void => {
       const code = (player as { error?: { code?: unknown } | null }).error
@@ -537,6 +661,7 @@ export class PlayerController<P extends PlayerLike> {
       if (played instanceof Promise) void played.catch(() => undefined);
     } catch (e) {
       trace("play:playthrew", errorClass(e));
+      this.playerFailed = true;
       if (!stale()) this.deps.onError("player");
     }
   }

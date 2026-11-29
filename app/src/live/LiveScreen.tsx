@@ -285,6 +285,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // 8th tune. Each old player's engine (Shaka) is destroyed, the player is deinitialised, and it gets a moment to be
       // freed before the next one is made.
       releaseSettleMs: RELEASE_SETTLE_MS,
+      reusePlayer: REUSE_PLAYER_FOR_FALLBACK,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
       // before it is dropped, instead of a new view per player.
@@ -521,7 +522,13 @@ export function LiveScreen(props: LiveScreenProps) {
                   : { route: "transcode" },
             };
             playerToken.current = token;
-            controller.current?.start(target);
+            // The fallback of a failed copy is the only describe that forces a transcode, and the only tune that keeps the
+            // player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
+            if (options?.forceTranscode === true) {
+              controller.current?.start(target, { keepPlayer: true });
+            } else {
+              controller.current?.start(target);
+            }
           }
         },
         () => {
@@ -845,8 +852,9 @@ export function LiveScreen(props: LiveScreenProps) {
     fallback.current.take(was.token);
     // Debug builds only: a copy that failed, replaced once by a forced transcode of the same version at the same place.
     trace("play:fallback");
-    // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`).
-    controller.current?.stop();
+    // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`). The
+    // player stays: its engine is torn down now, while the next stream is asked for, and the new stream plays on it.
+    controller.current?.dropEngine();
     startAt(was.air, was.offsetMs, was.token, decision);
     return true;
   };
@@ -1377,6 +1385,9 @@ export function LiveScreen(props: LiveScreenProps) {
 
 /** The pause between dropping one tune's player and making the next one's (#124). */
 const RELEASE_SETTLE_MS = 500;
+// The kill switch of the fallback's player reuse: false is a full release and a new player for the fallback, as every tune has
+// (#124 froze the platform from switching the source on one player, which only the stick can show for this).
+const REUSE_PLAYER_FOR_FALLBACK = true;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000000" },
