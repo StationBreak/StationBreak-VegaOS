@@ -299,7 +299,7 @@ class DayBuilds {
     if (this.held(atMs) !== null) return;
     const mine = ++this.started;
     const key = this.keyAt(atMs);
-    const stepOptions = stepOptionsOf(pacing);
+    const stepOptions = stepOptionsOf(pacing, BACKGROUND_BUDGET_MS);
     const days = await channelDaysAsync(
       this.lineup,
       atMs,
@@ -316,12 +316,21 @@ class DayBuilds {
   };
 }
 
+// Time spent working between two pauses. A `setTimeout(0)` pause can cost a frame (~16 ms), so the 8 ms default of the core
+// would spend more time pausing than working. The first load has the screen to itself: long slices, few pauses. The
+// background preparation runs while the user plays and presses keys: shorter slices, so a key waits less.
+export const LOAD_BUDGET_MS = 40;
+export const BACKGROUND_BUDGET_MS = 16;
+
 // What `pacing` leaves out (or leaves undefined) is the app's: no entry can disable the pause or the clock.
-function stepOptionsOf(pacing: Partial<StepOptions>): StepOptions {
+function stepOptionsOf(
+  pacing: Partial<StepOptions>,
+  defaultBudgetMs: number,
+): StepOptions {
   return {
     pause: pacing.pause ?? yieldNow,
     now: pacing.now ?? pacingNow,
-    budgetMs: pacing.budgetMs,
+    budgetMs: pacing.budgetMs ?? defaultBudgetMs,
     isLive: pacing.isLive,
     observe: pacing.observe ?? (__DEV__ ? debugStepObserver : undefined),
   };
@@ -354,7 +363,7 @@ export async function planAndBuildAsync(
   args: PlanArgs,
   pacing: Partial<StepOptions> = {},
 ): Promise<Planned> {
-  const stepOptions = stepOptionsOf(pacing);
+  const stepOptions = stepOptionsOf(pacing, LOAD_BUDGET_MS);
   const built = await plannedLineupAsync(snapshot, args, stepOptions);
   const builds = new DayBuilds(built.lineup, snapshot);
   const days = await channelDaysAsync(

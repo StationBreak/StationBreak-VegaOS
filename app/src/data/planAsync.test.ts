@@ -5,7 +5,12 @@ import {
 import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
-import { planAndBuild, planAndBuildAsync } from "./plan";
+import {
+  BACKGROUND_BUDGET_MS,
+  LOAD_BUDGET_MS,
+  planAndBuild,
+  planAndBuildAsync,
+} from "./plan";
 import { CURATION_CHUNK_ITEMS } from "@stationbreak/core/src/engine/lineup/curation/chunking";
 import { stableHash } from "./testing/stableHash";
 import { yieldNow } from "./yieldNow";
@@ -200,14 +205,67 @@ describe("planAndBuildAsync", () => {
 });
 
 describe("yieldNow", () => {
-  it("resolves with setImmediate, and with setTimeout(0) where there is none", async () => {
-    await expect(yieldNow()).resolves.toBeUndefined();
-    const real = globalThis.setImmediate;
-    (globalThis as { setImmediate?: unknown }).setImmediate = undefined;
+  it("resolves after a timer queued before it: a macrotask, not a microtask", async () => {
+    const order: string[] = [];
+    setTimeout(() => order.push("timer"), 0);
+    queueMicrotask(() => order.push("microtask"));
+    await yieldNow();
+    order.push("resumed");
+    expect(order).toEqual(["microtask", "timer", "resumed"]);
+  });
+
+  it("does not use setImmediate (a microtask shim in React Native 0.83)", async () => {
+    const spy = jest.spyOn(globalThis, "setImmediate");
     try {
-      await expect(yieldNow()).resolves.toBeUndefined();
+      await yieldNow();
+      expect(spy).not.toHaveBeenCalled();
     } finally {
-      globalThis.setImmediate = real;
+      spy.mockRestore();
     }
+  });
+});
+
+describe("the budgets", () => {
+  it("are 40 ms for the load and 16 ms for the background preparation", () => {
+    expect(LOAD_BUDGET_MS).toBe(40);
+    expect(BACKGROUND_BUDGET_MS).toBe(16);
+  });
+
+  // A clock that moves 1 ms per read: the pauses of a run count how often the budget was spent.
+  const pausesOf = async (
+    budgetMs: number | undefined,
+    prepare: boolean,
+  ): Promise<number> => {
+    const { snapshot, names } = snapshotOf(new SyntheticLibrary(300));
+    let t = 0;
+    let pauses = 0;
+    const pacing = {
+      pause: () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+      now: () => (t += 1),
+    };
+    // Planning itself runs with a budget too large to pause, so only the call under test counts.
+    const planned = await planAndBuildAsync(snapshot, names, ARGS, {
+      ...pacing,
+      budgetMs: prepare ? 1_000_000_000 : budgetMs,
+    });
+    if (!prepare) return pauses;
+    pauses = 0;
+    await planned.prepareDays?.(LATER, { ...pacing, budgetMs });
+    return pauses;
+  };
+
+  it("the load pauses by the load budget unless the caller gives its own", async () => {
+    const byDefault = await pausesOf(undefined, false);
+    expect(byDefault).toBe(await pausesOf(LOAD_BUDGET_MS, false));
+    expect(byDefault).toBeLessThan(await pausesOf(1, false));
+  });
+
+  it("the background preparation pauses by its own budget, not the load's", async () => {
+    const byDefault = await pausesOf(undefined, true);
+    expect(byDefault).toBe(await pausesOf(BACKGROUND_BUDGET_MS, true));
+    expect(byDefault).toBeGreaterThan(await pausesOf(LOAD_BUDGET_MS, true));
   });
 });
