@@ -192,6 +192,15 @@ const REVIEWED: Record<string, string> = {
     "a restore outcome kind (an enum of four fixed words)",
   '"leftover:wiped-unrevoked"': "a fixed word",
   '"signout:incomplete"': "a fixed word",
+  '"signout:step", "dropped"': "a fixed word",
+  '"signout:step", "reported"': "a fixed word",
+  '"signout:step", "released"': "a fixed word",
+  '"signout:step", "left"': "a fixed word",
+  '"signout:step", "cleared"': "a fixed word",
+  '"signout:step", "stored"': "a fixed word",
+  '"signout:step", "revoked"': "a fixed word",
+  '"signout:step", "cookies"': "a fixed word",
+  '"jsheart", "stall", gap': "a fixed word and a gap in whole milliseconds",
   '"replace:incomplete"': "a fixed word",
 };
 

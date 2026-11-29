@@ -1945,6 +1945,37 @@ describe("LiveScreen", () => {
       expect(order).toEqual(["stop", "report", "release", "signOut"]);
     });
 
+    it("traces each step of the sign-out, once, in order, as fixed words (debug builds only)", async () => {
+      let finishReport!: () => void;
+      jest.spyOn(LiveReporting.prototype, "closeAndJoin").mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            finishReport = resolve;
+          }),
+      );
+      (trace as jest.Mock).mockClear();
+      const { source, pending } = fakePlayback();
+      const onSignOut = jest.fn();
+      mountedProps = signOutProps(source, onSignOut);
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      chooseSignOut();
+      await act(async () => undefined);
+      const steps = () =>
+        (trace as jest.Mock).mock.calls
+          .filter((c) => c[0] === "signout:step")
+          .map((c) => c[1]);
+      // The tune is dropped; the final report has not finished.
+      expect(steps()).toEqual(["dropped"]);
+      await act(async () => {
+        finishReport();
+      });
+      expect(steps()).toEqual(["dropped", "reported", "released", "left"]);
+    });
+
     it("tunes nothing if the app goes away and comes back while the sign-out finishes", async () => {
       const { source, pending } = fakePlayback();
       const onSignOut = jest.fn();
