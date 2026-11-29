@@ -139,6 +139,24 @@ const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["HttpUnauthorized", 401],
 ]);
 
+/** How many of a stream's segments `feed:ms` times (the first is usually the init segment, see `markOf`). */
+const TIMED_SEGMENTS = 3;
+
+/**
+ * The fixed word `feed:ms` names a request by, from how many this stream has asked for already (counted here): the first
+ * playlist is the master, any other a media playlist; the first segments are `seg1`, `seg2`, `seg3` (the init segment is
+ * usually `seg1`: its size, in the `feed:segment` line beside it, says so; Shaka's plugin is not told which is which).
+ * Null for a segment after those: not timed.
+ */
+function markOf(
+  playlist: boolean,
+  asked: { playlists: number; segments: number },
+): string | null {
+  if (playlist) return asked.playlists++ === 0 ? "master" : "media";
+  asked.segments += 1;
+  return asked.segments <= TIMED_SEGMENTS ? `seg${asked.segments}` : null;
+}
+
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
   return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
     ? (bytes.buffer as ArrayBuffer)
@@ -262,7 +280,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     // Re-encoded unless the ladder is on, and whenever the caller asks (the fallback of a tune whose copy failed).
     const ladderOn = this.options.ladder ?? !FORCE_TRANSCODE;
     const forceTranscode = !ladderOn || options.forceTranscode === true;
-    // Debug builds only: when this describe began, for `tune:ms`.
+    // When this describe began, for `tune:ms` (the clock is read in release builds too; only the trace is for debug builds).
     const began = this.now();
     // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
     this.stopPrevious();
@@ -303,8 +321,8 @@ export class ServerPlaybackSource implements PlaybackSource {
       item,
       playbackRequest(capabilities, 0n, null, null, forceTranscode),
     );
-    // Debug builds only: the server's answer to the playback request, in whole ms: the server's and the tunnel's time, apart
-    // from the rest of the describe's (the app's), which `tune:ms describe` adds up.
+    // The server's answer to the playback request, in whole ms: the server's and the tunnel's time, apart from the rest of the
+    // describe's (the app's), which `tune:ms describe` adds up. Debug builds print it.
     trace("tune:ms", "info", Math.round(this.now() - askedAt));
     if (info.kind !== "ok") {
       if (info.error.kind === "SessionExpired") this.expiredFor(session);
@@ -397,7 +415,7 @@ export class ServerPlaybackSource implements PlaybackSource {
           : { kind: "off" },
       route,
     };
-    // Debug builds only: the whole describe, in whole ms (the capabilities, the choices, the playback request and the build).
+    // The whole describe, in whole ms (debug builds print it) (the capabilities, the choices, the playback request and the build).
     trace("tune:ms", "describe", Math.round(this.now() - began));
     return {
       kind: "hlsMse",
@@ -664,19 +682,23 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   private fetchFor(bound: Session, item: ItemId): StreamFetch {
-    // Debug builds only: this stream's first playlist and first segment are timed (`feed:ms`), no other request.
-    const timed = { playlist: false, segment: false };
+    // How many playlists and segments this stream has asked for, to name the ones `feed:ms` times (see `markOf`).
+    const asked = { playlists: 0, segments: 0 };
     return async (url, init): Promise<StreamResponse> => {
       // Only the session this stream was described for: not a later one, and none after a sign-out.
       if (this.currentSession() !== bound) throw new NoAnswer();
       // The player says which requests are playlists (by Shaka's request type, not the URL), so they get the small cap.
       const playlist = init.playlist === true;
       const subtitle = !playlist && init.subtitle === true;
-      let answer: ServerResult<Uint8Array>;
-      const kind = playlist ? "playlist" : subtitle ? null : "segment";
-      const timing = kind !== null && !timed[kind];
-      if (kind !== null) timed[kind] = true;
+      const mark = subtitle ? null : markOf(playlist, asked);
+      // The clock is read in release builds too (cheap); only the trace is for debug builds.
       const askedAt = this.now();
+      // The server's and the tunnel's time for the request, in whole ms, whatever came of it (an answer, a failure or a throw).
+      const time = (): void => {
+        if (mark !== null)
+          trace("feed:ms", mark, Math.round(this.now() - askedAt));
+      };
+      let answer: ServerResult<Uint8Array>;
       try {
         answer = await this.media.authorizedBytes(bound, url, {
           item,
@@ -687,14 +709,14 @@ export class ServerPlaybackSource implements PlaybackSource {
               : undefined,
         });
       } catch (e) {
+        time();
         trace(
           "feed:threw",
           e instanceof Error ? e.name.toLowerCase() : typeof e,
         );
         throw new NoAnswer();
       }
-      // The server's and the tunnel's time for the request, in whole ms, whatever it answered.
-      if (timing) trace("feed:ms", kind, Math.round(this.now() - askedAt));
+      time();
       const what = playlist ? "playlist" : subtitle ? "subtitle" : "segment";
       trace(
         `feed:${what}`,

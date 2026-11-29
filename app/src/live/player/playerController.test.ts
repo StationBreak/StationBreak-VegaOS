@@ -1146,9 +1146,28 @@ describe("the per-tune summary line (a redundant trace for a log that loses sing
     });
     expect(lines).toEqual([
       expect.stringMatching(/^\[sb-debug\] play:summary kind=stream n=\d+$/),
+      "[sb-debug] play:summary kind=offset n=0",
       "[sb-debug] play:summary kind=playing n=1",
       "[sb-debug] play:summary kind=timer n=0",
     ]);
+  });
+
+  it("carries the start offset as a whole number of ms, the same as play:load, so the offset can be set against the picture time", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...a) => {
+      printed.push(a.map(String).join(" "));
+    });
+    try {
+      t.controller.start(t.target(1_234_567.4));
+      await settle();
+      t.players[0].emit("timeupdate");
+      await t.controller.stop();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(printed).toContain("[sb-debug] play:load n=1234567");
+    expect(printed).toContain("[sb-debug] play:summary kind=offset n=1234567");
   });
 
   it("a timeupdate before the `playing` event reads playing=0 and the timer still pending", async () => {
@@ -1161,6 +1180,7 @@ describe("the per-tune summary line (a redundant trace for a log that loses sing
     });
     expect(lines).toEqual([
       expect.stringMatching(/^\[sb-debug\] play:summary kind=transcode n=\d+$/),
+      "[sb-debug] play:summary kind=offset n=0",
       "[sb-debug] play:summary kind=playing n=0",
       "[sb-debug] play:summary kind=timer n=1",
     ]);
@@ -1180,9 +1200,9 @@ describe("the per-tune summary line (a redundant trace for a log that loses sing
       next.emit("timeupdate");
       await t.controller.stop();
     });
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(8);
     expect(lines[0]).toContain("kind=transcode");
-    expect(lines[3]).toContain("kind=stream");
+    expect(lines[4]).toContain("kind=stream");
   });
 
   it("says nothing for a timeupdate before play() (the load's own), nor for a stopped tune", async () => {
