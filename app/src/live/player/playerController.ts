@@ -624,7 +624,12 @@ export class PlayerController<P extends PlayerLike> {
       return;
     }
     this.engine = engine;
+    // Whether the engine has already said this tune failed (an early report, a Shaka error event: every report of an engine is the
+    // tune's failure, `StreamEngine.onError`): once said it is not said again by the load's own failure, and a load that then
+    // succeeds does not play it.
+    let engineFailed = false;
     engine.onError((failure) => {
+      engineFailed = true;
       trace("play:enginefailed", failure.kind, failure.code ?? undefined);
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
@@ -645,7 +650,15 @@ export class PlayerController<P extends PlayerLike> {
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
       }
-      this.deps.onError(failure.kind, failure.httpStatus);
+      if (!engineFailed) {
+        this.deps.onError(failure.kind, failure.httpStatus);
+      }
+      // Said already, or just now: the first-play timers end too, so a tune that stays live cannot say a timeout as well.
+      this.clearTuneTimers();
+      return;
+    }
+    if (engineFailed) {
+      this.clearTuneTimers();
       return;
     }
     this.startMs = target.startOffsetMs;

@@ -1095,6 +1095,76 @@ describe("PlayerController", () => {
     );
   });
 
+  describe("a failure the engine already reported while its load was pending (an early report, a Shaka error event)", () => {
+    const FAILURE = { kind: "stream", code: 1001, httpStatus: 500 } as const;
+
+    it("is said once: the load's own failure for it is not said again", async () => {
+      const t = setup({ loadFailure: FAILURE });
+      const releaseLoad = t.holdLoad();
+      t.controller.start(t.target());
+      await settle();
+      t.engines[0].fail(FAILURE);
+      expect(t.errors).toEqual(["stream"]);
+      releaseLoad();
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      expect(t.players[0].plays).toBe(0);
+    });
+
+    it("a load that then succeeds does not play the stream the engine already failed", async () => {
+      const t = setup();
+      const releaseLoad = t.holdLoad();
+      t.controller.start(t.target());
+      await settle();
+      t.engines[0].fail(FAILURE);
+      releaseLoad();
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      expect(t.players[0].plays).toBe(0);
+    });
+
+    // The `setup` stub for the screen's `onError` only records: it does not stop the tune or bump its generation, so the tune stays
+    // live here and the stale check cannot be what keeps the second report away.
+    it("the flag does not leak: a later tune whose load fails is said, and so is a fallback's new engine", async () => {
+      const t = setup({ loadFailure: FAILURE });
+      t.controller.start(t.target());
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      t.controller.start(t.target());
+      await settle();
+      expect(t.errors).toEqual(["stream", "stream"]);
+      t.controller.dropEngine();
+      t.controller.start(t.target(), { keepPlayer: true });
+      await settle();
+      expect(t.errors).toEqual(["stream", "stream", "stream"]);
+    });
+
+    it("a reported failure also ends the first-play timers, so a live tune cannot say a timeout as well", async () => {
+      jest.useFakeTimers();
+      try {
+        const t = setup({ playTimeoutMs: 20_000 });
+        const releaseLoad = t.holdLoad();
+        t.controller.start(t.target());
+        await jest.advanceTimersByTimeAsync(1);
+        t.engines[0].fail(FAILURE);
+        releaseLoad();
+        await jest.advanceTimersByTimeAsync(1);
+        await jest.advanceTimersByTimeAsync(25_000);
+        expect(t.errors).toEqual(["stream"]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a load that fails with no earlier report is said, once, as before", async () => {
+      const t = setup({ loadFailure: FAILURE });
+      t.controller.start(t.target());
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      expect(t.statuses).toEqual([500]);
+    });
+  });
+
   it("destroys the engine on a stop while its load is pending, and reports nothing when it resolves", async () => {
     const t = setup({ loadFailure: { kind: "stream", code: 1001 } });
     const releaseLoad = t.holdLoad();
