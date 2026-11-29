@@ -24,6 +24,11 @@ import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
 import { ChoicesStore, choicesKey } from "./channels/choicesStore";
+import {
+  LastChannelStore,
+  lastChannelKeeper,
+  type LastChannelKeeper,
+} from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { readForPlan } from "./channels/choicesWriter";
@@ -131,6 +136,7 @@ const LiveRoute = (props: {
       // The reporter's lines are fixed labels and positions only; nothing is logged in a release build.
     });
   }, [run, media, holder]);
+  const lastChannel = useMemo(() => lastChannelFor(run, holder), [run, holder]);
   return (
     <LiveScreen
       run={run}
@@ -141,6 +147,7 @@ const LiveRoute = (props: {
       onSignOut={props.onSignOut}
       onChannels={props.onChannels}
       startChannel={props.startChannel}
+      lastChannel={lastChannel}
       onDebugResults={props.onDebugResults}
     />
   );
@@ -733,6 +740,25 @@ function choicesKeeperFor(
     write: (choices) => CHOICES_STORE.write(server, user, choices),
     forget: () => CHOICES_STORE.forget(server, user),
   };
+}
+
+// Where the live screen keeps the last channel watched (F1.4 S1.4.2): the device store under the signed-in server's and
+// user's planner ids, or nowhere for demo data (or when the ids are not ones the store takes). It holds a channel id and
+// number and nothing else; sign-out leaves it. The keeper's server and user are fixed for a lineup: LiveRoute makes it with
+// the lineup (`run`) and the screen is made again for every new lineup, which a sign-in or sign-out starts, so a keeper never
+// outlives the account it was made for.
+const LAST_CHANNEL_STORE = new LastChannelStore();
+function lastChannelFor(
+  run: LineupResult,
+  holder: SessionHolder,
+): LastChannelKeeper | null {
+  if (run.source !== "server") return null;
+  const session = holder.current();
+  if (session === null) return null;
+  const server = plannerId(session.server.id.value);
+  const user = plannerId(session.userId.value);
+  if (server === null || user === null) return null;
+  return lastChannelKeeper(LAST_CHANNEL_STORE, server, user);
 }
 
 // Counts only, never a title or a name.

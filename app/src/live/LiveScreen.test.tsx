@@ -14,7 +14,7 @@ import {
   type PlayingTracks,
   type TrackPickerChoice,
 } from "@stationbreak/core";
-import { SETTLE_MS } from "./liveTimings";
+import { LAST_CHANNEL_READ_MS, SETTLE_MS } from "./liveTimings";
 import type {
   DescribeOptions,
   PlaybackSource,
@@ -446,6 +446,147 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(81 * MIN);
       });
       expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+    });
+  });
+
+  describe("the last channel is remembered, and the screen opens on it (Fire's LastChannelStore, S1.4.2)", () => {
+    const keeper = (saved: unknown, write = true) => {
+      const read = jest.fn(() =>
+        saved instanceof Error
+          ? Promise.reject(saved)
+          : Promise.resolve(saved as never),
+      );
+      const writes: unknown[] = [];
+      return {
+        keeper: {
+          read,
+          write: jest.fn((channel: unknown) => {
+            writes.push(channel);
+            return Promise.resolve(write);
+          }),
+        },
+        read,
+        writes,
+      };
+    };
+    const open = async (
+      lastChannel: ReturnType<typeof keeper>["keeper"],
+      over: Partial<LiveScreenProps> = {},
+    ) => {
+      const { source, pending } = fakePlayback();
+      mount(source, { lastChannel, ...over });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return { source, pending };
+    };
+
+    it("opens on the saved channel instead of the first", async () => {
+      const { keeper: k } = keeper({ id: "ch-2", number: 2 });
+      const { pending } = await open(k);
+      expect(pending.map((p) => p.id)).toEqual(["c"]);
+    });
+
+    it("opens on the first channel when nothing is saved, or the read fails", async () => {
+      for (const saved of [null, new Error("synthetic")]) {
+        const { keeper: k } = keeper(saved);
+        const { pending } = await open(k);
+        expect(pending.map((p) => p.id)).toEqual(["a"]);
+        act(() => mounted?.unmount());
+      }
+    });
+
+    it("a saved channel that has left lands on its neighbour by number", async () => {
+      // Channels 1 and 2 exist; the saved channel (id ch-9, number 1) is gone: the next higher number than 1 is channel 2.
+      const { keeper: k } = keeper({ id: "ch-9", number: 1 });
+      const { pending } = await open(k);
+      expect(pending.map((p) => p.id)).toEqual(["c"]);
+    });
+
+    it("a read that never answers does not hold the screen: it opens on the first channel after a short wait, and a late answer is ignored", async () => {
+      let late: (saved: unknown) => void = () => undefined;
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        lastChannel: {
+          read: () =>
+            new Promise((resolve) => {
+              late = resolve as (saved: unknown) => void;
+            }),
+          write: jest.fn(() => Promise.resolve(true)),
+        } as never,
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(pending).toHaveLength(0);
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      // The record turns up after the screen has opened: nothing is tuned for it.
+      await act(async () => {
+        late({ id: "ch-2", number: 2 });
+        await Promise.resolve();
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("an answer in time opens on the saved channel once, and the timeout does nothing after it", async () => {
+      const { keeper: k } = keeper({ id: "ch-2", number: 2 });
+      const { pending } = await open(k);
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS * 2);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["c"]);
+    });
+
+    it("the channel the viewer picked on the Channels screen wins, and nothing is read", async () => {
+      const { keeper: k, read } = keeper({ id: "ch-2", number: 2 });
+      const { pending } = await open(k, { startChannel: 1 });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it("saves the channel's id and number when a channel is tuned, once for a channel, not at each block", async () => {
+      const { keeper: k, writes } = keeper(null);
+      const { pending } = await open(k);
+      await act(async () => pending[0].answer(TARGET));
+      expect(writes).toEqual([{ id: "ch-1", number: 1 }]);
+      // The block ends and the next one on the same channel is tuned: not a new channel, no new save.
+      act(() => {
+        jest.advanceTimersByTime(81 * MIN);
+      });
+      expect(writes).toEqual([{ id: "ch-1", number: 1 }]);
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(writes).toEqual([
+        { id: "ch-1", number: 1 },
+        { id: "ch-2", number: 2 },
+      ]);
+    });
+
+    it("does not write again the channel it opened on", async () => {
+      const { keeper: k, writes } = keeper({ id: "ch-2", number: 2 });
+      await open(k);
+      expect(writes).toEqual([]);
+    });
+
+    it("a write that fails is not shown and does not stop the tune", async () => {
+      const { keeper: k } = keeper(null, false);
+      const { pending } = await open(k);
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("TECHNICAL");
+    });
+
+    it("without a keeper nothing is read or written", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
     });
   });
 

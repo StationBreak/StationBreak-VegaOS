@@ -48,6 +48,10 @@ const REVIEWED: Record<string, string> = {
     "a fixed word and 0 or 1",
   '"recall:press", wanted === null ? "none" : "tune", wanted ?? undefined':
     "one of two fixed words (none, tune) and the app's own channel number",
+  '"lastchannel:save", ok ? "ok" : "failed", number':
+    "one of two fixed words (ok, failed) and the app's own channel number",
+  '"lastchannel:open", saved === null ? "none" : "saved", number ?? undefined':
+    "one of two fixed words (none, saved) and the app's own channel number",
   '"play:landing", read.kind, landingReads':
     "a fixed word (hidden or unreadable) and the number of reads made",
   '"play:load", undefined, Math.round(target.startOffsetMs)':

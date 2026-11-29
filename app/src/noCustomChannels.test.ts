@@ -127,16 +127,18 @@ describe("custom channels (issue #222)", () => {
     expect(CUSTOM_LITERAL.test("a custom channel, or a customer")).toBe(false);
   });
 
-  // The persisted set stays exactly the known stores: the session (the keystore's store; the crypto-file backend writes files,
-  // not the key-value store), the device id, the channel choices and the track choices (and the store wrapper they share).
-  // A new write, by any call that writes a value (`setItem`, `multiSet`, `mergeItem`), is a new place a lineup or a channel
-  // could be stored. deviceStore.ts exposes only its narrow wrapper (getItem, setItem, removeItem), and a test pins that.
+  // The persisted set stays exactly the known stores: the session (the keystore's store; the crypto-file backend writes
+  // files, not the key-value store), the device id, the channel choices, the track choices and the last channel (and the
+  // store wrapper they share). A new write, by any call that writes a value (`setItem`, `multiSet`, `mergeItem`), is a new
+  // place a lineup or a channel could be stored. deviceStore.ts exposes only its narrow wrapper (getItem, setItem,
+  // removeItem), and a test pins that.
   it("nothing but the known stores writes to storage", () => {
     const known = [
       "channels/choicesStore.ts",
       "keystore/debugProbe.ts",
       "keystore/keystoreSessionStore.ts",
       "libraries/librarySelection.ts",
+      "live/lastChannel.ts",
       "session/deviceIdStore.ts",
       "session/serverSetting.ts",
       "storage/deviceStore.ts",
@@ -160,6 +162,7 @@ describe("custom channels (issue #222)", () => {
       callers: [
         "channels/choicesStore.ts",
         "composition.ts",
+        "live/lastChannel.ts",
         "storage/deviceStore.ts",
         "tracks/deviceTrackChoiceStore.ts",
       ],
@@ -184,6 +187,7 @@ describe("custom channels (issue #222)", () => {
         "channels/choicesStore.ts stationbreak.channels.v1.",
         "keystore/blobCodec.ts stationbreak.secret.3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175",
         "libraries/librarySelection.ts stationbreak.libraries.v1",
+        "live/lastChannel.ts stationbreak.lastchannel.v1.",
         "session/deviceIdStore.ts stationbreak.device_id",
         "session/serverSetting.ts stationbreak.server.v1",
         "tracks/deviceTrackChoiceStore.ts stationbreak.tracks.v1.",
