@@ -232,6 +232,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const transport = useRef<LiveTransport | null>(null);
   // The key event type last seen down, so a press while it is still down counts as a repeat.
   const keyDown = useRef<string | null>(null);
+  // Debug builds read it: what the current hold of a flip key was (counts only).
+  const hold = useRef({ downs: 0, steps: 0, otherReleases: 0 });
   // The platform's media controls (remote transport keys, voice) come to the transport too; the gate drops their echo of
   // a remote key this screen already handled (#131).
   const commandGate = useRef(new CommandGate());
@@ -984,7 +986,9 @@ export function LiveScreen(props: LiveScreenProps) {
       if (key === "stepAhead") commandGate.current.keyHandled("ahead", now);
     }
     if (guideOpen) {
-      if (event.eventKeyAction === 1) keyDown.current = null;
+      if (event.eventKeyAction === 1 && keyDown.current === event.eventType) {
+        keyDown.current = null;
+      }
       // Debug builds only: a flip key the open guide took.
       if (key === "flipUp" || key === "flipDown") trace("flip:guide");
       return;
@@ -999,10 +1003,17 @@ export function LiveScreen(props: LiveScreenProps) {
     if (event.eventKeyAction === 1) {
       // The release of a step key settles its steps, and the release of a flip key tunes the channel it reached; every other
       // release does nothing.
-      keyDown.current = null;
+      // Only the release of the key that is down ends its hold: another key's release in between (a platform echo, a second
+      // event stream) must not make the held key's next repeat look like a fresh press.
+      if (keyDown.current === event.eventType) keyDown.current = null;
+      else if (keyDown.current !== null) hold.current.otherReleases += 1;
       if (key === "flipUp" || key === "flipDown") {
-        // Debug builds only: whether the flip key's release reaches the screen (the held flip tunes by it).
+        // Debug builds only: whether the flip key's release reaches the screen (the held flip tunes by it), and what the hold
+        // was: key-down events, steps taken, and releases of other keys in between (whole numbers).
         trace("key:up", key.toLowerCase());
+        trace("key:hold", "downs", hold.current.downs);
+        trace("key:hold", "steps", hold.current.steps);
+        trace("key:hold", "others", hold.current.otherReleases);
         settler.current?.release(now);
       }
       if (
@@ -1043,11 +1054,17 @@ export function LiveScreen(props: LiveScreenProps) {
         }
         // A new press starts the held key's grid; a repeat steps only when the grid says it is due (Fire's HeldFlip), else it
         // only keeps the key's fallback going.
-        if (!repeat) heldFlip.current.press(now);
-        else if (!heldFlip.current.repeatSteps(now)) {
+        if (!repeat) {
+          heldFlip.current.press(now);
+          hold.current = { downs: 1, steps: 0, otherReleases: 0 };
+        } else {
+          hold.current.downs += 1;
+        }
+        if (repeat && !heldFlip.current.repeatSteps(now)) {
           settler.current?.hold(now);
           return;
         }
+        hold.current.steps += 1;
         const current = refreshDays(now);
         const shown = settler.current?.press(
           current,
