@@ -15,6 +15,7 @@ import {
   channelDaysAsync,
   type ChannelDay,
 } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { Pacing, YieldNow } from "@stationbreak/core/src/engine/stepping";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ProgramInfo } from "../guide/guideModel";
@@ -211,15 +212,17 @@ export function planAndBuild(
 }
 
 /**
- * `planAndBuild` with the first day built channel by channel, `yieldNow` awaited between channels, so the JS thread can
- * answer between them (a thread monitor kills the app that does not for several seconds). The same lineup and days as
- * `planAndBuild`. The planner itself still runs in one slice here.
+ * `planAndBuild` with the first day built channel by channel and a pause (`pause`) whenever the time budget is spent, so the
+ * JS thread can answer in between (a thread monitor kills the app that does not for several seconds). The same lineup and
+ * days as `planAndBuild`. `pacing` is the budget and the liveness check (`isLive` false stops the build with
+ * `StepsCancelled`); its clock is `args.clock`. The planner itself still runs in one slice here.
  */
 export async function planAndBuildAsync(
   snapshot: RuleSnapshot,
   names: ReadonlyMap<string, string>,
   args: PlanArgs,
-  yieldNow: () => Promise<void>,
+  pause: YieldNow,
+  pacing: Partial<Pacing> = {},
 ): Promise<Planned> {
   const built = plannedLineup(snapshot, args);
   const daysAt = daysFor(built.lineup, snapshot);
@@ -228,7 +231,8 @@ export async function planAndBuildAsync(
     args.nowMs,
     (cutoffMs) => ({ ...snapshot, cutoffMs }),
     daysOptions,
-    yieldNow,
+    pause,
+    { now: args.clock, ...pacing },
   );
   return assemble(snapshot, names, args, built, daysAt, days, args.clock());
 }

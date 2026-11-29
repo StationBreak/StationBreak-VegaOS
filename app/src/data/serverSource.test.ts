@@ -45,6 +45,81 @@ async function signedIn(fake: FakeJellyfin) {
   return new ServerLineupSource(server, resumed.value, ALL_LIBRARIES);
 }
 
+describe("ServerLineupSource: a load given up while the days are built", () => {
+  // The clock is read twice around the planner, then once when the build starts and once after its first step: the fourth
+  // read is "during the days build, after the first channel".
+  const cancelAtFourthRead = (throws: boolean) => {
+    let reads = 0;
+    let armed = false;
+    let current = true;
+    return {
+      // Counting starts when the load says it is planning.
+      onProgress: (p: LoadProgress) => {
+        if (p.phase === "planning") armed = true;
+      },
+      clock: () => {
+        if (!armed) return 0;
+        reads += 1;
+        if (reads === 4) {
+          current = false;
+          if (throws) throw new Error("synthetic");
+        }
+        return reads * 100;
+      },
+      isCurrent: () => current,
+      reads: () => reads,
+    };
+  };
+
+  it("stops at the next step and answers as a load that was given up", async () => {
+    const source = await signedIn(new FakeJellyfin());
+    const gate = cancelAtFourthRead(false);
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: gate.clock,
+      onProgress: gate.onProgress,
+      isCurrent: gate.isCurrent,
+    });
+    expect(result.kind).toBe("failure");
+    if (result.kind === "failure") expect(result.error.kind).toBe("Unknown");
+  });
+
+  it("what the build throws after the load was given up does not surface over the newer load", async () => {
+    const source = await signedIn(new FakeJellyfin());
+    const gate = cancelAtFourthRead(true);
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: gate.clock,
+      onProgress: gate.onProgress,
+      isCurrent: gate.isCurrent,
+    });
+    expect(result.kind).toBe("failure");
+  });
+
+  it("what it throws while the load is still wanted is not swallowed", async () => {
+    const source = await signedIn(new FakeJellyfin());
+    let reads = 0;
+    let armed = false;
+    await expect(
+      source.load({
+        nowMs: NOW_MS,
+        offsetMinutes: 0,
+        onProgress: (p) => {
+          if (p.phase === "planning") armed = true;
+        },
+        clock: () => {
+          if (!armed) return 0;
+          reads += 1;
+          if (reads === 4) throw new Error("synthetic");
+          return reads * 100;
+        },
+      }),
+    ).rejects.toThrow("synthetic");
+  });
+});
+
 describe("ServerLineupSource", () => {
   it("pages every library into a snapshot, plans and builds today", async () => {
     const fake = new FakeJellyfin();

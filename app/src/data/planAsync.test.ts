@@ -2,9 +2,11 @@ import {
   canonicalId,
   CollectionNames,
 } from "@stationbreak/core/src/model/types";
+import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
 import { planAndBuild, planAndBuildAsync } from "./plan";
+import { stableHash } from "./testing/stableHash";
 import { yieldNow } from "./yieldNow";
 
 // The days build can pause between channels (a thread monitor kills a JS thread that does not answer for seconds), and the
@@ -17,32 +19,138 @@ const ARGS = {
   collectionNames: new CollectionNames(new Map()),
   clock: () => 0,
 };
+const LATER = ARGS.nowMs + 24n * 3_600_000n;
+
+// What the one-slice build gave on main BEFORE the days build was made steppable (captured from that commit, not from this
+// code): a drift of the sync and the async build together cannot pass these.
+const GOLDEN = {
+  300: {
+    lineup: "8b93666748cf59e4:156233",
+    days: "a6dffd57f1c9a7d0:262249",
+    channels: "d00dc82345fbb0e6:1092",
+    later: "f9962300fffdbe3d:262348",
+  },
+  1500: {
+    lineup: "a7f986cb0626f026:156217",
+    days: "6204be8e3bd7b457:948386",
+    channels: "eb648ebf20c84c3d:1219",
+    later: "53561747de67572c:953489",
+  },
+} as const;
+
+/** A clock that moves 100 ms per read: with the default budget every step ends in a pause. */
+const busy = () => {
+  let t = 0;
+  return () => (t += 100);
+};
+
+describe.each([300, 1500] as const)(
+  "planAndBuild on a %i-item library",
+  (n) => {
+    const { snapshot, names } = snapshotOf(new SyntheticLibrary(n));
+    const hashes = (p: ReturnType<typeof planAndBuild>) => ({
+      lineup: stableHash(p.lineup),
+      days: stableHash(p.days),
+      channels: stableHash(p.channels),
+      later: stableHash(p.daysAt(LATER)),
+    });
+
+    it("gives what it gave before the days build was made steppable (golden master of the sync path)", () => {
+      expect(hashes(planAndBuild(snapshot, names, ARGS))).toEqual(GOLDEN[n]);
+    });
+
+    it("the paced build gives the same, and equals the sync build value for value", async () => {
+      const sync = planAndBuild(snapshot, names, ARGS);
+      const paced = await planAndBuildAsync(
+        snapshot,
+        names,
+        ARGS,
+        () => Promise.resolve(),
+        { now: busy() },
+      );
+      expect(hashes(paced)).toEqual(GOLDEN[n]);
+      expect(paced.days).toEqual(sync.days);
+      expect(paced.lineup).toEqual(sync.lineup);
+      expect(paced.channels).toEqual(sync.channels);
+      expect(paced.boundaryMs).toBe(sync.boundaryMs);
+    });
+  },
+);
 
 describe("planAndBuildAsync", () => {
   const { snapshot, names } = snapshotOf(new SyntheticLibrary(1500));
 
-  it("gives the same lineup, days and rows as planAndBuild on the same snapshot and clock", async () => {
-    const sync = planAndBuild(snapshot, names, ARGS);
-    const async = await planAndBuildAsync(snapshot, names, ARGS, () =>
-      Promise.resolve(),
+  it("pauses after each channel's day when the budget is spent at every step", async () => {
+    let pauses = 0;
+    const planned = await planAndBuildAsync(
+      snapshot,
+      names,
+      ARGS,
+      () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+      { now: busy() },
     );
-    expect(async.lineup).toEqual(sync.lineup);
-    expect(async.days).toEqual(sync.days);
-    expect(async.channels).toEqual(sync.channels);
-    expect(async.boundaryMs).toBe(sync.boundaryMs);
-    // And its later days are the same builds.
-    const later = ARGS.nowMs + 24n * 3_600_000n;
-    expect(async.daysAt(later)).toEqual(sync.daysAt(later));
+    expect(planned.days.length).toBeGreaterThan(5);
+    // One pause per channel with a day.
+    expect(pauses).toBe(planned.days.length);
   });
 
-  it("pauses at least once per channel with a day", async () => {
-    let yields = 0;
-    const planned = await planAndBuildAsync(snapshot, names, ARGS, () => {
-      yields += 1;
-      return Promise.resolve();
-    });
-    expect(planned.days.length).toBeGreaterThan(5);
-    expect(yields).toBeGreaterThanOrEqual(planned.days.length);
+  it("does not pause while the budget is not spent", async () => {
+    let pauses = 0;
+    await planAndBuildAsync(
+      snapshot,
+      names,
+      { ...ARGS, clock: () => 0 },
+      () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+    );
+    expect(pauses).toBe(0);
+  });
+
+  it("stops after at most one more step when the load is given up, and throws StepsCancelled", async () => {
+    let live = true;
+    let pauses = 0;
+    const done = planAndBuildAsync(
+      snapshot,
+      names,
+      ARGS,
+      () => {
+        pauses += 1;
+        if (pauses === 2) live = false;
+        return Promise.resolve();
+      },
+      { now: busy(), isLive: () => live },
+    );
+    await expect(done).rejects.toBeInstanceOf(StepsCancelled);
+    expect(pauses).toBe(2);
+  });
+
+  it("is not disturbed by another build, a replan and a later day made while it is paused (nothing shared is mutated)", async () => {
+    const expected = planAndBuild(snapshot, names, ARGS);
+    let others = 0;
+    const planned = await planAndBuildAsync(
+      snapshot,
+      names,
+      ARGS,
+      () => {
+        // A second load, a replan at another time and a later day, in the middle of the first one's pauses.
+        if (others === 0) {
+          planAndBuild(snapshot, names, { ...ARGS, nowMs: LATER });
+          expected.replan([], LATER);
+          expected.daysAt(LATER);
+        }
+        others += 1;
+        return Promise.resolve();
+      },
+      { now: busy() },
+    );
+    expect(others).toBeGreaterThan(0);
+    expect(planned.days).toEqual(expected.days);
+    expect(stableHash(planned.days)).toBe(GOLDEN[1500].days);
   });
 });
 

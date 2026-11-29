@@ -28,6 +28,7 @@ import {
 } from "../lineup";
 import { ratingRank } from "../../../rules/rating";
 import { StarterCatalog } from "../starterCatalog";
+import { StepsCancelled } from "../../stepping";
 
 // The pure day build of the reference's `core:domain` (`LineupDays`, `BuiltInScheduleSource.channelDays`). The reference
 // has no unit test of these on their own that this port can take over (its tests run over a database and a clock), so
@@ -490,53 +491,69 @@ describe("channelDaysAsync", () => {
     leftovers("more-odds", 198),
   );
   const read = (cutoffMs: bigint) => ({ ...library(), cutoffMs });
+  /** A clock that moves 100 ms per read: with the default budget every step ends in a pause. */
+  const busy = () => {
+    let t = 0;
+    return () => (t += 100);
+  };
 
   it("builds exactly the days the sync build does, in the same order", async () => {
     const sync = channelDays(lineup, AT, read, { extrasFromMs: null });
-    const async = await channelDaysAsync(
+    const paced = await channelDaysAsync(
       lineup,
       AT,
       read,
       { extrasFromMs: null },
       () => Promise.resolve(),
+      { now: busy() },
     );
-    expect(async).toEqual(sync);
-    expect(async.map((d) => d.channel.id.value)).toEqual(
+    expect(paced).toEqual(sync);
+    expect(paced.map((d) => d.channel.id.value)).toEqual(
       sync.map((d) => d.channel.id.value),
     );
   });
 
-  it("pauses after each channel's day, at least once per channel on the air, and never before the first", async () => {
+  it("pauses after each channel's day when the budget is spent at every step, and after the first day, not before it", async () => {
     const sync = channelDays(lineup, AT, read, { extrasFromMs: null });
-    let yields = 0;
-    let daysBuiltAtFirstYield = -1;
-    await channelDaysAsync(lineup, AT, read, { extrasFromMs: null }, () => {
-      yields += 1;
-      if (daysBuiltAtFirstYield < 0) daysBuiltAtFirstYield = yields;
-      return Promise.resolve();
-    });
-    // One yield per channel with a day (the later-starting one has an empty day, and counts).
-    expect(yields).toBeGreaterThanOrEqual(sync.length);
-    expect(daysBuiltAtFirstYield).toBe(1);
+    const built: number[] = [];
+    let pauses = 0;
+    await channelDaysAsync(
+      lineup,
+      AT,
+      (cutoffMs) => {
+        built.push(pauses);
+        return read(cutoffMs);
+      },
+      { extrasFromMs: null },
+      () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+      { now: busy() },
+    );
+    // One pause per channel with a day (the later-starting one has an empty day and counts).
+    expect(pauses).toBe(sync.length);
+    // The snapshot is read by the first channel's day, before the first pause.
+    expect(built[0]).toBe(0);
   });
 
-  it("lets other work run between channels: a timer set before the build fires before it ends", async () => {
-    const order: string[] = [];
-    const timer = new Promise<void>((resolve) =>
-      setTimeout(() => {
-        order.push("timer");
-        resolve();
-      }, 0),
-    );
-    const built = channelDaysAsync(
+  it("stops at the next step when the work is given up, and throws StepsCancelled", async () => {
+    let live = true;
+    let pauses = 0;
+    const done = channelDaysAsync(
       lineup,
       AT,
       read,
       { extrasFromMs: null },
-      () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
-    ).then(() => order.push("built"));
-    await Promise.all([timer, built]);
-    expect(order).toEqual(["timer", "built"]);
+      () => {
+        pauses += 1;
+        live = false;
+        return Promise.resolve();
+      },
+      { now: busy(), isLive: () => live },
+    );
+    await expect(done).rejects.toBeInstanceOf(StepsCancelled);
+    expect(pauses).toBe(1);
   });
 
   it("a build that throws rejects, and the sync build throws the same", async () => {
@@ -547,8 +564,13 @@ describe("channelDaysAsync", () => {
       "synthetic",
     );
     await expect(
-      channelDaysAsync(lineup, AT, boom, { extrasFromMs: null }, () =>
-        Promise.resolve(),
+      channelDaysAsync(
+        lineup,
+        AT,
+        boom,
+        { extrasFromMs: null },
+        () => Promise.resolve(),
+        { now: busy() },
       ),
     ).rejects.toThrow("synthetic");
   });

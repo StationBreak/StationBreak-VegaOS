@@ -75,6 +75,13 @@ import {
   type Recipe,
   type StarterCatalogView,
 } from "./recipe";
+import {
+  runAsync,
+  runSync,
+  type Pacing,
+  type Steps,
+  type YieldNow,
+} from "../stepping";
 import { RecipeResolver } from "./recipeResolver";
 import { StarterCatalog } from "./starterCatalog";
 
@@ -145,38 +152,45 @@ export function channelDays(
   readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
   options: ChannelDaysOptions,
 ): readonly ChannelDay[] {
-  const catalog = options.catalog ?? StarterCatalog;
-  const days = new LineupDays(catalog);
-  const scheduled = days.scheduled(lineup, atMs, options.extrasFromMs);
-  return new Build(
-    catalog,
-    lineup,
-    readSnapshot,
-    options.libraries ?? null,
-  ).days(scheduled);
+  const { build, scheduled } = prepare(lineup, atMs, readSnapshot, options);
+  return build.days(scheduled);
 }
 
 /**
- * `channelDays`, with `yieldNow` awaited after each channel's day is built, so a caller on a thread that must stay responsive
- * (the app's JS thread: a thread monitor kills it if it does not answer for seconds) can let timers and input run in between.
- * The same algorithm as `channelDays` (one generator drives both) and the same days, in the same order.
+ * `channelDays`, paced for a caller on a thread that must stay responsive (the app's JS thread: a thread monitor kills it if
+ * it does not answer for seconds): the work pauses (`pause`) whenever `pacing.budgetMs` has been spent, and stops with
+ * `StepsCancelled` when `pacing.isLive` turns false. The same algorithm as `channelDays` (one generator drives both) and the
+ * same days, in the same order.
  */
-export async function channelDaysAsync(
+export function channelDaysAsync(
   lineup: Lineup,
   atMs: bigint,
   readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
   options: ChannelDaysOptions,
-  yieldNow: () => Promise<void>,
+  pause: YieldNow,
+  pacing: Pacing,
 ): Promise<readonly ChannelDay[]> {
+  const { build, scheduled } = prepare(lineup, atMs, readSnapshot, options);
+  return build.daysAsync(scheduled, pause, pacing);
+}
+
+// The lineup's channels scheduled at `atMs`, and the build that makes their days: the setup both entry points share.
+function prepare(
+  lineup: Lineup,
+  atMs: bigint,
+  readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
+  options: ChannelDaysOptions,
+): { build: Build; scheduled: readonly Scheduled[] } {
   const catalog = options.catalog ?? StarterCatalog;
-  const days = new LineupDays(catalog);
-  const scheduled = days.scheduled(lineup, atMs, options.extrasFromMs);
-  return new Build(
-    catalog,
+  const scheduled = new LineupDays(catalog).scheduled(
     lineup,
-    readSnapshot,
-    options.libraries ?? null,
-  ).daysAsync(scheduled, yieldNow);
+    atMs,
+    options.extrasFromMs,
+  );
+  return {
+    build: new Build(catalog, lineup, readSnapshot, options.libraries ?? null),
+    scheduled,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -784,33 +798,23 @@ class Build {
   }
 
   days(scheduled: readonly Scheduled[]): ChannelDay[] {
-    const steps = this.daysSteps(scheduled);
-    for (;;) {
-      const next = steps.next();
-      if (next.done === true) return next.value;
-    }
+    return runSync(this.daysSteps(scheduled));
   }
 
-  /** The same days, as `days`, with a pause after each channel's day: for a caller that must not hold its thread (async). */
-  async daysAsync(
+  /** The same days, as `days`, paced for a caller that must not hold its thread (see `runAsync`). */
+  daysAsync(
     scheduled: readonly Scheduled[],
-    yieldNow: () => Promise<void>,
+    pause: YieldNow,
+    pacing: Pacing,
   ): Promise<ChannelDay[]> {
-    const steps = this.daysSteps(scheduled);
-    for (;;) {
-      const next = steps.next();
-      if (next.done === true) return next.value;
-      await yieldNow();
-    }
+    return runAsync(this.daysSteps(scheduled), pause, pacing);
   }
 
   /**
    * The one algorithm behind `days` and `daysAsync`: it yields once after each channel's day is built (a ruled channel's, a
    * leftovers channel's), and returns the days in `scheduled`'s order. Driving it to the end gives the same days either way.
    */
-  private *daysSteps(
-    scheduled: readonly Scheduled[],
-  ): Generator<void, ChannelDay[]> {
+  private *daysSteps(scheduled: readonly Scheduled[]): Steps<ChannelDay[]> {
     const ruled = new Map<Scheduled, ChannelDay>();
     for (const s of scheduled.filter(
       (x) => x.channel.source.kind !== "leftovers",

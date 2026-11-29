@@ -27,6 +27,7 @@ import {
 } from "../libraries/librarySelection";
 import { planAndBuildAsync } from "./plan";
 import { yieldNow } from "./yieldNow";
+import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import {
   buildSnapshot,
   plannerId,
@@ -337,23 +338,30 @@ export class ServerLineupSource implements LineupSource {
     await paint();
     if (!live()) return CANCELLED;
     // The days are built channel by channel with a pause between them, so the JS thread answers while a big library plans.
-    const planned = await planAndBuildAsync(
-      built.snapshot,
-      built.names,
-      {
-        choices,
-        server: serverId,
-        user: userId,
-        nowMs: args.nowMs,
-        offsetMinutes: args.offsetMinutes,
-        collectionNames: built.collectionNames,
-        // The pass failed: do not hold the first lineup back for one that is not coming.
-        withoutCollections: !built.snapshot.collectionsSynced,
-        clock: args.clock,
-      },
-      yieldNow,
-    );
-    // The load was given up while the days were being built.
+    // A load given up meanwhile stops at its next step, and nothing it throws then reaches a newer load.
+    let planned: Awaited<ReturnType<typeof planAndBuildAsync>>;
+    try {
+      planned = await planAndBuildAsync(
+        built.snapshot,
+        built.names,
+        {
+          choices,
+          server: serverId,
+          user: userId,
+          nowMs: args.nowMs,
+          offsetMinutes: args.offsetMinutes,
+          collectionNames: built.collectionNames,
+          // The pass failed: do not hold the first lineup back for one that is not coming.
+          withoutCollections: !built.snapshot.collectionsSynced,
+          clock: args.clock,
+        },
+        yieldNow,
+        { isLive: live },
+      );
+    } catch (e) {
+      if (e instanceof StepsCancelled || !live()) return CANCELLED;
+      throw e;
+    }
     if (!live()) return CANCELLED;
     return ok({
       librarySize: built.fetched,
