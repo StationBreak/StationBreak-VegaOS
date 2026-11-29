@@ -1846,7 +1846,7 @@ describe("the time marks (debug trace: server and tunnel time apart from the app
     ]);
   });
 
-  it("the stream's first playlist and first segment are timed, and no other request", async () => {
+  it("every playlist is timed, the first as the master and the rest as media, and the first three segments, in order; no other request", async () => {
     const source = timed({ info: 1, playlist: 40, segment: 90 });
     const out = await marks(async () => {
       const target = await source.describe(ITEM, 0);
@@ -1854,16 +1854,23 @@ describe("the time marks (debug trace: server and tunnel time apart from the app
       const playlist = { headers: {}, playlist: true };
       await target.fetch(`${ORIGIN}/a.m3u8`, playlist);
       await target.fetch(`${ORIGIN}/b.m3u8`, playlist);
-      await target.fetch(`${ORIGIN}/s1.mp4`, { headers: {} });
-      await target.fetch(`${ORIGIN}/s2.mp4`, { headers: {} });
+      await target.fetch(`${ORIGIN}/c.m3u8`, playlist);
+      for (let i = 1; i <= 5; i++) {
+        await target.fetch(`${ORIGIN}/s${i}.mp4`, { headers: {} });
+      }
+      await target.fetch(`${ORIGIN}/x.vtt`, { headers: {}, subtitle: true });
     });
     expect(out.filter((l) => l.includes("feed:ms"))).toEqual([
-      "[sb-debug] feed:ms kind=playlist n=40",
-      "[sb-debug] feed:ms kind=segment n=90",
+      "[sb-debug] feed:ms kind=master n=40",
+      "[sb-debug] feed:ms kind=media n=40",
+      "[sb-debug] feed:ms kind=media n=40",
+      "[sb-debug] feed:ms kind=seg1 n=90",
+      "[sb-debug] feed:ms kind=seg2 n=90",
+      "[sb-debug] feed:ms kind=seg3 n=90",
     ]);
   });
 
-  it("each stream is timed afresh, and a failed first request is timed too", async () => {
+  it("each stream is timed afresh, and a first request that failed or threw is timed too", async () => {
     const source = timed({ info: 1, playlist: 7, segment: 9 });
     const out = await marks(async () => {
       for (let i = 0; i < 2; i++) {
@@ -1873,27 +1880,37 @@ describe("the time marks (debug trace: server and tunnel time apart from the app
       }
     });
     expect(out.filter((l) => l.includes("feed:ms"))).toEqual([
-      "[sb-debug] feed:ms kind=playlist n=7",
-      "[sb-debug] feed:ms kind=playlist n=7",
+      "[sb-debug] feed:ms kind=master n=7",
+      "[sb-debug] feed:ms kind=master n=7",
     ]);
-    let t = 0;
-    const failing = stubMedia({
-      authorizedBytes: () => {
-        t += 33;
-        return Promise.resolve(
-          failure({ kind: "ServerError", causes: [] } as MediaServerError),
-        );
-      },
-    }).media;
-    const failedOut = await marks(async () => {
-      const f = await fetcherOf(failing, () => SESSION, { now: () => t });
-      await expect(
-        f(`${ORIGIN}/a.m3u8`, { headers: {}, playlist: true }),
-      ).rejects.toThrow();
-    });
-    expect(failedOut.filter((l) => l.includes("feed:ms"))).toEqual([
-      "[sb-debug] feed:ms kind=playlist n=33",
-    ]);
+    for (const [how, answer] of [
+      [
+        "failed",
+        () =>
+          Promise.resolve(
+            failure({ kind: "ServerError", causes: [] } as MediaServerError),
+          ),
+      ],
+      ["threw", () => Promise.reject(new Error("synthetic"))],
+    ] as const) {
+      let t = 0;
+      const media = stubMedia({
+        authorizedBytes: () => {
+          t += 33;
+          return answer();
+        },
+      }).media;
+      const failedOut = await marks(async () => {
+        const f = await fetcherOf(media, () => SESSION, { now: () => t });
+        await expect(
+          f(`${ORIGIN}/a.m3u8`, { headers: {}, playlist: true }),
+        ).rejects.toThrow();
+      });
+      expect([how, failedOut.filter((l) => l.includes("feed:ms"))]).toEqual([
+        how,
+        ["[sb-debug] feed:ms kind=master n=33"],
+      ]);
+    }
   });
 
   it("prints only fixed words and whole numbers: no address, no id, no url", async () => {

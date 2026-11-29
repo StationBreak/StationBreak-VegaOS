@@ -28,8 +28,10 @@ const REVIEWED: Record<string, string> = {
     "fixed words and a whole number of ms (the server's answer to the playback request)",
   '"tune:ms", "describe", Math.round(this.now() - began)':
     "fixed words and a whole number of ms (the whole describe)",
-  '"feed:ms", kind, Math.round(this.now() - askedAt)':
-    "a fixed word (playlist or segment) and a whole number of ms",
+  '"feed:ms", mark, Math.round(this.now() - askedAt)':
+    "a fixed word (master, media, seg1 to seg3) and a whole number of ms",
+  '"play:summary", "offset", Math.round(target.startOffsetMs)':
+    "a fixed word and the start offset in whole ms",
   '"play:reuserefused", refusal': "one of four fixed words",
   '"play:initfailed", errorClass(e)': "an error's class name",
   '"play:initialized"': "a fixed word",

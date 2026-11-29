@@ -556,6 +556,8 @@ export class PlayerController<P extends PlayerLike> {
         // Fixed words and whole numbers: how the stream reaches the screen and the ms from play() to here; whether the
         // `playing` handler has run (1) or not (0); whether the first-play timer is still pending (1) or not (0).
         trace("play:summary", target.route, Date.now() - playCalledAt);
+        // The start offset in whole ms, as `play:load` says it, so a picture time can be set against it.
+        trace("play:summary", "offset", Math.round(target.startOffsetMs));
         trace("play:summary", "playing", playing ? 1 : 0);
         trace("play:summary", "timer", this.playTimeout !== null ? 1 : 0);
       }
