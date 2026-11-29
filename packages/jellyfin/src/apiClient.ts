@@ -629,22 +629,23 @@ export class ApiClient {
       // A provider or transport that throws: its message could hold a URL or a value, so none is kept.
       return failed({ kind: "Unknown", causes: [] });
     }
-    switch (answer.kind) {
-      case "failure":
-        return failed(mapTransportFailure(answer.why));
-      case "tooLarge":
-        return failed({ kind: "ServerError", causes: [] });
-      case "response":
-        if (
-          (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) ||
-          this.answeredElsewhere(url, answer)
-        ) {
-          return failed({ kind: "Redirected", causes: [] });
-        }
-        if (answer.status < 200 || answer.status > 299) {
-          return failed(fromStatus(answer.status, token !== null));
-        }
-        return ok(answer.body);
+    if (answer.kind === "failure") {
+      return failed(mapTransportFailure(answer.why));
     }
+    // The redirect, origin and status checks come first, whatever the size: with no reader a transport reports "too large"
+    // whenever the declared length is past the cap, and a server chooses that, so a refusal or an answer from another origin
+    // must not hide behind it (the contract on `answeredElsewhere`: checked on every token call).
+    if (
+      (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) ||
+      this.answeredElsewhere(url, answer)
+    ) {
+      return failed({ kind: "Redirected", causes: [] });
+    }
+    if (answer.status < 200 || answer.status > 299) {
+      return failed(fromStatus(answer.status, token !== null));
+    }
+    return answer.kind === "tooLarge"
+      ? failed({ kind: "ServerError", causes: [] })
+      : ok(answer.body);
   }
 }

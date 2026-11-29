@@ -62,7 +62,7 @@ class Recording implements RawTransport {
       : this.answer;
     const finalUrl = this.finalUrlOf(request.url);
     return Promise.resolve(
-      answer.kind === "response" && finalUrl !== undefined
+      answer.kind !== "failure" && finalUrl !== undefined
         ? { ...answer, finalUrl }
         : answer,
     );
@@ -391,6 +391,87 @@ describe("Redirected", () => {
     const result = await api.sendAuthorized(s, deleteEndpoint("Videos/x"));
     expect(kindOf(result)).toBe("Redirected");
     expect(t.requests.filter((r) => r.method === "DELETE").length).toBe(1);
+  });
+});
+
+// With no reader, a transport reports "too large" whenever the declared length is past the cap, and a server chooses that. The
+// redirect, origin and status checks still come first, as for any answer: a refusal or an answer from another origin must
+// be seen on a token call (the binding forgotten), whatever the size.
+describe("an over-size answer to a call still gets the redirect, origin and status checks", () => {
+  const big = (status: number): RawResponse => ({ kind: "tooLarge", status });
+
+  test.each([
+    [401, "SessionExpired"],
+    [403, "HttpForbidden"],
+    [404, "NotFound"],
+  ] as const)("a token call's %i is %s", async (status, kind) => {
+    const t = new Recording(undefined, true);
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    t.answer = big(status);
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe(kind);
+    // An expired session forgets the binding; a refusal of the item does not.
+    expect(api.isCleared(s)).toBe(kind !== "SessionExpired");
+  });
+
+  test("a call with no token: a 401 is HttpUnauthorized", async () => {
+    const t = new Recording(undefined, true);
+    const { api } = client(t);
+    t.answer = big(401);
+    expect(await run(api, NONE)).toBe("HttpUnauthorized");
+  });
+
+  test.each([301, 302, 303, 307, 308])(
+    "a %i is Redirected and the binding is forgotten",
+    async (status) => {
+      const t = new Recording(undefined, true);
+      const { api } = client(t);
+      const s = session();
+      api.remember(s);
+      t.answer = big(status);
+      expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe(
+        "Redirected",
+      );
+      expect(api.isCleared(s)).toBe(false);
+    },
+  );
+
+  test("a 200 that ended on another origin is Redirected and the binding is forgotten", async () => {
+    const t = new Recording(undefined, true);
+    t.finalUrlOf = () => "https://evil.example/Users/Me";
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    t.answer = big(200);
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("Redirected");
+    expect(api.isCleared(s)).toBe(false);
+  });
+
+  test("a 200 with no believable final URL is Redirected on a following transport", async () => {
+    const t = new Recording(undefined, true);
+    t.finalUrlOf = () => null;
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    t.answer = big(200);
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("Redirected");
+  });
+
+  test("a 200 or a 5xx past the cap is a ServerError and the binding is kept", async () => {
+    const t = new Recording(undefined, true);
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    for (const status of [200, 500]) {
+      t.answer = big(status);
+      const result = await api.sendAuthorized(s, AUTH_HEADER);
+      expect(kindOf(result)).toBe("ServerError");
+      expect(result.kind === "failure" ? result.error.causes : null).toEqual(
+        [],
+      );
+    }
+    expect(api.isCleared(s)).toBe(true);
   });
 });
 
