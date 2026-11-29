@@ -120,6 +120,10 @@ const REVIEWED: Record<string, string> = {
   '"back:handler", "registered"': "fixed words",
   '"back:handler", "removed"': "fixed words",
   '"guide:open", "requested"': "fixed words",
+  '"step:slow", label, Math.round(ms)':
+    "fixed words (a step label) and a whole number of ms",
+  '"step:max", maxLabel, Math.round(maxMs)':
+    "fixed words (a step label) and a whole number of ms",
   '"guide:nextday", "start"': "fixed words",
   '"guide:nextday", "forced"': "fixed words",
   '"guide:nextday", "ignored-disabled"': "fixed words",

@@ -7,6 +7,7 @@ import {
   runSync,
   StepsCancelled,
   YIELD_BUDGET_MS,
+  type StepObserver,
   type Steps,
 } from "../stepping";
 
@@ -260,5 +261,121 @@ describe("runAsync", () => {
     await expect(
       runAsync(boom(), { pause: noPause, now: clock(100) }),
     ).rejects.toThrow("synthetic");
+  });
+});
+
+describe("the step observer (debug evidence of which step is long)", () => {
+  /** A clock the test moves: reading it gives the time, and a step is given the length the test says. */
+  function timed(lengths: readonly number[]) {
+    let t = 0;
+    let next = 0;
+    function* work(): Steps<number> {
+      for (const length of lengths) {
+        t += length;
+        next += 1;
+        yield `label${next}`;
+      }
+      t += 5;
+      return next;
+    }
+    return { now: () => t, work };
+  }
+
+  function recorder() {
+    const steps: [string, number][] = [];
+    let ended = 0;
+    const observer: StepObserver = {
+      step: (label, ms) => steps.push([label, ms]),
+      end: () => {
+        ended += 1;
+      },
+    };
+    return { steps, ended: () => ended, observe: () => observer };
+  }
+
+  it("tells the observer each step's label (the one it yielded) and length, the last step as `end`, and ends it once", async () => {
+    const { now, work } = timed([10, 700, 30]);
+    const r = recorder();
+    await runAsync(work(), {
+      pause: () => Promise.resolve(),
+      now,
+      observe: r.observe,
+    });
+    expect(r.steps).toEqual([
+      ["label1", 10],
+      ["label2", 700],
+      ["label3", 30],
+      ["end", 5],
+    ]);
+    expect(r.ended()).toBe(1);
+  });
+
+  it("a step that yields nothing is `step`", async () => {
+    function* plain(): Steps<number> {
+      yield;
+      return 1;
+    }
+    const r = recorder();
+    let t = 0;
+    await runAsync(plain(), {
+      pause: () => Promise.resolve(),
+      now: () => (t += 1),
+      observe: r.observe,
+    });
+    expect(r.steps[0][0]).toBe("step");
+  });
+
+  it("ends the observer when the work is cancelled or throws, too", async () => {
+    const cancelled = recorder();
+    await expect(
+      runAsync(timed([1, 1, 1]).work(), {
+        pause: () => Promise.resolve(),
+        now: () => 0,
+        isLive: () => false,
+        observe: cancelled.observe,
+      }),
+    ).rejects.toBeInstanceOf(StepsCancelled);
+    expect(cancelled.ended()).toBe(1);
+    function* boom(): Steps<number> {
+      yield "x";
+      throw new Error("synthetic");
+    }
+    const thrown = recorder();
+    await expect(
+      runAsync(boom(), {
+        pause: () => Promise.resolve(),
+        now: () => 0,
+        observe: thrown.observe,
+      }),
+    ).rejects.toThrow("synthetic");
+    expect(thrown.ended()).toBe(1);
+  });
+
+  it("is evidence only: an observer that throws changes nothing about the run", async () => {
+    const result = await runAsync(timed([1, 2]).work(), {
+      pause: () => Promise.resolve(),
+      now: () => 0,
+      observe: () => ({
+        step: () => {
+          throw new Error("observer");
+        },
+        end: () => {
+          throw new Error("observer");
+        },
+      }),
+    });
+    expect(result).toBe(2);
+  });
+
+  it("no observer: the clock is read no more than before (twice a step at most, for the budget)", async () => {
+    let reads = 0;
+    await runAsync(timed([1, 1, 1]).work(), {
+      pause: () => Promise.resolve(),
+      now: () => {
+        reads += 1;
+        return 0;
+      },
+    });
+    expect(reads).toBeLessThanOrEqual(1 + 2 * 3);
   });
 });

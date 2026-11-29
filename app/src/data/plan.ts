@@ -22,6 +22,7 @@ import {
   type StepOptions,
 } from "@stationbreak/core/src/engine/stepping";
 import { pacingNow } from "./pacingClock";
+import { debugStepObserver } from "./stepTrace";
 import { yieldNow } from "./yieldNow";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
@@ -322,6 +323,7 @@ function stepOptionsOf(pacing: Partial<StepOptions>): StepOptions {
     now: pacing.now ?? pacingNow,
     budgetMs: pacing.budgetMs,
     isLive: pacing.isLive,
+    observe: pacing.observe ?? (__DEV__ ? debugStepObserver : undefined),
   };
 }
 

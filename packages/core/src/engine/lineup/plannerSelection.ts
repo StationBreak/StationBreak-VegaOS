@@ -244,7 +244,7 @@ function* firstChoiceSteps(
         p.household,
       ),
     );
-    yield;
+    yield "pool";
   }
   const selected = yield* Selection.selectSteps(p.snapshot, candidates, {
     room: LineupDefaults.PLANNER_PICKS,
