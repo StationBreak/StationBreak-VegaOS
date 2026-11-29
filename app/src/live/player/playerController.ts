@@ -106,6 +106,22 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * time for the platform to finish freeing it (#124). Optional; 0 when absent.
    */
   readonly releaseSettleMs?: number;
+  /**
+   * The kill switch of the fallback's player reuse (`dropEngine`, `start` with `keepPlayer`). False: both do what `stop` and
+   * `start(target)` do, the full release and a new player every tune, as before the reuse existed. Optional; true when absent.
+   */
+  readonly reusePlayer?: boolean;
+}
+
+/** How `start` begins the tune. */
+export interface StartOptions {
+  /**
+   * Keep the current player, with its surface and captions, and replace only its engine (the fallback of a failed copy,
+   * after `dropEngine`). It is a request: a player that is gone, was never initialized, or has reported an error (its
+   * element or its `play()`) is released in full and a new one made, and `reusePlayer: false` refuses it. Once per tune is
+   * the caller's rule (`FallbackPolicy.take`): the controller keeps no count.
+   */
+  readonly keepPlayer?: boolean;
 }
 
 type HlsTarget = Extract<PlaybackTarget, { kind: "hlsMse" }>;
@@ -120,6 +136,10 @@ export class PlayerController<P extends PlayerLike> {
 
   // Where the current tune's load started, in milliseconds: the player reports a position before it is there.
   private startMs = 0;
+
+  // Whether the current player has reported an error (its element's error event, or a `play()` that threw): such a player is
+  // never kept for a second stream.
+  private playerFailed = false;
 
   // Whether the current player has finished `initialize()`. Its surface handle is only given after that, as on Vega.
   private initialised = false;
@@ -152,17 +172,18 @@ export class PlayerController<P extends PlayerLike> {
 
   constructor(private readonly deps: PlayerControllerDeps<P>) {}
 
-  /**
-   * Plays `target`, replacing whatever plays now. `reuse` (the fallback of a failed copy, after `dropEngine`): the current
-   * player, if it is still initialized, keeps its surface and captions and plays the new stream; only its engine is replaced.
-   * Without one, or without `reuse`, the player is released in full and a new one is made (#124).
-   */
-  start(target: HlsTarget, reuse = false): void {
+  /** Plays `target`, replacing whatever plays now: the player is released in full and a new one made (#124), unless `options` keep it. */
+  start(target: HlsTarget, options: StartOptions = {}): void {
     const run = ++this.generation;
     this.interrupt();
     this.job = this.job
-      .then(() => (reuse ? this.releaseEngine() : this.release()))
-      .then(() => this.play(run, target, reuse))
+      .then(async () => {
+        // Decided when the turn comes, not when asked: the player may have failed or gone meanwhile.
+        const keep = options.keepPlayer === true && this.reusable();
+        await (keep ? this.releaseEngine() : this.release());
+        return keep;
+      })
+      .then((keep) => this.play(run, target, keep))
       .catch((e: unknown) => {
         // Anything a tune throws (the platform, the engine's setup) ends that tune, reported once, and never the chain:
         // a rejected chain would skip every later release and leave the player playing.
@@ -172,19 +193,20 @@ export class PlayerController<P extends PlayerLike> {
   }
 
   /**
-   * Gives up the current tune but keeps its player: the engine is destroyed (now, in the job chain), the tune's listeners
-   * are taken back, and the player stays initialized with its surface, for `start(target, true)`. The caller can ask for the
-   * next stream meanwhile, so the teardown and that request overlap. A `start` or `stop` after it releases the player in
-   * full, as ever.
+   * Gives up the current tune, for a fallback that follows: the engine is destroyed (now, in the job chain) and the tune's
+   * listeners are taken back, and the player stays initialized with its surface, for `start(target, { keepPlayer: true })`.
+   * The caller asks for the next stream meanwhile, so the teardown and that request overlap. Until that `start`, the player
+   * has no engine and `resume` does nothing. Whether the player is kept is decided by that `start`; a `stop`, or a `start`
+   * without `keepPlayer`, releases it in full. With `reusePlayer: false` this is `stop`.
    */
   dropEngine(): void {
+    if (this.deps.reusePlayer === false) {
+      this.stop();
+      return;
+    }
     this.generation++;
     this.interrupt();
-    this.job = this.job
-      .then(() => this.releaseEngine())
-      .catch(() => {
-        // `releaseEngine` ignores what the platform says; nothing to report, and the chain must go on.
-      });
+    this.job = this.job.then(() => this.releaseEngine());
   }
 
   /** Stops the tune and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
@@ -246,10 +268,13 @@ export class PlayerController<P extends PlayerLike> {
     }
   }
 
-  /** Plays the current player on, if there is one. Errors are ignored, including a promise the platform rejects. */
+  /**
+   * Plays the current player on, if there is one and it has an engine (between `dropEngine` and the next stream it has none,
+   * and playing it would only start a player with nothing loaded). Errors are ignored, including a promise the platform rejects.
+   */
   resume(): void {
     const player = this.current;
-    if (player === null) return;
+    if (player === null || this.engine === null) return;
     try {
       const played: unknown = player.play();
       if (played instanceof Promise) void played.catch(() => undefined);
@@ -321,15 +346,21 @@ export class PlayerController<P extends PlayerLike> {
     this.playTimeout = null;
   }
 
-  /** Lets go of the current tune's engine and listeners and keeps the player, its surface and its captions. */
-  private async releaseEngine(): Promise<void> {
-    const player = this.current;
-    if (player === null) return;
-    const engine = this.engine;
-    this.engine = null;
-    this.clearTuneTimers();
-    this.removeTuneListeners(player);
-    this.placed = false;
+  /** Whether `start` may keep the current player for the next stream (see `StartOptions.keepPlayer`). */
+  private reusable(): boolean {
+    return (
+      this.deps.reusePlayer !== false &&
+      this.current !== null &&
+      this.initialised &&
+      !this.playerFailed
+    );
+  }
+
+  /** Pauses `player` and destroys its `engine`, whatever either says (the end of both releases). */
+  private async stopEngine(
+    player: P,
+    engine: StreamEngine | null,
+  ): Promise<void> {
     try {
       player.pause();
     } catch {
@@ -342,6 +373,18 @@ export class PlayerController<P extends PlayerLike> {
         // The engine is being dropped either way; its message is not kept.
       }
     }
+  }
+
+  /** Lets go of the current tune's engine and listeners and keeps the player, its surface and its captions. */
+  private async releaseEngine(): Promise<void> {
+    const player = this.current;
+    if (player === null) return;
+    const engine = this.engine;
+    this.engine = null;
+    this.clearTuneTimers();
+    this.removeTuneListeners(player);
+    this.placed = false;
+    await this.stopEngine(player, engine);
   }
 
   /**
@@ -361,18 +404,7 @@ export class PlayerController<P extends PlayerLike> {
     this.surface.release(player);
     this.initialised = false;
     this.placed = false;
-    try {
-      player.pause();
-    } catch {
-      // Already gone: nothing to do.
-    }
-    if (engine !== null) {
-      try {
-        await engine.destroy();
-      } catch {
-        // The engine is being dropped either way; its message is not kept.
-      }
-    }
+    await this.stopEngine(player, engine);
     try {
       await player.deinitialize();
     } catch {
@@ -389,6 +421,7 @@ export class PlayerController<P extends PlayerLike> {
     this.current = player;
     this.placed = false;
     this.initialised = false;
+    this.playerFailed = false;
     trace("play:create");
     try {
       await player.initialize();
@@ -418,11 +451,11 @@ export class PlayerController<P extends PlayerLike> {
   private async play(
     run: number,
     target: HlsTarget,
-    reuse: boolean,
+    keep: boolean,
   ): Promise<void> {
     const stale = (): boolean => this.generation !== run;
     if (stale()) return;
-    const kept = reuse && this.initialised ? this.current : null;
+    const kept = keep ? this.current : null;
     const player = kept ?? (await this.openPlayer(stale));
     if (player === null) return;
     if (kept !== null) trace("play:reuse");
@@ -436,6 +469,7 @@ export class PlayerController<P extends PlayerLike> {
         undefined,
         typeof code === "number" ? code : undefined,
       );
+      this.playerFailed = true;
       if (!stale()) this.deps.onError("player");
     };
     player.addEventListener("error", onPlayerError);
@@ -598,6 +632,7 @@ export class PlayerController<P extends PlayerLike> {
       if (played instanceof Promise) void played.catch(() => undefined);
     } catch (e) {
       trace("play:playthrew", errorClass(e));
+      this.playerFailed = true;
       if (!stale()) this.deps.onError("player");
     }
   }

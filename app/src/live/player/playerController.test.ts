@@ -134,6 +134,8 @@ function setup(
     playTimeoutMs?: number;
     /** The screen's `onPlaying` throws, as a UI handler could. */
     playingThrows?: boolean;
+    releaseSettleMs?: number;
+    reusePlayer?: boolean;
   } = {},
 ) {
   const log: Log = [];
@@ -193,6 +195,8 @@ function setup(
       misses += 1;
     },
     playTimeoutMs: options.playTimeoutMs,
+    releaseSettleMs: options.releaseSettleMs,
+    reusePlayer: options.reusePlayer,
   });
   const target = (startOffsetMs = 0): Target => ({
     kind: "hlsMse",
@@ -253,7 +257,7 @@ describe("PlayerController: the fallback reuses the player", () => {
     const t = await firstTune();
     const listeners = t.players[0].listenerCount();
     t.controller.dropEngine();
-    t.controller.start(t.target(7000), true);
+    t.controller.start(t.target(7000), { keepPlayer: true });
     await settle();
     expect(t.players).toHaveLength(1);
     expect(t.log.filter((l) => l === "p1.initialize")).toHaveLength(1);
@@ -280,7 +284,7 @@ describe("PlayerController: the fallback reuses the player", () => {
   it("never lets the player go to the screen as null in between", async () => {
     const t = await firstTune();
     t.controller.dropEngine();
-    t.controller.start(t.target(0), true);
+    t.controller.start(t.target(0), { keepPlayer: true });
     await settle();
     expect(t.drawn).toEqual([t.players[0]]);
   });
@@ -292,7 +296,7 @@ describe("PlayerController: the fallback reuses the player", () => {
     await settle();
     expect(t.log).toContain("e1.destroy");
     // The next tune (its describe answered) waits for the teardown, and loads when it is done.
-    t.controller.start(t.target(0), true);
+    t.controller.start(t.target(0), { keepPlayer: true });
     await settle();
     expect(t.engines).toHaveLength(1);
     release();
@@ -304,7 +308,7 @@ describe("PlayerController: the fallback reuses the player", () => {
     const t = await firstTune();
     const release = t.holdDestroy();
     t.controller.dropEngine();
-    t.controller.start(t.target(0), true);
+    t.controller.start(t.target(0), { keepPlayer: true });
     const stopped = t.controller.stop();
     release();
     await stopped;
@@ -328,9 +332,118 @@ describe("PlayerController: the fallback reuses the player", () => {
     expect(t.log).toContain("p2.setSurface h1");
   });
 
+  it("the player is not kept once it reported an error: a new one is made and the old one released in full", async () => {
+    const t = await firstTune();
+    t.players[0].emit("error");
+    expect(t.errors).toEqual(["player"]);
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p1.deinitialize");
+    expect(t.log).toContain("p2.setSurface h1");
+  });
+
+  it("the player is not kept once its play() threw", async () => {
+    const spy = jest
+      .spyOn(FakePlayer.prototype, "play")
+      .mockImplementation(() => {
+        throw new Error("synthetic");
+      });
+    try {
+      const t = setup();
+      t.controller.start(t.target(0));
+      await settle();
+      expect(t.errors).toEqual(["player"]);
+      spy.mockRestore();
+      t.controller.dropEngine();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      expect(t.players).toHaveLength(2);
+      expect(t.log).toContain("p1.deinitialize");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("with reusePlayer false, dropEngine is a stop and keepPlayer is refused: the full release and a new player", async () => {
+    const t = setup({ reusePlayer: false });
+    t.controller.attachSurface("h1");
+    t.controller.start(t.target(0));
+    await settle();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p1.deinitialize");
+    expect(t.log).toContain("p1.clearSurface h1");
+    expect(t.drawn).toContain(null);
+  });
+
+  it("the settle wait follows a full release only, not a reuse", async () => {
+    const reused = setup({ releaseSettleMs: 500 });
+    reused.controller.start(reused.target(0));
+    await settle();
+    reused.controller.dropEngine();
+    reused.controller.start(reused.target(0), { keepPlayer: true });
+    await settle();
+    expect(reused.sleeps).toEqual([]);
+    const full = setup({ releaseSettleMs: 500 });
+    full.controller.start(full.target(0));
+    await settle();
+    full.controller.start(full.target(0));
+    await settle();
+    expect(full.sleeps).toEqual([500]);
+  });
+
+  it("resume in the gap, between dropEngine and the next stream, does not play the engine-less player", async () => {
+    const t = await firstTune();
+    const plays = t.players[0].plays;
+    t.controller.dropEngine();
+    await settle();
+    t.controller.resume();
+    expect(t.players[0].plays).toBe(plays);
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    t.controller.resume();
+    expect(t.players[0].plays).toBeGreaterThan(plays);
+  });
+
+  it("dropEngine while the first load is still in flight (a copy that failed during it): that load ends, nothing is reported, the next stream plays on the same player", async () => {
+    const t = setup();
+    const releaseLoad = t.holdLoad();
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.log).toContain("e1.load 0");
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    releaseLoad();
+    await settle();
+    expect(t.log).toContain("e1.destroy");
+    expect(t.log.filter((l) => l === "p1.play")).toHaveLength(1);
+    expect(t.errors).toEqual([]);
+    expect(t.players).toHaveLength(1);
+    expect(t.log).toContain("e2.load 0");
+  });
+
+  it("two reuses in a row keep one player", async () => {
+    const t = await firstTune();
+    for (let i = 0; i < 2; i++) {
+      t.controller.dropEngine();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+    }
+    expect(t.players).toHaveLength(1);
+    expect(t.engines).toHaveLength(3);
+    expect(t.log).not.toContain("p1.deinitialize");
+    expect(t.players[0].listenerCount()).toBe(
+      (await firstTune()).players[0].listenerCount(),
+    );
+  });
+
   it("a reuse asked of a controller with no player makes one, as a first tune does", async () => {
     const t = setup();
-    t.controller.start(t.target(0), true);
+    t.controller.start(t.target(0), { keepPlayer: true });
     await settle();
     expect(t.players).toHaveLength(1);
     expect(t.log).toContain("e1.load 0");
@@ -341,7 +454,7 @@ describe("PlayerController: the fallback reuses the player", () => {
     t.controller.start(t.target(0));
     await settle();
     t.controller.dropEngine();
-    t.controller.start(t.target(0), true);
+    t.controller.start(t.target(0), { keepPlayer: true });
     await settle();
     t.controller.attachSurface("late");
     expect(t.log).toContain("p1.setSurface late");
