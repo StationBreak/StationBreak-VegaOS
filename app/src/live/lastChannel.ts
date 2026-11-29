@@ -8,6 +8,7 @@
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
 import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
 import { plannerKey } from "../channels/choicesStore";
+import { flipEntries } from "./onAir";
 import { DEVICE_STORE } from "../storage/deviceStore";
 import type { KeyValueStore } from "../storage/keyValueStore";
 
@@ -77,7 +78,7 @@ export class LastChannelStore {
     if (
       channel.id.trim() === "" ||
       channel.id.length > MAX_ID_LENGTH ||
-      channel.id.includes("\n")
+      /[\r\n]/.test(channel.id)
     ) {
       return false;
     }
@@ -91,6 +92,43 @@ export class LastChannelStore {
 }
 
 /**
+ * A keeper for one server and user over `store`: reads through it, and writes ONE AT A TIME with the latest winning. A write
+ * that is asked for while another is in flight waits in a single slot (a newer one replaces it), because the platform's store
+ * can finish two writes out of order, which would leave the older channel as the last one. Every caller waiting gets the
+ * result of the last write made. A failed write does not stop the next one. The server and user are fixed for the keeper;
+ * a lineup gets its own.
+ */
+export function lastChannelKeeper(
+  store: LastChannelStore,
+  server: string,
+  user: string,
+): LastChannelKeeper {
+  let slot: SavedChannel | null = null;
+  let running: Promise<boolean> | null = null;
+  const drain = async (): Promise<boolean> => {
+    let ok = false;
+    try {
+      while (slot !== null) {
+        const next = slot;
+        slot = null;
+        ok = await store.write(server, user, next);
+      }
+    } finally {
+      running = null;
+    }
+    return ok;
+  };
+  return {
+    read: () => store.read(server, user),
+    write: (channel) => {
+      slot = channel;
+      running ??= drain();
+      return running;
+    },
+  };
+}
+
+/**
  * The channel number the screen opens on (the reference's `LiveChannel.choose` and `neighbourOfGone`): the saved channel
  * while the lineup has it (found by id, whatever its number is now); else, when it has left, the next higher number than
  * the one the lineup still lists for it (a channel switched off or hidden), else the number saved with it, else the next
@@ -100,14 +138,7 @@ export function openChannelFor(
   days: readonly ChannelDay[],
   saved: SavedChannel | null,
 ): number | null {
-  const flippable: { id: string; number: number }[] = [];
-  for (const d of days) {
-    const n = channelNumber(d.channel);
-    if (n !== null && d.hidden === null) {
-      flippable.push({ id: d.channel.id.value, number: n });
-    }
-  }
-  flippable.sort((a, b) => a.number - b.number);
+  const flippable = flipEntries(days);
   if (flippable.length === 0) return null;
   const first = flippable[0].number;
   if (saved === null) return first;

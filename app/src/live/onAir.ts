@@ -100,14 +100,23 @@ export function afterBlock(
   return onAirAt(days, air.channel, at);
 }
 
-/** The numbers a flip visits: numbered channels that are not empty today, in number order (`FlipOrder`). */
-export function flipOrder(days: readonly ChannelDay[]): readonly number[] {
-  const numbers: number[] = [];
+/** The channels a flip visits, in number order: numbered channels that are not empty today (`FlipOrder`), with their ids. */
+export function flipEntries(
+  days: readonly ChannelDay[],
+): readonly { readonly id: string; readonly number: number }[] {
+  const entries: { id: string; number: number }[] = [];
   for (const d of days) {
     const n = channelNumber(d.channel);
-    if (n !== null && d.hidden === null) numbers.push(n);
+    if (n !== null && d.hidden === null) {
+      entries.push({ id: d.channel.id.value, number: n });
+    }
   }
-  return numbers.sort((a, b) => a - b);
+  return entries.sort((a, b) => a.number - b.number);
+}
+
+/** The numbers a flip visits (`FlipOrder`). */
+export function flipOrder(days: readonly ChannelDay[]): readonly number[] {
+  return flipEntries(days).map((e) => e.number);
 }
 
 export type FlipDirection = "up" | "down";

@@ -14,7 +14,7 @@ import {
   type PlayingTracks,
   type TrackPickerChoice,
 } from "@stationbreak/core";
-import { SETTLE_MS } from "./liveTimings";
+import { LAST_CHANNEL_READ_MS, SETTLE_MS } from "./liveTimings";
 import type {
   DescribeOptions,
   PlaybackSource,
@@ -500,6 +500,43 @@ describe("LiveScreen", () => {
       // Channels 1 and 2 exist; the saved channel (id ch-9, number 1) is gone: the next higher number than 1 is channel 2.
       const { keeper: k } = keeper({ id: "ch-9", number: 1 });
       const { pending } = await open(k);
+      expect(pending.map((p) => p.id)).toEqual(["c"]);
+    });
+
+    it("a read that never answers does not hold the screen: it opens on the first channel after a short wait, and a late answer is ignored", async () => {
+      let late: (saved: unknown) => void = () => undefined;
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        lastChannel: {
+          read: () =>
+            new Promise((resolve) => {
+              late = resolve as (saved: unknown) => void;
+            }),
+          write: jest.fn(() => Promise.resolve(true)),
+        } as never,
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(pending).toHaveLength(0);
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      // The record turns up after the screen has opened: nothing is tuned for it.
+      await act(async () => {
+        late({ id: "ch-2", number: 2 });
+        await Promise.resolve();
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("an answer in time opens on the saved channel once, and the timeout does nothing after it", async () => {
+      const { keeper: k } = keeper({ id: "ch-2", number: 2 });
+      const { pending } = await open(k);
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS * 2);
+      });
       expect(pending.map((p) => p.id)).toEqual(["c"]);
     });
 

@@ -5,8 +5,10 @@ import {
   encodeSaved,
   LastChannelStore,
   lastChannelKey,
+  lastChannelKeeper,
   openChannelFor,
 } from "./lastChannel";
+import { firstChannel, flipEntries, flipOrder } from "./onAir";
 
 const SERVER = "0123456789abcdef0123456789abcdef";
 const USER = "fedcba9876543210fedcba9876543210";
@@ -122,6 +124,9 @@ describe("LastChannelStore", () => {
     expect(await kept.write(SERVER, USER, { id: "a\nb", number: 7 })).toBe(
       false,
     );
+    expect(await kept.write(SERVER, USER, { id: "a\rb", number: 7 })).toBe(
+      false,
+    );
     expect(await kept.write(SERVER, USER, { id: "", number: 7 })).toBe(false);
     expect(data.size).toBe(0);
     expect(await kept.read("nope", USER)).toBeNull();
@@ -167,5 +172,134 @@ describe("where the screen opens (Fire's choose: the saved channel, else its nei
   it("is null when no channel can be flipped to", () => {
     expect(openChannelFor([dayOf(4, FULL, "NoMatches")], null)).toBeNull();
     expect(openChannelFor([], { id: "ch-4", number: 4 })).toBeNull();
+  });
+});
+
+describe("the keeper writes one at a time, the latest wins (a store write can finish out of order)", () => {
+  /** A store whose setItem calls wait until the test lets each one finish. */
+  function deferred() {
+    const calls: { value: string; finish: () => void; fail: () => void }[] = [];
+    const data = new Map<string, string>();
+    let running = 0;
+    let most = 0;
+    const store: KeyValueStore = {
+      getItem: (key) => Promise.resolve(data.get(key) ?? null),
+      setItem: (key, value) => {
+        running += 1;
+        most = Math.max(most, running);
+        return new Promise<void>((resolve, reject) => {
+          calls.push({
+            value,
+            finish: () => {
+              running -= 1;
+              data.set(key, value);
+              resolve();
+            },
+            fail: () => {
+              running -= 1;
+              reject(new Error("synthetic"));
+            },
+          });
+        });
+      },
+      removeItem: () => Promise.resolve(),
+    };
+    return { store, calls, data, most: () => most };
+  }
+
+  it("never has two writes in flight: a second waits for the first, and the stored value is the latest", async () => {
+    const { store, calls, data, most } = deferred();
+    const keeper = lastChannelKeeper(new LastChannelStore(store), SERVER, USER);
+    const a = keeper.write({ id: "ch-1", number: 1 });
+    const b = keeper.write({ id: "ch-2", number: 2 });
+    await Promise.resolve();
+    expect(calls).toHaveLength(1);
+    calls[0].finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(calls).toHaveLength(2);
+    calls[1].finish();
+    // Both callers hear the last write's answer.
+    expect(await Promise.all([a, b])).toEqual([true, true]);
+    expect(most()).toBe(1);
+    expect([...data.values()]).toEqual(["ch-2\n2"]);
+  });
+
+  it("when the first finishes AFTER a newer one was asked for, the newer is still the last written", async () => {
+    const { store, calls, data } = deferred();
+    const keeper = lastChannelKeeper(new LastChannelStore(store), SERVER, USER);
+    const a = keeper.write({ id: "ch-1", number: 1 });
+    await Promise.resolve();
+    const b = keeper.write({ id: "ch-2", number: 2 });
+    // The store answers the first write only now: the second has not been started yet.
+    expect(calls).toHaveLength(1);
+    calls[0].finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    calls[1].finish();
+    await Promise.all([a, b]);
+    expect([...data.values()]).toEqual(["ch-2\n2"]);
+  });
+
+  it("writes in between are dropped: only the latest of several waiting is written", async () => {
+    const { store, calls } = deferred();
+    const keeper = lastChannelKeeper(new LastChannelStore(store), SERVER, USER);
+    const first = keeper.write({ id: "ch-1", number: 1 });
+    const second = keeper.write({ id: "ch-2", number: 2 });
+    const third = keeper.write({ id: "ch-3", number: 3 });
+    await Promise.resolve();
+    calls[0].finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(calls.map((c) => c.value)).toEqual(["ch-1\n1", "ch-3\n3"]);
+    calls[1].finish();
+    await Promise.all([first, second, third]);
+  });
+
+  it("a failed write does not stop a later one: the next channel is written", async () => {
+    const { store, calls, data } = deferred();
+    const keeper = lastChannelKeeper(new LastChannelStore(store), SERVER, USER);
+    const a = keeper.write({ id: "ch-1", number: 1 });
+    await Promise.resolve();
+    calls[0].fail();
+    expect(await a).toBe(false);
+    const b = keeper.write({ id: "ch-2", number: 2 });
+    await Promise.resolve();
+    expect(calls).toHaveLength(2);
+    calls[1].finish();
+    expect(await b).toBe(true);
+    expect([...data.values()]).toEqual(["ch-2\n2"]);
+  });
+
+  it("reads through the same store", async () => {
+    const { store } = memory();
+    const keeper = lastChannelKeeper(new LastChannelStore(store), SERVER, USER);
+    expect(await keeper.read()).toBeNull();
+    await keeper.write({ id: "ch-4", number: 4 });
+    expect(await keeper.read()).toEqual({ id: "ch-4", number: 4 });
+  });
+});
+
+describe("the opening rule and the flip rule cannot disagree (one list of flippable channels)", () => {
+  const days = [
+    dayOf(9, FULL),
+    dayOf(2, FULL),
+    dayOf(5, FULL, "NoMatches"),
+    dayOf(null, FULL),
+    dayOf(7, FULL),
+  ];
+
+  it("flipOrder is the numbers of the flippable entries, and the first one is the first channel", () => {
+    expect(flipEntries(days).map((e) => e.number)).toEqual([
+      ...flipOrder(days),
+    ]);
+    expect(flipOrder(days)).toEqual([2, 7, 9]);
+    expect(openChannelFor(days, null)).toBe(firstChannel(days));
+  });
+
+  it("every flippable channel is where the saved channel opens, and no hidden or numberless one is", () => {
+    for (const entry of flipEntries(days)) {
+      expect(openChannelFor(days, { id: entry.id, number: null })).toBe(
+        entry.number,
+      );
+    }
+    expect(openChannelFor(days, { id: "ch-5", number: 5 })).toBe(7);
   });
 });

@@ -24,7 +24,11 @@ import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
 import { ChoicesStore, choicesKey } from "./channels/choicesStore";
-import { LastChannelStore, type LastChannelKeeper } from "./live/lastChannel";
+import {
+  LastChannelStore,
+  lastChannelKeeper,
+  type LastChannelKeeper,
+} from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { readForPlan } from "./channels/choicesWriter";
@@ -740,7 +744,9 @@ function choicesKeeperFor(
 
 // Where the live screen keeps the last channel watched (F1.4 S1.4.2): the device store under the signed-in server's and
 // user's planner ids, or nowhere for demo data (or when the ids are not ones the store takes). It holds a channel id and
-// number and nothing else; sign-out leaves it.
+// number and nothing else; sign-out leaves it. The keeper's server and user are fixed for a lineup: LiveRoute makes it with
+// the lineup (`run`) and the screen is made again for every new lineup, which a sign-in or sign-out starts, so a keeper never
+// outlives the account it was made for.
 const LAST_CHANNEL_STORE = new LastChannelStore();
 function lastChannelFor(
   run: LineupResult,
@@ -752,10 +758,7 @@ function lastChannelFor(
   const server = plannerId(session.server.id.value);
   const user = plannerId(session.userId.value);
   if (server === null || user === null) return null;
-  return {
-    read: () => LAST_CHANNEL_STORE.read(server, user),
-    write: (channel) => LAST_CHANNEL_STORE.write(server, user, channel),
-  };
+  return lastChannelKeeper(LAST_CHANNEL_STORE, server, user);
 }
 
 // Counts only, never a title or a name.

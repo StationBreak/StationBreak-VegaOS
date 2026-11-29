@@ -38,6 +38,7 @@ import {
   CLOCK_TICK_MS,
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
+  LAST_CHANNEL_READ_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
   FLIP_RELEASE_FALLBACK_MS,
@@ -735,19 +736,7 @@ export function LiveScreen(props: LiveScreenProps) {
         setStatus({ kind: "card", text: CARD_TEXT.noChannels });
       }
     };
-    const chosen =
-      wanted !== null && flipOrder(latest.current.days).includes(wanted);
-    const keeper = lastChannelRef.current;
-    if (chosen || keeper === null) {
-      open(chosen ? wanted : firstChannel(latest.current.days));
-    } else {
-      // The viewer chose no channel: the last one watched, else its neighbour, else the first (Fire's choose).
-      keeper.read().then(
-        (saved) => finishOpen(saved),
-        () => finishOpen(null),
-      );
-    }
-    function finishOpen(saved: SavedChannel | null) {
+    const openFrom = (saved: SavedChannel | null) => {
       if (!mountedRef.current) return;
       const held = latest.current.days;
       const number = openChannelFor(held, saved);
@@ -763,7 +752,30 @@ export function LiveScreen(props: LiveScreenProps) {
         rememberedNumber.current = number;
       }
       open(number);
+    };
+    const chosen =
+      wanted !== null && flipOrder(latest.current.days).includes(wanted);
+    const keeper = lastChannelRef.current;
+    if (chosen || keeper === null) {
+      open(chosen ? wanted : firstChannel(latest.current.days));
+      return;
     }
+    // The viewer chose no channel: the last one watched, else its neighbour, else the first (Fire's choose). A store that
+    // hangs must not hold the screen on a blank: after a short wait it opens on the first channel, and an answer that comes
+    // later is ignored.
+    let opened = false;
+    const finish = (saved: SavedChannel | null) => {
+      clearTimeout(timer);
+      if (opened) return;
+      opened = true;
+      openFrom(saved);
+    };
+    const timer = setTimeout(() => {
+      finish(null);
+    }, LAST_CHANNEL_READ_MS);
+    keeper.read().then(finish, () => {
+      finish(null);
+    });
     // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune]);
