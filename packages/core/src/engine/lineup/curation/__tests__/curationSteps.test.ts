@@ -85,14 +85,9 @@ describe("the curation gives what it gave before it was made steppable", () => {
       fingerprint(
         snap,
         channels,
-        await Curation.curateAsync(snap, channels, everyStep()),
-        await Selection.selectAsync(
-          snap,
-          channels,
-          new Set(),
-          new Set(),
-          ROOM,
-          new Set(),
+        await runAsync(Curation.curateSteps(snap, channels), everyStep()),
+        await runAsync(
+          Selection.selectSteps(snap, channels, { room: ROOM }),
           everyStep(),
         ),
       ),
@@ -198,7 +193,7 @@ describe("the slices between yields stay bounded", () => {
     let live = true;
     let atCancel = -1;
     await expect(
-      Curation.curateAsync(snap, channels, {
+      runAsync(Curation.curateSteps(snap, channels), {
         pause: () => {
           live = false;
           atCancel = reads.n;
@@ -245,9 +240,8 @@ describe("the inputs are only read", () => {
       ),
     );
     expect(sync).toEqual(FROZEN);
-    const paced = await Curation.curateAsync(
-      frozen.snap,
-      frozen.channels,
+    const paced = await runAsync(
+      Curation.curateSteps(frozen.snap, frozen.channels),
       everyStep(),
     );
     expect(
@@ -258,16 +252,19 @@ describe("the inputs are only read", () => {
   it("mutating a COPY of the inputs while the run is paused changes nothing", async () => {
     const copy = curationWorld(700, 600);
     let mutated = 0;
-    const paced = await Curation.curateAsync(world.snap, world.channels, {
-      pause: () => {
-        // Whatever happens to another copy of the world while this run is paused is not this run's business.
-        (copy.snap.items as unknown as unknown[]).length = 0;
-        (copy.channels as unknown[]).length = 0;
-        mutated += 1;
-        return Promise.resolve();
+    const paced = await runAsync(
+      Curation.curateSteps(world.snap, world.channels),
+      {
+        pause: () => {
+          // Whatever happens to another copy of the world while this run is paused is not this run's business.
+          (copy.snap.items as unknown as unknown[]).length = 0;
+          (copy.channels as unknown[]).length = 0;
+          mutated += 1;
+          return Promise.resolve();
+        },
+        now: everyStep().now,
       },
-      now: everyStep().now,
-    });
+    );
     expect(mutated).toBeGreaterThan(0);
     expect(
       stableHash([...paced.pools.entries()].map(([k, v]) => [k.value, v])),
@@ -276,17 +273,26 @@ describe("the inputs are only read", () => {
 
   it("other curations and selections made in the pauses change nothing", async () => {
     let others = 0;
-    const paced = await Curation.curateAsync(world.snap, world.channels, {
-      pause: () => {
-        if (others === 0) {
-          Curation.curate(world.snap, world.channels.slice(0, 3));
-          Selection.select(world.snap, world.channels, new Set(), new Set(), 2);
-        }
-        others += 1;
-        return Promise.resolve();
+    const paced = await runAsync(
+      Curation.curateSteps(world.snap, world.channels),
+      {
+        pause: () => {
+          if (others === 0) {
+            Curation.curate(world.snap, world.channels.slice(0, 3));
+            Selection.select(
+              world.snap,
+              world.channels,
+              new Set(),
+              new Set(),
+              2,
+            );
+          }
+          others += 1;
+          return Promise.resolve();
+        },
+        now: everyStep().now,
       },
-      now: everyStep().now,
-    });
+    );
     expect(others).toBeGreaterThan(0);
     expect(
       stableHash([...paced.pools.entries()].map(([k, v]) => [k.value, v])),
