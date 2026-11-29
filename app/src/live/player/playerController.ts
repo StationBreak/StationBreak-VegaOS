@@ -374,7 +374,9 @@ export class PlayerController<P extends PlayerLike> {
   private refusal():
     "switch-off" | "not-initialised" | "failed" | "already-reused" | null {
     if (this.deps.reusePlayer !== true) return "switch-off";
-    // Before the next check: a failed player is released at the drop (`dropEngine`), and the refusal still says why.
+    // The ORDER matters: a failed player is released at the drop (`dropEngine`), so by the time `start` asks, `current` is null and
+    // only `playerFailed` (cleared when the next player is made, `openPlayer`, and by nothing else) still says why. Keep this
+    // check before `not-initialised`, and in step with the `playerFailed` condition in `dropEngine`.
     if (this.playerFailed) return "failed";
     if (this.current === null || !this.initialised) return "not-initialised";
     return this.reused ? "already-reused" : null;
