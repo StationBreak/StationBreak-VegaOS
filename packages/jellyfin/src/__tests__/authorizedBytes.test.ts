@@ -287,14 +287,32 @@ describe("sendAuthorizedBytes", () => {
       body: "",
       bytes: new Uint8Array(11),
     };
+    const result = await client(t).sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      maxBytes: 10,
+    });
+    expect(kindOf(result)).toBe("ServerError");
+    // The same cause as an answer refused before the read, so the player treats it the same way (a 413, not retried).
+    expect(result.kind === "failure" ? result.error.causes : null).toEqual([
+      TOO_LARGE_CAUSE,
+    ]);
+  });
+
+  // Only a 5xx is a ServerError: the statuses the player's fail-fast leaves alone (408, 429) and the session's (401, 403) are
+  // other kinds, so the 500 a ServerError is handed to the player as can never stand for one of them.
+  test.each([
+    [408, "Unknown"],
+    [429, "Unknown"],
+    [401, "SessionExpired"],
+    [403, "HttpForbidden"],
+    [500, "ServerError"],
+    [503, "ServerError"],
+  ] as const)("a %i answer is %s", async (status, kind) => {
+    const t = new Recording(undefined, true);
+    t.answer = { kind: "response", status, location: null, body: "" };
     expect(
-      kindOf(
-        await client(t).sendAuthorizedBytes(session(), SEGMENT, {
-          ...OPTIONS,
-          maxBytes: 10,
-        }),
-      ),
-    ).toBe("ServerError");
+      kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
+    ).toBe(kind);
   });
 
   test("a transport that answered with text, not bytes, is refused", async () => {

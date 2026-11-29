@@ -1486,7 +1486,7 @@ describe("the player's fetch", () => {
       const broken = await fetcherOf(answer([]), () => SESSION);
       await expect(
         broken(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {}, playlist: true }),
-      ).rejects.toThrow();
+      ).resolves.toMatchObject({ ok: false, status: 500 });
     } finally {
       spy.mockRestore();
     }
@@ -1508,8 +1508,11 @@ describe("the player's fetch", () => {
     await expect(
       big(`${ORIGIN}/s/0.mp4`, { headers: {} }),
     ).resolves.toMatchObject({ ok: false, status: 413 });
+    // A server error with no such cause is a 500 answer, so the player sees its status (it fails a first segment at once).
     const other = await fetcherOf(answer([]), () => SESSION);
-    await expect(other(`${ORIGIN}/s/0.mp4`, { headers: {} })).rejects.toThrow();
+    await expect(
+      other(`${ORIGIN}/s/0.mp4`, { headers: {} }),
+    ).resolves.toMatchObject({ ok: false, status: 500 });
     // The cause alone is not enough: it is a ServerError's, and a 404 that somehow carried it stays a 404.
     const notFound = await fetcherOf(
       stubMedia({
@@ -1526,6 +1529,17 @@ describe("the player's fetch", () => {
     await expect(
       notFound(`${ORIGIN}/s/0.mp4`, { headers: {} }),
     ).resolves.toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("an answer with no status in it (a timeout, no connection) still throws, as before", async () => {
+    for (const kind of ["Timeout", "Unknown", "Redirected"] as const) {
+      const media = stubMedia({
+        authorizedBytes: () =>
+          Promise.resolve(failure({ kind, causes: [] } as MediaServerError)),
+      }).media;
+      const f = await fetcherOf(media, () => SESSION);
+      await expect(f(`${ORIGIN}/s/0.mp4`, { headers: {} })).rejects.toThrow();
+    }
   });
 
   it("sends nothing after the session is gone", async () => {
@@ -1918,9 +1932,13 @@ describe("the time marks (debug trace: server and tunnel time apart from the app
       }).media;
       const failedOut = await marks(async () => {
         const f = await fetcherOf(media, () => SESSION, { now: () => t });
-        await expect(
-          f(`${ORIGIN}/a.m3u8`, { headers: {}, playlist: true }),
-        ).rejects.toThrow();
+        const asked = f(`${ORIGIN}/a.m3u8`, { headers: {}, playlist: true });
+        // A failure is a 500 answer to the player; a throw is a throw.
+        if (how === "failed") {
+          await expect(asked).resolves.toMatchObject({ ok: false });
+        } else {
+          await expect(asked).rejects.toThrow();
+        }
       });
       expect([how, failedOut.filter((l) => l.includes("feed:ms"))]).toEqual([
         how,
