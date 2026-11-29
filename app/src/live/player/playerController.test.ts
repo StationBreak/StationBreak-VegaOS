@@ -51,6 +51,14 @@ class FakePlayer implements PlayerLike {
     this.log.push(`p${this.id}.pause`);
   }
 
+  setSurfaceHandle(handle: string): void {
+    this.log.push(`p${this.id}.setSurface ${handle}`);
+  }
+
+  clearSurfaceHandle(handle: string): void {
+    this.log.push(`p${this.id}.clearSurface ${handle}`);
+  }
+
   play(): void {
     this.plays += 1;
     this.log.push(`p${this.id}.play`);
@@ -231,6 +239,114 @@ function setup(
 }
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+
+describe("PlayerController: the fallback reuses the player", () => {
+  const firstTune = async () => {
+    const t = setup();
+    t.controller.attachSurface("h1");
+    t.controller.start(t.target(0));
+    await settle();
+    return t;
+  };
+
+  it("replaces only the engine: the player stays initialized, keeps its surface, and plays again", async () => {
+    const t = await firstTune();
+    const listeners = t.players[0].listenerCount();
+    t.controller.dropEngine();
+    t.controller.start(t.target(7000), true);
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.log.filter((l) => l === "p1.initialize")).toHaveLength(1);
+    expect(t.log).not.toContain("p1.deinitialize");
+    // The surface was given once, before the first load, and is still held: no clear, no second set.
+    expect(t.log.filter((l) => l.startsWith("p1.setSurface"))).toEqual([
+      "p1.setSurface h1",
+    ]);
+    expect(t.log.some((l) => l.includes("clearSurface"))).toBe(false);
+    expect(t.log.indexOf("p1.setSurface h1")).toBeLessThan(
+      t.log.indexOf("e1.load 0"),
+    );
+    // The old engine is gone before the new one loads, at the new offset, and the player plays again.
+    expect(t.log.indexOf("e1.destroyed")).toBeLessThan(
+      t.log.indexOf("e2.load 7"),
+    );
+    expect(t.log.filter((l) => l === "p1.play")).toHaveLength(2);
+    // The first tune's listeners were taken back: no leak.
+    expect(t.players[0].listenerCount()).toBe(listeners);
+    t.players[0].emit("playing");
+    expect(t.plays()).toBe(1);
+  });
+
+  it("never lets the player go to the screen as null in between", async () => {
+    const t = await firstTune();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), true);
+    await settle();
+    expect(t.drawn).toEqual([t.players[0]]);
+  });
+
+  it("starts tearing the old engine down at once, without waiting for the next tune", async () => {
+    const t = await firstTune();
+    const release = t.holdDestroy();
+    t.controller.dropEngine();
+    await settle();
+    expect(t.log).toContain("e1.destroy");
+    // The next tune (its describe answered) waits for the teardown, and loads when it is done.
+    t.controller.start(t.target(0), true);
+    await settle();
+    expect(t.engines).toHaveLength(1);
+    release();
+    await settle();
+    expect(t.log).toContain("e2.load 0");
+  });
+
+  it("a tune given up while the engine is still being torn down never loads, and the player is released", async () => {
+    const t = await firstTune();
+    const release = t.holdDestroy();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), true);
+    const stopped = t.controller.stop();
+    release();
+    await stopped;
+    await settle();
+    expect(t.engines).toHaveLength(1);
+    expect(t.log).toContain("p1.deinitialize");
+    expect(t.drawn[t.drawn.length - 1]).toBeNull();
+    expect(t.errors).toEqual([]);
+  });
+
+  it("a different tune started while the engine is being torn down gets a new player, and the old one is released in full", async () => {
+    const t = await firstTune();
+    const release = t.holdDestroy();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0));
+    release();
+    await settle();
+    expect(t.log).toContain("p1.deinitialize");
+    expect(t.log).toContain("p1.clearSurface h1");
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p2.setSurface h1");
+  });
+
+  it("a reuse asked of a controller with no player makes one, as a first tune does", async () => {
+    const t = setup();
+    t.controller.start(t.target(0), true);
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.log).toContain("e1.load 0");
+  });
+
+  it("a surface that arrives after the reuse went to the same player", async () => {
+    const t = setup();
+    t.controller.start(t.target(0));
+    await settle();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), true);
+    await settle();
+    t.controller.attachSurface("late");
+    expect(t.log).toContain("p1.setSurface late");
+  });
+});
 
 describe("PlayerController", () => {
   it("loads as soon as the player is initialized: no wait for a surface (Amazon's Shaka sample loads right after initialize and setSurfaceHandle)", async () => {

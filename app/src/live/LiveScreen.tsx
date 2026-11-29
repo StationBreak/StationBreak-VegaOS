@@ -521,7 +521,12 @@ export function LiveScreen(props: LiveScreenProps) {
                   : { route: "transcode" },
             };
             playerToken.current = token;
-            controller.current?.start(target);
+            // The fallback of a failed copy (the only describe with options) keeps the player and replaces its engine.
+            if (options?.forceTranscode === true) {
+              controller.current?.start(target, true);
+            } else {
+              controller.current?.start(target);
+            }
           }
         },
         () => {
@@ -845,8 +850,9 @@ export function LiveScreen(props: LiveScreenProps) {
     fallback.current.take(was.token);
     // Debug builds only: a copy that failed, replaced once by a forced transcode of the same version at the same place.
     trace("play:fallback");
-    // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`).
-    controller.current?.stop();
+    // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`). The
+    // player stays: its engine is torn down now, while the next stream is asked for, and the new stream plays on it.
+    controller.current?.dropEngine();
     startAt(was.air, was.offsetMs, was.token, decision);
     return true;
   };

@@ -23,6 +23,7 @@ const path = jest.requireActual<{
 // Every `trace(...)` argument list in the app, whitespace collapsed, with why it is safe.
 const REVIEWED: Record<string, string> = {
   '"play:create"': "a fixed word",
+  '"play:reuse"': "a fixed word",
   '"play:initfailed", errorClass(e)': "an error's class name",
   '"play:initialized"': "a fixed word",
   '"play:error", undefined, typeof code === "number" ? code : undefined':
