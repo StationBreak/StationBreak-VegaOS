@@ -18,7 +18,7 @@ Pure; the same stream gives the same answer. `PlayingTracks` comes from `trackCh
 | `sourceId` | The version that plays. A `sourceId` not in `sources` makes every picker read `unknown`. |
 | `audioIndex` | The audio stream that plays, or `null` when the server's default does. |
 | `subtitle` | The carry result: `off`, `track` (an index) or `serverDefault` (the version's own default shows). Pass it as it is. |
-| `transcoding` | True when the server re-encodes the video: every stream today (`FORCE_TRANSCODE`). |
+| `transcoding` | True when the server re-encodes the video: a stream whose video the server cannot copy, or one that fell back (`FORCE_TRANSCODE` in serverPlayback.ts forces every stream). |
 
 `playing()` is `null` while a stream is being described, on a card, and off air: draw no pickers then.
 

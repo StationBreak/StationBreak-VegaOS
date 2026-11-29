@@ -170,14 +170,52 @@ describe("the route ladder (one computed route for the request, the URL and the 
   };
   const copyParam = (url: string) => query(url).get("AllowVideoStreamCopy");
 
-  it("is inert by default: the request, the URL and the report are all a transcode", async () => {
+  it("is on by default: a server that can copy the video is asked for a copy, and the request, the URL and the report all say stream", async () => {
     const { target, requests } = await describeWith([
       copyable("src00001", true),
     ]);
+    expect(requests).toEqual([{ forceTranscode: false }]);
+    expect(copyParam(target.playlistUrl)).toBe("true");
+    expect(target.report?.playMethod).toBe("DirectStream");
+    expect(target.route).toBe("stream");
+    // No credential travels in the URL (the token is the client's header), whatever the route.
+    expect(target.playlistUrl).not.toMatch(
+      /api_key|apikey|token|Authorization/i,
+    );
+  });
+
+  it("by default a server that cannot copy the video still gets a transcode", async () => {
+    const { target, requests } = await describeWith([
+      copyable("src00001", false),
+    ]);
+    expect(requests).toEqual([{ forceTranscode: false }]);
+    expect(copyParam(target.playlistUrl)).toBe("false");
+    expect(target.route).toBe("transcode");
+  });
+
+  it("with the ladder off (the app's one switch, FORCE_TRANSCODE) every tune is a transcode", async () => {
+    const { target, requests } = await describeWith(
+      [copyable("src00001", true)],
+      { ladder: false },
+    );
     expect(requests).toEqual([{ forceTranscode: true }]);
     expect(copyParam(target.playlistUrl)).toBe("false");
     expect(target.report?.playMethod).toBe("Transcode");
     expect(target.route).toBe("transcode");
+  });
+
+  it("the copy and the transcode URLs differ only in AllowVideoStreamCopy", async () => {
+    const sources = [copyable("src00001", true)];
+    const copy = (await describeWith(sources)).target.playlistUrl;
+    const forced = (await describeWith(sources, {}, { forceTranscode: true }))
+      .target.playlistUrl;
+    const [a, b] = [query(copy), query(forced)];
+    expect(a.get("AllowVideoStreamCopy")).toBe("true");
+    expect(b.get("AllowVideoStreamCopy")).toBe("false");
+    a.delete("AllowVideoStreamCopy");
+    b.delete("AllowVideoStreamCopy");
+    expect([...a]).toEqual([...b]);
+    expect(copy.split("?")[0]).toBe(forced.split("?")[0]);
   });
 
   it("with the ladder on and a server that can copy the video, all three say stream", async () => {
