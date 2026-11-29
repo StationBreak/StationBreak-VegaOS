@@ -49,7 +49,6 @@ import {
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
   FLIP_RELEASE_FALLBACK_MS,
-  SURFACE_ATTACH_MS,
 } from "./liveTimings";
 import {
   afterBlock,
@@ -349,7 +348,6 @@ export function LiveScreen(props: LiveScreenProps) {
         }
         setStatus({ kind: "playing" });
       },
-      attachDelayMs: SURFACE_ATTACH_MS,
       watchdogMs: debugBuild ? 10000 : undefined,
       playTimeoutMs: PLAY_TIMEOUT_MS,
     });

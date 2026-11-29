@@ -101,8 +101,6 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * and nothing is called for it, for a position that cannot be read, or for a stopped tune. Optional.
    */
   readonly onLandingMiss?: () => void;
-  /** Time for the video surface to attach to a new player before it is given a stream (the spike used 1500 ms). */
-  readonly attachDelayMs: number;
   /**
    * How long to wait after a player is deinitialised before anything else runs (the next tune's player is made then):
    * time for the platform to finish freeing it (#124). Optional; 0 when absent.
@@ -366,8 +364,8 @@ export class PlayerController<P extends PlayerLike> {
       // The platform's own controls stay in charge; the app's keys still work.
     }
     this.deps.onPlayer(player);
-    await this.deps.sleep(this.deps.attachDelayMs);
-    if (stale()) return;
+    // No wait for the surface: Amazon's Shaka sample loads right after initialize and setSurfaceHandle. A surface that comes
+    // later is given to the player by `attachSurface`.
 
     const onPlayerError = (): void => {
       const code = (player as { error?: { code?: unknown } | null }).error
