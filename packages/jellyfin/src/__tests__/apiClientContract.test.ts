@@ -456,6 +456,44 @@ describe("an over-size answer to a call still gets the redirect, origin and stat
     api.remember(s);
     t.answer = big(200);
     expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("Redirected");
+    // As for the 3xx and other-origin answers: the binding is dropped, so the next call verifies the server again.
+    expect(api.isCleared(s)).toBe(false);
+  });
+
+  // A call with no token (a credential-free one, or the sign-in itself) gets the same checks on an over-size answer: another
+  // origin, or a final URL that cannot be believed, is Redirected whatever the size.
+  describe.each([
+    ["a credential-free call", NONE, undefined],
+    ["the password sign-in", passwordSignInEndpoint("{}"), true],
+  ] as const)("%s", (_name, endpoint, allowSignIn) => {
+    test("an over-size answer that ended on another origin is Redirected", async () => {
+      const t = new Recording(undefined, true);
+      t.finalUrlOf = () => "https://evil.example/anything";
+      const { api } = client(t, {
+        allowSignInOverFollowingTransport: allowSignIn,
+      });
+      t.answer = big(200);
+      expect(await run(api, endpoint)).toBe("Redirected");
+    });
+
+    test("an over-size answer with no believable final URL is Redirected", async () => {
+      const t = new Recording(undefined, true);
+      t.finalUrlOf = () => null;
+      const { api } = client(t, {
+        allowSignInOverFollowingTransport: allowSignIn,
+      });
+      t.answer = big(200);
+      expect(await run(api, endpoint)).toBe("Redirected");
+    });
+
+    test("an over-size answer that ended where it was asked is a ServerError", async () => {
+      const t = new Recording(undefined, true);
+      const { api } = client(t, {
+        allowSignInOverFollowingTransport: allowSignIn,
+      });
+      t.answer = big(200);
+      expect(await run(api, endpoint)).toBe("ServerError");
+    });
   });
 
   test("a 200 or a 5xx past the cap is a ServerError and the binding is kept", async () => {
