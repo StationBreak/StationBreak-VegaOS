@@ -220,6 +220,15 @@ export class PlayerController<P extends PlayerLike> {
     this.job = this.job.then(() => this.releaseEngine());
   }
 
+  /**
+   * The next tune is being asked for: lets go of the current player now, as `stop` does, so its teardown and settle wait run
+   * while the next stream is described and not in front of the next player. Nothing waits for it: the next `start` queues
+   * behind it on the job chain, as ever, and a new player is made for it (#124).
+   */
+  releaseForNextTune(): void {
+    this.stop();
+  }
+
   /** Stops the tune and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
   stop(): Promise<void> {
     this.generation++;

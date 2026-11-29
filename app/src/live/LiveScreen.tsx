@@ -637,6 +637,13 @@ export function LiveScreen(props: LiveScreenProps) {
           air.itemId,
           air.offsetMs,
         );
+        // The old player is let go now, while the new stream is asked for, so its teardown and the settle wait overlap the
+        // describe and are not in front of the new player. A seek keeps its player until the new stream is ready.
+        if (RELEASE_AT_TUNE_ASK) {
+          // Debug builds only: the old player's release began at the ask, not at the answer.
+          trace("tune:release");
+          controller.current?.releaseForNextTune();
+        }
         startAt(air, air.offsetMs, token);
       }
 
@@ -1388,6 +1395,9 @@ const RELEASE_SETTLE_MS = 500;
 // The kill switch of the fallback's player reuse: false is a full release and a new player for the fallback, as every tune has
 // (#124 froze the platform from switching the source on one player, which only the stick can show for this).
 const REUSE_PLAYER_FOR_FALLBACK = true;
+// The kill switch of the early release: true lets the old player go when a tune is asked (the picture ends then, under "Tuning...",
+// and its teardown and settle wait overlap the describe); false keeps it playing until the new stream is ready, as before.
+const RELEASE_AT_TUNE_ASK = true;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000000" },

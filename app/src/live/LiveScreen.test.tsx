@@ -113,6 +113,7 @@ const mockControllers: {
   resume: jest.Mock;
   dropPosition: jest.Mock;
   dropEngine: jest.Mock;
+  releaseForNextTune: jest.Mock;
   positionMs: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
@@ -127,6 +128,7 @@ jest.mock("./player/playerController", () => ({
     start = jest.fn();
     stop = jest.fn(() => Promise.resolve());
     dropEngine = jest.fn();
+    releaseForNextTune = jest.fn();
     pause = jest.fn();
     resume = jest.fn();
     positionMs = jest.fn(() => null);
@@ -263,6 +265,21 @@ describe("LiveScreen", () => {
     await act(async () => pending[0].answer(TARGET));
     expect(controller().start).toHaveBeenCalledTimes(1);
     expect(controller().start).toHaveBeenCalledWith(TARGET);
+  });
+
+  it("lets the old player go when the tune is asked, before the new stream is ready, and the new player starts on the answer", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    // Asked, not yet answered: the release has begun (its teardown overlaps the describe), and nothing is started.
+    expect(controller().releaseForNextTune).toHaveBeenCalledTimes(1);
+    expect(controller().start).not.toHaveBeenCalled();
+    await act(async () => pending[0].answer(TARGET));
+    // The answer starts the new player and does not release again, and nothing was stopped.
+    expect(controller().releaseForNextTune).toHaveBeenCalledTimes(1);
+    expect(controller().start).toHaveBeenCalledTimes(1);
+    expect(controller().stop).not.toHaveBeenCalled();
+    // The screen says so while it waits.
+    expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
   });
 
   it("stops the player and releases the source on the way to the background, and on return plays the new answer, not the old one", async () => {
@@ -1054,6 +1071,17 @@ describe("LiveScreen", () => {
       expect((controller().deps as { reusePlayer?: boolean }).reusePlayer).toBe(
         true,
       );
+    });
+
+    it("the fallback drops the engine and does not release the player at its ask", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      const first = controller();
+      expect(first.releaseForNextTune).toHaveBeenCalledTimes(1);
+      act(() => first.deps.onError("stream"));
+      expect(first.dropEngine).toHaveBeenCalledTimes(1);
+      expect(first.releaseForNextTune).toHaveBeenCalledTimes(1);
     });
 
     it("a fallback describe that fails after the engine was dropped stops the player, so none sits paused on the screen", async () => {
