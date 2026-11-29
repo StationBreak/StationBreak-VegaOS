@@ -152,14 +152,20 @@ export const SHAKA_CONFIG = {
 };
 
 /**
- * How many of a tune's first segment requests (distinct URIs: a retry of one does not count, and none does once the picture plays) (init segments included: the plugin is not told which is which; playlists and
- * the subtitle file are not segments) fail the tune the moment the server answers one with an error, instead of waiting for
+ * How many of a tune's first segment requests (distinct URIs: a retry of one does not count; init segments are included, as the
+ * plugin is not told which is which, and playlists and the subtitle file are not segments) fail the tune the moment the server answers one with an error, instead of waiting for
  * Shaka: it retries a server error (three attempts with backoff) and then raised nothing the app saw within the play
  * timeout (stick run 14, a deleted file). 0 turns it off, as before. The trade-off: one transient 5xx on a first segment now
  * goes to the tune's fallback or retry without Shaka's own retries. A 401, 403, 408 or 429, and a request that throws (no
- * answer, a timeout), are left to Shaka as ever.
+ * answer, a timeout), are left to Shaka as ever. The window also closes once the picture plays.
  */
 export const FAIL_FAST_SEGMENTS = 3;
+
+/** The part of a media element the engine listens to; the platform's player has both, a test's stand-in may have neither. */
+interface ListeningElement {
+  addEventListener?: (type: string, listener: () => void) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
+}
 
 /** The statuses a first segment's failure leaves to Shaka: the session's (401, 403) and the transient ones (408, 429). */
 const LEFT_TO_SHAKA = new Set([401, 403, 408, 429]);
@@ -371,23 +377,26 @@ async function showSubtitle(
 export function createShakaEngine(
   player: object,
   source: EngineSource,
+  options: { readonly failFastSegments?: number } = {},
 ): StreamEngine {
+  const failFastSegments = options.failFastSegments ?? FAIL_FAST_SEGMENTS;
   prepareShaka(player);
   // A first segment's failure is reported here at once (see `FAIL_FAST_SEGMENTS`); `failedEarly` then keeps every later
   // report of Shaka's for this engine from reaching the app, so the failure is said once.
   // The first segment URIs asked for, counted once each: Shaka's own retries of a request, which repeat its URI, do not use up the
   // window (audio, video and init requests made side by side are distinct URIs and each counts).
   const firstSegments = new Set<string>();
-  // The window also closes when the picture plays (the player's `playing` event, listened to from `load` until `destroy`): a
-  // segment that fails in the middle of a tune that is playing is Shaka's, however few were asked before.
+  // The window also closes when the picture plays (the player's `playing` event, listened to from `load` until `destroy`, and only
+  // while the window is on): a segment that fails in the middle of a tune that is playing is Shaka's, however few were asked
+  // before. A `playing` that arrives before this engine has had a segment answered is the previous stream's (the player may be
+  // kept for the next, #321) and is ignored.
   let windowOpen = true;
+  let segmentAnswered = false;
   const closeWindow = (): void => {
-    windowOpen = false;
+    if (segmentAnswered) windowOpen = false;
   };
-  const media = player as {
-    addEventListener?: (type: string, listener: () => void) => void;
-    removeEventListener?: (type: string, listener: () => void) => void;
-  };
+  const media = player as ListeningElement;
+  let listening = false;
   let failedEarly = false;
   let reportEarly: (failure: EngineFailure) => void = () => undefined;
   const fetch: StreamFetch = async (url, init) => {
@@ -396,10 +405,13 @@ export function createShakaEngine(
       segment &&
       windowOpen &&
       (firstSegments.has(url) ||
-        (firstSegments.size < FAIL_FAST_SEGMENTS && !!firstSegments.add(url)));
+        (firstSegments.size < failFastSegments && !!firstSegments.add(url)));
     const response = await source.fetch(url, init);
+    if (segment) segmentAnswered = true;
+    // Re-checked after the await: a request in flight when the picture played is Shaka's.
     if (
       early &&
+      windowOpen &&
       !failedEarly &&
       !response.ok &&
       !LEFT_TO_SHAKA.has(response.status)
@@ -454,8 +466,17 @@ export function createShakaEngine(
   const load = async (startSeconds: number): Promise<EngineFailure | null> => {
     if (destroyed || started) return { kind: "player", code: null };
     started = true;
-    media.addEventListener?.("playing", closeWindow);
     if (shakaPlayer === null) return failureOf(creationFailure);
+    // Only for an engine that is attached to the player and only with the window on (0 leaves the shared element alone); a
+    // platform that throws is not the load's failure.
+    if (failFastSegments > 0) {
+      try {
+        media.addEventListener?.("playing", closeWindow);
+        listening = media.addEventListener !== undefined;
+      } catch {
+        // The window then stays open until a segment is answered: it is only an early report, never a failure.
+      }
+    }
     try {
       await shakaPlayer.attach(player);
       // A false result means Shaka did not recognise a configuration key, so the tune would not play as meant to.
@@ -490,10 +511,13 @@ export function createShakaEngine(
     destroyed = true;
     listeners.length = 0;
     // The player may be kept for the next stream (#321): nothing of this engine stays on it.
-    try {
-      media.removeEventListener?.("playing", closeWindow);
-    } catch {
-      // The platform's message is not kept.
+    if (listening) {
+      listening = false;
+      try {
+        media.removeEventListener?.("playing", closeWindow);
+      } catch {
+        // The platform's message is not kept.
+      }
     }
     destroying = (async () => {
       if (shakaPlayer !== null) {
