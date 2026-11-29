@@ -135,6 +135,9 @@ const REFUSED_KINDS: ReadonlySet<MediaServerError["kind"]> = new Set([
 /** The status an over-cap answer is handed to the player as (Content Too Large): a client error, so never retried. */
 const TOO_LARGE_STATUS = 413;
 
+/** What a server error with no more in it is handed to the player as: a 5xx, so Shaka retries it as it did and the engine sees a status. */
+const SERVER_ERROR_STATUS = 500;
+
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
   ["SessionExpired", 401],
@@ -740,7 +743,10 @@ export class ServerPlaybackSource implements PlaybackSource {
           answer.error.kind === "ServerError" &&
           answer.error.causes.includes(TOO_LARGE_CAUSE)
             ? TOO_LARGE_STATUS
-            : NOT_OK_STATUS.get(answer.error.kind);
+            : (NOT_OK_STATUS.get(answer.error.kind) ??
+              (answer.error.kind === "ServerError"
+                ? SERVER_ERROR_STATUS
+                : undefined));
         if (status === undefined) throw new NoAnswer();
         return {
           ok: false,

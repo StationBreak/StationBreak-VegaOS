@@ -28,6 +28,7 @@ import {
   type AbortableLike,
   type ShakaFailure,
 } from "./shakaFetch";
+import type { StreamFetch } from "../streamFetch";
 import type {
   EngineFailure,
   EngineSource,
@@ -149,6 +150,19 @@ export const SHAKA_CONFIG = {
     },
   },
 };
+
+/**
+ * How many of a tune's first segment requests (init segments included: the plugin is not told which is which; playlists and
+ * the subtitle file are not segments) fail the tune the moment the server answers one with an error, instead of waiting for
+ * Shaka: it retries a server error (three attempts with backoff) and then raised nothing the app saw within the play
+ * timeout (stick run 14, a deleted file). 0 turns it off, as before. The trade-off: one transient 5xx on a first segment now
+ * goes to the tune's fallback or retry without Shaka's own retries. A 401, 403, 408 or 429, and a request that throws (no
+ * answer, a timeout), are left to Shaka as ever.
+ */
+export const FAIL_FAST_SEGMENTS = 3;
+
+/** The statuses a first segment's failure leaves to Shaka: the session's (401, 403) and the transient ones (408, 429). */
+const LEFT_TO_SHAKA = new Set([401, 403, 408, 429]);
 
 /** True once the app's Shaka globals, polyfills and caption-parser settings are in place for this app run. */
 let prepared = false;
@@ -359,7 +373,27 @@ export function createShakaEngine(
   source: EngineSource,
 ): StreamEngine {
   prepareShaka(player);
-  registerFetchPlugin(source);
+  // A first segment's failure is reported here at once (see `FAIL_FAST_SEGMENTS`); `failedEarly` then keeps every later
+  // report of Shaka's for this engine from reaching the app, so the failure is said once.
+  let segmentsAsked = 0;
+  let failedEarly = false;
+  let reportEarly: (failure: EngineFailure) => void = () => undefined;
+  const fetch: StreamFetch = async (url, init) => {
+    const segment = init.playlist !== true && init.subtitle !== true;
+    const early = segment && ++segmentsAsked <= FAIL_FAST_SEGMENTS;
+    const response = await source.fetch(url, init);
+    if (
+      early &&
+      !failedEarly &&
+      !response.ok &&
+      !LEFT_TO_SHAKA.has(response.status)
+    ) {
+      failedEarly = true;
+      reportEarly({ kind: "stream", code: null, httpStatus: response.status });
+    }
+    return response;
+  };
+  registerFetchPlugin({ ...source, fetch });
 
   let maybePlayer: ShakaPlayerLike | null = null;
   let creationFailure: unknown = null;
@@ -386,9 +420,13 @@ export function createShakaEngine(
     }
   };
 
+  reportEarly = (failure) => {
+    if (!destroyed) report(failure);
+  };
+
   // Added once, right after Shaka made the player: from here on, a failure Shaka reports itself reaches the app.
   shakaPlayer?.addEventListener("error", (event) => {
-    if (destroyed) return;
+    if (destroyed || failedEarly) return;
     // Every error event is the tune's failure, RECOVERABLE ones included: Shaka retries a request itself before it
     // raises one, and after an error on an on-demand stream (all this app plays) it does not retry streaming; the
     // picture stops. Requests that cannot succeed (a 401, a 403) are critical and not retried (shakaErrorFor).

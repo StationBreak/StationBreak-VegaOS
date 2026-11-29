@@ -194,6 +194,7 @@ import {
 } from "./shakaGlobals";
 import {
   createShakaEngine,
+  FAIL_FAST_SEGMENTS,
   failureOf,
   SHAKA_CONFIG,
   shakaErrorFor,
@@ -711,6 +712,126 @@ describe("onError", () => {
     currentPlayer().emitError({ code: 1002, category: 1 });
 
     expect(seen).toEqual([]);
+  });
+});
+
+describe("a first segment's failure fails the tune at once (FAIL_FAST_SEGMENTS)", () => {
+  const SEGMENT_URL = "https://media.example/live/segment-0.mp4";
+  const PLAYLIST = "https://media.example/live/main.m3u8";
+
+  /** A fetch that answers every request with `status` (a non-ok response when it is not 200). */
+  const answering =
+    (status: number): StreamFetch =>
+    () =>
+      Promise.resolve({
+        ok: status === 200,
+        status,
+        arrayBuffer: () =>
+          status === 200
+            ? Promise.resolve(new ArrayBuffer(0))
+            : Promise.reject(new Error("no body")),
+      } as unknown as StreamResponse);
+
+  const ask = async (uri: string, type: number): Promise<void> => {
+    await pluginFor("http")(uri, { uris: [uri] }, type).promise.catch(
+      () => undefined,
+    );
+  };
+
+  const engineFor = (fetch: StreamFetch) => {
+    const engine = createShakaEngine(MEDIA_ELEMENT, sourceWith(fetch));
+    const seen: EngineFailure[] = [];
+    engine.onError((failure) => seen.push(failure));
+    return { engine, seen };
+  };
+
+  it("is three segment requests", () => {
+    expect(FAIL_FAST_SEGMENTS).toBe(3);
+  });
+
+  it("reports a server error on a first segment at once, with its status, and ignores Shaka's later events for that engine", async () => {
+    const { seen } = engineFor(answering(500));
+    await ask(SEGMENT_URL, 1);
+    expect(seen).toEqual([{ kind: "stream", code: null, httpStatus: 500 }]);
+    // Shaka's own retries and its eventual error event are not reported again.
+    await ask(SEGMENT_URL, 1);
+    currentPlayer().emitError({ code: 1001, category: 1, severity: 2 });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("a 404 and a 502 are reported too", async () => {
+    for (const status of [404, 502]) {
+      jest.clearAllMocks();
+      const { seen } = engineFor(answering(status));
+      await ask(SEGMENT_URL, 1);
+      expect(seen).toEqual([
+        { kind: "stream", code: null, httpStatus: status },
+      ]);
+    }
+  });
+
+  it("a 401, a 403, a 408 and a 429 are left to Shaka, as before", async () => {
+    for (const status of [401, 403, 408, 429]) {
+      jest.clearAllMocks();
+      const { seen } = engineFor(answering(status));
+      await ask(SEGMENT_URL, 1);
+      expect(seen).toEqual([]);
+    }
+  });
+
+  it("a request that throws (no answer, a timeout) is left to Shaka, as before", async () => {
+    const { seen } = engineFor(() => Promise.reject(new Error("no answer")));
+    await ask(SEGMENT_URL, 1);
+    expect(seen).toEqual([]);
+  });
+
+  it("a playlist and a subtitle are not first segments", async () => {
+    const source: EngineSource = {
+      ...sourceWith(answering(500)),
+      subtitle: {
+        url: "https://media.example/live/Stream.vtt",
+        language: null,
+      },
+    } as EngineSource;
+    const engine = createShakaEngine(MEDIA_ELEMENT, source);
+    const seen: EngineFailure[] = [];
+    engine.onError((failure) => seen.push(failure));
+    await ask(PLAYLIST, 0);
+    await ask("https://media.example/live/Stream.vtt", 1);
+    expect(seen).toEqual([]);
+  });
+
+  it("only the first three segment requests count: a later failure is Shaka's", async () => {
+    let n = 0;
+    const { seen } = engineFor(() =>
+      answering(++n <= 3 ? 200 : 500)("", {} as never),
+    );
+    for (let i = 0; i < 5; i++) await ask(SEGMENT_URL, 1);
+    expect(seen).toEqual([]);
+  });
+
+  it("a failure on the third segment request is still reported", async () => {
+    let n = 0;
+    const { seen } = engineFor(() =>
+      answering(++n < 3 ? 200 : 500)("", {} as never),
+    );
+    for (let i = 0; i < 3; i++) await ask(SEGMENT_URL, 1);
+    expect(seen).toEqual([{ kind: "stream", code: null, httpStatus: 500 }]);
+  });
+
+  it("a good first segment reports nothing, and Shaka's own events are reported as ever", async () => {
+    const { seen } = engineFor(answering(200));
+    await ask(SEGMENT_URL, 1);
+    expect(seen).toEqual([]);
+    currentPlayer().emitError({ code: 1002, category: 1 });
+    expect(seen).toEqual([{ kind: "stream", code: 1002 }]);
+  });
+
+  it("still hands the answer to Shaka, so its own handling is unchanged", async () => {
+    engineFor(answering(500));
+    await expect(
+      pluginFor("http")(SEGMENT_URL, { uris: [SEGMENT_URL] }, 1).promise,
+    ).rejects.toMatchObject({ code: 1001 });
   });
 });
 
