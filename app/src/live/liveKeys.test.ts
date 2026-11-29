@@ -30,7 +30,8 @@ describe("pictureKeyOf", () => {
     expect(pictureKeyOf("channel_down", false)).toBe("flipDown");
     expect(pictureKeyOf("select", false)).toBe("banner");
     expect(pictureKeyOf("info", false)).toBe("banner");
-    expect(pictureKeyOf("menu", false)).toBe("banner");
+    // Menu is the previous-channel toggle (the reference: the picture's Menu key), not the banner.
+    expect(pictureKeyOf("menu", false)).toBe("recall");
   });
 
   it("maps the debug key only in debug builds", () => {

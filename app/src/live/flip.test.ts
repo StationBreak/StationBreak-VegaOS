@@ -78,10 +78,11 @@ describe("pictureKeyOf", () => {
     expect(pictureKeyOf("down", false)).toBe("flipDown");
     expect(pictureKeyOf("channel_down", false)).toBe("flipDown");
   });
-  it("shows the banner on select, info and menu", () => {
-    for (const k of ["select", "info", "menu"]) {
+  it("shows the banner on select and info, and Menu goes back a channel", () => {
+    for (const k of ["select", "info"]) {
       expect(pictureKeyOf(k, false)).toBe("banner");
     }
+    expect(pictureKeyOf("menu", false)).toBe("recall");
   });
   it("leaves back, and the sideways keys, to others", () => {
     for (const k of ["back", "left", "right"]) {

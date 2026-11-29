@@ -5,6 +5,8 @@ export type PictureKey =
   | "flipUp"
   | "flipDown"
   | "banner"
+  /** Menu: the channel before this one, at once (and back again on the next press). */
+  | "recall"
   | "playPause"
   | "stepBack"
   | "stepAhead"
@@ -13,7 +15,7 @@ export type PictureKey =
 
 /**
  * Up and Channel Up flip to the next higher channel, Down and Channel Down to the next lower (the reference's
- * `FlipDirection`). Select, Info and Menu show the banner. Play/Pause, Back 10 s and Ahead 30 s drive the transport
+ * `FlipDirection`). Select and Info show the banner; Menu tunes the channel before this one. Play/Pause, Back 10 s and Ahead 30 s drive the transport
  * (spec 20): Vega OS 1.2 sends the step keys by raw name (`rewind`, `fastforward`), later releases by their named
  * forms (`skip_backward`, `skip_forward`), and both are accepted. `results` is for debug builds only.
  */
@@ -46,8 +48,9 @@ export function pictureKeyOf(
       return "flipDown";
     case "select":
     case "info":
-    case "menu":
       return "banner";
+    case "menu":
+      return "recall";
     case "playpause":
     case "play_pause":
     case "play":
