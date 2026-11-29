@@ -3,7 +3,7 @@
 import React from "react";
 import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import type { LineupResult } from "../data";
+import { nextBoundary, type LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
@@ -14,7 +14,11 @@ import {
   type PlayingTracks,
   type TrackPickerChoice,
 } from "@stationbreak/core";
-import { LAST_CHANNEL_READ_MS, SETTLE_MS } from "./liveTimings";
+import {
+  LAST_CHANNEL_READ_MS,
+  PREPARE_DAYS_DELAY_MS,
+  SETTLE_MS,
+} from "./liveTimings";
 import type {
   DescribeOptions,
   PlaybackSource,
@@ -587,6 +591,114 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+  });
+
+  describe("the next day is built ahead, in the background (prepareDays)", () => {
+    const boundaryOfDays = nextBoundary(DAYS);
+    const withPrepare = (prepareDays: jest.Mock): LineupResult =>
+      ({ ...RUN, prepareDays }) as unknown as LineupResult;
+
+    it("asks for the day after the one held, once, PREPARE_DAYS_DELAY_MS after the screen opens, not before", async () => {
+      const prepareDays = jest.fn((_at: bigint) => Promise.resolve());
+      const { source, pending } = fakePlayback();
+      mount(source, { run: withPrepare(prepareDays) });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS - 1);
+      });
+      expect(prepareDays).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(prepareDays).toHaveBeenCalledTimes(1);
+      expect(prepareDays.mock.calls[0][0]).toBe(boundaryOfDays);
+      act(() => {
+        jest.advanceTimersByTime(10 * PREPARE_DAYS_DELAY_MS);
+      });
+      expect(prepareDays).toHaveBeenCalledTimes(1);
+    });
+
+    it("is live while the screen is, and not once it has gone: the run that is still building is told to stop", async () => {
+      const prepareDays = jest.fn(
+        (_at: bigint, _pacing: { isLive: () => boolean }) =>
+          new Promise<void>(() => undefined),
+      );
+      const { source, pending } = fakePlayback();
+      mount(source, { run: withPrepare(prepareDays) });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
+      });
+      const isLive = prepareDays.mock.calls[0][1].isLive;
+      expect(isLive()).toBe(true);
+      act(() => mounted?.unmount());
+      expect(isLive()).toBe(false);
+    });
+
+    it("a screen that goes before the delay asks for nothing", async () => {
+      const prepareDays = jest.fn(() => Promise.resolve());
+      const { source, pending } = fakePlayback();
+      mount(source, { run: withPrepare(prepareDays) });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => mounted?.unmount());
+      act(() => {
+        jest.advanceTimersByTime(10 * PREPARE_DAYS_DELAY_MS);
+      });
+      expect(prepareDays).not.toHaveBeenCalled();
+    });
+
+    it("an answer that comes after the screen has gone changes nothing and logs no error (no write to a dead run)", async () => {
+      const errors = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      let finish: () => void = () => undefined;
+      const prepareDays = jest.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const { source, pending } = fakePlayback();
+      mount(source, { run: withPrepare(prepareDays) });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
+      });
+      act(() => mounted?.unmount());
+      await act(async () => {
+        finish();
+        await Promise.resolve();
+      });
+      expect(errors).not.toHaveBeenCalled();
+    });
+
+    it("waits while the app is in the background and asks when it is back", async () => {
+      const prepareDays = jest.fn(() => Promise.resolve());
+      const { source, pending } = fakePlayback();
+      mount(source, { run: withPrepare(prepareDays) });
+      await act(async () => pending[0].answer(TARGET));
+      app.send("background");
+      act(() => {
+        jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
+      });
+      expect(prepareDays).not.toHaveBeenCalled();
+      app.send("active");
+      act(() => {
+        jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
+      });
+      expect(prepareDays).toHaveBeenCalledTimes(1);
+    });
+
+    it("a result that cannot build ahead (no prepareDays) is left alone", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(() =>
+        act(() => {
+          jest.advanceTimersByTime(10 * PREPARE_DAYS_DELAY_MS);
+        }),
+      ).not.toThrow();
     });
   });
 
@@ -1989,6 +2101,33 @@ describe("LiveScreen", () => {
         finishReport();
       });
       expect(steps()).toEqual(["dropped", "reported", "released", "left"]);
+    });
+
+    it("a sign-out in progress stops it (isLive false) without the screen having gone", async () => {
+      const prepareDays = jest.fn(
+        (_at: bigint, _pacing: { isLive: () => boolean }) =>
+          new Promise<void>(() => undefined),
+      );
+      const onSignOut = jest.fn();
+      const { source, pending } = fakePlayback();
+      mountedProps = signOutProps(source, onSignOut);
+      act(() => {
+        mounted = create(
+          <LiveScreen
+            {...mountedProps}
+            run={{ ...RUN, prepareDays } as unknown as LineupResult}
+          />,
+        );
+      });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
+      });
+      const isLive = prepareDays.mock.calls[0][1].isLive;
+      expect(isLive()).toBe(true);
+      openGuide();
+      chooseSignOut();
+      expect(isLive()).toBe(false);
     });
 
     it("tunes nothing if the app goes away and comes back while the sign-out finishes", async () => {

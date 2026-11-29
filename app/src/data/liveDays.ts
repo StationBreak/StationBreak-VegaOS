@@ -17,6 +17,28 @@ export function daysStale(days: readonly ChannelDay[], nowMs: number): boolean {
   );
 }
 
+/** True when some channel has content and every channel that has content holds `atMs` in its day. */
+export function holdsMoment(
+  days: readonly ChannelDay[],
+  atMs: bigint,
+): boolean {
+  const live = days.filter(LIVE);
+  return (
+    live.length > 0 &&
+    live.every((day) => atMs >= day.day.startMs && atMs < day.day.endMs)
+  );
+}
+
+/** The first moment past the latest end of any channel's day, or null when no channel has content. */
+export function nextBoundary(days: readonly ChannelDay[]): bigint | null {
+  let boundary: bigint | null = null;
+  for (const day of days) {
+    if (!LIVE(day)) continue;
+    if (boundary === null || day.day.endMs > boundary) boundary = day.day.endMs;
+  }
+  return boundary;
+}
+
 /**
  * The days to use at `nowMs`: `days` while every channel's day holds the moment, else the days built for it. If the
  * build throws, or gives back nothing, the old days stay (an old day is a plain "Off air", not a crash).
@@ -43,11 +65,7 @@ export function followingDays(
   days: readonly ChannelDay[],
   daysAt: DaysAt,
 ): readonly ChannelDay[] {
-  let boundary: bigint | null = null;
-  for (const day of days) {
-    if (!LIVE(day)) continue;
-    if (boundary === null || day.day.endMs > boundary) boundary = day.day.endMs;
-  }
+  const boundary = nextBoundary(days);
   if (boundary === null) return [];
   try {
     return daysAt(boundary);

@@ -20,7 +20,13 @@ import type { TrackPickerChoice } from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
-import { currentDays, followingDays, type LineupResult } from "../data";
+import {
+  currentDays,
+  followingDays,
+  nextBoundary,
+  type LineupResult,
+} from "../data";
+import { isStepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { FlipSettler } from "./flipSettler";
 import { ChannelHistory, recallTarget } from "./channelHistory";
 import {
@@ -39,6 +45,7 @@ import {
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
+  PREPARE_DAYS_DELAY_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
   FLIP_RELEASE_FALLBACK_MS,
@@ -402,6 +409,41 @@ export function LiveScreen(props: LiveScreenProps) {
       },
     });
   }
+
+  // The day after the one held is built in the background, paused between steps, a while after the screen has the picture, so
+  // the rollover and the guide's next-day ask find it ready instead of building it on the spot (`prepareDays` keeps what it
+  // built; with nothing prepared `daysAt` builds synchronously, as it always did). It stops when the screen goes, a sign-out
+  // starts or the days change (the effect runs again for the new ones), writes nothing to a run that is dead, and waits while
+  // the app is in the background.
+  useEffect(() => {
+    const prepare = run.prepareDays;
+    const boundary = nextBoundary(days);
+    if (prepare === undefined || boundary === null) return undefined;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const go = () => {
+      timer = null;
+      if (!live) return;
+      if (gate.current?.inBackground) {
+        timer = setTimeout(go, PREPARE_DAYS_DELAY_MS);
+        return;
+      }
+      // Debug builds only: the next day's preparation, by fixed words.
+      trace("days:prepare", "start");
+      prepare(boundary, {
+        isLive: () => live && mountedRef.current && !signingOut.current,
+      }).then(
+        () => trace("days:prepare", "done"),
+        (e: unknown) =>
+          trace("days:prepare", isStepsCancelled(e) ? "cancelled" : "failed"),
+      );
+    };
+    timer = setTimeout(go, PREPARE_DAYS_DELAY_MS);
+    return () => {
+      live = false;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [run, days]);
 
   // The days to read at `now`: the held ones while they hold the moment, else the rebuilt ones, so a channel never sits
   // on "Off air" for a lineup that has content. Read through `latest`, so a caller sees the new days at once.

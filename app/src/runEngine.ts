@@ -146,6 +146,7 @@ export function runEngine(args: EngineArgs): EngineRun & LiveData {
     days: planned.days,
     describe: planned.describe,
     daysAt: planned.daysAt,
+    prepareDays: planned.prepareDays,
     boundaryMs: planned.boundaryMs,
     replan: planned.replan,
     nextDays: planned.nextDays,

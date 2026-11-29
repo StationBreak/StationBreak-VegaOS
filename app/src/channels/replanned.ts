@@ -29,6 +29,7 @@ export function replanned(
     days: planned.days,
     describe: planned.describe,
     daysAt: planned.daysAt,
+    prepareDays: planned.prepareDays,
     nextDays: planned.nextDays,
     boundaryMs: planned.boundaryMs,
     replan: planned.replan,
