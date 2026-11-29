@@ -12,6 +12,7 @@ import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
 import {
   channelDays,
+  channelDaysAsync,
   type ChannelDay,
 } from "@stationbreak/core/src/engine/lineup/channelDays";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
@@ -124,12 +125,8 @@ export function hiddenReasons(
   return reasons;
 }
 
-/** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
-export function planAndBuild(
-  snapshot: RuleSnapshot,
-  names: ReadonlyMap<string, string>,
-  args: PlanArgs,
-): Planned {
+// The lineup the planner makes from nothing, with what the viewer chose applied, and the time the planning took.
+function plannedLineup(snapshot: RuleSnapshot, args: PlanArgs) {
   const { nowMs, offsetMinutes, clock } = args;
   const t1 = clock();
   const boundaryMs = nextBoundary(nowMs, offsetMinutes);
@@ -151,17 +148,26 @@ export function planAndBuild(
     nowMs,
     boundaryMs,
   );
-  const t2 = clock();
-  const daysAt: DaysAt = (atMs) =>
-    channelDays(lineup, atMs, (cutoffMs) => ({ ...snapshot, cutoffMs }), {
-      extrasFromMs: null,
-    });
-  const days = daysAt(nowMs);
-  const t3 = clock();
+  return { lineup, boundaryMs, t1, t2: clock() };
+}
+
+const daysOptions = { extrasFromMs: null };
+
+// What `planAndBuild` and `planAndBuildAsync` hand back, once the first day is built.
+function assemble(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+  built: ReturnType<typeof plannedLineup>,
+  daysAt: DaysAt,
+  days: readonly ChannelDay[],
+  t3: number,
+): Planned {
+  const { lineup, boundaryMs, t1, t2 } = built;
   const channels = days.map((day) => ({
     number: channelNumber(day.channel) ?? 0,
     name: day.name,
-    nowPlaying: nowPlayingOf(day, nowMs, names),
+    nowPlaying: nowPlayingOf(day, args.nowMs, names),
   }));
   let following: readonly ChannelDay[] | null = null;
   return {
@@ -180,4 +186,49 @@ export function planAndBuild(
     replan: (choices, atMs) =>
       planAndBuild(snapshot, names, { ...args, choices, nowMs: atMs }),
   };
+}
+
+const daysFor =
+  (lineup: Lineup, snapshot: RuleSnapshot): DaysAt =>
+  (atMs) =>
+    channelDays(
+      lineup,
+      atMs,
+      (cutoffMs) => ({ ...snapshot, cutoffMs }),
+      daysOptions,
+    );
+
+/** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
+export function planAndBuild(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+): Planned {
+  const built = plannedLineup(snapshot, args);
+  const daysAt = daysFor(built.lineup, snapshot);
+  const days = daysAt(args.nowMs);
+  return assemble(snapshot, names, args, built, daysAt, days, args.clock());
+}
+
+/**
+ * `planAndBuild` with the first day built channel by channel, `yieldNow` awaited between channels, so the JS thread can
+ * answer between them (a thread monitor kills the app that does not for several seconds). The same lineup and days as
+ * `planAndBuild`. The planner itself still runs in one slice here.
+ */
+export async function planAndBuildAsync(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+  yieldNow: () => Promise<void>,
+): Promise<Planned> {
+  const built = plannedLineup(snapshot, args);
+  const daysAt = daysFor(built.lineup, snapshot);
+  const days = await channelDaysAsync(
+    built.lineup,
+    args.nowMs,
+    (cutoffMs) => ({ ...snapshot, cutoffMs }),
+    daysOptions,
+    yieldNow,
+  );
+  return assemble(snapshot, names, args, built, daysAt, days, args.clock());
 }

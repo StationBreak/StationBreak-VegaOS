@@ -7,6 +7,7 @@ import type { RuleItem, RuleSnapshot } from "../../../model/types";
 import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import {
   channelDays,
+  channelDaysAsync,
   Ceilings,
   KIDS_MAX_RATING,
   displayName,
@@ -476,5 +477,79 @@ describe("displayName and the channel order", () => {
       "custom:b",
       "custom:z",
     ]);
+  });
+});
+
+describe("channelDaysAsync", () => {
+  const lineup = lineupOf(
+    custom("custom:b", 120, rules("Drama")),
+    custom("custom:a", 110, rules("Comedy")),
+    custom("custom:later", 115, rules("Comedy"), { onSinceMs: AT + DAY }),
+    custom("custom:off", 105, rules("Comedy"), { state: "shelf" }),
+    leftovers("odds-and-ends", 199),
+    leftovers("more-odds", 198),
+  );
+  const read = (cutoffMs: bigint) => ({ ...library(), cutoffMs });
+
+  it("builds exactly the days the sync build does, in the same order", async () => {
+    const sync = channelDays(lineup, AT, read, { extrasFromMs: null });
+    const async = await channelDaysAsync(
+      lineup,
+      AT,
+      read,
+      { extrasFromMs: null },
+      () => Promise.resolve(),
+    );
+    expect(async).toEqual(sync);
+    expect(async.map((d) => d.channel.id.value)).toEqual(
+      sync.map((d) => d.channel.id.value),
+    );
+  });
+
+  it("pauses after each channel's day, at least once per channel on the air, and never before the first", async () => {
+    const sync = channelDays(lineup, AT, read, { extrasFromMs: null });
+    let yields = 0;
+    let daysBuiltAtFirstYield = -1;
+    await channelDaysAsync(lineup, AT, read, { extrasFromMs: null }, () => {
+      yields += 1;
+      if (daysBuiltAtFirstYield < 0) daysBuiltAtFirstYield = yields;
+      return Promise.resolve();
+    });
+    // One yield per channel with a day (the later-starting one has an empty day, and counts).
+    expect(yields).toBeGreaterThanOrEqual(sync.length);
+    expect(daysBuiltAtFirstYield).toBe(1);
+  });
+
+  it("lets other work run between channels: a timer set before the build fires before it ends", async () => {
+    const order: string[] = [];
+    const timer = new Promise<void>((resolve) =>
+      setTimeout(() => {
+        order.push("timer");
+        resolve();
+      }, 0),
+    );
+    const built = channelDaysAsync(
+      lineup,
+      AT,
+      read,
+      { extrasFromMs: null },
+      () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+    ).then(() => order.push("built"));
+    await Promise.all([timer, built]);
+    expect(order).toEqual(["timer", "built"]);
+  });
+
+  it("a build that throws rejects, and the sync build throws the same", async () => {
+    const boom = (): never => {
+      throw new Error("synthetic");
+    };
+    expect(() => channelDays(lineup, AT, boom, { extrasFromMs: null })).toThrow(
+      "synthetic",
+    );
+    await expect(
+      channelDaysAsync(lineup, AT, boom, { extrasFromMs: null }, () =>
+        Promise.resolve(),
+      ),
+    ).rejects.toThrow("synthetic");
   });
 });

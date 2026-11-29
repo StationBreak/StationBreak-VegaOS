@@ -156,6 +156,29 @@ export function channelDays(
   ).days(scheduled);
 }
 
+/**
+ * `channelDays`, with `yieldNow` awaited after each channel's day is built, so a caller on a thread that must stay responsive
+ * (the app's JS thread: a thread monitor kills it if it does not answer for seconds) can let timers and input run in between.
+ * The same algorithm as `channelDays` (one generator drives both) and the same days, in the same order.
+ */
+export async function channelDaysAsync(
+  lineup: Lineup,
+  atMs: bigint,
+  readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
+  options: ChannelDaysOptions,
+  yieldNow: () => Promise<void>,
+): Promise<readonly ChannelDay[]> {
+  const catalog = options.catalog ?? StarterCatalog;
+  const days = new LineupDays(catalog);
+  const scheduled = days.scheduled(lineup, atMs, options.extrasFromMs);
+  return new Build(
+    catalog,
+    lineup,
+    readSnapshot,
+    options.libraries ?? null,
+  ).daysAsync(scheduled, yieldNow);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Scheduling the lineup's channels at a moment
 // ---------------------------------------------------------------------------------------------------------------
@@ -761,11 +784,39 @@ class Build {
   }
 
   days(scheduled: readonly Scheduled[]): ChannelDay[] {
+    const steps = this.daysSteps(scheduled);
+    for (;;) {
+      const next = steps.next();
+      if (next.done === true) return next.value;
+    }
+  }
+
+  /** The same days, as `days`, with a pause after each channel's day: for a caller that must not hold its thread (async). */
+  async daysAsync(
+    scheduled: readonly Scheduled[],
+    yieldNow: () => Promise<void>,
+  ): Promise<ChannelDay[]> {
+    const steps = this.daysSteps(scheduled);
+    for (;;) {
+      const next = steps.next();
+      if (next.done === true) return next.value;
+      await yieldNow();
+    }
+  }
+
+  /**
+   * The one algorithm behind `days` and `daysAsync`: it yields once after each channel's day is built (a ruled channel's, a
+   * leftovers channel's), and returns the days in `scheduled`'s order. Driving it to the end gives the same days either way.
+   */
+  private *daysSteps(
+    scheduled: readonly Scheduled[],
+  ): Generator<void, ChannelDay[]> {
     const ruled = new Map<Scheduled, ChannelDay>();
     for (const s of scheduled.filter(
       (x) => x.channel.source.kind !== "leftovers",
     )) {
       ruled.set(s, s.starting ? this.startingDay(s) : this.ruledDay(s));
+      yield;
     }
     // The leftovers claim exactly: the epoch pool of every channel that is on and not curated, and per cut the curated
     // claims of the day's curation. Trimmed items stay claimed: a channel claims its whole epoch pool, and a curated one
@@ -794,6 +845,7 @@ class Build {
       if (s.starting) {
         // Starts at a later boundary: empty today, and no place in the chain.
         leftoversDays.set(s, this.startingDay(s));
+        yield;
         continue;
       }
       const claims = this.claimsFor(s, curatedCuts);
@@ -812,6 +864,7 @@ class Build {
           byId,
         ),
       );
+      yield;
     }
     return scheduled.map((s) => {
       const day = ruled.get(s) ?? leftoversDays.get(s);

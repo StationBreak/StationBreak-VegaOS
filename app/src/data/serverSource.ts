@@ -25,7 +25,8 @@ import {
   chosenLibraries,
   type LibrarySelection,
 } from "../libraries/librarySelection";
-import { planAndBuild } from "./plan";
+import { planAndBuildAsync } from "./plan";
+import { yieldNow } from "./yieldNow";
 import {
   buildSnapshot,
   plannerId,
@@ -335,17 +336,25 @@ export class ServerLineupSource implements LineupSource {
     report("planning");
     await paint();
     if (!live()) return CANCELLED;
-    const planned = planAndBuild(built.snapshot, built.names, {
-      choices,
-      server: serverId,
-      user: userId,
-      nowMs: args.nowMs,
-      offsetMinutes: args.offsetMinutes,
-      collectionNames: built.collectionNames,
-      // The pass failed: do not hold the first lineup back for one that is not coming.
-      withoutCollections: !built.snapshot.collectionsSynced,
-      clock: args.clock,
-    });
+    // The days are built channel by channel with a pause between them, so the JS thread answers while a big library plans.
+    const planned = await planAndBuildAsync(
+      built.snapshot,
+      built.names,
+      {
+        choices,
+        server: serverId,
+        user: userId,
+        nowMs: args.nowMs,
+        offsetMinutes: args.offsetMinutes,
+        collectionNames: built.collectionNames,
+        // The pass failed: do not hold the first lineup back for one that is not coming.
+        withoutCollections: !built.snapshot.collectionsSynced,
+        clock: args.clock,
+      },
+      yieldNow,
+    );
+    // The load was given up while the days were being built.
+    if (!live()) return CANCELLED;
     return ok({
       librarySize: built.fetched,
       itemCount: built.snapshot.items.length,
