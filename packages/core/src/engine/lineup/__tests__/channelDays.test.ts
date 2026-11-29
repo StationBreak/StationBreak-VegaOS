@@ -7,6 +7,7 @@ import type { RuleItem, RuleSnapshot } from "../../../model/types";
 import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import {
   channelDays,
+  channelDaysAsync,
   Ceilings,
   KIDS_MAX_RATING,
   displayName,
@@ -27,6 +28,7 @@ import {
 } from "../lineup";
 import { ratingRank } from "../../../rules/rating";
 import { StarterCatalog } from "../starterCatalog";
+import { StepsCancelled } from "../../stepping";
 
 // The pure day build of the reference's `core:domain` (`LineupDays`, `BuiltInScheduleSource.channelDays`). The reference
 // has no unit test of these on their own that this port can take over (its tests run over a database and a clock), so
@@ -476,5 +478,103 @@ describe("displayName and the channel order", () => {
       "custom:b",
       "custom:z",
     ]);
+  });
+});
+
+describe("channelDaysAsync", () => {
+  const lineup = lineupOf(
+    custom("custom:b", 120, rules("Drama")),
+    custom("custom:a", 110, rules("Comedy")),
+    custom("custom:later", 115, rules("Comedy"), { onSinceMs: AT + DAY }),
+    custom("custom:off", 105, rules("Comedy"), { state: "shelf" }),
+    leftovers("odds-and-ends", 199),
+    leftovers("more-odds", 198),
+  );
+  const read = (cutoffMs: bigint) => ({ ...library(), cutoffMs });
+  /** A clock that moves 100 ms per read: with the default budget every step ends in a pause. */
+  const busy = () => {
+    let t = 0;
+    return () => (t += 100);
+  };
+
+  it("builds exactly the days the sync build does, in the same order", async () => {
+    const sync = channelDays(lineup, AT, read, { extrasFromMs: null });
+    const paced = await channelDaysAsync(
+      lineup,
+      AT,
+      read,
+      { extrasFromMs: null },
+      { pause: () => Promise.resolve(), now: busy() },
+    );
+    expect(paced).toEqual(sync);
+    expect(paced.map((d) => d.channel.id.value)).toEqual(
+      sync.map((d) => d.channel.id.value),
+    );
+  });
+
+  it("pauses after each channel's day when the budget is spent at every step, and after the first day, not before it", async () => {
+    const sync = channelDays(lineup, AT, read, { extrasFromMs: null });
+    const built: number[] = [];
+    let pauses = 0;
+    await channelDaysAsync(
+      lineup,
+      AT,
+      (cutoffMs) => {
+        built.push(pauses);
+        return read(cutoffMs);
+      },
+      { extrasFromMs: null },
+      {
+        pause: () => {
+          pauses += 1;
+          return Promise.resolve();
+        },
+        now: busy(),
+      },
+    );
+    // One pause per channel with a day (the later-starting one has an empty day and counts).
+    expect(pauses).toBe(sync.length);
+    // The snapshot is read by the first channel's day, before the first pause.
+    expect(built[0]).toBe(0);
+  });
+
+  it("stops at the next step when the work is given up, and throws StepsCancelled", async () => {
+    let live = true;
+    let pauses = 0;
+    const done = channelDaysAsync(
+      lineup,
+      AT,
+      read,
+      { extrasFromMs: null },
+      {
+        pause: () => {
+          pauses += 1;
+          live = false;
+          return Promise.resolve();
+        },
+        now: busy(),
+        isLive: () => live,
+      },
+    );
+    await expect(done).rejects.toBeInstanceOf(StepsCancelled);
+    expect(pauses).toBe(1);
+  });
+
+  it("a build that throws rejects, and the sync build throws the same", async () => {
+    const boom = (): never => {
+      throw new Error("synthetic");
+    };
+    expect(() => channelDays(lineup, AT, boom, { extrasFromMs: null })).toThrow(
+      "synthetic",
+    );
+    await expect(
+      channelDaysAsync(
+        lineup,
+        AT,
+        boom,
+        { extrasFromMs: null },
+        { pause: () => Promise.resolve(), now: busy() },
+      ),
+    ).rejects.toThrow("synthetic");
   });
 });

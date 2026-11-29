@@ -12,8 +12,12 @@ import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
 import {
   channelDays,
+  channelDaysAsync,
   type ChannelDay,
 } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { StepOptions } from "@stationbreak/core/src/engine/stepping";
+import { pacingNow } from "./pacingClock";
+import { yieldNow } from "./yieldNow";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ProgramInfo } from "../guide/guideModel";
@@ -124,12 +128,8 @@ export function hiddenReasons(
   return reasons;
 }
 
-/** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
-export function planAndBuild(
-  snapshot: RuleSnapshot,
-  names: ReadonlyMap<string, string>,
-  args: PlanArgs,
-): Planned {
+// The lineup the planner makes from nothing, with what the viewer chose applied, and the time the planning took.
+function plannedLineup(snapshot: RuleSnapshot, args: PlanArgs) {
   const { nowMs, offsetMinutes, clock } = args;
   const t1 = clock();
   const boundaryMs = nextBoundary(nowMs, offsetMinutes);
@@ -151,17 +151,26 @@ export function planAndBuild(
     nowMs,
     boundaryMs,
   );
-  const t2 = clock();
-  const daysAt: DaysAt = (atMs) =>
-    channelDays(lineup, atMs, (cutoffMs) => ({ ...snapshot, cutoffMs }), {
-      extrasFromMs: null,
-    });
-  const days = daysAt(nowMs);
-  const t3 = clock();
+  return { lineup, boundaryMs, t1, t2: clock() };
+}
+
+const daysOptions = { extrasFromMs: null };
+
+// What `planAndBuild` and `planAndBuildAsync` hand back, once the first day is built.
+function assemble(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+  built: ReturnType<typeof plannedLineup>,
+  daysAt: DaysAt,
+  days: readonly ChannelDay[],
+  t3: number,
+): Planned {
+  const { lineup, boundaryMs, t1, t2 } = built;
   const channels = days.map((day) => ({
     number: channelNumber(day.channel) ?? 0,
     name: day.name,
-    nowPlaying: nowPlayingOf(day, nowMs, names),
+    nowPlaying: nowPlayingOf(day, args.nowMs, names),
   }));
   let following: readonly ChannelDay[] | null = null;
   return {
@@ -180,4 +189,56 @@ export function planAndBuild(
     replan: (choices, atMs) =>
       planAndBuild(snapshot, names, { ...args, choices, nowMs: atMs }),
   };
+}
+
+const daysFor =
+  (lineup: Lineup, snapshot: RuleSnapshot): DaysAt =>
+  (atMs) =>
+    channelDays(
+      lineup,
+      atMs,
+      (cutoffMs) => ({ ...snapshot, cutoffMs }),
+      daysOptions,
+    );
+
+/** Plans the lineup from nothing and builds every channel's day for `args.nowMs`. */
+export function planAndBuild(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+): Planned {
+  const built = plannedLineup(snapshot, args);
+  const daysAt = daysFor(built.lineup, snapshot);
+  const days = daysAt(args.nowMs);
+  return assemble(snapshot, names, args, built, daysAt, days, args.clock());
+}
+
+/**
+ * `planAndBuild` with the first day built channel by channel and a pause whenever the time budget is spent, so the JS thread
+ * can answer in between (a thread monitor kills the app that does not for several seconds). The same lineup and days as
+ * `planAndBuild`. `pacing` may give the liveness check (`isLive` false stops the build with `StepsCancelled`), the budget, and
+ * (tests) the pause and a pacing clock; what it leaves out (or leaves undefined) is the app's: `yieldNow` and `pacingNow`,
+ * never `args.clock`, which times the plan for the reports. The planner itself still runs in one slice here.
+ */
+export async function planAndBuildAsync(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+  pacing: Partial<StepOptions> = {},
+): Promise<Planned> {
+  const built = plannedLineup(snapshot, args);
+  const daysAt = daysFor(built.lineup, snapshot);
+  const days = await channelDaysAsync(
+    built.lineup,
+    args.nowMs,
+    (cutoffMs) => ({ ...snapshot, cutoffMs }),
+    daysOptions,
+    {
+      pause: pacing.pause ?? yieldNow,
+      now: pacing.now ?? pacingNow,
+      budgetMs: pacing.budgetMs,
+      isLive: pacing.isLive,
+    },
+  );
+  return assemble(snapshot, names, args, built, daysAt, days, args.clock());
 }

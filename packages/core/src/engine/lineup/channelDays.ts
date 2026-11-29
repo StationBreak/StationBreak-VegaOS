@@ -75,6 +75,7 @@ import {
   type Recipe,
   type StarterCatalogView,
 } from "./recipe";
+import { runAsync, runSync, type StepOptions, type Steps } from "../stepping";
 import { RecipeResolver } from "./recipeResolver";
 import { StarterCatalog } from "./starterCatalog";
 
@@ -145,15 +146,44 @@ export function channelDays(
   readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
   options: ChannelDaysOptions,
 ): readonly ChannelDay[] {
+  const { build, scheduled } = prepare(lineup, atMs, readSnapshot, options);
+  return build.days(scheduled);
+}
+
+/**
+ * `channelDays`, paced for a caller on a thread that must stay responsive (the app's JS thread: a thread monitor kills it if
+ * it does not answer for seconds): the work pauses (`stepOptions.pause`) whenever the time budget has been spent, and stops
+ * with `StepsCancelled` when `stepOptions.isLive` turns false. The same algorithm as `channelDays` (one generator drives both) and the
+ * same days, in the same order.
+ */
+export function channelDaysAsync(
+  lineup: Lineup,
+  atMs: bigint,
+  readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
+  options: ChannelDaysOptions,
+  stepOptions: StepOptions,
+): Promise<readonly ChannelDay[]> {
+  const { build, scheduled } = prepare(lineup, atMs, readSnapshot, options);
+  return build.daysAsync(scheduled, stepOptions);
+}
+
+// The lineup's channels scheduled at `atMs`, and the build that makes their days: the setup both entry points share.
+function prepare(
+  lineup: Lineup,
+  atMs: bigint,
+  readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
+  options: ChannelDaysOptions,
+): { build: Build; scheduled: readonly Scheduled[] } {
   const catalog = options.catalog ?? StarterCatalog;
-  const days = new LineupDays(catalog);
-  const scheduled = days.scheduled(lineup, atMs, options.extrasFromMs);
-  return new Build(
-    catalog,
+  const scheduled = new LineupDays(catalog).scheduled(
     lineup,
-    readSnapshot,
-    options.libraries ?? null,
-  ).days(scheduled);
+    atMs,
+    options.extrasFromMs,
+  );
+  return {
+    build: new Build(catalog, lineup, readSnapshot, options.libraries ?? null),
+    scheduled,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -761,11 +791,28 @@ class Build {
   }
 
   days(scheduled: readonly Scheduled[]): ChannelDay[] {
+    return runSync(this.daysSteps(scheduled));
+  }
+
+  /** The same days, as `days`, paced for a caller that must not hold its thread (see `runAsync`). */
+  daysAsync(
+    scheduled: readonly Scheduled[],
+    options: StepOptions,
+  ): Promise<ChannelDay[]> {
+    return runAsync(this.daysSteps(scheduled), options);
+  }
+
+  /**
+   * The one algorithm behind `days` and `daysAsync`: it yields once after each channel's day is built (a ruled channel's, a
+   * leftovers channel's), and returns the days in `scheduled`'s order. Driving it to the end gives the same days either way.
+   */
+  private *daysSteps(scheduled: readonly Scheduled[]): Steps<ChannelDay[]> {
     const ruled = new Map<Scheduled, ChannelDay>();
     for (const s of scheduled.filter(
       (x) => x.channel.source.kind !== "leftovers",
     )) {
       ruled.set(s, s.starting ? this.startingDay(s) : this.ruledDay(s));
+      yield;
     }
     // The leftovers claim exactly: the epoch pool of every channel that is on and not curated, and per cut the curated
     // claims of the day's curation. Trimmed items stay claimed: a channel claims its whole epoch pool, and a curated one
@@ -794,6 +841,7 @@ class Build {
       if (s.starting) {
         // Starts at a later boundary: empty today, and no place in the chain.
         leftoversDays.set(s, this.startingDay(s));
+        yield;
         continue;
       }
       const claims = this.claimsFor(s, curatedCuts);
@@ -812,6 +860,7 @@ class Build {
           byId,
         ),
       );
+      yield;
     }
     return scheduled.map((s) => {
       const day = ruled.get(s) ?? leftoversDays.get(s);

@@ -56,6 +56,8 @@ const REVIEWED: Record<string, string> = {
   '"key:hold", "steps", hold.current.steps': "a fixed word and a count",
   '"key:hold", "others", hold.current.otherReleases':
     "a fixed word and a count",
+  '"load:dropped", isStepsCancelled(e) ? "cancelled" : errorClass(e)':
+    "the word cancelled, or a thrown error's class name lower-cased (never its message)",
   '"play:landing", read.kind, landingReads':
     "a fixed word (hidden or unreadable) and the number of reads made",
   '"play:load", undefined, Math.round(target.startOffsetMs)':

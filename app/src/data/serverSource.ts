@@ -25,7 +25,12 @@ import {
   chosenLibraries,
   type LibrarySelection,
 } from "../libraries/librarySelection";
-import { planAndBuild } from "./plan";
+import { planAndBuildAsync } from "./plan";
+import { errorClass, trace } from "../debugTrace";
+import {
+  isStepsCancelled,
+  type StepOptions,
+} from "@stationbreak/core/src/engine/stepping";
 import {
   buildSnapshot,
   plannerId,
@@ -195,6 +200,8 @@ export class ServerLineupSource implements LineupSource {
       server: string,
       user: string,
     ) => Promise<ViewerChoices>,
+    /** How the days build is paced; tests give their own pause and clock, the app leaves it to the defaults. */
+    private readonly pacing: Partial<StepOptions> = {},
   ) {
     this.session = session;
   }
@@ -335,17 +342,38 @@ export class ServerLineupSource implements LineupSource {
     report("planning");
     await paint();
     if (!live()) return CANCELLED;
-    const planned = planAndBuild(built.snapshot, built.names, {
-      choices,
-      server: serverId,
-      user: userId,
-      nowMs: args.nowMs,
-      offsetMinutes: args.offsetMinutes,
-      collectionNames: built.collectionNames,
-      // The pass failed: do not hold the first lineup back for one that is not coming.
-      withoutCollections: !built.snapshot.collectionsSynced,
-      clock: args.clock,
-    });
+    // The days are built channel by channel with a pause between them, so the JS thread answers while a big library plans.
+    // A load given up meanwhile stops at its next step, and nothing it throws then reaches a newer load.
+    let planned: Awaited<ReturnType<typeof planAndBuildAsync>>;
+    try {
+      planned = await planAndBuildAsync(
+        built.snapshot,
+        built.names,
+        {
+          choices,
+          server: serverId,
+          user: userId,
+          nowMs: args.nowMs,
+          offsetMinutes: args.offsetMinutes,
+          collectionNames: built.collectionNames,
+          // The pass failed: do not hold the first lineup back for one that is not coming.
+          withoutCollections: !built.snapshot.collectionsSynced,
+          clock: args.clock,
+        },
+        { ...this.pacing, isLive: live },
+      );
+    } catch (e) {
+      if (isStepsCancelled(e) || !live()) {
+        // Debug builds only: why a build ended without a lineup (fixed words).
+        trace(
+          "load:dropped",
+          isStepsCancelled(e) ? "cancelled" : errorClass(e),
+        );
+        return CANCELLED;
+      }
+      throw e;
+    }
+    if (!live()) return CANCELLED;
     return ok({
       librarySize: built.fetched,
       itemCount: built.snapshot.items.length,

@@ -45,6 +45,101 @@ async function signedIn(fake: FakeJellyfin) {
   return new ServerLineupSource(server, resumed.value, ALL_LIBRARIES);
 }
 
+describe("ServerLineupSource: a load given up while the days are built", () => {
+  /** A source whose days build is paced by `pause` and a clock that makes every step end in a pause. */
+  async function pacedSource(
+    pause: () => Promise<void>,
+    now: () => number = (() => {
+      let t = 0;
+      return () => (t += 100);
+    })(),
+  ) {
+    const fake = new FakeJellyfin();
+    const server = new JellyfinMediaServer(
+      fake,
+      { deviceId: () => Promise.resolve("synthetic-device") },
+      clientIdentity("StationBreak", "Synthetic TV", "0.0.1"),
+      { timeoutMs: 1000 },
+    );
+    const resumed = await server.resume(
+      storedSession(
+        userId(USER_ID),
+        new AccessToken(SYNTHETIC_TOKEN),
+        serverId(SERVER_ID),
+        serverAddress("Https", "media.example", 443),
+        null,
+      ),
+    );
+    if (resumed.kind !== "ok") throw new Error("setup");
+    return new ServerLineupSource(
+      server,
+      resumed.value,
+      ALL_LIBRARIES,
+      undefined,
+      { pause, now },
+    );
+  }
+
+  it("stops at the next step and answers as a load that was given up: exactly one pause, no second step", async () => {
+    let current = true;
+    let pauses = 0;
+    const source = await pacedSource(() => {
+      pauses += 1;
+      // The viewer left during the first pause.
+      current = false;
+      return Promise.resolve();
+    });
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+      isCurrent: () => current,
+    });
+    expect(pauses).toBe(1);
+    expect(result.kind).toBe("failure");
+    if (result.kind === "failure") expect(result.error.kind).toBe("Unknown");
+  });
+
+  it("what the pause throws after the load was given up does not surface over the newer load", async () => {
+    let current = true;
+    const source = await pacedSource(() => {
+      current = false;
+      return Promise.reject(new Error("synthetic"));
+    });
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+      isCurrent: () => current,
+    });
+    expect(result.kind).toBe("failure");
+  });
+
+  it("what it throws while the load is still wanted is not swallowed", async () => {
+    const source = await pacedSource(() =>
+      Promise.reject(new Error("synthetic")),
+    );
+    await expect(
+      source.load({ nowMs: NOW_MS, offsetMinutes: 0, clock: ticks() }),
+    ).rejects.toThrow("synthetic");
+  });
+
+  it("a load that is never given up pauses at every step and still gives the lineup", async () => {
+    let pauses = 0;
+    const source = await pacedSource(() => {
+      pauses += 1;
+      return Promise.resolve();
+    });
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    expect(result.kind).toBe("ok");
+    if (result.kind === "ok") expect(pauses).toBe(result.value.days.length);
+  });
+});
+
 describe("ServerLineupSource", () => {
   it("pages every library into a snapshot, plans and builds today", async () => {
     const fake = new FakeJellyfin();
