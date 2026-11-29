@@ -865,6 +865,185 @@ describe("a first segment's failure fails the tune at once (FAIL_FAST_SEGMENTS)"
     expect(seen).toEqual([{ kind: "stream", code: 1002 }]);
   });
 
+  describe("the window closes when the picture plays", () => {
+    /** A media element that keeps its listeners, as the platform's player does. */
+    function listeningElement() {
+      const listeners = new Map<string, Set<() => void>>();
+      return {
+        added: [] as string[],
+        removed: [] as string[],
+        addEventListener(type: string, l: () => void) {
+          this.added.push(type);
+          listeners.set(type, (listeners.get(type) ?? new Set()).add(l));
+        },
+        removeEventListener(type: string, l: () => void) {
+          this.removed.push(type);
+          listeners.get(type)?.delete(l);
+        },
+        emit(type: string) {
+          listeners.get(type)?.forEach((l) => l());
+        },
+        count(type: string) {
+          return listeners.get(type)?.size ?? 0;
+        },
+      };
+    }
+
+    it("a segment that fails after the picture plays is Shaka's, though fewer than three were asked", async () => {
+      const element = listeningElement();
+      let fail = false;
+      const engine = createShakaEngine(element, {
+        ...sourceWith((() =>
+          answering(fail ? 500 : 200)("", {} as never)) as StreamFetch),
+      });
+      const seen: EngineFailure[] = [];
+      engine.onError((f) => seen.push(f));
+      await engine.load(0);
+      await ask("https://media.example/live/segment-0.mp4", 1);
+      element.emit("playing");
+      fail = true;
+      await ask("https://media.example/live/segment-1.mp4", 1);
+      expect(seen).toEqual([]);
+    });
+
+    it("before the picture plays the same failure is reported", async () => {
+      const element = listeningElement();
+      const engine = createShakaEngine(element, sourceWith(answering(500)));
+      const seen: EngineFailure[] = [];
+      engine.onError((f) => seen.push(f));
+      await engine.load(0);
+      await ask("https://media.example/live/segment-1.mp4", 1);
+      expect(seen).toEqual([{ kind: "stream", code: null, httpStatus: 500 }]);
+    });
+
+    it("adds one listener at load and takes exactly that one back at destroy, so a reused player keeps none of it", async () => {
+      const element = listeningElement();
+      const engine = createShakaEngine(element, quietSource());
+      await engine.load(0);
+      expect(element.added).toEqual(["playing"]);
+      expect(element.count("playing")).toBe(1);
+      await engine.destroy();
+      await engine.destroy();
+      expect(element.removed).toEqual(["playing"]);
+      expect(element.count("playing")).toBe(0);
+    });
+
+    it("an engine destroyed before its load registers nothing and removes nothing", async () => {
+      const element = listeningElement();
+      const engine = createShakaEngine(element, quietSource());
+      await engine.destroy();
+      await engine.load(0);
+      expect(element.added).toEqual([]);
+      expect(element.removed).toEqual([]);
+    });
+
+    it("a load that fails leaves no listener once the engine is destroyed", async () => {
+      state.loadError = { code: 1001, category: 1 };
+      const element = listeningElement();
+      const engine = createShakaEngine(element, quietSource());
+      await expect(engine.load(0)).resolves.toMatchObject({ kind: "stream" });
+      await engine.destroy();
+      expect(element.count("playing")).toBe(0);
+    });
+
+    it("an engine that could not make a player registers nothing", async () => {
+      state.constructorError = new Error("no player");
+      const element = listeningElement();
+      const engine = createShakaEngine(element, quietSource());
+      await engine.load(0);
+      expect(element.added).toEqual([]);
+    });
+
+    it("with the window off (0 segments) it does not touch the element at all", async () => {
+      const element = listeningElement();
+      const engine = createShakaEngine(element, quietSource(), {
+        failFastSegments: 0,
+      });
+      await engine.load(0);
+      await engine.destroy();
+      expect(element.added).toEqual([]);
+      expect(element.removed).toEqual([]);
+    });
+
+    it("an addEventListener that throws does not make the load fail", async () => {
+      const element = {
+        addEventListener: () => {
+          throw new Error("platform");
+        },
+        removeEventListener: () => {
+          throw new Error("platform");
+        },
+      };
+      const engine = createShakaEngine(element, quietSource());
+      await expect(engine.load(0)).resolves.toBeNull();
+      await expect(engine.destroy()).resolves.toBeUndefined();
+    });
+
+    it("a playing event left over from the previous stream, before this one has had a segment answered, does not close the window", async () => {
+      const element = listeningElement();
+      const engine = createShakaEngine(element, sourceWith(answering(500)));
+      const seen: EngineFailure[] = [];
+      engine.onError((f) => seen.push(f));
+      await engine.load(0);
+      element.emit("playing");
+      await ask("https://media.example/live/segment-0.mp4", 1);
+      expect(seen).toEqual([{ kind: "stream", code: null, httpStatus: 500 }]);
+    });
+
+    it("two engines on one element: destroying the first takes only its own listener, and the second still closes its window when it plays", async () => {
+      const element = listeningElement();
+      const first = createShakaEngine(element, quietSource());
+      await first.load(0);
+      jest.clearAllMocks();
+      let fail = false;
+      const second = createShakaEngine(
+        element,
+        sourceWith(((u: string) =>
+          answering(fail ? 500 : 200)(u, {} as never)) as StreamFetch),
+      );
+      const seen: EngineFailure[] = [];
+      second.onError((f) => seen.push(f));
+      await second.load(0);
+      await first.destroy();
+      expect(element.count("playing")).toBe(1);
+      await ask("https://media.example/live/segment-0.mp4", 1);
+      element.emit("playing");
+      fail = true;
+      await ask("https://media.example/live/segment-1.mp4", 1);
+      expect(seen).toEqual([]);
+    });
+
+    it("a failure that was in flight when the picture played is Shaka's", async () => {
+      const element = listeningElement();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const engine = createShakaEngine(
+        element,
+        sourceWith(async (url) => {
+          if (url.endsWith("segment-0.mp4"))
+            return answering(200)(url, {} as never);
+          await gate;
+          return answering(500)(url, {} as never);
+        }),
+      );
+      const seen: EngineFailure[] = [];
+      engine.onError((f) => seen.push(f));
+      await engine.load(0);
+      await ask("https://media.example/live/segment-0.mp4", 1);
+      const asked = ask("https://media.example/live/segment-1.mp4", 1);
+      // The picture plays while the second request is still in flight.
+      element.emit("playing");
+      release();
+      await asked;
+      expect(seen).toEqual([]);
+    });
+
+    it("a player with no event listeners is no problem", async () => {
+      const engine = createShakaEngine(MEDIA_ELEMENT, quietSource());
+      await expect(engine.load(0)).resolves.toBeNull();
+    });
+  });
+
   it("still hands the answer to Shaka, so its own handling is unchanged", async () => {
     engineFor(answering(500));
     await expect(
