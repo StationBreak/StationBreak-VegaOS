@@ -38,7 +38,7 @@ export type OnAir =
       readonly reason: OffAirReason;
     };
 
-function dayOfChannel(
+export function dayOfChannel(
   days: readonly ChannelDay[],
   channel: number,
 ): ChannelDay | undefined {

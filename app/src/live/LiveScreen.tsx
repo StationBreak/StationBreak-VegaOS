@@ -23,6 +23,11 @@ import type { PlaybackReporter } from "./report/playbackReporter";
 import { currentDays, followingDays, type LineupResult } from "../data";
 import { FlipSettler } from "./flipSettler";
 import { ChannelHistory, recallTarget } from "./channelHistory";
+import {
+  openChannelFor,
+  type LastChannelKeeper,
+  type SavedChannel,
+} from "./lastChannel";
 import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
 import { eventWordOf, pictureKeyOf } from "./liveKeys";
@@ -36,6 +41,7 @@ import {
 } from "./liveTimings";
 import {
   afterBlock,
+  dayOfChannel,
   firstChannel,
   flipOrder,
   msUntilBlockEnd,
@@ -87,8 +93,14 @@ export interface LiveScreenProps {
   readonly onSignOut?: () => void;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
-  /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the first channel. */
+  /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
   readonly startChannel?: number | null;
+  /**
+   * The last channel watched, kept for the next launch (F1.4 S1.4.2): read once when the screen opens on no chosen channel,
+   * written when a different channel is tuned. Null or absent: nothing is read or written (demo data, or ids the store has
+   * no key for).
+   */
+  readonly lastChannel?: LastChannelKeeper | null;
   /** Debug builds: the timings screen. */
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
@@ -240,6 +252,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const settler = useRef<FlipSettler | null>(null);
   // The channel before this one, for Menu; kept for this run of the screen only.
   const history = useRef(new ChannelHistory());
+  // The channel number last written to (or opened from) the last-channel record: a tune of another number writes again.
+  const rememberedNumber = useRef<number | null>(null);
 
   // What the player's audio focus events do (#199); made below, where the teardown it uses exists.
   const focusPolicy = useRef<AudioFocusPolicy | null>(null);
@@ -461,6 +475,25 @@ export function LiveScreen(props: LiveScreenProps) {
     [],
   );
 
+  // The last-channel record, as of the latest render (the callbacks below are made once).
+  const lastChannelRef = useRef(props.lastChannel ?? null);
+  lastChannelRef.current = props.lastChannel ?? null;
+
+  // Keeps `number` as the last channel when it is not the one already kept: a landing on a channel, not each block of it.
+  const remember = useCallback((number: number) => {
+    if (rememberedNumber.current === number) return;
+    rememberedNumber.current = number;
+    const keeper = lastChannelRef.current;
+    const day = dayOfChannel(latest.current.days, number);
+    if (keeper === null || day === undefined) return;
+    const done = (ok: boolean) =>
+      // Debug builds only: whether the last channel was kept (the app's own number).
+      trace("lastchannel:save", ok ? "ok" : "failed", number);
+    keeper.write({ id: day.channel.id.value, number }).then(done, () => {
+      done(false);
+    });
+  }, []);
+
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the
   // banner, and leaves the picture alone when that block is already on.
   const playAirRef = useRef<(air: OnAir, quiet: boolean) => void>(
@@ -501,6 +534,7 @@ export function LiveScreen(props: LiveScreenProps) {
       pendingSeek.current = null;
       setChannel(number);
       history.current.moveTo(number);
+      remember(number);
       setTransportLine("");
       if (!quiet) showBanner(air);
 
@@ -544,7 +578,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }, wait);
       }
     },
-    [showBanner, refreshDays, startAt, endAir],
+    [showBanner, refreshDays, startAt, endAir, remember],
   );
   playAirRef.current = playAir;
 
@@ -681,13 +715,41 @@ export function LiveScreen(props: LiveScreenProps) {
   // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
   const openChannel = useCallback(() => {
     const wanted = props.startChannel ?? null;
-    const onAir =
+    const open = (first: number | null) => {
+      if (first !== null) {
+        tune(first);
+      } else {
+        setStatus({ kind: "card", text: CARD_TEXT.noChannels });
+      }
+    };
+    const chosen =
       wanted !== null && flipOrder(latest.current.days).includes(wanted);
-    const first = onAir ? wanted : firstChannel(latest.current.days);
-    if (first !== null) {
-      tune(first);
+    const keeper = lastChannelRef.current;
+    if (chosen || keeper === null) {
+      open(chosen ? wanted : firstChannel(latest.current.days));
     } else {
-      setStatus({ kind: "card", text: CARD_TEXT.noChannels });
+      // The viewer chose no channel: the last one watched, else its neighbour, else the first (Fire's choose).
+      keeper.read().then(
+        (saved) => finishOpen(saved),
+        () => finishOpen(null),
+      );
+    }
+    function finishOpen(saved: SavedChannel | null) {
+      if (!mountedRef.current) return;
+      const held = latest.current.days;
+      const number = openChannelFor(held, saved);
+      // Debug builds only: how the screen opened (the app's own number).
+      trace(
+        "lastchannel:open",
+        saved === null ? "none" : "saved",
+        number ?? undefined,
+      );
+      // The channel opened on is already the kept one: no write for it.
+      const day = number === null ? undefined : dayOfChannel(held, number);
+      if (saved !== null && day?.channel.id.value === saved.id) {
+        rememberedNumber.current = number;
+      }
+      open(number);
     }
     // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
