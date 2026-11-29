@@ -55,12 +55,13 @@ import { trace } from "../debugTrace";
 import { limitsOf } from "./streamLimits";
 import { monotonicMs } from "../input/quietGate";
 
-// The server re-encodes the video rather than copying it into fragmented MP4. On a Fire TV stick (Vega OS 2.0) a copied
-// stream decoded garbled and failed with MEDIA_ERR_DECODE (code 3) half a second after the first segment; fragmented MP4
-// was only ever measured with a forced transcode (docs in packages/jellyfin/src/hlsUrls.ts). That failure was seen before
-// the manifest declared the audio services (#96), so it may have been the missing audio sink; whether a copied stream now
-// plays is a device check in the playback matrix (#99). Until then the forced transcode is the configuration that plays.
-const FORCE_TRANSCODE = true; // The one switch: true keeps every tune a transcode; false turns the route ladder on (L2).
+// The route ladder is on: the video is copied into fragmented MP4 where the server says it can be (`routeOf`, the same ladder as
+// Fire's PlaybackResolver minus direct play, which this app has no route for), and re-encoded where it cannot. A copy that
+// fails or lands late gets the tune's one fallback, a forced transcode of the same version (`FallbackPolicy`, #321's player
+// reuse). History: a copied stream once decoded garbled on the stick with MEDIA_ERR_DECODE (code 3) half a second after the
+// first segment, before the manifest declared the audio services (#96), so every tune was a forced transcode until the tune
+// latency audit (the transcode's start is most of a tune's time). `true` is the one-line revert.
+const FORCE_TRANSCODE = false; // The one switch: true makes every tune a transcode; false turns the route ladder on (L2).
 
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the player a `fetch` that goes through the Jellyfin client's authorised bytes

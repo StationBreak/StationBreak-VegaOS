@@ -1143,7 +1143,7 @@ describe("LiveScreen", () => {
       expect(pending).toHaveLength(2);
     });
 
-    it("is inert for a transcode, which has nowhere to fall to (the app's default)", async () => {
+    it("is inert for a transcode, which has nowhere to fall to", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TRANSCODE_TARGET));
