@@ -15,6 +15,7 @@ import {
   type TrackPickerChoice,
 } from "@stationbreak/core";
 import {
+  DESCRIBE_TIMEOUT_MS,
   LAST_CHANNEL_READ_MS,
   PREPARE_DAYS_DELAY_MS,
   SETTLE_MS,
@@ -265,6 +266,82 @@ describe("LiveScreen", () => {
     expect(controller().start).toHaveBeenCalledWith(TARGET);
   });
 
+  describe("a describe that never settles (DESCRIBE_TIMEOUT_MS)", () => {
+    it("ends as a failed describe does: the card shows after the deadline, the player is stopped and the source released", async () => {
+      const { source } = fakePlayback();
+      mount(source);
+      act(() => {
+        jest.advanceTimersByTime(DESCRIBE_TIMEOUT_MS - 1);
+      });
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      expect(source.release).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(2);
+      });
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(source.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("an answer that comes after the deadline is dropped", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      act(() => {
+        jest.advanceTimersByTime(DESCRIBE_TIMEOUT_MS + 1);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().start).not.toHaveBeenCalled();
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+    });
+
+    it("an answer in time clears the deadline: nothing fails later", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(2 * DESCRIBE_TIMEOUT_MS);
+      });
+      expect(controller().stop).not.toHaveBeenCalled();
+      expect(source.release).not.toHaveBeenCalled();
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+    });
+
+    it("a rejected describe clears it too, and a newer tune is not failed by the old one's deadline", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].reject());
+      expect(source.release).toHaveBeenCalledTimes(1);
+      act(() => {
+        jest.advanceTimersByTime(2 * DESCRIBE_TIMEOUT_MS);
+      });
+      expect(source.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("a stale tune's deadline does nothing once another tune has been asked", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending).toHaveLength(2);
+      // The second answers in time; the first never does, and its deadline passes.
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => {
+        jest.advanceTimersByTime(2 * DESCRIBE_TIMEOUT_MS);
+      });
+      expect(source.release).not.toHaveBeenCalled();
+      expect(controller().start).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("the old player is let go when a channel change is asked (RELEASE_AT_TUNE_ASK)", () => {
     const flip = () => {
       act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
@@ -337,7 +414,7 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => {
-        jest.advanceTimersByTime(81 * MIN);
+        jest.advanceTimersByTime(80 * MIN + 1_000);
       });
       expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
       expect(controller().stop).toHaveBeenCalledTimes(1);
@@ -351,6 +428,73 @@ describe("LiveScreen", () => {
       expect(controller().stop).toHaveBeenCalledTimes(1);
     });
 
+    it("a first tune's describe still in flight when the viewer flips: nothing started for it, one start for the flip", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      flip();
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      expect(controller().start).not.toHaveBeenCalled();
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().start).not.toHaveBeenCalled();
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      expect(controller().start).toHaveBeenCalledWith(NEXT_TARGET);
+    });
+
+    it("a stream error starts the fallback, a flip follows: the fallback's answer is dropped and exactly one new start is made", async () => {
+      const STREAM = {
+        kind: "hlsMse",
+        tag: "copy",
+        route: "stream",
+        pin: "src00002",
+      } as unknown as PlaybackTarget;
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM));
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(2);
+      flip();
+      expect(pending).toHaveLength(3);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      await act(async () => pending[2].answer(TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(2);
+      expect(controller().start).toHaveBeenLastCalledWith(TARGET);
+    });
+
+    it("A to B to A while the first release runs: exactly one start, with A's answer", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      act(() => mockKeyHandler?.({ eventType: "down", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "down", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c", "a"]);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      await act(async () => pending[2].answer(TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(2);
+      expect(controller().start).toHaveBeenLastCalledWith(TARGET);
+    });
+
+    it('a playing event from the old player, after the flip, does not clear "Tuning..."', async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning...");
+      flip();
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      act(() => controller().deps.onPlaying());
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning...");
+    });
+
     it("a screen that goes during the release leaves nothing running: the player is stopped once more and no new one starts", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
@@ -359,7 +503,8 @@ describe("LiveScreen", () => {
       act(() => mounted?.unmount());
       await act(async () => pending[1].answer(NEXT_TARGET));
       expect(controller().start).toHaveBeenCalledTimes(1);
-      expect(controller().stop.mock.calls.length).toBeGreaterThanOrEqual(2);
+      // The early release at the flip, and the screen's own teardown.
+      expect(controller().stop).toHaveBeenCalledTimes(2);
     });
 
     it("a fallback after an early release has no player to keep: the controller is asked to drop the engine as ever and falls back to the full path", async () => {
@@ -494,21 +639,23 @@ describe("LiveScreen", () => {
 
     // Minute 91: item b is on the air again, and tuning it asks for it as before (it releases nothing).
     act(() => {
-      jest.advanceTimersByTime(30 * MIN);
+      // Up to just after minute 90, when b is asked (its describe has a 20 s deadline: DESCRIBE_TIMEOUT_MS).
+      jest.advanceTimersByTime(29 * MIN + 5_000);
     });
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
     expect(source.release).toHaveBeenCalledTimes(1);
   });
 
-  it("releases the source when a block ends into a slate while its stream is still being described", async () => {
+  it("a stream still being described when its block ends is overtaken: its answer is dropped by the token, however it ended", async () => {
     const { source, pending } = fakePlayback();
     mount(source);
     expect(pending.map((p) => p.id)).toEqual(["a"]);
     act(() => {
       jest.advanceTimersByTime(51 * MIN);
     });
-    // The describe in flight is overtaken at the source by this release; the screen drops its answer by token.
-    expect(source.release).toHaveBeenCalledTimes(1);
+    // The describe had a deadline (20 s) and the block's end released the source as well: the screen is on its card, and
+    // the answer that comes after is dropped.
+    expect(source.release).toHaveBeenCalled();
     await act(async () => pending[0].answer(TARGET));
     expect(controller().start).not.toHaveBeenCalled();
   });
@@ -564,9 +711,9 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(30 * MIN);
       });
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
-      // Past the block's end (item a ends at 60 min; the slate block and then item b from 90 min).
+      // Past the block's end (item a ends at 60 min; the slate block and then item b from 90 min, asked just after it).
       act(() => {
-        jest.advanceTimersByTime(81 * MIN);
+        jest.advanceTimersByTime(50 * MIN + 1_000);
       });
       expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
     });
@@ -1386,9 +1533,9 @@ describe("LiveScreen", () => {
       expect(JSON.stringify(mounted?.toJSON())).toContain(
         "TECHNICAL DIFFICULTIES",
       );
-      // The slate (60 to 90 minutes) and then item b (from 90): a new block.
+      // The slate (60 to 90 minutes) and then item b (from 90): a new block, asked just after minute 90.
       act(() => {
-        jest.advanceTimersByTime(81 * MIN);
+        jest.advanceTimersByTime(80 * MIN + 1_000);
       });
       const before = pending.length;
       expect(before).toBeGreaterThanOrEqual(2);
@@ -1850,6 +1997,19 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onPlaying());
       expect(playingSpy).toHaveBeenCalledWith(null);
       playingSpy.mockRestore();
+    });
+
+    it("a seek's describe has the same deadline", async () => {
+      const { pending } = await playing();
+      await rewind(pending);
+      const stopsBefore = controller().stop.mock.calls.length;
+      act(() => {
+        jest.advanceTimersByTime(DESCRIBE_TIMEOUT_MS + 1);
+      });
+      expect(controller().stop.mock.calls.length).toBe(stopsBefore + 1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
     });
 
     it("a seek keeps its player until the new stream is ready: nothing is stopped at the ask", async () => {

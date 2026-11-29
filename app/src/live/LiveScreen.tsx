@@ -42,6 +42,7 @@ import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
   CLOCK_TICK_MS,
+  DESCRIBE_TIMEOUT_MS,
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
@@ -347,7 +348,11 @@ export function LiveScreen(props: LiveScreenProps) {
           if (transport.current?.paused === true) reporting.current?.unpaused();
           reporting.current?.seeked(seek);
         }
-        setStatus({ kind: "playing" });
+        // Only the current tune's player says the picture is up: a stale one (an old player still current while a describe
+        // is in flight, a released one) must not clear "Tuning...".
+        if (playerToken.current === tuneToken.current) {
+          setStatus({ kind: "playing" });
+        }
       },
       watchdogMs: debugBuild ? 10000 : undefined,
       playTimeoutMs: PLAY_TIMEOUT_MS,
@@ -498,9 +503,35 @@ export function LiveScreen(props: LiveScreenProps) {
       // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
       // released it already, `playAir`); its position is no longer the viewer's (#125).
       controller.current?.dropPosition();
+      // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
+      // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
+      const failed = () => {
+        airing.current = null;
+        transport.current = null;
+        pendingSeek.current = null;
+        reporting.current?.failed();
+        controller.current?.stop();
+        source.release?.();
+        setStatus(TROUBLE);
+      };
+      // The describe has no deadline of its own (its capabilities call is unbounded), and the play timeout starts only once a
+      // player does: a describe that never settles would leave the screen on "Tuning...". It ends as a failed describe does.
+      // Whichever of the answer and the deadline comes first settles it; a late answer is dropped.
+      let settled = false;
+      const deadline = setTimeout(() => {
+        if (settled || tuneToken.current !== token || !mountedRef.current) {
+          return;
+        }
+        settled = true;
+        // Debug builds only: the describe did not answer in time.
+        trace("describe:timeout");
+        failed();
+      }, DESCRIBE_TIMEOUT_MS);
       source.describe(air.itemId, offsetMs, options).then(
         (target) => {
-          if (tuneToken.current !== token) return;
+          clearTimeout(deadline);
+          if (settled || tuneToken.current !== token) return;
+          settled = true;
           if (target.kind === "none") {
             // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
             // tell a "not available" card from a dead tune's slate by.
@@ -533,16 +564,10 @@ export function LiveScreen(props: LiveScreenProps) {
           }
         },
         () => {
-          if (tuneToken.current !== token) return;
-          // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
-          // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
-          airing.current = null;
-          transport.current = null;
-          pendingSeek.current = null;
-          reporting.current?.failed();
-          controller.current?.stop();
-          source.release?.();
-          setStatus(TROUBLE);
+          clearTimeout(deadline);
+          if (settled || tuneToken.current !== token) return;
+          settled = true;
+          failed();
         },
       );
     },

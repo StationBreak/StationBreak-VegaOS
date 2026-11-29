@@ -6,6 +6,8 @@ export const BANNER_MS = 4000;
 export const SETTLE_MS = 400;
 /** How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). */
 export const PLAY_TIMEOUT_MS = 20_000;
+/** How long a describe (the capabilities, the choices and the server's playback answer) may take before the tune fails: the play timeout's 20 s, which starts only once a player does. */
+export const DESCRIBE_TIMEOUT_MS = 20_000;
 /** How often the guide's now-line moves. */
 export const CLOCK_TICK_MS = 60_000;
 /** How long a held Up or Down waits after its first step before it steps again (Fire's flipRepeatDelay). */
