@@ -26,8 +26,11 @@ import {
   type LibrarySelection,
 } from "../libraries/librarySelection";
 import { planAndBuildAsync } from "./plan";
-import { yieldNow } from "./yieldNow";
-import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
+import { errorClass, trace } from "../debugTrace";
+import {
+  isStepsCancelled,
+  type StepOptions,
+} from "@stationbreak/core/src/engine/stepping";
 import {
   buildSnapshot,
   plannerId,
@@ -197,6 +200,8 @@ export class ServerLineupSource implements LineupSource {
       server: string,
       user: string,
     ) => Promise<ViewerChoices>,
+    /** How the days build is paced; tests give their own pause and clock, the app leaves it to the defaults. */
+    private readonly pacing: Partial<StepOptions> = {},
   ) {
     this.session = session;
   }
@@ -355,11 +360,17 @@ export class ServerLineupSource implements LineupSource {
           withoutCollections: !built.snapshot.collectionsSynced,
           clock: args.clock,
         },
-        yieldNow,
-        { isLive: live },
+        { ...this.pacing, isLive: live },
       );
     } catch (e) {
-      if (e instanceof StepsCancelled || !live()) return CANCELLED;
+      if (isStepsCancelled(e) || !live()) {
+        // Debug builds only: why a build ended without a lineup (fixed words).
+        trace(
+          "load:dropped",
+          isStepsCancelled(e) ? "cancelled" : errorClass(e),
+        );
+        return CANCELLED;
+      }
       throw e;
     }
     if (!live()) return CANCELLED;

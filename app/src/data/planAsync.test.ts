@@ -21,8 +21,11 @@ const ARGS = {
 };
 const LATER = ARGS.nowMs + 24n * 3_600_000n;
 
-// What the one-slice build gave on main BEFORE the days build was made steppable (captured from that commit, not from this
-// code): a drift of the sync and the async build together cannot pass these.
+// What the one-slice build gave on main BEFORE the days build was made steppable, captured from commit 6fa94e6 (the tip of
+// main then, not from this code): a drift of the sync and the async build together cannot pass these. The hashes are of
+// JSON text of plain values (bigint, Map and Set written out) over integer arithmetic and code-unit string order: no
+// locale, collation, Intl or local-time call reaches them (grep of packages/core/src and the app's data code: none), so they
+// do not move with the machine's locale or time zone.
 const GOLDEN = {
   300: {
     lineup: "8b93666748cf59e4:156233",
@@ -38,11 +41,12 @@ const GOLDEN = {
   },
 } as const;
 
-/** A clock that moves 100 ms per read: with the default budget every step ends in a pause. */
+/** A pacing clock that moves 100 ms per read: with the default budget every step ends in a pause. */
 const busy = () => {
   let t = 0;
   return () => (t += 100);
 };
+const noPause = () => Promise.resolve();
 
 describe.each([300, 1500] as const)(
   "planAndBuild on a %i-item library",
@@ -61,13 +65,10 @@ describe.each([300, 1500] as const)(
 
     it("the paced build gives the same, and equals the sync build value for value", async () => {
       const sync = planAndBuild(snapshot, names, ARGS);
-      const paced = await planAndBuildAsync(
-        snapshot,
-        names,
-        ARGS,
-        () => Promise.resolve(),
-        { now: busy() },
-      );
+      const paced = await planAndBuildAsync(snapshot, names, ARGS, {
+        pause: noPause,
+        now: busy(),
+      });
       expect(hashes(paced)).toEqual(GOLDEN[n]);
       expect(paced.days).toEqual(sync.days);
       expect(paced.lineup).toEqual(sync.lineup);
@@ -82,49 +83,56 @@ describe("planAndBuildAsync", () => {
 
   it("pauses after each channel's day when the budget is spent at every step", async () => {
     let pauses = 0;
-    const planned = await planAndBuildAsync(
-      snapshot,
-      names,
-      ARGS,
-      () => {
+    const planned = await planAndBuildAsync(snapshot, names, ARGS, {
+      pause: () => {
         pauses += 1;
         return Promise.resolve();
       },
-      { now: busy() },
-    );
+      now: busy(),
+    });
     expect(planned.days.length).toBeGreaterThan(5);
     // One pause per channel with a day.
     expect(pauses).toBe(planned.days.length);
   });
 
-  it("does not pause while the budget is not spent", async () => {
+  it("is paced by its own clock, never by the plan's: a plan clock that stands still changes nothing", async () => {
     let pauses = 0;
     await planAndBuildAsync(
       snapshot,
       names,
       { ...ARGS, clock: () => 0 },
-      () => {
-        pauses += 1;
-        return Promise.resolve();
+      {
+        pause: () => {
+          pauses += 1;
+          return Promise.resolve();
+        },
+        now: busy(),
       },
     );
-    expect(pauses).toBe(0);
+    expect(pauses).toBeGreaterThan(5);
+  });
+
+  it("with nothing given it uses the app's own pause and pacing clock, and an undefined entry does not crash it", async () => {
+    const planned = await planAndBuildAsync(snapshot, names, ARGS, {
+      now: undefined,
+      pause: undefined,
+      isLive: undefined,
+    });
+    expect(planned.days.length).toBeGreaterThan(5);
   });
 
   it("stops after at most one more step when the load is given up, and throws StepsCancelled", async () => {
     let live = true;
     let pauses = 0;
-    const done = planAndBuildAsync(
-      snapshot,
-      names,
-      ARGS,
-      () => {
+    const done = planAndBuildAsync(snapshot, names, ARGS, {
+      pause: () => {
         pauses += 1;
         if (pauses === 2) live = false;
         return Promise.resolve();
       },
-      { now: busy(), isLive: () => live },
-    );
+      now: busy(),
+      isLive: () => live,
+    });
     await expect(done).rejects.toBeInstanceOf(StepsCancelled);
     expect(pauses).toBe(2);
   });
@@ -132,11 +140,8 @@ describe("planAndBuildAsync", () => {
   it("is not disturbed by another build, a replan and a later day made while it is paused (nothing shared is mutated)", async () => {
     const expected = planAndBuild(snapshot, names, ARGS);
     let others = 0;
-    const planned = await planAndBuildAsync(
-      snapshot,
-      names,
-      ARGS,
-      () => {
+    const planned = await planAndBuildAsync(snapshot, names, ARGS, {
+      pause: () => {
         // A second load, a replan at another time and a later day, in the middle of the first one's pauses.
         if (others === 0) {
           planAndBuild(snapshot, names, { ...ARGS, nowMs: LATER });
@@ -146,8 +151,8 @@ describe("planAndBuildAsync", () => {
         others += 1;
         return Promise.resolve();
       },
-      { now: busy() },
-    );
+      now: busy(),
+    });
     expect(others).toBeGreaterThan(0);
     expect(planned.days).toEqual(expected.days);
     expect(stableHash(planned.days)).toBe(GOLDEN[1500].days);

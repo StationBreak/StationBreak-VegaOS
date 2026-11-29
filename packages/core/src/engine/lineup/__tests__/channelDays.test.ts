@@ -504,8 +504,7 @@ describe("channelDaysAsync", () => {
       AT,
       read,
       { extrasFromMs: null },
-      () => Promise.resolve(),
-      { now: busy() },
+      { pause: () => Promise.resolve(), now: busy() },
     );
     expect(paced).toEqual(sync);
     expect(paced.map((d) => d.channel.id.value)).toEqual(
@@ -525,11 +524,13 @@ describe("channelDaysAsync", () => {
         return read(cutoffMs);
       },
       { extrasFromMs: null },
-      () => {
-        pauses += 1;
-        return Promise.resolve();
+      {
+        pause: () => {
+          pauses += 1;
+          return Promise.resolve();
+        },
+        now: busy(),
       },
-      { now: busy() },
     );
     // One pause per channel with a day (the later-starting one has an empty day and counts).
     expect(pauses).toBe(sync.length);
@@ -545,12 +546,15 @@ describe("channelDaysAsync", () => {
       AT,
       read,
       { extrasFromMs: null },
-      () => {
-        pauses += 1;
-        live = false;
-        return Promise.resolve();
+      {
+        pause: () => {
+          pauses += 1;
+          live = false;
+          return Promise.resolve();
+        },
+        now: busy(),
+        isLive: () => live,
       },
-      { now: busy(), isLive: () => live },
     );
     await expect(done).rejects.toBeInstanceOf(StepsCancelled);
     expect(pauses).toBe(1);
@@ -569,8 +573,7 @@ describe("channelDaysAsync", () => {
         AT,
         boom,
         { extrasFromMs: null },
-        () => Promise.resolve(),
-        { now: busy() },
+        { pause: () => Promise.resolve(), now: busy() },
       ),
     ).rejects.toThrow("synthetic");
   });

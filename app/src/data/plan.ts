@@ -15,7 +15,9 @@ import {
   channelDaysAsync,
   type ChannelDay,
 } from "@stationbreak/core/src/engine/lineup/channelDays";
-import type { Pacing, YieldNow } from "@stationbreak/core/src/engine/stepping";
+import type { StepOptions } from "@stationbreak/core/src/engine/stepping";
+import { pacingNow } from "./pacingClock";
+import { yieldNow } from "./yieldNow";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ProgramInfo } from "../guide/guideModel";
@@ -212,17 +214,17 @@ export function planAndBuild(
 }
 
 /**
- * `planAndBuild` with the first day built channel by channel and a pause (`pause`) whenever the time budget is spent, so the
- * JS thread can answer in between (a thread monitor kills the app that does not for several seconds). The same lineup and
- * days as `planAndBuild`. `pacing` is the budget and the liveness check (`isLive` false stops the build with
- * `StepsCancelled`); its clock is `args.clock`. The planner itself still runs in one slice here.
+ * `planAndBuild` with the first day built channel by channel and a pause whenever the time budget is spent, so the JS thread
+ * can answer in between (a thread monitor kills the app that does not for several seconds). The same lineup and days as
+ * `planAndBuild`. `pacing` may give the liveness check (`isLive` false stops the build with `StepsCancelled`), the budget, and
+ * (tests) the pause and a pacing clock; what it leaves out (or leaves undefined) is the app's: `yieldNow` and `pacingNow`,
+ * never `args.clock`, which times the plan for the reports. The planner itself still runs in one slice here.
  */
 export async function planAndBuildAsync(
   snapshot: RuleSnapshot,
   names: ReadonlyMap<string, string>,
   args: PlanArgs,
-  pause: YieldNow,
-  pacing: Partial<Pacing> = {},
+  pacing: Partial<StepOptions> = {},
 ): Promise<Planned> {
   const built = plannedLineup(snapshot, args);
   const daysAt = daysFor(built.lineup, snapshot);
@@ -231,8 +233,12 @@ export async function planAndBuildAsync(
     args.nowMs,
     (cutoffMs) => ({ ...snapshot, cutoffMs }),
     daysOptions,
-    pause,
-    { now: args.clock, ...pacing },
+    {
+      pause: pacing.pause ?? yieldNow,
+      now: pacing.now ?? pacingNow,
+      budgetMs: pacing.budgetMs,
+      isLive: pacing.isLive,
+    },
   );
   return assemble(snapshot, names, args, built, daysAt, days, args.clock());
 }

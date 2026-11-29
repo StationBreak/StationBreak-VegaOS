@@ -75,13 +75,7 @@ import {
   type Recipe,
   type StarterCatalogView,
 } from "./recipe";
-import {
-  runAsync,
-  runSync,
-  type Pacing,
-  type Steps,
-  type YieldNow,
-} from "../stepping";
+import { runAsync, runSync, type StepOptions, type Steps } from "../stepping";
 import { RecipeResolver } from "./recipeResolver";
 import { StarterCatalog } from "./starterCatalog";
 
@@ -158,8 +152,8 @@ export function channelDays(
 
 /**
  * `channelDays`, paced for a caller on a thread that must stay responsive (the app's JS thread: a thread monitor kills it if
- * it does not answer for seconds): the work pauses (`pause`) whenever `pacing.budgetMs` has been spent, and stops with
- * `StepsCancelled` when `pacing.isLive` turns false. The same algorithm as `channelDays` (one generator drives both) and the
+ * it does not answer for seconds): the work pauses (`stepOptions.pause`) whenever the time budget has been spent, and stops
+ * with `StepsCancelled` when `stepOptions.isLive` turns false. The same algorithm as `channelDays` (one generator drives both) and the
  * same days, in the same order.
  */
 export function channelDaysAsync(
@@ -167,11 +161,10 @@ export function channelDaysAsync(
   atMs: bigint,
   readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
   options: ChannelDaysOptions,
-  pause: YieldNow,
-  pacing: Pacing,
+  stepOptions: StepOptions,
 ): Promise<readonly ChannelDay[]> {
   const { build, scheduled } = prepare(lineup, atMs, readSnapshot, options);
-  return build.daysAsync(scheduled, pause, pacing);
+  return build.daysAsync(scheduled, stepOptions);
 }
 
 // The lineup's channels scheduled at `atMs`, and the build that makes their days: the setup both entry points share.
@@ -804,10 +797,9 @@ class Build {
   /** The same days, as `days`, paced for a caller that must not hold its thread (see `runAsync`). */
   daysAsync(
     scheduled: readonly Scheduled[],
-    pause: YieldNow,
-    pacing: Pacing,
+    options: StepOptions,
   ): Promise<ChannelDay[]> {
-    return runAsync(this.daysSteps(scheduled), pause, pacing);
+    return runAsync(this.daysSteps(scheduled), options);
   }
 
   /**
