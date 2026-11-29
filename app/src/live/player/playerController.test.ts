@@ -129,6 +129,7 @@ function setup(
   } = {},
 ) {
   const log: Log = [];
+  const sleeps: number[] = [];
   const players: FakePlayer[] = [];
   const engines: FakeEngine[] = [];
   const drawn: (FakePlayer | null)[] = [];
@@ -163,7 +164,10 @@ function setup(
   };
   const controller = new PlayerController<FakePlayer>({
     platform,
-    sleep: () => Promise.resolve(),
+    sleep: (ms) => {
+      sleeps.push(ms);
+      return Promise.resolve();
+    },
     onPlayer: (player) => {
       drawn.push(player);
       log.push(player === null ? "onPlayer null" : `onPlayer p${player.id}`);
@@ -180,7 +184,6 @@ function setup(
     onLandingMiss: () => {
       misses += 1;
     },
-    attachDelayMs: 0,
     playTimeoutMs: options.playTimeoutMs,
   });
   const target = (startOffsetMs = 0): Target => ({
@@ -195,6 +198,7 @@ function setup(
   });
   return {
     controller,
+    sleeps,
     target,
     log,
     players,
@@ -229,6 +233,14 @@ function setup(
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
 
 describe("PlayerController", () => {
+  it("loads as soon as the player is initialized: no wait for a surface (Amazon's Shaka sample loads right after initialize and setSurfaceHandle)", async () => {
+    const t = setup();
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.log).toContain("e1.load 0");
+    expect(t.sleeps.length).toBe(0);
+  });
+
   it("initializes, makes the engine, loads at the offset, then plays, in order", async () => {
     const t = setup();
     t.controller.start(t.target(5000));

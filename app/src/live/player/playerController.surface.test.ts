@@ -107,7 +107,6 @@ function setup(options: { releaseSettleMs?: number } = {}) {
     },
     onPlayer: () => undefined,
     onError: () => undefined,
-    attachDelayMs: 0,
     releaseSettleMs: options.releaseSettleMs,
   });
   return { controller, events };
@@ -227,7 +226,6 @@ describe("PlayerController surface handles", () => {
       sleep: () => Promise.resolve(),
       onPlayer: () => undefined,
       onError: () => undefined,
-      attachDelayMs: 0,
     });
     controller.attachSurface("h1");
     controller.start(target);

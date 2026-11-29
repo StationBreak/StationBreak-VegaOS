@@ -76,7 +76,6 @@ function setup() {
     sleep: () => Promise.resolve(),
     onPlayer: () => undefined,
     onError: (kind) => errors.push(kind),
-    attachDelayMs: 0,
   });
   const target: Target = {
     kind: "hlsMse",

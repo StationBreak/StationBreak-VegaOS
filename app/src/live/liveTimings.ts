@@ -8,8 +8,6 @@ export const SETTLE_MS = 400;
 export const PLAY_TIMEOUT_MS = 20_000;
 /** How often the guide's now-line moves. */
 export const CLOCK_TICK_MS = 60_000;
-/** Time for the video surface to attach to a new player (the player spike's value; not tuned). */
-export const SURFACE_ATTACH_MS = 1500;
 /** How long a held Up or Down waits after its first step before it steps again (Fire's flipRepeatDelay). */
 export const FLIP_REPEAT_DELAY_MS = 400;
 /** How often a held Up or Down steps after that (Fire's flipRepeatEvery), whatever rate the remote repeats at. */
