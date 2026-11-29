@@ -186,7 +186,10 @@ export class PlayerController<P extends PlayerLike> {
     this.job = this.job
       .then(async () => {
         // Decided when the turn comes, not when asked: the player may have failed or gone meanwhile.
-        const keep = options.keepPlayer === true && this.reusable();
+        const refusal = options.keepPlayer === true ? this.refusal() : null;
+        const keep = options.keepPlayer === true && refusal === null;
+        // Debug builds only: why a reuse that was asked for was not made (a fixed word), so a stick run shows whether it happens.
+        if (refusal !== null) trace("play:reuserefused", refusal);
         if (keep) this.reused = true;
         await (keep ? this.releaseEngine() : this.release());
         return keep;
@@ -205,7 +208,7 @@ export class PlayerController<P extends PlayerLike> {
    * listeners are taken back, and the player stays initialized with its surface, for `start(target, { keepPlayer: true })`.
    * The caller asks for the next stream meanwhile, so the teardown and that request overlap. Until that `start`, the player
    * has no engine and `resume` does nothing. Whether the player is kept is decided by that `start`; a `stop`, or a `start`
-   * without `keepPlayer`, releases it in full. With `reusePlayer: false` this is `stop`.
+   * without `keepPlayer`, releases it in full. Without `reusePlayer: true` this is `stop`.
    */
   dropEngine(): void {
     if (this.deps.reusePlayer !== true) {
@@ -365,15 +368,13 @@ export class PlayerController<P extends PlayerLike> {
     }
   }
 
-  /** Whether `start` may keep the current player for the next stream (see `StartOptions.keepPlayer`). */
-  private reusable(): boolean {
-    return (
-      this.deps.reusePlayer === true &&
-      this.current !== null &&
-      this.initialised &&
-      !this.playerFailed &&
-      !this.reused
-    );
+  /** Why `start` may not keep the current player (a fixed word, see `StartOptions.keepPlayer`), or null when it may. */
+  private refusal():
+    "switch-off" | "not-initialised" | "failed" | "already-reused" | null {
+    if (this.deps.reusePlayer !== true) return "switch-off";
+    if (this.current === null || !this.initialised) return "not-initialised";
+    if (this.playerFailed) return "failed";
+    return this.reused ? "already-reused" : null;
   }
 
   /** Pauses `player` and destroys its `engine`, whatever either says (the end of both releases). */

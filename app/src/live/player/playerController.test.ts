@@ -470,6 +470,63 @@ describe("PlayerController: the fallback reuses the player", () => {
     expect(t.players).toHaveLength(2);
   });
 
+  it("says why a reuse was refused, in fixed words, and says nothing when it is made", async () => {
+    const traces: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...a) => {
+      traces.push(a.map(String).join(" "));
+    });
+    try {
+      const t = await firstTune();
+      t.controller.dropEngine();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      expect(traces.filter((l) => l.includes("reuserefused"))).toEqual([]);
+      t.controller.dropEngine();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      t.players[1].emit("error");
+      t.controller.dropEngine();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      const off = setup({ reusePlayer: false });
+      off.controller.start(off.target(0));
+      await settle();
+      off.controller.start(off.target(0), { keepPlayer: true });
+      await settle();
+      const none = setup();
+      none.controller.start(none.target(0), { keepPlayer: true });
+      await settle();
+      expect(
+        traces
+          .filter((l) => l.includes("reuserefused"))
+          .map((l) => l.replace("[sb-debug] play:reuserefused kind=", "")),
+      ).toEqual(["already-reused", "failed", "switch-off", "not-initialised"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("stop() takes the player's own error listener back too: none is left", async () => {
+    const t = await firstTune();
+    expect(t.players[0].listenerCount()).toBeGreaterThan(0);
+    await t.controller.stop();
+    expect(t.players[0].listenerCount()).toBe(0);
+  });
+
+  it("an error emitted after release() does not mark the next player", async () => {
+    const t = await firstTune();
+    const old = t.players[0];
+    await t.controller.stop();
+    t.controller.start(t.target(0));
+    await settle();
+    old.emit("error");
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).not.toContain("p2.deinitialize");
+  });
+
   it("with no reusePlayer dep the controller does not reuse: it is the app that asks", async () => {
     const t = setup({ reusePlayer: null });
     t.controller.start(t.target(0));
