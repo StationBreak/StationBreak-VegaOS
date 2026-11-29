@@ -806,8 +806,44 @@ describe("a first segment's failure fails the tune at once (FAIL_FAST_SEGMENTS)"
     const { seen } = engineFor(() =>
       answering(++n <= 3 ? 200 : 500)("", {} as never),
     );
-    for (let i = 0; i < 5; i++) await ask(SEGMENT_URL, 1);
+    for (let i = 0; i < 5; i++) {
+      await ask(`https://media.example/live/segment-${i}.mp4`, 1);
+    }
     expect(seen).toEqual([]);
+  });
+
+  it("Shaka's own retries of one segment do not use up the window: a different segment after them is still a first one", async () => {
+    let n = 0;
+    // The first segment answers 429 (left to Shaka) three times, as its retries; then the next URI fails with a 500.
+    const { seen } = engineFor((url) =>
+      answering(url.endsWith("a.mp4") && ++n <= 3 ? 429 : 500)(
+        url,
+        {} as never,
+      ),
+    );
+    for (let i = 0; i < 3; i++)
+      await ask("https://media.example/live/a.mp4", 1);
+    expect(seen).toEqual([]);
+    await ask("https://media.example/live/b.mp4", 1);
+    expect(seen).toEqual([{ kind: "stream", code: null, httpStatus: 500 }]);
+  });
+
+  it("a playlist answered with a server error is a recoverable bad-status error for Shaka, as the thrown one was (retried the same way)", async () => {
+    engineFor(answering(500));
+    const error = await pluginFor("http")(
+      PLAYLIST,
+      { uris: [PLAYLIST] },
+      0,
+    ).promise.then(
+      () => null,
+      (e: Error) => asShakaError(e),
+    );
+    expect(error).toMatchObject({ severity: 1, category: 1, code: 1001 });
+    expect(failureOf({ ...error, data: ["x", 500] })).toEqual({
+      kind: "stream",
+      code: 1001,
+      httpStatus: 500,
+    });
   });
 
   it("a failure on the third segment request is still reported", async () => {
@@ -815,7 +851,9 @@ describe("a first segment's failure fails the tune at once (FAIL_FAST_SEGMENTS)"
     const { seen } = engineFor(() =>
       answering(++n < 3 ? 200 : 500)("", {} as never),
     );
-    for (let i = 0; i < 3; i++) await ask(SEGMENT_URL, 1);
+    for (let i = 0; i < 3; i++) {
+      await ask(`https://media.example/live/segment-${i}.mp4`, 1);
+    }
     expect(seen).toEqual([{ kind: "stream", code: null, httpStatus: 500 }]);
   });
 

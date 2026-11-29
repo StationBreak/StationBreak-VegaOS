@@ -152,7 +152,7 @@ export const SHAKA_CONFIG = {
 };
 
 /**
- * How many of a tune's first segment requests (init segments included: the plugin is not told which is which; playlists and
+ * How many of a tune's first segment requests (distinct URIs: a retry of one does not count) (init segments included: the plugin is not told which is which; playlists and
  * the subtitle file are not segments) fail the tune the moment the server answers one with an error, instead of waiting for
  * Shaka: it retries a server error (three attempts with backoff) and then raised nothing the app saw within the play
  * timeout (stick run 14, a deleted file). 0 turns it off, as before. The trade-off: one transient 5xx on a first segment now
@@ -375,12 +375,17 @@ export function createShakaEngine(
   prepareShaka(player);
   // A first segment's failure is reported here at once (see `FAIL_FAST_SEGMENTS`); `failedEarly` then keeps every later
   // report of Shaka's for this engine from reaching the app, so the failure is said once.
-  let segmentsAsked = 0;
+  // The first segment URIs asked for, counted once each: Shaka's own retries of a request, which repeat its URI, do not use up the
+  // window (audio, video and init requests made side by side are distinct URIs and each counts).
+  const firstSegments = new Set<string>();
   let failedEarly = false;
   let reportEarly: (failure: EngineFailure) => void = () => undefined;
   const fetch: StreamFetch = async (url, init) => {
     const segment = init.playlist !== true && init.subtitle !== true;
-    const early = segment && ++segmentsAsked <= FAIL_FAST_SEGMENTS;
+    const early =
+      segment &&
+      (firstSegments.has(url) ||
+        (firstSegments.size < FAIL_FAST_SEGMENTS && !!firstSegments.add(url)));
     const response = await source.fetch(url, init);
     if (
       early &&
@@ -420,6 +425,8 @@ export function createShakaEngine(
     }
   };
 
+  // Set before the engine is returned, and no request is made before `load` (Shaka fetches nothing until then), which the controller
+  // calls after `onError` (playerController.ts: `engine.onError(...)` then `engine.load(...)`): an early report is never lost.
   reportEarly = (failure) => {
     if (!destroyed) report(failure);
   };

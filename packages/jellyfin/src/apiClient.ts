@@ -542,8 +542,9 @@ export class ApiClient {
     if (answer.bytes === undefined) {
       return failed({ kind: "ServerError", causes: [] });
     }
+    // Past the cap once read (a length the headers did not show): the same over-size answer as one refused before the read.
     return answer.bytes.byteLength > maxBytes
-      ? failed({ kind: "ServerError", causes: [] })
+      ? failed({ kind: "ServerError", causes: [TOO_LARGE_CAUSE] })
       : ok(answer.bytes);
   }
 
