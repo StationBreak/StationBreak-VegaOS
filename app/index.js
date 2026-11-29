@@ -8,4 +8,9 @@ if (__DEV__) {
   require("./src/keystore/debugProbe").startProbe();
 }
 
+// Debug builds only: says when the JS thread did not answer for more than two seconds (src/debugStallWatch.ts).
+if (__DEV__) {
+  require("./src/debugStallWatch").startStallWatch();
+}
+
 AppRegistry.registerComponent(appName, () => App);

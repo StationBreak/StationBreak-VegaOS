@@ -720,9 +720,12 @@ export class SessionService {
     this.attempt++;
     const dropped = this.holder.clear();
     this.persisted = null;
+    // Debug builds only: the sign-out's steps, one line each, to show where a hang stops (fixed words).
+    trace("signout:step", "cleared");
     const clearing = Promise.resolve()
       .then(() => this.repository.clear())
       .then(async ({ previous, cleared }) => {
+        trace("signout:step", "stored");
         // A stored session that is not the held one (a restore still in flight, a kept blob) is revoked too, and its
         // outcome counts: a token deleted with no confirmed revoke is an incomplete sign-out (decision, #262).
         const other =
@@ -731,6 +734,8 @@ export class SessionService {
         const otherRevoked = other
           ? await revokeStoredSession(this.server, previous)
           : true;
+        // Debug builds only: the stored session's own revoke has answered, so a hang there shows as the line missing.
+        if (other) trace("signout:step", "other");
         return cleared && otherRevoked;
       });
     const revoking =
@@ -738,12 +743,24 @@ export class SessionService {
         ? Promise.resolve(false)
         : Promise.resolve()
             .then(() => this.server.revoke(dropped))
-            .then((result) => result.kind === "ok");
+            .then(
+              (result) => {
+                // Debug builds only: the revoke answered (whatever the answer was: this line does not say it worked).
+                trace("signout:step", "revoke-settled");
+                return result.kind === "ok";
+              },
+              (e: unknown) => {
+                // Debug builds only: the revoke threw, so a failed revoke and one that never answered look different.
+                trace("signout:step", "revoke-failed");
+                throw e;
+              },
+            );
     // After the revoke has settled: behind a login-cookie proxy the revoke may need that cookie to get through.
-    const cookies = revoking.then(
-      () => this.clearCookies(),
-      () => this.clearCookies(),
-    );
+    const clearCookies = (): Promise<void> =>
+      this.clearCookies().finally(() => {
+        trace("signout:step", "cookies");
+      });
+    const cookies = revoking.then(clearCookies, clearCookies);
     return Promise.allSettled([clearing, revoking, cookies]).then(
       ([clear, revoke]) => {
         const cleared = clear.status === "fulfilled" && clear.value;

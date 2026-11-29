@@ -1194,6 +1194,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // A block ending meanwhile tunes nothing (crew:security re-check on #134): playAir also stops while signing out.
       dropTune();
       reports = reporting.current;
+      // Debug builds only: the sign-out's steps, one line each, to show where a hang stops (fixed words).
+      trace("signout:step", "dropped");
     } catch {
       signingOut.current = false;
       return false;
@@ -1204,11 +1206,16 @@ export function LiveScreen(props: LiveScreenProps) {
       } catch {
         // Reporting never holds up a sign-out.
       }
+      trace("signout:step", "reported");
       try {
         playback.release?.();
+        trace("signout:step", "released");
       } finally {
         // Only while this screen is still there: one that has gone has nothing left to sign out.
-        if (mountedRef.current) onSignOut();
+        if (mountedRef.current) {
+          trace("signout:step", "left");
+          onSignOut();
+        }
       }
     })();
     return true;

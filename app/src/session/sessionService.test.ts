@@ -259,6 +259,28 @@ describe("the cookie jar on sign-out (#52)", () => {
     return { holder, jar, service };
   }
 
+  it("traces each step of a sign-out as a fixed word, the held session first (debug builds only)", async () => {
+    const { service } = withJar(() => Promise.resolve());
+    await service.signIn(good);
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await service.signOut();
+    } finally {
+      spy.mockRestore();
+    }
+    const steps = printed.filter((l) => l.includes("signout:step"));
+    expect(steps[0]).toBe("[sb-debug] signout:step kind=cleared");
+    expect([...steps].sort()).toEqual([
+      "[sb-debug] signout:step kind=cleared",
+      "[sb-debug] signout:step kind=cookies",
+      "[sb-debug] signout:step kind=revoke-settled",
+      "[sb-debug] signout:step kind=stored",
+    ]);
+  });
+
   it("clears the jar once when the user signs out", async () => {
     const { holder, jar, service } = withJar(() => Promise.resolve());
     await service.signIn(good);
