@@ -38,7 +38,11 @@ export interface EngineFailure {
 export interface StreamEngine {
   /** Attaches to the player and loads the stream, starting `startSeconds` into the media. Never rejects. */
   load(startSeconds: number): Promise<EngineFailure | null>;
-  /** Called for each failure Shaka reports after `load` resolved. */
+  /**
+   * Called for each failure the engine reports (fatal-only: every report is the tune's failure, a recoverable Shaka error event
+   * included, since an on-demand stream does not go on after one; `createShakaEngine`), from the early report of a first segment's
+   * server error to Shaka's own error events. The tune is over once one has been said.
+   */
   onError(listener: (failure: EngineFailure) => void): void;
   /** Stops and frees the engine. Never rejects; safe to call more than once. */
   destroy(): Promise<void>;
