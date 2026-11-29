@@ -312,7 +312,7 @@ describe("LiveScreen", () => {
       );
     });
 
-    it("a rejected describe clears it too, and a newer tune is not failed by the old one's deadline", async () => {
+    it("a rejected describe clears the deadline: no second failure, no second release, later", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].reject());
@@ -646,15 +646,27 @@ describe("LiveScreen", () => {
     expect(source.release).toHaveBeenCalledTimes(1);
   });
 
-  it("a stream still being described when its block ends is overtaken: its answer is dropped by the token, however it ended", async () => {
+  it("releases the source when a block ends into a slate while its stream is still being described", async () => {
     const { source, pending } = fakePlayback();
+    // Tuned ten seconds before item a's block ends (minute 60): the end lands inside the describe's 20 s window.
+    jest.setSystemTime(Date.now() + 49 * MIN + 50_000);
     mount(source);
     expect(pending.map((p) => p.id)).toEqual(["a"]);
     act(() => {
+      jest.advanceTimersByTime(15_000);
+    });
+    // The describe in flight is overtaken at the source by this release; the screen drops its answer by token.
+    expect(source.release).toHaveBeenCalledTimes(1);
+    await act(async () => pending[0].answer(TARGET));
+    expect(controller().start).not.toHaveBeenCalled();
+  });
+
+  it("a describe that sticks until its block's end fails at its deadline first, and the answer after both is dropped", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    act(() => {
       jest.advanceTimersByTime(51 * MIN);
     });
-    // The describe had a deadline (20 s) and the block's end released the source as well: the screen is on its card, and
-    // the answer that comes after is dropped.
     expect(source.release).toHaveBeenCalled();
     await act(async () => pending[0].answer(TARGET));
     expect(controller().start).not.toHaveBeenCalled();

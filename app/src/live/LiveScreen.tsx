@@ -332,6 +332,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       },
       onPlaying: () => {
+        // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
         // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
         // its first picture (#87).
