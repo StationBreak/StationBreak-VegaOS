@@ -476,6 +476,64 @@ describe("PlayerController: the fallback reuses the player", () => {
     expect(t.log).toContain("p2.setSurface h1");
   });
 
+  it("a player that has already failed is released in full at the drop, not when the next stream comes: the settle runs during the describe", async () => {
+    const traces: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...a) => {
+      traces.push(a.map(String).join(" "));
+    });
+    try {
+      const t = setup({ releaseSettleMs: 500 });
+      t.controller.attachSurface("h1");
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("error");
+      t.controller.dropEngine();
+      await settle();
+      // Nothing asked to play yet, and the player is already gone, settle included.
+      expect(t.log).toContain("p1.deinitialize");
+      expect(t.log).toContain("p1.clearSurface h1");
+      expect(t.drawn[t.drawn.length - 1]).toBeNull();
+      expect(t.sleeps).toEqual([500]);
+      expect(t.players).toHaveLength(1);
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      expect(t.players).toHaveLength(2);
+      expect(t.log.indexOf("p1.deinitialize")).toBeLessThan(
+        t.log.indexOf("p2.initialize"),
+      );
+      // The next start does not wait again.
+      expect(t.sleeps).toEqual([500]);
+      // The refusal still says why: the player had failed.
+      expect(traces.filter((l) => l.includes("play:reuserefused"))).toEqual([
+        "[sb-debug] play:reuserefused kind=failed",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a stop while a failed player's early release runs plays nothing", async () => {
+    const t = await firstTune();
+    t.players[0].emit("error");
+    const release = t.holdDestroy();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    const stopped = t.controller.stop();
+    release();
+    await stopped;
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.log).toContain("p1.deinitialize");
+  });
+
+  it("a player that has not failed is still kept at the drop (nothing is released before the next stream)", async () => {
+    const t = await firstTune();
+    t.controller.dropEngine();
+    await settle();
+    expect(t.log).not.toContain("p1.deinitialize");
+    expect(t.drawn).not.toContain(null);
+  });
+
   it("the player is not kept once its play() threw", async () => {
     const spy = jest
       .spyOn(FakePlayer.prototype, "play")
