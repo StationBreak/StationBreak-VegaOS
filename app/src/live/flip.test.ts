@@ -63,6 +63,90 @@ describe("FlipSettler", () => {
     expect(settled).toEqual([]);
   });
 
+  describe("a key that is held (Fire's flipSettle and flipReleaseFallback, #430)", () => {
+    const makeHeld = () => {
+      const settled: number[] = [];
+      const settler = new FlipSettler(
+        {
+          set: (cb, ms) => setTimeout(cb, ms),
+          clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+        },
+        SETTLE_MS,
+        (n) => settled.push(n),
+        1000,
+      );
+      return { settler, settled };
+    };
+
+    it("never tunes while the key is down: past the settle it waits for the release", () => {
+      const { settler, settled } = makeHeld();
+      expect(settler.press(days, 2, "up", 0)).toBe(4);
+      jest.advanceTimersByTime(SETTLE_MS * 2);
+      expect(settled).toEqual([]);
+    });
+
+    it("a tap's release tunes at the press plus the settle", () => {
+      const { settler, settled } = makeHeld();
+      settler.press(days, 2, "up", 0);
+      jest.advanceTimersByTime(100);
+      settler.release(100);
+      jest.advanceTimersByTime(SETTLE_MS - 100 - 1);
+      expect(settled).toEqual([]);
+      jest.advanceTimersByTime(1);
+      expect(settled).toEqual([4]);
+    });
+
+    it("a key held past the settle tunes at once when it comes up", () => {
+      const { settler, settled } = makeHeld();
+      settler.press(days, 2, "up", 0);
+      jest.advanceTimersByTime(700);
+      settler.release(700);
+      jest.advanceTimersByTime(0);
+      expect(settled).toEqual([4]);
+    });
+
+    it("tunes the channel the held steps reached, once", () => {
+      const { settler, settled } = makeHeld();
+      expect(settler.press(days, 2, "up", 0)).toBe(4);
+      jest.advanceTimersByTime(550);
+      expect(settler.press(days, 2, "up", 550)).toBe(6);
+      jest.advanceTimersByTime(200);
+      expect(settler.press(days, 2, "up", 750)).toBe(2);
+      jest.advanceTimersByTime(100);
+      settler.release(850);
+      jest.advanceTimersByTime(SETTLE_MS);
+      expect(settled).toEqual([2]);
+    });
+
+    it("a repeat that does not step keeps the key's fallback from running out", () => {
+      const { settler, settled } = makeHeld();
+      settler.press(days, 2, "up", 0);
+      jest.advanceTimersByTime(900);
+      settler.hold(900);
+      jest.advanceTimersByTime(900);
+      expect(settled).toEqual([]);
+      jest.advanceTimersByTime(100);
+      expect(settled).toEqual([4]);
+    });
+
+    it("tunes by the fallback when the release never comes", () => {
+      const { settler, settled } = makeHeld();
+      settler.press(days, 2, "up", 0);
+      jest.advanceTimersByTime(999);
+      expect(settled).toEqual([]);
+      jest.advanceTimersByTime(1);
+      expect(settled).toEqual([4]);
+    });
+
+    it("a release with nothing pending does nothing", () => {
+      const { settler, settled } = makeHeld();
+      settler.release(0);
+      settler.hold(0);
+      jest.advanceTimersByTime(5000);
+      expect(settled).toEqual([]);
+    });
+  });
+
   it("does nothing when no channel can be flipped to", () => {
     const { settler, settled } = make();
     expect(settler.press([dayOf(2, FULL, "NoMatches")], 2, "up")).toBeNull();

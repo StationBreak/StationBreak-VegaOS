@@ -10,3 +10,9 @@ export const PLAY_TIMEOUT_MS = 20_000;
 export const CLOCK_TICK_MS = 60_000;
 /** Time for the video surface to attach to a new player (the player spike's value; not tuned). */
 export const SURFACE_ATTACH_MS = 1500;
+/** How long a held Up or Down waits after its first step before it steps again (Fire's flipRepeatDelay). */
+export const FLIP_REPEAT_DELAY_MS = 400;
+/** How often a held Up or Down steps after that (Fire's flipRepeatEvery), whatever rate the remote repeats at. */
+export const FLIP_REPEAT_EVERY_MS = 250;
+/** How long after a held key's last down or repeat the channel is tuned when its release never arrives (Fire's flipReleaseFallback). */
+export const FLIP_RELEASE_FALLBACK_MS = 1000;
