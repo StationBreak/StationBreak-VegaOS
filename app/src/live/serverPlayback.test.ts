@@ -1726,3 +1726,132 @@ describe("the app's own transport (the same in every build)", () => {
     );
   });
 });
+
+describe("the time marks (debug trace: server and tunnel time apart from the app's)", () => {
+  async function marks(run: () => Promise<void>): Promise<string[]> {
+    const lines: string[] = [];
+    const spy = jest
+      .spyOn(console, "log")
+      .mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return lines.filter((l) => l.includes(":ms "));
+  }
+
+  /** A media whose answers take the given ms on the source's clock, and a source on that clock. */
+  function timed(
+    takes: { info: number; playlist: number; segment: number },
+    capabilitiesMs = 0,
+  ) {
+    let now = 5_000;
+    const { media } = stubMedia({
+      playbackInfo: (_session, item) => {
+        now += takes.info;
+        return Promise.resolve(
+          ok(
+            playbackInfo(
+              item,
+              playSessionId("play-1"),
+              [SOURCE],
+              new HlsUrls(ADDRESS, item, null),
+            ),
+          ),
+        );
+      },
+      authorizedBytes: (_session, _url, options) => {
+        now +=
+          options?.maxBytes === MAX_PLAYLIST_BYTES
+            ? takes.playlist
+            : takes.segment;
+        return Promise.resolve(ok(BINARY));
+      },
+    });
+    const source = new ServerPlaybackSource(media, () => SESSION, {
+      now: () => now,
+      capabilities: () => {
+        now += capabilitiesMs;
+        return Promise.resolve(FALLBACK_CAPABILITIES);
+      },
+    });
+    return source;
+  }
+
+  it("a describe says the server's answer (info) and the whole describe, so the rest is the app's", async () => {
+    const source = timed({ info: 120, playlist: 0, segment: 0 }, 15);
+    const out = await marks(async () => {
+      await source.describe(ITEM, 0);
+    });
+    expect(out).toEqual([
+      "[sb-debug] tune:ms kind=info n=120",
+      "[sb-debug] tune:ms kind=describe n=135",
+    ]);
+  });
+
+  it("the stream's first playlist and first segment are timed, and no other request", async () => {
+    const source = timed({ info: 1, playlist: 40, segment: 90 });
+    const out = await marks(async () => {
+      const target = await source.describe(ITEM, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      const playlist = { headers: {}, playlist: true };
+      await target.fetch(`${ORIGIN}/a.m3u8`, playlist);
+      await target.fetch(`${ORIGIN}/b.m3u8`, playlist);
+      await target.fetch(`${ORIGIN}/s1.mp4`, { headers: {} });
+      await target.fetch(`${ORIGIN}/s2.mp4`, { headers: {} });
+    });
+    expect(out.filter((l) => l.includes("feed:ms"))).toEqual([
+      "[sb-debug] feed:ms kind=playlist n=40",
+      "[sb-debug] feed:ms kind=segment n=90",
+    ]);
+  });
+
+  it("each stream is timed afresh, and a failed first request is timed too", async () => {
+    const source = timed({ info: 1, playlist: 7, segment: 9 });
+    const out = await marks(async () => {
+      for (let i = 0; i < 2; i++) {
+        const target = await source.describe(ITEM, 0);
+        if (target.kind !== "hlsMse") throw new Error("setup");
+        await target.fetch(`${ORIGIN}/a.m3u8`, { headers: {}, playlist: true });
+      }
+    });
+    expect(out.filter((l) => l.includes("feed:ms"))).toEqual([
+      "[sb-debug] feed:ms kind=playlist n=7",
+      "[sb-debug] feed:ms kind=playlist n=7",
+    ]);
+    let t = 0;
+    const failing = stubMedia({
+      authorizedBytes: () => {
+        t += 33;
+        return Promise.resolve(
+          failure({ kind: "ServerError", causes: [] } as MediaServerError),
+        );
+      },
+    }).media;
+    const failedOut = await marks(async () => {
+      const f = await fetcherOf(failing, () => SESSION, { now: () => t });
+      await expect(
+        f(`${ORIGIN}/a.m3u8`, { headers: {}, playlist: true }),
+      ).rejects.toThrow();
+    });
+    expect(failedOut.filter((l) => l.includes("feed:ms"))).toEqual([
+      "[sb-debug] feed:ms kind=playlist n=33",
+    ]);
+  });
+
+  it("prints only fixed words and whole numbers: no address, no id, no url", async () => {
+    const source = timed({ info: 5, playlist: 5, segment: 5 });
+    const out = await marks(async () => {
+      const target = await source.describe(ITEM, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      await target.fetch(`${ORIGIN}/a.m3u8`, { headers: {}, playlist: true });
+    });
+    expect(out.length).toBeGreaterThan(0);
+    for (const line of out) {
+      expect(line).toMatch(/^\[sb-debug\] (tune|feed):ms kind=[a-z]+ n=\d+$/);
+    }
+  });
+});

@@ -261,6 +261,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     // Re-encoded unless the ladder is on, and whenever the caller asks (the fallback of a tune whose copy failed).
     const ladderOn = this.options.ladder ?? !FORCE_TRANSCODE;
     const forceTranscode = !ladderOn || options.forceTranscode === true;
+    // Debug builds only: when this describe began, for `tune:ms`.
+    const began = this.now();
     // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
     this.stopPrevious();
     const mine = ++this.epoch;
@@ -294,11 +296,15 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
     // No start: the playlist covers the whole item and the server rejects a start position on segment requests (ADR-0016),
     // so the player starts at the offset itself (Shaka's load takes the start time).
+    const askedAt = this.now();
     const info = await this.media.playbackInfo(
       session,
       item,
       playbackRequest(capabilities, 0n, null, null, forceTranscode),
     );
+    // Debug builds only: the server's answer to the playback request, in whole ms: the server's and the tunnel's time, apart
+    // from the rest of the describe's (the app's), which `tune:ms describe` adds up.
+    trace("tune:ms", "info", Math.round(this.now() - askedAt));
     if (info.kind !== "ok") {
       if (info.error.kind === "SessionExpired") this.expiredFor(session);
       else if (info.error.kind === "HttpForbidden")
@@ -390,6 +396,8 @@ export class ServerPlaybackSource implements PlaybackSource {
           : { kind: "off" },
       route,
     };
+    // Debug builds only: the whole describe, in whole ms (the capabilities, the choices, the playback request and the build).
+    trace("tune:ms", "describe", Math.round(this.now() - began));
     return {
       kind: "hlsMse",
       playlistUrl,
@@ -655,6 +663,8 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   private fetchFor(bound: Session, item: ItemId): StreamFetch {
+    // Debug builds only: this stream's first playlist and first segment are timed (`feed:ms`), no other request.
+    const timed = { playlist: false, segment: false };
     return async (url, init): Promise<StreamResponse> => {
       // Only the session this stream was described for: not a later one, and none after a sign-out.
       if (this.currentSession() !== bound) throw new NoAnswer();
@@ -662,6 +672,10 @@ export class ServerPlaybackSource implements PlaybackSource {
       const playlist = init.playlist === true;
       const subtitle = !playlist && init.subtitle === true;
       let answer: ServerResult<Uint8Array>;
+      const kind = playlist ? "playlist" : subtitle ? null : "segment";
+      const timing = kind !== null && !timed[kind];
+      if (kind !== null) timed[kind] = true;
+      const askedAt = this.now();
       try {
         answer = await this.media.authorizedBytes(bound, url, {
           item,
@@ -678,6 +692,8 @@ export class ServerPlaybackSource implements PlaybackSource {
         );
         throw new NoAnswer();
       }
+      // The server's and the tunnel's time for the request, in whole ms, whatever it answered.
+      if (timing) trace("feed:ms", kind, Math.round(this.now() - askedAt));
       const what = playlist ? "playlist" : subtitle ? "subtitle" : "segment";
       trace(
         `feed:${what}`,
