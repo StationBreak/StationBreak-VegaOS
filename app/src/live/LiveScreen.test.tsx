@@ -113,7 +113,6 @@ const mockControllers: {
   resume: jest.Mock;
   dropPosition: jest.Mock;
   dropEngine: jest.Mock;
-  releaseForNextTune: jest.Mock;
   positionMs: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
@@ -128,7 +127,6 @@ jest.mock("./player/playerController", () => ({
     start = jest.fn();
     stop = jest.fn(() => Promise.resolve());
     dropEngine = jest.fn();
-    releaseForNextTune = jest.fn();
     pause = jest.fn();
     resume = jest.fn();
     positionMs = jest.fn(() => null);
@@ -267,19 +265,121 @@ describe("LiveScreen", () => {
     expect(controller().start).toHaveBeenCalledWith(TARGET);
   });
 
-  it("lets the old player go when the tune is asked, before the new stream is ready, and the new player starts on the answer", async () => {
-    const { source, pending } = fakePlayback();
-    mount(source);
-    // Asked, not yet answered: the release has begun (its teardown overlaps the describe), and nothing is started.
-    expect(controller().releaseForNextTune).toHaveBeenCalledTimes(1);
-    expect(controller().start).not.toHaveBeenCalled();
-    await act(async () => pending[0].answer(TARGET));
-    // The answer starts the new player and does not release again, and nothing was stopped.
-    expect(controller().releaseForNextTune).toHaveBeenCalledTimes(1);
-    expect(controller().start).toHaveBeenCalledTimes(1);
-    expect(controller().stop).not.toHaveBeenCalled();
-    // The screen says so while it waits.
-    expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+  describe("the old player is let go when a channel change is asked (RELEASE_AT_TUNE_ASK)", () => {
+    const flip = () => {
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+    };
+    const orderOf = (fn: jest.Mock, n = 0): number =>
+      fn.mock.invocationCallOrder[n];
+
+    it("the first tune has no player to let go: nothing is stopped, and the player starts on the answer", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      expect(controller().stop).not.toHaveBeenCalled();
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().stop).not.toHaveBeenCalled();
+      expect(controller().start).toHaveBeenCalledTimes(1);
+    });
+
+    it("a flip to another channel lets the player go before the describe is asked, and starts the new one on the answer", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+      // The release comes first, so its teardown overlaps the describe.
+      expect(orderOf(controller().stop)).toBeLessThan(
+        orderOf(source.describe, 1),
+      );
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(2);
+      expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+      // Not released again at the answer.
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("a second change while the first describe is in flight starts once: the first answer is dropped", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      flip();
+      expect(pending).toHaveLength(3);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      await act(async () => pending[2].answer(TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(2);
+      expect(controller().start).toHaveBeenLastCalledWith(TARGET);
+    });
+
+    it("a describe that fails after the early release shows the card, and nothing plays", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      await act(async () => pending[1].reject());
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning...");
+    });
+
+    it("a block that ends into the next one, in the foreground, is not an early release (the slate between them stops the player once, as before)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(81 * MIN);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("the block's one retry stops the player once, not twice", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("player"));
+      expect(controller().stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("a screen that goes during the release leaves nothing running: the player is stopped once more and no new one starts", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      act(() => mounted?.unmount());
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      expect(controller().stop.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("a fallback after an early release has no player to keep: the controller is asked to drop the engine as ever and falls back to the full path", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      await act(async () =>
+        pending[1].answer({
+          kind: "hlsMse",
+          tag: "copy",
+          route: "stream",
+          pin: "src00002",
+        } as unknown as PlaybackTarget),
+      );
+      act(() => controller().deps.onError("stream"));
+      // The screen's call is the same; the controller refuses the reuse itself ("not-initialised" or "already-reused").
+      expect(controller().dropEngine).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(3);
+    });
   });
 
   it("stops the player and releases the source on the way to the background, and on return plays the new answer, not the old one", async () => {
@@ -1078,10 +1178,10 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(STREAM_TARGET));
       const first = controller();
-      expect(first.releaseForNextTune).toHaveBeenCalledTimes(1);
+      expect(first.stop).not.toHaveBeenCalled();
       act(() => first.deps.onError("stream"));
       expect(first.dropEngine).toHaveBeenCalledTimes(1);
-      expect(first.releaseForNextTune).toHaveBeenCalledTimes(1);
+      expect(first.stop).not.toHaveBeenCalled();
     });
 
     it("a fallback describe that fails after the engine was dropped stops the player, so none sits paused on the screen", async () => {
@@ -1750,6 +1850,13 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onPlaying());
       expect(playingSpy).toHaveBeenCalledWith(null);
       playingSpy.mockRestore();
+    });
+
+    it("a seek keeps its player until the new stream is ready: nothing is stopped at the ask", async () => {
+      const { pending } = await playing();
+      const before = controller().stop.mock.calls.length;
+      await rewind(pending);
+      expect(controller().stop.mock.calls.length).toBe(before);
     });
 
     it("a seek drops the old player's position at once, so a step pressed while it loads steps from the seek's target (#125)", async () => {

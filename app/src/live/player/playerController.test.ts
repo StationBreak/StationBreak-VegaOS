@@ -246,7 +246,7 @@ function setup(
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
 
-describe("PlayerController: the release at the ask of the next tune", () => {
+describe("PlayerController: a stop while the next stream is being asked for", () => {
   const firstTune = async (options: Parameters<typeof setup>[0] = {}) => {
     const t = setup(options);
     t.controller.attachSurface("h1");
@@ -257,8 +257,7 @@ describe("PlayerController: the release at the ask of the next tune", () => {
 
   it("lets the player go at once, before any next stream is started, and the next stream gets a new player", async () => {
     const t = await firstTune();
-    t.controller.releaseForNextTune();
-    await settle();
+    await t.controller.stop();
     // Released in full already, with nothing yet asked to play.
     expect(t.log).toContain("e1.destroy");
     expect(t.log).toContain("p1.deinitialize");
@@ -277,8 +276,7 @@ describe("PlayerController: the release at the ask of the next tune", () => {
 
   it("the settle wait runs during the ask, and the next start does not wait for it twice", async () => {
     const t = await firstTune({ releaseSettleMs: 500 });
-    t.controller.releaseForNextTune();
-    await settle();
+    await t.controller.stop();
     expect(t.sleeps).toEqual([500]);
     t.controller.start(t.target(0));
     await settle();
@@ -288,11 +286,12 @@ describe("PlayerController: the release at the ask of the next tune", () => {
   it("a next stream that is asked while the release is still running waits for it, and plays", async () => {
     const t = await firstTune();
     const release = t.holdDestroy();
-    t.controller.releaseForNextTune();
+    const stopped = t.controller.stop();
     t.controller.start(t.target(0));
     await settle();
     expect(t.players).toHaveLength(1);
     release();
+    await stopped;
     await settle();
     expect(t.players).toHaveLength(2);
     expect(t.log).toContain("e2.load 0");
@@ -301,10 +300,11 @@ describe("PlayerController: the release at the ask of the next tune", () => {
   it("a tune given up while the release runs plays nothing, and the player stays released", async () => {
     const t = await firstTune();
     const release = t.holdDestroy();
-    t.controller.releaseForNextTune();
+    const early = t.controller.stop();
     t.controller.start(t.target(0));
     const stopped = t.controller.stop();
     release();
+    await early;
     await stopped;
     await settle();
     expect(t.players).toHaveLength(1);
@@ -313,17 +313,15 @@ describe("PlayerController: the release at the ask of the next tune", () => {
 
   it("repeating it, as a second ask does, changes nothing", async () => {
     const t = await firstTune();
-    t.controller.releaseForNextTune();
-    t.controller.releaseForNextTune();
-    await settle();
+    await t.controller.stop();
+    await t.controller.stop();
     expect(t.log.filter((l) => l === "p1.deinitialize")).toHaveLength(1);
   });
 
   it("a media key in the gap does nothing: there is no player to pause or resume", async () => {
     const t = await firstTune();
     const plays = t.players[0].plays;
-    t.controller.releaseForNextTune();
-    await settle();
+    await t.controller.stop();
     t.controller.pause();
     t.controller.resume();
     expect(t.players[0].plays).toBe(plays);

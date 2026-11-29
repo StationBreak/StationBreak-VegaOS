@@ -495,7 +495,8 @@ export function LiveScreen(props: LiveScreenProps) {
     ) => {
       const { playback: source } = latest.current;
       setStatus({ kind: "loading" });
-      // The old player keeps playing while the describe is in flight; its position is no longer the viewer's (#125).
+      // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
+      // released it already, `playAir`); its position is no longer the viewer's (#125).
       controller.current?.dropPosition();
       source.describe(air.itemId, offsetMs, options).then(
         (target) => {
@@ -600,6 +601,10 @@ export function LiveScreen(props: LiveScreenProps) {
         if (!quiet) showBanner(air);
         return;
       }
+      // A viewer's change from the channel that is playing to another (a flip, a number, the guide), as against a restart of
+      // the same channel (the block ending, going live, the retry): only that lets the old player go at the ask.
+      const channelChange =
+        !quiet && airing.current !== null && airing.current.channel !== number;
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       blockTimer.current = null;
       const token = ++tuneToken.current;
@@ -638,11 +643,13 @@ export function LiveScreen(props: LiveScreenProps) {
           air.offsetMs,
         );
         // The old player is let go now, while the new stream is asked for, so its teardown and the settle wait overlap the
-        // describe and are not in front of the new player. A seek keeps its player until the new stream is ready.
-        if (RELEASE_AT_TUNE_ASK) {
+        // describe and are not in front of the new player (Fire stops it at the ask too). Only for a channel change: a seek,
+        // a restart of the same channel and the fallback keep theirs (the fallback reuses it, `dropEngine`). `stop()` is the
+        // full release, not awaited: the next `start` queues behind it and makes a new player (#124).
+        if (RELEASE_AT_TUNE_ASK && channelChange) {
           // Debug builds only: the old player's release began at the ask, not at the answer.
           trace("tune:release");
-          controller.current?.releaseForNextTune();
+          controller.current?.stop();
         }
         startAt(air, air.offsetMs, token);
       }
