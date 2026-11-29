@@ -1,198 +1,222 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { CollectionNames, type RuleSnapshot } from "../../../model/types";
+import { type RuleSnapshot } from "../../../model/types";
 import { SERVER, USER } from "../../../testing/catalogFixtures";
 import { nextDayStart } from "../../../testing/plannerFixtures";
+import {
+  NAMES,
+  PLANNER_CASES,
+  planSyncWith,
+  type Plan,
+} from "../../../testing/plannerCases";
 import { stableHash } from "../../../testing/stableHash";
 import { syntheticSnapshot } from "../../../testing/syntheticSnapshot";
-import { StepsCancelled } from "../../stepping";
+import { StepsCancelled, type StepOptions } from "../../stepping";
 import { LineupPlanner } from "../lineupPlanner";
 import { StarterCatalog } from "../starterCatalog";
 
 // The planner's first choice is written once as steps (a pause between the recipes' pools, the lanes of the selection in
-// chunks); `plan` drives them to the end, `planAsync` paces them. The result must be what the planner gave before it was made
-// steppable, captured from commit 8dc5fbe (sync plan of a synthetic library, then a refresh of it), and must not depend on
-// how the steps are driven.
+// chunks); `plan` drives them to the end, `planAsync` paces them. The lineups must be what the planner gave before it was
+// made steppable: FROZEN holds the hashes of the plans of PLANNER_CASES made by main at commit 8dc5fbe (sync API, scratch run
+// on that commit), and neither the sync plan nor the paced one may differ. stableHash writes bigints, Maps and Sets out and
+// keeps the order of arrays, Map entries and object keys; it does not see functions or undefined fields (the lineup has none).
 
-const FROZEN = {
-  600: "7aac06bfa1b6d9eb:154704",
-  1500: "aff079718e873a22:154696",
-} as const;
-
-const NAMES = new CollectionNames(new Map());
-const NOW = 1n;
-
-const everyStep = () => {
-  let t = 0;
-  return {
-    pause: () => Promise.resolve(),
-    now: () => (t += 100),
-  };
+const FROZEN: Record<string, string> = {
+  "first plan, 600 items": "7aac06bfa1b6d9eb:154704",
+  "first plan, 1500 items": "aff079718e873a22:154696",
+  "first plan with a kept (custom) channel": "fe46f93391773894:155385",
+  "collections not synced and not waited for (withoutCollections)":
+    "aff079718e873a22:154696",
+  "collections not synced and waited for: nothing on yet (unfinalised early return)":
+    "fd0602b524550a94:235",
+  "a library too small to finalise": "fd0602b524550a94:235",
+  "an unfinalised lineup planned again against a big library (the first choice again)":
+    "fd84ac8ce0b4106c:154696",
+  "a refresh that changes the lineup (a smaller library, 60 days on)":
+    "1f921e4072e40679:155633",
 };
 
-function planSync(snap: RuleSnapshot) {
-  return LineupPlanner.plan(
-    null,
-    SERVER,
-    USER,
-    0,
-    snap,
-    NAMES,
-    NOW,
-    nextDayStart(NOW),
-  );
-}
+/** The finest slicing there is: a pause at every step. A device gets coarser slices (the budget decides); this is not it. */
+const everyStep = (): StepOptions => {
+  let t = 0;
+  return { pause: () => Promise.resolve(), now: () => (t += 100) };
+};
 
-function planPaced(snap: RuleSnapshot, options = everyStep()) {
-  return LineupPlanner.planAsync(
-    null,
-    SERVER,
-    USER,
-    0,
-    snap,
-    NAMES,
-    NOW,
-    nextDayStart(NOW),
-    {},
-    options,
-  );
-}
+const planSync: Plan = (current, snap, nowMs, options) =>
+  planSyncWith(current, snap, nowMs, options, LineupPlanner);
 
-describe.each([600, 1500] as const)("the planner on a %i-item library", (n) => {
-  const snap = syntheticSnapshot(n);
-
-  it("sync plan gives what it gave before it was made steppable (frozen fixture), and finalises", () => {
-    const first = planSync(snap);
-    expect(first.finalised).toBe(true);
-    expect(stableHash(first)).toBe(FROZEN[n]);
-    // A refresh of it (the sync path the app does not step yet) is unchanged too.
-    const refreshed = LineupPlanner.plan(
-      first,
+const planPaced =
+  (stepOptions: StepOptions = everyStep()): Plan =>
+  (current, snap, nowMs, options) =>
+    LineupPlanner.planAsync(
+      current,
       SERVER,
       USER,
       0,
       snap,
       NAMES,
-      2n,
-      nextDayStart(2n),
+      nowMs,
+      nextDayStart(nowMs),
+      stepOptions,
+      options,
     );
-    expect(stableHash(refreshed)).toBe(FROZEN[n]);
-  });
 
-  it("the paced plan gives the same (frozen fixture)", async () => {
-    expect(stableHash(await planPaced(snap))).toBe(FROZEN[n]);
+describe("the planner gives what it gave before it was made steppable", () => {
+  it.each(PLANNER_CASES.map((c) => [c.name, c] as const))(
+    "%s: sync and paced both equal the frozen fixture",
+    async (name, planCase) => {
+      expect(stableHash(await planCase.run(planSync))).toBe(FROZEN[name]);
+      expect(stableHash(await planCase.run(planPaced()))).toBe(FROZEN[name]);
+    },
+  );
+
+  it("the cases are not all the same lineup, and the refresh case changes the lineup", () => {
+    expect(new Set(Object.values(FROZEN)).size).toBeGreaterThanOrEqual(6);
+    expect(
+      FROZEN[
+        "a refresh that changes the lineup (a smaller library, 60 days on)"
+      ],
+    ).not.toBe(FROZEN["first plan, 1500 items"]);
   });
 });
 
 describe("planAsync", () => {
   const snap = syntheticSnapshot(1500);
+  const NOW = 1n;
 
-  it("pauses at least once per recipe pool it evaluates", async () => {
-    let pauses = 0;
-    const options = everyStep();
-    await planPaced(snap, {
-      ...options,
-      pause: () => {
-        pauses += 1;
-        return Promise.resolve();
-      },
-    });
-    const pools = StarterCatalog.recipes.filter((r) => !r.optIn).length;
-    expect(pauses).toBeGreaterThanOrEqual(pools);
-  });
-
-  it("is cancelled at its next step: StepsCancelled, and exactly the pauses made", async () => {
-    let live = true;
-    let pauses = 0;
-    await expect(
-      LineupPlanner.planAsync(
-        null,
-        SERVER,
-        USER,
-        0,
-        snap,
-        NAMES,
-        NOW,
-        nextDayStart(NOW),
-        {},
-        {
-          pause: () => {
-            pauses += 1;
-            if (pauses === 3) live = false;
-            return Promise.resolve();
-          },
-          now: everyStep().now,
-          isLive: () => live,
-        },
-      ),
-    ).rejects.toBeInstanceOf(StepsCancelled);
-    expect(pauses).toBe(3);
-    // Nothing is left behind: the next plan is the frozen one.
-    expect(stableHash(await planPaced(snap))).toBe(FROZEN[1500]);
-  });
-
-  it("two plans running at once on the same snapshot both give the frozen lineup", async () => {
-    const real = () => ({
+  it("two plans running at once on DIFFERENT snapshots and times each equal their own sync plan", async () => {
+    const real = (): StepOptions => ({
       pause: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
       now: everyStep().now,
     });
+    const small = syntheticSnapshot(600);
     const [a, b] = await Promise.all([
-      planPaced(snap, real()),
-      planPaced(snap, real()),
+      planPaced(real())(null, snap, NOW),
+      planPaced(real())(null, small, 7n),
     ]);
-    expect(stableHash(a)).toBe(FROZEN[1500]);
-    expect(stableHash(b)).toBe(FROZEN[1500]);
+    expect(stableHash(a)).toBe(stableHash(await planSync(null, snap, NOW)));
+    expect(stableHash(b)).toBe(stableHash(await planSync(null, small, 7n)));
+    expect(stableHash(a)).not.toBe(stableHash(b));
   });
 
-  it("only reads its inputs: a deep-frozen snapshot plans the frozen lineup, sync and paced", async () => {
-    const frozen = syntheticSnapshot(1500);
-    const deepFreeze = (v: unknown): void => {
-      if (typeof v !== "object" || v === null || Object.isFrozen(v)) return;
-      Object.freeze(v);
-      for (const x of Object.values(v)) deepFreeze(x);
-      if (v instanceof Map) for (const x of v.values()) deepFreeze(x);
-      if (v instanceof Set) for (const x of v.values()) deepFreeze(x);
-    };
-    deepFreeze(frozen);
-    expect(stableHash(planSync(frozen))).toBe(FROZEN[1500]);
-    expect(stableHash(await planPaced(frozen))).toBe(FROZEN[1500]);
-  });
-
-  it("the widest slice between two yields reads the snapshot's items about once (one pool's pass), not all pools'", async () => {
-    let reads = 0;
-    const counted = {
-      ...snap,
-      items: new Proxy(snap.items as unknown[], {
-        get(target, prop, receiver) {
-          if (typeof prop === "string" && /^\d+$/.test(prop)) reads += 1;
-          return Reflect.get(target, prop, receiver) as unknown;
-        },
-      }) as unknown as RuleSnapshot["items"],
-    };
-    let widest = 0;
-    let last = 0;
-    await LineupPlanner.planAsync(
-      null,
-      SERVER,
-      USER,
-      0,
-      counted,
-      NAMES,
-      NOW,
-      nextDayStart(NOW),
-      {},
-      {
+  it("is cancelled at its next step: StepsCancelled, and exactly the pauses made; the next plan is the frozen one", async () => {
+    let live = true;
+    let pauses = 0;
+    await expect(
+      planPaced({
         pause: () => {
-          widest = Math.max(widest, reads - last);
-          last = reads;
+          pauses += 1;
+          if (pauses === 3) live = false;
           return Promise.resolve();
         },
         now: everyStep().now,
-      },
+        isLive: () => live,
+      })(null, snap, NOW),
+    ).rejects.toBeInstanceOf(StepsCancelled);
+    expect(pauses).toBe(3);
+    expect(stableHash(await planPaced()(null, snap, NOW))).toBe(
+      FROZEN["first plan, 1500 items"],
     );
-    widest = Math.max(widest, reads - last);
-    // One pool passes over every item (plus the chunked title build of the selection): a small multiple, never the ~100
-    // passes of the whole planner.
-    expect(reads).toBeGreaterThan(snap.items.length * 20);
-    expect(widest).toBeLessThanOrEqual(snap.items.length * 3);
+  });
+
+  describe("only reads its inputs", () => {
+    /** A read-only view: any write, delete or Map/Set mutation through it throws. Reads give read-only views too. */
+    function readOnly<T>(value: T): T {
+      if (typeof value !== "object" || value === null) return value;
+      const isCollection = value instanceof Map || value instanceof Set;
+      return new Proxy(value as object, {
+        get(target, prop) {
+          const got = Reflect.get(
+            target,
+            prop,
+            isCollection ? target : target,
+          ) as unknown;
+          if (
+            isCollection &&
+            ["set", "add", "delete", "clear"].includes(String(prop))
+          ) {
+            return () => {
+              throw new Error(
+                `write through a read-only view: ${String(prop)}`,
+              );
+            };
+          }
+          if (typeof got === "function")
+            return (got as (...a: unknown[]) => unknown).bind(target);
+          return readOnly(got);
+        },
+        set() {
+          throw new Error("write through a read-only view");
+        },
+        deleteProperty() {
+          throw new Error("delete through a read-only view");
+        },
+        defineProperty() {
+          throw new Error("define through a read-only view");
+        },
+      }) as T;
+    }
+
+    it("a read-only view of the snapshot plans the frozen lineup, sync and paced (no write, no Map or Set mutation)", async () => {
+      const view = readOnly(syntheticSnapshot(1500));
+      expect(stableHash(await planSync(null, view, NOW))).toBe(
+        FROZEN["first plan, 1500 items"],
+      );
+      expect(stableHash(await planPaced()(null, view, NOW))).toBe(
+        FROZEN["first plan, 1500 items"],
+      );
+    });
+
+    it("the snapshot is structurally the same before and after a paced plan", async () => {
+      const mine = syntheticSnapshot(1500);
+      const before = stableHash(mine);
+      await planPaced()(null, mine, NOW);
+      expect(stableHash(mine)).toBe(before);
+    });
+  });
+
+  describe("the slices between pauses", () => {
+    /** The snapshot with its item reads counted, and a pacing that records the reads between two pauses. */
+    function measured(source: RuleSnapshot) {
+      let reads = 0;
+      const counted = {
+        ...source,
+        items: new Proxy(source.items as unknown[], {
+          get(target, prop, receiver) {
+            if (typeof prop === "string" && /^\d+$/.test(prop)) reads += 1;
+            return Reflect.get(target, prop, receiver) as unknown;
+          },
+        }) as unknown as RuleSnapshot["items"],
+      };
+      const slices: number[] = [];
+      let last = 0;
+      let t = 0;
+      const stepOptions: StepOptions = {
+        pause: () => {
+          slices.push(reads - last);
+          last = reads;
+          return Promise.resolve();
+        },
+        now: () => (t += 100),
+      };
+      return { counted, slices, stepOptions, tail: () => reads - last };
+    }
+
+    it("each pool's pass is its own slice: one pass over the items between two pauses, the first slice a little more, and nothing is left to read after the last pause", async () => {
+      const { counted, slices, stepOptions, tail } = measured(snap);
+      await planPaced(stepOptions)(null, counted, NOW);
+      const n = snap.items.length;
+      // The first slice holds the planner's set-up passes and the first pool (measured: 3 passes); every later one at most 1.5.
+      expect(slices[0]).toBeLessThanOrEqual(3 * n);
+      expect(Math.max(...slices.slice(1))).toBeLessThanOrEqual(
+        Math.ceil(1.5 * n),
+      );
+      // One pause per recipe pool that has a number (92 of the 97 non-opt-in recipes here), each after exactly one pass.
+      const pools = StarterCatalog.recipes.filter((r) => !r.optIn).length;
+      const passes = slices.filter((s) => s === n).length;
+      expect(passes).toBeGreaterThanOrEqual(Math.floor(0.9 * pools));
+      expect(passes).toBeLessThanOrEqual(pools);
+      // The work after the last pause (the starters, the numbering, the leftovers) reads no item.
+      expect(tail()).toBe(0);
+    });
   });
 });

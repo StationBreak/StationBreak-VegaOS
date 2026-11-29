@@ -163,8 +163,8 @@ async function plannedLineupAsync(
     args.collectionNames,
     args.nowMs,
     boundaryMs,
-    { withoutCollections: args.withoutCollections === true },
     stepOptions,
+    { withoutCollections: args.withoutCollections === true },
   );
   return withChoices(planned, args, boundaryMs, t1);
 }

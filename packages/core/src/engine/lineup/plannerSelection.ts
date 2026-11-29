@@ -10,7 +10,7 @@ import {
   type CurationChannel,
 } from "./curation/curation";
 import { Selection, type Selected } from "./curation/selection";
-import { runSync, type Steps } from "../stepping";
+import type { Steps } from "../stepping";
 import { withoutHouseholdCollections } from "./householdSources";
 import { policyOfChannel, policyOfRecipe } from "./kidStatus";
 import { seasonContains } from "./season";
@@ -215,17 +215,8 @@ function shelfValues(selected: Selected): Map<string, ShelfReason> {
  * has no room to air (noNumber). `qualifying` counts the candidates that would be on with room enough, for the
  * finalise threshold. `numbers` is `Planning.numbersAround`'s answer.
  */
-function firstChoice(
-  p: Planning,
-  recipes: readonly Recipe[],
-  numbers: ReadonlyMap<string, number | null>,
-  rules: ReadonlyMap<string, ChannelRules>,
-): Choice {
-  return runSync(firstChoiceSteps(p, recipes, numbers, rules));
-}
-
 /**
- * The one algorithm behind `firstChoice` and the planner's paced first choice: it yields after each recipe's pool (a pass
+ * The planner's first choice, as steps (`LineupPlanner.plan` drives it to the end, `planAsync` paces it): it yields after each recipe's pool (a pass
  * over the whole snapshot, the planner's repeated step) and, through `Selection.selectSteps`, inside the selection's lane
  * build. The snapshot and the recipes must not be mutated while it is paused.
  */
@@ -256,11 +247,7 @@ function* firstChoiceSteps(
     yield;
   }
   const selected = yield* Selection.selectSteps(p.snapshot, candidates, {
-    pinned: new Set(),
-    optIn: new Set(),
     room: LineupDefaults.PLANNER_PICKS,
-    unranked: new Set(),
-    homing: Curation.homingSteps,
   });
   const selectedShelf = shelfValues(selected);
   let belowCap = 0;
@@ -612,7 +599,6 @@ function leftOut(
 
 export const PlannerSelection = {
   modeOf,
-  firstChoice,
   firstChoiceSteps,
   refreshed,
 } as const;

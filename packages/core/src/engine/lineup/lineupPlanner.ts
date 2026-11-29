@@ -110,8 +110,8 @@ function planAsync(
   collections: CollectionNames,
   nowMs: bigint,
   boundaryMs: bigint,
-  options: PlanOptions,
   stepOptions: StepOptions,
+  options: PlanOptions = {},
 ): Promise<Lineup> {
   return runAsync(
     planSteps(

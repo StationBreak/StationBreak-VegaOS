@@ -18,12 +18,7 @@ import { QUALIFYING_BAR, type Recipe } from "../recipe";
 import { CurationDefaults, minLong, wrapLong } from "./curationDefaults";
 import { LaneBuilder, TONES, type Lane } from "./curationLanes";
 import { lateOnPool, type LateOnPool } from "./lateOnPool";
-import {
-  runAsync,
-  runSync,
-  type StepOptions,
-  type Steps,
-} from "../../stepping";
+import { runSync, type Steps } from "../../stepping";
 
 /**
  * One channel the curation reads: its recipe, whether it is a kid channel, its resolved `rules` (household sources
@@ -231,7 +226,7 @@ export const Curation = {
   },
 
   /**
-   * `curate`, as steps: the one algorithm behind it and `curateAsync`. The lanes (the long part) yield every
+   * `curate`, as steps: the one algorithm behind it and the day build's curation. The lanes (the long part) yield every
    * `CURATION_CHUNK_ITEMS` items; what follows (the homes, the guests and the keeps) is one slice here.
    */
   *curateSteps(
@@ -244,15 +239,6 @@ export const Curation = {
     // The homes first: the guests and their cap, which pools() places, never move a home.
     const homes = run.homes();
     return { pools: run.pools(), homes };
-  },
-
-  /** `curate`, paced for a caller on a thread that must stay responsive (see `runAsync`). */
-  curateAsync(
-    snapshot: RuleSnapshot,
-    on: readonly CurationChannel[],
-    options: StepOptions,
-  ): Promise<Curated> {
-    return runAsync(Curation.curateSteps(snapshot, on), options);
   },
 };
 
