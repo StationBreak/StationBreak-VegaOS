@@ -130,7 +130,16 @@ async function fetchAnswer(
     case "failure":
       return { kind: "failed", error: mapTransportFailure(answer.why) };
     case "tooLarge":
-      return { kind: "failed", error: notJellyfin() };
+      // The status first, as for any answer (a 401, a 404 or a 5xx can arrive as "too large" when the length is missing); only a
+      // 200 past the cap is "not Jellyfin". A 3xx never arrives this way from the fetch transport (it reads a redirect without a body).
+      return answer.status === HTTP_OK
+        ? { kind: "failed", error: notJellyfin() }
+        : fromResponse({
+            status: answer.status,
+            location: null,
+            body: "",
+            finalUrl: answer.finalUrl,
+          });
     case "response":
       return fromResponse(answer);
   }

@@ -152,6 +152,40 @@ test("a body past its cap is not a Jellyfin server", async () => {
   expect(errorValue(result).kind).toBe("NotJellyfin");
 });
 
+// With no reader, a transport reports "too large" whenever the declared length is past the cap, so a 401, a 404 or a 5xx with a
+// large or missing length arrives that way. The status is read first, as for any answer; only a 200 past the cap is "not
+// Jellyfin". (The probe sends no credential, so only the error's kind is at stake.)
+test.each([
+  [401, "HttpUnauthorized"],
+  [403, "HttpForbidden"],
+  [404, "NotJellyfin"],
+  [500, "ServerError"],
+  [503, "ServerError"],
+  [200, "NotJellyfin"],
+] as const)(
+  "a body past its cap with status %i is %s",
+  async (status, kind) => {
+    const transport = new ScriptedTransport();
+    transport.on(SECURE, { kind: "tooLarge", status });
+
+    const result = await createProbe(transport).probe(address("Https", 8443));
+
+    expect(errorValue(result).kind).toBe(kind);
+  },
+);
+
+test("a body past its cap that is a redirect answers as a plain redirect does", async () => {
+  const over = new ScriptedTransport();
+  over.on(SECURE, { kind: "tooLarge", status: 302 });
+  const plain = new ScriptedTransport();
+  plain.on(SECURE, statusOnly(302));
+
+  const a = await createProbe(over).probe(address("Https", 8443));
+  const b = await createProbe(plain).probe(address("Https", 8443));
+
+  expect(errorValue(a).kind).toBe(errorValue(b).kind);
+});
+
 test("a transport failure is named by its kind", async () => {
   const timeouts = new ScriptedTransport();
   timeouts.on(SECURE, failedBecause("timeout"));
