@@ -1482,7 +1482,7 @@ describe("the player's fetch", () => {
       const tooBig = await fetcherOf(answer([TOO_LARGE_CAUSE]), () => SESSION);
       await expect(
         tooBig(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {}, playlist: true }),
-      ).rejects.toThrow();
+      ).resolves.toMatchObject({ ok: false, status: 413 });
       const broken = await fetcherOf(answer([]), () => SESSION);
       await expect(
         broken(`${ORIGIN}/Videos/x/main.m3u8`, { headers: {}, playlist: true }),
@@ -1494,6 +1494,22 @@ describe("the player's fetch", () => {
     expect(feed).toHaveLength(2);
     expect(feed[0]).toContain("kind=toolarge");
     expect(feed[1]).toContain("kind=servererror");
+  });
+
+  it("an over-cap answer is a 413, which the player does not retry; a server error with no such cause still throws", async () => {
+    const answer = (causes: string[]) =>
+      stubMedia({
+        authorizedBytes: () =>
+          Promise.resolve(
+            failure({ kind: "ServerError", causes } as MediaServerError),
+          ),
+      }).media;
+    const big = await fetcherOf(answer([TOO_LARGE_CAUSE]), () => SESSION);
+    await expect(
+      big(`${ORIGIN}/s/0.mp4`, { headers: {} }),
+    ).resolves.toMatchObject({ ok: false, status: 413 });
+    const other = await fetcherOf(answer([]), () => SESSION);
+    await expect(other(`${ORIGIN}/s/0.mp4`, { headers: {} })).rejects.toThrow();
   });
 
   it("sends nothing after the session is gone", async () => {
