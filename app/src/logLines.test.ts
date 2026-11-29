@@ -24,6 +24,8 @@ const path = jest.requireActual<{
 const REVIEWED: Record<string, string> = {
   '"play:create"': "a fixed word",
   '"play:reuse"': "a fixed word",
+  '"tune:release"': "a fixed word",
+  '"describe:timeout"': "a fixed word",
   '"tune:ms", "info", Math.round(this.now() - askedAt)':
     "fixed words and a whole number of ms (the server's answer to the playback request)",
   '"tune:ms", "describe", Math.round(this.now() - began)':

@@ -6,6 +6,15 @@ export const BANNER_MS = 4000;
 export const SETTLE_MS = 400;
 /** How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). */
 export const PLAY_TIMEOUT_MS = 20_000;
+/**
+ * How long a describe (the capabilities, the choices and the server's playback answer) may take before the tune fails: the play
+ * timeout's 20 s, which starts only once a player does. A describe that is slower fails then, with no retry: its worst case is
+ * about 25 s (15 s for the playback info plus 10 s for the binding probe), accepted. A seek whose describe sticks used to
+ * leave the old player playing at the old position; now it fails at the deadline, with the card. A describe that answers after
+ * the deadline is dropped, and the source stops any transcode it started (`ServerPlaybackSource.describe`, overtaken by the
+ * release the failure makes).
+ */
+export const DESCRIBE_TIMEOUT_MS = 20_000;
 /** How often the guide's now-line moves. */
 export const CLOCK_TICK_MS = 60_000;
 /** How long a held Up or Down waits after its first step before it steps again (Fire's flipRepeatDelay). */

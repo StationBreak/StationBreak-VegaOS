@@ -42,6 +42,7 @@ import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
   CLOCK_TICK_MS,
+  DESCRIBE_TIMEOUT_MS,
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
@@ -331,6 +332,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       },
       onPlaying: () => {
+        // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
         // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
         // its first picture (#87).
@@ -347,7 +349,11 @@ export function LiveScreen(props: LiveScreenProps) {
           if (transport.current?.paused === true) reporting.current?.unpaused();
           reporting.current?.seeked(seek);
         }
-        setStatus({ kind: "playing" });
+        // Only the current tune's player says the picture is up: a stale one (an old player still current while a describe
+        // is in flight, a released one) must not clear "Tuning...".
+        if (playerToken.current === tuneToken.current) {
+          setStatus({ kind: "playing" });
+        }
       },
       watchdogMs: debugBuild ? 10000 : undefined,
       playTimeoutMs: PLAY_TIMEOUT_MS,
@@ -495,11 +501,38 @@ export function LiveScreen(props: LiveScreenProps) {
     ) => {
       const { playback: source } = latest.current;
       setStatus({ kind: "loading" });
-      // The old player keeps playing while the describe is in flight; its position is no longer the viewer's (#125).
+      // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
+      // released it already, `playAir`); its position is no longer the viewer's (#125).
       controller.current?.dropPosition();
+      // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
+      // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
+      const failed = () => {
+        airing.current = null;
+        transport.current = null;
+        pendingSeek.current = null;
+        reporting.current?.failed();
+        controller.current?.stop();
+        source.release?.();
+        setStatus(TROUBLE);
+      };
+      // The describe has no deadline of its own (its capabilities call is unbounded), and the play timeout starts only once a
+      // player does: a describe that never settles would leave the screen on "Tuning...". It ends as a failed describe does.
+      // Whichever of the answer and the deadline comes first settles it; a late answer is dropped.
+      let settled = false;
+      const deadline = setTimeout(() => {
+        if (settled || tuneToken.current !== token || !mountedRef.current) {
+          return;
+        }
+        settled = true;
+        // Debug builds only: the describe did not answer in time.
+        trace("describe:timeout");
+        failed();
+      }, DESCRIBE_TIMEOUT_MS);
       source.describe(air.itemId, offsetMs, options).then(
         (target) => {
-          if (tuneToken.current !== token) return;
+          clearTimeout(deadline);
+          if (settled || tuneToken.current !== token) return;
+          settled = true;
           if (target.kind === "none") {
             // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
             // tell a "not available" card from a dead tune's slate by.
@@ -532,16 +565,10 @@ export function LiveScreen(props: LiveScreenProps) {
           }
         },
         () => {
-          if (tuneToken.current !== token) return;
-          // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
-          // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
-          airing.current = null;
-          transport.current = null;
-          pendingSeek.current = null;
-          reporting.current?.failed();
-          controller.current?.stop();
-          source.release?.();
-          setStatus(TROUBLE);
+          clearTimeout(deadline);
+          if (settled || tuneToken.current !== token) return;
+          settled = true;
+          failed();
         },
       );
     },
@@ -600,6 +627,10 @@ export function LiveScreen(props: LiveScreenProps) {
         if (!quiet) showBanner(air);
         return;
       }
+      // A viewer's change from the channel that is playing to another (a flip, a number, the guide), as against a restart of
+      // the same channel (the block ending, going live, the retry): only that lets the old player go at the ask.
+      const channelChange =
+        !quiet && airing.current !== null && airing.current.channel !== number;
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       blockTimer.current = null;
       const token = ++tuneToken.current;
@@ -637,6 +668,15 @@ export function LiveScreen(props: LiveScreenProps) {
           air.itemId,
           air.offsetMs,
         );
+        // The old player is let go now, while the new stream is asked for, so its teardown and the settle wait overlap the
+        // describe and are not in front of the new player (Fire stops it at the ask too). Only for a channel change: a seek,
+        // a restart of the same channel and the fallback keep theirs (the fallback reuses it, `dropEngine`). `stop()` is the
+        // full release, not awaited: the next `start` queues behind it and makes a new player (#124).
+        if (RELEASE_AT_TUNE_ASK && channelChange) {
+          // Debug builds only: the old player's release began at the ask, not at the answer.
+          trace("tune:release");
+          controller.current?.stop();
+        }
         startAt(air, air.offsetMs, token);
       }
 
@@ -1388,6 +1428,9 @@ const RELEASE_SETTLE_MS = 500;
 // The kill switch of the fallback's player reuse: false is a full release and a new player for the fallback, as every tune has
 // (#124 froze the platform from switching the source on one player, which only the stick can show for this).
 const REUSE_PLAYER_FOR_FALLBACK = true;
+// The kill switch of the early release: true lets the old player go when a tune is asked (the picture ends then, under "Tuning...",
+// and its teardown and settle wait overlap the describe); false keeps it playing until the new stream is ready, as before.
+const RELEASE_AT_TUNE_ASK = true;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000000" },

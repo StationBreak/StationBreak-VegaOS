@@ -246,6 +246,136 @@ function setup(
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
 
+describe("PlayerController: a stop while the next stream is being asked for", () => {
+  const firstTune = async (options: Parameters<typeof setup>[0] = {}) => {
+    const t = setup(options);
+    t.controller.attachSurface("h1");
+    t.controller.start(t.target(0));
+    await settle();
+    return t;
+  };
+
+  it("lets the player go at once, before any next stream is started, and the next stream gets a new player", async () => {
+    const t = await firstTune();
+    await t.controller.stop();
+    // Released in full already, with nothing yet asked to play.
+    expect(t.log).toContain("e1.destroy");
+    expect(t.log).toContain("p1.deinitialize");
+    expect(t.log).toContain("p1.clearSurface h1");
+    expect(t.drawn[t.drawn.length - 1]).toBeNull();
+    expect(t.players).toHaveLength(1);
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p2.setSurface h1");
+    // The old player was freed before the new one was made.
+    expect(t.log.indexOf("p1.deinitialize")).toBeLessThan(
+      t.log.indexOf("p2.initialize"),
+    );
+  });
+
+  it("the settle wait runs during the ask, and the next start does not wait for it twice", async () => {
+    const t = await firstTune({ releaseSettleMs: 500 });
+    await t.controller.stop();
+    expect(t.sleeps).toEqual([500]);
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.sleeps).toEqual([500]);
+  });
+
+  it("a next stream that is asked while the release is still running waits for it, and plays", async () => {
+    const t = await firstTune();
+    const release = t.holdDestroy();
+    const stopped = t.controller.stop();
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.players).toHaveLength(1);
+    release();
+    await stopped;
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("e2.load 0");
+  });
+
+  it("a tune given up while the release runs plays nothing, and the player stays released", async () => {
+    const t = await firstTune();
+    const release = t.holdDestroy();
+    const early = t.controller.stop();
+    t.controller.start(t.target(0));
+    const stopped = t.controller.stop();
+    release();
+    await early;
+    await stopped;
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.errors).toEqual([]);
+  });
+
+  it("a stop before any start, then a start: no player was made for the stop, and the start makes the one", async () => {
+    const t = setup();
+    await t.controller.stop();
+    expect(t.players).toHaveLength(0);
+    expect(t.drawn).toEqual([]);
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.log).toContain("e1.load 0");
+  });
+
+  it("a stop and then a keepPlayer start builds a new player: the reuse is refused as not-initialised", async () => {
+    const traces: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...a) => {
+      traces.push(a.map(String).join(" "));
+    });
+    try {
+      const t = await firstTune();
+      await t.controller.stop();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      expect(t.players).toHaveLength(2);
+      expect(traces.filter((l) => l.includes("play:reuserefused"))).toEqual([
+        "[sb-debug] play:reuserefused kind=not-initialised",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("A, then B, then A again while the first release runs: one new player, and it plays A", async () => {
+    const t = await firstTune();
+    const release = t.holdDestroy();
+    const first = t.controller.stop();
+    t.controller.start(t.target(1000));
+    const second = t.controller.stop();
+    t.controller.start(t.target(2000));
+    release();
+    await first;
+    await second;
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.engines).toHaveLength(2);
+    expect(t.log).toContain("e2.load 2");
+    expect(t.log).not.toContain("e2.load 1");
+  });
+
+  it("repeating it, as a second ask does, changes nothing", async () => {
+    const t = await firstTune();
+    await t.controller.stop();
+    await t.controller.stop();
+    expect(t.log.filter((l) => l === "p1.deinitialize")).toHaveLength(1);
+  });
+
+  it("a media key in the gap does nothing: there is no player to pause or resume", async () => {
+    const t = await firstTune();
+    const plays = t.players[0].plays;
+    await t.controller.stop();
+    t.controller.pause();
+    t.controller.resume();
+    expect(t.players[0].plays).toBe(plays);
+    expect(t.controller.positionMs()).toBeNull();
+  });
+});
+
 describe("PlayerController: the fallback reuses the player", () => {
   const firstTune = async () => {
     const t = setup();
