@@ -170,7 +170,7 @@ class LaneWork {
     const pools: ScheduleItem[][] = [];
     for (const channel of channels) {
       pools.push(yield* airableSteps(channel, this.chunk));
-      yield;
+      yield "airable-channel";
     }
     this.titles = yield* this.foldTitles(pools);
     this.scratchMs = this.titles.map(() => 0n);
@@ -178,7 +178,7 @@ class LaneWork {
     const lanes: Lane[] = [];
     for (let i = 0; i < channels.length; i++) {
       lanes.push(yield* this.build(channels[i], pools[i]));
-      yield;
+      yield "lane";
     }
     return { titles: this.titles, titleIndex: this.titleIndex, lanes };
   }
@@ -190,11 +190,11 @@ class LaneWork {
     const wanted = new Set<CanonicalId>();
     for (const item of distinct) {
       wanted.add(item.id);
-      if (this.chunk.due()) yield;
+      if (this.chunk.due()) yield "fold-wanted";
     }
     for (const entry of this.snapshot.items) {
       if (wanted.has(entry.item.id)) this.entries.set(entry.item.id, entry);
-      if (this.chunk.due()) yield;
+      if (this.chunk.due()) yield "fold-entries";
     }
     const byId = yield* Titles.ofSteps(this.snapshot, distinct, this.chunk);
     const ids = [...byId.keys()];
@@ -203,7 +203,7 @@ class LaneWork {
     for (let i = 0; i < ids.length; i++) {
       this.titleIndex.set(ids[i], i);
       out.push(foldTitle(byId.get(ids[i]) as Title));
-      if (this.chunk.due()) yield;
+      if (this.chunk.due()) yield "fold-titles";
     }
     return out;
   }
@@ -217,7 +217,7 @@ class LaneWork {
     const touched = new Int32Array(pool.length);
     let count = 0;
     for (let i = 0; i < pool.length; i++) {
-      if (this.chunk.due()) yield;
+      if (this.chunk.due()) yield "build-items";
       const t = this.titleOf(pool[i]);
       itemTitle[i] = t >= 0 && admits(channel, titles[t].title) ? t : -1;
       if (itemTitle[i] < 0) continue;
@@ -233,7 +233,7 @@ class LaneWork {
     const candTone: bigint[] = new Array<bigint>(TONES).fill(0n);
     let candMs = 0n;
     for (let p = 0; p < cand.length; p++) {
-      if (this.chunk.due()) yield;
+      if (this.chunk.due()) yield "build-cand";
       this.scratchPos[cand[p]] = p;
       ms[p] = this.scratchMs[cand[p]];
       const tone = titles[cand[p]].tone;
@@ -242,7 +242,7 @@ class LaneWork {
     }
     const itemPos = new Int32Array(pool.length);
     for (let i = 0; i < pool.length; i++) {
-      if (this.chunk.due()) yield;
+      if (this.chunk.due()) yield "build-itempos";
       itemPos[i] = itemTitle[i] >= 0 ? this.scratchPos[itemTitle[i]] : -1;
     }
     for (const t of cand) {
@@ -285,7 +285,7 @@ class LaneWork {
     if (idSources.length > 0) {
       const matcher = new SourceMatcher(idSources, this.snapshot);
       for (let i = 0; i < pool.length; i++) {
-        if (this.chunk.due()) yield;
+        if (this.chunk.due()) yield "build-anchors";
         const pos = itemPos[i];
         if (pos < 0 || anchor[pos]) continue;
         const entry = this.entries.get(pool[i].id) as RuleItem;
@@ -325,7 +325,7 @@ class LaneWork {
     const specificity = specificityQ16(cand.length);
     const score: bigint[] = new Array<bigint>(cand.length).fill(0n);
     for (let p = 0; p < cand.length; p++) {
-      if (this.chunk.due()) yield;
+      if (this.chunk.due()) yield "build-scores";
       const t = this.titles[cand[p]];
       score[p] = wrapLong(
         specificity +
@@ -369,7 +369,7 @@ function* distinctItemsSteps(
         seen.add(item.id);
         out.push(item);
       }
-      if (chunk.due()) yield;
+      if (chunk.due()) yield "distinct";
     }
   }
   return out;
@@ -383,7 +383,7 @@ function* airableSteps(
   const out: ScheduleItem[] = [];
   for (const item of channel.pool) {
     if (isAirable(channel.settings, item.runtimeMs, item.kind)) out.push(item);
-    if (chunk.due()) yield;
+    if (chunk.due()) yield "airable";
   }
   out.sort(itemOrder);
   return out;

@@ -846,7 +846,7 @@ class Build {
         s,
         s.starting ? this.startingDay(s) : yield* this.ruledDaySteps(s),
       );
-      yield;
+      yield "day-ruled";
     }
     // The leftovers claim exactly: the epoch pool of every channel that is on and not curated, and per cut the curated
     // claims of the day's curation. Trimmed items stay claimed: a channel claims its whole epoch pool, and a curated one
@@ -875,7 +875,7 @@ class Build {
       if (s.starting) {
         // Starts at a later boundary: empty today, and no place in the chain.
         leftoversDays.set(s, this.startingDay(s));
-        yield;
+        yield "day-starting";
         continue;
       }
       const claims = this.claimsFor(s, curatedCuts);
@@ -894,7 +894,7 @@ class Build {
           byId,
         ),
       );
-      yield;
+      yield "day-leftovers";
     }
     return scheduled.map((s) => {
       const day = ruled.get(s) ?? leftoversDays.get(s);
@@ -1208,7 +1208,7 @@ class Build {
       if (channel === undefined) continue;
       const member = this.curationChannel(channel, cut, snapshot);
       if (member !== null) on.push(member);
-      yield;
+      yield "curation-member";
     }
     let made: DayCurated;
     if (on.length === 0) {

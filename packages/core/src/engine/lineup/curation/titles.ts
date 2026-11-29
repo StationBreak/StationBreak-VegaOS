@@ -79,11 +79,11 @@ export const Titles = {
     const wanted = new Set<CanonicalId>();
     for (const item of items) {
       wanted.add(scheduleItemGroupId(item));
-      if (chunk.due()) yield;
+      if (chunk.due()) yield "titles-items";
     }
     const groups = new Map<CanonicalId, RuleItem[]>();
     for (const entry of snapshot.items) {
-      if (chunk.due()) yield;
+      if (chunk.due()) yield "titles-scan";
       const group = scheduleItemGroupId(entry.item);
       if (!wanted.has(group)) continue;
       const held = groups.get(group);
@@ -99,7 +99,7 @@ export const Titles = {
       const isSeries = first.item.seriesId !== null;
       const series = isSeries ? (snapshot.series.get(id) ?? null) : null;
       titles.set(id, build(id, isSeries, series, entries));
-      if (chunk.due()) yield;
+      if (chunk.due()) yield "titles-groups";
     }
     return titles;
   },

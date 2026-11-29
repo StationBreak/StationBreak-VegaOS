@@ -12,8 +12,8 @@
 // is not bounded, and the longest slice is the longest single step: the budget cannot cut a step short.
 
 /**
- * A unit of long work: yields (a value a later version may use for progress or priority; today nothing) after each step,
- * returns its result.
+ * A unit of long work: yields after each step, returns its result. What it yields is a short fixed LABEL naming the loop
+ * that just ran (lower-case words and dashes, no data), which a `StepObserver` reads; a step that yields nothing is `step`.
  */
 export type Steps<T> = Generator<unknown, T>;
 
@@ -32,7 +32,13 @@ export const YIELD_BUDGET_MS = 8;
  */
 export const MAX_STEPS_BETWEEN_PAUSES = 64;
 
-/** How `runAsync` paces work: everything but the budget and the liveness check is required. */
+/** Told about each step of one run: its label and how long it ran (ms, by the pacing clock), and when the run ends. */
+export interface StepObserver {
+  step(label: string, ms: number): void;
+  end(): void;
+}
+
+/** How `runAsync` paces work: everything but the budget, the liveness check and the observer is required. */
 export interface StepOptions {
   /** Called when the budget is spent (or `MAX_STEPS_BETWEEN_PAUSES` steps ran): lets the thread answer. */
   readonly pause: YieldNow;
@@ -42,6 +48,11 @@ export interface StepOptions {
   readonly budgetMs?: number;
   /** False once the work is no longer wanted: it is then closed and `StepsCancelled` thrown. */
   readonly isLive?: () => boolean;
+  /**
+   * Debug evidence of which step is long: made once per `runAsync`, told every step and the end. Evidence only (what it does
+   * or throws changes nothing); absent, the clock is read no more often than for the budget.
+   */
+  readonly observe?: () => StepObserver;
 }
 
 /** Thrown by `runAsync` when `isLive` says the work is no longer wanted; the generator has been closed. */
@@ -82,6 +93,7 @@ export async function runAsync<T>(
   options: StepOptions,
 ): Promise<T> {
   const budget = options.budgetMs ?? YIELD_BUDGET_MS;
+  const observer = observerOf(options);
   try {
     let since = options.now();
     let ran = 0;
@@ -89,7 +101,16 @@ export async function runAsync<T>(
       if (options.isLive !== undefined && !options.isLive()) {
         throw new StepsCancelled();
       }
+      const began = observer === null ? 0 : options.now();
       const next = steps.next();
+      if (observer !== null) {
+        const label = next.done === true ? "end" : labelOf(next.value);
+        try {
+          observer.step(label, options.now() - began);
+        } catch {
+          // Evidence only.
+        }
+      }
       if (next.done === true) return next.value;
       ran += 1;
       if (ran >= MAX_STEPS_BETWEEN_PAUSES || options.now() - since >= budget) {
@@ -99,8 +120,29 @@ export async function runAsync<T>(
       }
     }
   } finally {
+    if (observer !== null) {
+      try {
+        observer.end();
+      } catch {
+        // Evidence only.
+      }
+    }
     // Closing a finished generator does nothing. Widened to unknown so no result of the right type has to be made up.
     const closing: Generator<unknown, unknown> = steps;
     closing.return(undefined);
+  }
+}
+
+function labelOf(value: unknown): string {
+  return typeof value === "string" && value !== "" ? value : "step";
+}
+
+// The run's observer, or null; one that cannot be made is no observer (evidence only).
+function observerOf(options: StepOptions): StepObserver | null {
+  if (options.observe === undefined) return null;
+  try {
+    return options.observe();
+  } catch {
+    return null;
   }
 }
