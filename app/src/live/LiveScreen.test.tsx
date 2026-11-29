@@ -636,6 +636,82 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("a held Up or Down (Fire's HeldFlip and release, #430; the rhythm was seen with an injector)", () => {
+    const key = (eventType: string, eventKeyAction: 0 | 1) =>
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction }));
+    const wait = (ms: number) =>
+      act(() => {
+        jest.advanceTimersByTime(ms);
+      });
+    // Ten channels, so a stepping that is not the grid's cannot wrap back to a channel the grid also reaches.
+    const three = [
+      dayOf(1, FULL),
+      ...["c", "d", "e", "f", "g", "h", "i", "j", "k"].map((item, n) =>
+        dayOf(n + 2, [[0, 24 * 60, item, 0]]),
+      ),
+    ];
+    const mountFour = async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        run: {
+          days: three,
+          daysAt: () => three,
+          describe: () => null,
+        } as unknown as LineupResult,
+      });
+      await act(async () => pending[0].answer(TARGET));
+      return pending;
+    };
+
+    it("tunes nothing while the key is down, and once, the channel it reached, when it comes up", async () => {
+      const pending = await mountFour();
+      key("up", 0);
+      // The injector's rhythm: a first repeat after 0.55 s, then every 0.20 s. Steps: the press (2), 0.55 s (3), 0.75 s (4).
+      wait(550);
+      key("up", 0);
+      wait(200);
+      key("up", 0);
+      wait(100);
+      expect(pending).toHaveLength(1);
+      key("up", 1);
+      wait(SETTLE_MS + 1);
+      expect(pending.map((p) => p.id)).toEqual(["a", "e"]);
+    });
+
+    it("steps by the grid, not by every repeat of a fast remote", async () => {
+      const pending = await mountFour();
+      key("up", 0);
+      // A remote repeating every 50 ms for 700 ms: grid points at 400 and 650 only, so three steps in all (the press).
+      for (let t = 0; t < 700; t += 50) {
+        wait(50);
+        key("up", 0);
+      }
+      key("up", 1);
+      wait(SETTLE_MS + 1);
+      // Press (2), 400 ms (3), 650 ms (4): channel 4's item.
+      expect(pending.map((p) => p.id)).toEqual(["a", "e"]);
+    });
+
+    it("a tap tunes 400 ms after its press, as before", async () => {
+      const pending = await mountFour();
+      key("up", 0);
+      key("up", 1);
+      wait(SETTLE_MS - 1);
+      expect(pending).toHaveLength(1);
+      wait(1);
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("tunes by the fallback when the release never arrives", async () => {
+      const pending = await mountFour();
+      key("up", 0);
+      wait(999);
+      expect(pending).toHaveLength(1);
+      wait(1);
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+  });
+
   describe("the one fallback of a tune that ran as a stream (Fire's TuneController: a failed first attempt on a route that is not a transcode)", () => {
     const STREAM_TARGET = {
       kind: "hlsMse",

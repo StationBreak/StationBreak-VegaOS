@@ -28,6 +28,7 @@ import {
   type LastChannelKeeper,
   type SavedChannel,
 } from "./lastChannel";
+import { HeldFlip } from "./heldFlip";
 import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
 import { eventWordOf, pictureKeyOf } from "./liveKeys";
@@ -37,6 +38,9 @@ import {
   CLOCK_TICK_MS,
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
+  FLIP_REPEAT_DELAY_MS,
+  FLIP_REPEAT_EVERY_MS,
+  FLIP_RELEASE_FALLBACK_MS,
   SURFACE_ATTACH_MS,
 } from "./liveTimings";
 import {
@@ -254,6 +258,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const history = useRef(new ChannelHistory());
   // The channel number last written to (or opened from) the last-channel record: a tune of another number writes again.
   const rememberedNumber = useRef<number | null>(null);
+  // The pace of a held Up or Down: steps on a fixed grid whatever rate the remote repeats at.
+  const heldFlip = useRef(
+    new HeldFlip(FLIP_REPEAT_DELAY_MS, FLIP_REPEAT_EVERY_MS),
+  );
 
   // What the player's audio focus events do (#199); made below, where the teardown it uses exists.
   const focusPolicy = useRef<AudioFocusPolicy | null>(null);
@@ -695,11 +703,16 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 
   if (settler.current === null) {
-    settler.current = new FlipSettler(realTimers, SETTLE_MS, (number) => {
-      // Debug builds only: a flip that settled, and the channel it settled on (the app's own number).
-      trace("flip:settle", undefined, number);
-      tune(number);
-    });
+    settler.current = new FlipSettler(
+      realTimers,
+      SETTLE_MS,
+      (number) => {
+        // Debug builds only: a flip that settled, and the channel it settled on (the app's own number).
+        trace("flip:settle", undefined, number);
+        tune(number);
+      },
+      FLIP_RELEASE_FALLBACK_MS,
+    );
   }
 
   // Feeds the app's background and foreground changes to the gate. It runs before the screen's first tune (below), so a
@@ -972,8 +985,14 @@ export function LiveScreen(props: LiveScreenProps) {
       );
     }
     if (event.eventKeyAction === 1) {
-      // The release of a step key settles its steps; every other release does nothing.
+      // The release of a step key settles its steps, and the release of a flip key tunes the channel it reached; every other
+      // release does nothing.
       keyDown.current = null;
+      if (key === "flipUp" || key === "flipDown") {
+        // Debug builds only: whether the flip key's release reaches the screen (the held flip tunes by it).
+        trace("key:up", key.toLowerCase());
+        settler.current?.release(now);
+      }
       if (
         (key === "stepBack" || key === "stepAhead") &&
         transport.current !== null
@@ -1010,11 +1029,19 @@ export function LiveScreen(props: LiveScreenProps) {
           trace("flip:press", "notuned");
           return;
         }
+        // A new press starts the held key's grid; a repeat steps only when the grid says it is due (Fire's HeldFlip), else it
+        // only keeps the key's fallback going.
+        if (!repeat) heldFlip.current.press(now);
+        else if (!heldFlip.current.repeatSteps(now)) {
+          settler.current?.hold(now);
+          return;
+        }
         const current = refreshDays(now);
         const shown = settler.current?.press(
           current,
           tuned,
           key === "flipUp" ? "up" : "down",
+          now,
         );
         // Debug builds only: what a flip press did, and the channel it shows (the app's own number).
         trace(

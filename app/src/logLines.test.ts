@@ -86,6 +86,8 @@ const REVIEWED: Record<string, string> = {
     "where the buffered media ends, in milliseconds",
   '"transport", action.kind.toLowerCase(), action.kind === "seek" ? Math.round(action.toMs / 1000) : undefined':
     "a transport action kind (enum) and a seek target in seconds",
+  '"key:up", key.toLowerCase()':
+    "a fixed key word (flipup or flipdown, from pictureKeyOf)",
   'event.eventKeyAction === 1 ? "key:up" : "key:down", key.toLowerCase()':
     "fixed words and a picture key (enum)",
   '"flip:settle", undefined, number': "a channel number the app assigns",
