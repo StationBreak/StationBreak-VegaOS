@@ -130,28 +130,59 @@ export function hiddenReasons(
 
 // The lineup the planner makes from nothing, with what the viewer chose applied, and the time the planning took.
 function plannedLineup(snapshot: RuleSnapshot, args: PlanArgs) {
-  const { nowMs, offsetMinutes, clock } = args;
-  const t1 = clock();
-  const boundaryMs = nextBoundary(nowMs, offsetMinutes);
-  const planned: Lineup = LineupPlanner.plan(
+  const t1 = args.clock();
+  const boundaryMs = nextBoundary(args.nowMs, args.offsetMinutes);
+  const planned = LineupPlanner.plan(
     null,
     args.server,
     args.user,
-    offsetMinutes,
+    args.offsetMinutes,
     snapshot,
     args.collectionNames,
-    nowMs,
+    args.nowMs,
     boundaryMs,
     { withoutCollections: args.withoutCollections === true },
   );
-  // The planner's lineup, then what the viewer chose about it (a choice the engine refuses is skipped).
+  return withChoices(planned, args, boundaryMs, t1);
+}
+
+// The same, with the planner's pools and selection paced (a pause between steps, `StepsCancelled` when no longer live).
+async function plannedLineupAsync(
+  snapshot: RuleSnapshot,
+  args: PlanArgs,
+  stepOptions: StepOptions,
+) {
+  const t1 = args.clock();
+  const boundaryMs = nextBoundary(args.nowMs, args.offsetMinutes);
+  const planned = await LineupPlanner.planAsync(
+    null,
+    args.server,
+    args.user,
+    args.offsetMinutes,
+    snapshot,
+    args.collectionNames,
+    args.nowMs,
+    boundaryMs,
+    { withoutCollections: args.withoutCollections === true },
+    stepOptions,
+  );
+  return withChoices(planned, args, boundaryMs, t1);
+}
+
+// The planner's lineup, then what the viewer chose about it (a choice the engine refuses is skipped).
+function withChoices(
+  planned: Lineup,
+  args: PlanArgs,
+  boundaryMs: bigint,
+  t1: number,
+) {
   const lineup: Lineup = applyChoices(
     planned,
     args.choices ?? [],
-    nowMs,
+    args.nowMs,
     boundaryMs,
   );
-  return { lineup, boundaryMs, t1, t2: clock() };
+  return { lineup, boundaryMs, t1, t2: args.clock() };
 }
 
 const daysOptions = { extrasFromMs: null };
@@ -218,7 +249,9 @@ export function planAndBuild(
  * can answer in between (a thread monitor kills the app that does not for several seconds). The same lineup and days as
  * `planAndBuild`. `pacing` may give the liveness check (`isLive` false stops the build with `StepsCancelled`), the budget, and
  * (tests) the pause and a pacing clock; what it leaves out (or leaves undefined) is the app's: `yieldNow` and `pacingNow`,
- * never `args.clock`, which times the plan for the reports. The planner itself still runs in one slice here.
+ * never `args.clock`, which times the plan for the reports. The planner (a pause between the recipes' pools and inside the
+ * selection's lanes) and the days are both paced, so `planMs` and `daysMs` include the pauses and are not comparable with
+ * the sync build's.
  */
 export async function planAndBuildAsync(
   snapshot: RuleSnapshot,
@@ -226,19 +259,21 @@ export async function planAndBuildAsync(
   args: PlanArgs,
   pacing: Partial<StepOptions> = {},
 ): Promise<Planned> {
-  const built = plannedLineup(snapshot, args);
+  // What `pacing` leaves out (or leaves undefined) is the app's: no entry can disable the pause or the clock.
+  const stepOptions: StepOptions = {
+    pause: pacing.pause ?? yieldNow,
+    now: pacing.now ?? pacingNow,
+    budgetMs: pacing.budgetMs,
+    isLive: pacing.isLive,
+  };
+  const built = await plannedLineupAsync(snapshot, args, stepOptions);
   const daysAt = daysFor(built.lineup, snapshot);
   const days = await channelDaysAsync(
     built.lineup,
     args.nowMs,
     (cutoffMs) => ({ ...snapshot, cutoffMs }),
     daysOptions,
-    {
-      pause: pacing.pause ?? yieldNow,
-      now: pacing.now ?? pacingNow,
-      budgetMs: pacing.budgetMs,
-      isLive: pacing.isLive,
-    },
+    stepOptions,
   );
   return assemble(snapshot, names, args, built, daysAt, days, args.clock());
 }

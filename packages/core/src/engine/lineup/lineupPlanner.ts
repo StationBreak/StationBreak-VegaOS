@@ -39,6 +39,7 @@ import {
 import type { Recipe, StarterCatalogView } from "./recipe";
 import { RecipeResolver } from "./recipeResolver";
 import { StarterCatalog } from "./starterCatalog";
+import { runAsync, runSync, type StepOptions, type Steps } from "../stepping";
 
 // Chooses and keeps current an account's channel lineup (spec 12, "Choosing the lineup"). Pure: the same inputs give
 // the same lineup. The known effects, accepted for now, are listed at the head of `LineupPlanner.kt`; they hold here
@@ -80,6 +81,66 @@ function plan(
   boundaryMs: bigint,
   options: PlanOptions = {},
 ): Lineup {
+  return runSync(
+    planSteps(
+      current,
+      serverId,
+      userId,
+      standardOffsetMinutes,
+      snapshot,
+      collections,
+      nowMs,
+      boundaryMs,
+      options,
+    ),
+  );
+}
+
+/**
+ * `plan`, paced for a caller on a thread that must stay responsive (see `runAsync`): the same lineup. A first choice (the
+ * planner from nothing, or an unfinalised lineup) pauses between the recipes' pools and inside the selection's lanes; a
+ * refresh of a finalised lineup is still one slice. `stepOptions.isLive` false stops it with `StepsCancelled`.
+ */
+function planAsync(
+  current: Lineup | null,
+  serverId: CanonicalId,
+  userId: CanonicalId,
+  standardOffsetMinutes: number,
+  snapshot: RuleSnapshot,
+  collections: CollectionNames,
+  nowMs: bigint,
+  boundaryMs: bigint,
+  options: PlanOptions,
+  stepOptions: StepOptions,
+): Promise<Lineup> {
+  return runAsync(
+    planSteps(
+      current,
+      serverId,
+      userId,
+      standardOffsetMinutes,
+      snapshot,
+      collections,
+      nowMs,
+      boundaryMs,
+      options,
+    ),
+    stepOptions,
+  );
+}
+
+// The one algorithm behind `plan` and `planAsync`. The snapshot must not be mutated while it is paused.
+function* planSteps(
+  current: Lineup | null,
+  serverId: CanonicalId,
+  userId: CanonicalId,
+  standardOffsetMinutes: number,
+  snapshot: RuleSnapshot,
+  collections: CollectionNames,
+  nowMs: bigint,
+  boundaryMs: bigint,
+  options: PlanOptions,
+): Steps<Lineup> {
   const catalog = options.catalog ?? StarterCatalog;
   const withoutCollections = options.withoutCollections ?? false;
   const kept = options.kept ?? [];
@@ -117,7 +178,13 @@ function plan(
       household,
       householdToday: household,
     });
-    return firstChoice(planning, userId, withoutCollections, kept, setting);
+    return yield* firstChoice(
+      planning,
+      userId,
+      withoutCollections,
+      kept,
+      setting,
+    );
   }
   const offset = current.utcOffsetMinutes;
   const household = householdFor(current, boundaryMs);
@@ -138,13 +205,13 @@ function plan(
   return refresh(current, planning, withoutCollections);
 }
 
-function firstChoice(
+function* firstChoice(
   p: Planning,
   userId: CanonicalId,
   withoutCollections: boolean,
   kept: readonly LineupChannel[],
   setting: Lineup,
-): Lineup {
+): Steps<Lineup> {
   const unfinalised = createLineup({
     serverId: p.serverId,
     userId,
@@ -156,17 +223,17 @@ function firstChoice(
     curationBasis: setting.curationBasis,
   });
   return p.snapshot.collectionsSynced || withoutCollections
-    ? chosen(p, unfinalised, kept)
+    ? yield* chosen(p, unfinalised, kept)
     : unfinalised;
 }
 
 // The first choice proper, made once the collection pass is in (or not waited for): nothing is on yet below the
 // threshold.
-function chosen(
+function* chosen(
   p: Planning,
   unfinalised: Lineup,
   kept: readonly LineupChannel[],
-): Lineup {
+): Steps<Lineup> {
   const keptIds = new Set(kept.map((c) => c.id.value));
   // A kept channel with a catalog channel's ID (a starter whose recipe left, say) is the one in the lineup.
   const recipes = p.catalog.recipes.filter(
@@ -183,7 +250,12 @@ function chosen(
     return p.leftoversChannel(l, number, number !== null ? "on" : "shelf");
   });
   // The planner's picks are capped; the channels kept around them and the leftovers sit on top.
-  const choice = PlannerSelection.firstChoice(p, recipes, numbers, rules);
+  const choice = yield* PlannerSelection.firstChoiceSteps(
+    p,
+    recipes,
+    numbers,
+    rules,
+  );
   if (choice.qualifying < LineupDefaults.FINALISE_THRESHOLD) return unfinalised;
   const starters = recipes.map((recipe) => {
     const id = LineupIds.starter(recipe.key);
@@ -625,4 +697,4 @@ function protectedStarters(lineup: Lineup, p: Planning): Set<string> {
   return out;
 }
 
-export const LineupPlanner = { plan } as const;
+export const LineupPlanner = { plan, planAsync } as const;

@@ -10,6 +10,7 @@ import {
   type CurationChannel,
 } from "./curation/curation";
 import { Selection, type Selected } from "./curation/selection";
+import { runSync, type Steps } from "../stepping";
 import { withoutHouseholdCollections } from "./householdSources";
 import { policyOfChannel, policyOfRecipe } from "./kidStatus";
 import { seasonContains } from "./season";
@@ -220,6 +221,20 @@ function firstChoice(
   numbers: ReadonlyMap<string, number | null>,
   rules: ReadonlyMap<string, ChannelRules>,
 ): Choice {
+  return runSync(firstChoiceSteps(p, recipes, numbers, rules));
+}
+
+/**
+ * The one algorithm behind `firstChoice` and the planner's paced first choice: it yields after each recipe's pool (a pass
+ * over the whole snapshot, the planner's repeated step) and, through `Selection.selectSteps`, inside the selection's lane
+ * build. The snapshot and the recipes must not be mutated while it is paused.
+ */
+function* firstChoiceSteps(
+  p: Planning,
+  recipes: readonly Recipe[],
+  numbers: ReadonlyMap<string, number | null>,
+  rules: ReadonlyMap<string, ChannelRules>,
+): Steps<Choice> {
   const candidates: CurationChannel[] = [];
   for (const recipe of recipes) {
     const id = LineupIds.starter(recipe.key);
@@ -238,14 +253,15 @@ function firstChoice(
         p.household,
       ),
     );
+    yield;
   }
-  const selected = Selection.select(
-    p.snapshot,
-    candidates,
-    new Set(),
-    new Set(),
-    LineupDefaults.PLANNER_PICKS,
-  );
+  const selected = yield* Selection.selectSteps(p.snapshot, candidates, {
+    pinned: new Set(),
+    optIn: new Set(),
+    room: LineupDefaults.PLANNER_PICKS,
+    unranked: new Set(),
+    homing: Curation.homingSteps,
+  });
   const selectedShelf = shelfValues(selected);
   let belowCap = 0;
   for (const reason of selectedShelf.values()) {
@@ -597,5 +613,6 @@ function leftOut(
 export const PlannerSelection = {
   modeOf,
   firstChoice,
+  firstChoiceSteps,
   refreshed,
 } as const;
