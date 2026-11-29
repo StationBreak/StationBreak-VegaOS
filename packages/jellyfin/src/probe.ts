@@ -31,6 +31,10 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const ACCEPT_JSON = "application/json";
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+const SERVER_ERRORS_MIN = 500;
+const SERVER_ERRORS_MAX = 599;
 const REDIRECT_MIN = 300;
 const REDIRECT_MAX = 399;
 
@@ -112,6 +116,16 @@ function fromResponse(answer: {
   return { kind: "body", text: answer.body, finalUrl: answer.finalUrl };
 }
 
+/** The statuses an over-size answer is read by (see `fetchAnswer`); anything else past the cap is `NotJellyfin`. */
+function readByStatus(status: number): boolean {
+  return (
+    status === HTTP_UNAUTHORIZED ||
+    status === HTTP_FORBIDDEN ||
+    status === HTTP_NOT_FOUND ||
+    (status >= SERVER_ERRORS_MIN && status <= SERVER_ERRORS_MAX)
+  );
+}
+
 /** One request to `current`: only `Accept`, never an `Authorization` header and no cookie set by the app (the platform's jar may still attach one). */
 async function fetchAnswer(
   transport: RawTransport,
@@ -130,16 +144,17 @@ async function fetchAnswer(
     case "failure":
       return { kind: "failed", error: mapTransportFailure(answer.why) };
     case "tooLarge":
-      // The status first, as for any answer (a 401, a 404 or a 5xx can arrive as "too large" when the length is missing); only a
-      // 200 past the cap is "not Jellyfin". A 3xx never arrives this way from the fetch transport (it reads a redirect without a body).
-      return answer.status === HTTP_OK
-        ? { kind: "failed", error: notJellyfin() }
-        : fromResponse({
+      // The status first for the few that mean something to the probe (a 401, a 403, a 404, a 5xx can arrive as "too large"
+      // when the length is missing); every other status past the cap, a 2xx, a 3xx, a 1xx or an odd one, is "not Jellyfin".
+      // An explicit list, so a redirect is closed here and not by an assumption about what the transport can return.
+      return readByStatus(answer.status)
+        ? fromResponse({
             status: answer.status,
             location: null,
             body: "",
             finalUrl: answer.finalUrl,
-          });
+          })
+        : { kind: "failed", error: notJellyfin() };
     case "response":
       return fromResponse(answer);
   }

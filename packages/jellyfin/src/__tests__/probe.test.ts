@@ -174,17 +174,62 @@ test.each([
   },
 );
 
-test("a body past its cap that is a redirect answers as a plain redirect does", async () => {
-  const over = new ScriptedTransport();
-  over.on(SECURE, { kind: "tooLarge", status: 302 });
-  const plain = new ScriptedTransport();
-  plain.on(SECURE, statusOnly(302));
+// Every other status past the cap is "not Jellyfin", with no redirect followed and no body read: a list of the statuses that mean
+// something, not an assumption about what a transport can return.
+test.each([100, 204, 206, 301, 302, 307, 308, 999])(
+  "a body past its cap with status %i is not a Jellyfin server",
+  async (status) => {
+    const transport = new ScriptedTransport();
+    transport.on(SECURE, { kind: "tooLarge", status });
 
-  const a = await createProbe(over).probe(address("Https", 8443));
-  const b = await createProbe(plain).probe(address("Https", 8443));
+    const result = await createProbe(transport).probe(address("Https", 8443));
 
-  expect(errorValue(a).kind).toBe(errorValue(b).kind);
+    expect(errorValue(result).kind).toBe("NotJellyfin");
+    // Nothing was followed.
+    expect(transport.sent()).toHaveLength(1);
+  },
+);
+
+test("an over-size redirect that ended on another origin is not followed or adopted", async () => {
+  const transport = new ScriptedTransport();
+  transport.on(SECURE, {
+    kind: "tooLarge",
+    status: 302,
+    finalUrl: "https://evil.example/anything",
+  });
+
+  const result = await createProbe(transport).probe(address("Https", 8443));
+
+  expect(errorValue(result).kind).toBe("NotJellyfin");
+  expect(transport.sent().every((r) => !r.url.includes("evil.example"))).toBe(
+    true,
+  );
 });
+
+// A final URL on another origin does not change the kind of an over-size 401 or 404, as it does not for a small body (the answer
+// is a failure either way, and no address is taken from it).
+test.each([
+  [401, "HttpUnauthorized"],
+  [404, "NotJellyfin"],
+] as const)(
+  "an over-size %i that ended on another origin is still %s, and nothing is sent there",
+  async (status, kind) => {
+    const transport = new ScriptedTransport();
+    transport.on(SECURE, {
+      kind: "tooLarge",
+      status,
+      finalUrl: "https://evil.example/anything",
+    });
+
+    const result = await createProbe(transport).probe(address("Https", 8443));
+
+    expect(errorValue(result).kind).toBe(kind);
+    expect(transport.sent()).toHaveLength(1);
+    expect(transport.sent().some((r) => r.url.includes("evil.example"))).toBe(
+      false,
+    );
+  },
+);
 
 test("a transport failure is named by its kind", async () => {
   const timeouts = new ScriptedTransport();
