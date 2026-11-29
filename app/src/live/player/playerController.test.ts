@@ -141,6 +141,7 @@ function setup(
 ) {
   const log: Log = [];
   const sleeps: number[] = [];
+  let settleGate: Promise<void> | null = null;
   const players: FakePlayer[] = [];
   const engines: FakeEngine[] = [];
   const drawn: (FakePlayer | null)[] = [];
@@ -177,7 +178,7 @@ function setup(
     platform,
     sleep: (ms) => {
       sleeps.push(ms);
-      return Promise.resolve();
+      return settleGate ?? Promise.resolve();
     },
     onPlayer: (player) => {
       drawn.push(player);
@@ -239,6 +240,12 @@ function setup(
     holdInit: () => {
       let release!: () => void;
       config.initGate = new Promise<void>((resolve) => (release = resolve));
+      return release;
+    },
+    /** Holds every settle wait (the controller's `sleep`) until the returned function is called. */
+    holdSettle: () => {
+      let release!: () => void;
+      settleGate = new Promise<void>((resolve) => (release = resolve));
       return release;
     },
   };
@@ -474,6 +481,152 @@ describe("PlayerController: the fallback reuses the player", () => {
     expect(t.players).toHaveLength(2);
     expect(t.log).toContain("p1.deinitialize");
     expect(t.log).toContain("p2.setSurface h1");
+  });
+
+  it("a player that has already failed is released in full at the drop, not when the next stream comes: the settle runs during the describe", async () => {
+    const traces: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...a) => {
+      traces.push(a.map(String).join(" "));
+    });
+    try {
+      const t = setup({ releaseSettleMs: 500 });
+      t.controller.attachSurface("h1");
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("error");
+      t.controller.dropEngine();
+      await settle();
+      // Nothing asked to play yet, and the player is already gone, settle included.
+      expect(t.log).toContain("p1.deinitialize");
+      expect(t.log).toContain("p1.clearSurface h1");
+      expect(t.drawn[t.drawn.length - 1]).toBeNull();
+      expect(t.sleeps).toEqual([500]);
+      expect(t.players).toHaveLength(1);
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      expect(t.players).toHaveLength(2);
+      expect(t.log.indexOf("p1.deinitialize")).toBeLessThan(
+        t.log.indexOf("p2.initialize"),
+      );
+      // The next start does not wait again.
+      expect(t.sleeps).toEqual([500]);
+      // The refusal still says why: the player had failed.
+      expect(traces.filter((l) => l.includes("play:reuserefused"))).toEqual([
+        "[sb-debug] play:reuserefused kind=failed",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("playerFailed is reset when the next player is created, not by a stop or the error: after a good tune the player is kept", async () => {
+    const traces: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...a) => {
+      traces.push(a.map(String).join(" "));
+    });
+    try {
+      const t = await firstTune();
+      t.players[0].emit("error");
+      // A stop does not clear it: the next keepPlayer start is still refused as failed.
+      await t.controller.stop();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      expect(traces.filter((l) => l.includes("play:reuserefused"))).toEqual([
+        "[sb-debug] play:reuserefused kind=failed",
+      ]);
+      // That start made a new player, which clears it: a drop and a keep now reuse it.
+      expect(t.players).toHaveLength(2);
+      t.controller.dropEngine();
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+      expect(t.players).toHaveLength(2);
+      expect(traces.filter((l) => l.includes("play:reuse "))).toEqual([]);
+      expect(traces.filter((l) => l.endsWith("play:reuse"))).toHaveLength(1);
+      expect(
+        traces.filter((l) => l.includes("play:reuserefused")),
+      ).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("the early release happens once: a second dropEngine, and a stop after it, release nothing more and wait no more", async () => {
+    const t = setup({ releaseSettleMs: 500 });
+    t.controller.attachSurface("h1");
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("error");
+    t.controller.dropEngine();
+    t.controller.dropEngine();
+    await settle();
+    // A stop on a controller whose player is already gone is a no-op.
+    await t.controller.stop();
+    expect(t.log.filter((l) => l === "p1.deinitialize")).toHaveLength(1);
+    expect(t.log.filter((l) => l === "p1.clearSurface h1")).toHaveLength(1);
+    expect(t.log.filter((l) => l === "e1.destroy")).toHaveLength(1);
+    expect(t.sleeps).toEqual([500]);
+  });
+
+  it("a player whose play() threw is released early too", async () => {
+    const spy = jest
+      .spyOn(FakePlayer.prototype, "play")
+      .mockImplementation(() => {
+        throw new Error("synthetic");
+      });
+    try {
+      const t = setup({ releaseSettleMs: 500 });
+      t.controller.start(t.target(0));
+      await settle();
+      expect(t.errors).toEqual(["player"]);
+      spy.mockRestore();
+      t.controller.dropEngine();
+      await settle();
+      expect(t.log).toContain("p1.deinitialize");
+      expect(t.sleeps).toEqual([500]);
+      expect(t.players).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a start that arrives mid-settle waits only for the rest of it: the new player is made after the settle ends", async () => {
+    const t = setup({ releaseSettleMs: 500 });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("error");
+    const endSettle = t.holdSettle();
+    t.controller.dropEngine();
+    await settle();
+    expect(t.log).toContain("p1.deinitialize");
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(1);
+    endSettle();
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.sleeps).toEqual([500]);
+  });
+
+  it("a stop while a failed player's early release runs plays nothing", async () => {
+    const t = await firstTune();
+    t.players[0].emit("error");
+    const release = t.holdDestroy();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    const stopped = t.controller.stop();
+    release();
+    await stopped;
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.log).toContain("p1.deinitialize");
+  });
+
+  it("a player that has not failed is still kept at the drop (nothing is released before the next stream)", async () => {
+    const t = await firstTune();
+    t.controller.dropEngine();
+    await settle();
+    expect(t.log).not.toContain("p1.deinitialize");
+    expect(t.drawn).not.toContain(null);
   });
 
   it("the player is not kept once its play() threw", async () => {

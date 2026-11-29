@@ -208,10 +208,12 @@ export class PlayerController<P extends PlayerLike> {
    * listeners are taken back, and the player stays initialized with its surface, for `start(target, { keepPlayer: true })`.
    * The caller asks for the next stream meanwhile, so the teardown and that request overlap. Until that `start`, the player
    * has no engine and `resume` does nothing. Whether the player is kept is decided by that `start`; a `stop`, or a `start`
-   * without `keepPlayer`, releases it in full. Without `reusePlayer: true` this is `stop`.
+   * without `keepPlayer`, releases it in full. Without `reusePlayer: true`, or when the player has already failed, this is `stop`.
    */
   dropEngine(): void {
-    if (this.deps.reusePlayer !== true) {
+    // A player that has already failed will not be kept (`refusal`): its full release starts now, so its teardown and the settle
+    // wait overlap the describe, as the early release of a channel change does, and not after the answer.
+    if (this.deps.reusePlayer !== true || this.playerFailed) {
       this.stop();
       return;
     }
@@ -372,8 +374,11 @@ export class PlayerController<P extends PlayerLike> {
   private refusal():
     "switch-off" | "not-initialised" | "failed" | "already-reused" | null {
     if (this.deps.reusePlayer !== true) return "switch-off";
-    if (this.current === null || !this.initialised) return "not-initialised";
+    // The ORDER matters: a failed player is released at the drop (`dropEngine`), so by the time `start` asks, `current` is null and
+    // only `playerFailed` (cleared when the next player is made, `openPlayer`, and by nothing else) still says why. Keep this
+    // check before `not-initialised`, and in step with the `playerFailed` condition in `dropEngine`.
     if (this.playerFailed) return "failed";
+    if (this.current === null || !this.initialised) return "not-initialised";
     return this.reused ? "already-reused" : null;
   }
 
