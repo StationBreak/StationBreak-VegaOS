@@ -132,6 +132,9 @@ const REFUSED_KINDS: ReadonlySet<MediaServerError["kind"]> = new Set([
   "HttpForbidden",
 ]);
 
+/** The status an over-cap answer is handed to the player as (Content Too Large): a client error, so never retried. */
+const TOO_LARGE_STATUS = 413;
+
 const NOT_OK_STATUS: ReadonlyMap<MediaServerError["kind"], number> = new Map([
   ["NotFound", 404],
   ["SessionExpired", 401],
@@ -709,7 +712,11 @@ export class ServerPlaybackSource implements PlaybackSource {
         if (answer.error.kind === "SessionExpired") this.expiredFor(bound);
         else if (answer.error.kind === "HttpForbidden")
           this.confirmRefused(bound);
-        const status = NOT_OK_STATUS.get(answer.error.kind);
+        // An answer past the size cap is a 413, not "no answer": the player retries a network failure (three tries, each reading
+        // up to the cap again, with backoff) but not a 4xx, so the tune fails at once and gets its fallback or its slate.
+        const status = answer.error.causes.includes(TOO_LARGE_CAUSE)
+          ? TOO_LARGE_STATUS
+          : NOT_OK_STATUS.get(answer.error.kind);
         if (status === undefined) throw new NoAnswer();
         return {
           ok: false,
