@@ -18,7 +18,7 @@ import { isMadeForKids, isSeriesMadeForKids } from "../../kidHold";
 import { CurationTables } from "../curationTables";
 import { matcherMatches, type NameMatcher } from "../theme";
 import { runSync, type Steps } from "../../stepping";
-import { CURATION_CHUNK_ITEMS } from "./chunking";
+import { Chunker } from "./chunking";
 
 /** How a title is made: live action, animation, or anime. The order is the Kotlin enum's ordinal order. */
 export const TITLE_FORMATS = ["live", "animation", "anime"] as const;
@@ -66,20 +66,24 @@ export const Titles = {
     return runSync(Titles.ofSteps(snapshot, items));
   },
 
-  /** `of`, as steps: the same work, yielding every `CURATION_CHUNK_ITEMS` items of each of its loops. */
+  /**
+   * `of`, as steps: the same work, yielding about every `CURATION_CHUNK_ITEMS` items counted across its loops (`chunk`, shared
+   * with the caller's other loops when it gives one). The snapshot, the items and everything read from them must not be
+   * mutated while the steps are paused: the loops hold them across yields.
+   */
   *ofSteps(
     snapshot: RuleSnapshot,
     items: Iterable<ScheduleItem>,
+    chunk: Chunker = new Chunker(),
   ): Steps<Map<CanonicalId, Title>> {
-    let count = 0;
     const wanted = new Set<CanonicalId>();
     for (const item of items) {
       wanted.add(scheduleItemGroupId(item));
-      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
+      if (chunk.due()) yield;
     }
     const groups = new Map<CanonicalId, RuleItem[]>();
     for (const entry of snapshot.items) {
-      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
+      if (chunk.due()) yield;
       const group = scheduleItemGroupId(entry.item);
       if (!wanted.has(group)) continue;
       const held = groups.get(group);
@@ -95,7 +99,7 @@ export const Titles = {
       const isSeries = first.item.seriesId !== null;
       const series = isSeries ? (snapshot.series.get(id) ?? null) : null;
       titles.set(id, build(id, isSeries, series, entries));
-      if (++count % CURATION_CHUNK_ITEMS === 0) yield;
+      if (chunk.due()) yield;
     }
     return titles;
   },

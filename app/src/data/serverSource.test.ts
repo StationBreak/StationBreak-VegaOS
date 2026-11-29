@@ -7,6 +7,7 @@ import {
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { clientIdentity, storedSession } from "@stationbreak/core";
+import { CURATION_CHUNK_ITEMS } from "@stationbreak/core/src/engine/lineup/curation/chunking";
 import { ServerLineupSource } from "./serverSource";
 import type { LoadProgress } from "./lineupSource";
 import {
@@ -137,7 +138,11 @@ describe("ServerLineupSource: a load given up while the days are built", () => {
     });
     expect(result.kind).toBe("ok");
     if (result.kind === "ok") {
-      expect(pauses).toBeGreaterThanOrEqual(result.value.days.length);
+      // A floor: one pause per channel with a day, plus one per chunk of snapshot items the curation's title build goes through.
+      expect(pauses).toBeGreaterThanOrEqual(
+        result.value.days.length +
+          Math.floor(result.value.itemCount / CURATION_CHUNK_ITEMS),
+      );
     }
   });
 });
