@@ -520,29 +520,31 @@ export class ApiClient {
     } catch {
       return failed({ kind: "Unknown", causes: [] });
     }
-    switch (answer.kind) {
-      case "failure":
-        return failed(mapTransportFailure(answer.why));
-      case "tooLarge":
-        return failed({ kind: "ServerError", causes: [TOO_LARGE_CAUSE] });
-      case "response":
-        if (
-          (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) ||
-          this.answeredElsewhere(url, answer)
-        ) {
-          return failed({ kind: "Redirected", causes: [] });
-        }
-        if (answer.status < 200 || answer.status > 299) {
-          return failed(fromStatus(answer.status, true));
-        }
-        // A transport that ignored `as: "bytes"` gave text: not bytes, so not accepted.
-        if (answer.bytes === undefined) {
-          return failed({ kind: "ServerError", causes: [] });
-        }
-        return answer.bytes.byteLength > maxBytes
-          ? failed({ kind: "ServerError", causes: [] })
-          : ok(answer.bytes);
+    if (answer.kind === "failure") {
+      return failed(mapTransportFailure(answer.why));
     }
+    // A redirect, another origin and a refusal are read from the status and the final URL first, whatever the size: React
+    // Native's `fetch` has no reader and often no `Content-Length`, so a 404, a 401, a 403 or a redirect can arrive as
+    // "too large", and would otherwise skip the expiry, refusal and redirect handling.
+    if (
+      (answer.status >= REDIRECT_MIN && answer.status <= REDIRECT_MAX) ||
+      this.answeredElsewhere(url, answer)
+    ) {
+      return failed({ kind: "Redirected", causes: [] });
+    }
+    if (answer.status < 200 || answer.status > 299) {
+      return failed(fromStatus(answer.status, true));
+    }
+    if (answer.kind === "tooLarge") {
+      return failed({ kind: "ServerError", causes: [TOO_LARGE_CAUSE] });
+    }
+    // A transport that ignored `as: "bytes"` gave text: not bytes, so not accepted.
+    if (answer.bytes === undefined) {
+      return failed({ kind: "ServerError", causes: [] });
+    }
+    return answer.bytes.byteLength > maxBytes
+      ? failed({ kind: "ServerError", causes: [] })
+      : ok(answer.bytes);
   }
 
   private isBoundExactly(session: Session): boolean {
@@ -583,7 +585,7 @@ export class ApiClient {
    * Checked on EVERY sign-in and token call, after the fact: see [ApiClientOptions.allowSignInOverFollowingTransport].
    */
   private answeredElsewhere(url: string, answer: RawResponse): boolean {
-    if (answer.kind !== "response") return false;
+    if (answer.kind === "failure") return false;
     if (answer.finalUrl === undefined) {
       return this.transport.refusesRedirects !== true;
     }

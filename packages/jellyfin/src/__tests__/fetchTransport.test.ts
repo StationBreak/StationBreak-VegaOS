@@ -119,7 +119,11 @@ test("a 200 answer is read in full", async () => {
 test("a body past its cap is not read to the end", async () => {
   const result = await createFetchTransport().send(request("/large"));
 
-  expect(result).toEqual({ kind: "tooLarge", status: 200 });
+  expect(result).toMatchObject({ kind: "tooLarge", status: 200 });
+  // It says where it came from, like any answer: an over-size answer is checked for another origin too.
+  expect(result.kind === "tooLarge" ? result.finalUrl : undefined).toEqual(
+    expect.stringContaining("/large"),
+  );
 });
 
 test("a 302 is handed back and its target is never requested", async () => {
@@ -396,7 +400,7 @@ describe("as bytes", () => {
       as: "bytes",
     });
 
-    expect(result).toEqual({ kind: "tooLarge", status: 200 });
+    expect(result).toMatchObject({ kind: "tooLarge", status: 200 });
   });
 
   test("a redirect is handed back with no bytes and its target is never requested", async () => {
@@ -477,14 +481,14 @@ describe("as bytes on a platform with no body stream", () => {
   });
 
   test("an answer with no Content-Length is refused by default", async () => {
-    expect(await ask(streamless({}))).toEqual({
+    expect(await ask(streamless({}))).toMatchObject({
       kind: "tooLarge",
       status: 200,
     });
   });
 
   test("an unusable Content-Length counts as none", async () => {
-    expect(await ask(streamless({ "Content-Length": "4abc" }))).toEqual({
+    expect(await ask(streamless({ "Content-Length": "4abc" }))).toMatchObject({
       kind: "tooLarge",
       status: 200,
     });
@@ -506,14 +510,16 @@ describe("as bytes on a platform with no body stream", () => {
 
   test("a Content-Length past the cap is refused, whatever the option", async () => {
     for (const allow of [undefined, false, true]) {
-      expect(await ask(streamless({ "Content-Length": "101" }), allow)).toEqual(
-        { kind: "tooLarge", status: 200 },
-      );
+      expect(
+        await ask(streamless({ "Content-Length": "101" }), allow),
+      ).toMatchObject({ kind: "tooLarge", status: 200 });
     }
   });
 
   test("a body past the cap that the declared length did not show is refused after the read", async () => {
-    expect(await ask(streamless({ "Content-Length": "4" }), true, 3)).toEqual({
+    expect(
+      await ask(streamless({ "Content-Length": "4" }), true, 3),
+    ).toMatchObject({
       kind: "tooLarge",
       status: 200,
     });

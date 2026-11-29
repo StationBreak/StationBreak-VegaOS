@@ -292,7 +292,7 @@ async function interpret(
     request.as === "bytes"
       ? await readBytes(response, request.maxBodyBytes, allowBytesWithoutLength)
       : await readWhole(response, request.maxBodyBytes);
-  return read.kind === "response" ? { ...read, finalUrl } : read;
+  return read.kind === "failure" ? read : { ...read, finalUrl };
 }
 
 /** Settings for [createFetchTransport]. */

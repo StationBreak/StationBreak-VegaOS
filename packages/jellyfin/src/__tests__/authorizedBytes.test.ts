@@ -68,7 +68,9 @@ class Recording implements RawTransport {
       : this.answer;
     // An honest following transport says where the answer came from: the URL asked for.
     return Promise.resolve(
-      answer.kind === "response" && this.refusesRedirects !== true
+      answer.kind !== "failure" &&
+        this.refusesRedirects !== true &&
+        !("finalUrl" in answer)
         ? { ...answer, finalUrl: request.url }
         : answer,
     );
@@ -301,6 +303,110 @@ describe("sendAuthorizedBytes", () => {
     expect(
       kindOf(await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
     ).toBe("ServerError");
+  });
+
+  // React Native's fetch has no reader and often no Content-Length, so a 404, a 401, a 403 or a redirect can come back as
+  // "too large". The status and the redirect checks still run on it: it is not a size problem, and a token call's refusal or
+  // redirect must be seen (expiry, refusal, the binding forgotten).
+  describe("an answer reported as too large still gets the status and redirect checks", () => {
+    const probes = (t: Recording): number => t.requests.length - t.sent.length;
+
+    test.each([
+      [404, "NotFound"],
+      [401, "SessionExpired"],
+      [403, "HttpForbidden"],
+    ] as const)("a %i is %s, not a size error", async (status, kind) => {
+      const t = new Recording(undefined, true);
+      t.answer = { kind: "tooLarge", status };
+      const result = await client(t).sendAuthorizedBytes(
+        session(),
+        SEGMENT,
+        OPTIONS,
+      );
+      expect(kindOf(result)).toBe(kind);
+      expect(result.kind === "failure" ? result.error.causes : null).toEqual(
+        [],
+      );
+    });
+
+    test.each([301, 302, 303, 307, 308])(
+      "a %i is Redirected, and the binding is forgotten",
+      async (status) => {
+        const t = new Recording(undefined, true);
+        const api = client(t);
+        t.answer = { kind: "tooLarge", status };
+        expect(
+          kindOf(await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS)),
+        ).toBe("Redirected");
+        t.answer = {
+          kind: "response",
+          status: 200,
+          location: null,
+          body: "",
+          bytes: BINARY,
+        };
+        const before = probes(t);
+        await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
+        expect(probes(t)).toBe(before + 1);
+      },
+    );
+
+    test("a 401 forgets the binding, as a 401 with a small body does", async () => {
+      const t = new Recording(undefined, true);
+      const api = client(t);
+      t.answer = { kind: "tooLarge", status: 401 };
+      await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
+      t.answer = {
+        kind: "response",
+        status: 200,
+        location: null,
+        body: "",
+        bytes: BINARY,
+      };
+      const before = probes(t);
+      await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
+      expect(probes(t)).toBe(before + 1);
+    });
+
+    test("a 200 that ended on another origin is Redirected, whatever its size", async () => {
+      const t = new Recording(undefined, true);
+      t.answer = {
+        kind: "tooLarge",
+        status: 200,
+        finalUrl: "http://evil.example/Videos/x/a.mp4",
+      };
+      expect(
+        kindOf(
+          await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS),
+        ),
+      ).toBe("Redirected");
+    });
+
+    test("a 200 with no believable final URL is Redirected on a following transport, as any answer is", async () => {
+      const t = new Recording(undefined, true);
+      t.answer = { kind: "tooLarge", status: 200, finalUrl: null };
+      expect(
+        kindOf(
+          await client(t).sendAuthorizedBytes(session(), SEGMENT, OPTIONS),
+        ),
+      ).toBe("Redirected");
+    });
+
+    test("a 200 or a 5xx past the cap stays a size error / server error, and only the 200 carries the cause", async () => {
+      const t = new Recording(undefined, true);
+      const api = client(t);
+      t.answer = { kind: "tooLarge", status: 200 };
+      const big = await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
+      expect(big.kind === "failure" ? big.error.causes : null).toEqual([
+        TOO_LARGE_CAUSE,
+      ]);
+      t.answer = { kind: "tooLarge", status: 500 };
+      const broken = await api.sendAuthorizedBytes(session(), SEGMENT, OPTIONS);
+      expect(kindOf(broken)).toBe("ServerError");
+      expect(broken.kind === "failure" ? broken.error.causes : null).toEqual(
+        [],
+      );
+    });
   });
 
   test("a 404 is NotFound and a 401 is SessionExpired", async () => {

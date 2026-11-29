@@ -1510,6 +1510,22 @@ describe("the player's fetch", () => {
     ).resolves.toMatchObject({ ok: false, status: 413 });
     const other = await fetcherOf(answer([]), () => SESSION);
     await expect(other(`${ORIGIN}/s/0.mp4`, { headers: {} })).rejects.toThrow();
+    // The cause alone is not enough: it is a ServerError's, and a 404 that somehow carried it stays a 404.
+    const notFound = await fetcherOf(
+      stubMedia({
+        authorizedBytes: () =>
+          Promise.resolve(
+            failure({
+              kind: "NotFound",
+              causes: [TOO_LARGE_CAUSE],
+            } as MediaServerError),
+          ),
+      }).media,
+      () => SESSION,
+    );
+    await expect(
+      notFound(`${ORIGIN}/s/0.mp4`, { headers: {} }),
+    ).resolves.toMatchObject({ ok: false, status: 404 });
   });
 
   it("sends nothing after the session is gone", async () => {
