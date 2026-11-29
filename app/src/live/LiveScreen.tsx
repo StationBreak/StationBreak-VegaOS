@@ -523,6 +523,8 @@ export function LiveScreen(props: LiveScreenProps) {
             };
             playerToken.current = token;
             // The fallback of a failed copy (the only describe with options) keeps the player and replaces its engine.
+            // The fallback of a failed copy is the only describe that forces a transcode, and it is the only tune that keeps
+            // the player (see `fallbackRef`, which dropped the engine); a seek or a tune never forces one.
             if (options?.forceTranscode === true) {
               controller.current?.start(target, { keepPlayer: true });
             } else {

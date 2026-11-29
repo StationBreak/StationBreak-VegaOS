@@ -1047,6 +1047,15 @@ describe("LiveScreen", () => {
       route: "transcode",
     } as unknown as PlaybackTarget;
 
+    it("the screen asks for the player reuse (the controller's kill switch is on)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(STREAM_TARGET));
+      expect((controller().deps as { reusePlayer?: boolean }).reusePlayer).toBe(
+        true,
+      );
+    });
+
     it("a fallback describe that fails after the engine was dropped stops the player, so none sits paused on the screen", async () => {
       const { source, pending } = fakePlayback();
       mount(source);

@@ -135,7 +135,8 @@ function setup(
     /** The screen's `onPlaying` throws, as a UI handler could. */
     playingThrows?: boolean;
     releaseSettleMs?: number;
-    reusePlayer?: boolean;
+    /** Absent from the deps when null; true when not given. */
+    reusePlayer?: boolean | null;
   } = {},
 ) {
   const log: Log = [];
@@ -196,7 +197,8 @@ function setup(
     },
     playTimeoutMs: options.playTimeoutMs,
     releaseSettleMs: options.releaseSettleMs,
-    reusePlayer: options.reusePlayer,
+    reusePlayer:
+      options.reusePlayer === null ? undefined : (options.reusePlayer ?? true),
   });
   const target = (startOffsetMs = 0): Target => ({
     kind: "hlsMse",
@@ -426,19 +428,57 @@ describe("PlayerController: the fallback reuses the player", () => {
     expect(t.log).toContain("e2.load 0");
   });
 
-  it("two reuses in a row keep one player", async () => {
+  it("a player is kept once: a second keepPlayer gets a new player, whatever the caller does", async () => {
     const t = await firstTune();
-    for (let i = 0; i < 2; i++) {
-      t.controller.dropEngine();
-      t.controller.start(t.target(0), { keepPlayer: true });
-      await settle();
-    }
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
     expect(t.players).toHaveLength(1);
-    expect(t.engines).toHaveLength(3);
-    expect(t.log).not.toContain("p1.deinitialize");
-    expect(t.players[0].listenerCount()).toBe(
-      (await firstTune()).players[0].listenerCount(),
-    );
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p1.deinitialize");
+    // The new player is kept once in its turn.
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+  });
+
+  it("an error the element reports while the engine is being torn down counts: the player is not kept", async () => {
+    const t = await firstTune();
+    const release = t.holdDestroy();
+    t.controller.dropEngine();
+    await settle();
+    // The source is detached by the engine's teardown, and the element says so.
+    t.players[0].emit("error");
+    t.controller.start(t.target(0), { keepPlayer: true });
+    release();
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p1.deinitialize");
+  });
+
+  it("an error the element reports after dropEngine, in the gap, counts the same", async () => {
+    const t = await firstTune();
+    t.controller.dropEngine();
+    await settle();
+    t.players[0].emit("error");
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+  });
+
+  it("with no reusePlayer dep the controller does not reuse: it is the app that asks", async () => {
+    const t = setup({ reusePlayer: null });
+    t.controller.start(t.target(0));
+    await settle();
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p1.deinitialize");
   });
 
   it("a reuse asked of a controller with no player makes one, as a first tune does", async () => {
