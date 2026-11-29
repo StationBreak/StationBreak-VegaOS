@@ -1095,6 +1095,43 @@ describe("PlayerController", () => {
     );
   });
 
+  describe("a failure the engine already reported while its load was pending (an early report, a Shaka error event)", () => {
+    const FAILURE = { kind: "stream", code: 1001, httpStatus: 500 } as const;
+
+    it("is said once: the load's own failure for it is not said again", async () => {
+      const t = setup({ loadFailure: FAILURE });
+      const releaseLoad = t.holdLoad();
+      t.controller.start(t.target());
+      await settle();
+      t.engines[0].fail(FAILURE);
+      expect(t.errors).toEqual(["stream"]);
+      releaseLoad();
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      expect(t.players[0].plays).toBe(0);
+    });
+
+    it("a load that then succeeds does not play the stream the engine already failed", async () => {
+      const t = setup();
+      const releaseLoad = t.holdLoad();
+      t.controller.start(t.target());
+      await settle();
+      t.engines[0].fail(FAILURE);
+      releaseLoad();
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      expect(t.players[0].plays).toBe(0);
+    });
+
+    it("a load that fails with no earlier report is said, once, as before", async () => {
+      const t = setup({ loadFailure: FAILURE });
+      t.controller.start(t.target());
+      await settle();
+      expect(t.errors).toEqual(["stream"]);
+      expect(t.statuses).toEqual([500]);
+    });
+  });
+
   it("destroys the engine on a stop while its load is pending, and reports nothing when it resolves", async () => {
     const t = setup({ loadFailure: { kind: "stream", code: 1001 } });
     const releaseLoad = t.holdLoad();

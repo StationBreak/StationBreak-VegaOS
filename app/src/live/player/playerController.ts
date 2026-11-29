@@ -624,7 +624,11 @@ export class PlayerController<P extends PlayerLike> {
       return;
     }
     this.engine = engine;
+    // Whether the engine has already said this tune failed (an early report, a Shaka error event): once said it is not said again
+    // by the load's own failure, and a load that then succeeds does not play it.
+    let engineFailed = false;
     engine.onError((failure) => {
+      engineFailed = true;
       trace("play:enginefailed", failure.kind, failure.code ?? undefined);
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
@@ -645,9 +649,10 @@ export class PlayerController<P extends PlayerLike> {
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
       }
-      this.deps.onError(failure.kind, failure.httpStatus);
+      if (!engineFailed) this.deps.onError(failure.kind, failure.httpStatus);
       return;
     }
+    if (engineFailed) return;
     this.startMs = target.startOffsetMs;
     this.placed = true;
     loaded = true;
