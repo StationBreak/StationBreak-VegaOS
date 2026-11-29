@@ -3,7 +3,7 @@
 import React from "react";
 import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { nextBoundary, type LineupResult } from "../data";
+import { earliestEnd, type LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
@@ -595,15 +595,16 @@ describe("LiveScreen", () => {
   });
 
   describe("the next day is built ahead, in the background (prepareDays)", () => {
-    const boundaryOfDays = nextBoundary(DAYS);
+    const boundaryOfDays = earliestEnd(DAYS);
     const withPrepare = (prepareDays: jest.Mock): LineupResult =>
       ({ ...RUN, prepareDays }) as unknown as LineupResult;
 
-    it("asks for the day after the one held, once, PREPARE_DAYS_DELAY_MS after the screen opens, not before", async () => {
+    it("asks for the day after the one held, once, PREPARE_DAYS_DELAY_MS after the first picture, not before", async () => {
       const prepareDays = jest.fn((_at: bigint) => Promise.resolve());
       const { source, pending } = fakePlayback();
       mount(source, { run: withPrepare(prepareDays) });
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       act(() => {
         jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS - 1);
       });
@@ -619,6 +620,22 @@ describe("LiveScreen", () => {
       expect(prepareDays).toHaveBeenCalledTimes(1);
     });
 
+    it("waits for a first picture: nothing is asked however long the screen has been open without one", async () => {
+      const prepareDays = jest.fn(() => Promise.resolve());
+      const { source, pending } = fakePlayback();
+      mount(source, { run: withPrepare(prepareDays) });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(10 * PREPARE_DAYS_DELAY_MS);
+      });
+      expect(prepareDays).not.toHaveBeenCalled();
+      act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
+      });
+      expect(prepareDays).toHaveBeenCalledTimes(1);
+    });
+
     it("is live while the screen is, and not once it has gone: the run that is still building is told to stop", async () => {
       const prepareDays = jest.fn(
         (_at: bigint, _pacing: { isLive: () => boolean }) =>
@@ -627,6 +644,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mount(source, { run: withPrepare(prepareDays) });
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       act(() => {
         jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
       });
@@ -641,6 +659,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mount(source, { run: withPrepare(prepareDays) });
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       act(() => mounted?.unmount());
       act(() => {
         jest.advanceTimersByTime(10 * PREPARE_DAYS_DELAY_MS);
@@ -662,6 +681,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mount(source, { run: withPrepare(prepareDays) });
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       act(() => {
         jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
       });
@@ -678,6 +698,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mount(source, { run: withPrepare(prepareDays) });
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       app.send("background");
       act(() => {
         jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
@@ -694,6 +715,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       expect(() =>
         act(() => {
           jest.advanceTimersByTime(10 * PREPARE_DAYS_DELAY_MS);
@@ -2120,6 +2142,7 @@ describe("LiveScreen", () => {
         );
       });
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       act(() => {
         jest.advanceTimersByTime(PREPARE_DAYS_DELAY_MS);
       });

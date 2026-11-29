@@ -58,6 +58,8 @@ const REVIEWED: Record<string, string> = {
     "a fixed word and a count",
   '"load:dropped", isStepsCancelled(e) ? "cancelled" : errorClass(e)':
     "the word cancelled, or a thrown error's class name lower-cased (never its message)",
+  '"days:at", held === null ? "built" : "prepared"':
+    "one of two fixed words (built, prepared)",
   '"days:prepare", "start"': "a fixed word",
   '"days:prepare", "done"': "a fixed word",
   '"days:prepare", isStepsCancelled(e) ? "cancelled" : "failed"':

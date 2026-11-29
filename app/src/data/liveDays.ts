@@ -17,16 +17,18 @@ export function daysStale(days: readonly ChannelDay[], nowMs: number): boolean {
   );
 }
 
-/** True when some channel has content and every channel that has content holds `atMs` in its day. */
-export function holdsMoment(
-  days: readonly ChannelDay[],
-  atMs: bigint,
-): boolean {
-  const live = days.filter(LIVE);
-  return (
-    live.length > 0 &&
-    live.every((day) => atMs >= day.day.startMs && atMs < day.day.endMs)
-  );
+/**
+ * The first moment at which `days` are stale (`daysStale`): the earliest end of any channel's day, or null when no channel has
+ * content. The channels' days can end at different moments (a channel's own epoch length), and the rollover is needed as soon
+ * as ANY of them is over, so this is the moment to have the next days ready for.
+ */
+export function earliestEnd(days: readonly ChannelDay[]): bigint | null {
+  let end: bigint | null = null;
+  for (const day of days) {
+    if (!LIVE(day)) continue;
+    if (end === null || day.day.endMs < end) end = day.day.endMs;
+  }
+  return end;
 }
 
 /** The first moment past the latest end of any channel's day, or null when no channel has content. */

@@ -36,6 +36,8 @@ describe("replanned", () => {
       later,
     );
     expect(next.nowMs).toBe(later);
+    // A replanned run can build the next day ahead, like a loaded one.
+    expect(typeof next.prepareDays).toBe("function");
     expect(next.source).toBe(run.source);
     expect(next.counts).toBe(run.counts);
     const after = next.lineup.channels.find(

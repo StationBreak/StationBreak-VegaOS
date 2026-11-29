@@ -13,8 +13,10 @@ import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanne
 import {
   channelDays,
   channelDaysAsync,
+  channelDaysKey,
   type ChannelDay,
 } from "@stationbreak/core/src/engine/lineup/channelDays";
+import { trace } from "../debugTrace";
 import {
   StepsCancelled,
   type StepOptions,
@@ -24,7 +26,7 @@ import { yieldNow } from "./yieldNow";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ProgramInfo } from "../guide/guideModel";
-import { followingDays, holdsMoment, type DaysAt } from "./liveDays";
+import { followingDays, type DaysAt } from "./liveDays";
 import { describerFor, displayText } from "./titles";
 import {
   epochNumber,
@@ -61,9 +63,9 @@ export interface LiveData {
    * Builds the days for the moment `atMs` ahead of time, in the background (paused between steps: `pacing` as for
    * `planAndBuildAsync`), and keeps them: `daysAt` and `nextDays` then hand them back for any moment those days hold, without
    * a build. Nothing prepared (or a moment outside it) is the synchronous build `daysAt` always was. Stops with
-   * `StepsCancelled` when `pacing.isLive` turns false, and then keeps nothing. Absent on a result that cannot build ahead.
+   * `StepsCancelled` when `pacing.isLive` turns false, and then keeps nothing.
    */
-  readonly prepareDays?: (
+  readonly prepareDays: (
     atMs: bigint,
     pacing?: Partial<StepOptions>,
   ) => Promise<void>;
@@ -238,17 +240,26 @@ function assemble(
 }
 
 /**
- * The days of one planned lineup at any moment: `daysAt` builds them synchronously, as it always did, unless `prepareDays`
- * has built them ahead for a moment they hold. The lineup only changes at a day boundary, so the days built for the start of a
- * broadcast day are the days a build at any later moment of that day gives (every channel's day holds the moment), which is
- * what lets a prepared day be handed back: `holdsMoment` is that check, per request. One instance belongs to one planned run;
- * what it keeps is replaced by the next preparation, and dies with the run.
+ * The days of one planned lineup at any moment: `daysAt` builds them synchronously, as it always did, unless `prepareDays` has
+ * built them ahead for a moment whose SCHEDULE is the same. The schedule is `channelDaysKey`: every channel's epoch, settings,
+ * curation and snapshot cut-off at the moment, which is everything a day is built from besides the snapshot, so equal keys are
+ * equal days (a channel that is empty, late-starting, shelved or leaving, or whose day ends at another time, changes the key
+ * and the prepared days are not used). Checked per request: a moment past the prepared days' window gives another key and
+ * releases them; a moment before them is never served from them. One instance belongs to one planned run; a preparation that
+ * started later and finished first is not overwritten by an older one finishing after it; nothing is retried (a failed or
+ * cancelled preparation is simply not there, and `daysAt` builds); the days handed back are shared and nobody may change them.
  */
 class DayBuilds {
   private prepared: {
     readonly atMs: bigint;
+    readonly key: string;
     readonly days: readonly ChannelDay[];
   } | null = null;
+
+  // The preparations started, and the number of the one whose result is kept.
+  private started = 0;
+
+  private stored = 0;
 
   constructor(
     private readonly lineup: Lineup,
@@ -260,21 +271,33 @@ class DayBuilds {
     cutoffMs,
   });
 
-  private held(atMs: bigint): readonly ChannelDay[] | null {
-    const kept = this.prepared;
-    return kept !== null && atMs >= kept.atMs && holdsMoment(kept.days, atMs)
-      ? kept.days
-      : null;
+  private keyAt(atMs: bigint): string {
+    return channelDaysKey(this.lineup, atMs, daysOptions);
   }
 
-  readonly daysAt: DaysAt = (atMs) =>
-    this.held(atMs) ?? channelDays(this.lineup, atMs, this.reader, daysOptions);
+  private held(atMs: bigint): readonly ChannelDay[] | null {
+    const kept = this.prepared;
+    if (kept === null || atMs < kept.atMs) return null;
+    if (this.keyAt(atMs) === kept.key) return kept.days;
+    // The prepared days' window is over (or the schedule changed in it): no later moment can use them.
+    this.prepared = null;
+    return null;
+  }
+
+  readonly daysAt: DaysAt = (atMs) => {
+    const held = this.held(atMs);
+    // Debug builds only: whether the days came from a preparation or were built on the spot.
+    trace("days:at", held === null ? "built" : "prepared");
+    return held ?? channelDays(this.lineup, atMs, this.reader, daysOptions);
+  };
 
   readonly prepareDays = async (
     atMs: bigint,
     pacing: Partial<StepOptions> = {},
   ): Promise<void> => {
     if (this.held(atMs) !== null) return;
+    const mine = ++this.started;
+    const key = this.keyAt(atMs);
     const stepOptions = stepOptionsOf(pacing);
     const days = await channelDaysAsync(
       this.lineup,
@@ -285,7 +308,10 @@ class DayBuilds {
     );
     // Given up while the last slice ran: the run is dead, and nothing is written to it.
     if (stepOptions.isLive?.() === false) throw new StepsCancelled();
-    this.prepared = { atMs, days };
+    // A later preparation that finished first is the newer result: this older one is dropped.
+    if (mine < this.stored) return;
+    this.stored = mine;
+    this.prepared = { atMs, key, days };
   };
 }
 

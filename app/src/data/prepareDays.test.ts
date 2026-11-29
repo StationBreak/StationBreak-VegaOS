@@ -7,7 +7,13 @@ import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
 import { planAndBuild } from "./plan";
-import { currentDays, followingDays, nextBoundary } from "./liveDays";
+import { runEngine } from "../runEngine";
+import {
+  currentDays,
+  earliestEnd,
+  followingDays,
+  nextBoundary,
+} from "./liveDays";
 import { stableHash } from "./testing/stableHash";
 
 // The next day can be built ahead, in the background, paused between steps: `prepareDays(atMs)` keeps what it built, and
@@ -151,6 +157,89 @@ describe("prepareDays", () => {
     );
   });
 
+  it("served or built, what daysAt gives is what a never-prepared run gives: every 6 hours over two days and one millisecond either side of each day's start and end", async () => {
+    const { planned, reference } = counted();
+    const boundary = boundaryOf(planned.days);
+    await planned.prepareDays?.(boundary, pacing());
+    const moments = new Set<bigint>();
+    for (
+      let t = boundary - 6n * HOUR;
+      t <= boundary + 48n * HOUR;
+      t += 2n * HOUR
+    )
+      moments.add(t);
+    for (const day of reference.days) {
+      for (const edge of [day.day.startMs, day.day.endMs, boundary]) {
+        for (const d of [-1n, 0n, 1n]) moments.add(edge + d);
+      }
+    }
+    for (const at of [...moments].sort((a, b) => (a < b ? -1 : 1))) {
+      expect({ at, days: stableHash(planned.daysAt(at)) }).toEqual({
+        at,
+        days: stableHash(reference.daysAt(at)),
+      });
+    }
+  });
+
+  it("the first moment the days are stale is the earliest end, and that is what is prepared for (a build there is a hit)", async () => {
+    const { planned, mark, readsSince } = counted();
+    const end = earliestEnd(planned.days);
+    expect(end).toBe(boundaryOf(planned.days));
+    await planned.prepareDays?.(end as bigint, pacing());
+    const before = mark();
+    planned.daysAt(end as bigint);
+    expect(readsSince(before)).toBe(0);
+  });
+
+  it("an older preparation that finishes after a newer one does not overwrite it", async () => {
+    const { planned } = counted();
+    const boundary = boundaryOf(planned.days);
+    let releaseOld: () => void = () => undefined;
+    const old = planned.prepareDays?.(boundary, {
+      pause: () =>
+        new Promise<void>((resolve) => {
+          releaseOld = resolve;
+        }),
+      now: busy(),
+    });
+    // The newer one starts after the older and finishes first.
+    await planned.prepareDays?.(boundary + HOUR, pacing());
+    const newer = planned.daysAt(boundary + HOUR);
+    releaseOld();
+    // The older one now runs on; it has no pauses left to wait on.
+    releaseOld = () => undefined;
+    for (let i = 0; i < 400; i++) {
+      await Promise.resolve();
+      releaseOld();
+    }
+    await old?.catch(() => undefined);
+    expect(planned.daysAt(boundary + HOUR)).toBe(newer);
+  });
+
+  it("prepared days are released once a later day is asked for", async () => {
+    const { planned, mark, readsSince } = counted();
+    const boundary = boundaryOf(planned.days);
+    await planned.prepareDays?.(boundary, pacing());
+    planned.daysAt(boundary + 30n * HOUR);
+    // Back at the boundary: the prepared days were released by the later request, so this is a build again (and still right).
+    const before = mark();
+    planned.daysAt(boundary);
+    expect(readsSince(before)).toBeGreaterThan(0);
+  });
+
+  it("every way of getting a result can build ahead (runEngine, a replan, and the rest)", () => {
+    const run = runEngine({
+      librarySize: 400,
+      nowMs: 1_794_427_200_000n,
+      offsetMinutes: 0,
+      clock: () => 0,
+    });
+    expect(typeof run.prepareDays).toBe("function");
+    expect(typeof run.replan([], 1_794_427_200_000n).prepareDays).toBe(
+      "function",
+    );
+  });
+
   describe("a run that is given up", () => {
     it("stops at its next step and keeps nothing: StepsCancelled, and the next daysAt builds", async () => {
       const { planned, mark, readsSince } = counted();
@@ -169,6 +258,37 @@ describe("prepareDays", () => {
         }),
       ).rejects.toBeInstanceOf(StepsCancelled);
       expect(pauses).toBe(1);
+      const before = mark();
+      planned.daysAt(boundary);
+      expect(readsSince(before)).toBeGreaterThan(0);
+    });
+
+    it("given up during the final slice (isLive false from the last pause on) keeps nothing", async () => {
+      const { planned, mark, readsSince } = counted();
+      const boundary = boundaryOf(planned.days);
+      // A first run counts the pauses.
+      const count = counted();
+      let total = 0;
+      await count.planned.prepareDays?.(boundaryOf(count.planned.days), {
+        pause: () => {
+          total += 1;
+          return Promise.resolve();
+        },
+        now: busy(),
+      });
+      let pauses = 0;
+      let live = true;
+      await expect(
+        planned.prepareDays?.(boundary, {
+          pause: () => {
+            pauses += 1;
+            if (pauses === total) live = false;
+            return Promise.resolve();
+          },
+          now: busy(),
+          isLive: () => live,
+        }),
+      ).rejects.toBeInstanceOf(StepsCancelled);
       const before = mark();
       planned.daysAt(boundary);
       expect(readsSince(before)).toBeGreaterThan(0);
