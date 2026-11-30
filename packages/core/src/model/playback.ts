@@ -61,6 +61,11 @@ export interface MediaStreamInfo {
   readonly displayTitle: string | null;
   /** The server's own flag for subtitles for the deaf and hard of hearing. */
   readonly isHearingImpaired: boolean;
+  /**
+   * A video track's `IsInterlaced`: true or false when the server said so, null when it did not (or it is not a video track): unknown,
+   * never taken as interlaced.
+   */
+  readonly isInterlaced: boolean | null;
 }
 
 /** A [MediaStreamInfo] from its parts; the last seven default as the Kotlin constructor's do. */
@@ -83,6 +88,7 @@ export function mediaStreamInfo(
   title: string | null = null,
   displayTitle: string | null = null,
   isHearingImpaired = false,
+  isInterlaced: boolean | null = null,
 ): MediaStreamInfo {
   return {
     index,
@@ -103,6 +109,7 @@ export function mediaStreamInfo(
     title,
     displayTitle,
     isHearingImpaired,
+    isInterlaced,
   };
 }
 

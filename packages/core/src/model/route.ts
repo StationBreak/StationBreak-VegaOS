@@ -17,6 +17,18 @@ export interface RouteInput {
   readonly burnedIn: boolean;
   /** Re-encode whatever the server allows: the app-wide switch, and the fallback of a tune whose copy failed. */
   readonly forceTranscode: boolean;
+  /**
+   * The video is known to be interlaced (`videoInterlaced`): a backstop for a server that offers the copy of one anyway, which the
+   * stick decodes badly. Goes past the Fire, which has no such check.
+   */
+  readonly interlaced: boolean;
+}
+
+/** Whether a video stream of `source` is known to be interlaced: `IsInterlaced` true on a video track; unknown is not interlaced. */
+export function videoInterlaced(source: Pick<MediaSource, "streams">): boolean {
+  return source.streams.some(
+    (s) => s.kind === "VIDEO" && s.isInterlaced === true,
+  );
 }
 
 /**
@@ -29,8 +41,8 @@ export interface RouteInput {
  */
 export function routeOf(
   source: Pick<MediaSource, "supportsDirectStream">,
-  { burnedIn, forceTranscode }: RouteInput,
+  { burnedIn, forceTranscode, interlaced }: RouteInput,
 ): PlaybackRoute {
-  if (forceTranscode || burnedIn) return "transcode";
+  if (forceTranscode || burnedIn || interlaced) return "transcode";
   return source.supportsDirectStream ? "stream" : "transcode";
 }

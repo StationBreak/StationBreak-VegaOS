@@ -351,6 +351,39 @@ describe("streams", () => {
     expect(facts([1], { a: 1 })).toEqual([null, null]);
   });
 
+  test("IsInterlaced is a strict fact: only a JSON true or false; absent or anything else is unknown (null), never interlaced, and never fails the answer", () => {
+    const flag = (value: unknown, present = true) => {
+      const stream: Obj = { Index: 0, Type: "Video" };
+      if (present) stream.IsInterlaced = value;
+      return streams([stream])[0].isInterlaced;
+    };
+    expect(flag(true)).toBe(true);
+    expect(flag(false)).toBe(false);
+    expect(flag(undefined, false)).toBeNull();
+    expect(flag(null)).toBeNull();
+    for (const odd of [
+      "true",
+      "false",
+      1,
+      0,
+      "yes",
+      [true],
+      { a: true },
+      2.5,
+    ]) {
+      expect(flag(odd)).toBeNull();
+    }
+  });
+
+  test("IsInterlaced belongs to the video track only", () => {
+    const out = streams([
+      { Index: 0, Type: "Video", IsInterlaced: true },
+      { Index: 1, Type: "Audio", IsInterlaced: true },
+      { Index: 2, Type: "Subtitle", IsInterlaced: true },
+    ]);
+    expect(out.map((t) => t.isInterlaced)).toEqual([true, null, null]);
+  });
+
   test("the other fields are read, and an absent flag is false", () => {
     const [s] = streams([
       {

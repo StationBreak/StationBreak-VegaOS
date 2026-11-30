@@ -278,6 +278,29 @@ describe("playbackInfoBody", () => {
     ]);
   });
 
+  test("every video codec profile refuses an interlaced stream, but not one that does not say (IsRequired false, as Jellyfin web does)", () => {
+    const profile = body(0n, null, null, false).parsed.DeviceProfile as Json;
+    const videos = (profile.CodecProfiles as Json[]).filter(
+      (entry) => entry.Type === "Video",
+    );
+    expect(videos.length).toBeGreaterThan(0);
+    for (const entry of videos) {
+      const conditions = entry.Conditions as Json[];
+      expect(conditions.filter((c) => c.Property === "IsInterlaced")).toEqual([
+        {
+          Condition: "NotEquals",
+          Property: "IsInterlaced",
+          Value: "true",
+          IsRequired: false,
+        },
+      ]);
+      // The others stay required.
+      for (const c of conditions.filter((c) => c.Property !== "IsInterlaced")) {
+        expect(c.IsRequired).toBe(true);
+      }
+    }
+  });
+
   test("codec profiles: one per video codec with text-valued conditions, then the audio the sink can't take", () => {
     const profile = body(0n, null, null, false).parsed.DeviceProfile as Json;
     expect(profile.CodecProfiles).toEqual([
@@ -315,6 +338,12 @@ describe("playbackInfoBody", () => {
             Value: "8",
             IsRequired: true,
           },
+          {
+            Condition: "NotEquals",
+            Property: "IsInterlaced",
+            Value: "true",
+            IsRequired: false,
+          },
         ],
       },
       {
@@ -338,6 +367,12 @@ describe("playbackInfoBody", () => {
             Property: "VideoBitDepth",
             Value: "10",
             IsRequired: true,
+          },
+          {
+            Condition: "NotEquals",
+            Property: "IsInterlaced",
+            Value: "true",
+            IsRequired: false,
           },
         ],
       },

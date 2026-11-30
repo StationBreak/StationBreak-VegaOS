@@ -184,6 +184,81 @@ describe("the route ladder (one computed route for the request, the URL and the 
     );
   });
 
+  describe("an interlaced video (the backstop for a server that offers the copy anyway)", () => {
+    const withVideo = (isInterlaced: boolean | null) =>
+      mediaSource(
+        mediaSourceId("src00001"),
+        null,
+        "mkv",
+        null,
+        false,
+        true,
+        true,
+        [
+          mediaStreamInfo(
+            0,
+            "VIDEO",
+            "h264",
+            null,
+            null,
+            1920,
+            1080,
+            false,
+            true,
+            false,
+            null,
+            0,
+            null,
+            null,
+            null,
+            null,
+            null,
+            false,
+            isInterlaced,
+          ),
+        ],
+      );
+    const ask = async (
+      isInterlaced: boolean | null,
+      options: ConstructorParameters<typeof ServerPlaybackSource>[2] = {},
+    ) => {
+      const { media, requests } = ladderMedia([
+        withVideo(isInterlaced),
+      ] as never);
+      const source = new ServerPlaybackSource(media, () => SESSION, options);
+      const target = await source.describe(ITEM, 5_000);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      return { target, requests };
+    };
+
+    it("is a transcode: the URL, the report and the route all say so, though the server offered the copy", async () => {
+      const { target, requests } = await ask(true);
+      // The request was the ladder's own (not forced); the decision is the app's.
+      expect(requests).toEqual([{ forceTranscode: false }]);
+      expect(copyParam(target.playlistUrl)).toBe("false");
+      expect(target.report?.playMethod).toBe("Transcode");
+      expect(target.route).toBe("transcode");
+    });
+
+    it("a progressive video, and one that does not say, are still copied", async () => {
+      for (const flag of [false, null]) {
+        const { target } = await ask(flag);
+        expect(target.route).toBe("stream");
+        expect(copyParam(target.playlistUrl)).toBe("true");
+      }
+    });
+
+    it("the switch (transcodeInterlaced false) leaves it as the server said", async () => {
+      const { target } = await ask(true, { transcodeInterlaced: false });
+      expect(target.route).toBe("stream");
+    });
+
+    it("an interlaced video that is a transcode already stays one, with no fallback to give", async () => {
+      const { target } = await ask(true, { ladder: false });
+      expect(target.route).toBe("transcode");
+    });
+  });
+
   it("by default a server that cannot copy the video still gets a transcode", async () => {
     const { target, requests } = await describeWith([
       copyable("src00001", false),

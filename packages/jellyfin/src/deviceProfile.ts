@@ -173,16 +173,24 @@ function videoProfile(support: VideoCodecSupport): JsonObject {
   conditions.push(
     condition("LessThanEqual", "VideoBitDepth", String(support.maxBitDepth)),
   );
+  // An interlaced stream is refused for the copy, but one that does not say is not (IsRequired false, as Jellyfin web does: a
+  // required condition would reject every stream that lacks the flag).
+  conditions.push(condition("NotEquals", "IsInterlaced", "true", false));
   entry.member("Conditions", conditions);
   return entry;
 }
 
-function condition(kind: string, property: string, value: string): JsonObject {
+function condition(
+  kind: string,
+  property: string,
+  value: string,
+  required = true,
+): JsonObject {
   const entry = new JsonObject();
   entry.member("Condition", kind);
   entry.member("Property", property);
   entry.member("Value", value);
-  entry.member("IsRequired", true);
+  entry.member("IsRequired", required);
   return entry;
 }
 

@@ -13,6 +13,7 @@ import {
   type MediaStreamInfo,
   playbackRequest,
   routeOf,
+  videoInterlaced,
   type ItemId,
   type MediaServer,
   type MediaServerError,
@@ -63,6 +64,11 @@ import { monotonicMs } from "../input/quietGate";
 // latency audit (the transcode's start is most of a tune's time). `true` is the one-line revert.
 const FORCE_TRANSCODE = false; // The one switch: true makes every tune a transcode; false turns the route ladder on (L2).
 
+// A video the server says is interlaced is re-encoded even when it offers the copy: an interlaced copy is the suspected cause of the odd
+// channels' failed copies on the stick (stick runs 14 and 15; the server's copy decision does not know the stick). Goes past the Fire,
+// which has no such check. `false` is the one-line revert.
+const TRANSCODE_INTERLACED = true;
+
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the player a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
@@ -105,6 +111,8 @@ export interface ServerPlaybackOptions {
    * it can be, `routeOf`, else always re-encoded). Absent: `!FORCE_TRANSCODE`, and that constant is the app's one switch.
    */
   readonly ladder?: boolean;
+  /** A test seam: whether a video known to be interlaced is a transcode even when the server offers the copy. Absent: `TRANSCODE_INTERLACED`. */
+  readonly transcodeInterlaced?: boolean;
   /** The clock of the "valid" memory, in ms: monotonic where the runtime has one (tests pass their own). */
   readonly now?: () => number;
   /**
@@ -386,6 +394,9 @@ export class ServerPlaybackSource implements PlaybackSource {
     const route = routeOf(source, {
       burnedIn: shown.burnIn !== undefined,
       forceTranscode,
+      interlaced:
+        (this.options.transcodeInterlaced ?? TRANSCODE_INTERLACED) &&
+        videoInterlaced(source),
     });
     const playlistUrl = urls.hls(
       source,
