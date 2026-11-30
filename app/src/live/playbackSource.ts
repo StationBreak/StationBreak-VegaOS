@@ -124,8 +124,8 @@ export interface PlaybackSource {
    */
   release?(): void;
   /**
-   * The copy of `itemId` failed on the player (a player or decode error): the source may send its next tunes and seeks straight to a
-   * transcode. A hint only, never persisted; absent for a source that has no copy to fail.
+   * The copy of `itemId` failed on the player (a player or decode error) or with a plain 500 (a missing file) and the fallback ran: the
+   * source may send its next tunes and seeks straight to a transcode. A hint only, never persisted; absent for a source that has no copy to fail.
    */
   rememberFailedCopy?(itemId: string, sessionKey: number | undefined): void;
   /** Forgets everything `rememberFailedCopy` kept: called when the user signs out. */

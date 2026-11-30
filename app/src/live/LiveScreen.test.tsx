@@ -1359,13 +1359,19 @@ describe("LiveScreen", () => {
         );
       });
 
-      it("a stream failure with no status, a landing miss, and a 404, 408 or 429 say nothing certain: not remembered, though the fallback runs", async () => {
+      it("a stream failure with no status, a landing miss, and a 404, 408, 429 or any 5xx but 500 say nothing certain: not remembered, though the fallback runs", async () => {
         for (const trigger of [
           (c: ReturnType<typeof controller>) => c.deps.onError("stream"),
           (c: ReturnType<typeof controller>) => c.deps.onLandingMiss(),
           (c: ReturnType<typeof controller>) => c.deps.onError("stream", 404),
           (c: ReturnType<typeof controller>) => c.deps.onError("stream", 408),
           (c: ReturnType<typeof controller>) => c.deps.onError("stream", 429),
+          // The other 5xx are usually short-lived (a gateway timeout, a server restarting, overload): only a plain 500 counts.
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 501),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 502),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 503),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 504),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 599),
         ]) {
           const { source, pending } = await ranFor(trigger);
           expect(pending).toHaveLength(2);
@@ -1376,8 +1382,8 @@ describe("LiveScreen", () => {
 
       // A server error (a 5xx) on the copy, followed by the fallback: the item is broken on the server (a missing file answers 500 on a
       // segment), so a repeat tune skips the copy. Only this signal: the same status ranges the fail-fast reports.
-      it("a 5xx on the stream that ran the fallback is remembered, once, by the item id and the sign-in key", async () => {
-        for (const status of [500, 502, 503, 599]) {
+      it("a 500 on the stream that ran the fallback is remembered, once, by the item id and the sign-in key", async () => {
+        for (const status of [500]) {
           const { source, pending } = await ranFor((c) =>
             c.deps.onError("stream", status),
           );
