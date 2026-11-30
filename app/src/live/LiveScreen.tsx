@@ -58,6 +58,7 @@ import {
   flipOrder,
   msUntilBlockEnd,
   onAirAt,
+  stepChannel,
   type OnAir,
 } from "./onAir";
 import type { DescribeOptions, PlaybackSource } from "./playbackSource";
@@ -224,6 +225,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const retried = useRef<string | null>(null);
   // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
   const retryRef = useRef<() => boolean>(() => false);
+  // Describes the neighbour channels ahead of a flip (the source's look-ahead); set below, where the days are in reach.
+  const lookAheadRef = useRef<() => void>(() => undefined);
   // Carries out the tune's one fallback when the policy allows it; false when there is none to make.
   const fallbackRef = useRef<(trigger: FallbackTrigger) => boolean>(
     () => false,
@@ -354,6 +357,8 @@ export function LiveScreen(props: LiveScreenProps) {
         // is in flight, a released one) must not clear "Tuning...".
         if (playerToken.current === tuneToken.current) {
           setStatus({ kind: "playing" });
+          // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
+          lookAheadRef.current();
         }
       },
       watchdogMs: debugBuild ? 10000 : undefined,
@@ -885,6 +890,28 @@ export function LiveScreen(props: LiveScreenProps) {
     // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune]);
+
+  // Once the picture plays, and only if the viewer is not choosing: the next channel up and down are described ahead, with the time left in
+  // their block (the source keeps them a short while for a flip). Nothing is asked in the background, while signing out, or for a
+  // neighbour that is in a slate or off air; the source never reports a failure of it.
+  lookAheadRef.current = () => {
+    const prepare = latest.current.playback.prepare;
+    const tuned = latest.current.channel;
+    if (prepare === undefined || tuned === null) return;
+    if (settler.current?.choosing === true) return;
+    if (gate.current?.inBackground || signingOut.current) return;
+    const now = Date.now();
+    const days = refreshDays(now);
+    const asked = new Set<number>();
+    for (const direction of ["up", "down"] as const) {
+      const next = stepChannel(days, tuned, direction);
+      if (next === null || next === tuned || asked.has(next)) continue;
+      asked.add(next);
+      const air = onAirAt(days, next, now);
+      if (air === null || air.kind !== "program") continue;
+      prepare.call(latest.current.playback, air.itemId, air.blockEndMs - now);
+    }
+  };
 
   // The tune's one fallback: when the policy allows it, the failed stream is stopped and described again as the decision says.
   fallbackRef.current = (trigger) => {

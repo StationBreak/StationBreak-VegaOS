@@ -1,5 +1,7 @@
 import {
   itemId,
+  ok,
+  type PlaybackInfo,
   type PlaybackRoute,
   LanguageCodes,
   libraryAccount,
@@ -74,6 +76,13 @@ const TRANSCODE_INTERLACED = true;
 // is forgotten first.
 const REMEMBER_FAILED_COPIES = true;
 export const MAX_FAILED_COPIES = 64;
+
+// The neighbours' look-ahead (Fire's shipped resolve-only one): once the picture plays, the next channel up and down are described ahead
+// (PlaybackInfo only: no player, no stream), so a flip to one skips that request. `false` is the one-line revert. At most
+// `MAX_PREPARED` targets, each kept about `PREPARED_LIFETIME_MS` (or until its block ends, if sooner) and then dropped, its PlaySession stopped.
+const WARM_NEIGHBOURS = true;
+export const MAX_PREPARED = 2;
+export const PREPARED_LIFETIME_MS = 30_000;
 /** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
 export const MAX_ITEM_ID_CHARS = 64;
 
@@ -135,6 +144,8 @@ export interface ServerPlaybackOptions {
   /** A test seam: whether a video known to be interlaced is a transcode even when the server offers the copy. Absent: `TRANSCODE_INTERLACED`. */
   readonly transcodeInterlaced?: boolean;
 
+  /** A test seam: whether the neighbours are described ahead. Absent: `WARM_NEIGHBOURS`. */
+  readonly warmNeighbours?: boolean;
   /** A test seam: whether a failed copy is remembered for the item. Absent: `REMEMBER_FAILED_COPIES`. */
   readonly rememberFailedCopies?: boolean;
   /** The clock of the "valid" memory, in ms: monotonic where the runtime has one (tests pass their own). */
@@ -259,6 +270,16 @@ interface Programme extends PlayingProgramme {
   readonly route: PlaybackRoute;
 }
 
+/** A target described ahead: the answer and what it is for, never a session. */
+interface Prepared {
+  readonly item: string;
+  readonly key: number;
+  readonly forced: boolean;
+  readonly info: PlaybackInfo;
+  readonly until: number;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
 export class ServerPlaybackSource implements PlaybackSource {
   private lastEncoding: {
     readonly session: Session;
@@ -345,6 +366,172 @@ export class ServerPlaybackSource implements PlaybackSource {
   forgetFailedCopies(): void {
     this.failedCopies = new Set<string>();
     this.failedCopiesKey = null;
+    // A sign-out also ends the look-ahead (the server cannot be told: the session is gone by now; it reaps its own).
+    this.prepareEpoch++;
+    this.dropPrepared(() => true);
+  }
+
+  /**
+   * Describes `id` ahead of a flip to it (a look-ahead): PlaybackInfo only, no player and no stream, kept for the next `describe` of that
+   * item under this sign-in, for `lifetimeMs` (at most `PREPARED_LIFETIME_MS`; the caller passes the time left in the block). Silent:
+   * a failure, or a look-ahead overtaken by a tune, a release or a sign-out, is dropped and never reaches the screen. At most
+   * `MAX_PREPARED` are kept (the oldest goes first); every one dropped has its PlaySession stopped; a tune uses one and drops the rest.
+   * The failed-copy memory wins (a remembered item is prepared as a transcode). Holds no session: a sign-in number and the answer.
+   */
+  prepare(id: string, lifetimeMs: number): void {
+    if (!(this.options.warmNeighbours ?? WARM_NEIGHBOURS)) return;
+    const session = this.currentSession();
+    if (
+      session === null ||
+      !(lifetimeMs > 0) ||
+      id.length > MAX_ITEM_ID_CHARS
+    ) {
+      return;
+    }
+    let item: ItemId;
+    try {
+      item = itemId(id);
+    } catch {
+      return;
+    }
+    const key = keyOfSession(session);
+    const forced = this.forcedFor(
+      session,
+      item,
+      !(this.options.ladder ?? !FORCE_TRANSCODE),
+    );
+    const flight = `${key}:${item.value}:${forced}`;
+    if (
+      this.askingAhead.has(flight) ||
+      this.prepared.some(
+        (p) => p.key === key && p.item === item.value && p.forced === forced,
+      )
+    ) {
+      return;
+    }
+    // A look-ahead for this item made under the other flavour is stale (the memory changed): dropped.
+    this.dropPrepared((p) => p.item === item.value);
+    while (this.prepared.length >= MAX_PREPARED) {
+      const oldest = this.prepared[0];
+      this.dropPrepared((p) => p === oldest);
+    }
+    this.askingAhead.add(flight);
+    const done = (): void => {
+      this.askingAhead.delete(flight);
+    };
+    this.askAhead(
+      session,
+      item,
+      key,
+      forced,
+      Math.min(lifetimeMs, PREPARED_LIFETIME_MS),
+      this.prepareEpoch,
+    ).then(done, done);
+  }
+
+  private prepared: Prepared[] = [];
+
+  // Bumped by every tune, release and sign-out: a look-ahead that lands after one is dropped.
+  private prepareEpoch = 0;
+
+  private readonly askingAhead = new Set<string>();
+
+  private async askAhead(
+    session: Session,
+    item: ItemId,
+    key: number,
+    forced: boolean,
+    lifetimeMs: number,
+    epoch: number,
+  ): Promise<void> {
+    let answer: ServerResult<PlaybackInfo>;
+    try {
+      const capabilities = await (this.options.capabilities?.() ??
+        Promise.resolve(FALLBACK_CAPABILITIES));
+      if (epoch !== this.prepareEpoch) return;
+      answer = await this.media.playbackInfo(
+        session,
+        item,
+        playbackRequest(capabilities, 0n, null, null, forced),
+      );
+    } catch {
+      return;
+    }
+    // Whatever the answer says (an expired session, a refusal, no stream) is the next real describe's to find out: nothing here signs out.
+    if (answer.kind !== "ok") return;
+    const info = answer.value;
+    const current = this.currentSession();
+    if (
+      epoch !== this.prepareEpoch ||
+      current === null ||
+      keyOfSession(current) !== key
+    ) {
+      if (info.playSessionId !== null) this.stop(session, info.playSessionId);
+      return;
+    }
+    const entry: Prepared = {
+      item: item.value,
+      key,
+      forced,
+      info,
+      until: this.now() + lifetimeMs,
+      timer: setTimeout(() => {
+        this.dropPrepared((p) => p === entry);
+      }, lifetimeMs),
+    };
+    this.prepared.push(entry);
+  }
+
+  /** Drops the prepared targets `which` picks: their timers end and their PlaySessions are stopped. */
+  private dropPrepared(which: (p: Prepared) => boolean): void {
+    const dropped = this.prepared.filter(which);
+    this.prepared = this.prepared.filter((p) => !which(p));
+    for (const p of dropped) this.stopPrepared(p);
+  }
+
+  private stopPrepared(p: Prepared): void {
+    clearTimeout(p.timer);
+    const current = this.currentSession();
+    // The server is told only with the sign-in it was made under (its token is not used for another, nor after a sign-out).
+    if (
+      current !== null &&
+      keyOfSession(current) === p.key &&
+      p.info.playSessionId !== null
+    ) {
+      this.stop(current, p.info.playSessionId);
+    }
+  }
+
+  /** The prepared PlaybackInfo for `item` under `session`'s sign-in and this flavour, or null; every other target is dropped (a tune). */
+  private takePrepared(
+    session: Session,
+    item: ItemId,
+    forced: boolean,
+  ): PlaybackInfo | null {
+    this.prepareEpoch++;
+    const key = keyOfSession(session);
+    const now = this.now();
+    const hit =
+      this.prepared.find(
+        (p) =>
+          p.key === key &&
+          p.item === item.value &&
+          p.forced === forced &&
+          now < p.until,
+      ) ?? null;
+    if (hit !== null) clearTimeout(hit.timer);
+    this.dropPrepared((p) => p !== hit);
+    this.prepared = [];
+    return hit === null ? null : hit.info;
+  }
+
+  /** Whether `item` is a transcode from the first request: the ladder is off, it was asked, or its copy failed before (#337). */
+  private forcedFor(session: Session, item: ItemId, asked: boolean): boolean {
+    if (asked) return true;
+    return (
+      (this.options.rememberFailedCopies ?? REMEMBER_FAILED_COPIES) &&
+      this.copiesFailedFor(session).has(item.value)
+    );
   }
 
   private failedCopies = new Set<string>();
@@ -388,12 +575,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       return { kind: "none", reason: "noStream" };
     }
     // An item whose copy failed in this run, for this session, goes straight to a transcode: no copy is asked for.
-    if (
-      (this.options.rememberFailedCopies ?? REMEMBER_FAILED_COPIES) &&
-      this.copiesFailedFor(session).has(item.value)
-    ) {
-      forceTranscode = true;
-    }
+    forceTranscode = this.forcedFor(session, item, forceTranscode);
     // A choice ends with its item (the next programme gets the language) and with its session.
     if (
       this.chosen !== null &&
@@ -416,11 +598,18 @@ export class ServerPlaybackSource implements PlaybackSource {
     // No start: the playlist covers the whole item and the server rejects a start position on segment requests (ADR-0016),
     // so the player starts at the offset itself (Shaka's load takes the start time).
     const askedAt = this.now();
-    const info = await this.media.playbackInfo(
-      session,
-      item,
-      playbackRequest(capabilities, 0n, null, null, forceTranscode),
-    );
+    // The look-ahead answer for this item, if one is ready (and every other is dropped, as on any tune), else the server is asked.
+    const ahead = this.takePrepared(session, item, forceTranscode);
+    // Debug builds only: whether the look-ahead had it.
+    trace("tune:prepared", ahead === null ? "miss" : "hit");
+    const info: ServerResult<PlaybackInfo> =
+      ahead !== null
+        ? ok(ahead)
+        : await this.media.playbackInfo(
+            session,
+            item,
+            playbackRequest(capabilities, 0n, null, null, forceTranscode),
+          );
     // The server's answer to the playback request, in whole ms: the server's and the tunnel's time, apart from the rest of the
     // describe's (the app's), which `tune:ms describe` adds up. Debug builds print it.
     trace("tune:ms", "info", Math.round(this.now() - askedAt));
@@ -681,6 +870,9 @@ export class ServerPlaybackSource implements PlaybackSource {
     // A describe still in flight is overtaken by this: it stops its own transcode when it lands.
     this.epoch++;
     this.stopPrevious();
+    // Nothing plays, so nothing is looked ahead for: the targets are dropped and their PlaySessions stopped.
+    this.prepareEpoch++;
+    this.dropPrepared(() => true);
   }
 
   /**
