@@ -890,6 +890,11 @@ export function LiveScreen(props: LiveScreenProps) {
     const decision = fallback.current.decide(was, trigger, tuneToken.current);
     if (was === null || decision === null) return false;
     fallback.current.take(was.token);
+    // A copy that failed on the player itself (a player or decode error: the codec's word, unlike a server error, a timeout or a
+    // refusal) is remembered for its item, so its next tunes and seeks go straight to a transcode.
+    if (trigger.kind === "error" && trigger.failure === "player") {
+      latest.current.playback.rememberFailedCopy?.(was.air.itemId);
+    }
     // Debug builds only: a copy that failed, replaced once by a forced transcode of the same version at the same place.
     trace("play:fallback");
     // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`). The

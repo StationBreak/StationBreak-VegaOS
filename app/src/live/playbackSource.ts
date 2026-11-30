@@ -118,6 +118,11 @@ export interface PlaybackSource {
    * and restart the tune itself. Never throws.
    */
   release?(): void;
+  /**
+   * The copy of `itemId` failed on the player (a player or decode error): the source may send its next tunes and seeks straight to a
+   * transcode. A hint only, never persisted; absent for a source that has no copy to fail.
+   */
+  rememberFailedCopy?(itemId: string): void;
   /** The pickers' side of the source (#88); absent for a source with no versions or tracks to choose from. */
   readonly tracks?: TrackChoosing;
 }

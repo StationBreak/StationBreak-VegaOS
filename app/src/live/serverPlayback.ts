@@ -63,6 +63,12 @@ import { monotonicMs } from "../input/quietGate";
 // latency audit (the transcode's start is most of a tune's time). `true` is the one-line revert.
 const FORCE_TRANSCODE = false; // The one switch: true makes every tune a transcode; false turns the route ladder on (L2).
 
+// A copy that failed on the player is remembered per item for this run and session, so a repeat tune goes straight to a transcode (the
+// odd channels' copies fail the same way on every tune). `false` is the one-line revert. At most `MAX_FAILED_COPIES` items; the oldest
+// is forgotten first.
+const REMEMBER_FAILED_COPIES = true;
+export const MAX_FAILED_COPIES = 64;
+
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the player a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
@@ -105,6 +111,8 @@ export interface ServerPlaybackOptions {
    * it can be, `routeOf`, else always re-encoded). Absent: `!FORCE_TRANSCODE`, and that constant is the app's one switch.
    */
   readonly ladder?: boolean;
+  /** A test seam: whether a failed copy is remembered for the item. Absent: `REMEMBER_FAILED_COPIES`. */
+  readonly rememberFailedCopies?: boolean;
   /** The clock of the "valid" memory, in ms: monotonic where the runtime has one (tests pass their own). */
   readonly now?: () => number;
   /**
@@ -278,6 +286,46 @@ export class ServerPlaybackSource implements PlaybackSource {
     private readonly options: ServerPlaybackOptions = {},
   ) {}
 
+  /**
+   * The copy of `id` failed on the player (a player or decode error, never a timeout, a refusal or a server error): its next tunes
+   * and seeks, in this run and for this session, are transcodes at once. In memory only, keyed by the item id and nothing else,
+   * at most `MAX_FAILED_COPIES` (the oldest is forgotten first), and forgotten when the session changes.
+   */
+  rememberFailedCopy(id: string): void {
+    if (!(this.options.rememberFailedCopies ?? REMEMBER_FAILED_COPIES)) return;
+    const session = this.currentSession();
+    if (session === null) return;
+    let item: ItemId;
+    try {
+      item = itemId(id);
+    } catch {
+      return;
+    }
+    const failed = this.copiesFailedFor(session);
+    failed.delete(item.value);
+    failed.add(item.value);
+    for (const oldest of failed) {
+      if (failed.size <= MAX_FAILED_COPIES) break;
+      failed.delete(oldest);
+    }
+  }
+
+  private failedCopies = new Set<string>();
+
+  private failedCopiesSession: Session | null = null;
+
+  /** The failed copies of `session`: a different session starts from none. */
+  private copiesFailedFor(session: Session): Set<string> {
+    if (
+      this.failedCopiesSession === null ||
+      !sameSession(this.failedCopiesSession, session)
+    ) {
+      this.failedCopies = new Set<string>();
+      this.failedCopiesSession = session;
+    }
+    return this.failedCopies;
+  }
+
   async describe(
     id: string,
     offsetMs: number,
@@ -285,7 +333,7 @@ export class ServerPlaybackSource implements PlaybackSource {
   ): Promise<PlaybackTarget> {
     // Re-encoded unless the ladder is on, and whenever the caller asks (the fallback of a tune whose copy failed).
     const ladderOn = this.options.ladder ?? !FORCE_TRANSCODE;
-    const forceTranscode = !ladderOn || options.forceTranscode === true;
+    let forceTranscode = !ladderOn || options.forceTranscode === true;
     // When this describe began, for `tune:ms` (the clock is read in release builds too; only the trace is for debug builds).
     const began = this.now();
     // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
@@ -299,6 +347,13 @@ export class ServerPlaybackSource implements PlaybackSource {
       item = itemId(id);
     } catch {
       return { kind: "none", reason: "noStream" };
+    }
+    // An item whose copy failed in this run, for this session, goes straight to a transcode: no copy is asked for.
+    if (
+      (this.options.rememberFailedCopies ?? REMEMBER_FAILED_COPIES) &&
+      this.copiesFailedFor(session).has(item.value)
+    ) {
+      forceTranscode = true;
     }
     // A choice ends with its item (the next programme gets the language) and with its session.
     if (

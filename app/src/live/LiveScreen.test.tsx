@@ -192,6 +192,7 @@ function fakePlayback() {
         ),
     ),
     release: jest.fn(),
+    rememberFailedCopy: jest.fn(),
   };
   return { source: source as PlaybackSource & typeof source, pending };
 }
@@ -1330,6 +1331,69 @@ describe("LiveScreen", () => {
       expect((controller().deps as { reusePlayer?: boolean }).reusePlayer).toBe(
         true,
       );
+    });
+
+    describe("a copy that failed on the player is remembered for its item", () => {
+      const ranFor = async (
+        trigger: (c: ReturnType<typeof controller>) => void,
+      ) => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(STREAM_TARGET));
+        act(() => trigger(controller()));
+        return { source, pending };
+      };
+
+      it("a player or decode error that ran the fallback: remembered once, by the item id and nothing else", async () => {
+        const { source, pending } = await ranFor((c) =>
+          c.deps.onError("player"),
+        );
+        expect(pending).toHaveLength(2);
+        expect(source.rememberFailedCopy).toHaveBeenCalledTimes(1);
+        expect(source.rememberFailedCopy).toHaveBeenCalledWith(pending[0].id);
+      });
+
+      it("a stream failure, a server error and a landing miss say nothing about the codec: not remembered, though the fallback runs", async () => {
+        for (const trigger of [
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream"),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 500),
+          (c: ReturnType<typeof controller>) => c.deps.onLandingMiss(),
+        ]) {
+          const { source, pending } = await ranFor(trigger);
+          expect(pending).toHaveLength(2);
+          expect(source.rememberFailedCopy).not.toHaveBeenCalled();
+          act(() => mounted?.unmount());
+        }
+      });
+
+      it("a timeout, a 401 and a 403 get no fallback and are not remembered", async () => {
+        for (const trigger of [
+          (c: ReturnType<typeof controller>) => c.deps.onError("timeout"),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 401),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 403),
+        ]) {
+          const { source } = await ranFor(trigger);
+          expect(source.rememberFailedCopy).not.toHaveBeenCalled();
+          act(() => mounted?.unmount());
+        }
+      });
+
+      it("a player error on a tune that was a transcode has no fallback and is not remembered", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(TRANSCODE_TARGET));
+        act(() => controller().deps.onError("player"));
+        expect(source.rememberFailedCopy).not.toHaveBeenCalled();
+      });
+
+      it("the fallback's own failure does not remember again (the one fallback is taken)", async () => {
+        const { source, pending } = await ranFor((c) =>
+          c.deps.onError("player"),
+        );
+        await act(async () => pending[1].answer(TRANSCODE_TARGET));
+        act(() => controller().deps.onError("player"));
+        expect(source.rememberFailedCopy).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("the fallback drops the engine and does not release the player at its ask", async () => {
