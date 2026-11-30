@@ -1183,6 +1183,7 @@ describe("LiveScreen", () => {
       tag: "copy",
       route: "stream",
       pin: "src00002",
+      sessionKey: 7,
     } as unknown as PlaybackTarget;
     const TRANSCODE_TARGET = {
       kind: "hlsMse",
@@ -1317,6 +1318,7 @@ describe("LiveScreen", () => {
       tag: "copy",
       route: "stream",
       pin: "src00002",
+      sessionKey: 7,
     } as unknown as PlaybackTarget;
     const TRANSCODE_TARGET = {
       kind: "hlsMse",
@@ -1350,7 +1352,11 @@ describe("LiveScreen", () => {
         );
         expect(pending).toHaveLength(2);
         expect(source.rememberFailedCopy).toHaveBeenCalledTimes(1);
-        expect(source.rememberFailedCopy).toHaveBeenCalledWith(pending[0].id);
+        // By the item id and the sign-in key the stream was described under (not whoever is signed in when the error comes).
+        expect(source.rememberFailedCopy).toHaveBeenCalledWith(
+          pending[0].id,
+          7,
+        );
       });
 
       it("a stream failure, a server error and a landing miss say nothing about the codec: not remembered, though the fallback runs", async () => {

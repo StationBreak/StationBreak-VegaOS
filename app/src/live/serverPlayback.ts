@@ -74,6 +74,21 @@ const TRANSCODE_INTERLACED = true;
 // is forgotten first.
 const REMEMBER_FAILED_COPIES = true;
 export const MAX_FAILED_COPIES = 64;
+/** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
+export const MAX_ITEM_ID_CHARS = 64;
+
+// A number per sign-in, for the memory above: made from the session object the holder keeps for one sign-in, held WEAKLY so the source
+// never keeps a session (its token) alive, and not secret. A sign-in is a new object, so it is a new number.
+const sessionKeys = new WeakMap<Session, number>();
+let nextSessionKey = 1;
+function keyOfSession(session: Session): number {
+  let key = sessionKeys.get(session);
+  if (key === undefined) {
+    key = nextSessionKey++;
+    sessionKeys.set(session, key);
+  }
+  return key;
+}
 
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the player a `fetch` that goes through the Jellyfin client's authorised bytes
@@ -297,13 +312,19 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   /**
    * The copy of `id` failed on the player (a player or decode error, never a timeout, a refusal or a server error): its next tunes
-   * and seeks, in this run and for this session, are transcodes at once. In memory only, keyed by the item id and nothing else,
-   * at most `MAX_FAILED_COPIES` (the oldest is forgotten first), and forgotten when the session changes.
+   * and seeks, in this run and for this sign-in, are transcodes at once. `sessionKey` is the key the stream was described under
+   * (`PlaybackTarget.sessionKey`): a failure that arrives after the user changed or signed out is ignored. In memory only, keyed by
+   * the item id and nothing else (a short id: a longer string is ignored), at most `MAX_FAILED_COPIES` (the oldest remembered is
+   * forgotten first), and forgotten on a sign-out or another sign-in. The source holds no session for it, only a number.
    */
-  rememberFailedCopy(id: string): void {
+  rememberFailedCopy(id: string, sessionKey: number | undefined): void {
     if (!(this.options.rememberFailedCopies ?? REMEMBER_FAILED_COPIES)) return;
     const session = this.currentSession();
-    if (session === null) return;
+    // None signed in: nothing is kept, and what was is forgotten.
+    if (session === null) return this.forgetFailedCopies();
+    if (sessionKey === undefined || sessionKey !== keyOfSession(session))
+      return;
+    if (id.length > MAX_ITEM_ID_CHARS) return;
     let item: ItemId;
     try {
       item = itemId(id);
@@ -319,18 +340,23 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
+  /** Forgets every failed copy: the sign-out path calls it, and a describe or a remember that finds no session does the same. */
+  forgetFailedCopies(): void {
+    this.failedCopies = new Set<string>();
+    this.failedCopiesKey = null;
+  }
+
   private failedCopies = new Set<string>();
 
-  private failedCopiesSession: Session | null = null;
+  // The sign-in the failed copies belong to, as a number (never the session).
+  private failedCopiesKey: number | null = null;
 
-  /** The failed copies of `session`: a different session starts from none. */
+  /** The failed copies of `session`'s sign-in: another sign-in starts from none. */
   private copiesFailedFor(session: Session): Set<string> {
-    if (
-      this.failedCopiesSession === null ||
-      !sameSession(this.failedCopiesSession, session)
-    ) {
+    const key = keyOfSession(session);
+    if (this.failedCopiesKey !== key) {
       this.failedCopies = new Set<string>();
-      this.failedCopiesSession = session;
+      this.failedCopiesKey = key;
     }
     return this.failedCopies;
   }
@@ -350,7 +376,10 @@ export class ServerPlaybackSource implements PlaybackSource {
     const mine = ++this.epoch;
     this.programme = null;
     const session = this.currentSession();
-    if (session === null) return { kind: "none", reason: "noSession" };
+    if (session === null) {
+      this.forgetFailedCopies();
+      return { kind: "none", reason: "noSession" };
+    }
     let item: ItemId;
     try {
       item = itemId(id);
@@ -492,6 +521,9 @@ export class ServerPlaybackSource implements PlaybackSource {
     trace("tune:ms", "describe", Math.round(this.now() - began));
     return {
       kind: "hlsMse",
+      // Which sign-in this stream was described under (a number, not the session): a failure of its copy is remembered only if that
+      // sign-in is still the current one.
+      sessionKey: keyOfSession(session),
       playlistUrl,
       headers: {},
       fetch: this.fetchFor(session, info.value.itemId),

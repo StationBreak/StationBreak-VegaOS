@@ -128,6 +128,14 @@ const LiveRoute = (props: {
     () => playbackFor(run, media, holder, onSessionExpired),
     [run, media, holder, onSessionExpired],
   );
+  // A sign-out ends what the source remembers of failed copies (the holder's notice; a source with none has no such hook).
+  useEffect(
+    () =>
+      holder.subscribe((session) => {
+        if (session === null) playback.forgetFailedCopies?.();
+      }),
+    [holder, playback],
+  );
   // Playback reporting (ADR-0018) for the signed-in server's lineup only; made once per live screen and closed by it.
   const reporter = useMemo(() => {
     const session = holder.current();

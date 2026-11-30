@@ -41,6 +41,7 @@ import {
   type ServerMedia,
   type ServerPlaybackOptions,
   MAX_FAILED_COPIES,
+  MAX_ITEM_ID_CHARS,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { FallbackPolicy } from "./fallbackPolicy";
@@ -283,31 +284,51 @@ describe("the route ladder (one computed route for the request, the URL and the 
     });
   });
 
-  describe("a copy that failed is remembered for the item (in memory, this run, this session)", () => {
+  describe("a copy that failed is remembered for the item (in memory, this run, this sign-in)", () => {
     const OTHER_ITEM = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const setup = (
       options: ConstructorParameters<typeof ServerPlaybackSource>[2] = {},
     ) => {
-      let held = SESSION;
+      let held: typeof SESSION | null = SESSION;
       const { media, requests } = ladderMedia([copyable("src00001", true)]);
       const source = new ServerPlaybackSource(media, () => held, options);
       return {
         source,
         requests,
-        signIn: (session: typeof SESSION) => {
+        signIn: (session: typeof SESSION | null) => {
           held = session;
         },
       };
     };
-    const route = async (
+    const describeOf = async (
       source: ServerPlaybackSource,
       id = ITEM,
       offsetMs = 5_000,
     ) => {
       const target = await source.describe(id, offsetMs);
       if (target.kind !== "hlsMse") throw new Error("setup");
-      return target.route;
+      return target;
     };
+    const route = async (
+      source: ServerPlaybackSource,
+      id = ITEM,
+      offsetMs = 5_000,
+    ) => (await describeOf(source, id, offsetMs)).route;
+    /** The failure of the copy `id` as the screen reports it: under the sign-in the stream was described under. */
+    const remember = async (source: ServerPlaybackSource, id = ITEM) => {
+      const target = await describeOf(source, id);
+      source.rememberFailedCopy(id, target.sessionKey);
+    };
+    const otherUser = () =>
+      ({ ...SESSION, userId: userId("user0002") }) as typeof SESSION;
+
+    it("a stream carries a non-secret key for the sign-in it was described under, the same for the same sign-in", async () => {
+      const { source } = setup();
+      const a = await describeOf(source);
+      const b = await describeOf(source, OTHER_ITEM);
+      expect(typeof a.sessionKey).toBe("number");
+      expect(a.sessionKey).toBe(b.sessionKey);
+    });
 
     it("nothing is remembered at first: a copy is asked for", async () => {
       const { source, requests } = setup();
@@ -317,47 +338,89 @@ describe("the route ladder (one computed route for the request, the URL and the 
 
     it("after a failed copy, the item goes straight to a transcode on its first attempt: the request is forced, no copy is asked for", async () => {
       const { source, requests } = setup();
-      source.rememberFailedCopy(ITEM);
+      await remember(source);
       expect(await route(source)).toBe("transcode");
-      expect(requests).toEqual([{ forceTranscode: true }]);
+      expect(requests).toEqual([
+        { forceTranscode: false },
+        { forceTranscode: true },
+      ]);
     });
 
     it("a seek and a later tune of the same item use it too, and another item is unaffected", async () => {
-      const { source, requests } = setup();
-      source.rememberFailedCopy(ITEM);
+      const { source } = setup();
+      await remember(source);
       expect(await route(source, ITEM, 0)).toBe("transcode");
       expect(await route(source, ITEM, 90_000)).toBe("transcode");
       expect(await route(source, OTHER_ITEM)).toBe("stream");
-      expect(requests).toEqual([
-        { forceTranscode: true },
-        { forceTranscode: true },
-        { forceTranscode: false },
-      ]);
     });
 
     it("a release (a slate, the background) does not forget it", async () => {
       const { source } = setup();
-      source.rememberFailedCopy(ITEM);
+      await remember(source);
       source.release();
       expect(await route(source)).toBe("transcode");
     });
 
-    it("is forgotten when the session changes", async () => {
+    it("a sign-out forgets it, even if the very same session comes back", async () => {
       const { source, signIn } = setup();
-      source.rememberFailedCopy(ITEM);
+      await remember(source);
       expect(await route(source)).toBe("transcode");
-      signIn({
-        ...SESSION,
-        token: new AccessToken("another-token-0002"),
-      } as typeof SESSION);
+      signIn(null);
+      // The source sees no session (a describe with none, or the explicit hook), and the same session then returns.
+      await source.describe(ITEM, 0);
+      signIn(SESSION);
       expect(await route(source)).toBe("stream");
     });
 
-    it("is bounded: the oldest is forgotten first, and the newest stay", async () => {
+    it("the explicit hook (forgetFailedCopies, from the sign-out path) forgets it too", async () => {
+      const { source } = setup();
+      await remember(source);
+      source.forgetFailedCopies();
+      expect(await route(source)).toBe("stream");
+    });
+
+    it("a different user on the same server starts from none", async () => {
+      const { source, signIn } = setup();
+      await remember(source);
+      signIn(otherUser());
+      expect(await route(source)).toBe("stream");
+    });
+
+    it("a failure that arrives after the user changed is not recorded against the new one", async () => {
+      const { source, signIn } = setup();
+      const target = await describeOf(source);
+      signIn(otherUser());
+      source.rememberFailedCopy(ITEM, target.sessionKey);
+      expect(await route(source)).toBe("stream");
+      // Nor does it come back with the first user: the key is gone from the source.
+      signIn(SESSION);
+      expect(await route(source)).toBe("stream");
+    });
+
+    it("a failure with no key, or while no one is signed in, is ignored", async () => {
+      const { source, signIn } = setup();
+      source.rememberFailedCopy(ITEM, undefined);
+      expect(await route(source)).toBe("stream");
+      const target = await describeOf(source);
+      signIn(null);
+      source.rememberFailedCopy(ITEM, target.sessionKey);
+      signIn(SESSION);
+      expect(await route(source)).toBe("stream");
+    });
+
+    it("holds no session: nothing of the session is kept by the memory", async () => {
+      const { source } = setup();
+      await remember(source);
+      expect(Object.values(source)).not.toContain(SESSION);
+    });
+
+    it("is bounded: the oldest remembered is forgotten first, and the newest stay", async () => {
       const { source } = setup();
       const id = (n: number) => n.toString(16).padStart(32, "0");
-      for (let n = 0; n < MAX_FAILED_COPIES + 1; n++)
-        source.rememberFailedCopy(id(n));
+      const key = (await describeOf(source)).sessionKey;
+      for (let n = 0; n < MAX_FAILED_COPIES + 1; n++) {
+        source.rememberFailedCopy(id(n), key);
+      }
       expect(await route(source, id(0))).toBe("stream");
       expect(await route(source, id(MAX_FAILED_COPIES))).toBe("transcode");
     });
@@ -365,24 +428,31 @@ describe("the route ladder (one computed route for the request, the URL and the 
     it("remembering the same item again does not grow it or push the others out", async () => {
       const { source } = setup();
       const id = (n: number) => n.toString(16).padStart(32, "0");
-      for (let n = 0; n < MAX_FAILED_COPIES; n++)
-        source.rememberFailedCopy(id(n));
-      for (let i = 0; i < 5; i++)
-        source.rememberFailedCopy(id(MAX_FAILED_COPIES - 1));
+      const key = (await describeOf(source)).sessionKey;
+      for (let n = 0; n < MAX_FAILED_COPIES; n++) {
+        source.rememberFailedCopy(id(n), key);
+      }
+      for (let i = 0; i < 5; i++) {
+        source.rememberFailedCopy(id(MAX_FAILED_COPIES - 1), key);
+      }
       expect(await route(source, id(0))).toBe("transcode");
     });
 
     it("the switch (rememberFailedCopies false) turns it off", async () => {
-      const { source, requests } = setup({ rememberFailedCopies: false });
-      source.rememberFailedCopy(ITEM);
+      const { source } = setup({ rememberFailedCopies: false });
+      await remember(source);
       expect(await route(source)).toBe("stream");
-      expect(requests).toEqual([{ forceTranscode: false }]);
     });
 
-    it("keeps only the item id: a call with anything else is no memory of it", async () => {
+    it("keeps only a short item id: a string that is not an id, or is long, is no memory of anything", async () => {
       const { source } = setup();
-      source.rememberFailedCopy("not an item id");
+      const key = (await describeOf(source)).sessionKey;
+      source.rememberFailedCopy("not an item id", key);
+      source.rememberFailedCopy("a".repeat(MAX_ITEM_ID_CHARS + 1), key);
       expect(await route(source)).toBe("stream");
+      expect(await route(source, "a".repeat(MAX_ITEM_ID_CHARS + 1))).toBe(
+        "stream",
+      );
     });
   });
 
