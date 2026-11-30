@@ -40,6 +40,7 @@ import {
   ServerPlaybackSource,
   type ServerMedia,
   type ServerPlaybackOptions,
+  MAX_FAILED_COPIES,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { FallbackPolicy } from "./fallbackPolicy";
@@ -279,6 +280,109 @@ describe("the route ladder (one computed route for the request, the URL and the 
     it("an interlaced source with the ladder off is a transcode too", async () => {
       const { target } = await ask(true, { ladder: false });
       expect(target.route).toBe("transcode");
+    });
+  });
+
+  describe("a copy that failed is remembered for the item (in memory, this run, this session)", () => {
+    const OTHER_ITEM = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const setup = (
+      options: ConstructorParameters<typeof ServerPlaybackSource>[2] = {},
+    ) => {
+      let held = SESSION;
+      const { media, requests } = ladderMedia([copyable("src00001", true)]);
+      const source = new ServerPlaybackSource(media, () => held, options);
+      return {
+        source,
+        requests,
+        signIn: (session: typeof SESSION) => {
+          held = session;
+        },
+      };
+    };
+    const route = async (
+      source: ServerPlaybackSource,
+      id = ITEM,
+      offsetMs = 5_000,
+    ) => {
+      const target = await source.describe(id, offsetMs);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      return target.route;
+    };
+
+    it("nothing is remembered at first: a copy is asked for", async () => {
+      const { source, requests } = setup();
+      expect(await route(source)).toBe("stream");
+      expect(requests).toEqual([{ forceTranscode: false }]);
+    });
+
+    it("after a failed copy, the item goes straight to a transcode on its first attempt: the request is forced, no copy is asked for", async () => {
+      const { source, requests } = setup();
+      source.rememberFailedCopy(ITEM);
+      expect(await route(source)).toBe("transcode");
+      expect(requests).toEqual([{ forceTranscode: true }]);
+    });
+
+    it("a seek and a later tune of the same item use it too, and another item is unaffected", async () => {
+      const { source, requests } = setup();
+      source.rememberFailedCopy(ITEM);
+      expect(await route(source, ITEM, 0)).toBe("transcode");
+      expect(await route(source, ITEM, 90_000)).toBe("transcode");
+      expect(await route(source, OTHER_ITEM)).toBe("stream");
+      expect(requests).toEqual([
+        { forceTranscode: true },
+        { forceTranscode: true },
+        { forceTranscode: false },
+      ]);
+    });
+
+    it("a release (a slate, the background) does not forget it", async () => {
+      const { source } = setup();
+      source.rememberFailedCopy(ITEM);
+      source.release();
+      expect(await route(source)).toBe("transcode");
+    });
+
+    it("is forgotten when the session changes", async () => {
+      const { source, signIn } = setup();
+      source.rememberFailedCopy(ITEM);
+      expect(await route(source)).toBe("transcode");
+      signIn({
+        ...SESSION,
+        token: new AccessToken("another-token-0002"),
+      } as typeof SESSION);
+      expect(await route(source)).toBe("stream");
+    });
+
+    it("is bounded: the oldest is forgotten first, and the newest stay", async () => {
+      const { source } = setup();
+      const id = (n: number) => n.toString(16).padStart(32, "0");
+      for (let n = 0; n < MAX_FAILED_COPIES + 1; n++)
+        source.rememberFailedCopy(id(n));
+      expect(await route(source, id(0))).toBe("stream");
+      expect(await route(source, id(MAX_FAILED_COPIES))).toBe("transcode");
+    });
+
+    it("remembering the same item again does not grow it or push the others out", async () => {
+      const { source } = setup();
+      const id = (n: number) => n.toString(16).padStart(32, "0");
+      for (let n = 0; n < MAX_FAILED_COPIES; n++)
+        source.rememberFailedCopy(id(n));
+      for (let i = 0; i < 5; i++)
+        source.rememberFailedCopy(id(MAX_FAILED_COPIES - 1));
+      expect(await route(source, id(0))).toBe("transcode");
+    });
+
+    it("the switch (rememberFailedCopies false) turns it off", async () => {
+      const { source, requests } = setup({ rememberFailedCopies: false });
+      source.rememberFailedCopy(ITEM);
+      expect(await route(source)).toBe("stream");
+      expect(requests).toEqual([{ forceTranscode: false }]);
+    });
+
+    it("keeps only the item id: a call with anything else is no memory of it", async () => {
+      const { source } = setup();
+      source.rememberFailedCopy("not an item id");
+      expect(await route(source)).toBe("stream");
     });
   });
 
