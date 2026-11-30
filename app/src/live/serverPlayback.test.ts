@@ -43,6 +43,7 @@ import {
   MAX_FAILED_COPIES,
   MAX_ITEM_ID_CHARS,
   PREPARED_LIFETIME_MS,
+  PREPARE_LIMIT_MS,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { FallbackPolicy } from "./fallbackPolicy";
@@ -723,6 +724,155 @@ describe("the route ladder (one computed route for the request, the URL and the 
       release();
       await flush();
       expect(held.stopped).toEqual(["play-late"]);
+    });
+
+    it("in-flight look-aheads count toward the bound: three items asked before any answer lands leave at most two requests, entries and PlaySessions", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let n = 0;
+      const requested: string[] = [];
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: async (_s, item) => {
+            requested.push(item.value);
+            await gate;
+            return ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            );
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      source.prepare(THIRD_ITEM, 60_000);
+      source.prepare(ITEM, 60_000);
+      await flush();
+      expect(requested).toHaveLength(2);
+      release();
+      await flush();
+      // Two entries, two PlaySessions, none stopped; the third item asks the server as usual.
+      expect(stopped).toEqual([]);
+      const before = requested.length;
+      await describeOf(source, NEXT_ITEM);
+      expect(requested).toHaveLength(before);
+      // A tune used one and dropped the other (stopped); the item that was refused asks the server as usual.
+      expect(stopped).toEqual(["play-2"]);
+      await describeOf(source, ITEM);
+      expect(requested).toHaveLength(before + 1);
+    });
+
+    it("with one landed and one in flight, a new item makes room by dropping the landed one (stopped), not by exceeding the bound", async () => {
+      let release!: () => void;
+      let gated = false;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let n = 0;
+      const requested: string[] = [];
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: async (_s, item) => {
+            requested.push(item.value);
+            if (gated) await gate;
+            gated = true;
+            return ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            );
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      // NEXT_ITEM landed, THIRD_ITEM is in flight: asking for ITEM drops the landed one and is requested.
+      source.prepare(ITEM, 60_000);
+      await flush();
+      expect(requested).toHaveLength(3);
+      expect(stopped).toEqual(["play-1"]);
+      release();
+      await flush();
+    });
+
+    it("a look-ahead that never answers is given up after its limit: the item can be prepared again, and a late answer is stopped", async () => {
+      jest.useFakeTimers();
+      try {
+        let calls = 0;
+        const answers: Array<(v: unknown) => void> = [];
+        const { source, stopped } = rig(
+          { now: () => Date.now() },
+          {
+            playbackInfo: (_s, item) => {
+              calls += 1;
+              const mine = calls;
+              return new Promise((resolve) => {
+                answers.push(() =>
+                  resolve(
+                    ok(
+                      playbackInfo(
+                        item,
+                        playSessionId(`play-late-${mine}`),
+                        [copyable("src00001", true)],
+                        new HlsUrls(ADDRESS, item, null),
+                      ),
+                    ),
+                  ),
+                );
+              });
+            },
+          },
+        );
+        source.prepare(NEXT_ITEM, 120_000);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toBe(1);
+        // Still in flight: preparing again asks nothing.
+        source.prepare(NEXT_ITEM, 120_000);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toBe(1);
+        await jest.advanceTimersByTimeAsync(PREPARE_LIMIT_MS + 1);
+        source.prepare(NEXT_ITEM, 120_000);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toBe(2);
+        // The first answer comes at last: nobody wants it, its PlaySession is stopped.
+        answers[0](undefined);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(stopped).toEqual(["play-late-1"]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a prepared answer with no source (no stream) stops its PlaySession when it is used", async () => {
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: (_s, item) =>
+            Promise.resolve(
+              ok(
+                playbackInfo(
+                  item,
+                  playSessionId("play-empty"),
+                  [],
+                  new HlsUrls(ADDRESS, item, null),
+                ),
+              ),
+            ),
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      const target = await source.describe(NEXT_ITEM, 0);
+      expect(target).toEqual({ kind: "none", reason: "noStream" });
+      expect(stopped).toEqual(["play-empty"]);
     });
 
     it("a release before the request is made makes no request at all", async () => {

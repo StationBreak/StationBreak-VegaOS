@@ -83,6 +83,8 @@ export const MAX_FAILED_COPIES = 64;
 const WARM_NEIGHBOURS = true;
 export const MAX_PREPARED = 2;
 export const PREPARED_LIFETIME_MS = 30_000;
+/** How long one look-ahead may take before it is given up (a request that never answers must not keep its item from being asked again). */
+export const PREPARE_LIMIT_MS = 10_000;
 /** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
 export const MAX_ITEM_ID_CHARS = 64;
 
@@ -270,6 +272,11 @@ interface Programme extends PlayingProgramme {
   readonly route: PlaybackRoute;
 }
 
+/** One look-ahead request in flight: `live` is false once it was given up. */
+interface Ask {
+  live: boolean;
+}
+
 /** A target described ahead: the answer and what it is for, never a session. */
 interface Prepared {
   readonly item: string;
@@ -411,22 +418,50 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
     // A look-ahead for this item made under the other flavour is stale (the memory changed): dropped.
     this.dropPrepared((p) => p.item === item.value);
-    while (this.prepared.length >= MAX_PREPARED) {
+    // Answers already landed AND requests still in flight count toward the bound: the oldest landed one makes room; if the room is
+    // taken by requests in flight, no new one is made.
+    while (
+      this.prepared.length > 0 &&
+      this.prepared.length + this.askingAhead.size >= MAX_PREPARED
+    ) {
       const oldest = this.prepared[0];
       this.dropPrepared((p) => p === oldest);
     }
-    this.askingAhead.add(flight);
+    if (this.prepared.length + this.askingAhead.size >= MAX_PREPARED) return;
+    const ask: Ask = { live: true };
+    this.askingAhead.set(flight, ask);
     const done = (): void => {
-      this.askingAhead.delete(flight);
+      if (this.askingAhead.get(flight) === ask) this.askingAhead.delete(flight);
     };
-    this.askAhead(
-      session,
-      item,
-      key,
-      forced,
-      Math.min(lifetimeMs, PREPARED_LIFETIME_MS),
-      this.prepareEpoch,
-    ).then(done, done);
+    // The request is given up after its limit: the item is free to be asked again, and a late answer is stopped when it lands.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        ask.live = false;
+        resolve();
+      }, PREPARE_LIMIT_MS);
+    });
+    Promise.race([
+      this.askAhead(
+        session,
+        item,
+        key,
+        forced,
+        Math.min(lifetimeMs, PREPARED_LIFETIME_MS),
+        this.prepareEpoch,
+        ask,
+      ),
+      limit,
+    ]).then(
+      () => {
+        clearTimeout(timer);
+        done();
+      },
+      () => {
+        clearTimeout(timer);
+        done();
+      },
+    );
   }
 
   private prepared: Prepared[] = [];
@@ -434,7 +469,7 @@ export class ServerPlaybackSource implements PlaybackSource {
   // Bumped by every tune, release and sign-out: a look-ahead that lands after one is dropped.
   private prepareEpoch = 0;
 
-  private readonly askingAhead = new Set<string>();
+  private readonly askingAhead = new Map<string, Ask>();
 
   private async askAhead(
     session: Session,
@@ -443,6 +478,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     forced: boolean,
     lifetimeMs: number,
     epoch: number,
+    ask: Ask,
   ): Promise<void> {
     let answer: ServerResult<PlaybackInfo>;
     try {
@@ -462,12 +498,18 @@ export class ServerPlaybackSource implements PlaybackSource {
     const info = answer.value;
     const current = this.currentSession();
     if (
+      !ask.live ||
       epoch !== this.prepareEpoch ||
       current === null ||
       keyOfSession(current) !== key
     ) {
       if (info.playSessionId !== null) this.stop(session, info.playSessionId);
       return;
+    }
+    // The bound again, at landing: answers that landed meanwhile may have filled it; the oldest goes (its PlaySession stopped) first.
+    while (this.prepared.length >= MAX_PREPARED) {
+      const oldest = this.prepared[0];
+      this.dropPrepared((p) => p === oldest);
     }
     const entry: Prepared = {
       item: item.value,
@@ -647,7 +689,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       ) ??
       sources.find((s) => s.supportsTranscoding) ??
       sources[0];
-    if (source === undefined) return { kind: "none", reason: "noStream" };
+    if (source === undefined) {
+      // No stream in it: the PlaySession the answer carries (a look-ahead's too) is stopped, nothing will play it.
+      if (playSessionId !== null) this.stop(session, playSessionId);
+      return { kind: "none", reason: "noStream" };
+    }
     const carried = withChoice(
       TrackCarry.tracksFor(choices.preferences, source),
       choice !== null && choice.sourceId.value === source.id.value
