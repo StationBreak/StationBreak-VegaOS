@@ -230,6 +230,7 @@ interface RawStream {
   readonly title: string | null;
   readonly displayTitle: string | null;
   readonly isHearingImpaired: boolean;
+  readonly isInterlaced: boolean | null;
 }
 
 /**
@@ -285,6 +286,7 @@ function streamsOf(
         entry.title,
         entry.displayTitle,
         entry.isHearingImpaired,
+        video ? entry.isInterlaced : null,
       ),
     );
   }
@@ -348,6 +350,13 @@ function readStream(raw: unknown): RawStream | Wrong {
     profile,
     level: int32Number(raw["Level"]),
     bitDepth: int32Number(raw["BitDepth"]),
+    // A strict fact: only a JSON true or false; absent or anything else is unknown, and never fails the answer.
+    isInterlaced:
+      raw["IsInterlaced"] === true
+        ? true
+        : raw["IsInterlaced"] === false
+          ? false
+          : null,
     // Shown on a picker row (the title) or matched for flags (both): cleaned and capped, never kept raw.
     title: trackTitle(title),
     displayTitle: trackTitle(displayTitle),
