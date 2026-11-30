@@ -699,8 +699,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
     it("a look-ahead overtaken by a tune or a release before it answers is stopped when it lands, and kept by nobody", async () => {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
-      const { source, stopped, asked } = rig({}, {});
-      // Hold the answer: a second rig whose PlaybackInfo waits.
+      // The answer is held: a rig whose PlaybackInfo waits.
       const held = rig(
         {},
         {
@@ -724,8 +723,6 @@ describe("the route ladder (one computed route for the request, the URL and the 
       release();
       await flush();
       expect(held.stopped).toEqual(["play-late"]);
-      expect(stopped).toEqual([]);
-      expect(asked).toEqual([]);
     });
 
     it("a release before the request is made makes no request at all", async () => {

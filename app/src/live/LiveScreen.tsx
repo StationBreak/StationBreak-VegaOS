@@ -901,13 +901,13 @@ export function LiveScreen(props: LiveScreenProps) {
     if (settler.current?.choosing === true) return;
     if (gate.current?.inBackground || signingOut.current) return;
     const now = Date.now();
-    const days = refreshDays(now);
+    const dayList = refreshDays(now);
     const asked = new Set<number>();
     for (const direction of ["up", "down"] as const) {
-      const next = stepChannel(days, tuned, direction);
+      const next = stepChannel(dayList, tuned, direction);
       if (next === null || next === tuned || asked.has(next)) continue;
       asked.add(next);
-      const air = onAirAt(days, next, now);
+      const air = onAirAt(dayList, next, now);
       if (air === null || air.kind !== "program") continue;
       prepare.call(latest.current.playback, air.itemId, air.blockEndMs - now);
     }
