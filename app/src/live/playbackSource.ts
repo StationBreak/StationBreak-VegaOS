@@ -46,6 +46,11 @@ export type PlaybackTarget =
       readonly report?: ReportFacts;
       /** A text subtitle to show (#88): the source's default one, when the server sends it as a separate file. */
       readonly subtitle?: TextSubtitle;
+      /**
+       * A number for the sign-in the stream was described under (not secret, and not the session): handed back to
+       * `rememberFailedCopy`, which ignores it once that sign-in has ended. Absent for a source with no sign-in.
+       */
+      readonly sessionKey?: number;
     } & TargetRoute)
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
@@ -122,7 +127,9 @@ export interface PlaybackSource {
    * The copy of `itemId` failed on the player (a player or decode error): the source may send its next tunes and seeks straight to a
    * transcode. A hint only, never persisted; absent for a source that has no copy to fail.
    */
-  rememberFailedCopy?(itemId: string): void;
+  rememberFailedCopy?(itemId: string, sessionKey: number | undefined): void;
+  /** Forgets everything `rememberFailedCopy` kept: called when the user signs out. */
+  forgetFailedCopies?(): void;
   /** The pickers' side of the source (#88); absent for a source with no versions or tracks to choose from. */
   readonly tracks?: TrackChoosing;
 }
