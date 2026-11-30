@@ -311,7 +311,8 @@ export class ServerPlaybackSource implements PlaybackSource {
   ) {}
 
   /**
-   * The copy of `id` failed on the player (a player or decode error, never a timeout, a refusal or a server error): its next tunes
+   * The copy of `id` failed on the player (a player or decode error) or with a plain 500 (a missing file), and the fallback ran: never a
+   * timeout, a refusal, another 5xx or a network failure. Its next tunes
    * and seeks, in this run and for this sign-in, are transcodes at once. `sessionKey` is the key the stream was described under
    * (`PlaybackTarget.sessionKey`): a failure that arrives after the user changed or signed out is ignored. In memory only, keyed by
    * the item id and nothing else (a short id: a longer string is ignored), at most `MAX_FAILED_COPIES` (the oldest remembered is
