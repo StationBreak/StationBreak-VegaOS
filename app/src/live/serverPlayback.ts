@@ -69,6 +69,27 @@ const FORCE_TRANSCODE = false; // The one switch: true makes every tune a transc
 // which has no such check. `false` is the one-line revert.
 const TRANSCODE_INTERLACED = true;
 
+// A copy that failed on the player is remembered per item for this run and session, so a repeat tune goes straight to a transcode (the
+// odd channels' copies fail the same way on every tune). `false` is the one-line revert. At most `MAX_FAILED_COPIES` items; the oldest
+// is forgotten first.
+const REMEMBER_FAILED_COPIES = true;
+export const MAX_FAILED_COPIES = 64;
+/** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
+export const MAX_ITEM_ID_CHARS = 64;
+
+// A number per sign-in, for the memory above: made from the session object the holder keeps for one sign-in, held WEAKLY so the source
+// never keeps a session (its token) alive, and not secret. In the app a sign-in is a new object (the holder drops the old one at sign-out), so it is a new number; the very same object set again would keep its number, but the memory is forgotten at sign-out first.
+const sessionKeys = new WeakMap<Session, number>();
+let nextSessionKey = 1;
+function keyOfSession(session: Session): number {
+  let key = sessionKeys.get(session);
+  if (key === undefined) {
+    key = nextSessionKey++;
+    sessionKeys.set(session, key);
+  }
+  return key;
+}
+
 // Playback from the signed-in Jellyfin server: asks it for the item's playback info, builds the HLS master URL from ids
 // and the session's own address, and gives the player a `fetch` that goes through the Jellyfin client's authorised bytes
 // call. The token stays inside the client: this file never reads, holds or builds one, and the target it returns has no
@@ -113,6 +134,9 @@ export interface ServerPlaybackOptions {
   readonly ladder?: boolean;
   /** A test seam: whether a video known to be interlaced is a transcode even when the server offers the copy. Absent: `TRANSCODE_INTERLACED`. */
   readonly transcodeInterlaced?: boolean;
+
+  /** A test seam: whether a failed copy is remembered for the item. Absent: `REMEMBER_FAILED_COPIES`. */
+  readonly rememberFailedCopies?: boolean;
   /** The clock of the "valid" memory, in ms: monotonic where the runtime has one (tests pass their own). */
   readonly now?: () => number;
   /**
@@ -286,6 +310,57 @@ export class ServerPlaybackSource implements PlaybackSource {
     private readonly options: ServerPlaybackOptions = {},
   ) {}
 
+  /**
+   * The copy of `id` failed on the player (a player or decode error, never a timeout, a refusal or a server error): its next tunes
+   * and seeks, in this run and for this sign-in, are transcodes at once. `sessionKey` is the key the stream was described under
+   * (`PlaybackTarget.sessionKey`): a failure that arrives after the user changed or signed out is ignored. In memory only, keyed by
+   * the item id and nothing else (a short id: a longer string is ignored), at most `MAX_FAILED_COPIES` (the oldest remembered is
+   * forgotten first), and forgotten on a sign-out or another sign-in. The source holds no session for it, only a number.
+   */
+  rememberFailedCopy(id: string, sessionKey: number | undefined): void {
+    if (!(this.options.rememberFailedCopies ?? REMEMBER_FAILED_COPIES)) return;
+    const session = this.currentSession();
+    // None signed in: nothing is kept, and what was is forgotten.
+    if (session === null) return this.forgetFailedCopies();
+    if (sessionKey === undefined || sessionKey !== keyOfSession(session))
+      return;
+    if (id.length > MAX_ITEM_ID_CHARS) return;
+    let item: ItemId;
+    try {
+      item = itemId(id);
+    } catch {
+      return;
+    }
+    const failed = this.copiesFailedFor(session);
+    failed.delete(item.value);
+    failed.add(item.value);
+    for (const oldest of failed) {
+      if (failed.size <= MAX_FAILED_COPIES) break;
+      failed.delete(oldest);
+    }
+  }
+
+  /** Forgets every failed copy: the sign-out path calls it, and a describe or a remember that finds no session does the same. */
+  forgetFailedCopies(): void {
+    this.failedCopies = new Set<string>();
+    this.failedCopiesKey = null;
+  }
+
+  private failedCopies = new Set<string>();
+
+  // The sign-in the failed copies belong to, as a number (never the session).
+  private failedCopiesKey: number | null = null;
+
+  /** The failed copies of `session`'s sign-in: another sign-in starts from none. */
+  private copiesFailedFor(session: Session): Set<string> {
+    const key = keyOfSession(session);
+    if (this.failedCopiesKey !== key) {
+      this.failedCopies = new Set<string>();
+      this.failedCopiesKey = key;
+    }
+    return this.failedCopies;
+  }
+
   async describe(
     id: string,
     offsetMs: number,
@@ -293,7 +368,7 @@ export class ServerPlaybackSource implements PlaybackSource {
   ): Promise<PlaybackTarget> {
     // Re-encoded unless the ladder is on, and whenever the caller asks (the fallback of a tune whose copy failed).
     const ladderOn = this.options.ladder ?? !FORCE_TRANSCODE;
-    const forceTranscode = !ladderOn || options.forceTranscode === true;
+    let forceTranscode = !ladderOn || options.forceTranscode === true;
     // When this describe began, for `tune:ms` (the clock is read in release builds too; only the trace is for debug builds).
     const began = this.now();
     // Every describe overtakes the one before it, whatever it ends with: the last stream's transcode is stopped now.
@@ -301,12 +376,22 @@ export class ServerPlaybackSource implements PlaybackSource {
     const mine = ++this.epoch;
     this.programme = null;
     const session = this.currentSession();
-    if (session === null) return { kind: "none", reason: "noSession" };
+    if (session === null) {
+      this.forgetFailedCopies();
+      return { kind: "none", reason: "noSession" };
+    }
     let item: ItemId;
     try {
       item = itemId(id);
     } catch {
       return { kind: "none", reason: "noStream" };
+    }
+    // An item whose copy failed in this run, for this session, goes straight to a transcode: no copy is asked for.
+    if (
+      (this.options.rememberFailedCopies ?? REMEMBER_FAILED_COPIES) &&
+      this.copiesFailedFor(session).has(item.value)
+    ) {
+      forceTranscode = true;
     }
     // A choice ends with its item (the next programme gets the language) and with its session.
     if (
@@ -436,6 +521,9 @@ export class ServerPlaybackSource implements PlaybackSource {
     trace("tune:ms", "describe", Math.round(this.now() - began));
     return {
       kind: "hlsMse",
+      // Which sign-in this stream was described under (a number, not the session): a failure of its copy is remembered only if that
+      // sign-in is still the current one.
+      sessionKey: keyOfSession(session),
       playlistUrl,
       headers: {},
       fetch: this.fetchFor(session, info.value.itemId),
