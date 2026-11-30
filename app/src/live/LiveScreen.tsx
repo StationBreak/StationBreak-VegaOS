@@ -894,7 +894,18 @@ export function LiveScreen(props: LiveScreenProps) {
     fallback.current.take(was.token);
     // A copy that failed on the player itself (a player or decode error: the codec's word, unlike a server error, a timeout or a
     // refusal) is remembered for its item, so its next tunes and seeks go straight to a transcode.
-    if (trigger.kind === "error" && trigger.failure === "player") {
+    // A server error (a 5xx) on the copy that then ran the fallback is remembered the same way (`REMEMBER_AFTER_SERVER_ERROR`): a missing
+    // file answers 500 on a segment, and a repeat tune would only retry the copy first. No status (a network failure), a 4xx (the
+    // session's 401 and 403, a 404, 408, 429) and a landing miss are not.
+    if (
+      trigger.kind === "error" &&
+      (trigger.failure === "player" ||
+        (REMEMBER_AFTER_SERVER_ERROR &&
+          trigger.failure === "stream" &&
+          trigger.httpStatus !== undefined &&
+          trigger.httpStatus >= 500 &&
+          trigger.httpStatus <= 599))
+    ) {
       latest.current.playback.rememberFailedCopy?.(
         was.air.itemId,
         was.sessionKey,
@@ -1438,6 +1449,9 @@ const RELEASE_SETTLE_MS = 500;
 // The kill switch of the fallback's player reuse: false is a full release and a new player for the fallback, as every tune has
 // (#124 froze the platform from switching the source on one player, which only the stick can show for this).
 const REUSE_PLAYER_FOR_FALLBACK = true;
+// The kill switch of remembering a copy that failed with a server error (5xx) and then ran the fallback: false remembers only a player or
+// decode error, as before.
+const REMEMBER_AFTER_SERVER_ERROR = true;
 // The kill switch of the early release: true lets the old player go when a tune is asked (the picture ends then, under "Tuning...",
 // and its teardown and settle wait overlap the describe); false keeps it playing until the new stream is ready, as before.
 const RELEASE_AT_TUNE_ASK = true;

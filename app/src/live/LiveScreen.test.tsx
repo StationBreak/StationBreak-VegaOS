@@ -1359,17 +1359,45 @@ describe("LiveScreen", () => {
         );
       });
 
-      it("a stream failure, a server error and a landing miss say nothing about the codec: not remembered, though the fallback runs", async () => {
+      it("a stream failure with no status, a landing miss, and a 404, 408 or 429 say nothing certain: not remembered, though the fallback runs", async () => {
         for (const trigger of [
           (c: ReturnType<typeof controller>) => c.deps.onError("stream"),
-          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 500),
           (c: ReturnType<typeof controller>) => c.deps.onLandingMiss(),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 404),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 408),
+          (c: ReturnType<typeof controller>) => c.deps.onError("stream", 429),
         ]) {
           const { source, pending } = await ranFor(trigger);
           expect(pending).toHaveLength(2);
           expect(source.rememberFailedCopy).not.toHaveBeenCalled();
           act(() => mounted?.unmount());
         }
+      });
+
+      // A server error (a 5xx) on the copy, followed by the fallback: the item is broken on the server (a missing file answers 500 on a
+      // segment), so a repeat tune skips the copy. Only this signal: the same status ranges the fail-fast reports.
+      it("a 5xx on the stream that ran the fallback is remembered, once, by the item id and the sign-in key", async () => {
+        for (const status of [500, 502, 503, 599]) {
+          const { source, pending } = await ranFor((c) =>
+            c.deps.onError("stream", status),
+          );
+          expect(pending).toHaveLength(2);
+          expect(source.rememberFailedCopy).toHaveBeenCalledTimes(1);
+          expect(source.rememberFailedCopy).toHaveBeenCalledWith(
+            pending[0].id,
+            7,
+          );
+          act(() => mounted?.unmount());
+        }
+      });
+
+      it("the fallback's own 5xx does not remember again (the one fallback is taken, and a transcode has none)", async () => {
+        const { source, pending } = await ranFor((c) =>
+          c.deps.onError("stream", 500),
+        );
+        await act(async () => pending[1].answer(TRANSCODE_TARGET));
+        act(() => controller().deps.onError("stream", 500));
+        expect(source.rememberFailedCopy).toHaveBeenCalledTimes(1);
       });
 
       it("a timeout, a 401 and a 403 get no fallback and are not remembered", async () => {
