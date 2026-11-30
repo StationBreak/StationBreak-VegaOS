@@ -128,6 +128,11 @@ export interface PlaybackSource {
    * source may send its next tunes and seeks straight to a transcode. A hint only, never persisted; absent for a source that has no copy to fail.
    */
   rememberFailedCopy?(itemId: string, sessionKey: number | undefined): void;
+  /**
+   * Describes `itemId` ahead of a flip to it, for `lifetimeMs` (a look-ahead: no player, no stream); the next `describe` of that item
+   * uses it. Silent: it never fails or signs out. A hint, absent for a source with nothing to ask ahead.
+   */
+  prepare?(itemId: string, lifetimeMs: number): void;
   /** Forgets everything `rememberFailedCopy` kept: called when the user signs out. */
   forgetFailedCopies?(): void;
   /** The pickers' side of the source (#88); absent for a source with no versions or tracks to choose from. */

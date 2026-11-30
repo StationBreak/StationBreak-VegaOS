@@ -193,6 +193,7 @@ function fakePlayback() {
     ),
     release: jest.fn(),
     rememberFailedCopy: jest.fn(),
+    prepare: jest.fn(),
   };
   return { source: source as PlaybackSource & typeof source, pending };
 }
@@ -340,6 +341,83 @@ describe("LiveScreen", () => {
       });
       expect(source.release).not.toHaveBeenCalled();
       expect(controller().start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("the neighbours are described ahead once the picture plays (look-ahead)", () => {
+    const flip = () => {
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    };
+
+    it("nothing is asked ahead before the picture plays", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      expect(source.prepare).not.toHaveBeenCalled();
+      await act(async () => pending[0].answer(TARGET));
+      expect(source.prepare).not.toHaveBeenCalled();
+    });
+
+    it("when the picture plays, the next channel up and down are described ahead (one item for two channels), with the time left in their block", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(source.prepare).toHaveBeenCalledTimes(1);
+      const [id, lifetime] = source.prepare.mock.calls[0];
+      expect(id).toBe("c");
+      expect(lifetime).toBeGreaterThan(0);
+      expect(lifetime).toBeLessThanOrEqual(24 * 60 * MIN);
+    });
+
+    it("not while a flip is pending (the viewer is choosing), nor for the old player's picture after it", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      act(() => controller().deps.onPlaying());
+      expect(source.prepare).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      // The new tune is asked but not yet answered: a playing from the old player is not its picture.
+      act(() => controller().deps.onPlaying());
+      expect(source.prepare).not.toHaveBeenCalled();
+    });
+
+    it("the new channel's picture describes the new neighbours", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      flip();
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      // Channel 2 is tuned: its neighbour is channel 1 (item a), up and down alike.
+      expect(source.prepare).toHaveBeenCalledTimes(1);
+      expect(source.prepare.mock.calls[0][0]).toBe("a");
+    });
+
+    it("a neighbour that is in a slate or off air is not described", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2 });
+      await act(async () => pending[0].answer(TARGET));
+      // Channel 1 is in its slate between minute 60 and 90.
+      act(() => {
+        jest.advanceTimersByTime(51 * MIN);
+      });
+      act(() => controller().deps.onPlaying());
+      expect(source.prepare).not.toHaveBeenCalled();
+    });
+
+    it("a source with no look-ahead is no problem", async () => {
+      const { source, pending } = fakePlayback();
+      delete (source as { prepare?: unknown }).prepare;
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(() => act(() => controller().deps.onPlaying())).not.toThrow();
     });
   });
 

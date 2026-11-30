@@ -21,6 +21,11 @@ export class FlipSettler {
   /** When the key was last down or repeated, for the commit after its release. */
   private lastDownAt = 0;
 
+  /** Whether a flip is pending: the viewer has moved the channel shown and it is not tuned yet (they are choosing). */
+  get choosing(): boolean {
+    return this.pending !== null;
+  }
+
   constructor(
     private readonly timers: Timers,
     private readonly delayMs: number,

@@ -42,6 +42,8 @@ import {
   type ServerPlaybackOptions,
   MAX_FAILED_COPIES,
   MAX_ITEM_ID_CHARS,
+  PREPARED_LIFETIME_MS,
+  PREPARE_LIMIT_MS,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { FallbackPolicy } from "./fallbackPolicy";
@@ -474,6 +476,458 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(await route(source, "a".repeat(MAX_ITEM_ID_CHARS + 1))).toBe(
         "stream",
       );
+    });
+  });
+
+  describe("the neighbours' look-ahead (prepare): PlaybackInfo asked ahead, no player, no stream", () => {
+    const NEXT_ITEM = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const THIRD_ITEM = "cccccccccccccccccccccccccccccccc";
+    const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    function rig(
+      options: ConstructorParameters<typeof ServerPlaybackSource>[2] = {},
+      over: Partial<ServerMedia> = {},
+    ) {
+      const asked: { item: string; forceTranscode: boolean }[] = [];
+      let n = 0;
+      let held: typeof SESSION | null = SESSION;
+      const { media, stopped } = stubMedia({
+        playbackInfo: (_s, item, request) => {
+          asked.push({
+            item: item.value,
+            forceTranscode: request.forceTranscode,
+          });
+          return Promise.resolve(
+            ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          );
+        },
+        ...over,
+      });
+      const source = new ServerPlaybackSource(media, () => held, options);
+      return {
+        source,
+        asked,
+        stopped,
+        signIn: (session: typeof SESSION | null) => {
+          held = session;
+        },
+      };
+    }
+    const describeOf = async (
+      source: ServerPlaybackSource,
+      id = ITEM,
+      offsetMs = 5_000,
+    ) => {
+      const target = await source.describe(id, offsetMs);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      return target;
+    };
+
+    it("a prepared item is described without a second PlaybackInfo request, with the offset of the real tune", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      expect(asked).toEqual([{ item: NEXT_ITEM, forceTranscode: false }]);
+      const target = await describeOf(source, NEXT_ITEM, 123_000);
+      expect(asked).toHaveLength(1);
+      expect(target.startOffsetMs).toBe(123_000);
+      expect(target.route).toBe("stream");
+      // The stream's own URL carries the prepared PlaySession (the one the server made for the look-ahead).
+      expect(target.playlistUrl).toContain("PlaySessionId=play-1");
+    });
+
+    it("an item that was not prepared is asked for as usual", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      await describeOf(source, ITEM);
+      expect(asked.map((a) => a.item)).toEqual([NEXT_ITEM, ITEM]);
+    });
+
+    it("a tune drops every other prepared target and stops its PlaySession; the one used is not stopped", async () => {
+      const { source, stopped } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      await describeOf(source, NEXT_ITEM);
+      expect(stopped).toEqual(["play-2"]);
+    });
+
+    it("a prepared target is used once", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      await describeOf(source, NEXT_ITEM);
+      await describeOf(source, NEXT_ITEM);
+      expect(asked.map((a) => a.item)).toEqual([NEXT_ITEM, NEXT_ITEM]);
+    });
+
+    it("a release (a slate, the background, a sign-out under way) drops them and stops their PlaySessions", async () => {
+      const { source, stopped } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      source.release();
+      expect(stopped.sort()).toEqual(["play-1", "play-2"]);
+    });
+
+    it("is bounded to two targets: a third drops the oldest and stops its PlaySession", async () => {
+      const { source, asked, stopped } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      source.prepare(ITEM, 60_000);
+      await flush();
+      expect(asked).toHaveLength(3);
+      expect(stopped).toEqual(["play-1"]);
+      // The oldest is gone: asking for it asks the server again.
+      await describeOf(source, NEXT_ITEM);
+      expect(asked).toHaveLength(4);
+    });
+
+    it("preparing the same item again asks nothing more", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      expect(asked).toHaveLength(1);
+    });
+
+    it("lives about 30 s, or until its block ends if that is sooner, and is stopped when it expires unused", async () => {
+      jest.useFakeTimers();
+      try {
+        const { source, stopped } = rig({ now: () => Date.now() });
+        source.prepare(NEXT_ITEM, 120_000);
+        source.prepare(THIRD_ITEM, 10_000);
+        await jest.advanceTimersByTimeAsync(0);
+        await jest.advanceTimersByTimeAsync(10_001);
+        expect(stopped).toEqual(["play-2"]);
+        await jest.advanceTimersByTimeAsync(PREPARED_LIFETIME_MS);
+        expect(stopped.sort()).toEqual(["play-1", "play-2"]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a target whose lifetime is over is not used, even if its timer has not run", async () => {
+      jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { source, asked } = rig({ now: () => Date.now() });
+        source.prepare(NEXT_ITEM, 60_000);
+        await flush();
+        jest.setSystemTime(Date.now() + PREPARED_LIFETIME_MS + 1);
+        await describeOf(source, NEXT_ITEM);
+        expect(asked).toHaveLength(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("the failed-copy memory wins: a remembered item is prepared as a transcode, and a prepared copy is not used for it", async () => {
+      const { source, asked, stopped } = rig();
+      const first = await describeOf(source, ITEM);
+      source.rememberFailedCopy(NEXT_ITEM, first.sessionKey);
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      expect(asked.at(-1)).toEqual({ item: NEXT_ITEM, forceTranscode: true });
+      const target = await describeOf(source, NEXT_ITEM);
+      expect(target.route).toBe("transcode");
+      expect(asked.filter((a) => a.item === NEXT_ITEM)).toHaveLength(1);
+      expect(stopped).not.toContain("play-2");
+      // And the other way: prepared as a copy, then remembered: the prepared copy is dropped and the server is asked for a transcode.
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      source.rememberFailedCopy(THIRD_ITEM, target.sessionKey);
+      const again = await describeOf(source, THIRD_ITEM);
+      expect(again.route).toBe("transcode");
+      expect(asked.at(-1)).toEqual({ item: THIRD_ITEM, forceTranscode: true });
+      expect(stopped).toContain("play-3");
+    });
+
+    it("a target is used only by the sign-in it was made for: another sign-in asks again, and the old one is dropped", async () => {
+      const { source, asked, signIn } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      signIn({ ...SESSION, userId: userId("user0002") } as typeof SESSION);
+      await describeOf(source, NEXT_ITEM);
+      expect(asked).toHaveLength(2);
+    });
+
+    it("the sign-out hook (forgetFailedCopies) drops them", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      source.forgetFailedCopies();
+      await describeOf(source, NEXT_ITEM);
+      expect(asked).toHaveLength(2);
+    });
+
+    it("a look-ahead that fails is silent: nothing thrown, no sign-out, no card, nothing kept", async () => {
+      const expired = jest.fn();
+      const { source, asked } = rig(
+        { onSessionExpired: expired },
+        {
+          playbackInfo: () =>
+            Promise.resolve(
+              failure({
+                kind: "SessionExpired",
+                causes: [],
+              } as MediaServerError),
+            ),
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      expect(expired).not.toHaveBeenCalled();
+      expect(asked).toEqual([]);
+      const rejecting = rig(
+        {},
+        { playbackInfo: () => Promise.reject(new Error("synthetic")) },
+      );
+      rejecting.source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+    });
+
+    it("a look-ahead overtaken by a tune or a release before it answers is stopped when it lands, and kept by nobody", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      // The answer is held: a rig whose PlaybackInfo waits.
+      const held = rig(
+        {},
+        {
+          playbackInfo: async (_s, item) => {
+            await gate;
+            return ok(
+              playbackInfo(
+                item,
+                playSessionId("play-late"),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            );
+          },
+        },
+      );
+      held.source.prepare(NEXT_ITEM, 60_000);
+      // The request is in flight (held) when the release comes.
+      await flush();
+      held.source.release();
+      release();
+      await flush();
+      expect(held.stopped).toEqual(["play-late"]);
+    });
+
+    it("in-flight look-aheads count toward the bound: three items asked before any answer lands leave at most two requests, entries and PlaySessions", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let n = 0;
+      const requested: string[] = [];
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: async (_s, item) => {
+            requested.push(item.value);
+            await gate;
+            return ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            );
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      source.prepare(THIRD_ITEM, 60_000);
+      source.prepare(ITEM, 60_000);
+      await flush();
+      expect(requested).toHaveLength(2);
+      release();
+      await flush();
+      // Two entries, two PlaySessions, none stopped; the third item asks the server as usual.
+      expect(stopped).toEqual([]);
+      const before = requested.length;
+      await describeOf(source, NEXT_ITEM);
+      expect(requested).toHaveLength(before);
+      // A tune used one and dropped the other (stopped); the item that was refused asks the server as usual.
+      expect(stopped).toEqual(["play-2"]);
+      await describeOf(source, ITEM);
+      expect(requested).toHaveLength(before + 1);
+    });
+
+    it("with one landed and one in flight, a new item makes room by dropping the landed one (stopped), not by exceeding the bound", async () => {
+      let release!: () => void;
+      let gated = false;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let n = 0;
+      const requested: string[] = [];
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: async (_s, item) => {
+            requested.push(item.value);
+            if (gated) await gate;
+            gated = true;
+            return ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            );
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      // NEXT_ITEM landed, THIRD_ITEM is in flight: asking for ITEM drops the landed one and is requested.
+      source.prepare(ITEM, 60_000);
+      await flush();
+      expect(requested).toHaveLength(3);
+      expect(stopped).toEqual(["play-1"]);
+      release();
+      await flush();
+    });
+
+    it("a look-ahead that never answers is given up after its limit: the item can be prepared again, and a late answer is stopped", async () => {
+      jest.useFakeTimers();
+      try {
+        let calls = 0;
+        const answers: Array<(v: unknown) => void> = [];
+        const { source, stopped } = rig(
+          { now: () => Date.now() },
+          {
+            playbackInfo: (_s, item) => {
+              calls += 1;
+              const mine = calls;
+              return new Promise((resolve) => {
+                answers.push(() =>
+                  resolve(
+                    ok(
+                      playbackInfo(
+                        item,
+                        playSessionId(`play-late-${mine}`),
+                        [copyable("src00001", true)],
+                        new HlsUrls(ADDRESS, item, null),
+                      ),
+                    ),
+                  ),
+                );
+              });
+            },
+          },
+        );
+        source.prepare(NEXT_ITEM, 120_000);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toBe(1);
+        // Still in flight: preparing again asks nothing.
+        source.prepare(NEXT_ITEM, 120_000);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toBe(1);
+        await jest.advanceTimersByTimeAsync(PREPARE_LIMIT_MS + 1);
+        source.prepare(NEXT_ITEM, 120_000);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toBe(2);
+        // The first answer comes at last: nobody wants it, its PlaySession is stopped.
+        answers[0](undefined);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(stopped).toEqual(["play-late-1"]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a prepared answer with no source (no stream) stops its PlaySession when it is used", async () => {
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: (_s, item) =>
+            Promise.resolve(
+              ok(
+                playbackInfo(
+                  item,
+                  playSessionId("play-empty"),
+                  [],
+                  new HlsUrls(ADDRESS, item, null),
+                ),
+              ),
+            ),
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      const target = await source.describe(NEXT_ITEM, 0);
+      expect(target).toEqual({ kind: "none", reason: "noStream" });
+      expect(stopped).toEqual(["play-empty"]);
+    });
+
+    it("a release before the request is made makes no request at all", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      source.release();
+      await flush();
+      expect(asked).toEqual([]);
+    });
+
+    it("the switch (warmNeighbours false) asks nothing", async () => {
+      const { source, asked } = rig({ warmNeighbours: false });
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      expect(asked).toEqual([]);
+    });
+
+    it("ignores an id that is not an item id, a long one, and no session", async () => {
+      const { source, asked, signIn } = rig();
+      source.prepare("not an item id", 60_000);
+      source.prepare("a".repeat(MAX_ITEM_ID_CHARS + 1), 60_000);
+      signIn(null);
+      source.prepare(NEXT_ITEM, 60_000);
+      source.prepare(NEXT_ITEM, 0);
+      await flush();
+      expect(asked).toEqual([]);
+    });
+
+    it("holds no session: only numbers and ids", async () => {
+      const { source } = rig();
+      source.prepare(NEXT_ITEM, 60_000);
+      await flush();
+      expect(Object.values(source)).not.toContain(SESSION);
+    });
+
+    it("prints only fixed words and whole numbers", async () => {
+      const lines: string[] = [];
+      const spy = jest
+        .spyOn(console, "log")
+        .mockImplementation((l: unknown) => {
+          lines.push(String(l));
+        });
+      try {
+        const { source } = rig();
+        source.prepare(NEXT_ITEM, 60_000);
+        await flush();
+        await describeOf(source, NEXT_ITEM);
+        await describeOf(source, ITEM);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(lines.filter((l) => l.includes("tune:prepared"))).toEqual([
+        "[sb-debug] tune:prepared kind=hit",
+        "[sb-debug] tune:prepared kind=miss",
+      ]);
     });
   });
 
