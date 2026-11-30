@@ -294,9 +294,10 @@ describe("playbackInfoBody", () => {
           IsRequired: false,
         },
       ]);
-      // The others stay required.
-      for (const c of conditions.filter((c) => c.Property !== "IsInterlaced")) {
-        expect(c.IsRequired).toBe(true);
+      // Every other condition stays required; the optional ones are named here, so a later one is added to this list on purpose.
+      const optional = new Set(["IsInterlaced"]);
+      for (const c of conditions) {
+        expect(c.IsRequired).toBe(!optional.has(c.Property as string));
       }
     }
   });

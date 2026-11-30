@@ -101,7 +101,7 @@ describe("videoInterlaced", () => {
     0,
   );
 
-  it("is true only when a video stream is known to be interlaced", () => {
+  it("is true only when the video track is known to be interlaced", () => {
     expect(videoInterlaced({ streams: [video(true), audio] })).toBe(true);
   });
 
@@ -113,6 +113,16 @@ describe("videoInterlaced", () => {
   it("is false with no video stream at all", () => {
     expect(videoInterlaced({ streams: [audio] })).toBe(false);
     expect(videoInterlaced({ streams: [] })).toBe(false);
+  });
+
+  it("reads the first video track, the one the server plays: a second video track does not decide it", () => {
+    expect(
+      videoInterlaced({ streams: [video(false), video(true), audio] }),
+    ).toBe(false);
+    expect(
+      videoInterlaced({ streams: [video(true), video(false), audio] }),
+    ).toBe(true);
+    expect(videoInterlaced({ streams: [audio, video(true)] })).toBe(true);
   });
 
   it("reads only video streams: the flag on another kind of track is not the picture's", () => {

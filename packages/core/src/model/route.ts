@@ -24,11 +24,13 @@ export interface RouteInput {
   readonly interlaced: boolean;
 }
 
-/** Whether a video stream of `source` is known to be interlaced: `IsInterlaced` true on a video track; unknown is not interlaced. */
+/**
+ * Whether the video the server plays for `source` is known to be interlaced: its first video track (the server's own choice, as the
+ * stream request names no video index; an attached picture is not a video track here), and `IsInterlaced` true on it. A second video
+ * track does not decide it; unknown is not interlaced.
+ */
 export function videoInterlaced(source: Pick<MediaSource, "streams">): boolean {
-  return source.streams.some(
-    (s) => s.kind === "VIDEO" && s.isInterlaced === true,
-  );
+  return source.streams.find((s) => s.kind === "VIDEO")?.isInterlaced === true;
 }
 
 /**

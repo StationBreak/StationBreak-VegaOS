@@ -42,6 +42,7 @@ import {
   type ServerPlaybackOptions,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
+import { FallbackPolicy } from "./fallbackPolicy";
 import { MAX_PLAYLIST_BYTES, MAX_SUBTITLE_BYTES } from "./streamFetch";
 
 const ITEM = "0123456789abcdef0123456789abcdef";
@@ -253,7 +254,29 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(target.route).toBe("stream");
     });
 
-    it("an interlaced video that is a transcode already stays one, with no fallback to give", async () => {
+    it("an interlaced video that is a transcode already stays one, with no fallback to give: a failed play makes no second request and no fallback", async () => {
+      const { target, requests } = await ask(true, { ladder: true });
+      expect(target.route).toBe("transcode");
+      // The screen builds the attempt from the computed route (`target.route`), not from what the server offered or what was asked.
+      const attempt = {
+        token: 1,
+        route:
+          target.route === "stream"
+            ? ({ route: "stream", pin: target.pin } as const)
+            : ({ route: "transcode" } as const),
+      };
+      const policy = new FallbackPolicy();
+      for (const trigger of [
+        { kind: "error", failure: "player" },
+        { kind: "error", failure: "stream", httpStatus: 500 },
+        { kind: "landingMiss" },
+      ] as const) {
+        expect(policy.decide(attempt, trigger, 1)).toBeNull();
+      }
+      expect(requests).toEqual([{ forceTranscode: false }]);
+    });
+
+    it("an interlaced source with the ladder off is a transcode too", async () => {
       const { target } = await ask(true, { ladder: false });
       expect(target.route).toBe("transcode");
     });
