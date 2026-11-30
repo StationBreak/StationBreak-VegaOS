@@ -16,6 +16,7 @@ import {
 import { FlashList } from "@shopify/flash-list";
 import type { MediaServerError, Session } from "@stationbreak/core";
 import { errorText, refusalText } from "./session/errorText";
+import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices } from "./composition";
 import { SignInScreen } from "./signin";
@@ -128,14 +129,8 @@ const LiveRoute = (props: {
     () => playbackFor(run, media, holder, onSessionExpired),
     [run, media, holder, onSessionExpired],
   );
-  // A sign-out ends what the source remembers of failed copies (the holder's notice; a source with none has no such hook).
-  useEffect(
-    () =>
-      holder.subscribe((session) => {
-        if (session === null) playback.forgetFailedCopies?.();
-      }),
-    [holder, playback],
-  );
+  // A sign-out ends what the source remembers of failed copies (the holder's notice).
+  useForgetCopiesOnSignOut(holder, playback);
   // Playback reporting (ADR-0018) for the signed-in server's lineup only; made once per live screen and closed by it.
   const reporter = useMemo(() => {
     const session = holder.current();

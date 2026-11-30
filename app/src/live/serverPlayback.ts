@@ -78,7 +78,7 @@ export const MAX_FAILED_COPIES = 64;
 export const MAX_ITEM_ID_CHARS = 64;
 
 // A number per sign-in, for the memory above: made from the session object the holder keeps for one sign-in, held WEAKLY so the source
-// never keeps a session (its token) alive, and not secret. A sign-in is a new object, so it is a new number.
+// never keeps a session (its token) alive, and not secret. In the app a sign-in is a new object (the holder drops the old one at sign-out), so it is a new number; the very same object set again would keep its number, but the memory is forgotten at sign-out first.
 const sessionKeys = new WeakMap<Session, number>();
 let nextSessionKey = 1;
 function keyOfSession(session: Session): number {

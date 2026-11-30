@@ -282,6 +282,27 @@ describe("the route ladder (one computed route for the request, the URL and the 
       const { target } = await ask(true, { ladder: false });
       expect(target.route).toBe("transcode");
     });
+
+    // How the two combine: a remembered failed copy forces the REQUEST (the server is asked for a transcode at once), the interlaced
+    // backstop is applied to the answer by `routeOf`; whichever applies, the one `routeOf` result is the route, the URL and the report.
+    it("a remembered item that is also interlaced asks for the transcode at once (forced request) and is a transcode; an interlaced one that is not remembered asks as usual and is made a transcode by the route", async () => {
+      const { media, requests } = ladderMedia([withVideo(true)] as never);
+      const source = new ServerPlaybackSource(media, () => SESSION, {});
+      const first = await source.describe(ITEM, 0);
+      if (first.kind !== "hlsMse") throw new Error("setup");
+      expect(first.route).toBe("transcode");
+      expect(requests).toEqual([{ forceTranscode: false }]);
+      source.rememberFailedCopy(ITEM, first.sessionKey);
+      const again = await source.describe(ITEM, 0);
+      if (again.kind !== "hlsMse") throw new Error("setup");
+      expect(again.route).toBe("transcode");
+      expect(requests).toEqual([
+        { forceTranscode: false },
+        { forceTranscode: true },
+      ]);
+      expect(copyParam(again.playlistUrl)).toBe("false");
+      expect(again.report?.playMethod).toBe("Transcode");
+    });
   });
 
   describe("a copy that failed is remembered for the item (in memory, this run, this sign-in)", () => {
