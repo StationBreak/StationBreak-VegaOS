@@ -57,6 +57,8 @@ import {
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
+  HOLD_EARLY_FLIPS,
+  MAX_HELD_FLIPS,
   PREPARE_DAYS_DELAY_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
@@ -131,6 +133,8 @@ export interface LiveScreenProps {
   readonly testStream?: boolean;
   /** A test seam for `NOW_BANNER_AT_BLOCK_START`: absent, the constant. */
   readonly nowBannerAtBlockStart?: boolean;
+  /** A test seam for `HOLD_EARLY_FLIPS`: absent, the constant. */
+  readonly holdEarlyFlips?: boolean;
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
   /**
@@ -254,6 +258,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const lookAheadRef = useRef<() => void>(() => undefined);
   // The direction of the last flip press: the neighbour that way has its bytes kept ahead (Fire's `noteFlip`: down until a flip).
   const lastFlip = useRef<"up" | "down">("down");
+  // Flips pressed before the screen has a channel (the last channel is still being read), applied once it has one (`HOLD_EARLY_FLIPS`).
+  const earlyFlips = useRef<Array<"up" | "down">>([]);
   // Carries out the tune's one fallback when the policy allows it; false when there is none to make.
   const fallbackRef = useRef<(trigger: FallbackTrigger) => boolean>(
     () => false,
@@ -442,6 +448,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // app goes to the background, when a sign-out begins and when the screen goes; each adds only what is its own.
   const dropTune = useCallback(() => {
     tuneToken.current++;
+    earlyFlips.current = [];
     if (blockTimer.current !== null) clearTimeout(blockTimer.current);
     blockTimer.current = null;
     settler.current?.cancel();
@@ -696,8 +703,9 @@ export function LiveScreen(props: LiveScreenProps) {
         if (!quiet) showBanner(air);
         return;
       }
-      // Any tune ends a number being typed (this one may be its own).
+      // Any tune ends a number being typed (this one may be its own), and the flips queued before the screen's first tune.
       clearEntry();
+      earlyFlips.current = [];
       // A viewer's change from the channel that is playing to another (a flip, a number, the guide), as against a restart of
       // the same channel (the block ending, going live, the retry): only that lets the old player go at the ask.
       const channelChange =
@@ -715,6 +723,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // A new tune: a seek that had not landed is over (#87).
       pendingSeek.current = null;
       setChannel(number);
+      // The key handler reads the channel from here, not from state: a press between this tune and React's commit is a normal press.
+      latest.current = { ...latest.current, channel: number };
       history.current.moveTo(number);
       remember(number);
       setTransportLine("");
@@ -910,6 +920,43 @@ export function LiveScreen(props: LiveScreenProps) {
     );
   }
 
+  // The screen's opening tune is under way: the flips pressed before it (the queue) are applied now, in order, as one flip from `first`
+  // (the settle starts now). Only that tune calls this, with the queue it took: any other tune, the guide opening, the app leaving
+  // for the background and the screen's teardown empty the queue instead, so a stale press is never applied relative to some other channel.
+  const flushEarlyFlips = useCallback(
+    (first: number, presses: readonly ("up" | "down")[]) => {
+      if (presses.length === 0) return;
+      const now = Date.now();
+      const current = refreshDaysRef.current(now);
+      // A flip key still down when the tune starts is a held key (its last press is the one down): the settler waits for its release
+      // and the held key's grid starts, as for a press made after the first tune.
+      const downKey =
+        keyDown.current === null
+          ? null
+          : pictureKeyOf(keyDown.current, debugBuild);
+      const heldKey = downKey === "flipUp" || downKey === "flipDown";
+      let shown: number | null = null;
+      presses.forEach((direction, i) => {
+        const downAt = heldKey && i === presses.length - 1 ? now : undefined;
+        shown =
+          settler.current?.press(current, first, direction, downAt) ?? shown;
+      });
+      if (heldKey) {
+        heldFlip.current.press(now);
+        hold.current = { downs: 1, steps: 0, otherReleases: 0 };
+      }
+      // The look-ahead keeps the neighbour in the direction of the last flip (as for a press made after the first tune).
+      lastFlip.current = presses[presses.length - 1];
+      // Debug builds only: how many held flips were applied (a whole number).
+      trace("flip:early", undefined, presses.length);
+      if (shown !== null) {
+        const air = onAirAt(current, shown, now);
+        if (air !== null) showBanner(air);
+      }
+    },
+    [showBanner, debugBuild],
+  );
+
   // Feeds the app's background and foreground changes to the gate. It runs before the screen's first tune (below), so a
   // screen that opens while the app is already in the background enters the gate first and tunes nothing.
   // The gate is made during render, so it is there by the time effects run.
@@ -923,9 +970,20 @@ export function LiveScreen(props: LiveScreenProps) {
   // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
   const openChannel = useCallback(() => {
     const wanted = props.startChannel ?? null;
+    // Any tune made after this point (a guide pick, a typed number, a flip, the app leaving) moves the token: the opening tune then
+    // finds something already tuned and does not replace it.
+    const openedAt = tuneToken.current;
     const open = (first: number | null) => {
+      // The queue goes with this tune (any other tune empties it): it is applied from `first`, once the tune has started. It is taken
+      // first because it must be emptied whatever happens next.
+      const queued = earlyFlips.current;
+      earlyFlips.current = [];
+      if (tuneToken.current !== openedAt) return;
       if (first !== null) {
         tune(first);
+        // Only when the tune started (it does not in the background, while signing out, or for a channel with nothing on air): a press
+        // made in the background, before the screen could tune, is dropped with the queue.
+        if (tuneToken.current !== openedAt) flushEarlyFlips(first, queued);
       } else {
         setStatus({ kind: "card", text: CARD_TEXT.noChannels });
       }
@@ -972,7 +1030,7 @@ export function LiveScreen(props: LiveScreenProps) {
     });
     // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tune]);
+  }, [tune, flushEarlyFlips]);
 
   // Once the picture plays, and only if the viewer is not choosing: the next channel up and down are described ahead, with the time left in
   // their block (the source keeps them a short while for a flip). Nothing is asked in the background, while signing out, or for a
@@ -1377,8 +1435,17 @@ export function LiveScreen(props: LiveScreenProps) {
       const { channel: tuned } = latest.current;
       if (key === "flipUp" || key === "flipDown") {
         if (tuned === null) {
-          // Debug builds only: a flip with no channel tuned yet.
-          trace("flip:press", "notuned");
+          // Kept for the first channel, as the Fire keeps a press made before its first sitting has a channel; a key held down adds
+          // one press, not one per repeat.
+          // (A release that never came makes the next press of that key look like a repeat, and it is not kept: the same limit as
+          // a held key's pacing elsewhere.)
+          const keep =
+            (props.holdEarlyFlips ?? HOLD_EARLY_FLIPS) &&
+            !repeat &&
+            earlyFlips.current.length < MAX_HELD_FLIPS;
+          if (keep) earlyFlips.current.push(key === "flipUp" ? "up" : "down");
+          // Debug builds only: a flip with no channel tuned yet, kept for it or not.
+          trace("flip:press", keep ? "held" : "notuned");
           return;
         }
         // A new press starts the held key's grid; a repeat steps only when the grid says it is due (Fire's HeldFlip), else it
@@ -1447,6 +1514,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
       trace("guide:open", "requested");
       setBanner(null);
+      earlyFlips.current = [];
       setGuideOpen(true);
       return true;
     });
