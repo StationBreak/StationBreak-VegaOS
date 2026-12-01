@@ -81,6 +81,16 @@ export class LiveTransport {
     return [{ kind: "pause" }];
   }
 
+  /** Play: carries on from the paused place; nothing when the picture is playing (the Fire's `TransportOp.Play`). */
+  play(nowMs: number, playerMs: number | null): TransportAction[] {
+    return this.pausedNow ? this.toggle(nowMs, playerMs) : [];
+  }
+
+  /** Pause: holds the picture; nothing when it is already paused (the Fire's `TransportOp.Pause`). */
+  pause(nowMs: number, playerMs: number | null): TransportAction[] {
+    return this.pausedNow ? [] : this.toggle(nowMs, playerMs);
+  }
+
   /** A Back or Ahead press (`repeat` for a held key's repeat). Ahead while live and playing does nothing. */
   stepKey(
     direction: SeekDirection,

@@ -30,6 +30,7 @@ import {
   detailsOf,
   formatClock,
   GUIDE_CLOCK,
+  GUIDE_PLAYING_MARKER,
   keyOf,
 } from "./guideDetails";
 import {
@@ -85,6 +86,8 @@ export interface GuideProps {
   readonly hours?: number;
   /** A test seam for what OK does on a cell (see `GUIDE_SELECT_LIKE_FIRE`): absent, the constant. */
   readonly selectLikeFire?: boolean;
+  /** A test seam for `GUIDE_PLAYING_MARKER`: absent, the constant. */
+  readonly playingMarker?: boolean;
   /** A test seam for `GUIDE_CLOCK`: absent, the constant. */
   readonly showClock?: boolean;
   readonly onTune: (channelNumber: number) => void;
@@ -446,7 +449,13 @@ export function Guide(props: GuideProps) {
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
   const details =
     focusedRow !== undefined && focusedCell !== undefined
-      ? detailsOf(focusedRow, focusedCell, nowMs)
+      ? detailsOf(
+          focusedRow,
+          focusedCell,
+          nowMs,
+          (props.playingMarker ?? GUIDE_PLAYING_MARKER) &&
+            props.currentChannel === focusedRow.channelNumber,
+        )
       : null;
 
   const rows = model.rows.slice(state.firstRow, state.firstRow + VISIBLE_ROWS);
@@ -557,6 +566,7 @@ export function Guide(props: GuideProps) {
                 </Text>
               )}
               <Text
+                numberOfLines={1}
                 style={{
                   fontSize: s(36),
                   color: COLOURS.dim,
