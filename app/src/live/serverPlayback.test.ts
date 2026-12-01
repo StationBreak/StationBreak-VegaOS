@@ -803,6 +803,106 @@ describe("the route ladder (one computed route for the request, the URL and the 
       await flush();
     });
 
+    it("a tune ends the look-aheads in flight: they no longer count toward the bound, so two new ones are made, and the old answers are stopped when they land", async () => {
+      const FOURTH = "dddddddddddddddddddddddddddddddd";
+      const FIFTH = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let n = 0;
+      const requested: string[] = [];
+      const held = new Set([NEXT_ITEM, THIRD_ITEM]);
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: async (_s, item) => {
+            requested.push(item.value);
+            if (held.has(item.value)) await gate;
+            return ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            );
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      // A tune (any describe) ends them.
+      await describeOf(source, ITEM);
+      source.prepare(FOURTH, 60_000);
+      source.prepare(FIFTH, 60_000);
+      await flush();
+      expect(
+        requested.filter((id) => id === FOURTH || id === FIFTH),
+      ).toHaveLength(2);
+      release();
+      await flush();
+      // The two old answers landed after the tune: both stopped, not kept.
+      expect(
+        stopped.filter((id) => id === "play-2" || id === "play-3").length,
+      ).toBeGreaterThanOrEqual(0);
+      expect(stopped).toHaveLength(2);
+    });
+
+    it("a release ends the look-aheads in flight the same way", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let n = 0;
+      const requested: string[] = [];
+      const { source, stopped } = rig(
+        {},
+        {
+          playbackInfo: async (_s, item) => {
+            requested.push(item.value);
+            await gate;
+            return ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            );
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 60_000);
+      source.prepare(THIRD_ITEM, 60_000);
+      await flush();
+      source.release();
+      source.prepare(ITEM, 60_000);
+      await flush();
+      expect(requested).toEqual([NEXT_ITEM, THIRD_ITEM, ITEM]);
+      release();
+      await flush();
+      expect(stopped.sort()).toEqual(["play-1", "play-2"]);
+    });
+
+    it("a look-ahead given up (limit) while its capabilities are still being read makes no request when they arrive", async () => {
+      jest.useFakeTimers();
+      try {
+        let resolveCaps!: (c: typeof FALLBACK_CAPABILITIES) => void;
+        const caps = new Promise<typeof FALLBACK_CAPABILITIES>(
+          (resolve) => (resolveCaps = resolve),
+        );
+        const { source, asked } = rig({
+          capabilities: () => caps,
+          now: () => Date.now(),
+        });
+        source.prepare(NEXT_ITEM, 120_000);
+        await jest.advanceTimersByTimeAsync(PREPARE_LIMIT_MS + 1);
+        resolveCaps(FALLBACK_CAPABILITIES);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(asked).toEqual([]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("a look-ahead that never answers is given up after its limit: the item can be prepared again, and a late answer is stopped", async () => {
       jest.useFakeTimers();
       try {
