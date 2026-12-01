@@ -671,66 +671,24 @@ export class ServerPlaybackSource implements PlaybackSource {
       if (playSessionId !== null) this.stop(session, playSessionId);
       return { kind: "none", reason: "noStream" };
     }
-    // The remembered version, while the item still offers it (silently the server's default otherwise).
-    // The version the viewer chose for this programme comes first, then the remembered one.
-    const choice = this.chosen;
-    const remembered = TrackCarry.version(choices.version, sources);
-    const source =
-      // The version that just failed, while the item still offers it (the fallback plays the same one).
-      sources.find(
-        (s) =>
-          options.sourceId !== undefined && s.id.value === options.sourceId,
-      ) ??
-      sources.find(
-        (s) => choice !== null && s.id.value === choice.sourceId.value,
-      ) ??
-      sources.find(
-        (s) => remembered !== null && s.id.value === remembered.value,
-      ) ??
-      sources.find((s) => s.supportsTranscoding) ??
-      sources[0];
-    if (source === undefined) {
+    const plan = this.planStream(
+      session,
+      info.value,
+      capabilities,
+      choices,
+      forceTranscode,
+      options.sourceId,
+      this.chosen,
+    );
+    if (plan === null) {
       // No stream in it: the PlaySession the answer carries (a look-ahead's too) is stopped, nothing will play it.
       if (playSessionId !== null) this.stop(session, playSessionId);
       return { kind: "none", reason: "noStream" };
     }
-    const carried = withChoice(
-      TrackCarry.tracksFor(choices.preferences, source),
-      choice !== null && choice.sourceId.value === source.id.value
-        ? choice
-        : null,
-      source,
-    );
+    const { source, carried, shown, route, playlistUrl } = plan;
     if (playSessionId !== null) {
       this.lastEncoding = { session, playSession: playSessionId };
     }
-    const urls = new HlsUrls(session.address, info.value.itemId, playSessionId);
-    const shown = subtitleFor(
-      urls,
-      source,
-      carried.tracks.subtitles,
-      carried.subtitleChosen,
-    );
-    // ONE computed route for the request above, the URL, the report and the pickers' label.
-    const route = routeOf(source, {
-      burnedIn: shown.burnIn !== undefined,
-      forceTranscode,
-      interlaced:
-        (this.options.transcodeInterlaced ?? TRANSCODE_INTERLACED) &&
-        videoInterlaced(source),
-    });
-    const playlistUrl = urls.hls(
-      source,
-      carried.tracks.audioIndex,
-      shown.burnIn ?? null,
-      capabilities,
-      route === "transcode",
-      {
-        // Fragmented MP4 is the container measured to play through the media source (see hlsUrls.ts); the server serves it
-        // (measured, Jellyfin 12.4).
-        fragmentedMp4: true,
-      },
-    );
     // Debug builds only: the route that runs.
     trace("play:route", route);
     // Debug builds only: the limits the stream was asked for (whole numbers of six named parameters; nothing else of the URL).
@@ -773,6 +731,83 @@ export class ServerPlaybackSource implements PlaybackSource {
         runtime: source.runtime === null ? null : Number(source.runtime),
       },
     };
+  }
+
+  /**
+   * What a stream would be for `info` (no side effects, so a look-ahead can ask the same question a tune does): the version (the
+   * failed one pinned by `sourceId`, then the viewer's choice for this programme, then the remembered one, then a transcodable one),
+   * the carried tracks, the subtitle, THE route (one `routeOf` result, for the request, the URL, the report and the pickers' label)
+   * and the playlist URL. Null when the answer offers no source.
+   */
+  private planStream(
+    session: Session,
+    info: PlaybackInfo,
+    capabilities: DeviceCapabilities,
+    choices: {
+      readonly preferences: TrackPreferences;
+      readonly version: MediaSourceId | null;
+    },
+    forceTranscode: boolean,
+    sourceId: string | undefined,
+    choice: ProgrammeChoice | null,
+  ): {
+    readonly source: MediaSource;
+    readonly carried: ReturnType<typeof withChoice>;
+    readonly shown: ReturnType<typeof subtitleFor>;
+    readonly route: PlaybackRoute;
+    readonly playlistUrl: string;
+  } | null {
+    const { sources, playSessionId } = info;
+    // The remembered version, while the item still offers it (silently the server's default otherwise).
+    // The version the viewer chose for this programme comes first, then the remembered one.
+    const remembered = TrackCarry.version(choices.version, sources);
+    const source =
+      // The version that just failed, while the item still offers it (the fallback plays the same one).
+      sources.find((s) => sourceId !== undefined && s.id.value === sourceId) ??
+      sources.find(
+        (s) => choice !== null && s.id.value === choice.sourceId.value,
+      ) ??
+      sources.find(
+        (s) => remembered !== null && s.id.value === remembered.value,
+      ) ??
+      sources.find((s) => s.supportsTranscoding) ??
+      sources[0];
+    if (source === undefined) return null;
+    const carried = withChoice(
+      TrackCarry.tracksFor(choices.preferences, source),
+      choice !== null && choice.sourceId.value === source.id.value
+        ? choice
+        : null,
+      source,
+    );
+    const urls = new HlsUrls(session.address, info.itemId, playSessionId);
+    const shown = subtitleFor(
+      urls,
+      source,
+      carried.tracks.subtitles,
+      carried.subtitleChosen,
+    );
+    // ONE computed route for the request, the URL, the report and the pickers' label.
+    const route = routeOf(source, {
+      burnedIn: shown.burnIn !== undefined,
+      forceTranscode,
+      interlaced:
+        (this.options.transcodeInterlaced ?? TRANSCODE_INTERLACED) &&
+        videoInterlaced(source),
+    });
+    const playlistUrl = urls.hls(
+      source,
+      carried.tracks.audioIndex,
+      shown.burnIn ?? null,
+      capabilities,
+      route === "transcode",
+      {
+        // Fragmented MP4 is the container measured to play through the media source (see hlsUrls.ts); the server serves it
+        // (measured, Jellyfin 12.4).
+        fragmentedMp4: true,
+      },
+    );
+    return { source, carried, shown, route, playlistUrl };
   }
 
   /** The carried preferences and the item's remembered version for `session`'s user; none when there is no store or it fails. */

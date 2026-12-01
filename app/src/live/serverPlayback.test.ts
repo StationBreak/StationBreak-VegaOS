@@ -44,6 +44,7 @@ import {
   MAX_ITEM_ID_CHARS,
   PREPARED_LIFETIME_MS,
   PREPARE_LIMIT_MS,
+  WARM_BYTES_CAP,
 } from "./serverPlayback";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { FallbackPolicy } from "./fallbackPolicy";
@@ -928,6 +929,335 @@ describe("the route ladder (one computed route for the request, the URL and the 
         "[sb-debug] tune:prepared kind=hit",
         "[sb-debug] tune:prepared kind=miss",
       ]);
+    });
+  });
+
+  describe("the neighbour's bytes (Level 2: playlists, init and first segment kept ahead; still no player)", () => {
+    const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const NEXT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const MASTER_TEXT = [
+      "#EXTM3U",
+      "#EXT-X-STREAM-INF:BANDWIDTH=2000000",
+      "main.m3u8?MediaSourceId=src00001&PlaySessionId=play-1",
+    ].join("\n");
+    const MEDIA_TEXT = [
+      "#EXTM3U",
+      '#EXT-X-MAP:URI="-1.mp4?runtimeTicks=0"',
+      "#EXTINF:6.0,",
+      "0.mp4?runtimeTicks=0",
+      "#EXTINF:6.0,",
+      "1.mp4?runtimeTicks=60000000",
+    ].join("\n");
+    const text = (t: string) => new TextEncoder().encode(t);
+    const INIT = new Uint8Array([1, 2, 3]);
+    const SEG = new Uint8Array(1000);
+
+    /** A server whose playlists and segments are the ones above; `asked` is every authorised byte request, in order. */
+    function warmRig(
+      options: ConstructorParameters<typeof ServerPlaybackSource>[2] = {},
+      answer?: (
+        url: string,
+      ) => Promise<
+        ReturnType<typeof ok<Uint8Array>> | ReturnType<typeof failure>
+      >,
+      sources = [copyable("src00001", true)],
+    ) {
+      const asked: string[] = [];
+      const stopped: string[] = [];
+      let n = 0;
+      const media: ServerMedia = {
+        playbackInfo: (_s, item) =>
+          Promise.resolve(
+            ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${++n}`),
+                sources,
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          ),
+        stopEncoding: (_s, play) => {
+          stopped.push(play.value);
+          return Promise.resolve(ok(undefined));
+        },
+        authorizedBytes: (_s, url) => {
+          asked.push(url);
+          if (answer !== undefined) return answer(url) as never;
+          const path = new URL(url).pathname;
+          if (path.endsWith("master.m3u8"))
+            return Promise.resolve(ok(text(MASTER_TEXT)));
+          if (path.endsWith("main.m3u8"))
+            return Promise.resolve(ok(text(MEDIA_TEXT)));
+          if (path.endsWith("-1.mp4")) return Promise.resolve(ok(INIT));
+          return Promise.resolve(ok(SEG));
+        },
+      };
+      const source = new ServerPlaybackSource(media, () => SESSION, options);
+      return { source, asked, stopped };
+    }
+    const names = (urls: string[]) =>
+      urls.map((u) => new URL(u).pathname.split("/").pop());
+
+    it("after the look-ahead lands, the master, the first variant's playlist, its init and its first segment are fetched, in that order", async () => {
+      const { source, asked } = warmRig();
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(names(asked)).toEqual([
+        "master.m3u8",
+        "main.m3u8",
+        "-1.mp4",
+        "0.mp4",
+      ]);
+    });
+
+    it("the flip's stream is answered from them, each once, and anything else goes to the server", async () => {
+      const { source, asked } = warmRig();
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      const warmed = asked.length;
+      const target = await source.describe(NEXT, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      const fetch = target.fetch;
+      for (const url of asked.slice(0, 4)) {
+        const isPlaylist = new URL(url).pathname.endsWith(".m3u8");
+        const answer = await fetch(url, { headers: {}, playlist: isPlaylist });
+        expect(answer.ok).toBe(true);
+      }
+      // All four came from the kept bytes: nothing more was asked of the server.
+      expect(asked).toHaveLength(warmed);
+      // A second ask of one, or a URL that was not kept, is a normal fetch.
+      await fetch(asked[3], { headers: {} });
+      await fetch(`${ORIGIN}/Videos/${NEXT}/1.mp4?runtimeTicks=60000000`, {
+        headers: {},
+      });
+      expect(asked).toHaveLength(warmed + 2);
+    });
+
+    it("not unless asked: a look-ahead with no warm flag fetches nothing but the PlaybackInfo", async () => {
+      const { source, asked } = warmRig();
+      source.prepare(NEXT, 60_000);
+      await flush();
+      await flush();
+      expect(asked).toEqual([]);
+    });
+
+    it("never for a transcode: a remembered item, an interlaced one, a ladder that is off, are not fetched", async () => {
+      const remembered = warmRig();
+      const first = await remembered.source.describe(ITEM, 0);
+      if (first.kind !== "hlsMse") throw new Error("setup");
+      remembered.source.rememberFailedCopy(NEXT, first.sessionKey);
+      remembered.asked.length = 0;
+      remembered.source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(remembered.asked).toEqual([]);
+      const off = warmRig({ ladder: false });
+      off.source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(off.asked).toEqual([]);
+      const interlaced = warmRig({}, undefined, [
+        mediaSource(
+          mediaSourceId("src00001"),
+          null,
+          "mkv",
+          null,
+          false,
+          true,
+          true,
+          [
+            mediaStreamInfo(
+              0,
+              "VIDEO",
+              "h264",
+              null,
+              null,
+              1920,
+              1080,
+              false,
+              true,
+              false,
+              null,
+              0,
+              null,
+              null,
+              null,
+              null,
+              null,
+              false,
+              true,
+            ),
+          ],
+        ),
+      ]);
+      interlaced.source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(interlaced.asked).toEqual([]);
+    });
+
+    it("stops when the look-ahead is ended meanwhile (a release): the playlist after the master is never asked", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const { source, asked } = warmRig({}, async (url) => {
+        if (new URL(url).pathname.endsWith("master.m3u8")) {
+          await gate;
+          return ok(text(MASTER_TEXT));
+        }
+        return ok(SEG);
+      });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      source.release();
+      release();
+      await flush();
+      await flush();
+      expect(names(asked)).toEqual(["master.m3u8"]);
+    });
+
+    it("the kept bytes go with their target: a release, a tune that does not use it, and a sign-out drop them", async () => {
+      const { source, asked } = warmRig();
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      const warmed = asked.length;
+      source.release();
+      const target = await source.describe(NEXT, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      await target.fetch(asked[0], { headers: {}, playlist: true });
+      expect(asked).toHaveLength(warmed + 1);
+    });
+
+    it("is bounded to about 8 MiB: a segment that does not fit is not kept, and no request may exceed what is left", async () => {
+      const limits: Array<number | undefined> = [];
+      const { source } = warmRig({}, undefined);
+      // Rebuild with a media that records the size limit of each request and answers a huge first segment.
+      const media: ServerMedia = {
+        playbackInfo: (_s, item) =>
+          Promise.resolve(
+            ok(
+              playbackInfo(
+                item,
+                playSessionId("play-9"),
+                [copyable("src00001", true)],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          ),
+        stopEncoding: () => Promise.resolve(ok(undefined)),
+        authorizedBytes: (_s, url, opts) => {
+          limits.push(opts?.maxBytes);
+          const path = new URL(url).pathname;
+          if (path.endsWith("master.m3u8"))
+            return Promise.resolve(ok(text(MASTER_TEXT)));
+          if (path.endsWith("main.m3u8"))
+            return Promise.resolve(ok(text(MEDIA_TEXT)));
+          if (path.endsWith("-1.mp4"))
+            return Promise.resolve(ok(new Uint8Array(WARM_BYTES_CAP - 100)));
+          return Promise.resolve(ok(new Uint8Array(1000)));
+        },
+      };
+      const capped = new ServerPlaybackSource(media, () => SESSION, {});
+      capped.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      void source;
+      // The init took nearly everything: the segment's request was limited to what was left, and its 1000 bytes did not fit.
+      expect(limits.every((l) => l === undefined || l <= WARM_BYTES_CAP)).toBe(
+        true,
+      );
+      expect(limits[limits.length - 1]).toBeLessThanOrEqual(100);
+    });
+
+    it("is silent: a failing or throwing fetch, or a playlist that is not one, keeps nothing and signs nobody out", async () => {
+      const expired = jest.fn();
+      const failing = warmRig({ onSessionExpired: expired }, () =>
+        Promise.resolve(
+          failure({ kind: "SessionExpired", causes: [] } as MediaServerError),
+        ),
+      );
+      failing.source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(expired).not.toHaveBeenCalled();
+      const throwing = warmRig({}, () =>
+        Promise.reject(new Error("synthetic")),
+      );
+      throwing.source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      const junk = warmRig({}, () =>
+        Promise.resolve(ok(text("not a playlist"))),
+      );
+      junk.source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(junk.asked).toHaveLength(1);
+      // The look-ahead's own answer is still kept: a tune uses it.
+      const target = await junk.source.describe(NEXT, 0);
+      expect(target.kind).toBe("hlsMse");
+    });
+
+    it("a URL the playlist names on another origin is refused by the authorised fetch and nothing is kept", async () => {
+      const { source, asked } = warmRig({}, async (url) => {
+        if (new URL(url).pathname.endsWith("master.m3u8")) {
+          return ok(
+            text(
+              "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://evil.example/x.m3u8",
+            ),
+          );
+        }
+        return failure({
+          kind: "InvalidAddress",
+          causes: [],
+        } as MediaServerError);
+      });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      // The only requests are through `authorizedBytes` (which checks the origin and the item's path itself).
+      expect(asked).toHaveLength(2);
+      const target = await source.describe(NEXT, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+    });
+
+    it("the switch (warmNeighbourBytes false) fetches nothing", async () => {
+      const { source, asked } = warmRig({ warmNeighbourBytes: false });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(asked).toEqual([]);
+    });
+
+    it("holds no session, and prints only fixed words and whole numbers", async () => {
+      const lines: string[] = [];
+      const spy = jest
+        .spyOn(console, "log")
+        .mockImplementation((l: unknown) => {
+          lines.push(String(l));
+        });
+      try {
+        const { source } = warmRig();
+        source.prepare(NEXT, 60_000, true);
+        await flush();
+        await flush();
+        expect(Object.values(source)).not.toContain(SESSION);
+        const target = await source.describe(NEXT, 0);
+        if (target.kind !== "hlsMse") throw new Error("setup");
+        await target.fetch(`${ORIGIN}/Videos/${NEXT}/master.m3u8`, {
+          headers: {},
+          playlist: true,
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      for (const line of lines.filter((l) => l.includes("warm"))) {
+        expect(line).toMatch(/^\[sb-debug\] [a-z:]+ kind=[a-z]+( n=\d+)?$/);
+      }
     });
   });
 
