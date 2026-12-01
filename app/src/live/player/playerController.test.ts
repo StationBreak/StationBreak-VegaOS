@@ -2071,4 +2071,163 @@ describe("one player across many tunes (reuseAcrossTunes)", () => {
     expect(out.some((l) => l.includes("play:reuserefused"))).toBe(false);
     expect(t.players).toHaveLength(1);
   });
+
+  it("ON: the surface handle goes back before the old engine is destroyed (the full release's order)", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 2);
+    expect(t.log.indexOf("p1.clearSurface h1")).toBeGreaterThan(-1);
+    expect(t.log.indexOf("p1.clearSurface h1")).toBeLessThan(
+      t.log.indexOf("e1.destroy"),
+    );
+  });
+
+  it("ON: a view handle that arrives while the new load is under way is held until it is ready, and given once", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 1);
+    const release = t.holdLoad();
+    t.controller.dropEngine();
+    t.controller.start(t.target(1000), { keepPlayer: true });
+    await settle();
+    t.controller.attachSurface("h2");
+    expect(t.log.filter((l) => l.includes("setSurface h2"))).toEqual([]);
+    release();
+    await settle();
+    expect(t.log.filter((l) => l.includes("setSurface h2"))).toEqual([
+      "p1.setSurface h2",
+    ]);
+    expect(t.log.indexOf("p1.setSurface h2")).toBeLessThan(
+      t.log.lastIndexOf("p1.play"),
+    );
+  });
+
+  it("ON: a view that goes while the load is under way is not given back after it", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 1);
+    const release = t.holdLoad();
+    t.controller.dropEngine();
+    t.controller.start(t.target(1000), { keepPlayer: true });
+    await settle();
+    t.controller.detachSurface("h1");
+    release();
+    await settle();
+    expect(t.log.filter((l) => l.includes("setSurface")).length).toBe(1);
+  });
+
+  it("ON: a start while the previous load is in flight interrupts it and still keeps the one player", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 2);
+    const release = t.holdLoad();
+    t.controller.dropEngine();
+    t.controller.start(t.target(1000), { keepPlayer: true });
+    await settle();
+    t.controller.dropEngine();
+    t.controller.start(t.target(2000), { keepPlayer: true });
+    release();
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.errors).toEqual([]);
+    expect(t.log.filter((l) => l.endsWith(".destroyed")).length).toBe(
+      t.engines.length - 1,
+    );
+  });
+
+  it("ON: rapid flips with overlapping starts and no wait between them end on one player, one live engine", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 2);
+    for (let i = 0; i < 6; i++) {
+      t.controller.dropEngine();
+      t.controller.start(t.target(i * 1000), { keepPlayer: true });
+    }
+    await settle();
+    await settle();
+    expect(t.players).toHaveLength(1);
+    expect(t.errors).toEqual([]);
+    expect(t.log.filter((l) => l.endsWith(".destroyed")).length).toBe(
+      t.engines.length - 1,
+    );
+  });
+
+  it("ON: a late error from an old engine, after a reset, is not reported and does not make the player unkeepable", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 3);
+    t.engines[0].fail(FAILURE);
+    t.engines[1].fail(FAILURE);
+    expect(t.errors).toEqual([]);
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(1);
+  });
+
+  it("ON: a late error from an engine of a replaced player is not reported either", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 2);
+    t.players[0].emit("error");
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+    const reported = t.errors.length;
+    t.engines[0].fail(FAILURE);
+    t.engines[1].fail(FAILURE);
+    expect(t.errors).toHaveLength(reported);
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+  });
+
+  it("ON: a failed reused load releases the player at once, and resume plays nothing", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 2);
+    t.failNextLoads(FAILURE);
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.errors.length).toBe(1);
+    expect(t.log).toContain("p1.deinitialize");
+    const plays = t.players[0].plays;
+    t.controller.resume();
+    expect(t.players[0].plays).toBe(plays);
+  });
+
+  it("ON: a play() that throws on a reused tune is reported and the next tune gets a fresh player", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 2);
+    t.players[0].play = () => {
+      throw new Error("synthetic");
+    };
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.errors).toEqual(["player"]);
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+  });
+
+  it("ON: listeners and alive timers are back to one tune's worth after many tunes", async () => {
+    const t = setup({ reuseAcrossTunes: true, aliveMs: 1000 });
+    const made = jest.spyOn(globalThis, "setInterval");
+    const cleared = jest.spyOn(globalThis, "clearInterval");
+    try {
+      await tunes(t, 1);
+      const baseline = t.players[0].listenerCount();
+      for (let i = 1; i < 15; i++) {
+        t.controller.dropEngine();
+        t.controller.start(t.target(i * 1000), { keepPlayer: true });
+        await settle();
+      }
+      expect(t.players).toHaveLength(1);
+      expect(t.players[0].listenerCount()).toBe(baseline);
+      expect(
+        made.mock.calls.length - cleared.mock.calls.length,
+      ).toBeLessThanOrEqual(1);
+    } finally {
+      made.mockRestore();
+      cleared.mockRestore();
+      await t.controller.stop();
+    }
+  });
 });

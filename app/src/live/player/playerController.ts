@@ -241,12 +241,14 @@ export class PlayerController<P extends PlayerLike> {
         }
         if (keep) this.reused = true;
         if (keep && this.deps.reuseAcrossTunes === true) {
-          const began = Date.now();
-          await this.releaseEngine();
-          // The old surface handle is cleared now and set again once the new load is ready (#124, `play`).
+          const began = __DEV__ ? Date.now() : 0;
+          // As the full release orders it: the surface handle goes back BEFORE the engine is destroyed, and is held back until the new
+          // load is ready (an `attachSurface` meanwhile waits), then set again in `play` (#124: clear, load, set, play).
+          this.surface.holdBack();
           if (this.current !== null) this.surface.release(this.current);
+          await this.releaseEngine();
           // Debug builds only: how long the reset between tunes took, in whole ms.
-          trace("reuse:reset", undefined, Date.now() - began);
+          if (__DEV__) trace("reuse:reset", undefined, Date.now() - began);
         } else {
           await (keep ? this.releaseEngine() : this.release());
         }
@@ -257,9 +259,13 @@ export class PlayerController<P extends PlayerLike> {
         // Anything a tune throws (the platform, the engine's setup) ends that tune, reported once, and never the chain:
         // a rejected chain would skip every later release and leave the player playing.
         trace("play:threw", errorClass(e));
-        // A tune of a kept player that threw: the player is not kept for the next one.
-        if (this.deps.reuseAcrossTunes === true) this.playerFailed = true;
-        if (this.generation === run) this.deps.onError("player");
+        if (this.generation === run) {
+          this.deps.onError("player");
+          // A tune of a kept player that threw: it is not kept for the next one and is released now.
+          if (this.deps.reuseAcrossTunes === true && this.current !== null) {
+            this.dropFailedKept(this.current);
+          }
+        }
       });
   }
 
@@ -279,7 +285,15 @@ export class PlayerController<P extends PlayerLike> {
     }
     this.generation++;
     this.interrupt();
-    this.job = this.job.then(() => this.releaseEngine());
+    this.job = this.job.then(async () => {
+      // Kept across tunes: the surface handle goes back BEFORE the engine is destroyed, as the full release orders it, and is held back
+      // until the next load is ready (`start`, `play`).
+      if (this.deps.reuseAcrossTunes === true && this.current !== null) {
+        this.surface.holdBack();
+        this.surface.release(this.current);
+      }
+      await this.releaseEngine();
+    });
   }
 
   /** Stops the tune and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
@@ -348,6 +362,8 @@ export class PlayerController<P extends PlayerLike> {
   resume(): void {
     const player = this.current;
     if (player === null || this.engine === null) return;
+    // A player kept across tunes whose tune failed is being released: nothing loaded, nothing to play.
+    if (this.deps.reuseAcrossTunes === true && this.playerFailed) return;
     try {
       const played: unknown = player.play();
       if (played instanceof Promise) void played.catch(() => undefined);
@@ -473,6 +489,16 @@ export class PlayerController<P extends PlayerLike> {
     } catch {
       // The platform's message is not kept.
     }
+  }
+
+  /**
+   * A reused tune failed: the player is not kept for the next one and is released now, as `dropEngine` does for a failed player, so its
+   * teardown does not wait for the next tune. `release` destroys the engine it still holds. Until then `resume` does nothing.
+   */
+  private dropFailedKept(player: P): void {
+    if (this.current !== player) return;
+    this.playerFailed = true;
+    this.stop().catch(() => undefined);
   }
 
   /** Why `start` may not keep the current player (a fixed word, see `StartOptions.keepPlayer`), or null when it may. */
@@ -607,10 +633,16 @@ export class PlayerController<P extends PlayerLike> {
     if (kept !== null && this.deps.reuseAcrossTunes === true) {
       trace("reuse:tune", undefined, this.tunes);
     }
-    // A tune of a kept player that fails in any way makes the next tune a fresh player.
+    // A tune of a kept player that fails in any way (still this tune's, still this player) makes the next tune a fresh player; called
+    // AFTER the failure is reported, as it releases the player.
     const failedKept = (): void => {
-      if (kept !== null && this.deps.reuseAcrossTunes === true) {
-        this.playerFailed = true;
+      if (
+        kept !== null &&
+        this.deps.reuseAcrossTunes === true &&
+        !stale() &&
+        this.current === player
+      ) {
+        this.dropFailedKept(player);
       }
     };
     const { platform } = this.deps;
@@ -772,12 +804,12 @@ export class PlayerController<P extends PlayerLike> {
     let engineFailed = false;
     engine.onError((failure) => {
       engineFailed = true;
-      failedKept();
       trace("play:enginefailed", failure.kind, failure.code ?? undefined);
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
       }
       if (!stale()) this.deps.onError(failure.kind, failure.httpStatus);
+      failedKept();
     });
     trace("play:load", undefined, Math.round(target.startOffsetMs));
     this.loading = engine;
@@ -789,7 +821,6 @@ export class PlayerController<P extends PlayerLike> {
     }
     if (stale()) return;
     if (failure !== null) {
-      failedKept();
       trace("play:loadfailed", failure.kind, failure.code ?? undefined);
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
@@ -799,6 +830,7 @@ export class PlayerController<P extends PlayerLike> {
       }
       // Said already, or just now: the first-play timers end too, so a tune that stays live cannot say a timeout as well.
       this.clearTuneTimers();
+      failedKept();
       return;
     }
     if (engineFailed) {

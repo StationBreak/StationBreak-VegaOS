@@ -356,7 +356,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // 8th tune. Each old player's engine (Shaka) is destroyed, the player is deinitialised, and it gets a moment to be
       // freed before the next one is made.
       releaseSettleMs: RELEASE_SETTLE_MS,
-      reusePlayer: REUSE_PLAYER_FOR_FALLBACK,
+      // Keeping a player across tunes needs the controller's reuse on, so it turns it on by itself.
+      reusePlayer: REUSE_PLAYER_FOR_FALLBACK || reuseAcrossRef.current,
       // Absent when off, so the controller is exactly as before.
       reuseAcrossTunes: reuseAcrossRef.current ? true : undefined,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -721,12 +722,10 @@ export function LiveScreen(props: LiveScreenProps) {
                   : { route: "transcode" },
             };
             playerToken.current = token;
-            // The fallback of a failed copy is the only describe that forces a transcode, and the only tune that keeps the
-            // player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
-            if (options?.forceTranscode === true) {
-              controller.current?.start(target, { keepPlayer: true });
-            } else if (reuseAcrossRef.current) {
-              // One player across tunes: the engine was dropped at the ask (or is dropped now), the player kept.
+            // The fallback of a failed copy is the only describe that forces a transcode, and (without `REUSE_PLAYER_ACROSS_TUNES`) the
+            // only tune that keeps the player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
+            // With the switch on, every tune keeps the player: the engine was dropped at the ask (or is dropped now).
+            if (options?.forceTranscode === true || reuseAcrossRef.current) {
               controller.current?.start(target, { keepPlayer: true });
             } else {
               controller.current?.start(target);
@@ -1941,7 +1940,7 @@ const REUSE_PLAYER_FOR_FALLBACK = true;
 // releases the player in full and makes a new one (#124), as today. The #138/#139 freeze at the 8th flip was the earlier custom HLS feeder;
 // this is the retry on Shaka. ON: the engine is destroyed at each tune (the source unloaded, the player paused, the tune's listeners taken
 // back), the surface handle is cleared before the new load and set again once it is ready, and a reused tune that fails makes the next one
-// a fresh player. Needs REUSE_PLAYER_FOR_FALLBACK. Turn it on by setting this to true (or `reusePlayerAcrossTunes` in a test).
+// a fresh player. Turns the controller's reuse on by itself (REUSE_PLAYER_FOR_FALLBACK is then not needed). Turn it on by setting this to true (or `reusePlayerAcrossTunes` in a test).
 const REUSE_PLAYER_ACROSS_TUNES = false;
 // The kill switch of remembering a copy that failed with a 500 and then ran the fallback: false remembers only a player or decode error,
 // as before.
