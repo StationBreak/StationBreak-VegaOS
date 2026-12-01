@@ -5,6 +5,7 @@ import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
+import { LastChannelStore, lastChannelKeeper } from "./lastChannel";
 import {
   DIGIT_COMMIT_MS,
   DIGIT_REPEAT_WINDOW_MS,
@@ -1881,7 +1882,7 @@ describe("LiveScreen", () => {
         expect(guideOpen()).toBe(false);
       });
 
-      it("not when the read fails or hangs: nothing is known of a first visit then", async () => {
+      it("not when a keeper's read rejects (the real store never does) or hangs past the read limit: nothing is known then", async () => {
         const { keeper: failing } = keeper(new Error("synthetic"));
         await open(failing);
         expect(guideOpen()).toBe(false);
@@ -1900,13 +1901,90 @@ describe("LiveScreen", () => {
         expect(guideOpen()).toBe(false);
       });
 
+      // The real store, as the Fire's FileLastChannelStore: an unreadable or damaged record reads as nothing saved (`load` is null "when none
+      // is saved or the saved value can't be read", and `firstVisit = saved == null`), so it is a first visit there too.
+      describe("through the real LastChannelStore (Fire: unreadable and damaged read as nothing saved)", () => {
+        const SERVER = "0123456789abcdef0123456789abcdef";
+        const USER = "fedcba9876543210fedcba9876543210";
+        const realKeeper = (getItem: () => Promise<string | null>): never =>
+          lastChannelKeeper(
+            new LastChannelStore({
+              getItem,
+              setItem: () => Promise.resolve(),
+              removeItem: () => Promise.resolve(),
+            }),
+            SERVER,
+            USER,
+          ) as never;
+
+        it("a store that throws on the read opens the guide, as an unreadable file does in the Fire", async () => {
+          await open(realKeeper(() => Promise.reject(new Error("synthetic"))));
+          expect(guideOpen()).toBe(true);
+        });
+
+        it("a damaged record (a blank id) opens it", async () => {
+          await open(realKeeper(() => Promise.resolve("   \n5")));
+          expect(guideOpen()).toBe(true);
+        });
+
+        it("a record that is there does not", async () => {
+          await open(realKeeper(() => Promise.resolve("ch-2\n2")));
+          expect(guideOpen()).toBe(false);
+        });
+      });
+
+      it("a viewer's action inside the read (a number typed and committed) means no first-visit guide", async () => {
+        let answer: (saved: null) => void = () => undefined;
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          lastChannel: {
+            read: () =>
+              new Promise((resolve) => {
+                answer = resolve as (saved: null) => void;
+              }),
+            write: jest.fn(() => Promise.resolve(true)),
+          } as never,
+        });
+        act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 1 }));
+        await act(async () => {
+          answer(null);
+          await Promise.resolve();
+        });
+        expect(pending.map((p) => p.id)).toEqual(["c"]);
+        expect(guideOpen()).toBe(false);
+      });
+
+      it("a first channel that is in a slate still opens it, as the Fire's onFirstVisit follows the landing, not the picture", async () => {
+        jest.setSystemTime(DAY_START + 70 * MIN);
+        const { keeper: k } = keeper(null);
+        await open(k);
+        expect(guideOpen()).toBe(true);
+      });
+
+      it("a screen that opens in the background opens it once on return: the opening code runs a second time then", async () => {
+        app = fakeAppState("background");
+        const { keeper: k } = keeper(null);
+        const { source } = fakePlayback();
+        mount(source, { lastChannel: k });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(guideOpen()).toBe(false);
+        app.send("active");
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(guideOpen()).toBe(true);
+      });
+
       it("not when the viewer chose the channel (the Channels screen)", async () => {
         const { keeper: k } = keeper(null);
         await open(k, { startChannel: 1 });
         expect(guideOpen()).toBe(false);
       });
 
-      it("once: after the guide has opened, the app leaving and returning (a retune of the channel that was on) does not open it again", async () => {
+      it("after the guide has opened, the app leaving and returning (a retune of the channel that was on) does not open it again", async () => {
         const { keeper: k } = keeper(null);
         const { pending } = await open(k);
         expect(guideOpen()).toBe(true);

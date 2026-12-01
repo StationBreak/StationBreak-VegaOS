@@ -40,10 +40,15 @@ export const LAST_CHANNEL_READ_MS = 400;
  */
 export const HOLD_EARLY_FLIPS = true;
 /**
- * Whether the guide opens by itself, once, over the first channel of a first visit: when the store was read and had no last channel for
- * this sign-in, after that channel is tuned (the Fire's `onFirstVisit`, 94c4c413: LiveChannel.kt `choose` sets `firstVisit` when nothing
- * was saved, and the first tune calls it once, #94). Not when the read failed or timed out (nothing is known of a first visit then), nor when
- * the viewer chose the channel. Its welcome note (the Fire's `FirstVisitNote`) is not here. `false` is the revert.
+ * Whether the guide opens by itself, once, over the first channel of a first visit: when the store is read and has no last channel for this
+ * server and user, after that channel's tune has started (the Fire's `onFirstVisit`, 94c4c413: LiveChannel.kt `choose` sets
+ * `firstVisit = saved == null`, and the landing of the first sitting calls it once, #94, before any picture, so a slate or a stream that
+ * later fails still gets it). As in the Fire an unreadable or damaged record reads as nothing saved (`FileLastChannelStore.load`: null "when
+ * none is saved or the saved value can't be read"), so it is a first visit too; the one case the Fire has not is the 400 ms read limit
+ * (`LAST_CHANNEL_READ_MS`): a read that hangs past it is not known, so no guide. Not when the viewer chose the channel, nor when a viewer's
+ * action (a guide pick, a number, a flip) tuned inside the read: the opening tune then does not run. The record is per server and user and
+ * sign-out leaves it, so it is once per user per server, not per launch. A lineup with no store (the demo library) never has one. Its
+ * welcome note (the Fire's `FirstVisitNote`) is not here. `false` is the revert.
  */
 export const FIRST_VISIT_GUIDE = true;
 /**
