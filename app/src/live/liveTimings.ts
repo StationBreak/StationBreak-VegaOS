@@ -33,4 +33,9 @@ export const LAST_CHANNEL_READ_MS = 400;
  * it, as before. At most `MAX_HELD_FLIPS` are kept.
  */
 export const HOLD_EARLY_FLIPS = true;
+/**
+ * The most flips kept (mine; the Fire keeps all): a key held at the remote's repeat rate adds one press, so 20 distinct presses within
+ * the 400 ms window is a stuck key or a test, and more would only spin the channel. `HOLD_EARLY_FLIPS` and this are build-time
+ * constants (a revert, not runtime switches).
+ */
 export const MAX_HELD_FLIPS = 20;

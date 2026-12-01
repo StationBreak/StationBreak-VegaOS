@@ -1403,7 +1403,7 @@ describe("LiveScreen", () => {
       expect(pending.map((p) => p.id)).toEqual(["a", "d"]);
     });
 
-    it("a screen that opens with no channel to tune keeps nothing to apply, and a later screen starts clean", async () => {
+    it("a screen that opens with no channel to tune applies nothing, and the next screen starts clean", async () => {
       const { source, pending } = fakePlayback();
       mount(source, {
         run: {
@@ -1417,6 +1417,179 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(SETTLE_MS + LAST_CHANNEL_READ_MS);
       });
       expect(pending).toHaveLength(0);
+      // A new screen (the caller remounts it): nothing of the old one's presses is applied.
+      act(() => mounted?.unmount());
+      const next = slowOpen();
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS + SETTLE_MS * 3);
+      });
+      expect(next.pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("mixed directions net out (up, down, up is one step up)", async () => {
+      const { pending } = slowOpen({ run: threeRun });
+      press("up");
+      press("down");
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("presses that net to nothing leave the channel as it is: no second tune", async () => {
+      const { pending } = slowOpen({ run: threeRun });
+      press("up");
+      press("down");
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS * 3);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("the switch off (holdEarlyFlips: false) drops the press, as before", async () => {
+      const { pending } = slowOpen({ holdEarlyFlips: false });
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS * 3);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("a press queued before the app goes to the background is gone when it comes back", async () => {
+      const { pending } = slowOpen();
+      press("up");
+      app.send("background");
+      app.send("active");
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS * 3);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("the direction of the last queued press is the look-ahead's (as a flip's is)", async () => {
+      const TWELVE = Array.from({ length: 12 }, (_, i) =>
+        dayOf(i + 1, [[0, 24 * 60, `i${i + 1}`, 0]]),
+      );
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        run: {
+          days: TWELVE,
+          daysAt: () => TWELVE,
+          describe: () => null,
+        } as unknown as LineupResult,
+        lastChannel: {
+          read: () => Promise.resolve({ id: "ch-5", number: 5 }),
+          write: jest.fn(() => Promise.resolve(true)),
+        } as never,
+      });
+      press("up");
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[pending.length - 1].answer(NEXT_TARGET));
+      source.prepare.mockClear();
+      act(() => controller().deps.onPlaying());
+      const calls = source.prepare.mock.calls.map((c) => [c[0], c[2]]);
+      // Channel 5 was opened, the queued press moved to 6; after a flip up the neighbour kept ahead is the one up.
+      expect(calls).toEqual([
+        ["i7", true],
+        ["i5", false],
+      ]);
+    });
+
+    describe("the queue is dropped by anything that is not the first tune", () => {
+      let pressBack: () => boolean = () => false;
+      beforeEach(() => {
+        jest
+          .spyOn(BackHandler, "addEventListener")
+          .mockImplementation((_event, handler) => {
+            pressBack = handler as () => boolean;
+            return { remove: jest.fn() } as unknown as ReturnType<
+              typeof BackHandler.addEventListener
+            >;
+          });
+      });
+
+      it("the guide opened before the first tune: the first tune lands under it with no flip and no banner", async () => {
+        const { pending } = slowOpen();
+        press("up");
+        act(() => {
+          pressBack();
+        });
+        act(() => {
+          jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+        });
+        act(() => {
+          jest.advanceTimersByTime(SETTLE_MS * 3);
+        });
+        expect(pending.map((p) => p.id)).toEqual(["a"]);
+        expect(JSON.stringify(mounted?.toJSON())).not.toContain("Channel");
+      });
+
+      it("a pick on the guide is the first tune: the queued press is not applied relative to it", async () => {
+        const { pending } = slowOpen({ run: threeRun });
+        press("up");
+        act(() => {
+          pressBack();
+        });
+        act(() => mockGuideProps?.onTune(3));
+        act(() => {
+          jest.advanceTimersByTime(SETTLE_MS * 3);
+        });
+        // The pick (channel 3) is tuned and the stale press (up from 3 would wrap to channel 1) is not applied relative to it: the only
+        // other tune is the screen's own opening one, when the saved-channel read ends, whose queue is empty.
+        expect(pending.map((p) => p.id)).toEqual(["d", "a"]);
+      });
+
+      it("a number typed and committed before the first tune is not the base of a flush", async () => {
+        const { pending } = slowOpen({ run: threeRun });
+        press("up");
+        act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 1 }));
+        act(() => {
+          jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+        });
+        act(() => {
+          jest.advanceTimersByTime(SETTLE_MS * 3);
+        });
+        // The typed channel (2) is tuned, then the screen's own opening tune (the first channel): the queued press is applied to neither.
+        expect(pending.map((p) => p.id)).toEqual(["c", "a"]);
+      });
+    });
+
+    it("a key still held when the first tune lands is a held key: it tunes on its release, not by the settle alone", async () => {
+      const { pending } = slowOpen({ run: threeRun });
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      // Down: the settle alone does not tune it (as for a held flip); its release does.
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
     });
   });
 
