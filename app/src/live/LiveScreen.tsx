@@ -463,6 +463,8 @@ export function LiveScreen(props: LiveScreenProps) {
     clearEntry();
     setBanner(null);
     earlyFlips.current = [];
+    // The keys read the open state from here until the next render, so a key right after the request is the guide's, not the picture's.
+    guideOpenRef.current = true;
     setGuideOpen(true);
   }, [clearEntry]);
 
@@ -1087,7 +1089,8 @@ export function LiveScreen(props: LiveScreenProps) {
         finish(null, false);
       },
     );
-    // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
+    // Only when the screen opens: a later startChannel is a new screen (the caller remounts it). `openGuide` and the other callbacks used
+    // here are stable (their dependencies are), so the list is the two that can change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune, flushEarlyFlips]);
 
@@ -1435,14 +1438,13 @@ export function LiveScreen(props: LiveScreenProps) {
             guideOpenRef.current = false;
             setGuideOpen(false);
           } else {
-            guideOpenRef.current = true;
             openGuide();
           }
         }
       }
       return;
     }
-    if (guideOpen) {
+    if (guideOpenRef.current) {
       if (event.eventKeyAction === 1 && keyDown.current === event.eventType) {
         keyDown.current = null;
       }
