@@ -16,6 +16,7 @@ import {
   playbackRequest,
   routeOf,
   videoInterlaced,
+  decodeUtf8Strict,
   type ItemId,
   type MediaServer,
   type MediaServerError,
@@ -28,7 +29,19 @@ import {
   type TrackPickerChoice,
   type TrackPreferences,
 } from "@stationbreak/core";
-import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
+import {
+  HlsUrls,
+  isUrlUnderItemVideos,
+  TOO_LARGE_CAUSE,
+} from "@stationbreak/jellyfin";
+import {
+  cacheKeyOf,
+  MAX_MASTER_BYTES,
+  MAX_MEDIA_BYTES,
+  mediaUrisOf,
+  resolveUri,
+  variantOf,
+} from "./hlsWarm";
 import {
   MAX_PLAYLIST_BYTES,
   MAX_SUBTITLE_BYTES,
@@ -81,6 +94,8 @@ export const MAX_FAILED_COPIES = 64;
 // (PlaybackInfo only: no player, no stream), so a flip to one skips that request. `false` is the one-line revert. At most
 // `MAX_PREPARED` targets, each kept about `PREPARED_LIFETIME_MS` (or until its block ends, if sooner) and then dropped, its PlaySession stopped.
 const WARM_NEIGHBOURS = true;
+// `MAX_PREPARED` bounds the answers KEPT and the look-aheads still counted live; it does not bound the PlaybackInfo requests that were
+// ended but not yet answered (they run to the transport's own 15 s timeout): surfing quickly can have about one pair outstanding per few seconds.
 export const MAX_PREPARED = 2;
 export const PREPARED_LIFETIME_MS = 30_000;
 /**
@@ -89,6 +104,17 @@ export const PREPARED_LIFETIME_MS = 30_000;
  * (`ApiClient`'s `timeoutMs`, 15 s by default, the same for every token call), and an answer that lands after the limit is stopped.
  */
 export const PREPARE_LIMIT_MS = 10_000;
+
+// Level 2 of the look-ahead, still with no player (#124): for the ONE neighbour in the direction of the last flip, and only when it
+// would be a COPY (a transcode is never started for a neighbour), its master playlist, the first variant's media playlist, that
+// variant's init segment and its first segment are fetched through the same authorised fetch and kept in memory with its target (at most
+// `WARM_BYTES_CAP` in all, dropped with it), and the flip's stream is answered from them, each once, when it asks for the same URL. `false`
+// is the one-line revert. OFF by default: what it costs on the device (memory held up to 30 s), on the server (the first segment request
+// starts a remux for a neighbour that may never be watched) and on the wire is unmeasured; a scratch build flips it on to measure.
+const WARM_NEIGHBOUR_BYTES = false;
+/** How long after a tune the kept bytes may still answer its fetch: Shaka asks for them at the start, so what is left after is dropped. */
+export const WARM_USE_MS = 15_000;
+export const WARM_BYTES_CAP = 8 * 1024 * 1024;
 /** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
 export const MAX_ITEM_ID_CHARS = 64;
 
@@ -126,7 +152,12 @@ export interface ServerMedia {
   authorizedBytes(
     session: Session,
     url: string,
-    options: { readonly item: ItemId; readonly maxBytes?: number },
+    options: {
+      readonly item: ItemId;
+      readonly maxBytes?: number;
+      /** Gives up the request: one not yet sent is not sent, one in flight is cut. */
+      readonly signal?: AbortSignal;
+    },
   ): Promise<ServerResult<Uint8Array>>;
 }
 
@@ -150,6 +181,8 @@ export interface ServerPlaybackOptions {
   /** A test seam: whether a video known to be interlaced is a transcode even when the server offers the copy. Absent: `TRANSCODE_INTERLACED`. */
   readonly transcodeInterlaced?: boolean;
 
+  /** A test seam: whether the one neighbour's playlists and first bytes are kept ahead. Absent: `WARM_NEIGHBOUR_BYTES`. */
+  readonly warmNeighbourBytes?: boolean;
   /** A test seam: whether the neighbours are described ahead. Absent: `WARM_NEIGHBOURS`. */
   readonly warmNeighbours?: boolean;
   /** A test seam: whether a failed copy is remembered for the item. Absent: `REMEMBER_FAILED_COPIES`. */
@@ -287,6 +320,13 @@ interface Prepared {
   readonly key: number;
   readonly forced: boolean;
   readonly info: PlaybackInfo;
+  /** What the byte warm-up kept, by URL (normal form); handed to the stream's fetch when a tune uses this target. */
+  readonly bytes: Map<string, Uint8Array>;
+  /** Ends the byte warm-up's requests (not yet sent: never sent; in flight: cut) when this target is dropped or used. */
+  readonly abort: AbortController;
+  /** A tune took this target: its PlaySession is the stream's now, so it is never stopped as an orphan. */
+  taken: boolean;
+  readonly ask: Ask;
   readonly until: number;
   readonly timer: ReturnType<typeof setTimeout>;
 }
@@ -389,7 +429,7 @@ export class ServerPlaybackSource implements PlaybackSource {
    * `MAX_PREPARED` are kept (the oldest goes first); every one dropped has its PlaySession stopped; a tune uses one and drops the rest.
    * The failed-copy memory wins (a remembered item is prepared as a transcode). Holds no session: a sign-in number and the answer.
    */
-  prepare(id: string, lifetimeMs: number): void {
+  prepare(id: string, lifetimeMs: number, warmBytes = false): void {
     if (!(this.options.warmNeighbours ?? WARM_NEIGHBOURS)) return;
     const session = this.currentSession();
     if (
@@ -454,6 +494,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         Math.min(lifetimeMs, PREPARED_LIFETIME_MS),
         this.prepareEpoch,
         ask,
+        warmBytes,
       ),
       limit,
     ]).then(
@@ -493,10 +534,12 @@ export class ServerPlaybackSource implements PlaybackSource {
     lifetimeMs: number,
     epoch: number,
     ask: Ask,
+    warmBytes: boolean,
   ): Promise<void> {
     let answer: ServerResult<PlaybackInfo>;
+    let capabilities: DeviceCapabilities;
     try {
-      const capabilities = await (this.options.capabilities?.() ??
+      capabilities = await (this.options.capabilities?.() ??
         Promise.resolve(FALLBACK_CAPABILITIES));
       // Ended or given up while the capabilities were read: no request is made.
       if (epoch !== this.prepareEpoch || !ask.live) return;
@@ -518,6 +561,8 @@ export class ServerPlaybackSource implements PlaybackSource {
       current === null ||
       keyOfSession(current) !== key
     ) {
+      // Stopped only while `session` is still the current one (`stop` checks): one orphaned by a sign-in change or a sign-out is left to
+      // the server's idle reaper (its token is not used afterwards).
       if (info.playSessionId !== null) this.stop(session, info.playSessionId);
       return;
     }
@@ -531,12 +576,113 @@ export class ServerPlaybackSource implements PlaybackSource {
       key,
       forced,
       info,
+      bytes: new Map<string, Uint8Array>(),
+      abort: new AbortController(),
+      taken: false,
+      ask,
       until: this.now() + lifetimeMs,
       timer: setTimeout(() => {
         this.dropPrepared((p) => p === entry);
       }, lifetimeMs),
     };
     this.prepared.push(entry);
+    if (
+      warmBytes &&
+      (this.options.warmNeighbourBytes ?? WARM_NEIGHBOUR_BYTES)
+    ) {
+      await this.warmBytesOf(session, item, entry, capabilities, forced, epoch);
+    }
+  }
+
+  /**
+   * Keeps the neighbour's first bytes with its target: the master, the first variant's media playlist, its init segment and its first
+   * segment, fetched in that order through `authorizedBytes` (which checks the origin and the item's path of every URL itself), within
+   * `WARM_BYTES_CAP` in all. Only for a copy; it stops the moment the look-ahead is ended or the target is gone. Silent: whatever goes
+   * wrong keeps what was fetched so far and says nothing, and nothing here signs anybody out.
+   */
+  private async warmBytesOf(
+    session: Session,
+    item: ItemId,
+    entry: Prepared,
+    capabilities: DeviceCapabilities,
+    forced: boolean,
+    epoch: number,
+  ): Promise<void> {
+    try {
+      const choices = await this.readChoices(session, item);
+      const plan = this.planStream(
+        session,
+        entry.info,
+        capabilities,
+        choices,
+        forced,
+        undefined,
+        null,
+      );
+      // Never a transcode for a neighbour: starting one the viewer may never watch is the cost this level must not have.
+      if (plan === null || plan.route !== "stream") return;
+      let left = WARM_BYTES_CAP;
+      // Also the SAME session: a direct sign-in change does not move the epoch, and the old token must send nothing more.
+      const wanted = (): boolean =>
+        entry.ask.live &&
+        epoch === this.prepareEpoch &&
+        this.prepared.includes(entry) &&
+        this.currentSession() === session;
+      const keep = async (
+        url: string,
+        maxBytes: number,
+      ): Promise<Uint8Array | null> => {
+        if (!wanted() || left <= 0) return null;
+        const answer = await this.media.authorizedBytes(session, url, {
+          item,
+          maxBytes: Math.min(maxBytes, left),
+          signal: entry.abort.signal,
+        });
+        if (!wanted()) {
+          // Dropped while the request was out: the server may have started the neighbour's remux for it (the cut is only as good as
+          // the transport's), so the PlaySession is stopped again, unless a tune took it (then it is the stream's).
+          if (!entry.taken && entry.info.playSessionId !== null) {
+            this.stop(session, entry.info.playSessionId);
+          }
+          return null;
+        }
+        if (answer.kind !== "ok") return null;
+        if (answer.value.byteLength > left) return null;
+        left -= answer.value.byteLength;
+        entry.bytes.set(cacheKeyOf(url), answer.value);
+        // Debug builds only: a piece was kept (a fixed word and its size in whole bytes).
+        trace("feed:warm", "kept", answer.value.byteLength);
+        return answer.value;
+      };
+      const master = await keep(plan.playlistUrl, MAX_MASTER_BYTES);
+      const masterText = master === null ? null : decodeUtf8Strict(master);
+      const variant = masterText === null ? null : variantOf(masterText);
+      const mediaUrl =
+        variant === null ? null : resolveUri(variant.uri, plan.playlistUrl);
+      if (variant === null || mediaUrl === null) return;
+      const media = await keep(mediaUrl, MAX_MEDIA_BYTES);
+      const mediaText = media === null ? null : decodeUtf8Strict(media);
+      if (mediaText === null) return;
+      const { init, firstSegment, targetSeconds } = mediaUrisOf(mediaText);
+      for (const reference of [init, firstSegment]) {
+        if (reference === null) continue;
+        // The first segment is skipped when its likely size (bits per second times seconds, over eight) is more than is left of the
+        // cap: it would be downloaded in full only to be thrown away, since the cap bounds what is KEPT.
+        if (
+          reference === firstSegment &&
+          variant.bandwidth !== null &&
+          targetSeconds !== null &&
+          (variant.bandwidth * targetSeconds) / 8 > left
+        ) {
+          continue;
+        }
+        const url = resolveUri(reference, mediaUrl);
+        if (url === null) continue;
+        await keep(url, WARM_BYTES_CAP);
+      }
+    } catch {
+      // Silent: a failed warm-up is a normal fetch later.
+    }
   }
 
   /** Drops the prepared targets `which` picks: their timers end and their PlaySessions are stopped. */
@@ -548,6 +694,8 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   private stopPrepared(p: Prepared): void {
     clearTimeout(p.timer);
+    p.abort.abort();
+    p.bytes.clear();
     const current = this.currentSession();
     // The server is told only with the sign-in it was made under (its token is not used for another, nor after a sign-out): a
     // PlaySession orphaned by a sign-in change is left to the server's idle reaper.
@@ -565,7 +713,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     session: Session,
     item: ItemId,
     forced: boolean,
-  ): PlaybackInfo | null {
+  ): Prepared | null {
     this.endLookAhead();
     const key = keyOfSession(session);
     const now = this.now();
@@ -577,10 +725,15 @@ export class ServerPlaybackSource implements PlaybackSource {
           p.forced === forced &&
           now < p.until,
       ) ?? null;
-    if (hit !== null) clearTimeout(hit.timer);
+    if (hit !== null) {
+      clearTimeout(hit.timer);
+      // Used: the stream's fetch gets the bytes already kept; what the warm-up still has in flight is cut.
+      hit.taken = true;
+      hit.abort.abort();
+    }
     this.dropPrepared((p) => p !== hit);
     this.prepared = [];
-    return hit === null ? null : hit.info;
+    return hit;
   }
 
   /** Whether `item` is a transcode from the first request: the ladder is off, it was asked, or its copy failed before (#337). */
@@ -657,7 +810,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     // so the player starts at the offset itself (Shaka's load takes the start time).
     const askedAt = this.now();
     // The look-ahead answer for this item, if one is ready (and every other is dropped, as on any tune), else the server is asked.
-    const ahead = this.takePrepared(session, item, forceTranscode);
+    const prepared = this.takePrepared(session, item, forceTranscode);
+    const ahead = prepared === null ? null : prepared.info;
     // Debug builds only: whether the look-ahead had it.
     trace("tune:prepared", ahead === null ? "miss" : "hit");
     const info: ServerResult<PlaybackInfo> =
@@ -687,66 +841,24 @@ export class ServerPlaybackSource implements PlaybackSource {
       if (playSessionId !== null) this.stop(session, playSessionId);
       return { kind: "none", reason: "noStream" };
     }
-    // The remembered version, while the item still offers it (silently the server's default otherwise).
-    // The version the viewer chose for this programme comes first, then the remembered one.
-    const choice = this.chosen;
-    const remembered = TrackCarry.version(choices.version, sources);
-    const source =
-      // The version that just failed, while the item still offers it (the fallback plays the same one).
-      sources.find(
-        (s) =>
-          options.sourceId !== undefined && s.id.value === options.sourceId,
-      ) ??
-      sources.find(
-        (s) => choice !== null && s.id.value === choice.sourceId.value,
-      ) ??
-      sources.find(
-        (s) => remembered !== null && s.id.value === remembered.value,
-      ) ??
-      sources.find((s) => s.supportsTranscoding) ??
-      sources[0];
-    if (source === undefined) {
+    const plan = this.planStream(
+      session,
+      info.value,
+      capabilities,
+      choices,
+      forceTranscode,
+      options.sourceId,
+      this.chosen,
+    );
+    if (plan === null) {
       // No stream in it: the PlaySession the answer carries (a look-ahead's too) is stopped, nothing will play it.
       if (playSessionId !== null) this.stop(session, playSessionId);
       return { kind: "none", reason: "noStream" };
     }
-    const carried = withChoice(
-      TrackCarry.tracksFor(choices.preferences, source),
-      choice !== null && choice.sourceId.value === source.id.value
-        ? choice
-        : null,
-      source,
-    );
+    const { source, carried, shown, route, playlistUrl } = plan;
     if (playSessionId !== null) {
       this.lastEncoding = { session, playSession: playSessionId };
     }
-    const urls = new HlsUrls(session.address, info.value.itemId, playSessionId);
-    const shown = subtitleFor(
-      urls,
-      source,
-      carried.tracks.subtitles,
-      carried.subtitleChosen,
-    );
-    // ONE computed route for the request above, the URL, the report and the pickers' label.
-    const route = routeOf(source, {
-      burnedIn: shown.burnIn !== undefined,
-      forceTranscode,
-      interlaced:
-        (this.options.transcodeInterlaced ?? TRANSCODE_INTERLACED) &&
-        videoInterlaced(source),
-    });
-    const playlistUrl = urls.hls(
-      source,
-      carried.tracks.audioIndex,
-      shown.burnIn ?? null,
-      capabilities,
-      route === "transcode",
-      {
-        // Fragmented MP4 is the container measured to play through the media source (see hlsUrls.ts); the server serves it
-        // (measured, Jellyfin 12.4).
-        fragmentedMp4: true,
-      },
-    );
     // Debug builds only: the route that runs.
     trace("play:route", route);
     // Debug builds only: the limits the stream was asked for (whole numbers of six named parameters; nothing else of the URL).
@@ -778,7 +890,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       sessionKey: keyOfSession(session),
       playlistUrl,
       headers: {},
-      fetch: this.fetchFor(session, info.value.itemId),
+      fetch: this.fetchFor(
+        session,
+        info.value.itemId,
+        prepared === null ? null : prepared.bytes,
+      ),
       startOffsetMs: Math.max(0, offsetMs),
       ...(shown.subtitle === undefined ? {} : { subtitle: shown.subtitle }),
       ...(route === "stream" ? { route, pin: source.id.value } : { route }),
@@ -789,6 +905,83 @@ export class ServerPlaybackSource implements PlaybackSource {
         runtime: source.runtime === null ? null : Number(source.runtime),
       },
     };
+  }
+
+  /**
+   * What a stream would be for `info` (no side effects, so a look-ahead can ask the same question a tune does): the version (the
+   * failed one pinned by `sourceId`, then the viewer's choice for this programme, then the remembered one, then a transcodable one),
+   * the carried tracks, the subtitle, THE route (one `routeOf` result, for the request, the URL, the report and the pickers' label)
+   * and the playlist URL. Null when the answer offers no source.
+   */
+  private planStream(
+    session: Session,
+    info: PlaybackInfo,
+    capabilities: DeviceCapabilities,
+    choices: {
+      readonly preferences: TrackPreferences;
+      readonly version: MediaSourceId | null;
+    },
+    forceTranscode: boolean,
+    sourceId: string | undefined,
+    choice: ProgrammeChoice | null,
+  ): {
+    readonly source: MediaSource;
+    readonly carried: ReturnType<typeof withChoice>;
+    readonly shown: ReturnType<typeof subtitleFor>;
+    readonly route: PlaybackRoute;
+    readonly playlistUrl: string;
+  } | null {
+    const { sources, playSessionId } = info;
+    // The remembered version, while the item still offers it (silently the server's default otherwise).
+    // The version the viewer chose for this programme comes first, then the remembered one.
+    const remembered = TrackCarry.version(choices.version, sources);
+    const source =
+      // The version that just failed, while the item still offers it (the fallback plays the same one).
+      sources.find((s) => sourceId !== undefined && s.id.value === sourceId) ??
+      sources.find(
+        (s) => choice !== null && s.id.value === choice.sourceId.value,
+      ) ??
+      sources.find(
+        (s) => remembered !== null && s.id.value === remembered.value,
+      ) ??
+      sources.find((s) => s.supportsTranscoding) ??
+      sources[0];
+    if (source === undefined) return null;
+    const carried = withChoice(
+      TrackCarry.tracksFor(choices.preferences, source),
+      choice !== null && choice.sourceId.value === source.id.value
+        ? choice
+        : null,
+      source,
+    );
+    const urls = new HlsUrls(session.address, info.itemId, playSessionId);
+    const shown = subtitleFor(
+      urls,
+      source,
+      carried.tracks.subtitles,
+      carried.subtitleChosen,
+    );
+    // ONE computed route for the request, the URL, the report and the pickers' label.
+    const route = routeOf(source, {
+      burnedIn: shown.burnIn !== undefined,
+      forceTranscode,
+      interlaced:
+        (this.options.transcodeInterlaced ?? TRANSCODE_INTERLACED) &&
+        videoInterlaced(source),
+    });
+    const playlistUrl = urls.hls(
+      source,
+      carried.tracks.audioIndex,
+      shown.burnIn ?? null,
+      capabilities,
+      route === "transcode",
+      {
+        // Fragmented MP4 is the container measured to play through the media source (see hlsUrls.ts); the server serves it
+        // (measured, Jellyfin 12.4).
+        fragmentedMp4: true,
+      },
+    );
+    return { source, carried, shown, route, playlistUrl };
   }
 
   /** The carried preferences and the item's remembered version for `session`'s user; none when there is no store or it fails. */
@@ -1041,9 +1234,15 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
-  private fetchFor(bound: Session, item: ItemId): StreamFetch {
+  private fetchFor(
+    bound: Session,
+    item: ItemId,
+    warm: Map<string, Uint8Array> | null,
+  ): StreamFetch {
     // How many playlists and segments this stream has asked for, to name the ones `feed:ms` times (see `markOf`).
     const asked = { playlists: 0, segments: 0 };
+    // The kept bytes answer only the stream's first requests: what is left unasked after `WARM_USE_MS` is let go.
+    const warmUntil = this.now() + WARM_USE_MS;
     return async (url, init): Promise<StreamResponse> => {
       // Only the session this stream was described for: not a later one, and none after a sign-out.
       if (this.currentSession() !== bound) throw new NoAnswer();
@@ -1059,15 +1258,31 @@ export class ServerPlaybackSource implements PlaybackSource {
           trace("feed:ms", mark, Math.round(this.now() - askedAt));
       };
       let answer: ServerResult<Uint8Array>;
+      // The neighbour's kept bytes answer the same URL once (the warm-up fetched it with this very call); anything else is a normal fetch.
+      if (warm != null && this.now() > warmUntil) warm.clear();
+      // The same rule the authorised fetch applies (this origin, this item's own videos, no dot segment) comes first, so the kept
+      // bytes answer only a URL that a normal fetch would have been allowed to send: the key's normal form hides a dot segment.
+      const key = isUrlUnderItemVideos(bound.address, url, item)
+        ? cacheKeyOf(url)
+        : null;
+      const kept = key === null ? undefined : warm?.get(key);
+      if (kept !== undefined && key !== null) {
+        warm?.delete(key);
+        // Debug builds only: a request answered from the kept bytes.
+        trace("feed:warm", "hit");
+      }
       try {
-        answer = await this.media.authorizedBytes(bound, url, {
-          item,
-          maxBytes: playlist
-            ? MAX_PLAYLIST_BYTES
-            : subtitle
-              ? MAX_SUBTITLE_BYTES
-              : undefined,
-        });
+        answer =
+          kept !== undefined
+            ? ok(kept)
+            : await this.media.authorizedBytes(bound, url, {
+                item,
+                maxBytes: playlist
+                  ? MAX_PLAYLIST_BYTES
+                  : subtitle
+                    ? MAX_SUBTITLE_BYTES
+                    : undefined,
+              });
       } catch (e) {
         time();
         trace(

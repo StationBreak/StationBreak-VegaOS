@@ -825,6 +825,77 @@ describe("LiveScreen", () => {
       expect(source.prepare.mock.calls[0][0]).toBe("a");
     });
 
+    describe("which neighbour has its bytes kept (the one in the direction of the last flip)", () => {
+      const TWELVE = Array.from({ length: 12 }, (_, i) =>
+        dayOf(i + 1, [[0, 24 * 60, `i${i + 1}`, 0]]),
+      );
+      const RUN12 = {
+        days: TWELVE,
+        daysAt: () => TWELVE,
+        describe: () => null,
+      } as unknown as LineupResult;
+      const callsOf = (source: { prepare: jest.Mock }) =>
+        source.prepare.mock.calls.map((c) => [c[0], c[2]]);
+
+      it("before any flip it is the one down (as in the Fire), and the one up is only described", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, { run: RUN12, startChannel: 5 });
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        expect(callsOf(source)).toEqual([
+          ["i6", false],
+          ["i4", true],
+        ]);
+      });
+
+      it("after a flip up it is the one up", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, { run: RUN12, startChannel: 5 });
+        await act(async () => pending[0].answer(TARGET));
+        flip();
+        act(() => {
+          jest.advanceTimersByTime(SETTLE_MS + 1);
+        });
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        act(() => controller().deps.onPlaying());
+        expect(callsOf(source)).toEqual([
+          ["i7", true],
+          ["i5", false],
+        ]);
+      });
+
+      it("a channel typed with digits does not change the direction: it stays that of the last flip", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, { run: RUN12, startChannel: 5 });
+        await act(async () => pending[0].answer(TARGET));
+        flip();
+        act(() => {
+          jest.advanceTimersByTime(SETTLE_MS + 1);
+        });
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        // Channel 6 is tuned by a flip up; now channel 2 is typed (unique among 1 to 12 only with two digits, so 0 then 2).
+        act(() => mockKeyHandler?.({ eventType: "0", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "0", eventKeyAction: 1 }));
+        act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 1 }));
+        await act(async () => pending[2].answer(TARGET));
+        source.prepare.mockClear();
+        act(() => controller().deps.onPlaying());
+        expect(callsOf(source)).toEqual([
+          ["i3", true],
+          ["i1", false],
+        ]);
+      });
+
+      it("with one neighbour for both directions it is that one", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        expect(callsOf(source)).toEqual([["c", true]]);
+      });
+    });
+
     it("a neighbour that is in a slate or off air is not described", async () => {
       const { source, pending } = fakePlayback();
       mount(source, { startChannel: 2 });

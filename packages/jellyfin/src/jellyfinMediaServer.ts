@@ -278,7 +278,11 @@ export class JellyfinMediaServer implements MediaServer {
   authorizedBytes(
     session: Session,
     url: string,
-    options: { readonly item: ItemId; readonly maxBytes?: number },
+    options: {
+      readonly item: ItemId;
+      readonly maxBytes?: number;
+      readonly signal?: AbortSignal;
+    },
   ): Promise<ServerResult<Uint8Array>> {
     return this.api.sendAuthorizedBytes(session, url, options);
   }

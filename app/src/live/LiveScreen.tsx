@@ -247,6 +247,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const retryRef = useRef<() => boolean>(() => false);
   // Describes the neighbour channels ahead of a flip (the source's look-ahead); set below, where the days are in reach.
   const lookAheadRef = useRef<() => void>(() => undefined);
+  // The direction of the last flip press: the neighbour that way has its bytes kept ahead (Fire's `noteFlip`: down until a flip).
+  const lastFlip = useRef<"up" | "down">("down");
   // Carries out the tune's one fallback when the policy allows it; false when there is none to make.
   const fallbackRef = useRef<(trigger: FallbackTrigger) => boolean>(
     () => false,
@@ -954,14 +956,26 @@ export function LiveScreen(props: LiveScreenProps) {
     if (gate.current?.inBackground || signingOut.current) return;
     const now = Date.now();
     const dayList = refreshDays(now);
-    const asked = new Set<number>();
+    // The neighbour in the direction of the last flip (down before any, as in the Fire) has its bytes kept too; the other is only
+    // described. With one neighbour for both directions, that one.
+    const neighbours = new Map<number, boolean>();
     for (const direction of ["up", "down"] as const) {
       const next = stepChannel(dayList, tuned, direction);
-      if (next === null || next === tuned || asked.has(next)) continue;
-      asked.add(next);
+      if (next === null || next === tuned) continue;
+      neighbours.set(
+        next,
+        (neighbours.get(next) ?? false) || direction === lastFlip.current,
+      );
+    }
+    for (const [next, warm] of neighbours) {
       const air = onAirAt(dayList, next, now);
       if (air === null || air.kind !== "program") continue;
-      prepare.call(latest.current.playback, air.itemId, air.blockEndMs - now);
+      prepare.call(
+        latest.current.playback,
+        air.itemId,
+        air.blockEndMs - now,
+        warm,
+      );
     }
   };
 
@@ -1351,6 +1365,7 @@ export function LiveScreen(props: LiveScreenProps) {
           return;
         }
         hold.current.steps += 1;
+        lastFlip.current = key === "flipUp" ? "up" : "down";
         const current = refreshDays(now);
         const shown = settler.current?.press(
           current,

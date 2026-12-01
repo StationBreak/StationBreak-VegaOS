@@ -608,3 +608,69 @@ describe("isUrlUnderItemVideos", () => {
     }
   });
 });
+
+describe("sendAuthorizedBytes with a signal", () => {
+  it("passes the signal to the transport, so a read in flight can be cut", async () => {
+    const t = new Recording(undefined, true);
+    const controller = new AbortController();
+    const result = await client(t).sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      signal: controller.signal,
+    });
+    expect(kindOf(result)).toBe("ok");
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0].signal).toBe(controller.signal);
+  });
+
+  it("sends nothing, not even the probe, when the signal is already aborted", async () => {
+    const t = new Recording(undefined, true);
+    const controller = new AbortController();
+    controller.abort();
+    const result = await client(t).sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      signal: controller.signal,
+    });
+    expect(kindOf(result)).toBe("Timeout");
+    expect(t.requests).toHaveLength(0);
+  });
+
+  it("sends nothing when the signal is aborted while the server is being bound (the probe)", async () => {
+    const t = new Recording(undefined, true);
+    const controller = new AbortController();
+    const realSend = t.send.bind(t);
+    t.send = (request) => {
+      const answer = realSend(request);
+      if (request.url.endsWith(`/${PROBE_ENDPOINT}`)) controller.abort();
+      return answer;
+    };
+    const result = await client(t).sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      signal: controller.signal,
+    });
+    expect(kindOf(result)).toBe("Timeout");
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it("sends nothing when the signal is aborted while the device id is read, just before the transport", async () => {
+    const t = new Recording(undefined, true);
+    const controller = new AbortController();
+    const api = new ApiClient(
+      t,
+      createProbe(t, 1000),
+      {
+        deviceId: () => {
+          controller.abort();
+          return Promise.resolve("synthetic-device");
+        },
+      },
+      clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
+      1000,
+    );
+    const result = await api.sendAuthorizedBytes(session(), SEGMENT, {
+      ...OPTIONS,
+      signal: controller.signal,
+    });
+    expect(kindOf(result)).toBe("Timeout");
+    expect(t.sent).toHaveLength(0);
+  });
+});
