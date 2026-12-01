@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { errorClass, trace } from "../debugTrace";
+import { monotonicMs } from "../input/quietGate";
 import {
   useKeplerAppStateManager,
   useTVEventHandler,
@@ -385,8 +386,8 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }
 
-  // The entry's timer calls these through refs, so it uses the render it fires in, not the one the last digit was typed in.
-  const tuneRef = useRef<(number: number) => void>(() => undefined);
+  // The entry's timer calls these through refs, so it uses the render it fires in, not the one the last digit was typed in (the commit's
+  // `tune` is the one `applyTypedRef` holds, from the latest render).
   const refreshDaysRef = useRef<(now: number) => typeof days>(() => days);
   const applyTypedRef = useRef<(result: Typed) => void>(() => undefined);
   // (The guide opening, a card appearing, and the screen going end it too: see the effects below.)
@@ -863,7 +864,6 @@ export function LiveScreen(props: LiveScreenProps) {
     [playAir, refreshDays],
   );
 
-  tuneRef.current = tune;
   refreshDaysRef.current = refreshDays;
 
   if (settler.current === null) {
@@ -1256,14 +1256,17 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     // A digit key (a Vega addition): a press types it; a press of a key that is down, soon after its last press, is the remote repeating it
     // and types nothing; a release lets go. A digit keeps its own state (`digitsDown`), apart from the held flip key's.
+    // The event carries only its type and its press or release (`eventKeyAction`): no repeat flag or count is known, so a repeat is told by
+    // its timing (`DIGIT_REPEAT_WINDOW_MS`), read on the monotonic clock (a wall clock that goes back would make a press look like a repeat).
     const digit = DIGIT_ENTRY ? digitOf(event.eventType) : null;
     if (digit !== null) {
       if (event.eventKeyAction === 1) {
         digitsDown.current.delete(event.eventType);
       } else {
+        const at = monotonicMs();
         const last = digitsDown.current.get(event.eventType);
-        digitsDown.current.set(event.eventType, now);
-        if (last === undefined || now - last > DIGIT_REPEAT_WINDOW_MS) {
+        digitsDown.current.set(event.eventType, at);
+        if (last === undefined || at - last > DIGIT_REPEAT_WINDOW_MS) {
           typeDigitKey(digit);
         }
       }

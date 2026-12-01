@@ -715,6 +715,53 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("isn't available");
     });
 
+    it("digits that tune onto a channel in its slate show the slate card and leave no entry display behind", async () => {
+      const days = TWELVE.map((d, i) => (i === 6 ? dayOf(7, FULL) : d));
+      const run = {
+        days,
+        daysAt: () => days,
+        describe: () => null,
+      } as unknown as LineupResult;
+      // Minute 70: channel 7's item a ended at 60 and its slate runs to 90.
+      jest.setSystemTime(DAY_START + 70 * MIN);
+      const { source, pending } = fakePlayback();
+      mount(source, { run, startChannel: 5 });
+      await act(async () => pending[0].answer(TARGET));
+      press("7");
+      expect(shown()).toContain("Station break");
+      expect(shown()).not.toContain("Enter a channel number");
+      expect(shown()).not.toContain("No such channel");
+      act(() => {
+        jest.advanceTimersByTime(2 * DIGIT_COMMIT_MS);
+      });
+      expect(shown()).toContain("Station break");
+      expect(shown()).not.toContain("Enter a channel number");
+    });
+
+    it("a digit tune during a fallback's describe wins: the stale fallback answer loses and one stream starts", async () => {
+      const STREAM = {
+        kind: "hlsMse",
+        tag: "copy",
+        route: "stream",
+        pin: "src00002",
+      } as unknown as PlaybackTarget;
+      const { pending } = await (async () => {
+        const f = fakePlayback();
+        mount(f.source, { run: RUN12, startChannel: 5 });
+        await act(async () => f.pending[0].answer(STREAM));
+        return f;
+      })();
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(2);
+      press("7");
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i5", "i7"]);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      await act(async () => pending[2].answer(TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(2);
+      expect(controller().start).toHaveBeenLastCalledWith(TARGET);
+    });
+
     it("the number typed shows the channel's name when it is one", async () => {
       await open();
       press("1");

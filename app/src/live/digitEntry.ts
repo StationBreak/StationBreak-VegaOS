@@ -12,7 +12,9 @@ export const NO_SUCH_CHANNEL_MS = 1500;
 
 /**
  * A digit key's press this soon after its last press, with no release between, is the remote repeating it; a later one is a fresh press
- * (a release was lost). The window slides with every repeat, so a key held down stays a repeat.
+ * (a release was lost). The window slides with every repeat, so a key held down stays a repeat. It is a timing heuristic: the key event
+ * carries no repeat flag or count that is known, and a remote whose first repeat comes later than this after the press would type the
+ * digit twice (to be confirmed from the `tv:raw` trace on a stick).
  */
 export const DIGIT_REPEAT_WINDOW_MS = 700;
 
