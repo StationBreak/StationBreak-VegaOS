@@ -507,7 +507,11 @@ export function LiveScreen(props: LiveScreenProps) {
     gate.current = new BackgroundGate({
       dropTune,
       releaseSource: () => latest.current.playback.release?.(),
-      retune: () => retuneRef.current(),
+      retune: () => {
+        retuneRef.current();
+        // The clock was not drawn while away: show the wall clock now, not at the next minute.
+        tickClockRef.current();
+      },
     });
   }
 
@@ -1237,16 +1241,32 @@ export function LiveScreen(props: LiveScreenProps) {
     retuneRef.current();
   }, [playback, dropTune]);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      // Nothing is drawn while the app is in the background.
-      if (gate.current?.inBackground) return;
-      const now = Date.now();
-      setNowMs(now);
-      refreshDays(now);
-    }, CLOCK_TICK_MS);
-    return () => clearInterval(timer);
+  // The guide's clock (the header and the Now marker), moved at each minute boundary, as the Fire's tick is due at the next minute
+  // (GuideViewModel.tickLoop): a timer started on a fixed 60 s interval showed the minute of its last tick for most of each minute.
+  // Each wake is re-armed from the wall clock, so a timer that fires a little early just ticks again a moment later.
+  const tickClock = useCallback(() => {
+    // Nothing is drawn while the app is in the background.
+    if (gate.current?.inBackground) return;
+    const now = Date.now();
+    setNowMs(now);
+    refreshDays(now);
   }, [refreshDays]);
+  const tickClockRef = useRef(tickClock);
+  tickClockRef.current = tickClock;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      timer = setTimeout(
+        () => {
+          tickClock();
+          arm();
+        },
+        CLOCK_TICK_MS - (Date.now() % CLOCK_TICK_MS),
+      );
+    };
+    arm();
+    return () => clearTimeout(timer);
+  }, [tickClock]);
 
   // The transport's clock: a step that fell due to settle, and the catch-up when a behind play reaches the block's end.
   useEffect(() => {

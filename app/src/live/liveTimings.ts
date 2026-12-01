@@ -41,7 +41,7 @@ export const PLAY_TIMEOUT_MS = 20_000;
  * release the failure makes).
  */
 export const DESCRIBE_TIMEOUT_MS = 20_000;
-/** How often the guide's now-line moves. */
+/** The guide's now-line moves at every multiple of this (the minute boundary). */
 export const CLOCK_TICK_MS = 60_000;
 /** How long a held Up or Down waits after its first step before it steps again (Fire's flipRepeatDelay). */
 export const FLIP_REPEAT_DELAY_MS = 400;
