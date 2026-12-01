@@ -464,7 +464,11 @@ export class ApiClient {
   async sendAuthorizedBytes(
     session: Session,
     url: string,
-    options: { readonly item: ItemId; readonly maxBytes?: number },
+    options: {
+      readonly item: ItemId;
+      readonly maxBytes?: number;
+      readonly signal?: AbortSignal;
+    },
   ): Promise<ServerResult<Uint8Array>> {
     // First, before the binding's probe can send anything.
     if (!this.tokenCallAllowed(session.address)) {
@@ -473,6 +477,9 @@ export class ApiClient {
     if (!isUrlUnderItemVideos(session.address, url, options.item)) {
       return failed({ kind: "InvalidAddress", causes: [] });
     }
+    // Given up before anything is sent (not even the binding's probe); `fetchBytes` checks again just before the request leaves.
+    if (isAborted(options.signal))
+      return failed(mapTransportFailure("timeout"));
     const gate = checkCleartext(session.address, session.acknowledgement);
     const blocked: MediaServerError | null =
       gate !== null
@@ -483,6 +490,7 @@ export class ApiClient {
       session,
       withoutApiKey(url),
       Math.min(options.maxBytes ?? MAX_SEGMENT_BYTES, MAX_SEGMENT_BYTES),
+      options.signal,
     );
     if (
       answer.kind === "failure" &&
@@ -498,24 +506,26 @@ export class ApiClient {
     session: Session,
     url: string,
     maxBytes: number,
+    signal: AbortSignal | undefined,
   ): Promise<ServerResult<Uint8Array>> {
     let answer: RawResponse;
     try {
+      const authorization = buildAuthHeader(
+        this.identity,
+        await this.deviceIds.deviceId(),
+        session.token,
+      );
+      // Given up while the device id was read: the last point before the request leaves.
+      if (isAborted(signal)) return failed(mapTransportFailure("timeout"));
       answer = await this.transport.send({
         method: "GET",
         url,
-        headers: {
-          Accept: "*/*",
-          Authorization: buildAuthHeader(
-            this.identity,
-            await this.deviceIds.deviceId(),
-            session.token,
-          ),
-        },
+        headers: { Accept: "*/*", Authorization: authorization },
         body: null,
         timeoutMs: BYTES_TIMEOUT_MS,
         maxBodyBytes: maxBytes,
         as: "bytes",
+        ...(signal === undefined ? {} : { signal }),
       });
     } catch {
       return failed({ kind: "Unknown", causes: [] });
