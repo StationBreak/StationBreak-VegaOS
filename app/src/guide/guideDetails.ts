@@ -33,7 +33,8 @@ const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
  * Fire follows the device's 24-hour setting: gap B3 of the gaps file).
  */
 export function dayTimeText(ms: number): string {
-  return `${WEEKDAYS[new Date(ms).getDay()]} ${formatClock(ms)}`.toUpperCase();
+  // Capitals already: the weekdays are, and so are AM and PM (the Fire upper-cases its "Mon 8:12 PM").
+  return `${WEEKDAYS[new Date(ms).getDay()]} ${formatClock(ms)}`;
 }
 
 export function formatRange(startMs: number, endMs: number): string {
