@@ -4,7 +4,7 @@ import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
-import { dayTimeText, formatRange, slotOf } from "./guideDetails";
+import { dayTimeText, formatRange } from "./guideDetails";
 
 // What the hint line says OK does on a later programme, and that OK does it (the Fire's "OK Watch channel", GuideScreen.kt:405-420).
 
@@ -245,20 +245,23 @@ describe("the clock in the header (Fire's guide clock, MON 8:12 PM)", () => {
 
 describe("the panel's time line for a programme that is over has no trailing status (Fire's LaterTimes shows none)", () => {
   // Programme a ended at minute 125 and is still on the grid (the window starts at minute 120); b is on now. Left from b reaches a.
+  // The programmes sit on LOCAL times (8:00 PM on 6 July 2026 and after), so the slot can be asserted as a literal in any time zone.
+  const LOCAL_8PM = new Date(2026, 6, 6, 20, 0).getTime();
+  const O = Math.round((LOCAL_8PM - DAY_START) / MIN);
   const day = dayOf(1, [
-    [90, 125, "a", 0],
-    [125, 200, "b", 0],
+    [O, O + 25, "a", 0],
+    [O + 25, O + 100, "b", 0],
   ]);
   const OVER = [
     { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
   ] as unknown as React.ComponentProps<typeof Guide>["days"];
-  const NOW = DAY_START + 128 * MIN;
-  const A = [DAY_START + 90 * MIN, DAY_START + 125 * MIN] as const;
+  const NOW = DAY_START + (O + 28) * MIN;
+  const A = [DAY_START + O * MIN, DAY_START + (O + 25) * MIN] as const;
 
   it("shows the slot alone", () => {
     const { tree } = mount({ nowMs: NOW, currentChannel: 1 }, OVER);
     key("left");
-    expect(lines(tree)).toContain(slotOf(A[0], A[1], NOW));
+    expect(lines(tree)).toContain("8:00 – 8:25 PM");
     expect(lines(tree).join("|")).not.toContain("Ended");
   });
 
@@ -273,5 +276,38 @@ describe("the panel's time line for a programme that is over has no trailing sta
     );
     key("left");
     expect(lines(tree)).toContain(`${formatRange(A[0], A[1])} · Ended`);
+  });
+});
+
+describe("the grid cell and the channel box say the same words as the panel (the Fire's grid and channel box do)", () => {
+  const day = dayOf(1, [
+    [0, 60, null],
+    [60, 120, "gone"],
+  ]);
+  const days = [
+    { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
+  ] as unknown as React.ComponentProps<typeof Guide>["days"];
+  const describeNone = () => null;
+
+  it("a slate on the grid is the OFF THE AIR plate, a programme that left is Removed", () => {
+    const { tree } = mount({ describe: describeNone }, days);
+    const shown = lines(tree);
+    expect(shown).toContain("OFF THE AIR");
+    expect(shown.join("|")).toContain("Removed");
+    expect(shown.join("|")).not.toContain("Unavailable");
+  });
+
+  it("with the switches off the cells are as before (Off air until, Unavailable)", () => {
+    const { tree } = mount(
+      {
+        describe: describeNone,
+        panelWording: { offTheAirWord: false, removedWord: false },
+      },
+      days,
+    );
+    const shown = lines(tree).join("|");
+    expect(shown).toContain("Off air until");
+    expect(shown).toContain("Unavailable");
+    expect(shown).not.toContain("OFF THE AIR");
   });
 });

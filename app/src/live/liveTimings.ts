@@ -16,6 +16,11 @@ export const BANNER_SERIES_TITLE = true;
  * `false` is the revert: number, name and title only. Not here: the label, the progress line, the Next line, a film's year.
  */
 export const BANNER_TIME_LINE = true;
+/**
+ * Whether the banner's slot is the Fire's, "8:00 – 8:30 PM" (`ProgramText.slot`, CableBanner.kt:260-262), as the guide's panel now writes it, rather
+ * than the guide's earlier "8:00 PM - 8:30 PM". `false` is the revert.
+ */
+export const BANNER_SLOT_LIKE_FIRE = true;
 
 /**
  * Whether a programme that starts on its own (the block before it ended) shows the banner once its picture plays, for `BANNER_MS`, as the

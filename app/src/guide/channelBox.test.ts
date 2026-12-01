@@ -10,6 +10,7 @@ import {
   tagLineOf,
   type ChannelIdentity,
 } from "./channelBox";
+import { wordsOf } from "./guideDetails";
 import { buildGuideModel } from "./guideModel";
 import { BREAK_SPEC, dayOf, inputOf, MIN, T0 } from "./testFixtures";
 
@@ -123,9 +124,30 @@ describe("onNowNextLine", () => {
     expect(onNowNextLine(cells, T0 + 10 * MIN, clock)).toEqual({
       onNow: "On now: Station break",
       minutesLeft: "20 min left",
-      next: "Next: Off air at t+35",
+      next: "Next: Off the air at t+35",
     });
     expect(onNowNextLine(cells, T0 + 40 * MIN, clock)?.next).toBe(
+      "Next: Removed at t+60",
+    );
+  });
+
+  it("with the earlier words (the panel wording switches off) it says Off air and Unavailable as before", () => {
+    const cells = row([
+      [0, 30, BREAK_SPEC],
+      [30, 35, BREAK_SPEC],
+      [35, 60, null],
+      [60, 90, "gone"],
+    ]);
+    const old = wordsOf({
+      slotLikeFire: true,
+      noEndedStatus: true,
+      removedWord: false,
+      offTheAirWord: false,
+    });
+    expect(onNowNextLine(cells, T0 + 10 * MIN, clock, old)?.next).toBe(
+      "Next: Off air at t+35",
+    );
+    expect(onNowNextLine(cells, T0 + 40 * MIN, clock, old)?.next).toBe(
       "Next: Unavailable at t+60",
     );
   });

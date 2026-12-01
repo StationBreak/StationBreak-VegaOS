@@ -4,7 +4,7 @@ import React from "react";
 import { AppState, BackHandler, Text, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
-import { formatRange } from "../guide/guideDetails";
+import { formatRange, slotOf } from "../guide/guideDetails";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
 import { LastChannelStore, lastChannelKeeper } from "./lastChannel";
 import {
@@ -1366,10 +1366,19 @@ describe("LiveScreen", () => {
   describe("the banner's second line: the slot and the minutes left (Fire's CableBanner meta line)", () => {
     const shown = () => JSON.stringify(mounted?.toJSON());
 
-    it("shows the programme's slot and the minutes left, as the guide writes a slot", () => {
+    it("shows the programme's slot and the minutes left, as the Fire's banner writes a slot (no weekday)", () => {
       const { source } = fakePlayback();
       mount(source);
       // The clock is at minute 10 of item a's block (minute 0 to 60).
+      expect(shown()).toContain(
+        `${slotOf(DAY_START, DAY_START + 60 * MIN)} · 50 min left`,
+      );
+      expect(shown()).toContain(" – ");
+    });
+
+    it("the slot switch off (bannerSlotLikeFire: false) shows the earlier slot", () => {
+      const { source } = fakePlayback();
+      mount(source, { bannerSlotLikeFire: false });
       expect(shown()).toContain(
         `${formatRange(DAY_START, DAY_START + 60 * MIN)} · 50 min left`,
       );

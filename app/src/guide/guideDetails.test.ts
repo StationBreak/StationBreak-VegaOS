@@ -6,7 +6,9 @@ import {
 import {
   dayTimeText,
   detailsOf,
+  ENDED,
   slotOf,
+  wordsOf,
   type PanelWording,
   episodeLine,
   formatClock,
@@ -59,6 +61,88 @@ describe("slotOf (the Fire's ProgramText.slotOn)", () => {
     expect(slotOf(at(5, 20, 0), at(5, 20, 30), today)).toBe(
       "Sun 8:00 – 8:30 PM",
     );
+  });
+});
+
+describe("slotOf: more edges", () => {
+  const at = (day: number, h: number, min: number) =>
+    new Date(2026, 6, day, h, min).getTime();
+  const today = at(6, 12, 0);
+
+  it("12:00 AM to 12:30 AM and 12:00 PM to 12:30 PM write the meridiem once", () => {
+    expect(slotOf(at(6, 0, 0), at(6, 0, 30), today)).toBe("12:00 – 12:30 AM");
+    expect(slotOf(at(6, 12, 0), at(6, 12, 30), today)).toBe("12:00 – 12:30 PM");
+  });
+
+  it("a zero-length slot, an end before the start and a slot of more than a day are written, never thrown", () => {
+    expect(slotOf(at(6, 20, 0), at(6, 20, 0), today)).toBe("8:00 – 8:00 PM");
+    expect(slotOf(at(6, 20, 30), at(6, 20, 0), today)).toBe("8:30 – 8:00 PM");
+    expect(slotOf(at(6, 20, 0), at(7, 21, 0), today)).toBe("8:00 – 9:00 PM");
+  });
+
+  it("without a day to compare to there is no weekday (the Fire's banner slot, ProgramText.slot)", () => {
+    expect(slotOf(at(7, 1, 0), at(7, 1, 30))).toBe("1:00 – 1:30 AM");
+  });
+
+  it("a day with a clock change reads the local hours as they are (a local-time pair across the usual change dates)", () => {
+    for (const [month, day] of [
+      [2, 8],
+      [2, 29],
+      [9, 25],
+      [10, 1],
+      [10, 4],
+    ]) {
+      const start = new Date(2026, month, day, 1, 30).getTime();
+      const end = new Date(2026, month, day, 3, 30).getTime();
+      expect(slotOf(start, end, start)).toBe("1:30 – 3:30 AM");
+    }
+  });
+});
+
+describe("the panel's wording, independence both ways", () => {
+  const later = T0 + 40 * MIN;
+  it("the slot off with Ended off: the old slot and no status", () => {
+    const w: PanelWording = {
+      slotLikeFire: false,
+      noEndedStatus: true,
+      removedWord: true,
+      offTheAirWord: true,
+    };
+    const d = detailsOf(row, ep, later, false, w);
+    expect(d.time).toBe(formatRange(ep.startMs, ep.endMs));
+    expect(d.status).toBe("");
+  });
+
+  it("Ended kept with the slot on: the Fire's slot and Ended", () => {
+    const w: PanelWording = {
+      slotLikeFire: true,
+      noEndedStatus: false,
+      removedWord: true,
+      offTheAirWord: true,
+    };
+    const d = detailsOf(row, ep, later, false, w);
+    expect(d.time).toBe(slotOf(ep.startMs, ep.endMs, later));
+    expect(d.status).toBe(ENDED);
+    expect(d.line).toBe(`${d.time} · Ended`);
+  });
+
+  it("the time line has no dangling separator when there is no status", () => {
+    expect(detailsOf(row, ep, later).line).toBe(detailsOf(row, ep, later).time);
+  });
+});
+
+describe("wordsOf: the one source of the slate and removed words", () => {
+  it("is the Fire's words, and the earlier ones per switch", () => {
+    const all = {
+      slotLikeFire: true,
+      noEndedStatus: true,
+      removedWord: true,
+      offTheAirWord: true,
+    };
+    expect(wordsOf(all)).toEqual({ offAir: "Off the air", removed: "Removed" });
+    expect(
+      wordsOf({ ...all, removedWord: false, offTheAirWord: false }),
+    ).toEqual({ offAir: "Off air", removed: "Unavailable" });
   });
 });
 

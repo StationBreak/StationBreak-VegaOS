@@ -4,7 +4,12 @@ import {
   bandOf,
   type StarterCatalogView,
 } from "@stationbreak/core/src/engine/lineup/recipe";
-import { formatClock } from "./guideDetails";
+import {
+  formatClock,
+  GUIDE_PANEL_WORDING,
+  wordsOf,
+  type GuideWords,
+} from "./guideDetails";
 import { STATION_BREAK, type GuideCell } from "./guideModel";
 
 // The words of the guide's channel box under the name (reference feature/guide/.../ui/ChannelBoxText.kt, #777): its tag
@@ -140,18 +145,18 @@ export function onNowText(line: OnNowLine): string {
     .join(ON_NOW_SEPARATOR);
 }
 
-function gridLabel(cell: GuideCell): string {
+function gridLabel(cell: GuideCell, words: GuideWords): string {
   switch (cell.kind) {
     case "programme":
       return cell.title !== null && cell.title.trim() !== ""
         ? cell.title
-        : "Unavailable";
+        : words.removed;
     case "slate":
-      return "Off air";
+      return words.offAir;
     case "break":
       return STATION_BREAK;
     case "unavailable":
-      return "Unavailable";
+      return words.removed;
   }
 }
 
@@ -163,16 +168,17 @@ export function onNowNextLine(
   cells: readonly GuideCell[],
   nowMs: number,
   time: (ms: number) => string = formatClock,
+  words: GuideWords = wordsOf(GUIDE_PANEL_WORDING),
 ): OnNowLine | null {
   const now = cells.find((c) => c.startMs <= nowMs && nowMs < c.endMs);
   if (now === undefined) return null;
   const next = cells.find((c) => c.startMs >= now.endMs && c.kind !== "break");
   return {
-    onNow: `On now: ${gridLabel(now)}`,
+    onNow: `On now: ${gridLabel(now, words)}`,
     minutesLeft: `${minutesUntil(now.endMs, nowMs)} min left`,
     next:
       next === undefined
         ? null
-        : `Next: ${gridLabel(next)} at ${time(next.startMs)}`,
+        : `Next: ${gridLabel(next, words)} at ${time(next.startMs)}`,
   };
 }

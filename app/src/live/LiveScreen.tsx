@@ -53,6 +53,7 @@ import {
   BANNER_MS,
   BANNER_SERIES_TITLE,
   BANNER_TIME_LINE,
+  BANNER_SLOT_LIKE_FIRE,
   NOW_BANNER_AT_BLOCK_START,
   CLOCK_TICK_MS,
   DESCRIBE_TIMEOUT_MS,
@@ -151,6 +152,8 @@ export interface LiveScreenProps {
   readonly bannerSeriesTitle?: boolean;
   /** A test seam for `BANNER_TIME_LINE`: absent, the constant. */
   readonly bannerTimeLine?: boolean;
+  /** A test seam for `BANNER_SLOT_LIKE_FIRE`: absent, the constant. */
+  readonly bannerSlotLikeFire?: boolean;
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
   /**
@@ -592,6 +595,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   const seriesTitle = props.bannerSeriesTitle ?? BANNER_SERIES_TITLE;
   const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
+  const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
   const showBanner = useCallback(
     (air: OnAir) => {
       const info =
@@ -603,13 +607,13 @@ export function LiveScreen(props: LiveScreenProps) {
       const episode = seriesTitle && info !== null ? episodeLine(info) : null;
       const meta =
         timeLine && air.kind === "program"
-          ? bannerMeta(air.blockStartMs, air.blockEndMs, Date.now())
+          ? bannerMeta(air.blockStartMs, air.blockEndMs, Date.now(), fireSlot)
           : null;
       setBanner({ channel: air.channel, name: air.name, title, episode, meta });
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
     },
-    [seriesTitle, timeLine],
+    [seriesTitle, timeLine, fireSlot],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a

@@ -65,6 +65,9 @@ function minutes(ms: number): number {
   return Math.max(1, Math.round(ms / 60_000));
 }
 
+/** The status word of a programme that is over (`statusOf`'s; `detailsOf` drops it with `noEndedStatus`). */
+export const ENDED = "Ended";
+
 /** "Now", "Starts in 25 min" (or "1 h 5 min"), or "Ended". */
 export function statusOf(cell: GuideCell, nowMs: number): string {
   if (cell.startMs <= nowMs && nowMs < cell.endMs) {
@@ -76,7 +79,7 @@ export function statusOf(cell: GuideCell, nowMs: number): string {
       ? `Starts in ${m} min`
       : `Starts in ${Math.floor(m / 60)} h ${m % 60} min`;
   }
-  return "Ended";
+  return ENDED;
 }
 
 export interface CellDetails {
@@ -85,7 +88,13 @@ export interface CellDetails {
   readonly episode: string | null;
   readonly channel: string;
   readonly time: string;
+  /**
+   * "Now", "Starts in N min" or "Ended"; the EMPTY string means no status text (a programme that is over, with `noEndedStatus`): `line` is
+   * the one the screen draws and has no separator then.
+   */
   readonly status: string;
+  /** The time line the panel draws: the slot, then " · " and the status when there is one. */
+  readonly line: string;
   /** Year and runtime, when known. */
   readonly meta: string | null;
   readonly onAir: boolean;
@@ -140,6 +149,20 @@ export const GUIDE_PANEL_WORDING: PanelWording = {
   offTheAirWord: true,
 };
 
+/** The words the slate and a removed programme are called, in the panel, on the grid and in the channel box: ONE source, so they cannot drift. */
+export interface GuideWords {
+  readonly offAir: string;
+  readonly removed: string;
+}
+
+/** The Fire's words ("Off the air", `guide_off_air`; "Removed", `guide_unavailable`) or, per switch, the earlier ones ("Off air", "Unavailable"). */
+export function wordsOf(wording: PanelWording): GuideWords {
+  return {
+    offAir: wording.offTheAirWord ? "Off the air" : "Off air",
+    removed: wording.removedWord ? "Removed" : "Unavailable",
+  };
+}
+
 const SHORT_WEEKDAYS = [
   "Sun",
   "Mon",
@@ -168,11 +191,13 @@ function plainClock(ms: number): string {
 export function slotOf(
   startMs: number,
   endMs: number,
-  todayMs: number,
+  todayMs?: number,
 ): string {
   const sameHalf = meridiem(startMs) === meridiem(endMs);
   const first = sameHalf ? plainClock(startMs) : formatClock(startMs);
   const slot = `${first} – ${formatClock(endMs)}`;
+  // No day to compare to (the Fire's banner slot, `ProgramText.slot`): no weekday.
+  if (todayMs === undefined) return slot;
   const start = new Date(startMs);
   const today = new Date(todayMs);
   const sameDay =
@@ -194,7 +219,9 @@ export function detailsOf(
     ? slotOf(cell.startMs, cell.endMs, nowMs)
     : formatRange(cell.startMs, cell.endMs);
   const said = statusOf(cell, nowMs);
-  const status = wording.noEndedStatus && said === "Ended" ? "" : said;
+  const status = wording.noEndedStatus && said === ENDED ? "" : said;
+  const line = status === "" ? time : `${time} · ${status}`;
+  const words = wordsOf(wording);
   const onAir = status === "Now";
   if (cell.kind === "break") {
     // The reference's panel: the title "Station break", the meta line what is up next (upNextLine).
@@ -204,17 +231,19 @@ export function detailsOf(
       channel,
       time,
       status,
+      line,
       meta: upNextLine(cell),
       onAir,
     };
   }
   if (cell.kind === "slate") {
     return {
-      title: `${wording.offTheAirWord ? "Off the air" : "Off air"} until ${formatClock(cell.endMs)}`,
+      title: `${words.offAir} until ${formatClock(cell.endMs)}`,
       episode: null,
       channel,
       time,
       status,
+      line,
       meta: null,
       onAir,
     };
@@ -222,11 +251,12 @@ export function detailsOf(
   const info = cell.info;
   if (info === null) {
     return {
-      title: wording.removedWord ? "Removed" : "Unavailable",
+      title: words.removed,
       episode: null,
       channel,
       time,
       status,
+      line,
       meta: null,
       onAir,
     };
@@ -246,6 +276,7 @@ export function detailsOf(
     channel,
     time,
     status,
+    line,
     meta: parts.length === 0 ? null : parts.join("  ·  "),
     onAir,
   };

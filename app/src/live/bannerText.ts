@@ -1,4 +1,5 @@
-import { formatRange } from "../guide/guideDetails";
+import { formatRange, slotOf } from "../guide/guideDetails";
+import { BANNER_SLOT_LIKE_FIRE } from "./liveTimings";
 
 // The banner's second line, as the Fire's banner writes it (94c4c413: `ProgramText.slot` and `BannerText.minutesLeft` over
 // `ProgramText.minutesUntil`, core/ui ProgramText.kt:127-139). The slot reuses the guide's `formatRange`. No React or Vega imports.
@@ -23,11 +24,18 @@ export function minutesLeft(
   );
 }
 
-/** "8:00 PM - 8:30 PM · 22 min left": the slot and the minutes left. */
+/**
+ * "8:00 – 8:30 PM · 22 min left": the slot and the minutes left. The slot is the Fire's banner slot, `ProgramText.slot` (CableBanner.kt:260-262:
+ * the panel's slot without the weekday: the meridiem once when both ends are in the same half of the day, an en dash); with `fireSlot` false
+ * (`BANNER_SLOT_LIKE_FIRE`) it is the guide's earlier form, "8:00 PM - 8:30 PM". The banner is intentionally on `slot`, not `slotOn`: it names no
+ * weekday, as the Fire's does not.
+ */
 export function bannerMeta(
   startMs: number,
   endMs: number,
   nowMs: number,
+  fireSlot: boolean = BANNER_SLOT_LIKE_FIRE,
 ): string {
-  return `${formatRange(startMs, endMs)} · ${minutesLeft(startMs, endMs, nowMs)} min left`;
+  const slot = fireSlot ? slotOf(startMs, endMs) : formatRange(startMs, endMs);
+  return `${slot} · ${minutesLeft(startMs, endMs, nowMs)} min left`;
 }
