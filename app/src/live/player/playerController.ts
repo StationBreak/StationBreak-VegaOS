@@ -32,6 +32,13 @@ export interface PlayerLike {
   setCaptionViewHandle?(handle: string): void;
   /** Takes the captions view's handle back before the player is dropped; optional, paired with the above (#88). */
   clearCaptionViewHandle?(handle: string): void;
+  /** The element's ready state (0 to 4), when the platform offers it; read only by the debug alive trace. */
+  readonly readyState?: number;
+  /** The decoded and dropped frame counts, when the platform offers them; read only by the debug alive trace. */
+  getVideoPlaybackQuality?(): {
+    readonly totalVideoFrames: number;
+    readonly droppedVideoFrames: number;
+  };
 }
 
 /** How far below the loaded start the reported position may be and still count (a keyframe before it). */
@@ -102,6 +109,13 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    */
   readonly onLandingMiss?: () => void;
   /**
+   * The controller's first trusted read of the tune's position, in whole ms (the one the landing check judges, whatever its verdict), once
+   * per tune. Not called for a position that cannot be read, nor for a stopped tune. Optional.
+   */
+  readonly onLanded?: (positionMs: number) => void;
+  /** The debug alive trace's period in ms (the screen passes it in debug builds only); absent: no trace and no timer. */
+  readonly aliveMs?: number;
+  /**
    * How long to wait after a player is deinitialised before anything else runs (the next tune's player is made then):
    * time for the platform to finish freeing it (#124). Optional; 0 when absent.
    */
@@ -153,8 +167,16 @@ export class PlayerController<P extends PlayerLike> {
 
   // The video surface (#124) and the captions view (#88): which handle each view holds, and which player holds it.
   private readonly surface = new ViewHandle<P>(
-    (player, handle) => player.setSurfaceHandle?.(handle),
-    (player, handle) => player.clearSurfaceHandle?.(handle),
+    (player, handle) => {
+      // Debug builds only: the video surface was given to the player.
+      trace("play:surface", "attached");
+      player.setSurfaceHandle?.(handle);
+    },
+    (player, handle) => {
+      // Debug builds only: the video surface was taken back from the player.
+      trace("play:surface", "detached");
+      player.clearSurfaceHandle?.(handle);
+    },
   );
 
   private readonly captions = new ViewHandle<P>(
@@ -173,6 +195,8 @@ export class PlayerController<P extends PlayerLike> {
 
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private playTimeout: ReturnType<typeof setTimeout> | null = null;
+  // Debug builds only: the alive trace's timer, while a tune is loaded.
+  private aliveTimer: ReturnType<typeof setInterval> | null = null;
 
   // Starts and stops run one after another, so a player is released before the next one is made.
   private job: Promise<void> = Promise.resolve();
@@ -340,6 +364,33 @@ export class PlayerController<P extends PlayerLike> {
     return { kind: "at", ms };
   }
 
+  /**
+   * Debug builds only: every `ALIVE_MS` while the tune is current, the position, the element's ready state and its video frame counts (each only
+   * when the platform has them), so a run can tell a picture that never played from one that plays black. Stops with the tune's timers.
+   */
+  private startAlive(player: P, stale: () => boolean, ms: number): void {
+    if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
+    this.aliveTimer = setInterval(() => {
+      if (stale()) return;
+      try {
+        trace("play:alive", undefined, Math.round(player.currentTime * 1000));
+        const ready = player.readyState;
+        if (typeof ready === "number") trace("play:ready", undefined, ready);
+        const quality = player.getVideoPlaybackQuality?.();
+        if (quality !== undefined) {
+          trace("play:frames", "total", Math.round(quality.totalVideoFrames));
+          trace(
+            "play:frames",
+            "dropped",
+            Math.round(quality.droppedVideoFrames),
+          );
+        }
+      } catch {
+        // A getter that throws says nothing; the platform's message is not kept.
+      }
+    }, ms);
+  }
+
   /** Takes back every listener the current tune put on `player`, so the next tune starts from none (#124). */
   private removeTuneListeners(player: P): void {
     for (const [type, listener] of this.tuneListeners) {
@@ -357,6 +408,8 @@ export class PlayerController<P extends PlayerLike> {
     this.watchdog = null;
     if (this.playTimeout !== null) clearTimeout(this.playTimeout);
     this.playTimeout = null;
+    if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
+    this.aliveTimer = null;
   }
 
   private removeFailureListener(player: P): void {
@@ -549,6 +602,7 @@ export class PlayerController<P extends PlayerLike> {
       landingSaid = true;
       const verdict = checkSeek(this.startMs, read.ms);
       trace("play:landing", verdict.kind, verdict.errorMs);
+      this.deps.onLanded?.(read.ms);
       if (verdict.kind === "missed") this.deps.onLandingMiss?.();
     };
     onAny("waiting", () => trace("play:waiting"));
@@ -675,6 +729,8 @@ export class PlayerController<P extends PlayerLike> {
       trace("play:bufferend", undefined, endMs);
     }
     playCalledAt = Date.now();
+    if (this.deps.aliveMs !== undefined)
+      this.startAlive(player, stale, this.deps.aliveMs);
     try {
       // A W3C play() may answer with a promise; its rejection is not this tune's error, and must not go unhandled.
       const played: unknown = player.play();
