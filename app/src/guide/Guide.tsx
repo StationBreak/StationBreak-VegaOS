@@ -30,7 +30,9 @@ import {
   detailsOf,
   formatClock,
   GUIDE_CLOCK,
+  GUIDE_PANEL_WORDING,
   GUIDE_PLAYING_MARKER,
+  type PanelWording,
   keyOf,
 } from "./guideDetails";
 import {
@@ -93,6 +95,8 @@ export interface GuideProps {
   readonly backLabel?: boolean;
   /** A test seam for `GUIDE_PLAYING_MARKER`: absent, the constant. */
   readonly playingMarker?: boolean;
+  /** A test seam for the panel's time wording (`GUIDE_PANEL_WORDING`, one switch each): absent fields, the constants. */
+  readonly panelWording?: Partial<PanelWording>;
   /** A test seam for `GUIDE_CLOCK`: absent, the constant. */
   readonly showClock?: boolean;
   readonly onTune: (channelNumber: number) => void;
@@ -467,6 +471,7 @@ export function Guide(props: GuideProps) {
           nowMs,
           (props.playingMarker ?? GUIDE_PLAYING_MARKER) &&
             props.currentChannel === focusedRow.channelNumber,
+          { ...GUIDE_PANEL_WORDING, ...props.panelWording },
         )
       : null;
 
@@ -588,7 +593,9 @@ export function Guide(props: GuideProps) {
                 {details.channel}
               </Text>
               <Text style={{ fontSize: s(36), color: COLOURS.text }}>
-                {details.time} · {details.status}
+                {details.status === ""
+                  ? details.time
+                  : `${details.time} · ${details.status}`}
               </Text>
               {details.meta !== null && (
                 <Text style={{ fontSize: s(32), color: COLOURS.dim }}>

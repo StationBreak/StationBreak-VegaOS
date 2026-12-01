@@ -4,7 +4,7 @@ import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
-import { dayTimeText } from "./guideDetails";
+import { dayTimeText, formatRange, slotOf } from "./guideDetails";
 
 // What the hint line says OK does on a later programme, and that OK does it (the Fire's "OK Watch channel", GuideScreen.kt:405-420).
 
@@ -240,5 +240,38 @@ describe("the clock in the header (Fire's guide clock, MON 8:12 PM)", () => {
   it("the switch off (showClock: false) shows none, as before", () => {
     const { tree } = mount({ showClock: false });
     expect(lines(tree)).not.toContain(dayTimeText(DAY_START + 10 * MIN));
+  });
+});
+
+describe("the panel's time line for a programme that is over has no trailing status (Fire's LaterTimes shows none)", () => {
+  // Programme a ended at minute 125 and is still on the grid (the window starts at minute 120); b is on now. Left from b reaches a.
+  const day = dayOf(1, [
+    [90, 125, "a", 0],
+    [125, 200, "b", 0],
+  ]);
+  const OVER = [
+    { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
+  ] as unknown as React.ComponentProps<typeof Guide>["days"];
+  const NOW = DAY_START + 128 * MIN;
+  const A = [DAY_START + 90 * MIN, DAY_START + 125 * MIN] as const;
+
+  it("shows the slot alone", () => {
+    const { tree } = mount({ nowMs: NOW, currentChannel: 1 }, OVER);
+    key("left");
+    expect(lines(tree)).toContain(slotOf(A[0], A[1], NOW));
+    expect(lines(tree).join("|")).not.toContain("Ended");
+  });
+
+  it("with the switches off it is the slot as before and Ended", () => {
+    const { tree } = mount(
+      {
+        nowMs: NOW,
+        currentChannel: 1,
+        panelWording: { noEndedStatus: false, slotLikeFire: false },
+      },
+      OVER,
+    );
+    key("left");
+    expect(lines(tree)).toContain(`${formatRange(A[0], A[1])} · Ended`);
   });
 });
