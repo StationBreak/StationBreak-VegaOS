@@ -3,6 +3,7 @@ import * as ReactNative from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
+import { dayTimeText } from "./guideDetails";
 
 // What the hint line says OK does on a later programme, and that OK does it (the Fire's "OK Watch channel", GuideScreen.kt:405-420).
 
@@ -161,5 +162,17 @@ describe("the hint says what Back will do (Fire's backHintOf)", () => {
     const { tree } = mount({ currentChannel: 1, backLabel: false });
     expect(lines(tree).join("|")).toContain("Back  Close");
     expect(lines(tree).join("|")).not.toContain("Open the menu");
+  });
+});
+
+describe("the clock in the header (Fire's guide clock, MON 8:12 PM)", () => {
+  it("shows the weekday and the time of now at the left of the header", () => {
+    const { tree } = mount();
+    expect(lines(tree)).toContain(dayTimeText(DAY_START + 10 * MIN));
+  });
+
+  it("the switch off (showClock: false) shows none, as before", () => {
+    const { tree } = mount({ showClock: false });
+    expect(lines(tree)).not.toContain(dayTimeText(DAY_START + 10 * MIN));
   });
 });
