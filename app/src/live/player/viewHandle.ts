@@ -45,6 +45,11 @@ export class ViewHandle<P> {
     }
   }
 
+  /** Ends a hold without giving anything: the player it was for is gone, so a hold never outlives it. */
+  reset(): void {
+    this.held = false;
+  }
+
   /** `player` is being released: it gives back the handle it holds, if any. */
   release(player: P): void {
     if (this.given !== null) this.takeFrom(player);
