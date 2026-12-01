@@ -16,6 +16,20 @@ const kinds = (actions: TransportAction[]) => actions.map((a) => a.kind);
 const now = T0 + 20 * MIN;
 
 describe("LiveTransport", () => {
+  // The Fire's BehindPlay.act: Toggle flips, Play only resumes a paused picture, Pause only pauses a playing one.
+  it("play resumes only a paused picture, and pause pauses only a playing one", () => {
+    const t = new LiveTransport(block());
+    expect(kinds(t.play(now, 20 * MIN))).toEqual([]);
+    expect(t.paused).toBe(false);
+    expect(kinds(t.pause(now, 20 * MIN))).toEqual(["pause"]);
+    expect(t.paused).toBe(true);
+    expect(kinds(t.pause(now, 20 * MIN))).toEqual([]);
+    expect(t.paused).toBe(true);
+    expect(kinds(t.play(now + MIN, 20 * MIN))).toEqual(["resume"]);
+    expect(t.paused).toBe(false);
+    expect(kinds(t.play(now + MIN, 20 * MIN))).toEqual([]);
+  });
+
   it("pauses, falls behind while the schedule runs, and plays on from the place", () => {
     const t = new LiveTransport(block());
     expect(t.behind).toBe(false);

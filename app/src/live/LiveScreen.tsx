@@ -145,6 +145,8 @@ export interface LiveScreenProps {
   readonly guideKey?: boolean;
   /** A test seam for `FIRST_VISIT_GUIDE`: absent, the constant. */
   readonly firstVisitGuide?: boolean;
+  /** A test seam for `ONE_WAY_PLAY_PAUSE`: absent, the constant. */
+  readonly oneWayPlayPause?: boolean;
   /** A test seam for `BANNER_SERIES_TITLE`: absent, the constant. */
   readonly bannerSeriesTitle?: boolean;
   /** A test seam for `BANNER_TIME_LINE`: absent, the constant. */
@@ -1265,10 +1267,10 @@ export function LiveScreen(props: LiveScreenProps) {
           applyTransport(t.toggle(now, positionMs));
           break;
         case "play":
-          if (t.paused) applyTransport(t.toggle(now, positionMs));
+          applyTransport(t.play(now, positionMs));
           break;
         case "pause":
-          if (!t.paused) applyTransport(t.toggle(now, positionMs));
+          applyTransport(t.pause(now, positionMs));
           break;
         case "ahead":
         case "back":
@@ -1305,7 +1307,11 @@ export function LiveScreen(props: LiveScreenProps) {
   useTVEventHandler((event) => {
     // Debug builds only: every remote key the live screen is handed (a picture key, or "other") and whether it is the
     // press (0) or the release (1). Flips went unanswered on the stick with no trace at all.
-    const seen = pictureKeyOf(event.eventType, debugBuild);
+    const seen = pictureKeyOf(
+      event.eventType,
+      debugBuild,
+      props.oneWayPlayPause,
+    );
     trace(
       "tv:key",
       seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
@@ -1386,10 +1392,17 @@ export function LiveScreen(props: LiveScreenProps) {
 
   function handleKey(event: RemoteKeyEvent): void {
     const now = Date.now();
-    const key = pictureKeyOf(event.eventType, debugBuild);
+    const key = pictureKeyOf(
+      event.eventType,
+      debugBuild,
+      props.oneWayPlayPause,
+    );
     if (event.eventKeyAction !== 1) {
       // This screen owns the transport keys, guide open or not: the platform's echo of them is dropped.
-      if (key === "playPause") commandGate.current.keyHandled("toggle", now);
+      // Play, Pause and the toggle are one kind of command to the gate: the platform reports any of them back as a media command.
+      if (key === "playPause" || key === "play" || key === "pause") {
+        commandGate.current.keyHandled("toggle", now);
+      }
       if (key === "stepBack") commandGate.current.keyHandled("back", now);
       if (key === "stepAhead") commandGate.current.keyHandled("ahead", now);
     }
@@ -1451,7 +1464,13 @@ export function LiveScreen(props: LiveScreenProps) {
     ) {
       clearEntry();
     }
-    if (key === "stepBack" || key === "stepAhead" || key === "playPause") {
+    if (
+      key === "stepBack" ||
+      key === "stepAhead" ||
+      key === "playPause" ||
+      key === "play" ||
+      key === "pause"
+    ) {
       // Debug builds only: each transport key's press and release, so a missing release shows (#125).
       trace(
         event.eventKeyAction === 1 ? "key:up" : "key:down",
@@ -1498,9 +1517,16 @@ export function LiveScreen(props: LiveScreenProps) {
           repeat,
         ),
       );
-    } else if (key === "playPause") {
+    } else if (key === "playPause" || key === "play" || key === "pause") {
       if (!repeat && transport.current !== null) {
-        applyTransport(transport.current.toggle(now, positionMs));
+        const t = transport.current;
+        applyTransport(
+          key === "play"
+            ? t.play(now, positionMs)
+            : key === "pause"
+              ? t.pause(now, positionMs)
+              : t.toggle(now, positionMs),
+        );
       }
     } else {
       const { channel: tuned } = latest.current;

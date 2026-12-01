@@ -3530,6 +3530,69 @@ describe("LiveScreen", () => {
       expect(s.unpaused).toHaveBeenCalledTimes(1);
     });
 
+    it("Play and Pause are one-way (the Fire's Media Play and Media Pause): Play on a playing picture does nothing, Pause pauses once, Play resumes", async () => {
+      const s = spies();
+      await playing();
+      press("play");
+      expect(controller().pause).not.toHaveBeenCalled();
+      expect(controller().resume).not.toHaveBeenCalled();
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      expect(s.paused).toHaveBeenCalledTimes(1);
+      press("play");
+      expect(controller().resume).toHaveBeenCalledTimes(1);
+      press("play");
+      expect(controller().resume).toHaveBeenCalledTimes(1);
+    });
+
+    // The platform's media controls report the key back as a command (handlePlay, handlePause, handleTogglePlayPause): the gate drops that
+    // echo for any of the three keys, as it did when they were all the one "playPause" key.
+    const mediaControls = () => {
+      const { setMediaControlTarget } = jest.requireMock(
+        "./player/w3cPlatform",
+      ) as { setMediaControlTarget: jest.Mock };
+      const calls = setMediaControlTarget.mock.calls;
+      return calls[calls.length - 1][0].handler as {
+        handlePlay: () => Promise<void>;
+        handlePause: () => Promise<void>;
+        handleTogglePlayPause: () => Promise<void>;
+      };
+    };
+
+    it("a Pause key's echo as a toggle command does nothing (the key paused; the echo must not resume)", async () => {
+      await playing();
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await mediaControls().handleTogglePlayPause();
+      });
+      expect(controller().resume).not.toHaveBeenCalled();
+    });
+
+    it("Play then Pause inside a second is not undone by a late Play echo", async () => {
+      await playing();
+      press("play");
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await mediaControls().handlePlay();
+      });
+      expect(controller().resume).not.toHaveBeenCalled();
+    });
+
+    it("with the one-way switch off (oneWayPlayPause: false) Play and Pause toggle, as before", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { oneWayPlayPause: false });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("play");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      press("pause");
+      expect(controller().resume).toHaveBeenCalledTimes(1);
+    });
+
     it("a platform audio focus pause is a pause for the ledger, so the paused minutes are not watched time", async () => {
       const s = spies();
       await playing();
