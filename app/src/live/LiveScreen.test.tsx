@@ -1279,6 +1279,25 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
   });
 
+  describe("the tune says the block it plays, in seconds (blocks are not minute-aligned; the guide shows minutes)", () => {
+    it("traces the block's start and end seconds within the minute, its length, and the wait until the timer", async () => {
+      (trace as jest.Mock).mockClear();
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      const block = (trace as jest.Mock).mock.calls.filter(
+        (c) => c[0] === "tune:block",
+      );
+      // Item a's block is minute 0 to minute 60 of the day; the clock is at minute 10.
+      expect(block).toEqual([
+        ["tune:block", "start", 0],
+        ["tune:block", "end", 0],
+        ["tune:block", "length", 3600],
+        ["tune:block", "wait", 3000],
+      ]);
+    });
+  });
+
   describe("the block's end is traced, so a late switch can be told apart (stick run: 15-20 s after the boundary)", () => {
     const blockEnds = () =>
       (trace as jest.Mock).mock.calls.filter((c) => c[0] === "block:end");

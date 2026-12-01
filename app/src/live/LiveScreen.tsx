@@ -825,6 +825,18 @@ export function LiveScreen(props: LiveScreenProps) {
       }
 
       const wait = msUntilBlockEnd(air, nowTune);
+      if (air.kind !== "offAir" && wait !== null) {
+        // Debug builds only: the block this tune plays and when its timer is armed, in whole seconds: the second of the minute it starts
+        // and ends at (blocks need not start on a minute; the guide shows minutes), its length, and the wait until the timer.
+        trace("tune:block", "start", Math.floor(air.blockStartMs / 1000) % 60);
+        trace("tune:block", "end", Math.floor(air.blockEndMs / 1000) % 60);
+        trace(
+          "tune:block",
+          "length",
+          Math.round((air.blockEndMs - air.blockStartMs) / 1000),
+        );
+        trace("tune:block", "wait", Math.round(wait / 1000));
+      }
       if (wait !== null) {
         blockTimer.current = setTimeout(() => {
           const now = Date.now();
