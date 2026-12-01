@@ -1040,6 +1040,11 @@ describe("the route ladder (one computed route for the request, the URL and the 
   });
 
   describe("the neighbour's bytes (Level 2: playlists, init and first segment kept ahead; still no player)", () => {
+    // Every source a test makes is released at its end: a request left hanging would otherwise fire its 10 s limit after the run.
+    const made: ServerPlaybackSource[] = [];
+    afterEach(() => {
+      for (const source of made.splice(0)) source.release();
+    });
     const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
     const NEXT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const MASTER_TEXT = [
@@ -1107,6 +1112,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
         warmNeighbourBytes: true,
         ...options,
       });
+      made.push(source);
       return { source, asked, stopped, signals };
     }
     const names = (urls: string[]) =>
@@ -1284,6 +1290,8 @@ describe("the route ladder (one computed route for the request, the URL and the 
         true,
       );
       expect(limits[limits.length - 1]).toBeLessThanOrEqual(1000);
+      // Released at the end: the target's lifetime timer must not fire after the run.
+      capped.release();
     });
 
     it("is silent: a failing or throwing fetch, or a playlist that is not one, keeps nothing and signs nobody out", async () => {
@@ -1550,6 +1558,88 @@ describe("the route ladder (one computed route for the request, the URL and the 
         headers: {},
       });
       expect(asked).toHaveLength(warmed + 1);
+    });
+
+    describe("the memory lines of the warm-up (debug traces: kept bytes and targets)", () => {
+      const spyLines = () => {
+        const lines: string[] = [];
+        const spy = jest
+          .spyOn(console, "log")
+          .mockImplementation((l: unknown) => {
+            lines.push(String(l));
+          });
+        return { lines, restore: () => spy.mockRestore() };
+      };
+      const total =
+        text(MASTER_TEXT).byteLength +
+        text(MEDIA_TEXT).byteLength +
+        INIT.byteLength +
+        SEG.byteLength;
+
+      it("says the bytes kept in all at each keep, and the targets", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+        } finally {
+          restore();
+        }
+        const keeps = lines.filter((l) => l.includes("warm:mem kind=keep"));
+        expect(keeps).toHaveLength(4);
+        expect(keeps[0]).toBe(
+          `[sb-debug] warm:mem kind=keep n=${text(MASTER_TEXT).byteLength}`,
+        );
+        expect(keeps[3]).toBe(`[sb-debug] warm:mem kind=keep n=${total}`);
+        expect(lines).toContain("[sb-debug] warm:targets kind=keep n=1");
+      });
+
+      it("says the bytes held at a drop, before they are cleared, and at a take", async () => {
+        const dropped = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+          await source.describe(ITEM, 0);
+        } finally {
+          dropped.restore();
+        }
+        expect(dropped.lines).toContain(
+          `[sb-debug] warm:mem kind=drop n=${total}`,
+        );
+        expect(dropped.lines).toContain(
+          "[sb-debug] warm:targets kind=drop n=1",
+        );
+        const taken = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+          await source.describe(NEXT, 0);
+        } finally {
+          taken.restore();
+        }
+        expect(taken.lines).toContain(
+          `[sb-debug] warm:mem kind=take n=${total}`,
+        );
+      });
+
+      it("says nothing of memory when no warm-up ran (no flag)", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000);
+          await flush();
+          await flush();
+          await source.describe(ITEM, 0);
+        } finally {
+          restore();
+        }
+        expect(lines.some((l) => l.includes("warm:mem"))).toBe(false);
+      });
     });
 
     it("the switch (warmNeighbourBytes false) fetches nothing", async () => {
@@ -3143,6 +3233,7 @@ describe("with the real client", () => {
         expect(bytes.length).toBeGreaterThan(0);
         for (const u of bytes)
           expect(u.startsWith(`${ORIGIN}/Videos/${ITEM}/`)).toBe(true);
+        source.release();
       },
     );
   });

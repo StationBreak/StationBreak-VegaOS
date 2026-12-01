@@ -28,6 +28,11 @@ const REVIEWED: Record<string, string> = {
   '"feed:warm", "kept", answer.value.byteLength':
     "a fixed word and a whole number of bytes",
   '"feed:warm", "hit"': "a fixed word",
+  '"warm:mem", point, keptBytes':
+    "a fixed word (keep, drop or take) and whole bytes",
+  '"warm:targets", point, targets': "a fixed word and a whole number",
+  '"warm:rt", word, bytes':
+    "a fixed word (jsalloc, jsheap, jsmalloc, jsused or jstotal) and whole bytes",
   '"digit:entry", result.kind':
     "one of three fixed words (typing, tune, unknown)",
   '"tune:prepared", ahead === null ? "miss" : "hit"': "one of two fixed words",
