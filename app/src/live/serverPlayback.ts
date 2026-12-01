@@ -83,7 +83,11 @@ export const MAX_FAILED_COPIES = 64;
 const WARM_NEIGHBOURS = true;
 export const MAX_PREPARED = 2;
 export const PREPARED_LIFETIME_MS = 30_000;
-/** How long one look-ahead may take before it is given up (a request that never answers must not keep its item from being asked again). */
+/**
+ * How long one look-ahead may take before it is given up (a request that never answers must not keep its item from being asked again).
+ * The request itself is not aborted (the port's `playbackInfo` takes no signal): it ends by the transport's own whole-call timeout
+ * (`ApiClient`'s `timeoutMs`, 15 s by default, the same for every token call), and an answer that lands after the limit is stopped.
+ */
 export const PREPARE_LIMIT_MS = 10_000;
 /** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
 export const MAX_ITEM_ID_CHARS = 64;
@@ -374,7 +378,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     this.failedCopies = new Set<string>();
     this.failedCopiesKey = null;
     // A sign-out also ends the look-ahead (the server cannot be told: the session is gone by now; it reaps its own).
-    this.prepareEpoch++;
+    this.endLookAhead();
     this.dropPrepared(() => true);
   }
 
@@ -469,6 +473,16 @@ export class ServerPlaybackSource implements PlaybackSource {
   // Bumped by every tune, release and sign-out: a look-ahead that lands after one is dropped.
   private prepareEpoch = 0;
 
+  /**
+   * Ends every look-ahead still in flight (a tune, a release or a sign-out): the epoch moves on, each is marked not live (a request not
+   * yet sent is not sent; an answer that lands is stopped, not kept) and none counts toward the bound any more.
+   */
+  private endLookAhead(): void {
+    this.prepareEpoch++;
+    for (const ask of this.askingAhead.values()) ask.live = false;
+    this.askingAhead.clear();
+  }
+
   private readonly askingAhead = new Map<string, Ask>();
 
   private async askAhead(
@@ -484,7 +498,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     try {
       const capabilities = await (this.options.capabilities?.() ??
         Promise.resolve(FALLBACK_CAPABILITIES));
-      if (epoch !== this.prepareEpoch) return;
+      // Ended or given up while the capabilities were read: no request is made.
+      if (epoch !== this.prepareEpoch || !ask.live) return;
       answer = await this.media.playbackInfo(
         session,
         item,
@@ -534,7 +549,8 @@ export class ServerPlaybackSource implements PlaybackSource {
   private stopPrepared(p: Prepared): void {
     clearTimeout(p.timer);
     const current = this.currentSession();
-    // The server is told only with the sign-in it was made under (its token is not used for another, nor after a sign-out).
+    // The server is told only with the sign-in it was made under (its token is not used for another, nor after a sign-out): a
+    // PlaySession orphaned by a sign-in change is left to the server's idle reaper.
     if (
       current !== null &&
       keyOfSession(current) === p.key &&
@@ -550,7 +566,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     item: ItemId,
     forced: boolean,
   ): PlaybackInfo | null {
-    this.prepareEpoch++;
+    this.endLookAhead();
     const key = keyOfSession(session);
     const now = this.now();
     const hit =
@@ -917,7 +933,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     this.epoch++;
     this.stopPrevious();
     // Nothing plays, so nothing is looked ahead for: the targets are dropped and their PlaySessions stopped.
-    this.prepareEpoch++;
+    this.endLookAhead();
     this.dropPrepared(() => true);
   }
 
