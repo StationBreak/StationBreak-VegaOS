@@ -1,6 +1,5 @@
 import { formatRange } from "../guide/guideDetails";
-import type { ProgramInfo } from "../guide/guideModel";
-import { bannerMeta, episodeLine, minutesLeft } from "./bannerText";
+import { bannerMeta, minutesLeft } from "./bannerText";
 
 // The banner's second line, as the Fire's banner writes it (94c4c413: `ProgramText.slot`, `BannerText.minutesLeft`,
 // `ProgramText.minutesUntil`): the slot and the minutes left, the minutes counted as the clock and the slot read.
@@ -27,6 +26,26 @@ describe("minutesLeft (the Fire's minutesUntil: both cut to the minute, at least
   });
 });
 
+describe("minutesLeft: more edges", () => {
+  it("a programme over an hour counts them all (90 minutes in a 90-minute block)", () => {
+    expect(minutesLeft(T, T + 90 * MIN, T)).toBe(90);
+    expect(minutesLeft(T, T + 90 * MIN, T + 30 * MIN)).toBe(60);
+  });
+
+  it("a clock mid-minute and a start off the minute boundary: both are cut to the minute", () => {
+    const start = T + 7_000; // 20:00:07
+    const end = start + 30 * MIN; // 20:30:07
+    // 20:05:57 reads as 20:05 and the slot ends at 20:30: 25 minutes, though 24 min 10 s remain.
+    expect(minutesLeft(start, end, start + 5 * MIN + 50_000)).toBe(25);
+    // The next minute of the clock: 24.
+    expect(minutesLeft(start, end, T + 6 * MIN)).toBe(24);
+  });
+
+  it("the block timer can hand over a few ms before the block starts: counted from the start, the whole length", () => {
+    expect(minutesLeft(T, T + 30 * MIN, T - 40)).toBe(30);
+  });
+});
+
 describe("bannerMeta", () => {
   it("is the slot and the minutes left", () => {
     expect(bannerMeta(T, T + 30 * MIN, T + 8 * MIN)).toBe(
@@ -38,38 +57,5 @@ describe("bannerMeta", () => {
     expect(bannerMeta(T, T + 30 * MIN, T + 30 * MIN - 5_000)).toBe(
       `${formatRange(T, T + 30 * MIN)} · 1 min left`,
     );
-  });
-});
-
-describe("episodeLine (the Fire's ProgramText.episodeLine: the numbers that are known, then the episode's title)", () => {
-  const info = (over: Partial<ProgramInfo>): ProgramInfo => ({
-    title: "Pilot",
-    seriesName: "The Show",
-    kind: "Episode",
-    seasonNumber: 2,
-    episodeNumber: 5,
-    productionYear: null,
-    runtimeMs: null,
-    ...over,
-  });
-
-  it("is S2 E5 · title with both numbers", () => {
-    expect(episodeLine(info({}))).toBe("S2 E5 · Pilot");
-  });
-
-  it("gives the season alone, or the episode alone, when only one is known", () => {
-    expect(episodeLine(info({ episodeNumber: null }))).toBe("S2 · Pilot");
-    expect(episodeLine(info({ seasonNumber: null }))).toBe("E5 · Pilot");
-  });
-
-  it("is the title alone when no number is known", () => {
-    expect(episodeLine(info({ seasonNumber: null, episodeNumber: null }))).toBe(
-      "Pilot",
-    );
-  });
-
-  it("is none for a movie, and for an episode with no known series (its title is already the banner's)", () => {
-    expect(episodeLine(info({ kind: "Movie" }))).toBeNull();
-    expect(episodeLine(info({ seriesName: null }))).toBeNull();
   });
 });

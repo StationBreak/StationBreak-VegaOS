@@ -1,5 +1,4 @@
 import { formatRange } from "../guide/guideDetails";
-import type { ProgramInfo } from "../guide/guideModel";
 
 // The banner's second line, as the Fire's banner writes it (94c4c413: `ProgramText.slot` and `BannerText.minutesLeft` over
 // `ProgramText.minutesUntil`, core/ui ProgramText.kt:127-139). The slot reuses the guide's `formatRange`. No React or Vega imports.
@@ -31,20 +30,4 @@ export function bannerMeta(
   nowMs: number,
 ): string {
   return `${formatRange(startMs, endMs)} · ${minutesLeft(startMs, endMs, nowMs)} min left`;
-}
-
-/**
- * "S2 E5 · episode title" for an episode of a known series (the numbers that are known, else the title alone); null for a movie and for
- * anything without a series name (its title is then the banner's own). The Fire's `ProgramText.episodeLine`
- * (core/ui ProgramText.kt:147-167; the strings `program_episode_both`, `_season` and `_number`).
- */
-export function episodeLine(info: ProgramInfo): string | null {
-  if (info.kind !== "Episode" || info.seriesName === null) return null;
-  const { seasonNumber: season, episodeNumber: episode, title } = info;
-  if (season !== null && episode !== null) {
-    return `S${season} E${episode} · ${title}`;
-  }
-  if (season !== null) return `S${season} · ${title}`;
-  if (episode !== null) return `E${episode} · ${title}`;
-  return title;
 }

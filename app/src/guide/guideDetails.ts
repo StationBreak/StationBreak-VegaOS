@@ -1,4 +1,9 @@
-import { STATION_BREAK, type GuideCell, type GuideRow } from "./guideModel";
+import {
+  STATION_BREAK,
+  type GuideCell,
+  type GuideRow,
+  type ProgramInfo,
+} from "./guideModel";
 import type { GuideKey } from "./guideNav";
 
 // Pure text for the guide: the details of the focused cell and the key mapping. The reference's details panel
@@ -16,6 +21,26 @@ export function formatClock(ms: number): string {
 
 export function formatRange(startMs: number, endMs: number): string {
   return `${formatClock(startMs)} - ${formatClock(endMs)}`;
+}
+
+/**
+ * "S2 E5 · episode title" for an episode of a known series (the numbers that are known, else the title alone); null for a movie and for
+ * anything without a series name (its title is then the heading's own). The one episode line of the guide's panel and the live banner, as
+ * in the Fire (`ProgramText.episodeLine`, core/ui ProgramText.kt:147-167, used by both `GuideText.episodeLine` and `BannerText.episodeLine`;
+ * strings `program_episode_both`, `_season`, `_number`). A number that is not a number (undefined) is taken as unknown.
+ */
+export function episodeLine(info: ProgramInfo): string | null {
+  if (info.kind !== "Episode" || info.seriesName === null) return null;
+  const season =
+    typeof info.seasonNumber === "number" ? info.seasonNumber : null;
+  const episode =
+    typeof info.episodeNumber === "number" ? info.episodeNumber : null;
+  if (season !== null && episode !== null) {
+    return `S${season} E${episode} · ${info.title}`;
+  }
+  if (season !== null) return `S${season} · ${info.title}`;
+  if (episode !== null) return `E${episode} · ${info.title}`;
+  return info.title;
 }
 
 function minutes(ms: number): number {
@@ -105,17 +130,7 @@ export function detailsOf(
     };
   }
   const title = cell.title ?? info.title;
-  const number =
-    info.kind === "Episode" && info.episodeNumber !== null
-      ? `${info.seasonNumber === null ? "" : `S${info.seasonNumber} `}E${info.episodeNumber}`
-      : null;
-  // An episode's cell is titled by its series; the panel adds the episode's own title after the number.
-  const own =
-    info.kind === "Episode" && info.title !== title ? info.title : null;
-  const episode =
-    number === null && own === null
-      ? null
-      : [number, own].filter((x) => x !== null).join("  ·  ");
+  const episode = episodeLine(info);
   const parts: string[] = [];
   if (info.productionYear !== null) {
     parts.push(String(info.productionYear));
