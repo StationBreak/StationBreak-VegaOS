@@ -22,8 +22,11 @@ export type PictureKey =
  * Whether the Play and Pause keys are one-way, as the Fire's are (94c4c413, TransportKeys.kt:17-21: Media Play/Pause toggles, Media Play
  * only plays, Media Pause only pauses; BehindPlay.kt `act`: Play resumes only a paused picture, Pause pauses only a playing one). `false` is
  * the revert: both toggle.
+ * OFF by default: the stick delivers KEY_PLAY, KEY_PAUSE and KEY_PLAYPAUSE all as the same event name, `play` (`tv:raw kind=play`), so with
+ * one-way keys a playing picture could never be paused there. Whether a physical remote's single play/pause key arrives as `play` is not
+ * known yet; turn this on once the real remote's names are (the one-way path stays tested through the `oneWayPlayPause` seam).
  */
-export const ONE_WAY_PLAY_PAUSE = true;
+export const ONE_WAY_PLAY_PAUSE = false;
 
 /**
  * Whether the remote's Guide key toggles the guide, as the Fire's does (94c4c413, LiveKeys.kt:77 `key == Key.Guide ->
