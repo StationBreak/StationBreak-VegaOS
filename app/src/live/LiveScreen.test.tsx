@@ -3590,9 +3590,10 @@ describe("LiveScreen", () => {
       seeking: jest.spyOn(LiveReporting.prototype, "seeking"),
       seeked: jest.spyOn(LiveReporting.prototype, "seeked"),
     });
-    async function playing() {
+    // One-way Play/Pause is off by default (the stick sends every play/pause key as "play"), so the one-way tests turn it on by the seam.
+    async function playing(over: Partial<LiveScreenProps> = {}) {
       const { source, pending } = fakePlayback();
-      mount(source);
+      mount(source, over);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
       return { source, pending };
@@ -3620,7 +3621,7 @@ describe("LiveScreen", () => {
 
     it("Play and Pause are one-way (the Fire's Media Play and Media Pause): Play on a playing picture does nothing, Pause pauses once, Play resumes", async () => {
       const s = spies();
-      await playing();
+      await playing({ oneWayPlayPause: true });
       press("play");
       expect(controller().pause).not.toHaveBeenCalled();
       expect(controller().resume).not.toHaveBeenCalled();
@@ -3660,7 +3661,7 @@ describe("LiveScreen", () => {
     });
 
     it("Play then Pause inside a second is not undone by a late Play echo", async () => {
-      await playing();
+      await playing({ oneWayPlayPause: true });
       press("play");
       press("pause");
       expect(controller().pause).toHaveBeenCalledTimes(1);
@@ -3670,9 +3671,9 @@ describe("LiveScreen", () => {
       expect(controller().resume).not.toHaveBeenCalled();
     });
 
-    it("with the one-way switch off (oneWayPlayPause: false) Play and Pause toggle, as before", async () => {
+    it("by default (the stick sends every play/pause key as play) Play, Pause and PlayPause toggle", async () => {
       const { source, pending } = fakePlayback();
-      mount(source, { oneWayPlayPause: false });
+      mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
       press("play");

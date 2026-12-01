@@ -8,9 +8,15 @@ describe("pictureKeyOf", () => {
     }
   });
 
-  it("maps Play and Pause to one-way keys", () => {
-    expect(pictureKeyOf("play", false)).toBe("play");
-    expect(pictureKeyOf("pause", false)).toBe("pause");
+  it("maps Play and Pause to one-way keys with the one-way switch on", () => {
+    expect(pictureKeyOf("play", false, true)).toBe("play");
+    expect(pictureKeyOf("pause", false, true)).toBe("pause");
+  });
+
+  it("by default Play, Pause and PlayPause all toggle (the stick sends every play/pause key as play)", () => {
+    expect(pictureKeyOf("play", false)).toBe("playPause");
+    expect(pictureKeyOf("pause", false)).toBe("playPause");
+    expect(pictureKeyOf("playpause", false)).toBe("playPause");
   });
 
   it("with the one-way switch off, Play and Pause toggle as before", () => {
