@@ -85,12 +85,23 @@ export function upNextLine(cell: GuideCell): string {
     : `Up next at ${time}`;
 }
 
+/**
+ * Whether the panel's channel line says the channel is the one live TV is on ("3 · Name · Playing"): the Fire's `GuideText.channelLine`
+ * with the `guide_playing` word (94c4c413, GuidePanel.kt:103-104,206-211: `playing = current != null && shown.channel == current`, for every
+ * kind of cell). `false` is the revert: number and name only.
+ */
+export const GUIDE_PLAYING_MARKER = true;
+
+/** The word the channel line adds for the playing channel (the Fire's `guide_playing`). */
+const PLAYING_WORD = "Playing";
+
 export function detailsOf(
   row: GuideRow,
   cell: GuideCell,
   nowMs: number,
+  playing = false,
 ): CellDetails {
-  const channel = `${row.channelNumber}  ${row.channelName}`;
+  const channel = `${row.channelNumber}  ${row.channelName}${playing ? ` · ${PLAYING_WORD}` : ""}`;
   const time = formatRange(cell.startMs, cell.endMs);
   const status = statusOf(cell, nowMs);
   const onAir = status === "Now";

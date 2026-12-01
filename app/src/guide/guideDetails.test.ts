@@ -86,6 +86,21 @@ describe("detailsOf", () => {
     });
   });
 
+  // The Fire's panel line for the channel live TV is on: "3 · Name · Playing" (`GuideText.channelLine`, GuidePanel.kt:103-104,206-211).
+  it("adds Playing to the channel line of the channel that is on, and only then", () => {
+    expect(detailsOf(row, ep, now).channel).toBe("7  Channel 7");
+    expect(detailsOf(row, ep, now, false).channel).toBe("7  Channel 7");
+    expect(detailsOf(row, ep, now, true).channel).toBe(
+      "7  Channel 7 · Playing",
+    );
+  });
+
+  it("marks a slate and a break of the channel that is on too (the Fire's panel does for every kind of cell)", () => {
+    expect(detailsOf(row, slate, now, true).channel).toBe(
+      "7  Channel 7 · Playing",
+    );
+  });
+
   it("shows a movie with no episode line and a start countdown", () => {
     expect(detailsOf(row, movie, now)).toMatchObject({
       title: "Title a",

@@ -25,7 +25,12 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
-import { detailsOf, formatClock, keyOf } from "./guideDetails";
+import {
+  detailsOf,
+  formatClock,
+  GUIDE_PLAYING_MARKER,
+  keyOf,
+} from "./guideDetails";
 import {
   buildGuideModel,
   floorToSlot,
@@ -79,6 +84,8 @@ export interface GuideProps {
   readonly hours?: number;
   /** A test seam for what OK does on a cell (see `GUIDE_SELECT_LIKE_FIRE`): absent, the constant. */
   readonly selectLikeFire?: boolean;
+  /** A test seam for `GUIDE_PLAYING_MARKER`: absent, the constant. */
+  readonly playingMarker?: boolean;
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
   /** Select on the menu row's Channels or Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
@@ -438,7 +445,13 @@ export function Guide(props: GuideProps) {
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
   const details =
     focusedRow !== undefined && focusedCell !== undefined
-      ? detailsOf(focusedRow, focusedCell, nowMs)
+      ? detailsOf(
+          focusedRow,
+          focusedCell,
+          nowMs,
+          (props.playingMarker ?? GUIDE_PLAYING_MARKER) &&
+            props.currentChannel === focusedRow.channelNumber,
+        )
       : null;
 
   const rows = model.rows.slice(state.firstRow, state.firstRow + VISIBLE_ROWS);

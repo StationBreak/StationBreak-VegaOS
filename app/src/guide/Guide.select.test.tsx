@@ -138,3 +138,22 @@ describe("with the switch off (selectLikeFire: false), the earlier behaviour and
     expect(onTune).not.toHaveBeenCalled();
   });
 });
+
+describe("the panel's channel line says Playing for the channel live TV is on (Fire's GuidePanel)", () => {
+  it("when it is the playing channel", () => {
+    const { tree } = mount({ currentChannel: 1 });
+    expect(lines(tree).join("|")).toContain("1  Channel 1 · Playing");
+  });
+
+  it("not for another channel, or when none is playing", () => {
+    const other = mount({ currentChannel: 2 });
+    expect(lines(other.tree).join("|")).not.toContain("Playing");
+    const none = mount({ currentChannel: null });
+    expect(lines(none.tree).join("|")).not.toContain("Playing");
+  });
+
+  it("the switch off (playingMarker: false) says nothing, as before", () => {
+    const { tree } = mount({ currentChannel: 1, playingMarker: false });
+    expect(lines(tree).join("|")).not.toContain("Playing");
+  });
+});
