@@ -1134,8 +1134,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
 
     it("is bounded to about 8 MiB: a segment that does not fit is not kept, and no request may exceed what is left", async () => {
       const limits: Array<number | undefined> = [];
-      const { source } = warmRig({}, undefined);
-      // Rebuild with a media that records the size limit of each request and answers a huge first segment.
+      // A media that records the size limit of each request and answers a huge first segment.
       const media: ServerMedia = {
         playbackInfo: (_s, item) =>
           Promise.resolve(
@@ -1165,7 +1164,6 @@ describe("the route ladder (one computed route for the request, the URL and the 
       capped.prepare(NEXT, 60_000, true);
       await flush();
       await flush();
-      void source;
       // The init took nearly everything: the segment's request was limited to what was left (under 1000 bytes), and its 1000 bytes did not fit.
       expect(limits.every((l) => l === undefined || l <= WARM_BYTES_CAP)).toBe(
         true,

@@ -94,7 +94,7 @@ export const PREPARE_LIMIT_MS = 10_000;
 // `WARM_BYTES_CAP` in all, dropped with it), and the flip's stream is answered from them, each once, when it asks for the same URL. `false`
 // is the one-line revert.
 const WARM_NEIGHBOUR_BYTES = true;
-export const WARM_BYTES_CAP = 8 << 20;
+export const WARM_BYTES_CAP = 8 * 1024 * 1024;
 /** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
 export const MAX_ITEM_ID_CHARS = 64;
 
