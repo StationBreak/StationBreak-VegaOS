@@ -1627,6 +1627,48 @@ describe("the route ladder (one computed route for the request, the URL and the 
         );
       });
 
+      it("a drop of two targets in one call says the targets and the bytes of both, once (not the half-filtered list per target)", async () => {
+        const { lines, restore } = spyLines();
+        let one = 0;
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          source.prepare("cccccccccccccccccccccccccccccccc", 60_000, true);
+          for (let i = 0; i < 20; i++) await flush();
+          one = lines.filter((l) => l.includes("warm:mem kind=keep")).length;
+          source.release();
+        } finally {
+          restore();
+        }
+        // Two targets, each with its four pieces kept.
+        expect(one).toBe(8);
+        const drops = lines.filter((l) => l.includes("warm:mem kind=drop"));
+        expect(drops).toEqual([`[sb-debug] warm:mem kind=drop n=${total * 2}`]);
+        expect(lines).toContain("[sb-debug] warm:targets kind=drop n=2");
+      });
+
+      it("does not do the accounting at all outside a debug build (the sums are not evaluated before the gate)", async () => {
+        const g = globalThis as unknown as { __DEV__: boolean };
+        const was = g.__DEV__;
+        const spy = jest.spyOn(
+          ServerPlaybackSource.prototype as unknown as {
+            keptBytes: () => number;
+          },
+          "keptBytes",
+        );
+        g.__DEV__ = false;
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          for (let i = 0; i < 20; i++) await flush();
+          await source.describe(ITEM, 0);
+          expect(spy).not.toHaveBeenCalled();
+        } finally {
+          g.__DEV__ = was;
+          spy.mockRestore();
+        }
+      });
+
       it("says nothing of memory when no warm-up ran (no flag)", async () => {
         const { lines, restore } = spyLines();
         try {
