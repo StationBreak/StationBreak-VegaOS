@@ -326,6 +326,8 @@ interface Prepared {
   readonly abort: AbortController;
   /** A tune took this target: its PlaySession is the stream's now, so it is never stopped as an orphan. */
   taken: boolean;
+  /** How many byte requests of the warm-up are in flight (for the debug trace: what an abort had to cut). */
+  flying: number;
   readonly ask: Ask;
   readonly until: number;
   readonly timer: ReturnType<typeof setTimeout>;
@@ -579,6 +581,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       bytes: new Map<string, Uint8Array>(),
       abort: new AbortController(),
       taken: false,
+      flying: 0,
       ask,
       until: this.now() + lifetimeMs,
       timer: setTimeout(() => {
@@ -633,11 +636,25 @@ export class ServerPlaybackSource implements PlaybackSource {
         maxBytes: number,
       ): Promise<Uint8Array | null> => {
         if (!wanted() || left <= 0) return null;
-        const answer = await this.media.authorizedBytes(session, url, {
-          item,
-          maxBytes: Math.min(maxBytes, left),
-          signal: entry.abort.signal,
-        });
+        const sentAt = this.now();
+        entry.flying++;
+        let answer: ServerResult<Uint8Array>;
+        try {
+          answer = await this.media.authorizedBytes(session, url, {
+            item,
+            maxBytes: Math.min(maxBytes, left),
+            signal: entry.abort.signal,
+          });
+        } finally {
+          entry.flying--;
+        }
+        // Debug builds only: how a warm request ended (a fixed word: aborted by the drop, or done) and how long it took in whole ms, to
+        // show on the stick whether an abort made it end at once.
+        trace(
+          "warm:settled",
+          entry.abort.signal.aborted ? "aborted" : "done",
+          Math.round(this.now() - sentAt),
+        );
         if (!wanted()) {
           // Dropped while the request was out: the server may have started the neighbour's remux for it (the cut is only as good as
           // the transport's), so the PlaySession is stopped again, unless a tune took it (then it is the stream's).
@@ -694,6 +711,8 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   private stopPrepared(p: Prepared): void {
     clearTimeout(p.timer);
+    // Debug builds only: the drop aborts the warm requests in flight (how many, a whole number).
+    if (p.flying > 0) trace("warm:abort", "drop", p.flying);
     p.abort.abort();
     p.bytes.clear();
     const current = this.currentSession();
@@ -729,6 +748,8 @@ export class ServerPlaybackSource implements PlaybackSource {
       clearTimeout(hit.timer);
       // Used: the stream's fetch gets the bytes already kept; what the warm-up still has in flight is cut.
       hit.taken = true;
+      // Debug builds only: a tune took the target and ends its warm requests in flight.
+      if (hit.flying > 0) trace("warm:abort", "take", hit.flying);
       hit.abort.abort();
     }
     this.dropPrepared((p) => p !== hit);

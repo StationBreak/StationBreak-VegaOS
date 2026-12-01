@@ -28,6 +28,10 @@ const REVIEWED: Record<string, string> = {
   '"feed:warm", "kept", answer.value.byteLength':
     "a fixed word and a whole number of bytes",
   '"feed:warm", "hit"': "a fixed word",
+  '"warm:abort", "drop", p.flying': "a fixed word and a whole number",
+  '"warm:abort", "take", hit.flying': "a fixed word and a whole number",
+  '"warm:settled", entry.abort.signal.aborted ? "aborted" : "done", Math.round(this.now() - sentAt)':
+    "fixed words and whole milliseconds",
   '"digit:entry", result.kind':
     "one of three fixed words (typing, tune, unknown)",
   '"tune:prepared", ahead === null ? "miss" : "hit"': "one of two fixed words",
