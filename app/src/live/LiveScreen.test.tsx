@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { AppState, BackHandler, type AppStateStatus } from "react-native";
+import { AppState, BackHandler, Text, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import { formatRange } from "../guide/guideDetails";
@@ -1206,6 +1206,32 @@ describe("LiveScreen", () => {
         describe: (id: string) => (id === "a" ? a : id === "c" ? c : null),
       }) as unknown as LineupResult;
     const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("the banner's lines are in order: name, series title, episode line, slot and minutes (a swap or a merge would fail)", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: titled(
+          info({ seriesName: "The Show", seasonNumber: 2, episodeNumber: 5 }),
+          null,
+        ),
+      });
+      const lines = mounted!.root
+        .findAllByType(Text)
+        .map((t) => [t.props.children].flat().join(""));
+      const at = (needle: string) =>
+        lines.findIndex((l) => l === needle || l.includes(needle));
+      const order = [
+        at("Channel 1"),
+        lines.findIndex((l) => l === "The Show"),
+        lines.findIndex((l) => l === "S2 E5 · Pilot"),
+        at("min left"),
+      ];
+      expect(order.every((i) => i >= 0)).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+      // The series name is the title node itself, not only a part of the episode line.
+      expect(lines).toContain("The Show");
+      expect(lines).not.toContain("Pilot");
+    });
 
     it("an episode of a known series shows the series name as its title and its own title and numbers on a line of its own", () => {
       const { source } = fakePlayback();

@@ -99,7 +99,8 @@ import { BackgroundGate } from "./backgroundGate";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import { watchBackground } from "./watchBackground";
 import { displayTitle } from "../guide/guideModel";
-import { bannerMeta, episodeLine } from "./bannerText";
+import { bannerMeta } from "./bannerText";
+import { episodeLine } from "../guide/guideDetails";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
 type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];

@@ -1,6 +1,11 @@
-import { buildGuideModel } from "./guideModel";
+import {
+  buildGuideModel,
+  type GuideCell,
+  type ProgramInfo,
+} from "./guideModel";
 import {
   detailsOf,
+  episodeLine,
   formatClock,
   keyOf,
   statusOf,
@@ -26,11 +31,58 @@ describe("detailsOf", () => {
   it("shows an episode's series, number, own title, channel and Now", () => {
     expect(detailsOf(row, ep, now)).toMatchObject({
       title: "Series ep1",
-      episode: "S1 E2  ·  Title ep1",
+      episode: "S1 E2 · Title ep1",
       channel: "7  Channel 7",
       status: "Now",
       onAir: true,
       meta: "2001  ·  30 min",
+    });
+  });
+
+  // One episode line for the guide panel and the live banner, as the Fire has (ProgramText.episodeLine, used by GuideText.episodeLine and
+  // BannerText.episodeLine): the numbers that are known, then the title; none for a movie or an episode with no known series.
+  describe("the episode line is the one the banner shows (the Fire's ProgramText.episodeLine)", () => {
+    const info = (over: Partial<ProgramInfo>): ProgramInfo => ({
+      title: "Pilot",
+      seriesName: "The Show",
+      kind: "Episode",
+      seasonNumber: 2,
+      episodeNumber: 5,
+      productionYear: null,
+      runtimeMs: null,
+      ...over,
+    });
+    const panel = (i: ProgramInfo): string | null => {
+      const cell = {
+        ...ep,
+        info: i,
+        title:
+          i.kind === "Episode" && i.seriesName !== null
+            ? i.seriesName
+            : i.title,
+      } as GuideCell;
+      return detailsOf(row, cell, now).episode;
+    };
+
+    it.each([
+      ["both numbers", {}, "S2 E5 · Pilot"],
+      ["the season alone", { episodeNumber: null }, "S2 · Pilot"],
+      ["the episode alone", { seasonNumber: null }, "E5 · Pilot"],
+      ["no numbers", { seasonNumber: null, episodeNumber: null }, "Pilot"],
+      ["a movie", { kind: "Movie" }, null],
+      ["an episode with no known series", { seriesName: null }, null],
+    ] as const)("%s", (_name, over, expected) => {
+      const i = info(over as Partial<ProgramInfo>);
+      expect(episodeLine(i)).toBe(expected);
+      expect(panel(i)).toBe(expected);
+    });
+
+    it("never prints an undefined number", () => {
+      const i = info({
+        seasonNumber: undefined as unknown as null,
+        episodeNumber: undefined as unknown as null,
+      });
+      expect(episodeLine(i)).toBe("Pilot");
     });
   });
 
