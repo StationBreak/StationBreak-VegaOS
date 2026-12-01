@@ -1279,6 +1279,39 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
   });
 
+  describe("the block's end is traced, so a late switch can be told apart (stick run: 15-20 s after the boundary)", () => {
+    const blockEnds = () =>
+      (trace as jest.Mock).mock.calls.filter((c) => c[0] === "block:end");
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    beforeEach(() => (trace as jest.Mock).mockClear());
+
+    it("the timer's firing is traced with how many whole seconds after the block's end it ran (0 on time)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(50 * MIN);
+      });
+      expect(blockEnds()).toEqual([["block:end", "go", 0]]);
+    });
+
+    it("a viewer who is behind is traced as staying put, the catch-up being the transport's", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("pause");
+      act(() => {
+        jest.advanceTimersByTime(50 * MIN);
+      });
+      expect(blockEnds()).toEqual([["block:end", "behind", 0]]);
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+  });
+
   describe("the banner's title is the series name for an episode of a known series (Fire's titleOf)", () => {
     const info = (over: Record<string, unknown>) => ({
       title: "Pilot",

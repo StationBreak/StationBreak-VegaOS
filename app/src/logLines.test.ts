@@ -139,6 +139,8 @@ const REVIEWED: Record<string, string> = {
   '"tune:skipped", "background"': "fixed words",
   '"tune:same", undefined, number': "a channel number the app assigns",
   '"tune:retry"': "a fixed word",
+  '"block:end", behind ? "behind" : "go", Math.max(0, Math.round((now - (nowTune + wait)) / 1000))':
+    "a fixed word (go or behind) and a whole number of seconds",
   '"play:fallback"': "a fixed word",
   '"flip:guide"': "a fixed word",
   '"flip:press", keep ? "held" : "notuned"': "fixed words",

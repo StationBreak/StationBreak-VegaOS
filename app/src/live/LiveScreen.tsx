@@ -827,9 +827,17 @@ export function LiveScreen(props: LiveScreenProps) {
       const wait = msUntilBlockEnd(air, nowTune);
       if (wait !== null) {
         blockTimer.current = setTimeout(() => {
-          // A viewer behind stays put: the transport's own tick catches up at the item's end.
-          if (transport.current?.behind === true) return;
           const now = Date.now();
+          const behind = transport.current?.behind === true;
+          // Debug builds only: the block's timer ran, how many whole seconds after the block's end (a late switch shows here), and
+          // whether the viewer was behind (then nothing is tuned: the transport's own tick catches up).
+          trace(
+            "block:end",
+            behind ? "behind" : "go",
+            Math.max(0, Math.round((now - (nowTune + wait)) / 1000)),
+          );
+          // A viewer behind stays put: the transport's own tick catches up at the item's end.
+          if (behind) return;
           const next = afterBlock(refreshDays(now), air, now);
           if (next !== null) playAirRef.current(next, true, true);
         }, wait);
