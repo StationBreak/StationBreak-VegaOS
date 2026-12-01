@@ -19,6 +19,23 @@ export function formatClock(ms: number): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${pad(d.getMinutes())} ${h < 12 ? "AM" : "PM"}`;
 }
 
+/**
+ * Whether the guide shows a clock at the left of its time header, as the Fire's does (94c4c413, `FG/GuideGrid.kt:383-385`:
+ * `ProgramText.dayTime(nowMs, zone, is24h).uppercase()` in the channel column's width). `false` is the revert: the box stays empty.
+ */
+export const GUIDE_CLOCK = true;
+
+const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
+
+/**
+ * The weekday and the wall-clock time in the device's zone, in capitals, "MON 8:12 PM": the Fire's `ProgramText.dayTime` (the weekday in
+ * "EEE" form, a space, the time, upper-cased). Cut to the minute, as `formatClock` is. Always 12-hour here, as `formatClock` is (the
+ * Fire follows the device's 24-hour setting: gap B3 of the gaps file).
+ */
+export function dayTimeText(ms: number): string {
+  return `${WEEKDAYS[new Date(ms).getDay()]} ${formatClock(ms)}`.toUpperCase();
+}
+
 export function formatRange(startMs: number, endMs: number): string {
   return `${formatClock(startMs)} - ${formatClock(endMs)}`;
 }

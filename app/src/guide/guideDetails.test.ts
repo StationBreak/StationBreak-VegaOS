@@ -4,6 +4,7 @@ import {
   type ProgramInfo,
 } from "./guideModel";
 import {
+  dayTimeText,
   detailsOf,
   episodeLine,
   formatClock,
@@ -26,6 +27,37 @@ const m = buildGuideModel(
 const [ep, movie, slate, gone] = m.rows[0].cells;
 const row = m.rows[0];
 const now = T0 + 10 * MIN;
+
+// The guide's clock, as the Fire writes it (ProgramText.dayTime: the weekday and the wall-clock time, upper-cased: "MON 8:12 PM").
+describe("dayTimeText", () => {
+  it("is the weekday and the time, in capitals", () => {
+    // 6 July 2026 is a Monday.
+    expect(dayTimeText(new Date(2026, 6, 6, 20, 12).getTime())).toBe(
+      "MON 8:12 PM",
+    );
+    expect(dayTimeText(new Date(2026, 6, 7, 9, 5).getTime())).toBe(
+      "TUE 9:05 AM",
+    );
+  });
+
+  it("is cut to the minute: the seconds never show", () => {
+    expect(dayTimeText(new Date(2026, 6, 6, 20, 12, 59, 999).getTime())).toBe(
+      "MON 8:12 PM",
+    );
+  });
+
+  it("reads 12 at noon and midnight, and crosses the day at midnight", () => {
+    expect(dayTimeText(new Date(2026, 6, 6, 0, 0).getTime())).toBe(
+      "MON 12:00 AM",
+    );
+    expect(dayTimeText(new Date(2026, 6, 6, 12, 30).getTime())).toBe(
+      "MON 12:30 PM",
+    );
+    expect(dayTimeText(new Date(2026, 6, 5, 23, 59, 59).getTime())).toBe(
+      "SUN 11:59 PM",
+    );
+  });
+});
 
 describe("detailsOf", () => {
   it("shows an episode's series, number, own title, channel and Now", () => {
