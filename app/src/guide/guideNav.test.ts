@@ -1,10 +1,12 @@
-import { buildGuideModel, SLOT_MS } from "./guideModel";
+import { buildGuideModel, SLOT_MS, type GuideCell } from "./guideModel";
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
   firstRowFor,
   carriedState,
   initialState,
   reduce,
+  selectHint,
+  selectOutcome,
   type GuideKey,
   type GuideNavContext,
   type GuideNavState,
@@ -188,28 +190,97 @@ describe("select", () => {
     });
   });
 
-  it("opens the info of a later programme without tuning, and nothing else moves", () => {
+  // Fire's `GuideViewModel.selectCell` (94c4c413, GuideViewModel.kt:546-555): a programme cell tunes its channel at any time (a later
+  // one, one that has ended but is still on the grid); any other cell (slate, break, unavailable) tunes only while it is on air.
+  it("tunes the channel of a later programme (OK Watch channel), and opens no info", () => {
     const later = press(start, "right").s;
+    expect(model.rows[0].cells[1].kind).toBe("programme");
     const r = press(later, "select");
-    expect(r.effect).toBeNull();
-    expect(r.s.infoOpen).toBe(true);
-    // Direction keys and Select do nothing while it is open.
-    for (const k of ["up", "down", "left", "right", "select"] as const) {
-      expect(press(r.s, k).s).toEqual(r.s);
-      expect(press(r.s, k).effect).toBeNull();
-    }
+    expect(r.effect).toEqual({ type: "tune", channelNumber: 1 });
+    expect(r.s.infoOpen).toBe(false);
   });
 
-  it("does nothing on a slate, an unavailable cell or a programme that has ended", () => {
+  it("tunes the channel of a programme that has ended but is still on the grid", () => {
+    const later = { ...ctx(), nowMs: T0 + 70 * MIN };
+    const ended = reduce(model, start, "select", later); // cell a (0-60) ended
+    expect(ended.effect).toEqual({ type: "tune", channelNumber: 1 });
+  });
+
+  it("tunes a slate that is on air, and does nothing on an unavailable cell or a slate that is not", () => {
     const r4 = press(start, "up").s; // row 4 cell 0 is a slate, on air now
     expect(model.rows[3].cells[0].kind).toBe("slate");
-    expect(press(r4, "select").effect).toBeNull();
+    expect(press(r4, "select").effect).toEqual({
+      type: "tune",
+      channelNumber: 4,
+    });
     const gone = press(r4, "right").s;
     expect(model.rows[3].cells[1].kind).toBe("unavailable");
     expect(press(gone, "select")).toEqual({ s: gone, effect: null });
-    const later = { ...ctx(), nowMs: T0 + 70 * MIN };
-    const ended = reduce(model, start, "select", later); // cell a (0-60) ended
-    expect(ended.effect).toBeNull();
+    // The same slate once it is over: nothing.
+    const later = { ...ctx(), nowMs: T0 + 40 * MIN };
+    expect(reduce(model, r4, "select", later).effect).toBeNull();
+  });
+
+  it("tunes an unavailable cell that is on air", () => {
+    const gone = press(start, "up", "right").s;
+    const during = { ...ctx(), nowMs: T0 + 40 * MIN };
+    expect(reduce(model, gone, "select", during).effect).toEqual({
+      type: "tune",
+      channelNumber: 4,
+    });
+  });
+
+  it("tunes a break that is on air and does nothing on one that is not", () => {
+    const withBreak = buildGuideModel(
+      inputOf([
+        dayOf(1, [
+          [0, 30, "a"],
+          [30, 60, BREAK_SPEC],
+          [60, 360, "b"],
+        ]),
+      ]),
+    );
+    const focus = (cellIndex: number): GuideNavState => ({
+      ...initialState(withBreak, ctx()),
+      focus: {
+        row: 0,
+        cellIndex,
+        anchorMs: withBreak.rows[0].cells[cellIndex].startMs,
+      },
+    });
+    const during = { ...ctx(), nowMs: T0 + 40 * MIN };
+    expect(withBreak.rows[0].cells[1].kind).toBe("break");
+    expect(reduce(withBreak, focus(1), "select", during).effect).toEqual({
+      type: "tune",
+      channelNumber: 1,
+    });
+    expect(reduce(withBreak, focus(1), "select", ctx()).effect).toBeNull();
+  });
+
+  describe("with the switch off (selectLikeFire: false), the earlier behaviour", () => {
+    const old = (state: GuideNavState, key: GuideKey) =>
+      reduce(model, state, key, ctx({ selectLikeFire: false }));
+
+    it("opens the info of a later programme without tuning, and nothing else moves", () => {
+      const later = press(start, "right").s;
+      const r = old(later, "select");
+      expect(r.effect).toBeNull();
+      expect(r.state.infoOpen).toBe(true);
+      for (const k of ["up", "down", "left", "right", "select"] as const) {
+        expect(old(r.state, k).state).toEqual(r.state);
+        expect(old(r.state, k).effect).toBeNull();
+      }
+    });
+
+    it("does nothing on a slate or a programme that has ended", () => {
+      const r4 = press(start, "up").s;
+      expect(old(r4, "select").effect).toBeNull();
+      const ended = reduce(model, start, "select", {
+        ...ctx({ selectLikeFire: false }),
+        nowMs: T0 + 70 * MIN,
+      });
+      expect(ended.effect).toBeNull();
+    });
   });
 
   it("tunes the row's channel from the channel column", () => {
@@ -220,11 +291,111 @@ describe("select", () => {
   });
 });
 
+describe("what OK does on a cell: one rule for the key and its hint", () => {
+  const cell = (
+    kind: GuideCell["kind"],
+    startMs: number,
+    endMs: number,
+  ): GuideCell =>
+    ({
+      startMs,
+      endMs,
+      clippedStart: false,
+      clippedEnd: false,
+      kind,
+      title: null,
+      info: null,
+      itemId: null,
+    }) as GuideCell;
+  const KINDS: GuideCell["kind"][] = [
+    "programme",
+    "slate",
+    "break",
+    "unavailable",
+  ];
+  const NOW = T0 + 30 * MIN;
+  // The cell's time against now: on air, not begun, over.
+  const TIMES = {
+    onAir: [T0, T0 + 60 * MIN],
+    future: [T0 + 40 * MIN, T0 + 90 * MIN],
+    ended: [T0 - 60 * MIN, T0 + 10 * MIN],
+  } as const;
+  type When = keyof typeof TIMES;
+
+  // [kind][when] for the Fire's rule (selectCell, GuideViewModel.kt:546-555) and for the earlier behaviour (the switch off).
+  const FIRE = (kind: string, when: When) =>
+    kind === "programme" || when === "onAir" ? "tune" : "none";
+  const EARLIER = (kind: string, when: When) =>
+    kind !== "programme"
+      ? "none"
+      : when === "onAir"
+        ? "tune"
+        : when === "future"
+          ? "info"
+          : "none";
+  const HINT = {
+    tune: (when: When) =>
+      when === "onAir"
+        ? "OK  Watch  ·  Back  Close"
+        : "OK  Watch channel  ·  Back  Close",
+    info: () => "OK  Info  ·  Back  Close",
+    none: () => "Back  Close",
+  } as const;
+
+  it.each(
+    KINDS.flatMap((kind) =>
+      (Object.keys(TIMES) as When[]).flatMap((when) =>
+        [true, false].map((likeFire) => [kind, when, likeFire] as const),
+      ),
+    ),
+  )(
+    "%s %s, like the Fire %s: the outcome and the hint agree",
+    (kind, when, likeFire) => {
+      const c = cell(kind, TIMES[when][0], TIMES[when][1]);
+      const expected = likeFire ? FIRE(kind, when) : EARLIER(kind, when);
+      const outcome = selectOutcome(c, NOW, likeFire);
+      expect(outcome).toBe(expected);
+      expect(selectHint(c, NOW, likeFire)).toBe(HINT[outcome](when));
+    },
+  );
+
+  it("the reducer does what the outcome says, for every cell of the model, at three times, both ways", () => {
+    for (const likeFire of [true, false]) {
+      for (const nowMs of [T0 + 10 * MIN, T0 + 70 * MIN, T0 + 200 * MIN]) {
+        for (let row = 0; row < model.rows.length; row++) {
+          for (
+            let cellIndex = 0;
+            cellIndex < model.rows[row].cells.length;
+            cellIndex++
+          ) {
+            const c = model.rows[row].cells[cellIndex];
+            const state: GuideNavState = {
+              ...initialState(model, ctx({ nowMs })),
+              focus: { row, cellIndex, anchorMs: c.startMs },
+              onChannel: false,
+              infoOpen: false,
+            };
+            const r = reduce(
+              model,
+              state,
+              "select",
+              ctx({ nowMs, selectLikeFire: likeFire }),
+            );
+            const outcome = selectOutcome(c, nowMs, likeFire);
+            expect(r.effect !== null).toBe(outcome === "tune");
+            expect(r.state.infoOpen).toBe(outcome === "info");
+          }
+        }
+      }
+    }
+  });
+});
+
 describe("back ladder", () => {
   const start = initialState(model, ctx());
 
   it("closes info first, then returns to the playing cell, then the menu row on Exit, then closes", () => {
-    const info = press(start, "right", "select").s;
+    const info = { ...press(start, "right").s, infoOpen: true };
     expect(info.infoOpen).toBe(true);
     const a = press(info, "back");
     expect(a.s.infoOpen).toBe(false);
