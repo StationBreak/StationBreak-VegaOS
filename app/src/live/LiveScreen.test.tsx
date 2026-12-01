@@ -502,6 +502,85 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("No such channel");
     });
 
+    // Stick, run of 1.2 to 1.3 s: the guide-open effect that clears the entry runs only once the guide has mounted (about 0.35 s after
+    // Back), so the 1500 ms commit timer could expire in that window and tune, or say "No such channel", under the opening guide. The
+    // entry is cleared where the guide is asked for. These tests do not let React render between the key and the timers (one `act`).
+    it("Back 1.2 s after a digit: the commit timer cannot fire while the guide is still opening", async () => {
+      const { pending } = await open();
+      press("1");
+      act(() => {
+        jest.advanceTimersByTime(1200);
+      });
+      (trace as jest.Mock).mock.calls.length = 0;
+      act(() => {
+        BackPress.handler();
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS);
+      });
+      expect(pending).toHaveLength(1);
+      expect(
+        (trace as jest.Mock).mock.calls.filter(
+          (c: unknown[]) => c[0] === "digit:entry",
+        ),
+      ).toEqual([]);
+      expect(shown()).not.toContain("No such channel");
+    });
+
+    it("a digit pressed right after Back, before the guide has rendered, tunes nothing (a number that completes at once)", async () => {
+      const { pending } = await open();
+      act(() => {
+        BackPress.handler();
+        // 7 is one channel of 1 to 12 and nothing longer starts with it: it would tune at once.
+        mockKeyHandler?.({ eventType: "7", eventKeyAction: 0 });
+      });
+      expect(pending).toHaveLength(1);
+    });
+
+    it("the first-visit guide ends a number typed before the first channel: its commit tunes nothing under the guide", async () => {
+      let answer: (saved: null) => void = () => undefined;
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        run: RUN12,
+        lastChannel: {
+          read: () =>
+            new Promise((resolve) => {
+              answer = resolve as (saved: null) => void;
+            }),
+          write: jest.fn(() => Promise.resolve(true)),
+        } as never,
+      });
+      // "1" waits for more digits (10, 11 and 12 start with it); then the read answers: nothing saved, a first visit.
+      press("1");
+      await act(async () => {
+        answer(null);
+        await Promise.resolve();
+      });
+      expect(mockGuideProps).not.toBeNull();
+      expect(pending.map((p) => p.id)).toEqual(["i1"]);
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i1"]);
+    });
+
+    it("the Guide key 1.2 s after a digit: the same", async () => {
+      const { pending } = await open();
+      press("1");
+      act(() => {
+        jest.advanceTimersByTime(1200);
+      });
+      (trace as jest.Mock).mock.calls.length = 0;
+      act(() => {
+        mockKeyHandler?.({ eventType: "guide", eventKeyAction: 0 });
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS);
+      });
+      expect(pending).toHaveLength(1);
+      expect(
+        (trace as jest.Mock).mock.calls.filter(
+          (c: unknown[]) => c[0] === "digit:entry",
+        ),
+      ).toEqual([]);
+    });
+
     it("Menu cancels it too (the channel before this one is tuned, not the digits)", async () => {
       const { pending } = await open();
       press("1");
