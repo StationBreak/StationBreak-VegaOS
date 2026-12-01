@@ -150,6 +150,10 @@ const REVIEWED: Record<string, string> = {
   '"reuse:reset", undefined, Date.now() - began':
     "whole ms of the reset between tunes",
   '"reuse:tune", undefined, this.tunes': "a whole count of tunes on the player",
+  '"flip:first-frame", fields':
+    "fixed field names (ms, kk, pl, pg, tu, fr, tn, ch: whole milliseconds, a tune count, the app's own channel number)",
+  '"live:tick", fields':
+    "fixed field names (rs, pa, pos, bf, fr, dr, su and the screen's st, tn, gd): whole numbers, -1 when unknown",
   '"play:surface", "given"': "a fixed word",
   '"play:surface", "taken"': "a fixed word",
   '"play:alive", undefined, Math.round(player.currentTime * 1000)':
@@ -286,11 +290,11 @@ const REVIEWED: Record<string, string> = {
 export function traceCalls(text: string): string[] {
   const out: string[] = [];
   // `traceError` prints through console.error, so its calls are reviewed the same way.
-  const re = /(^|[^.\w])trace(?:Error)?\(/g;
+  const re = /(^|[^.\w])trace(?:Error|Fields)?\(/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const before = text.slice(Math.max(0, m.index - 12), m.index + m[0].length);
-    if (/function\s+trace(?:Error)?\($/.test(before)) continue;
+    if (/function\s+trace(?:Error|Fields)?\($/.test(before)) continue;
     let depth = 1;
     let i = m.index + m[0].length;
     let args = "";
@@ -350,6 +354,9 @@ describe("the log line guard", () => {
     expect(REVIEWED['"play:x", item.name']).toBeUndefined();
     expect(traceCalls('trace(\n  "a",\n  b ? "c" : "d",\n);')).toEqual([
       '"a", b ? "c" : "d"',
+    ]);
+    expect(traceCalls('traceFields("a", { b: item.name });')).toEqual([
+      '"a", { b: item.name }',
     ]);
     expect(traceCalls("export function trace(stage: string) {}")).toEqual([]);
     expect(traceCalls("x.trace(1); retrace(2);")).toEqual([]);

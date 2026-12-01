@@ -20,6 +20,39 @@ export function traceLine(
   return line;
 }
 
+/**
+ * One compact line of `name=whole number` fields (in the order given), for a periodic status that must fit one line of a lossy log:
+ * `[sb-debug] live:tick rs=4 pa=0 tn=7`. Same rules as `trace`: the stage and each name a short lower-case word, each value a whole
+ * number, anything else printed as "invalid"; null (nothing printed) in a release build or for a stage that is not a word.
+ */
+export function traceFieldsLine(
+  debugBuild: boolean,
+  stage: string,
+  fields: Readonly<Record<string, number>>,
+): string | null {
+  if (!debugBuild || !WORD.test(stage)) return null;
+  let line = `[sb-debug] ${stage}`;
+  for (const [name, value] of Object.entries(fields)) {
+    line += ` ${WORD.test(name) ? name : "invalid"}=${
+      Number.isSafeInteger(value) ? value : "invalid"
+    }`;
+  }
+  return line;
+}
+
+/** `traceFieldsLine` through the console, debug builds only; a console that throws never changes what the app does next. */
+export function traceFields(
+  stage: string,
+  fields: Readonly<Record<string, number>>,
+): void {
+  const line = traceFieldsLine(__DEV__, stage, fields);
+  try {
+    if (line !== null) console.log(line);
+  } catch {
+    // Nothing to do.
+  }
+}
+
 /** An error's class as a trace word ("typeerror"), never its message. */
 export const errorClass = (e: unknown): string =>
   e instanceof Error ? e.name.toLowerCase() : typeof e;

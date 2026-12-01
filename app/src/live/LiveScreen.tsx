@@ -6,7 +6,7 @@ import React, {
   useState,
 } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
-import { errorClass, trace } from "../debugTrace";
+import { errorClass, trace, traceFields } from "../debugTrace";
 import { monotonicMs } from "../input/quietGate";
 import {
   useKeplerAppStateManager,
@@ -251,6 +251,13 @@ export function LiveScreen(props: LiveScreenProps) {
   const digitsDown = useRef(new Map<string, number>());
   const entryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
+  // Debug builds only: the screen's own fields for the periodic `live:tick` line, and the stamps for the first-frame line.
+  const statusCode = useRef(0);
+  statusCode.current =
+    status.kind === "loading" ? 0 : status.kind === "playing" ? 1 : 2;
+  // When the last flip key went down, and when the tune that followed was asked for (`flip:first-frame`).
+  const keyAt = useRef(0);
+  const tuneAskAt = useRef(0);
   const [guideOpen, setGuideOpen] = useState(false);
   // The guide's state as the media commands see it: they follow the keys, which the guide takes while it is open.
   const guideOpenRef = useRef(false);
@@ -462,6 +469,44 @@ export function LiveScreen(props: LiveScreenProps) {
       watchdogMs: debugBuild ? 10000 : undefined,
       // Debug builds only: the alive trace (position, ready state, frames) every 5 s while a tune is loaded.
       aliveMs: debugBuild ? 5000 : undefined,
+      // Debug builds only: the screen's fields on the tick line, and the first-frame line (key to frame, from the player's signs of a picture).
+      tickExtras: debugBuild
+        ? () => ({
+            st: statusCode.current,
+            tn: tuneToken.current,
+            gd: guideOpenRef.current ? 1 : 0,
+          })
+        : undefined,
+      onFrameSignals: debugBuild
+        ? (signals) => {
+            if (playerToken.current !== tuneToken.current) return;
+            const ask = tuneAskAt.current;
+            const after = (stamp: number | null): number =>
+              stamp === null ? -1 : stamp - ask;
+            // The press to the tune ask (the settle) when a flip key began this tune, else -1.
+            const kk =
+              ask >= keyAt.current && ask - keyAt.current < 5000
+                ? ask - keyAt.current
+                : -1;
+            const pg = after(signals.playing);
+            const tu = after(signals.update);
+            const fr = after(signals.frames);
+            const best = fr >= 0 ? fr : tu >= 0 ? tu : pg;
+            const fields = {
+              // ms: the press (or, with kk -1, the tune ask) to the best sign of a picture: the first decoded frame when the platform
+              // counts them (fr), else the first timeupdate (tu), else the playing event (pg).
+              ms: best < 0 ? -1 : (kk >= 0 ? kk : 0) + best,
+              kk,
+              pl: after(signals.playCalledAt),
+              pg,
+              tu,
+              fr,
+              tn: tuneToken.current,
+              ch: latest.current.channel ?? -1,
+            };
+            traceFields("flip:first-frame", fields);
+          }
+        : undefined,
       playTimeoutMs: PLAY_TIMEOUT_MS,
     });
   }
@@ -784,6 +829,7 @@ export function LiveScreen(props: LiveScreenProps) {
         return;
       }
       const nowTune = Date.now();
+      tuneAskAt.current = nowTune;
       const number = air.channel;
       const same =
         air.kind !== "offAir" &&
@@ -1643,6 +1689,7 @@ export function LiveScreen(props: LiveScreenProps) {
           trace("flip:press", keep ? "held" : "notuned");
           return;
         }
+        keyAt.current = now;
         // A new press starts the held key's grid; a repeat steps only when the grid says it is due (Fire's HeldFlip), else it
         // only keeps the key's fallback going.
         if (!repeat) {
