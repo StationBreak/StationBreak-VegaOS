@@ -139,6 +139,8 @@ const mockControllers: {
     onAudioFocus: (event: string) => void;
     onPlaying: () => void;
     onLandingMiss: () => void;
+    onFirstPosition?: (positionMs: number) => void;
+    aliveMs?: number;
   };
 }[] = [];
 jest.mock("./player/playerController", () => ({
@@ -159,12 +161,16 @@ jest.mock("./player/playerController", () => ({
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
       onLandingMiss: () => void;
+      onFirstPosition?: (positionMs: number) => void;
+      aliveMs?: number;
     };
     constructor(deps: {
       onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
       onLandingMiss: () => void;
+      onFirstPosition?: (positionMs: number) => void;
+      aliveMs?: number;
     }) {
       this.deps = deps;
       mockControllers.push(this);
@@ -1305,16 +1311,16 @@ describe("LiveScreen", () => {
       act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
       act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
     };
-    const playedAt = async (positionMs: number | null, afterMs: number) => {
+    // The controller hands the screen its first trusted position (`onFirstPosition`); that, not the first `playing`, is when the drift is said.
+    const playedAt = async (positionMs: number, afterMs: number) => {
       (trace as jest.Mock).mockClear();
       const { source, pending } = fakePlayback();
-      mount(source);
+      mount(source, { onDebugResults: jest.fn() });
       await act(async () => pending[0].answer(TARGET));
       act(() => {
         jest.advanceTimersByTime(afterMs);
       });
-      controller().positionMs.mockReturnValue(positionMs);
-      act(() => controller().deps.onPlaying());
+      act(() => controller().deps.onFirstPosition?.(positionMs));
     };
 
     it("a picture that lands where the tune asked, 8 s after the tune, is 8 s behind", async () => {
@@ -1333,40 +1339,79 @@ describe("LiveScreen", () => {
       expect(drifts()).toEqual([["play:drift", "ontime", 0]]);
     });
 
+    it("a release build hands the controller no drift handler and no alive period", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().deps.onFirstPosition).toBeUndefined();
+      expect(
+        (controller().deps as { aliveMs?: number }).aliveMs,
+      ).toBeUndefined();
+    });
+
     it("a stale player's picture (another tune has begun) says nothing", async () => {
       (trace as jest.Mock).mockClear();
       const { source, pending } = fakePlayback();
-      mount(source, { startChannel: 2 });
+      mount(source, { startChannel: 2, onDebugResults: jest.fn() });
       await act(async () => pending[0].answer(TARGET));
       press("up");
       act(() => {
         jest.advanceTimersByTime(SETTLE_MS + 1);
       });
-      controller().positionMs.mockReturnValue(15 * MIN);
-      act(() => controller().deps.onPlaying());
+      act(() => controller().deps.onFirstPosition?.(15 * MIN));
       expect(drifts()).toEqual([]);
     });
 
     it("with no transport (a slate is on) nothing is said and nothing throws", async () => {
       const { source, pending } = fakePlayback();
-      mount(source);
+      mount(source, { onDebugResults: jest.fn() });
       await act(async () => pending[0].answer(TARGET));
       // Minute 61: item a's block is over and the slate's tune has ended the transport.
       act(() => {
         jest.advanceTimersByTime(51 * MIN);
       });
       (trace as jest.Mock).mockClear();
-      controller().positionMs.mockReturnValue(15 * MIN);
-      expect(() => act(() => controller().deps.onPlaying())).not.toThrow();
+      expect(() =>
+        act(() => controller().deps.onFirstPosition?.(15 * MIN)),
+      ).not.toThrow();
       expect(drifts()).toEqual([]);
     });
 
-    it("only the tune's first picture is traced, and nothing when the position is unknown", async () => {
+    it("only the tune's first landing is traced", async () => {
       await playedAt(15 * MIN, 3_000);
-      act(() => controller().deps.onPlaying());
+      act(() => controller().deps.onFirstPosition?.(15 * MIN));
       expect(drifts()).toHaveLength(1);
-      await playedAt(null, 3_000);
-      expect(drifts()).toHaveLength(0);
+    });
+
+    it("a first `playing` that has no readable position says nothing; the drift comes with the landing", async () => {
+      (trace as jest.Mock).mockClear();
+      const { source, pending } = fakePlayback();
+      mount(source, { onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      controller().positionMs.mockReturnValue(null);
+      act(() => controller().deps.onPlaying());
+      expect(drifts()).toEqual([]);
+      act(() => controller().deps.onFirstPosition?.(15 * MIN));
+      expect(drifts()).toHaveLength(1);
+    });
+
+    it("a flip tune right after a seek still says its drift (the seek's mark is its own token's)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2, onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onFirstPosition?.(0));
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      (trace as jest.Mock).mockClear();
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+      act(() => controller().deps.onFirstPosition?.(MIN));
+      expect(drifts()).toHaveLength(1);
     });
   });
 
@@ -3912,12 +3957,11 @@ describe("LiveScreen", () => {
     });
 
     it("the first picture after a seek says no play:drift (the seek is the viewer's, not tune latency)", async () => {
-      const { pending } = await playing();
+      const { pending } = await playing({ onDebugResults: jest.fn() });
       await rewind(pending);
       await act(async () => pending[1].answer(NEXT_TARGET));
       (trace as jest.Mock).mockClear();
-      controller().positionMs.mockReturnValue(5 * MIN);
-      act(() => controller().deps.onPlaying());
+      act(() => controller().deps.onFirstPosition?.(5 * MIN));
       expect(
         (trace as jest.Mock).mock.calls.filter((c) => c[0] === "play:drift"),
       ).toEqual([]);

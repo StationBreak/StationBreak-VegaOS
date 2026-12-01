@@ -147,6 +147,16 @@ const REVIEWED: Record<string, string> = {
     "a fixed word and a second of the minute (0 to 59)",
   '"tune:block", "length", Math.round((air.blockEndMs - air.blockStartMs) / 1000)':
     "a fixed word and a whole number of seconds",
+  '"play:surface", "given"': "a fixed word",
+  '"play:surface", "taken"': "a fixed word",
+  '"play:alive", undefined, Math.round(player.currentTime * 1000)':
+    "whole ms of the playhead",
+  '"play:ready", undefined, ready':
+    "the element's ready state, checked to be a whole number from 0 to 4",
+  '"play:frames", "total", Math.round(quality.totalVideoFrames)':
+    "a fixed word and a whole frame count",
+  '"play:frames", "dropped", Math.round(quality.droppedVideoFrames)':
+    "a fixed word and a whole frame count",
   '"play:drift", seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead", seconds':
     "a fixed word (ontime, behind or ahead) and a whole number of seconds",
   '"tune:block", "wait", Math.round(wait / 1000)':

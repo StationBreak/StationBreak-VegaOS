@@ -137,6 +137,10 @@ function setup(
     releaseSettleMs?: number;
     /** Absent from the deps when null; true when not given. */
     reusePlayer?: boolean | null;
+    /** The alive trace's period in ms (a seam); absent: the controller's own. */
+    aliveMs?: number;
+    /** Gives the controller the first-position handler (debug builds); "throws": one that throws. */
+    debugPosition?: boolean | "throws";
   } = {},
 ) {
   const log: Log = [];
@@ -150,6 +154,7 @@ function setup(
   const focus: string[] = [];
   let plays = 0;
   let misses = 0;
+  const landed: number[] = [];
   let engineThrows = false;
   const config: FakeConfig = {
     failInit: options.failInit ?? false,
@@ -196,6 +201,15 @@ function setup(
     onLandingMiss: () => {
       misses += 1;
     },
+    onFirstPosition:
+      options.debugPosition === undefined
+        ? undefined
+        : (positionMs) => {
+            landed.push(positionMs);
+            if (options.debugPosition === "throws")
+              throw new Error("synthetic");
+          },
+    aliveMs: options.aliveMs,
     playTimeoutMs: options.playTimeoutMs,
     releaseSettleMs: options.releaseSettleMs,
     reusePlayer:
@@ -224,6 +238,7 @@ function setup(
     focus,
     plays: () => plays,
     misses: () => misses,
+    landed,
     breakEngine: (broken: boolean) => {
       engineThrows = broken;
     },
@@ -1731,5 +1746,210 @@ describe("the status handed to the error callback (it decides fallback versus si
     t.engines[0].fail({ kind: "player", code: 3016 });
     await new Promise((r) => setTimeout(r, 80));
     expect(t.statuses).toEqual([undefined]);
+  });
+});
+
+describe("the first readable position is handed to the screen once, apart from the landing check", () => {
+  it("a first `playing` while the position is still hidden, then a timeupdate that can say it: handed once, at that read", async () => {
+    const t = setup({ debugPosition: true });
+    t.controller.start(t.target(40_000));
+    await settle();
+    t.players[0].currentTime = 0;
+    t.players[0].emit("playing");
+    expect(t.landed).toEqual([]);
+    t.players[0].currentTime = 40.2;
+    t.players[0].emit("timeupdate");
+    t.players[0].emit("timeupdate");
+    expect(t.landed).toEqual([40_200]);
+  });
+
+  it("still handed when the position stays hidden for more than the landing check's five reads", async () => {
+    const t = setup({ debugPosition: true });
+    t.controller.start(t.target(40_000));
+    await settle();
+    t.players[0].currentTime = 0;
+    t.players[0].emit("playing");
+    for (let i = 0; i < 12; i++) t.players[0].emit("timeupdate");
+    expect(t.landed).toEqual([]);
+    t.players[0].currentTime = 41;
+    t.players[0].emit("timeupdate");
+    expect(t.landed).toEqual([41_000]);
+  });
+
+  it("a position that stays hidden for 15 s is given up on", async () => {
+    const t = setup({ debugPosition: true });
+    const now = jest.spyOn(Date, "now");
+    try {
+      now.mockReturnValue(1_000_000);
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 0;
+      t.players[0].emit("playing");
+      now.mockReturnValue(1_000_000 + 16_000);
+      t.players[0].emit("timeupdate");
+      t.players[0].currentTime = 41;
+      t.players[0].emit("timeupdate");
+      expect(t.landed).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("a handler that throws neither escapes nor stops the missed-landing fallback", async () => {
+    const t = setup({ debugPosition: "throws" });
+    t.controller.start(t.target(40_000));
+    await settle();
+    t.players[0].currentTime = 50;
+    expect(() => t.players[0].emit("playing")).not.toThrow();
+    expect(t.misses()).toBe(1);
+  });
+
+  it("with no handler (a release build) nothing is read for it", async () => {
+    const t = setup();
+    t.controller.start(t.target(40_000));
+    await settle();
+    t.players[0].currentTime = 41;
+    t.players[0].emit("playing");
+    expect(t.landed).toEqual([]);
+  });
+});
+
+describe("debug traces to tell 'never played' from 'playing but black'", () => {
+  async function lines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.map((l) => l.replace("[sb-debug] ", ""));
+  }
+
+  it("says the surface is given when the player is given it, and taken when it is taken back", async () => {
+    const t = setup();
+    const out = await lines(async () => {
+      t.controller.attachSurface("h1");
+      t.controller.start(t.target(0));
+      await settle();
+      t.controller.detachSurface("h1");
+    });
+    expect(out.filter((l) => l.startsWith("play:surface"))).toEqual([
+      "play:surface kind=given",
+      "play:surface kind=taken",
+    ]);
+  });
+
+  it("while a tune is current and loaded it says the position, the ready state and the video frames, every period, and stops with the tune", async () => {
+    const t = setup({ aliveMs: 15 });
+    const player = () =>
+      t.players[0] as FakePlayer & {
+        readyState?: number;
+        getVideoPlaybackQuality?: () => {
+          totalVideoFrames: number;
+          droppedVideoFrames: number;
+        };
+      };
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      player().currentTime = 12.5;
+      player().readyState = 4;
+      player().getVideoPlaybackQuality = () => ({
+        totalVideoFrames: 300,
+        droppedVideoFrames: 2,
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    expect(out).toEqual(
+      expect.arrayContaining([
+        "play:alive n=12500",
+        "play:ready n=4",
+        "play:frames kind=total n=300",
+        "play:frames kind=dropped n=2",
+      ]),
+    );
+    const before = out.filter((l) => l.startsWith("play:alive")).length;
+    await new Promise((r) => setTimeout(r, 40));
+    const after = await lines(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(before).toBeGreaterThan(0);
+    expect(after.filter((l) => l.startsWith("play:alive"))).toEqual([]);
+  });
+
+  it("a getter that throws does not hide the others", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      Object.defineProperty(t.players[0], "currentTime", {
+        get() {
+          throw new Error("boom");
+        },
+      });
+      (t.players[0] as unknown as { readyState: number }).readyState = 3;
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    // The position was said before its getter began to throw (the first ticks) and never after the first ready line.
+    const firstReady = out.indexOf("play:ready n=3");
+    expect(firstReady).toBeGreaterThanOrEqual(0);
+    expect(out.slice(firstReady).some((l) => l.startsWith("play:alive"))).toBe(
+      false,
+    );
+  });
+
+  it("a ready state outside 0 to 4 is not said", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      (t.players[0] as unknown as { readyState: number }).readyState = 9;
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    expect(out.some((l) => l.startsWith("play:ready"))).toBe(false);
+  });
+
+  it("without aliveMs (a release build) no timer is made", async () => {
+    const t = setup();
+    const spy = jest.spyOn(globalThis, "setInterval");
+    try {
+      t.controller.start(t.target(0));
+      await settle();
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("the timer ends with the engine (the fallback's dropEngine) and with the tune", async () => {
+    const t = setup({ aliveMs: 15 });
+    t.controller.start(t.target(0));
+    await settle();
+    await t.controller.dropEngine();
+    const after = await lines(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(after.filter((l) => l.startsWith("play:alive"))).toEqual([]);
+    await t.controller.stop();
+  });
+
+  it("a player that offers no ready state or frame count says only the position", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].currentTime = 3;
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    expect(out.some((l) => l.startsWith("play:alive"))).toBe(true);
+    expect(out.some((l) => l.startsWith("play:ready"))).toBe(false);
+    expect(out.some((l) => l.startsWith("play:frames"))).toBe(false);
   });
 });

@@ -396,6 +396,29 @@ export function LiveScreen(props: LiveScreenProps) {
           reporting.current?.failed();
         }
       },
+      // Debug builds only (absent otherwise: the controller then reads nothing for it): how far the tune's first picture is from the
+      // schedule, in whole seconds (the tune's own describe, settle and load time shows here: the picture lands on the offset asked at the
+      // tune, not on the clock at the picture). From the controller's first readable position, not the first `playing` (the platform
+      // reports 0 then). A seek marks its token as traced: a Back press is the viewer's own step, not tune latency.
+      onFirstPosition: debugBuild
+        ? (positionMs) => {
+            if (
+              playerToken.current !== tuneToken.current ||
+              driftTraced.current === tuneToken.current
+            ) {
+              return;
+            }
+            driftTraced.current = tuneToken.current;
+            const drift = transport.current?.driftMs(Date.now(), positionMs);
+            if (drift === undefined || !Number.isFinite(drift)) return;
+            const seconds = Math.round(Math.abs(drift) / 1000);
+            trace(
+              "play:drift",
+              seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
+              seconds,
+            );
+          }
+        : undefined,
       onPlaying: () => {
         // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
@@ -403,27 +426,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // its first picture (#87).
         if (playerToken.current === tuneToken.current) {
           // The ledger starts from where the player really is at this picture (#208); it stays in the ledger.
-          const at = controller.current?.positionMs() ?? null;
-          reporting.current?.playing(at);
-          // Debug builds only: how far the tune's first picture is from the schedule, in whole seconds (the tune's own describe, settle and
-          // load time shows here: the picture lands on the offset asked at the tune, not on the clock at the picture).
-          // Not after a seek (the viewer's own step, not tune latency): `pendingSeek` is still set here, it is cleared just below.
-          if (
-            at !== null &&
-            pendingSeek.current === null &&
-            driftTraced.current !== tuneToken.current
-          ) {
-            driftTraced.current = tuneToken.current;
-            const drift = transport.current?.driftMs(Date.now(), at);
-            if (drift !== undefined && Number.isFinite(drift)) {
-              const seconds = Math.round(Math.abs(drift) / 1000);
-              trace(
-                "play:drift",
-                seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
-                seconds,
-              );
-            }
-          }
+          reporting.current?.playing(controller.current?.positionMs() ?? null);
         }
         // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
         // a pause is over, as the new player plays whatever the transport believes, and watched time runs on from the
@@ -448,6 +451,8 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       },
       watchdogMs: debugBuild ? 10000 : undefined,
+      // Debug builds only: the alive trace (position, ready state, frames) every 5 s while a tune is loaded.
+      aliveMs: debugBuild ? 5000 : undefined,
       playTimeoutMs: PLAY_TIMEOUT_MS,
     });
   }
@@ -913,6 +918,8 @@ export function LiveScreen(props: LiveScreenProps) {
             const air = onAirNow.current;
             if (air === null) break;
             const token = ++tuneToken.current;
+            // No `play:drift` for a seek's picture (the viewer's own step).
+            driftTraced.current = token;
             // A seek is the viewer's: its picture is not the block's first, so no banner for the block's start.
             bannerAtPlay.current = null;
             reporting.current?.seeking(
