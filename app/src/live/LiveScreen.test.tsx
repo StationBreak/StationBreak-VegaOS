@@ -4,6 +4,7 @@ import React from "react";
 import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
+import { formatRange } from "../guide/guideDetails";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
 import {
   DIGIT_COMMIT_MS,
@@ -1185,6 +1186,93 @@ describe("LiveScreen", () => {
       jest.advanceTimersByTime(81 * MIN);
     });
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+  });
+
+  describe("the banner's title is the series name for an episode of a known series (Fire's titleOf)", () => {
+    const info = (over: Record<string, unknown>) => ({
+      title: "Pilot",
+      seriesName: null,
+      kind: "Episode",
+      seasonNumber: 1,
+      episodeNumber: 1,
+      productionYear: null,
+      runtimeMs: null,
+      ...over,
+    });
+    const titled = (a: unknown, c: unknown) =>
+      ({
+        days: DAYS,
+        daysAt: () => DAYS,
+        describe: (id: string) => (id === "a" ? a : id === "c" ? c : null),
+      }) as unknown as LineupResult;
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("an episode of a known series shows the series name as its title and its own title and numbers on a line of its own", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: titled(
+          info({ seriesName: "The Show", seasonNumber: 2, episodeNumber: 5 }),
+          info({ kind: "Movie" }),
+        ),
+      });
+      expect(shown()).toContain("The Show");
+      expect(shown()).toContain("S2 E5 · Pilot");
+    });
+
+    it("an episode with no known series, and a movie, show their own title", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: titled(
+          info({ title: "Lone Episode" }),
+          info({ title: "A Movie", kind: "Movie", seriesName: "Not Shown" }),
+        ),
+      });
+      expect(shown()).toContain("Lone Episode");
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      expect(shown()).toContain("A Movie");
+      expect(shown()).not.toContain("Not Shown");
+    });
+
+    it("the switch off (bannerSeriesTitle: false) shows the item's own title, as before", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        bannerSeriesTitle: false,
+        run: titled(info({ seriesName: "The Show" }), null),
+      });
+      expect(shown()).toContain("Pilot");
+      expect(shown()).not.toContain("The Show");
+      // The earlier banner: the title is the episode's own and there is no episode line.
+      expect(shown()).not.toContain("S1 E1");
+    });
+  });
+
+  describe("the banner's second line: the slot and the minutes left (Fire's CableBanner meta line)", () => {
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("shows the programme's slot and the minutes left, as the guide writes a slot", () => {
+      const { source } = fakePlayback();
+      mount(source);
+      // The clock is at minute 10 of item a's block (minute 0 to 60).
+      expect(shown()).toContain(
+        `${formatRange(DAY_START, DAY_START + 60 * MIN)} · 50 min left`,
+      );
+    });
+
+    it("shows no such line on a slate", () => {
+      jest.setSystemTime(DAY_START + 70 * MIN);
+      const { source } = fakePlayback();
+      mount(source);
+      expect(shown()).toContain("Channel 1");
+      expect(shown()).not.toContain("min left");
+    });
+
+    it("the switch off (bannerTimeLine: false) shows none, as before", () => {
+      const { source } = fakePlayback();
+      mount(source, { bannerTimeLine: false });
+      expect(shown()).toContain("Channel 1");
+      expect(shown()).not.toContain("min left");
+    });
   });
 
   describe("a programme that starts on its own shows the banner when its picture plays (Fire's Now banner)", () => {
