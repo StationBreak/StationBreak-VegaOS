@@ -38,6 +38,7 @@ import {
 } from "./guideModel";
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
+  GUIDE_SELECT_LIKE_FIRE,
   carriedState,
   initialState,
   reduce,
@@ -571,7 +572,9 @@ export function Guide(props: GuideProps) {
                   : details.onAir
                     ? "OK  Watch  ·  Back  Close"
                     : focusedCell?.kind === "programme"
-                      ? "OK  Info  ·  Back  Close"
+                      ? GUIDE_SELECT_LIKE_FIRE
+                        ? "OK  Watch channel  ·  Back  Close"
+                        : "OK  Info  ·  Back  Close"
                       : "Back  Close"}
               </Text>
             </>

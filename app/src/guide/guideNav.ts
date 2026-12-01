@@ -71,6 +71,8 @@ export interface GuideNavContext {
    * geometry; absent or 0, every break is a stop.
    */
   readonly narrowBreakBelowMs?: number;
+  /** A test seam: absent, `GUIDE_SELECT_LIKE_FIRE`. */
+  readonly selectLikeFire?: boolean;
 }
 
 export interface GuideNavResult {
@@ -79,6 +81,14 @@ export interface GuideNavResult {
 }
 
 export const DEFAULT_VIEWPORT_SPAN_MS = 90 * 60 * 1000;
+
+/**
+ * What OK does on a cell, as the Fire's `GuideViewModel.selectCell` does it (94c4c413, GuideViewModel.kt:546-555): a programme cell tunes
+ * its channel at any time (a later one, one that has ended but is still on the grid), and any other cell (a slate, a break, an
+ * unavailable programme) tunes only while it is on air. `false` is the one-line revert: only a programme on air tunes, a later one opens
+ * its info (a Vega addition the Fire does not have: its panel shows the focused cell by itself) and the rest do nothing.
+ */
+export const GUIDE_SELECT_LIKE_FIRE = true;
 
 const onAirAt = (cell: GuideCell, ms: number): boolean =>
   cell.startMs <= ms && ms < cell.endMs;
@@ -498,6 +508,7 @@ export function reduce(
       return { state: { ...moved, onChannel: state.onChannel }, effect: null };
     }
     default: {
+      const likeFire = ctx.selectLikeFire ?? GUIDE_SELECT_LIKE_FIRE;
       const tune: GuideNavResult = {
         state,
         effect: {
@@ -508,10 +519,13 @@ export function reduce(
       if (state.onChannel) {
         return tune;
       }
+      if (onAirAt(cell, ctx.nowMs)) {
+        return cell.kind === "programme" || likeFire ? tune : stay;
+      }
       if (cell.kind !== "programme") {
         return stay;
       }
-      if (onAirAt(cell, ctx.nowMs)) {
+      if (likeFire) {
         return tune;
       }
       if (cell.startMs > ctx.nowMs) {
