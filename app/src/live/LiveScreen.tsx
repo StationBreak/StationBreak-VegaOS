@@ -51,6 +51,7 @@ import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
 import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
+  BANNER_TIME_LINE,
   CLOCK_TICK_MS,
   DESCRIBE_TIMEOUT_MS,
   PLAY_TIMEOUT_MS,
@@ -93,6 +94,7 @@ import { AudioFocusPolicy } from "./audioFocus";
 import { BackgroundGate } from "./backgroundGate";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import { watchBackground } from "./watchBackground";
+import { bannerMeta } from "./bannerText";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
 type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
@@ -128,6 +130,8 @@ export interface LiveScreenProps {
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
   readonly testStream?: boolean;
+  /** A test seam for `BANNER_TIME_LINE`: absent, the constant. */
+  readonly bannerTimeLine?: boolean;
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
   /**
@@ -174,6 +178,8 @@ interface Banner {
   readonly channel: number;
   readonly name: string;
   readonly title: string | null;
+  /** The slot and the minutes left of a programme (`BANNER_TIME_LINE`); null for a slate or off air. */
+  readonly meta: string | null;
 }
 
 /** A block of a programme, the only kind of air the transport runs on. */
@@ -536,15 +542,23 @@ export function LiveScreen(props: LiveScreenProps) {
     [run],
   );
 
-  const showBanner = useCallback((air: OnAir) => {
-    const title =
-      air.kind === "program"
-        ? (latest.current.describe(air.itemId)?.title ?? null)
-        : null;
-    setBanner({ channel: air.channel, name: air.name, title });
-    if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
-    bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
-  }, []);
+  const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
+  const showBanner = useCallback(
+    (air: OnAir) => {
+      const title =
+        air.kind === "program"
+          ? (latest.current.describe(air.itemId)?.title ?? null)
+          : null;
+      const meta =
+        timeLine && air.kind === "program"
+          ? bannerMeta(air.blockStartMs, air.blockEndMs, Date.now())
+          : null;
+      setBanner({ channel: air.channel, name: air.name, title, meta });
+      if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+      bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
+    },
+    [timeLine],
+  );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
   // stale answer from a live one, and a failure drops the air and the transport, since nothing plays.
@@ -1593,6 +1607,11 @@ export function LiveScreen(props: LiveScreenProps) {
             {banner.title !== null && (
               <Text style={styles.bannerTitle} numberOfLines={1}>
                 {banner.title}
+              </Text>
+            )}
+            {banner.meta !== null && (
+              <Text style={styles.bannerTitle} numberOfLines={1}>
+                {banner.meta}
               </Text>
             )}
           </View>

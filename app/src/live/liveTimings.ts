@@ -2,6 +2,12 @@
 
 /** How long the channel banner stays after a tune. */
 export const BANNER_MS = 4000;
+/**
+ * Whether the banner has the Fire's second line under the title: the programme's slot and the minutes left, read once when the banner
+ * appears (the Fire's `CableBanner` meta line, 94c4c413: the slot from `ProgramText.slot`, "N min left" from `BannerText.minutesLeft`).
+ * `false` is the revert: number, name and title only. Not here: the label, the episode line, the progress line, the Next line.
+ */
+export const BANNER_TIME_LINE = true;
 /** How long a flip waits for another press before the player is retuned. */
 export const SETTLE_MS = 400;
 /** How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). */
