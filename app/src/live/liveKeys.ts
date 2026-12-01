@@ -8,10 +8,20 @@ export type PictureKey =
   /** Menu: the channel before this one, at once (and back again on the next press). */
   | "recall"
   | "playPause"
+  /** Play and Pause alone (`ONE_WAY_PLAY_PAUSE`): Play only resumes, Pause only pauses. */
+  | "play"
+  | "pause"
   | "stepBack"
   | "stepAhead"
   /** Debug builds only: show the timings screen. */
   | "results";
+
+/**
+ * Whether the Play and Pause keys are one-way, as the Fire's are (94c4c413, TransportKeys.kt:17-21: Media Play/Pause toggles, Media Play
+ * only plays, Media Pause only pauses; BehindPlay.kt `act`: Play resumes only a paused picture, Pause pauses only a playing one). `false` is
+ * the revert: both toggle.
+ */
+export const ONE_WAY_PLAY_PAUSE = true;
 
 /**
  * Up and Channel Up flip to the next higher channel, Down and Channel Down to the next lower (the reference's
@@ -38,6 +48,7 @@ export function eventWordOf(eventType: string): string {
 export function pictureKeyOf(
   eventType: string,
   debugBuild: boolean,
+  oneWayPlayPause: boolean = ONE_WAY_PLAY_PAUSE,
 ): PictureKey | null {
   switch (eventType) {
     case "up":
@@ -53,10 +64,12 @@ export function pictureKeyOf(
       return "recall";
     case "playpause":
     case "play_pause":
-    case "play":
-    case "pause":
     case "media_play_pause":
       return "playPause";
+    case "play":
+      return oneWayPlayPause ? "play" : "playPause";
+    case "pause":
+      return oneWayPlayPause ? "pause" : "playPause";
     case "rewind":
     case "skip_backward":
       return "stepBack";

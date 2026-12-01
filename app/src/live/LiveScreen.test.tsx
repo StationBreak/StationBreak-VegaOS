@@ -3405,6 +3405,34 @@ describe("LiveScreen", () => {
       expect(s.unpaused).toHaveBeenCalledTimes(1);
     });
 
+    it("Play and Pause are one-way (the Fire's Media Play and Media Pause): Play on a playing picture does nothing, Pause pauses once, Play resumes", async () => {
+      const s = spies();
+      await playing();
+      press("play");
+      expect(controller().pause).not.toHaveBeenCalled();
+      expect(controller().resume).not.toHaveBeenCalled();
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      expect(s.paused).toHaveBeenCalledTimes(1);
+      press("play");
+      expect(controller().resume).toHaveBeenCalledTimes(1);
+      press("play");
+      expect(controller().resume).toHaveBeenCalledTimes(1);
+    });
+
+    it("with the one-way switch off (oneWayPlayPause: false) Play and Pause toggle, as before", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { oneWayPlayPause: false });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("play");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      press("pause");
+      expect(controller().resume).toHaveBeenCalledTimes(1);
+    });
+
     it("a platform audio focus pause is a pause for the ledger, so the paused minutes are not watched time", async () => {
       const s = spies();
       await playing();

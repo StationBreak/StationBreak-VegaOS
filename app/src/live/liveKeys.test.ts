@@ -1,17 +1,21 @@
 import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
 
 describe("pictureKeyOf", () => {
-  it("maps the play/pause key in every spelling", () => {
-    const names = [
-      "playpause",
-      "play_pause",
-      "play",
-      "pause",
-      "media_play_pause",
-    ];
-    for (const name of names) {
+  // The Fire's TransportKeys (94c4c413, :17-21): Media Play/Pause toggles, Media Play only plays, Media Pause only pauses.
+  it("maps the toggle key in every spelling", () => {
+    for (const name of ["playpause", "play_pause", "media_play_pause"]) {
       expect(pictureKeyOf(name, false)).toBe("playPause");
     }
+  });
+
+  it("maps Play and Pause to one-way keys", () => {
+    expect(pictureKeyOf("play", false)).toBe("play");
+    expect(pictureKeyOf("pause", false)).toBe("pause");
+  });
+
+  it("with the one-way switch off, Play and Pause toggle as before", () => {
+    expect(pictureKeyOf("play", false, false)).toBe("playPause");
+    expect(pictureKeyOf("pause", false, false)).toBe("playPause");
   });
 
   it("maps the step keys in both naming styles", () => {

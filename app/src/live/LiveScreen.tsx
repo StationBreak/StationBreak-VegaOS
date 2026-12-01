@@ -143,6 +143,8 @@ export interface LiveScreenProps {
   readonly holdEarlyFlips?: boolean;
   /** A test seam for `FIRST_VISIT_GUIDE`: absent, the constant. */
   readonly firstVisitGuide?: boolean;
+  /** A test seam for `ONE_WAY_PLAY_PAUSE`: absent, the constant. */
+  readonly oneWayPlayPause?: boolean;
   /** A test seam for `BANNER_SERIES_TITLE`: absent, the constant. */
   readonly bannerSeriesTitle?: boolean;
   /** A test seam for `BANNER_TIME_LINE`: absent, the constant. */
@@ -1261,10 +1263,10 @@ export function LiveScreen(props: LiveScreenProps) {
           applyTransport(t.toggle(now, positionMs));
           break;
         case "play":
-          if (t.paused) applyTransport(t.toggle(now, positionMs));
+          applyTransport(t.play(now, positionMs));
           break;
         case "pause":
-          if (!t.paused) applyTransport(t.toggle(now, positionMs));
+          applyTransport(t.pause(now, positionMs));
           break;
         case "ahead":
         case "back":
@@ -1382,7 +1384,11 @@ export function LiveScreen(props: LiveScreenProps) {
 
   function handleKey(event: RemoteKeyEvent): void {
     const now = Date.now();
-    const key = pictureKeyOf(event.eventType, debugBuild);
+    const key = pictureKeyOf(
+      event.eventType,
+      debugBuild,
+      props.oneWayPlayPause,
+    );
     if (event.eventKeyAction !== 1) {
       // This screen owns the transport keys, guide open or not: the platform's echo of them is dropped.
       if (key === "playPause") commandGate.current.keyHandled("toggle", now);
@@ -1469,9 +1475,16 @@ export function LiveScreen(props: LiveScreenProps) {
           repeat,
         ),
       );
-    } else if (key === "playPause") {
+    } else if (key === "playPause" || key === "play" || key === "pause") {
       if (!repeat && transport.current !== null) {
-        applyTransport(transport.current.toggle(now, positionMs));
+        const t = transport.current;
+        applyTransport(
+          key === "play"
+            ? t.play(now, positionMs)
+            : key === "pause"
+              ? t.pause(now, positionMs)
+              : t.toggle(now, positionMs),
+        );
       }
     } else {
       const { channel: tuned } = latest.current;
