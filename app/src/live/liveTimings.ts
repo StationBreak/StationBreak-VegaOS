@@ -27,3 +27,10 @@ export const FLIP_RELEASE_FALLBACK_MS = 1000;
 export const PREPARE_DAYS_DELAY_MS = 30_000;
 /** How long the screen waits for the saved last channel before it opens on the first channel instead (a store that hangs). */
 export const LAST_CHANNEL_READ_MS = 400;
+/**
+ * Whether a flip pressed before the screen has a channel (while the last channel is read) is kept and applied, in order, as one flip
+ * from the channel it opens on, as the Fire's `EarlyPresses` do (94c4c413, Flipping.kt:334-340, 363-370; EarlyPresses.kt). `false` drops
+ * it, as before. At most `MAX_HELD_FLIPS` are kept.
+ */
+export const HOLD_EARLY_FLIPS = true;
+export const MAX_HELD_FLIPS = 20;

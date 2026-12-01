@@ -1306,6 +1306,120 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("a flip pressed before the first channel is chosen is kept and applied once it is (Fire's EarlyPresses)", () => {
+    // The screen opens on the last channel read from the store, which may take up to LAST_CHANNEL_READ_MS: a flip pressed meanwhile.
+    const slowOpen = (over: Partial<LiveScreenProps> = {}) => {
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        lastChannel: {
+          read: () => new Promise(() => undefined),
+          write: jest.fn(() => Promise.resolve(true)),
+        } as never,
+        ...over,
+      });
+      return { pending };
+    };
+    const press = (name: string) => {
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 1 }));
+    };
+    const three = [
+      dayOf(1, FULL),
+      dayOf(2, [[0, 24 * 60, "c", 0]]),
+      dayOf(3, [[0, 24 * 60, "d", 0]]),
+    ];
+    const threeRun = {
+      days: three,
+      daysAt: () => three,
+      describe: () => null,
+    } as unknown as LineupResult;
+
+    it("applies the press as a flip from the channel the screen opened on, after the settle", async () => {
+      const { pending } = slowOpen();
+      press("up");
+      expect(pending).toHaveLength(0);
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      // The screen opened on the first channel; the held press then moves to the next one, once it has settled.
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("applies every held press, in order, as one flip (two presses on three channels land on the third)", async () => {
+      const { pending } = slowOpen({ run: threeRun });
+      press("up");
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "d"]);
+    });
+
+    it("a key held down is one press, not one per repeat", async () => {
+      const { pending } = slowOpen({ run: threeRun });
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS * 3);
+      });
+      // One step from channel 1 is channel 2, not channel 3 or 1 again.
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("keeps at most MAX_HELD_FLIPS presses (20 steps on three channels land on the third; 25 would land on the second)", async () => {
+      const { pending } = slowOpen({ run: threeRun });
+      for (let i = 0; i < 25; i++) press("up");
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS * 3);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "d"]);
+    });
+
+    it("a down press steps the other way", async () => {
+      const { pending } = slowOpen({ run: threeRun });
+      press("down");
+      act(() => {
+        jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+      });
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      // Down from channel 1 wraps to the last channel.
+      expect(pending.map((p) => p.id)).toEqual(["a", "d"]);
+    });
+
+    it("a screen that opens with no channel to tune keeps nothing to apply, and a later screen starts clean", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        run: {
+          days: [],
+          daysAt: () => [],
+          describe: () => null,
+        } as unknown as LineupResult,
+      });
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + LAST_CHANNEL_READ_MS);
+      });
+      expect(pending).toHaveLength(0);
+    });
+  });
+
   describe("the last channel is remembered, and the screen opens on it (Fire's LastChannelStore, S1.4.2)", () => {
     const keeper = (saved: unknown, write = true) => {
       const read = jest.fn(() =>

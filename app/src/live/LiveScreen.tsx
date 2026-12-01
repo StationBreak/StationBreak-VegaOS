@@ -56,6 +56,8 @@ import {
   PLAY_TIMEOUT_MS,
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
+  HOLD_EARLY_FLIPS,
+  MAX_HELD_FLIPS,
   PREPARE_DAYS_DELAY_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
@@ -249,6 +251,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const lookAheadRef = useRef<() => void>(() => undefined);
   // The direction of the last flip press: the neighbour that way has its bytes kept ahead (Fire's `noteFlip`: down until a flip).
   const lastFlip = useRef<"up" | "down">("down");
+  // Flips pressed before the screen has a channel (the last channel is still being read), applied once it has one (`HOLD_EARLY_FLIPS`).
+  const earlyFlips = useRef<Array<"up" | "down">>([]);
   // Carries out the tune's one fallback when the policy allows it; false when there is none to make.
   const fallbackRef = useRef<(trigger: FallbackTrigger) => boolean>(
     () => false,
@@ -881,6 +885,25 @@ export function LiveScreen(props: LiveScreenProps) {
     );
   }
 
+  // The first channel is tuned: the flips pressed before it are applied now, in order, as one flip from it (the settle starts now).
+  useEffect(() => {
+    if (channel === null || earlyFlips.current.length === 0) return;
+    const presses = earlyFlips.current;
+    earlyFlips.current = [];
+    const now = Date.now();
+    const current = refreshDaysRef.current(now);
+    let shown: number | null = null;
+    for (const direction of presses) {
+      shown = settler.current?.press(current, channel, direction) ?? shown;
+    }
+    // Debug builds only: how many held flips were applied, and the channel they show (the app's own number).
+    trace("flip:early", undefined, presses.length);
+    if (shown !== null) {
+      const air = onAirAt(current, shown, now);
+      if (air !== null) showBanner(air);
+    }
+  }, [channel, showBanner]);
+
   // Feeds the app's background and foreground changes to the gate. It runs before the screen's first tune (below), so a
   // screen that opens while the app is already in the background enters the gate first and tunes nothing.
   // The gate is made during render, so it is there by the time effects run.
@@ -1348,8 +1371,15 @@ export function LiveScreen(props: LiveScreenProps) {
       const { channel: tuned } = latest.current;
       if (key === "flipUp" || key === "flipDown") {
         if (tuned === null) {
-          // Debug builds only: a flip with no channel tuned yet.
-          trace("flip:press", "notuned");
+          // Kept for the first channel, as the Fire keeps a press made before its first sitting has a channel; a key held down adds
+          // one press, not one per repeat.
+          const keep =
+            HOLD_EARLY_FLIPS &&
+            !repeat &&
+            earlyFlips.current.length < MAX_HELD_FLIPS;
+          if (keep) earlyFlips.current.push(key === "flipUp" ? "up" : "down");
+          // Debug builds only: a flip with no channel tuned yet, kept for it or not.
+          trace("flip:press", keep ? "held" : "notuned");
           return;
         }
         // A new press starts the held key's grid; a repeat steps only when the grid says it is due (Fire's HeldFlip), else it

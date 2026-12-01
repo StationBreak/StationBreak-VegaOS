@@ -128,7 +128,8 @@ const REVIEWED: Record<string, string> = {
   '"tune:retry"': "a fixed word",
   '"play:fallback"': "a fixed word",
   '"flip:guide"': "a fixed word",
-  '"flip:press", "notuned"': "fixed words",
+  '"flip:press", keep ? "held" : "notuned"': "fixed words",
+  '"flip:early", undefined, presses.length': "a whole number",
   '"flip:press", shown === null || shown === undefined ? "none" : "shown", shown ?? undefined':
     "fixed words and a channel number the app assigns",
   '"tv:key", seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(), event.eventKeyAction':
