@@ -425,6 +425,76 @@ describe("backLabelOf: the hint says what Back will do", () => {
     expect(label({ ...start, infoOpen: true })).toBe("Close");
   });
 
+  // The label and the key must agree: for every state, what the hint says matches what `reduce(state, "back")` does.
+  describe("the label agrees with what Back does, for every state", () => {
+    const playingCell = { row: 0, cellIndex: 0 };
+    const states: Array<[string, GuideNavState, GuideNavContext]> = [
+      ["the start (the playing cell)", start, ctx()],
+      ["right of it", press(start, "right").s, ctx()],
+      ["another row", press(start, "down").s, ctx()],
+      ["the channel column", press(start, "left").s, ctx()],
+      ["the menu row the Menu key opened", press(start, "menu").s, ctx()],
+      ["the menu row Back opened", press(start, "back").s, ctx()],
+      ["the info open", { ...start, infoOpen: true }, ctx()],
+      ["no playing channel", start, ctx({ currentChannel: null })],
+      [
+        "a playing channel with no cell on the grid (a row with nothing in the window)",
+        start,
+        ctx({ currentChannel: 3 }),
+      ],
+      ["no focus at all", { ...start, focus: null }, ctx()],
+    ];
+
+    it.each(states)("%s", (_name, state, c) => {
+      const said = backLabelOf(model, state, c);
+      const r = reduce(model, state, "back", c);
+      switch (said) {
+        case "Exit live TV":
+          expect(r.effect).toEqual({ type: "close" });
+          break;
+        case "Close the menu":
+          expect(r.effect).toBeNull();
+          expect(r.state.menu).toBeNull();
+          break;
+        case "Close":
+          expect(r.effect).toBeNull();
+          expect(r.state.infoOpen).toBe(false);
+          break;
+        case "Back to programmes":
+          expect(r.effect).toBeNull();
+          expect(r.state.onChannel).toBe(false);
+          break;
+        case "To what's playing":
+          expect(r.effect).toBeNull();
+          expect(r.state.focus?.row).toBe(playingCell.row);
+          expect(r.state.focus?.cellIndex).toBe(playingCell.cellIndex);
+          expect(r.state.menu).toBeNull();
+          break;
+        case "Open the menu":
+          expect(r.effect).toBeNull();
+          expect(r.state.menu).not.toBeNull();
+          expect(r.state.menuByBack).toBe(true);
+          break;
+      }
+    });
+
+    it("covers every label (the table above reaches each branch)", () => {
+      const seen = new Set(
+        states.map(([, st, c]) => backLabelOf(model, st, c)),
+      );
+      expect([...seen].sort()).toEqual(
+        [
+          "Back to programmes",
+          "Close",
+          "Close the menu",
+          "Exit live TV",
+          "Open the menu",
+          "To what's playing",
+        ].sort(),
+      );
+    });
+  });
+
   it("selectHint carries it after OK", () => {
     const c = model.rows[0].cells[0];
     expect(selectHint(c, T0 + 10 * MIN, true, "To what's playing")).toBe(

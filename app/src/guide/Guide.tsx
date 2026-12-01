@@ -48,6 +48,7 @@ import {
   GUIDE_SELECT_LIKE_FIRE,
   backLabelOf,
   GUIDE_BACK_LABEL,
+  type BackLabel,
   selectHint,
   carriedState,
   initialState,
@@ -342,6 +343,7 @@ export function Guide(props: GuideProps) {
     }),
     [nowMs, spanMs, props.currentChannel, likeFire, s, layout.gridWidth],
   );
+
   const [nav, setNav] = useState<{ model: GuideModel; state: GuideNavState }>(
     () => ({ model, state: initialState(model, ctx) }),
   );
@@ -447,11 +449,13 @@ export function Guide(props: GuideProps) {
   }, [press]);
 
   const { state } = current;
-  // What Back will do, said on the hint line (`GUIDE_BACK_LABEL`).
-  const backLabel =
-    (props.backLabel ?? GUIDE_BACK_LABEL)
-      ? backLabelOf(model, state, ctx)
-      : "Close";
+  // What Back will do, said on the hint line (`GUIDE_BACK_LABEL`). "Back to programmes" (the channel column) is built by `backLabelOf` but not
+  // drawn: the column shows the channel box with its own line, not this hint. The `disabled` overlay (the sign-out question) is not folded
+  // in: the guide takes no keys then, and the hint is behind the overlay.
+  const backLabels = props.backLabel ?? GUIDE_BACK_LABEL;
+  const backLabel: BackLabel = backLabels
+    ? backLabelOf(model, state, ctx)
+    : "Close";
   const focus = state.focus;
   const focusedRow = focus === null ? undefined : model.rows[focus.row];
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
@@ -592,13 +596,14 @@ export function Guide(props: GuideProps) {
                 </Text>
               )}
               <Text
+                numberOfLines={1}
                 style={{
                   fontSize: s(30),
                   color: COLOURS.dim,
                   marginTop: s(16),
                 }}
               >
-                {state.menu !== null ||
+                {(backLabels && state.menu !== null) ||
                 state.infoOpen ||
                 focusedCell === undefined
                   ? `Back  ${backLabel}`
