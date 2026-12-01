@@ -51,6 +51,9 @@ const START_TOLERANCE_MS = 2000;
  */
 const LANDING_READS = 5;
 
+/** How long after play() the debug first-position read keeps trying (a position can stay hidden for about 5 s on the stick). */
+const FIRST_POSITION_GIVE_UP_MS = 15_000;
+
 export interface PlayerPlatform<P extends PlayerLike> {
   createPlayer(): P;
   /** Makes the engine that plays one tune on `player` (Shaka on Vega). Called after the player is initialised. */
@@ -109,10 +112,12 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    */
   readonly onLandingMiss?: () => void;
   /**
-   * The controller's first trusted read of the tune's position, in whole ms (the one the landing check judges, whatever its verdict), once
-   * per tune. Not called for a position that cannot be read, nor for a stopped tune. Optional.
+   * Debug builds only (a trace): the tune's first readable position, in whole ms, said once. Read on the playing and timeupdate events
+   * apart from the landing check (whose five reads can run out while a player still reports a hidden position), until the first
+   * `FIRST_POSITION_GIVE_UP_MS` of the tune have passed. A handler that throws is ignored; it can never change what the landing check does.
+   * Absent: nothing is read for it. Optional.
    */
-  readonly onLanded?: (positionMs: number) => void;
+  readonly onFirstPosition?: (positionMs: number) => void;
   /** The debug alive trace's period in ms (the screen passes it in debug builds only); absent: no trace and no timer. */
   readonly aliveMs?: number;
   /**
@@ -168,14 +173,16 @@ export class PlayerController<P extends PlayerLike> {
   // The video surface (#124) and the captions view (#88): which handle each view holds, and which player holds it.
   private readonly surface = new ViewHandle<P>(
     (player, handle) => {
-      // Debug builds only: the video surface was given to the player.
-      trace("play:surface", "attached");
-      player.setSurfaceHandle?.(handle);
+      if (player.setSurfaceHandle === undefined) return;
+      player.setSurfaceHandle(handle);
+      // Debug builds only: the video surface was given to the player (said after the call returned).
+      trace("play:surface", "given");
     },
     (player, handle) => {
-      // Debug builds only: the video surface was taken back from the player.
-      trace("play:surface", "detached");
-      player.clearSurfaceHandle?.(handle);
+      if (player.clearSurfaceHandle === undefined) return;
+      player.clearSurfaceHandle(handle);
+      // Debug builds only: the video surface was taken back from the player (said after the call returned).
+      trace("play:surface", "taken");
     },
   );
 
@@ -372,10 +379,26 @@ export class PlayerController<P extends PlayerLike> {
     if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
     this.aliveTimer = setInterval(() => {
       if (stale()) return;
+      // Each getter alone: one that throws says nothing and hides no other. The platform's message is not kept.
       try {
         trace("play:alive", undefined, Math.round(player.currentTime * 1000));
+      } catch {
+        // nothing
+      }
+      try {
         const ready = player.readyState;
-        if (typeof ready === "number") trace("play:ready", undefined, ready);
+        if (
+          typeof ready === "number" &&
+          Number.isInteger(ready) &&
+          ready >= 0 &&
+          ready <= 4
+        ) {
+          trace("play:ready", undefined, ready);
+        }
+      } catch {
+        // nothing
+      }
+      try {
         const quality = player.getVideoPlaybackQuality?.();
         if (quality !== undefined) {
           trace("play:frames", "total", Math.round(quality.totalVideoFrames));
@@ -386,7 +409,7 @@ export class PlayerController<P extends PlayerLike> {
           );
         }
       } catch {
-        // A getter that throws says nothing; the platform's message is not kept.
+        // nothing
       }
     }, ms);
   }
@@ -602,14 +625,35 @@ export class PlayerController<P extends PlayerLike> {
       landingSaid = true;
       const verdict = checkSeek(this.startMs, read.ms);
       trace("play:landing", verdict.kind, verdict.errorMs);
-      this.deps.onLanded?.(read.ms);
       if (verdict.kind === "missed") this.deps.onLandingMiss?.();
+    };
+    // Debug builds only (the screen passes the handler then): the first readable position, said once, apart from the landing check. A
+    // handler that throws is ignored, and the landing check never waits on it.
+    let firstSaid = this.deps.onFirstPosition === undefined;
+    const sayFirstPosition = (): void => {
+      if (firstSaid || !loaded || stale()) return;
+      if (
+        playCalledAt !== null &&
+        Date.now() - playCalledAt > FIRST_POSITION_GIVE_UP_MS
+      ) {
+        firstSaid = true;
+        return;
+      }
+      const read = this.readPosition(player);
+      if (read.kind !== "at") return;
+      firstSaid = true;
+      try {
+        this.deps.onFirstPosition?.(read.ms);
+      } catch {
+        // A trace handler: whatever it throws is not the tune's concern, and its message is not kept.
+      }
     };
     onAny("waiting", () => trace("play:waiting"));
     onAny("ended", () => trace("play:ended"));
     let playing = false;
     onAny("timeupdate", () => {
       if (playing) judgeLanding();
+      if (playing) sayFirstPosition();
       if (playCalledAt !== null && !summarySaid && !stale()) {
         summarySaid = true;
         // Fixed words and whole numbers: how the stream reaches the screen and the ms from play() to here; whether the
@@ -662,6 +706,7 @@ export class PlayerController<P extends PlayerLike> {
       } finally {
         // The screen's handler must not be able to skip the landing check by throwing.
         judgeLanding();
+        sayFirstPosition();
       }
     };
     player.addEventListener("playing", onPlaying);

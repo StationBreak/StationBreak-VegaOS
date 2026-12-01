@@ -139,6 +139,8 @@ function setup(
     reusePlayer?: boolean | null;
     /** The alive trace's period in ms (a seam); absent: the controller's own. */
     aliveMs?: number;
+    /** Gives the controller the first-position handler (debug builds); "throws": one that throws. */
+    debugPosition?: boolean | "throws";
   } = {},
 ) {
   const log: Log = [];
@@ -199,7 +201,14 @@ function setup(
     onLandingMiss: () => {
       misses += 1;
     },
-    onLanded: (positionMs) => landed.push(positionMs),
+    onFirstPosition:
+      options.debugPosition === undefined
+        ? undefined
+        : (positionMs) => {
+            landed.push(positionMs);
+            if (options.debugPosition === "throws")
+              throw new Error("synthetic");
+          },
     aliveMs: options.aliveMs,
     playTimeoutMs: options.playTimeoutMs,
     releaseSettleMs: options.releaseSettleMs,
@@ -1740,12 +1749,11 @@ describe("the status handed to the error callback (it decides fallback versus si
   });
 });
 
-describe("the landing position is handed to the screen once, from the controller's trusted read", () => {
+describe("the first readable position is handed to the screen once, apart from the landing check", () => {
   it("a first `playing` while the position is still hidden, then a timeupdate that can say it: handed once, at that read", async () => {
-    const t = setup();
+    const t = setup({ debugPosition: true });
     t.controller.start(t.target(40_000));
     await settle();
-    // The platform reports 0 until it reaches the start: hidden.
     t.players[0].currentTime = 0;
     t.players[0].emit("playing");
     expect(t.landed).toEqual([]);
@@ -1755,12 +1763,53 @@ describe("the landing position is handed to the screen once, from the controller
     expect(t.landed).toEqual([40_200]);
   });
 
-  it("a position that never becomes readable hands nothing on", async () => {
-    const t = setup();
+  it("still handed when the position stays hidden for more than the landing check's five reads", async () => {
+    const t = setup({ debugPosition: true });
     t.controller.start(t.target(40_000));
     await settle();
     t.players[0].currentTime = 0;
-    for (let i = 0; i < 8; i++) t.players[0].emit("playing");
+    t.players[0].emit("playing");
+    for (let i = 0; i < 12; i++) t.players[0].emit("timeupdate");
+    expect(t.landed).toEqual([]);
+    t.players[0].currentTime = 41;
+    t.players[0].emit("timeupdate");
+    expect(t.landed).toEqual([41_000]);
+  });
+
+  it("a position that stays hidden for 15 s is given up on", async () => {
+    const t = setup({ debugPosition: true });
+    const now = jest.spyOn(Date, "now");
+    try {
+      now.mockReturnValue(1_000_000);
+      t.controller.start(t.target(40_000));
+      await settle();
+      t.players[0].currentTime = 0;
+      t.players[0].emit("playing");
+      now.mockReturnValue(1_000_000 + 16_000);
+      t.players[0].emit("timeupdate");
+      t.players[0].currentTime = 41;
+      t.players[0].emit("timeupdate");
+      expect(t.landed).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("a handler that throws neither escapes nor stops the missed-landing fallback", async () => {
+    const t = setup({ debugPosition: "throws" });
+    t.controller.start(t.target(40_000));
+    await settle();
+    t.players[0].currentTime = 50;
+    expect(() => t.players[0].emit("playing")).not.toThrow();
+    expect(t.misses()).toBe(1);
+  });
+
+  it("with no handler (a release build) nothing is read for it", async () => {
+    const t = setup();
+    t.controller.start(t.target(40_000));
+    await settle();
+    t.players[0].currentTime = 41;
+    t.players[0].emit("playing");
     expect(t.landed).toEqual([]);
   });
 });
@@ -1779,7 +1828,7 @@ describe("debug traces to tell 'never played' from 'playing but black'", () => {
     return printed.map((l) => l.replace("[sb-debug] ", ""));
   }
 
-  it("says the surface is attached when the player is given it, and detached when it is taken back", async () => {
+  it("says the surface is given when the player is given it, and taken when it is taken back", async () => {
     const t = setup();
     const out = await lines(async () => {
       t.controller.attachSurface("h1");
@@ -1788,8 +1837,8 @@ describe("debug traces to tell 'never played' from 'playing but black'", () => {
       t.controller.detachSurface("h1");
     });
     expect(out.filter((l) => l.startsWith("play:surface"))).toEqual([
-      "play:surface kind=attached",
-      "play:surface kind=detached",
+      "play:surface kind=given",
+      "play:surface kind=taken",
     ]);
   });
 
@@ -1830,6 +1879,64 @@ describe("debug traces to tell 'never played' from 'playing but black'", () => {
     });
     expect(before).toBeGreaterThan(0);
     expect(after.filter((l) => l.startsWith("play:alive"))).toEqual([]);
+  });
+
+  it("a getter that throws does not hide the others", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      Object.defineProperty(t.players[0], "currentTime", {
+        get() {
+          throw new Error("boom");
+        },
+      });
+      (t.players[0] as unknown as { readyState: number }).readyState = 3;
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    // The position was said before its getter began to throw (the first ticks) and never after the first ready line.
+    const firstReady = out.indexOf("play:ready n=3");
+    expect(firstReady).toBeGreaterThanOrEqual(0);
+    expect(out.slice(firstReady).some((l) => l.startsWith("play:alive"))).toBe(
+      false,
+    );
+  });
+
+  it("a ready state outside 0 to 4 is not said", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      (t.players[0] as unknown as { readyState: number }).readyState = 9;
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    expect(out.some((l) => l.startsWith("play:ready"))).toBe(false);
+  });
+
+  it("without aliveMs (a release build) no timer is made", async () => {
+    const t = setup();
+    const spy = jest.spyOn(globalThis, "setInterval");
+    try {
+      t.controller.start(t.target(0));
+      await settle();
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("the timer ends with the engine (the fallback's dropEngine) and with the tune", async () => {
+    const t = setup({ aliveMs: 15 });
+    t.controller.start(t.target(0));
+    await settle();
+    await t.controller.dropEngine();
+    const after = await lines(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(after.filter((l) => l.startsWith("play:alive"))).toEqual([]);
+    await t.controller.stop();
   });
 
   it("a player that offers no ready state or frame count says only the position", async () => {

@@ -396,27 +396,29 @@ export function LiveScreen(props: LiveScreenProps) {
           reporting.current?.failed();
         }
       },
-      onLanded: (positionMs) => {
-        // Debug builds only: how far the tune's first picture is from the schedule, in whole seconds (the tune's own describe, settle and
-        // load time shows here: the picture lands on the offset asked at the tune, not on the clock at the picture). From the controller's
-        // first trusted read of the position, not the first `playing` (the platform reports 0 then). A seek marks its token as traced:
-        // a Back press is the viewer's own step, not tune latency.
-        if (
-          playerToken.current !== tuneToken.current ||
-          driftTraced.current === tuneToken.current
-        ) {
-          return;
-        }
-        driftTraced.current = tuneToken.current;
-        const drift = transport.current?.driftMs(Date.now(), positionMs);
-        if (drift === undefined || !Number.isFinite(drift)) return;
-        const seconds = Math.round(Math.abs(drift) / 1000);
-        trace(
-          "play:drift",
-          seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
-          seconds,
-        );
-      },
+      // Debug builds only (absent otherwise: the controller then reads nothing for it): how far the tune's first picture is from the
+      // schedule, in whole seconds (the tune's own describe, settle and load time shows here: the picture lands on the offset asked at the
+      // tune, not on the clock at the picture). From the controller's first readable position, not the first `playing` (the platform
+      // reports 0 then). A seek marks its token as traced: a Back press is the viewer's own step, not tune latency.
+      onFirstPosition: debugBuild
+        ? (positionMs) => {
+            if (
+              playerToken.current !== tuneToken.current ||
+              driftTraced.current === tuneToken.current
+            ) {
+              return;
+            }
+            driftTraced.current = tuneToken.current;
+            const drift = transport.current?.driftMs(Date.now(), positionMs);
+            if (drift === undefined || !Number.isFinite(drift)) return;
+            const seconds = Math.round(Math.abs(drift) / 1000);
+            trace(
+              "play:drift",
+              seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
+              seconds,
+            );
+          }
+        : undefined,
       onPlaying: () => {
         // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
