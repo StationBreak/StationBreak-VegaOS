@@ -1157,7 +1157,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
           if (path.endsWith("main.m3u8"))
             return Promise.resolve(ok(text(MEDIA_TEXT)));
           if (path.endsWith("-1.mp4"))
-            return Promise.resolve(ok(new Uint8Array(WARM_BYTES_CAP - 100)));
+            return Promise.resolve(ok(new Uint8Array(WARM_BYTES_CAP - 1000)));
           return Promise.resolve(ok(new Uint8Array(1000)));
         },
       };
@@ -1166,11 +1166,11 @@ describe("the route ladder (one computed route for the request, the URL and the 
       await flush();
       await flush();
       void source;
-      // The init took nearly everything: the segment's request was limited to what was left, and its 1000 bytes did not fit.
+      // The init took nearly everything: the segment's request was limited to what was left (under 1000 bytes), and its 1000 bytes did not fit.
       expect(limits.every((l) => l === undefined || l <= WARM_BYTES_CAP)).toBe(
         true,
       );
-      expect(limits[limits.length - 1]).toBeLessThanOrEqual(100);
+      expect(limits[limits.length - 1]).toBeLessThanOrEqual(1000);
     });
 
     it("is silent: a failing or throwing fetch, or a playlist that is not one, keeps nothing and signs nobody out", async () => {

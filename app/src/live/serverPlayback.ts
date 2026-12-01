@@ -16,6 +16,7 @@ import {
   playbackRequest,
   routeOf,
   videoInterlaced,
+  decodeUtf8Strict,
   type ItemId,
   type MediaServer,
   type MediaServerError,
@@ -29,6 +30,7 @@ import {
   type TrackPreferences,
 } from "@stationbreak/core";
 import { HlsUrls, TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
+import { cacheKeyOf, mediaUrisOf, resolveUri, variantUriOf } from "./hlsWarm";
 import {
   MAX_PLAYLIST_BYTES,
   MAX_SUBTITLE_BYTES,
@@ -85,6 +87,14 @@ export const MAX_PREPARED = 2;
 export const PREPARED_LIFETIME_MS = 30_000;
 /** How long one look-ahead may take before it is given up (a request that never answers must not keep its item from being asked again). */
 export const PREPARE_LIMIT_MS = 10_000;
+
+// Level 2 of the look-ahead, still with no player (#124): for the ONE neighbour in the direction of the last flip, and only when it
+// would be a COPY (a transcode is never started for a neighbour), its master playlist, the first variant's media playlist, that
+// variant's init segment and its first segment are fetched through the same authorised fetch and kept in memory with its target (at most
+// `WARM_BYTES_CAP` in all, dropped with it), and the flip's stream is answered from them, each once, when it asks for the same URL. `false`
+// is the one-line revert.
+const WARM_NEIGHBOUR_BYTES = true;
+export const WARM_BYTES_CAP = 8 << 20;
 /** The longest item id remembered: Jellyfin's are 32 hex characters (36 with hyphens); `itemId` itself sets no length. */
 export const MAX_ITEM_ID_CHARS = 64;
 
@@ -146,6 +156,8 @@ export interface ServerPlaybackOptions {
   /** A test seam: whether a video known to be interlaced is a transcode even when the server offers the copy. Absent: `TRANSCODE_INTERLACED`. */
   readonly transcodeInterlaced?: boolean;
 
+  /** A test seam: whether the one neighbour's playlists and first bytes are kept ahead. Absent: `WARM_NEIGHBOUR_BYTES`. */
+  readonly warmNeighbourBytes?: boolean;
   /** A test seam: whether the neighbours are described ahead. Absent: `WARM_NEIGHBOURS`. */
   readonly warmNeighbours?: boolean;
   /** A test seam: whether a failed copy is remembered for the item. Absent: `REMEMBER_FAILED_COPIES`. */
@@ -283,6 +295,9 @@ interface Prepared {
   readonly key: number;
   readonly forced: boolean;
   readonly info: PlaybackInfo;
+  /** What the byte warm-up kept, by URL (normal form); handed to the stream's fetch when a tune uses this target. */
+  readonly bytes: Map<string, Uint8Array>;
+  readonly ask: Ask;
   readonly until: number;
   readonly timer: ReturnType<typeof setTimeout>;
 }
@@ -385,7 +400,7 @@ export class ServerPlaybackSource implements PlaybackSource {
    * `MAX_PREPARED` are kept (the oldest goes first); every one dropped has its PlaySession stopped; a tune uses one and drops the rest.
    * The failed-copy memory wins (a remembered item is prepared as a transcode). Holds no session: a sign-in number and the answer.
    */
-  prepare(id: string, lifetimeMs: number): void {
+  prepare(id: string, lifetimeMs: number, warmBytes = false): void {
     if (!(this.options.warmNeighbours ?? WARM_NEIGHBOURS)) return;
     const session = this.currentSession();
     if (
@@ -450,6 +465,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         Math.min(lifetimeMs, PREPARED_LIFETIME_MS),
         this.prepareEpoch,
         ask,
+        warmBytes,
       ),
       limit,
     ]).then(
@@ -479,10 +495,12 @@ export class ServerPlaybackSource implements PlaybackSource {
     lifetimeMs: number,
     epoch: number,
     ask: Ask,
+    warmBytes: boolean,
   ): Promise<void> {
     let answer: ServerResult<PlaybackInfo>;
+    let capabilities: DeviceCapabilities;
     try {
-      const capabilities = await (this.options.capabilities?.() ??
+      capabilities = await (this.options.capabilities?.() ??
         Promise.resolve(FALLBACK_CAPABILITIES));
       if (epoch !== this.prepareEpoch) return;
       answer = await this.media.playbackInfo(
@@ -516,12 +534,90 @@ export class ServerPlaybackSource implements PlaybackSource {
       key,
       forced,
       info,
+      bytes: new Map<string, Uint8Array>(),
+      ask,
       until: this.now() + lifetimeMs,
       timer: setTimeout(() => {
         this.dropPrepared((p) => p === entry);
       }, lifetimeMs),
     };
     this.prepared.push(entry);
+    if (
+      warmBytes &&
+      (this.options.warmNeighbourBytes ?? WARM_NEIGHBOUR_BYTES)
+    ) {
+      await this.warmBytesOf(session, item, entry, capabilities, forced, epoch);
+    }
+  }
+
+  /**
+   * Keeps the neighbour's first bytes with its target: the master, the first variant's media playlist, its init segment and its first
+   * segment, fetched in that order through `authorizedBytes` (which checks the origin and the item's path of every URL itself), within
+   * `WARM_BYTES_CAP` in all. Only for a copy; it stops the moment the look-ahead is ended or the target is gone. Silent: whatever goes
+   * wrong keeps what was fetched so far and says nothing, and nothing here signs anybody out.
+   */
+  private async warmBytesOf(
+    session: Session,
+    item: ItemId,
+    entry: Prepared,
+    capabilities: DeviceCapabilities,
+    forced: boolean,
+    epoch: number,
+  ): Promise<void> {
+    try {
+      const choices = await this.readChoices(session, item);
+      const plan = this.planStream(
+        session,
+        entry.info,
+        capabilities,
+        choices,
+        forced,
+        undefined,
+        null,
+      );
+      // Never a transcode for a neighbour: starting one the viewer may never watch is the cost this level must not have.
+      if (plan === null || plan.route !== "stream") return;
+      let left = WARM_BYTES_CAP;
+      const wanted = (): boolean =>
+        entry.ask.live &&
+        epoch === this.prepareEpoch &&
+        this.prepared.includes(entry);
+      const keep = async (
+        url: string,
+        maxBytes: number,
+      ): Promise<Uint8Array | null> => {
+        if (!wanted() || left <= 0) return null;
+        const answer = await this.media.authorizedBytes(session, url, {
+          item,
+          maxBytes: Math.min(maxBytes, left),
+        });
+        if (!wanted() || answer.kind !== "ok") return null;
+        if (answer.value.byteLength > left) return null;
+        left -= answer.value.byteLength;
+        entry.bytes.set(cacheKeyOf(url), answer.value);
+        // Debug builds only: a piece was kept (a fixed word and its size in whole bytes).
+        trace("feed:warm", "kept", answer.value.byteLength);
+        return answer.value;
+      };
+      const master = await keep(plan.playlistUrl, MAX_PLAYLIST_BYTES);
+      const masterText = master === null ? null : decodeUtf8Strict(master);
+      const variant = masterText === null ? null : variantUriOf(masterText);
+      const mediaUrl =
+        variant === null ? null : resolveUri(variant, plan.playlistUrl);
+      if (mediaUrl === null) return;
+      const media = await keep(mediaUrl, MAX_PLAYLIST_BYTES);
+      const mediaText = media === null ? null : decodeUtf8Strict(media);
+      if (mediaText === null) return;
+      const { init, firstSegment } = mediaUrisOf(mediaText);
+      for (const reference of [init, firstSegment]) {
+        if (reference === null) continue;
+        const url = resolveUri(reference, mediaUrl);
+        if (url === null) continue;
+        await keep(url, WARM_BYTES_CAP);
+      }
+    } catch {
+      // Silent: a failed warm-up is a normal fetch later.
+    }
   }
 
   /** Drops the prepared targets `which` picks: their timers end and their PlaySessions are stopped. */
@@ -549,7 +645,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     session: Session,
     item: ItemId,
     forced: boolean,
-  ): PlaybackInfo | null {
+  ): Prepared | null {
     this.prepareEpoch++;
     const key = keyOfSession(session);
     const now = this.now();
@@ -564,7 +660,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     if (hit !== null) clearTimeout(hit.timer);
     this.dropPrepared((p) => p !== hit);
     this.prepared = [];
-    return hit === null ? null : hit.info;
+    return hit;
   }
 
   /** Whether `item` is a transcode from the first request: the ladder is off, it was asked, or its copy failed before (#337). */
@@ -641,7 +737,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     // so the player starts at the offset itself (Shaka's load takes the start time).
     const askedAt = this.now();
     // The look-ahead answer for this item, if one is ready (and every other is dropped, as on any tune), else the server is asked.
-    const ahead = this.takePrepared(session, item, forceTranscode);
+    const prepared = this.takePrepared(session, item, forceTranscode);
+    const ahead = prepared === null ? null : prepared.info;
     // Debug builds only: whether the look-ahead had it.
     trace("tune:prepared", ahead === null ? "miss" : "hit");
     const info: ServerResult<PlaybackInfo> =
@@ -720,7 +817,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       sessionKey: keyOfSession(session),
       playlistUrl,
       headers: {},
-      fetch: this.fetchFor(session, info.value.itemId),
+      fetch: this.fetchFor(
+        session,
+        info.value.itemId,
+        prepared === null ? null : prepared.bytes,
+      ),
       startOffsetMs: Math.max(0, offsetMs),
       ...(shown.subtitle === undefined ? {} : { subtitle: shown.subtitle }),
       ...(route === "stream" ? { route, pin: source.id.value } : { route }),
@@ -1060,7 +1161,11 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
-  private fetchFor(bound: Session, item: ItemId): StreamFetch {
+  private fetchFor(
+    bound: Session,
+    item: ItemId,
+    warm: Map<string, Uint8Array> | null,
+  ): StreamFetch {
     // How many playlists and segments this stream has asked for, to name the ones `feed:ms` times (see `markOf`).
     const asked = { playlists: 0, segments: 0 };
     return async (url, init): Promise<StreamResponse> => {
@@ -1078,15 +1183,25 @@ export class ServerPlaybackSource implements PlaybackSource {
           trace("feed:ms", mark, Math.round(this.now() - askedAt));
       };
       let answer: ServerResult<Uint8Array>;
+      // The neighbour's kept bytes answer the same URL once (the warm-up fetched it with this very call); anything else is a normal fetch.
+      const kept = warm?.get(cacheKeyOf(url));
+      if (kept !== undefined) {
+        warm?.delete(cacheKeyOf(url));
+        // Debug builds only: a request answered from the kept bytes.
+        trace("feed:warm", "hit");
+      }
       try {
-        answer = await this.media.authorizedBytes(bound, url, {
-          item,
-          maxBytes: playlist
-            ? MAX_PLAYLIST_BYTES
-            : subtitle
-              ? MAX_SUBTITLE_BYTES
-              : undefined,
-        });
+        answer =
+          kept !== undefined
+            ? ok(kept)
+            : await this.media.authorizedBytes(bound, url, {
+                item,
+                maxBytes: playlist
+                  ? MAX_PLAYLIST_BYTES
+                  : subtitle
+                    ? MAX_SUBTITLE_BYTES
+                    : undefined,
+              });
       } catch (e) {
         time();
         trace(

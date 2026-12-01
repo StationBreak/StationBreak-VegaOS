@@ -25,6 +25,9 @@ const REVIEWED: Record<string, string> = {
   '"play:create"': "a fixed word",
   '"play:reuse"': "a fixed word",
   '"tune:release"': "a fixed word",
+  '"feed:warm", "kept", answer.value.byteLength':
+    "a fixed word and a whole number of bytes",
+  '"feed:warm", "hit"': "a fixed word",
   '"tune:prepared", ahead === null ? "miss" : "hit"': "one of two fixed words",
   '"describe:timeout"': "a fixed word",
   '"tune:ms", "info", Math.round(this.now() - askedAt)':

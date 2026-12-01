@@ -130,9 +130,10 @@ export interface PlaybackSource {
   rememberFailedCopy?(itemId: string, sessionKey: number | undefined): void;
   /**
    * Describes `itemId` ahead of a flip to it, for `lifetimeMs` (a look-ahead: no player, no stream); the next `describe` of that item
-   * uses it. Silent: it never fails or signs out. A hint, absent for a source with nothing to ask ahead.
+   * uses it. With `warmBytes` (the one neighbour in the direction of the last flip) a copy's first bytes are kept too. Silent: it never
+   * fails or signs out. A hint, absent for a source with nothing to ask ahead.
    */
-  prepare?(itemId: string, lifetimeMs: number): void;
+  prepare?(itemId: string, lifetimeMs: number, warmBytes?: boolean): void;
   /** Forgets everything `rememberFailedCopy` kept: called when the user signs out. */
   forgetFailedCopies?(): void;
   /** The pickers' side of the source (#88); absent for a source with no versions or tracks to choose from. */
