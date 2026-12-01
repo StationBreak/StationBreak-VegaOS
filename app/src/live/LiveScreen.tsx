@@ -52,6 +52,7 @@ import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
   BANNER_SERIES_TITLE,
+  BANNER_TIME_LINE,
   CLOCK_TICK_MS,
   DESCRIBE_TIMEOUT_MS,
   PLAY_TIMEOUT_MS,
@@ -97,6 +98,7 @@ import { BackgroundGate } from "./backgroundGate";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import { watchBackground } from "./watchBackground";
 import { displayTitle } from "../guide/guideModel";
+import { bannerMeta, episodeLine } from "./bannerText";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
 type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
@@ -136,6 +138,8 @@ export interface LiveScreenProps {
   readonly holdEarlyFlips?: boolean;
   /** A test seam for `BANNER_SERIES_TITLE`: absent, the constant. */
   readonly bannerSeriesTitle?: boolean;
+  /** A test seam for `BANNER_TIME_LINE`: absent, the constant. */
+  readonly bannerTimeLine?: boolean;
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
   /**
@@ -182,6 +186,10 @@ interface Banner {
   readonly channel: number;
   readonly name: string;
   readonly title: string | null;
+  /** The episode's own title and numbers, under the series name used as the title (`BANNER_SERIES_TITLE`); null for anything else. */
+  readonly episode: string | null;
+  /** The slot and the minutes left of a programme (`BANNER_TIME_LINE`); null for a slate or off air. */
+  readonly meta: string | null;
 }
 
 /** A block of a programme, the only kind of air the transport runs on. */
@@ -548,17 +556,25 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 
   const seriesTitle = props.bannerSeriesTitle ?? BANNER_SERIES_TITLE;
+  const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
   const showBanner = useCallback(
     (air: OnAir) => {
       const info =
         air.kind === "program" ? latest.current.describe(air.itemId) : null;
       const title =
         info === null ? null : seriesTitle ? displayTitle(info) : info.title;
-      setBanner({ channel: air.channel, name: air.name, title });
+      // The episode's own title and numbers go on a line of their own, so an episode's banner never says less than before the title
+      // became the series name (it is what the Fire's banner line shows).
+      const episode = seriesTitle && info !== null ? episodeLine(info) : null;
+      const meta =
+        timeLine && air.kind === "program"
+          ? bannerMeta(air.blockStartMs, air.blockEndMs, Date.now())
+          : null;
+      setBanner({ channel: air.channel, name: air.name, title, episode, meta });
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
     },
-    [seriesTitle],
+    [seriesTitle, timeLine],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
@@ -1669,6 +1685,16 @@ export function LiveScreen(props: LiveScreenProps) {
             {banner.title !== null && (
               <Text style={styles.bannerTitle} numberOfLines={1}>
                 {banner.title}
+              </Text>
+            )}
+            {banner.episode !== null && (
+              <Text style={styles.bannerTitle} numberOfLines={1}>
+                {banner.episode}
+              </Text>
+            )}
+            {banner.meta !== null && (
+              <Text style={styles.bannerTitle} numberOfLines={1}>
+                {banner.meta}
               </Text>
             )}
           </View>

@@ -4,6 +4,7 @@ import React from "react";
 import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
+import { formatRange } from "../guide/guideDetails";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
 import {
   DIGIT_COMMIT_MS,
@@ -1205,13 +1206,16 @@ describe("LiveScreen", () => {
       }) as unknown as LineupResult;
     const shown = () => JSON.stringify(mounted?.toJSON());
 
-    it("an episode of a known series shows the series name, not the episode's", () => {
+    it("an episode of a known series shows the series name as its title and its own title and numbers on a line of its own", () => {
       const { source } = fakePlayback();
       mount(source, {
-        run: titled(info({ seriesName: "The Show" }), info({ kind: "Movie" })),
+        run: titled(
+          info({ seriesName: "The Show", seasonNumber: 2, episodeNumber: 5 }),
+          info({ kind: "Movie" }),
+        ),
       });
       expect(shown()).toContain("The Show");
-      expect(shown()).not.toContain("Pilot");
+      expect(shown()).toContain("S2 E5 · Pilot");
     });
 
     it("an episode with no known series, and a movie, show their own title", () => {
@@ -1237,6 +1241,36 @@ describe("LiveScreen", () => {
       });
       expect(shown()).toContain("Pilot");
       expect(shown()).not.toContain("The Show");
+      // The earlier banner: the title is the episode's own and there is no episode line.
+      expect(shown()).not.toContain("S1 E1");
+    });
+  });
+
+  describe("the banner's second line: the slot and the minutes left (Fire's CableBanner meta line)", () => {
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("shows the programme's slot and the minutes left, as the guide writes a slot", () => {
+      const { source } = fakePlayback();
+      mount(source);
+      // The clock is at minute 10 of item a's block (minute 0 to 60).
+      expect(shown()).toContain(
+        `${formatRange(DAY_START, DAY_START + 60 * MIN)} · 50 min left`,
+      );
+    });
+
+    it("shows no such line on a slate", () => {
+      jest.setSystemTime(DAY_START + 70 * MIN);
+      const { source } = fakePlayback();
+      mount(source);
+      expect(shown()).toContain("Channel 1");
+      expect(shown()).not.toContain("min left");
+    });
+
+    it("the switch off (bannerTimeLine: false) shows none, as before", () => {
+      const { source } = fakePlayback();
+      mount(source, { bannerTimeLine: false });
+      expect(shown()).toContain("Channel 1");
+      expect(shown()).not.toContain("min left");
     });
   });
 
