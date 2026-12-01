@@ -21,6 +21,7 @@ import {
 } from "@stationbreak/core";
 import {
   DESCRIBE_TIMEOUT_MS,
+  BANNER_MS,
   LAST_CHANNEL_READ_MS,
   PREPARE_DAYS_DELAY_MS,
   SETTLE_MS,
@@ -1184,6 +1185,56 @@ describe("LiveScreen", () => {
       jest.advanceTimersByTime(81 * MIN);
     });
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+  });
+
+  describe("a programme that starts on its own shows the banner when its picture plays (Fire's Now banner)", () => {
+    // Channel 1: item a to minute 60, a slate to 90, item b after. The clock starts at minute 10.
+    const toBlockStart = async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      // Just after minute 90, when item b's block starts (its describe has a 20 s deadline).
+      act(() => {
+        jest.advanceTimersByTime(80 * MIN + 5_000);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+      await act(async () => pending[1].answer(TARGET));
+      return { source, pending };
+    };
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("shows it once the picture plays, for the banner's time, not before", async () => {
+      await toBlockStart();
+      // The first tune's banner is long gone, and the new block's is not up while it loads.
+      expect(shown()).not.toContain("Channel 1");
+      act(() => controller().deps.onPlaying());
+      expect(shown()).toContain("Channel 1");
+      act(() => {
+        jest.advanceTimersByTime(BANNER_MS + 1);
+      });
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("is not shown over a flip the viewer is choosing", async () => {
+      await toBlockStart();
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => controller().deps.onPlaying());
+      // The banner is the flip's (channel 2), not the old channel's programme.
+      expect(shown()).toContain("Channel 2");
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("is not shown again when the same picture plays again, or for a tune the viewer made", async () => {
+      await toBlockStart();
+      act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(BANNER_MS + 1);
+      });
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 1");
+    });
   });
 
   it("tunes nothing when a block ends while the app is away", async () => {

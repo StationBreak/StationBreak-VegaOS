@@ -51,6 +51,7 @@ import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
 import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
+  NOW_BANNER_AT_BLOCK_START,
   CLOCK_TICK_MS,
   DESCRIBE_TIMEOUT_MS,
   PLAY_TIMEOUT_MS,
@@ -238,6 +239,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What shows the banner of a programme that started on its own, once its picture plays (every tune resets it).
+  const bannerAtPlay = useRef<(() => void) | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
   // The air the transport is on, for a seek that replays the same item from another place.
   const onAirNow = useRef<ProgramAir | null>(null);
@@ -379,6 +382,11 @@ export function LiveScreen(props: LiveScreenProps) {
         // is in flight, a released one) must not clear "Tuning...".
         if (playerToken.current === tuneToken.current) {
           setStatus({ kind: "playing" });
+          // A programme that started on its own shows its banner now, unless the viewer is choosing another channel (that banner is
+          // the flip's).
+          const atPlay = bannerAtPlay.current;
+          bannerAtPlay.current = null;
+          if (atPlay !== null && settler.current?.choosing !== true) atPlay();
           // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
           lookAheadRef.current();
         }
@@ -653,11 +661,11 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the
   // banner, and leaves the picture alone when that block is already on.
-  const playAirRef = useRef<(air: OnAir, quiet: boolean) => void>(
-    () => undefined,
-  );
+  const playAirRef = useRef<
+    (air: OnAir, quiet: boolean, atBlockStart?: boolean) => void
+  >(() => undefined);
   const playAir = useCallback(
-    (air: OnAir, quiet: boolean) => {
+    (air: OnAir, quiet: boolean, atBlockStart = false) => {
       // Nothing is tuned while the app is in the background: a block timer or a flip that settles then must not start the
       // player again.
       if (gate.current?.inBackground) {
@@ -693,6 +701,11 @@ export function LiveScreen(props: LiveScreenProps) {
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       blockTimer.current = null;
       const token = ++tuneToken.current;
+      // Every tune drops the last one's banner-at-play; a programme starting on its own sets its own, shown once its picture plays.
+      bannerAtPlay.current =
+        NOW_BANNER_AT_BLOCK_START && atBlockStart && air.kind === "program"
+          ? () => showBanner(air)
+          : null;
       // A new tune: a seek that had not landed is over (#87).
       pendingSeek.current = null;
       setChannel(number);
@@ -746,7 +759,7 @@ export function LiveScreen(props: LiveScreenProps) {
           if (transport.current?.behind === true) return;
           const now = Date.now();
           const next = afterBlock(refreshDays(now), air, now);
-          if (next !== null) playAirRef.current(next, true);
+          if (next !== null) playAirRef.current(next, true, true);
         }, wait);
       }
     },
