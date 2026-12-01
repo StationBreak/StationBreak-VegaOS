@@ -1700,6 +1700,52 @@ describe("the route ladder (one computed route for the request, the URL and the 
         );
       });
 
+      it("the pieces go out in order, each traced just before it is sent", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+        } finally {
+          restore();
+        }
+        const pieces = lines
+          .filter((l) => l.includes("warm:piece"))
+          .map((l) => l.replace("[sb-debug] warm:piece kind=", ""));
+        expect(pieces).toEqual(["master", "media", "init", "segment"]);
+      });
+
+      it("a failure of the media playlist shows as the media piece followed by a failed settle", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig({}, (url) =>
+            Promise.resolve(
+              new URL(url).pathname.endsWith("master.m3u8")
+                ? ok(text(MASTER_TEXT))
+                : failure({
+                    kind: "ServerError",
+                    causes: [],
+                  } as MediaServerError),
+            ),
+          );
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+        } finally {
+          restore();
+        }
+        const words = lines
+          .filter((l) => /warm:(piece|settled)/.test(l))
+          .map((l) => l.replace("[sb-debug] ", "").replace(/ n=\d+$/, ""));
+        expect(words).toEqual([
+          "warm:piece kind=master",
+          "warm:settled kind=done",
+          "warm:piece kind=media",
+          "warm:settled kind=failed",
+        ]);
+      });
+
       it("a failed request settles as failed, a transport timeout as timeout, and a throw as threw", async () => {
         const run = async (answer: () => Promise<never>) => {
           const { lines, restore } = spyLines();

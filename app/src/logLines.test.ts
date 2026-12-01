@@ -37,6 +37,9 @@ const REVIEWED: Record<string, string> = {
     "a fixed word (drop or expiry) and a whole number",
   '"warm:abort", "take", hit.flying': "a fixed word and a whole number",
   '"warm:abort", "limit", entry.flying': "a fixed word and a whole number",
+  '"app:state", state === "active" || state === "background" || state === "inactive" ? state : "other"':
+    "a fixed word (active, background, inactive or other)",
+  '"warm:piece", piece': "a fixed word (master, media, init or segment)",
   '"warm:settled", "threw", Math.round(this.now() - sentAt)':
     "a fixed word and whole milliseconds",
   '"warm:settled", entry.abort.signal.aborted ? "aborted" : answer.kind === "ok" ? "done" : answer.error.kind === "Timeout" ? "timeout" : "failed", Math.round(this.now() - sentAt)':

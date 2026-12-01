@@ -646,8 +646,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       const keep = async (
         url: string,
         maxBytes: number,
+        piece: "master" | "media" | "init" | "segment",
       ): Promise<Uint8Array | null> => {
         if (!wanted() || left <= 0) return null;
+        // Debug builds only: which piece this request is (a fixed word), so a failed one can be named.
+        trace("warm:piece", piece);
         const sentAt = this.now();
         entry.flying++;
         let answer: ServerResult<Uint8Array>;
@@ -696,22 +699,25 @@ export class ServerPlaybackSource implements PlaybackSource {
         }
         return answer.value;
       };
-      const master = await keep(plan.playlistUrl, MAX_MASTER_BYTES);
+      const master = await keep(plan.playlistUrl, MAX_MASTER_BYTES, "master");
       const masterText = master === null ? null : decodeUtf8Strict(master);
       const variant = masterText === null ? null : variantOf(masterText);
       const mediaUrl =
         variant === null ? null : resolveUri(variant.uri, plan.playlistUrl);
       if (variant === null || mediaUrl === null) return;
-      const media = await keep(mediaUrl, MAX_MEDIA_BYTES);
+      const media = await keep(mediaUrl, MAX_MEDIA_BYTES, "media");
       const mediaText = media === null ? null : decodeUtf8Strict(media);
       if (mediaText === null) return;
       const { init, firstSegment, targetSeconds } = mediaUrisOf(mediaText);
-      for (const reference of [init, firstSegment]) {
+      for (const [piece, reference] of [
+        ["init", init],
+        ["segment", firstSegment],
+      ] as const) {
         if (reference === null) continue;
         // The first segment is skipped when its likely size (bits per second times seconds, over eight) is more than is left of the
         // cap: it would be downloaded in full only to be thrown away, since the cap bounds what is KEPT.
         if (
-          reference === firstSegment &&
+          piece === "segment" &&
           variant.bandwidth !== null &&
           targetSeconds !== null &&
           (variant.bandwidth * targetSeconds) / 8 > left
@@ -720,7 +726,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         }
         const url = resolveUri(reference, mediaUrl);
         if (url === null) continue;
-        await keep(url, WARM_BYTES_CAP);
+        await keep(url, WARM_BYTES_CAP, piece);
       }
     } catch {
       // Silent: a failed warm-up is a normal fetch later.
