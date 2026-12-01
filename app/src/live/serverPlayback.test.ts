@@ -1560,7 +1560,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(asked).toHaveLength(warmed + 1);
     });
 
-    describe("the memory lines of the warm-up (debug traces: kept bytes and targets)", () => {
+    describe("the debug traces of a warm request (for reading a stick run)", () => {
       const spyLines = () => {
         const lines: string[] = [];
         const spy = jest
@@ -1639,6 +1639,90 @@ describe("the route ladder (one computed route for the request, the URL and the 
           restore();
         }
         expect(lines.some((l) => l.includes("warm:mem"))).toBe(false);
+      });
+
+      it("the lifetime timer's abort has its own word (expiry), not the drop's", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig({}, () => new Promise(() => {}));
+          source.prepare(NEXT, 40, true);
+          await flush();
+          await flush();
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        } finally {
+          restore();
+        }
+        expect(lines).toContain("[sb-debug] warm:abort kind=expiry n=1");
+        expect(lines.some((l) => l.includes("warm:abort kind=drop"))).toBe(
+          false,
+        );
+      });
+
+      it("a failed request settles as failed, a transport timeout as timeout, and a throw as threw", async () => {
+        const run = async (answer: () => Promise<never>) => {
+          const { lines, restore } = spyLines();
+          try {
+            const { source } = warmRig({}, answer as never);
+            source.prepare(NEXT, 60_000, true);
+            await flush();
+            await flush();
+          } finally {
+            restore();
+          }
+          return lines.filter((l) => l.includes("warm:settled"));
+        };
+        const failed = await run(
+          () =>
+            Promise.resolve(
+              failure({ kind: "ServerError", causes: [] } as MediaServerError),
+            ) as never,
+        );
+        expect(failed[0]).toMatch(/warm:settled kind=failed n=\d+$/);
+        const timedOut = await run(
+          () =>
+            Promise.resolve(
+              failure({ kind: "Timeout", causes: [] } as MediaServerError),
+            ) as never,
+        );
+        expect(timedOut[0]).toMatch(/warm:settled kind=timeout n=\d+$/);
+        const threw = await run(() => Promise.reject(new Error("synthetic")));
+        expect(threw[0]).toMatch(/warm:settled kind=threw n=\d+$/);
+      });
+    });
+
+    describe("a warm request is also cut at the look-ahead's own limit, and at a direct sign-in change it runs only to the lifetime", () => {
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it("a warm request still in flight when the 10 s limit fires has its signal aborted", async () => {
+        jest.useFakeTimers();
+        const { source, signals } = warmRig({}, () => new Promise(() => {}));
+        source.prepare(NEXT, 60_000, true);
+        await jest.advanceTimersByTimeAsync(50);
+        expect(signals).toHaveLength(1);
+        expect(signals[0]?.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(PREPARE_LIMIT_MS + 10);
+        expect(signals[0]?.aborted).toBe(true);
+      });
+
+      it("after a direct sign-in change (no release, no tune) the old request is cut by the target's lifetime, not left running", async () => {
+        jest.useFakeTimers();
+        let held: Session = SESSION;
+        const { source, signals } = warmRig(
+          {},
+          () => new Promise(() => {}),
+          undefined,
+          () => held,
+        );
+        source.prepare(NEXT, 20_000, true);
+        await jest.advanceTimersByTimeAsync(50);
+        held = sessionOf();
+        await jest.advanceTimersByTimeAsync(5_000);
+        // Nothing dropped it yet: a request already sent runs on (the next one is never made).
+        expect(signals[0]?.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(20_000);
+        expect(signals[0]?.aborted).toBe(true);
       });
     });
 
@@ -3413,6 +3497,138 @@ describe("the app's own transport (the same in every build)", () => {
     expect(calls.every((c) => c.headers.Authorization === undefined)).toBe(
       true,
     );
+  });
+});
+
+// Level 2 on the stick (#85): a warm request in flight at a drop ran on until the target's lifetime ended. Through the app's REAL transport
+// (`createAppTransport`) and a `fetch` that honours its signal: the signal of the warm request must be aborted at the drop, by whatever drops.
+describe("a warm request in flight is cut at the drop, through the app's real transport", () => {
+  const NEXT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const OTHER = "cccccccccccccccccccccccccccccccc";
+  const INFO = JSON.stringify({
+    ServerName: "Synthetic",
+    Version: "12.0.0",
+    Id: SERVER_ID,
+    ProductName: "Jellyfin Server",
+    StartupWizardCompleted: true,
+  });
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const made: ServerPlaybackSource[] = [];
+  afterEach(() => {
+    for (const source of made.splice(0)) source.release();
+  });
+
+  function rig() {
+    const hanging: { url: string; signal: AbortSignal | undefined }[] = [];
+    const all: string[] = [];
+    const fetchSpy = ((url: string, init: { signal?: AbortSignal }) => {
+      all.push(url);
+      if (url.endsWith("/System/Info/Public")) {
+        const response = new Response(INFO, { status: 200 });
+        // A real answer says where it came from (the transport checks the origin).
+        Object.defineProperty(response, "url", { value: url });
+        return Promise.resolve(response);
+      }
+      hanging.push({ url, signal: init.signal });
+      // A throttled answer: nothing comes until the signal aborts.
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          reject(new Error("aborted"));
+        });
+      });
+    }) as unknown as typeof fetch;
+    const server = createMediaServer(
+      createAppTransport(fetchSpy),
+      memoryDeviceIds(),
+    );
+    const media: ServerMedia = {
+      ...stubMedia({
+        playbackInfo: (_s, item) =>
+          Promise.resolve(
+            ok(
+              playbackInfo(
+                item,
+                playSessionId(`play-${item.value.slice(0, 4)}`),
+                [
+                  mediaSource(
+                    mediaSourceId("src00001"),
+                    null,
+                    "mkv",
+                    null,
+                    false,
+                    true,
+                    true,
+                  ),
+                ],
+                new HlsUrls(ADDRESS, item, null),
+              ),
+            ),
+          ),
+      }).media,
+      authorizedBytes: (s, u, o) => server.authorizedBytes(s, u, o),
+    };
+    const source = new ServerPlaybackSource(media, () => SESSION, {
+      warmNeighbourBytes: true,
+    });
+    made.push(source);
+    return { source, hanging, all };
+  }
+  const warmRequest = async (
+    source: ServerPlaybackSource,
+    hanging: { url: string; signal: AbortSignal | undefined }[],
+  ) => {
+    source.prepare(NEXT, 60_000, true);
+    for (let i = 0; i < 20 && hanging.length === 0; i++) await flush();
+    expect(hanging.length).toBeGreaterThan(0);
+    const request = hanging[hanging.length - 1];
+    expect(request.signal).toBeDefined();
+    expect(request.signal?.aborted).toBe(false);
+    return request;
+  };
+
+  it("a tune of another channel aborts it", async () => {
+    const { source, hanging } = rig();
+    const request = await warmRequest(source, hanging);
+    await source.describe(OTHER, 0);
+    expect(request.signal?.aborted).toBe(true);
+  });
+
+  it("a tune of the warmed channel aborts it", async () => {
+    const { source, hanging } = rig();
+    const request = await warmRequest(source, hanging);
+    await source.describe(NEXT, 0);
+    expect(request.signal?.aborted).toBe(true);
+  });
+
+  it("a release aborts it", async () => {
+    const { source, hanging } = rig();
+    const request = await warmRequest(source, hanging);
+    source.release();
+    expect(request.signal?.aborted).toBe(true);
+  });
+
+  // Evidence for the next stick run: whether the app aborted at the drop, and how long the request then took to settle. Fixed words and
+  // whole numbers (the trace rules).
+  it("says in the debug trace that it aborted a request in flight, and that the request settled aborted", async () => {
+    const lines: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((l: unknown) => {
+      lines.push(String(l));
+    });
+    try {
+      const { source, hanging } = rig();
+      await warmRequest(source, hanging);
+      await source.describe(OTHER, 0);
+      await flush();
+      await flush();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lines).toContain("[sb-debug] warm:abort kind=drop n=1");
+    expect(
+      lines.filter((l) =>
+        /^\[sb-debug\] warm:settled kind=aborted n=\d+$/.test(l),
+      ),
+    ).toHaveLength(1);
   });
 });
 
