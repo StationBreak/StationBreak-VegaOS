@@ -1716,6 +1716,86 @@ describe("LiveScreen", () => {
       expect(pending.map((p) => p.id)).toEqual(["c"]);
     });
 
+    describe("a first visit opens the guide once, over the first channel (Fire's onFirstVisit, #94)", () => {
+      const guideOpen = () => mockGuideProps !== null;
+
+      it("when the store has nothing saved, the guide opens after the first channel is tuned", async () => {
+        const { keeper: k } = keeper(null);
+        const { pending } = await open(k);
+        expect(pending.map((p) => p.id)).toEqual(["a"]);
+        expect(guideOpen()).toBe(true);
+      });
+
+      it("not when a channel is saved", async () => {
+        const { keeper: k } = keeper({ id: "ch-2", number: 2 });
+        await open(k);
+        expect(guideOpen()).toBe(false);
+      });
+
+      it("not when the read fails or hangs: nothing is known of a first visit then", async () => {
+        const { keeper: failing } = keeper(new Error("synthetic"));
+        await open(failing);
+        expect(guideOpen()).toBe(false);
+        act(() => mounted?.unmount());
+        mockGuideProps = null;
+        const { source } = fakePlayback();
+        mount(source, {
+          lastChannel: {
+            read: () => new Promise(() => undefined),
+            write: jest.fn(() => Promise.resolve(true)),
+          } as never,
+        });
+        act(() => {
+          jest.advanceTimersByTime(LAST_CHANNEL_READ_MS);
+        });
+        expect(guideOpen()).toBe(false);
+      });
+
+      it("not when the viewer chose the channel (the Channels screen)", async () => {
+        const { keeper: k } = keeper(null);
+        await open(k, { startChannel: 1 });
+        expect(guideOpen()).toBe(false);
+      });
+
+      it("once: coming back from the background does not open it again", async () => {
+        const { keeper: k } = keeper(null);
+        const { pending } = await open(k);
+        expect(guideOpen()).toBe(true);
+        // The viewer picks a channel on the guide (which closes it); the app leaves and returns, and the store still says nothing saved.
+        act(() => mockGuideProps?.onTune(1));
+        mockGuideProps = null;
+        app.send("background");
+        app.send("active");
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(pending.length).toBeGreaterThanOrEqual(2);
+        expect(guideOpen()).toBe(false);
+      });
+
+      it("the switch off (firstVisitGuide: false) opens nothing, as before", async () => {
+        const { keeper: k } = keeper(null);
+        await open(k, { firstVisitGuide: false });
+        expect(guideOpen()).toBe(false);
+      });
+
+      it("a flip pressed before the first channel is not applied under the guide", async () => {
+        const { keeper: k } = keeper(null);
+        const { source, pending } = fakePlayback();
+        mount(source, { lastChannel: k });
+        act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+        await act(async () => {
+          await Promise.resolve();
+        });
+        act(() => {
+          jest.advanceTimersByTime(SETTLE_MS * 3);
+        });
+        expect(guideOpen()).toBe(true);
+        expect(pending.map((p) => p.id)).toEqual(["a"]);
+      });
+    });
+
     it("the channel the viewer picked on the Channels screen wins, and nothing is read", async () => {
       const { keeper: k, read } = keeper({ id: "ch-2", number: 2 });
       const { pending } = await open(k, { startChannel: 1 });
