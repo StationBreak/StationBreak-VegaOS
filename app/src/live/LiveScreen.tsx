@@ -51,6 +51,7 @@ import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
 import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
+  BANNER_SERIES_TITLE,
   CLOCK_TICK_MS,
   DESCRIBE_TIMEOUT_MS,
   PLAY_TIMEOUT_MS,
@@ -95,6 +96,7 @@ import { AudioFocusPolicy } from "./audioFocus";
 import { BackgroundGate } from "./backgroundGate";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import { watchBackground } from "./watchBackground";
+import { displayTitle } from "../guide/guideModel";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
 type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
@@ -132,6 +134,8 @@ export interface LiveScreenProps {
   readonly testStream?: boolean;
   /** A test seam for `HOLD_EARLY_FLIPS`: absent, the constant. */
   readonly holdEarlyFlips?: boolean;
+  /** A test seam for `BANNER_SERIES_TITLE`: absent, the constant. */
+  readonly bannerSeriesTitle?: boolean;
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
   /**
@@ -543,15 +547,19 @@ export function LiveScreen(props: LiveScreenProps) {
     [run],
   );
 
-  const showBanner = useCallback((air: OnAir) => {
-    const title =
-      air.kind === "program"
-        ? (latest.current.describe(air.itemId)?.title ?? null)
-        : null;
-    setBanner({ channel: air.channel, name: air.name, title });
-    if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
-    bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
-  }, []);
+  const seriesTitle = props.bannerSeriesTitle ?? BANNER_SERIES_TITLE;
+  const showBanner = useCallback(
+    (air: OnAir) => {
+      const info =
+        air.kind === "program" ? latest.current.describe(air.itemId) : null;
+      const title =
+        info === null ? null : seriesTitle ? displayTitle(info) : info.title;
+      setBanner({ channel: air.channel, name: air.name, title });
+      if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+      bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
+    },
+    [seriesTitle],
+  );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
   // stale answer from a live one, and a failure drops the air and the transport, since nothing plays.

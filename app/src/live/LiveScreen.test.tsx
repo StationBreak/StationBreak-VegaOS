@@ -1186,6 +1186,60 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
   });
 
+  describe("the banner's title is the series name for an episode of a known series (Fire's titleOf)", () => {
+    const info = (over: Record<string, unknown>) => ({
+      title: "Pilot",
+      seriesName: null,
+      kind: "Episode",
+      seasonNumber: 1,
+      episodeNumber: 1,
+      productionYear: null,
+      runtimeMs: null,
+      ...over,
+    });
+    const titled = (a: unknown, c: unknown) =>
+      ({
+        days: DAYS,
+        daysAt: () => DAYS,
+        describe: (id: string) => (id === "a" ? a : id === "c" ? c : null),
+      }) as unknown as LineupResult;
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("an episode of a known series shows the series name, not the episode's", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: titled(info({ seriesName: "The Show" }), info({ kind: "Movie" })),
+      });
+      expect(shown()).toContain("The Show");
+      expect(shown()).not.toContain("Pilot");
+    });
+
+    it("an episode with no known series, and a movie, show their own title", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: titled(
+          info({ title: "Lone Episode" }),
+          info({ title: "A Movie", kind: "Movie", seriesName: "Not Shown" }),
+        ),
+      });
+      expect(shown()).toContain("Lone Episode");
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      expect(shown()).toContain("A Movie");
+      expect(shown()).not.toContain("Not Shown");
+    });
+
+    it("the switch off (bannerSeriesTitle: false) shows the item's own title, as before", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        bannerSeriesTitle: false,
+        run: titled(info({ seriesName: "The Show" }), null),
+      });
+      expect(shown()).toContain("Pilot");
+      expect(shown()).not.toContain("The Show");
+    });
+  });
+
   it("tunes nothing when a block ends while the app is away", async () => {
     const { source, pending } = fakePlayback();
     mount(source);

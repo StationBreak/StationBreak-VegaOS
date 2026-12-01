@@ -2,6 +2,12 @@
 
 /** How long the channel banner stays after a tune. */
 export const BANNER_MS = 4000;
+/**
+ * Whether the banner's title for an episode of a known series is the series name, as the guide's cells and the Fire's banner show it
+ * (94c4c413, Banners.kt `titleOf`: an episode of a known series shows the series name, anything else the item's title). `false` is the
+ * revert: the item's own title.
+ */
+export const BANNER_SERIES_TITLE = true;
 /** How long a flip waits for another press before the player is retuned. */
 export const SETTLE_MS = 400;
 /** How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). */

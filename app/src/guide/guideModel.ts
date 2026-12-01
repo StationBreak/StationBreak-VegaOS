@@ -89,7 +89,8 @@ export function floorToSlot(ms: number): number {
   return ms - (((ms % SLOT_MS) + SLOT_MS) % SLOT_MS);
 }
 
-function displayTitle(info: ProgramInfo): string {
+/** The title shown for a programme: the series name for an episode of a known series (the Fire's `titleOf` and `displayTitle`), else the item's own. */
+export function displayTitle(info: ProgramInfo): string {
   return info.kind === "Episode" && info.seriesName !== null
     ? info.seriesName
     : info.title;
