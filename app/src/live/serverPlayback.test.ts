@@ -1716,6 +1716,53 @@ describe("the route ladder (one computed route for the request, the URL and the 
         expect(pieces).toEqual(["master", "media", "init", "segment"]);
       });
 
+      const piecesOf = async (media: string, bandwidth: number) => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig({}, async (url) => {
+            const path = new URL(url).pathname;
+            if (path.endsWith("master.m3u8"))
+              return ok(
+                text(
+                  `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}\nmain.m3u8`,
+                ),
+              );
+            if (path.endsWith("main.m3u8")) return ok(text(media));
+            return ok(INIT);
+          });
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+        } finally {
+          restore();
+        }
+        return lines
+          .filter((l) => l.includes("warm:piece"))
+          .map((l) => l.replace("[sb-debug] warm:piece kind=", ""));
+      };
+
+      it("a segment skipped for its size is not sent, so it is not traced either (the init still is)", async () => {
+        expect(
+          await piecesOf(
+            '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MAP:URI="-1.mp4"\n#EXTINF:6.0,\n0.mp4\n',
+            80_000_000,
+          ),
+        ).toEqual(["master", "media", "init"]);
+      });
+
+      it("when the init and the first segment are the same reference, both are skipped together for size, as before the trace", async () => {
+        const same =
+          '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MAP:URI="0.mp4"\n#EXTINF:6.0,\n0.mp4\n';
+        expect(await piecesOf(same, 80_000_000)).toEqual(["master", "media"]);
+        // Fitting, both go out, each named by what the reference is (the first segment's word).
+        expect(await piecesOf(same, 2_000_000)).toEqual([
+          "master",
+          "media",
+          "segment",
+          "segment",
+        ]);
+      });
+
       it("a failure of the media playlist shows as the media piece followed by a failed settle", async () => {
         const { lines, restore } = spyLines();
         try {

@@ -709,15 +709,12 @@ export class ServerPlaybackSource implements PlaybackSource {
       const mediaText = media === null ? null : decodeUtf8Strict(media);
       if (mediaText === null) return;
       const { init, firstSegment, targetSeconds } = mediaUrisOf(mediaText);
-      for (const [piece, reference] of [
-        ["init", init],
-        ["segment", firstSegment],
-      ] as const) {
+      for (const reference of [init, firstSegment]) {
         if (reference === null) continue;
         // The first segment is skipped when its likely size (bits per second times seconds, over eight) is more than is left of the
         // cap: it would be downloaded in full only to be thrown away, since the cap bounds what is KEPT.
         if (
-          piece === "segment" &&
+          reference === firstSegment &&
           variant.bandwidth !== null &&
           targetSeconds !== null &&
           (variant.bandwidth * targetSeconds) / 8 > left
@@ -726,7 +723,12 @@ export class ServerPlaybackSource implements PlaybackSource {
         }
         const url = resolveUri(reference, mediaUrl);
         if (url === null) continue;
-        await keep(url, WARM_BYTES_CAP, piece);
+        // The trace word only; the skip above is decided by the reference, as before.
+        await keep(
+          url,
+          WARM_BYTES_CAP,
+          reference === firstSegment ? "segment" : "init",
+        );
       }
     } catch {
       // Silent: a failed warm-up is a normal fetch later.
