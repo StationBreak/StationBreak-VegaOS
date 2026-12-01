@@ -452,6 +452,18 @@ export function LiveScreen(props: LiveScreenProps) {
     [],
   );
 
+  // Opens the guide over the picture: Back, the Guide key and the first visit all come here. A number being typed ends HERE, not only in the
+  // effect on `guideOpen`: that effect runs once the guide has mounted (about 0.35 s on the stick), and a commit timer that expires in that window
+  // would tune or say "No such channel" under the opening guide.
+  const openGuide = useCallback(() => {
+    // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
+    trace("guide:open", "requested");
+    clearEntry();
+    setBanner(null);
+    earlyFlips.current = [];
+    setGuideOpen(true);
+  }, [clearEntry]);
+
   // Ends what is on the air: the air, its transport and reporting visit, and the player. The off-air and slate branch of
   // `playAir` ends only this and releases the source itself; `dropTune` adds the rest.
   const endAir = useCallback(() => {
@@ -1018,8 +1030,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (tuneToken.current !== openedAt) {
           if (firstVisit && (props.firstVisitGuide ?? FIRST_VISIT_GUIDE)) {
             // The guide covers the picture: a press made before the first channel is not applied under it.
-            setBanner(null);
-            setGuideOpen(true);
+            openGuide();
           } else {
             flushEarlyFlips(first, queued);
           }
@@ -1571,15 +1582,6 @@ export function LiveScreen(props: LiveScreenProps) {
       }
     }
   }
-
-  // Opens the guide over the picture (Back and the Guide key do the same).
-  const openGuide = useCallback(() => {
-    // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
-    trace("guide:open", "requested");
-    setBanner(null);
-    earlyFlips.current = [];
-    setGuideOpen(true);
-  }, []);
 
   // Back from the picture opens the guide. While the guide is open it registers its own, later and so first.
   useEffect(() => {
