@@ -82,6 +82,7 @@ let mockGuideProps: {
   onMenu: (item: "channels" | "signOut") => void;
   onClose: () => void;
   disabled?: boolean;
+  nowMs?: number;
   nextDays?: readonly unknown[];
   dayEndMs?: number;
   onNeedNextDay?: () => void;
@@ -3904,6 +3905,71 @@ describe("LiveScreen", () => {
       await act(async () => pending[0].answer(TARGET));
       openGuide();
     }
+
+    describe("the guide's clock moves at the minute boundary, not 60 s after the screen opened", () => {
+      const clockAfter = async (startOffsetMs: number, runMs: number) => {
+        jest.setSystemTime(DAY_START + 10 * MIN + startOffsetMs);
+        await mountAndOpenGuide(jest.fn());
+        await act(async () => {
+          jest.advanceTimersByTime(runMs);
+        });
+        return mockGuideProps?.nowMs as number;
+      };
+
+      it("opened at :30, it still shows the old minute just before :00 and the new minute at :00", async () => {
+        // Still the minute it was opened at (:30 into minute 10), not moved by a tick 60 s after opening.
+        expect(await clockAfter(30_000, 29_999)).toBe(
+          DAY_START + 10 * MIN + 30_000,
+        );
+        await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(mockGuideProps?.nowMs).toBe(DAY_START + 11 * MIN);
+      });
+
+      it("opened at :59.9, the minute is there 100 ms later", async () => {
+        expect(await clockAfter(59_900, 100)).toBe(DAY_START + 11 * MIN);
+      });
+
+      it("opened at :00, the next minute comes 60 s later, then every 60 s", async () => {
+        await clockAfter(0, 59_999);
+        await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(mockGuideProps?.nowMs).toBe(DAY_START + 11 * MIN);
+        await act(async () => {
+          jest.advanceTimersByTime(MIN);
+        });
+        expect(mockGuideProps?.nowMs).toBe(DAY_START + 12 * MIN);
+      });
+
+      it("returning from the background shows the wall clock at once", async () => {
+        jest.setSystemTime(DAY_START + 10 * MIN + 5_000);
+        const { source, pending } = fakePlayback();
+        mountedProps = signOutProps(source, jest.fn());
+        act(() => {
+          mounted = create(<LiveScreen {...mountedProps} />);
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuide();
+        await act(async () => {
+          app.send("background");
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(3 * MIN + 20_000);
+        });
+        await act(async () => {
+          app.send("active");
+        });
+        // The guide closed on the way away; opened again, it shows the wall clock, not the minute from before the trip.
+        await act(async () => pending[pending.length - 1].answer(TARGET));
+        mockGuideProps = null;
+        openGuide();
+        expect((mockGuideProps as { nowMs?: number } | null)?.nowMs).toBe(
+          Date.now(),
+        );
+      });
+    });
 
     it("Sign out on the menu only asks: nothing is signed out until the question is answered with Sign out", async () => {
       const onSignOut = jest.fn();
