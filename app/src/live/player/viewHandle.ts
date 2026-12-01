@@ -9,6 +9,10 @@ export class ViewHandle<P> {
 
   private given: string | null = null;
 
+  // While true the view's handle is not given to the current player (`created` waits): a player kept across tunes has had the handle
+  // taken back and gets it again once its new load is ready (`ready` ends the hold).
+  private held = false;
+
   constructor(
     private readonly give: (player: P, handle: string) => void,
     private readonly take: (player: P, handle: string) => void,
@@ -17,7 +21,7 @@ export class ViewHandle<P> {
   /** The view made `handle`. `player` (the current one, if any) is given it now when it has finished initialising. */
   created(handle: string, player: P | null, initialised: boolean): void {
     this.view = handle;
-    if (player !== null && initialised && this.given !== handle) {
+    if (player !== null && initialised && !this.held && this.given !== handle) {
       this.giveTo(player, handle);
     }
   }
@@ -28,9 +32,17 @@ export class ViewHandle<P> {
     if (this.view === handle) this.view = null;
   }
 
-  /** `player` finished initialising: it is given the view's handle, if there is one. */
+  /** Holds the handle back from the current player until `ready` (a kept player's new load is under way). */
+  holdBack(): void {
+    this.held = true;
+  }
+
+  /** `player` finished initialising (or its new load is ready): it is given the view's handle, if there is one and it has not got it. */
   ready(player: P): void {
-    if (this.view !== null) this.giveTo(player, this.view);
+    this.held = false;
+    if (this.view !== null && this.given !== this.view) {
+      this.giveTo(player, this.view);
+    }
   }
 
   /** `player` is being released: it gives back the handle it holds, if any. */
