@@ -2,6 +2,12 @@
 
 /** How long the channel banner stays after a tune. */
 export const BANNER_MS = 4000;
+/**
+ * Whether a programme that starts on its own (the block before it ended) shows the banner once its picture plays, for `BANNER_MS`, as the
+ * Fire does (94c4c413, Sitting.kt `playProgram` ~465-468: the label is "Now" for a cut at a block boundary, and `showWatching` ~630-660
+ * shows the banner for `bannerLinger`). The Vega banner has no label, so it is the same banner a flip shows. `false` is the revert.
+ */
+export const NOW_BANNER_AT_BLOCK_START = true;
 /** How long a flip waits for another press before the player is retuned. */
 export const SETTLE_MS = 400;
 /** How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). */
