@@ -37,7 +37,15 @@ import {
 import { HeldFlip } from "./heldFlip";
 import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
-import { eventWordOf, pictureKeyOf } from "./liveKeys";
+import {
+  commitTyped,
+  DIGIT_COMMIT_MS,
+  DIGIT_ENTRY,
+  NO_SUCH_CHANNEL_MS,
+  typeDigit,
+  type Typed,
+} from "./digitEntry";
+import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
 import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
@@ -198,6 +206,14 @@ export function LiveScreen(props: LiveScreenProps) {
 
   const [channel, setChannel] = useState<number | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
+  // A channel number being typed (a Vega addition, `DIGIT_ENTRY`): what was typed, whether it is no channel, and the name of the channel it is.
+  const [entry, setEntry] = useState<{
+    readonly text: string;
+    readonly unknown: boolean;
+    readonly name: string | null;
+  } | null>(null);
+  const typed = useRef("");
+  const entryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [guideOpen, setGuideOpen] = useState(false);
   // The guide's state as the media commands see it: they follow the keys, which the guide takes while it is open.
@@ -366,6 +382,25 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }
 
+  // (The guide opening, and the screen going, end it too: see the effects below.)
+  // Ends a number being typed, or the "No such channel" that followed one: nothing is tuned for it.
+  const clearEntry = useCallback(() => {
+    typed.current = "";
+    if (entryTimer.current !== null) clearTimeout(entryTimer.current);
+    entryTimer.current = null;
+    setEntry(null);
+  }, []);
+
+  useEffect(() => {
+    if (guideOpen) clearEntry();
+  }, [guideOpen, clearEntry]);
+  useEffect(
+    () => () => {
+      if (entryTimer.current !== null) clearTimeout(entryTimer.current);
+    },
+    [],
+  );
+
   // Ends what is on the air: the air, its transport and reporting visit, and the player. The off-air and slate branch of
   // `playAir` ends only this and releases the source itself; `dropTune` adds the rest.
   const endAir = useCallback(() => {
@@ -385,8 +420,9 @@ export function LiveScreen(props: LiveScreenProps) {
     if (blockTimer.current !== null) clearTimeout(blockTimer.current);
     blockTimer.current = null;
     settler.current?.cancel();
+    clearEntry();
     endAir();
-  }, [endAir]);
+  }, [endAir, clearEntry]);
 
   // Tunes again once the app is back; set below, where `tune` exists.
   const retuneRef = useRef<() => void>(() => undefined);
@@ -634,6 +670,8 @@ export function LiveScreen(props: LiveScreenProps) {
         if (!quiet) showBanner(air);
         return;
       }
+      // Any tune ends a number being typed (this one may be its own).
+      clearEntry();
       // A viewer's change from the channel that is playing to another (a flip, a number, the guide), as against a restart of
       // the same channel (the block ending, going live, the retry): only that lets the old player go at the ask.
       const channelChange =
@@ -698,7 +736,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }, wait);
       }
     },
-    [showBanner, refreshDays, startAt, endAir, remember],
+    [showBanner, refreshDays, startAt, endAir, remember, clearEntry],
   );
   playAirRef.current = playAir;
 
@@ -1127,6 +1165,62 @@ export function LiveScreen(props: LiveScreenProps) {
     }
   });
 
+  // A digit typed on the picture (`DIGIT_ENTRY`): the entry goes on, or tunes (through `tune`, as a settled flip does), or says
+  // "No such channel" and leaves the picture alone. Ignored while a card is up, a flip is pending, the app is away or signing out.
+  function typeDigitKey(digit: number): void {
+    if (
+      status.kind === "card" ||
+      settler.current?.choosing === true ||
+      gate.current?.inBackground ||
+      signingOut.current
+    ) {
+      return;
+    }
+    applyTyped(
+      typeDigit(typed.current, digit, flipOrder(refreshDays(Date.now()))),
+    );
+  }
+
+  function applyTyped(result: Typed): void {
+    if (entryTimer.current !== null) clearTimeout(entryTimer.current);
+    entryTimer.current = null;
+    // Debug builds only: what typing did (a fixed word).
+    trace("digit:entry", result.kind);
+    if (result.kind === "tune") {
+      clearEntry();
+      tune(result.number);
+      return;
+    }
+    typed.current = result.kind === "typing" ? result.text : "";
+    const value = Number.parseInt(result.text, 10);
+    const name =
+      result.kind === "typing"
+        ? (dayOfChannel(refreshDays(Date.now()), value)?.name ?? null)
+        : null;
+    setEntry({ text: result.text, unknown: result.kind === "unknown", name });
+    entryTimer.current = setTimeout(
+      () => {
+        entryTimer.current = null;
+        if (result.kind === "unknown") {
+          setEntry(null);
+          return;
+        }
+        // The delay ended on digits that could still have been longer: the number is taken as it is.
+        const taken = commitTyped(
+          typed.current,
+          flipOrder(refreshDays(Date.now())),
+        );
+        typed.current = "";
+        if (taken === null) {
+          setEntry(null);
+        } else {
+          applyTyped(taken);
+        }
+      },
+      result.kind === "unknown" ? NO_SUCH_CHANNEL_MS : DIGIT_COMMIT_MS,
+    );
+  }
+
   function handleKey(event: RemoteKeyEvent): void {
     const now = Date.now();
     const key = pictureKeyOf(event.eventType, debugBuild);
@@ -1143,6 +1237,24 @@ export function LiveScreen(props: LiveScreenProps) {
       // Debug builds only: a flip key the open guide took.
       if (key === "flipUp" || key === "flipDown") trace("flip:guide");
       return;
+    }
+    // A digit key (a Vega addition): a press types it, a repeat of a key held down does not, a release only lets go.
+    const digit = DIGIT_ENTRY ? digitOf(event.eventType) : null;
+    if (digit !== null) {
+      if (event.eventKeyAction === 1) {
+        if (keyDown.current === event.eventType) keyDown.current = null;
+      } else if (keyDown.current !== event.eventType) {
+        keyDown.current = event.eventType;
+        typeDigitKey(digit);
+      }
+      return;
+    }
+    // A flip key and Menu end a number being typed (Back does it by opening the guide).
+    if (
+      event.eventKeyAction !== 1 &&
+      (key === "flipUp" || key === "flipDown" || key === "recall")
+    ) {
+      clearEntry();
     }
     if (key === "stepBack" || key === "stepAhead" || key === "playPause") {
       // Debug builds only: each transport key's press and release, so a missing release shows (#125).
@@ -1421,7 +1533,19 @@ export function LiveScreen(props: LiveScreenProps) {
           </View>
         </View>
       )}
-      {banner !== null && !guideOpen && (
+      {entry !== null && !guideOpen && (
+        <View style={styles.banner} pointerEvents="none">
+          <Text style={styles.bannerNumber}>{entry.text}</Text>
+          <View style={styles.bannerText}>
+            <Text style={styles.bannerName} numberOfLines={1}>
+              {entry.unknown
+                ? "No such channel"
+                : (entry.name ?? "Enter a channel number")}
+            </Text>
+          </View>
+        </View>
+      )}
+      {banner !== null && entry === null && !guideOpen && (
         <View style={styles.banner} pointerEvents="none">
           <Text style={styles.bannerNumber}>{banner.channel}</Text>
           <View style={styles.bannerText}>

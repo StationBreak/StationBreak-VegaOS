@@ -5,6 +5,7 @@ import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
+import { DIGIT_COMMIT_MS, NO_SUCH_CHANNEL_MS } from "./digitEntry";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -341,6 +342,256 @@ describe("LiveScreen", () => {
       });
       expect(source.release).not.toHaveBeenCalled();
       expect(controller().start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("typing a channel number on the picture (a Vega addition: the Fire has no digit entry)", () => {
+    // Twelve channels, each all day: the numbers 1 to 12, so two digits are the longest and 1 can still be 10, 11 or 12.
+    const TWELVE = Array.from({ length: 12 }, (_, i) =>
+      dayOf(i + 1, [[0, 24 * 60, `i${i + 1}`, 0]]),
+    );
+    const RUN12 = {
+      days: TWELVE,
+      daysAt: () => TWELVE,
+      describe: () => null,
+    } as unknown as LineupResult;
+    const press = (name: string) => {
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 1 }));
+    };
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const open = async (channel = 5) => {
+      const { source, pending } = fakePlayback();
+      mount(source, { run: RUN12, startChannel: channel });
+      await act(async () => pending[0].answer(TARGET));
+      return { source, pending };
+    };
+    const BackPress = {} as { handler: () => boolean };
+    beforeEach(() => {
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_event, handler) => {
+          BackPress.handler = handler as () => boolean;
+          return { remove: jest.fn() } as unknown as ReturnType<
+            typeof BackHandler.addEventListener
+          >;
+        });
+    });
+
+    it("a number that can only be one channel tunes at once (7 of 1 to 12)", async () => {
+      const { pending } = await open();
+      press("7");
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i7"]);
+    });
+
+    it("digits that can still be longer wait: 1 is shown, and tunes channel 1 when the delay ends", async () => {
+      const { pending } = await open();
+      press("1");
+      expect(shown()).toContain('"1"');
+      expect(pending).toHaveLength(1);
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS - 1);
+      });
+      expect(pending).toHaveLength(1);
+      act(() => {
+        jest.advanceTimersByTime(2);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i1"]);
+    });
+
+    it("two digits that make a channel tune at once (1, 2 is 12), and the typed number goes from the screen", async () => {
+      const { pending } = await open();
+      press("1");
+      press("2");
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i12"]);
+      expect(shown()).not.toContain("No such channel");
+    });
+
+    it("each digit restarts the delay", async () => {
+      const { pending } = await open();
+      press("1");
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS - 100);
+      });
+      press("0");
+      // 10 is a channel and the longest length: at once.
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i10"]);
+    });
+
+    it("a number that is not a channel shows No such channel, tunes nothing, and goes after its time", async () => {
+      const { pending } = await open();
+      press("1");
+      press("3");
+      expect(shown()).toContain("No such channel");
+      expect(pending).toHaveLength(1);
+      act(() => {
+        jest.advanceTimersByTime(NO_SUCH_CHANNEL_MS + 1);
+      });
+      expect(shown()).not.toContain("No such channel");
+      expect(pending).toHaveLength(1);
+      // The picture is still the one that was playing: nothing was stopped.
+      expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("zero is no channel: it waits, then shows No such channel when the delay ends; 0 then 7 is channel 7", async () => {
+      const { pending } = await open();
+      press("0");
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(shown()).toContain("No such channel");
+      act(() => {
+        jest.advanceTimersByTime(NO_SUCH_CHANNEL_MS + 1);
+      });
+      press("0");
+      press("7");
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i7"]);
+    });
+
+    it("the platform's other names for a digit work (numpad7, digit_7)", async () => {
+      const { pending } = await open();
+      press("numpad7");
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i7"]);
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      press("digit_9");
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i7", "i9"]);
+    });
+
+    it("a digit key held down (a repeat with no release) is one digit", async () => {
+      const { pending } = await open();
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i1"]);
+    });
+
+    it("a flip key cancels it: nothing is tuned for the digits, only for the flip", async () => {
+      const { pending } = await open();
+      press("1");
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i6"]);
+      expect(shown()).not.toContain("No such channel");
+    });
+
+    it("Menu cancels it too (the channel before this one is tuned, not the digits)", async () => {
+      const { pending } = await open();
+      press("1");
+      press("menu");
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      // There was no channel before this one: nothing is tuned for the digits.
+      expect(pending.map((p) => p.id)).toEqual(["i5"]);
+    });
+
+    it("Back cancels it (the guide opens, and the digits are not tuned when it closes)", async () => {
+      const { pending } = await open();
+      press("1");
+      act(() => {
+        BackPress.handler();
+      });
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending).toHaveLength(1);
+    });
+
+    it("is ignored while the guide is open", async () => {
+      const { pending } = await open();
+      act(() => {
+        BackPress.handler();
+      });
+      press("7");
+      expect(pending).toHaveLength(1);
+      expect(shown()).not.toContain('"7"');
+    });
+
+    it("is ignored while a card is up", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { run: RUN12, startChannel: 5 });
+      await act(async () =>
+        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+      );
+      expect(shown()).toContain("isn't available");
+      press("7");
+      expect(pending).toHaveLength(1);
+    });
+
+    it("is ignored while a flip is pending (the viewer is choosing)", async () => {
+      const { pending } = await open();
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      press("9");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i6"]);
+    });
+
+    it("a tune by any other means ends it: a guide Select while digits wait leaves nothing to commit", async () => {
+      const { pending } = await open();
+      press("1");
+      act(() => {
+        BackPress.handler();
+      });
+      act(() => {
+        mockGuideProps?.onTune(8);
+      });
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i8"]);
+    });
+
+    it("a tune the screen makes by itself (a block ending into its slate) ends it too: the digits are not tuned afterwards", async () => {
+      const days = TWELVE.map((d, i) => (i === 4 ? dayOf(5, FULL) : d));
+      const run = {
+        days,
+        daysAt: () => days,
+        describe: () => null,
+      } as unknown as LineupResult;
+      jest.setSystemTime(DAY_START + 59 * MIN + 59_500);
+      const { source, pending } = fakePlayback();
+      mount(source, { run, startChannel: 5 });
+      await act(async () => pending[0].answer(TARGET));
+      press("1");
+      // Half a second later channel 5's block ends into its slate; the digits would have been tuned 1.5 s after the press.
+      act(() => {
+        jest.advanceTimersByTime(600);
+      });
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      expect(source.release).toHaveBeenCalled();
+    });
+
+    it("a screen that goes while digits wait tunes nothing", async () => {
+      const { pending } = await open();
+      press("1");
+      act(() => mounted?.unmount());
+      act(() => {
+        jest.advanceTimersByTime(2 * DIGIT_COMMIT_MS);
+      });
+      expect(pending).toHaveLength(1);
+    });
+
+    it("the number typed shows the channel's name when it is one", async () => {
+      await open();
+      press("1");
+      expect(shown()).toContain("Channel 1");
     });
   });
 

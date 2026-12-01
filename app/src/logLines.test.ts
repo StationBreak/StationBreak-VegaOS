@@ -25,6 +25,8 @@ const REVIEWED: Record<string, string> = {
   '"play:create"': "a fixed word",
   '"play:reuse"': "a fixed word",
   '"tune:release"': "a fixed word",
+  '"digit:entry", result.kind':
+    "one of three fixed words (typing, tune, unknown)",
   '"tune:prepared", ahead === null ? "miss" : "hit"': "one of two fixed words",
   '"describe:timeout"': "a fixed word",
   '"tune:ms", "info", Math.round(this.now() - askedAt)':

@@ -1,4 +1,4 @@
-import { eventWordOf, pictureKeyOf } from "./liveKeys";
+import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
 
 describe("pictureKeyOf", () => {
   it("maps the play/pause key in every spelling", () => {
@@ -55,5 +55,51 @@ describe("eventWordOf (the trace word for a key the picture does not use)", () =
     for (const name of ["unknown", "num_5", "Some Text 1.2.3.4", "", "BACK"]) {
       expect(eventWordOf(name)).toBe("other");
     }
+  });
+});
+
+describe("digitOf (a channel number typed on the picture; a Vega addition, the Fire has none)", () => {
+  // The platform's names for number keys are not known; the plain digit and the common prefixed forms are all accepted, and the stick's
+  // `tv:raw` trace shows which one it really sends.
+  const forms = (n: number) => [
+    String(n),
+    `digit${n}`,
+    `digit_${n}`,
+    `num${n}`,
+    `num_${n}`,
+    `numpad${n}`,
+    `numpad_${n}`,
+    `NUMPAD${n}`,
+    `number_${n}`,
+    `key_${n}`,
+  ];
+  test.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])(
+    "every form of %i is that digit",
+    (n) => {
+      for (const name of forms(n)) expect(digitOf(name)).toBe(n);
+    },
+  );
+
+  test.each([
+    "",
+    "10",
+    "a",
+    "up",
+    "select",
+    "numpad_add",
+    "numpad",
+    "digit",
+    "1a",
+    " 5",
+    "5 ",
+    "-1",
+    "１",
+  ])("%j is not a digit", (name) => {
+    expect(digitOf(name)).toBeNull();
+  });
+
+  test("a digit is not a picture key (the flips, Menu and the rest keep their own)", () => {
+    for (let n = 0; n < 10; n++)
+      expect(pictureKeyOf(String(n), true)).toBeNull();
   });
 });
