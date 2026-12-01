@@ -258,6 +258,9 @@ export function LiveScreen(props: LiveScreenProps) {
   // When the last flip key went down, and when the tune that followed was asked for (`flip:first-frame`).
   const keyAt = useRef(0);
   const tuneAskAt = useRef(0);
+  // The press-to-ask time of the tune a settled flip is making (set only around that tune call), and of the tune now playing.
+  const pendingKk = useRef(-1);
+  const tuneKk = useRef(-1);
   const [guideOpen, setGuideOpen] = useState(false);
   // The guide's state as the media commands see it: they follow the keys, which the guide takes while it is open.
   const guideOpenRef = useRef(false);
@@ -483,28 +486,26 @@ export function LiveScreen(props: LiveScreenProps) {
             const ask = tuneAskAt.current;
             const after = (stamp: number | null): number =>
               stamp === null ? -1 : stamp - ask;
-            // The press to the tune ask (the settle) when a flip key began this tune, else -1.
-            const kk =
-              ask >= keyAt.current && ask - keyAt.current < 5000
-                ? ask - keyAt.current
-                : -1;
+            // The press to the tune ask (the settle) when a settled flip began this tune, else -1 (a guide pick, a number, a block end).
+            const kk = tuneKk.current;
             const pg = after(signals.playing);
             const tu = after(signals.update);
             const fr = after(signals.frames);
             const best = fr >= 0 ? fr : tu >= 0 ? tu : pg;
-            const fields = {
-              // ms: the press (or, with kk -1, the tune ask) to the best sign of a picture: the first decoded frame when the platform
-              // counts them (fr), else the first timeupdate (tu), else the playing event (pg).
+            // ms: the press (or, with kk -1, the tune ask) to the best sign of a picture: the first decoded frame when the platform counts
+            // them (fr), else the first timeupdate (tu), else the playing event (pg). fq: whether the platform has a frame counter at all
+            // (fr -1 with fq 1 is "not seen yet", with fq 0 "cannot say"). Every value is whole milliseconds, a count or a 0/1 flag.
+            traceFields("flip:first-frame", {
               ms: best < 0 ? -1 : (kk >= 0 ? kk : 0) + best,
               kk,
               pl: after(signals.playCalledAt),
               pg,
               tu,
               fr,
+              fq: signals.counter ? 1 : 0,
               tn: tuneToken.current,
               ch: latest.current.channel ?? -1,
-            };
-            traceFields("flip:first-frame", fields);
+            });
           }
         : undefined,
       playTimeoutMs: PLAY_TIMEOUT_MS,
@@ -830,6 +831,7 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       const nowTune = Date.now();
       tuneAskAt.current = nowTune;
+      tuneKk.current = pendingKk.current;
       const number = air.channel;
       const same =
         air.kind !== "offAir" &&
@@ -1077,7 +1079,13 @@ export function LiveScreen(props: LiveScreenProps) {
       (number) => {
         // Debug builds only: a flip that settled, and the channel it settled on (the app's own number).
         trace("flip:settle", undefined, number);
-        tune(number);
+        // Debug builds only (the stamps are read by the first-frame line alone): this tune was made by a settled flip, the press to now.
+        pendingKk.current = keyAt.current > 0 ? Date.now() - keyAt.current : -1;
+        try {
+          tune(number);
+        } finally {
+          pendingKk.current = -1;
+        }
       },
       FLIP_RELEASE_FALLBACK_MS,
     );

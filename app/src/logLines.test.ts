@@ -150,10 +150,10 @@ const REVIEWED: Record<string, string> = {
   '"reuse:reset", undefined, Date.now() - began':
     "whole ms of the reset between tunes",
   '"reuse:tune", undefined, this.tunes': "a whole count of tunes on the player",
-  '"flip:first-frame", fields':
-    "fixed field names (ms, kk, pl, pg, tu, fr, tn, ch: whole milliseconds, a tune count, the app's own channel number)",
-  '"live:tick", fields':
-    "fixed field names (rs, pa, pos, bf, fr, dr, su and the screen's st, tn, gd): whole numbers, -1 when unknown",
+  '"flip:first-frame", { ms: best < 0 ? -1 : (kk >= 0 ? kk : 0) + best, kk, pl: after(signals.playCalledAt), pg, tu, fr, fq: signals.counter ? 1 : 0, tn: tuneToken.current, ch: latest.current.channel ?? -1}':
+    "fixed field names; every value is whole milliseconds from stamps, a flag, a tune count or the app's own channel number",
+  '"live:tick", { rs: read(() => typeof player.readyState === "number" ? player.readyState : -1), pa: read(() => typeof player.paused === "boolean" ? (player.paused ? 1 : 0) : -1), pos: position, bf: read(() => { const ranges = player.buffered; if (position < 0 || ranges.length === 0) return -1; return Math.max(0, ranges.end(ranges.length - 1) * 1000 - position); }), fr: read(() => player.getVideoPlaybackQuality?.().totalVideoFrames ?? -1), dr: read(() => player.getVideoPlaybackQuality?.().droppedVideoFrames ?? -1), su: this.surface.isGiven ? 1 : 0, st: extras.st, tn: extras.tn, gd: extras.gd}':
+    "fixed field names; every value is a whole number read from the player (-1 when it cannot say), a 0/1 flag, or the screen's status, tune count and guide flag",
   '"play:surface", "given"': "a fixed word",
   '"play:surface", "taken"': "a fixed word",
   '"play:alive", undefined, Math.round(player.currentTime * 1000)':
@@ -287,10 +287,13 @@ const REVIEWED: Record<string, string> = {
 };
 
 /** The argument list of every `trace(` call in `text`, whitespace collapsed and a trailing comma dropped. */
-export function traceCalls(text: string): string[] {
+export function traceCalls(
+  text: string,
+  names: string = "trace(?:Error|Fields)?",
+): string[] {
   const out: string[] = [];
   // `traceError` prints through console.error, so its calls are reviewed the same way.
-  const re = /(^|[^.\w])trace(?:Error|Fields)?\(/g;
+  const re = new RegExp(`(^|[^.\\w])${names}\\(`, "g");
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const before = text.slice(Math.max(0, m.index - 12), m.index + m[0].length);
@@ -309,11 +312,24 @@ export function traceCalls(text: string): string[] {
         .replace(/\s+/g, " ")
         .trim()
         .replace(/,\s*$/, "")
+        // A trailing comma before a closing bracket is formatting, not content.
+        .replace(/,\s*([)}\]])/g, "$1")
         .replace(/\( /g, "(")
         .replace(/ \)/g, ")"),
     );
   }
   return out;
+}
+
+/**
+ * The `traceFields` calls the guard cannot read: its second argument must be an object literal written at the call (each value is then
+ * reviewed with it), never a variable or a spread of one. Returns the offending argument lists.
+ */
+export function opaqueFieldCalls(text: string): string[] {
+  return traceCalls(text, "traceFields").filter((args) => {
+    const rest = args.slice(args.indexOf(",") + 1).trim();
+    return !rest.startsWith("{") || rest.includes("...");
+  });
 }
 
 const CONSOLE = /\bconsole\.(log|info|warn|error|debug|trace)\b/;
@@ -362,6 +378,26 @@ describe("the log line guard", () => {
     expect(traceCalls("x.trace(1); retrace(2);")).toEqual([]);
     expect(CONSOLE.test(withoutComments("// console.log(x)"))).toBe(false);
     expect(CONSOLE.test(withoutComments("console.warn(url);"))).toBe(true);
+  });
+
+  it("refuses a traceFields call whose fields are a variable or a spread", () => {
+    expect(opaqueFieldCalls('traceFields("a", fields);')).toEqual([
+      '"a", fields',
+    ]);
+    expect(opaqueFieldCalls('traceFields("a", { ...x, b: 1 });')).toHaveLength(
+      1,
+    );
+    expect(opaqueFieldCalls('traceFields("a", { b: 1, c });')).toEqual([]);
+    expect(opaqueFieldCalls('trace("a", route);')).toEqual([]);
+  });
+
+  it("has no traceFields call with fields the guard cannot read", () => {
+    const opaque: string[] = [];
+    for (const f of sources(appSrc)) {
+      if (f.endsWith("debugTrace.ts")) continue;
+      opaque.push(...opaqueFieldCalls(fs.readFileSync(f, "utf8")));
+    }
+    expect(opaque).toEqual([]);
   });
 
   it("finds the only console call in debugTrace.ts", () => {
