@@ -34,6 +34,7 @@ import {
   isUrlUnderItemVideos,
   TOO_LARGE_CAUSE,
 } from "@stationbreak/jellyfin";
+import { traceWarmMemory } from "./memoryTrace";
 import {
   cacheKeyOf,
   MAX_MASTER_BYTES,
@@ -690,6 +691,9 @@ export class ServerPlaybackSource implements PlaybackSource {
         entry.bytes.set(cacheKeyOf(url), answer.value);
         // Debug builds only: a piece was kept (a fixed word and its size in whole bytes).
         trace("feed:warm", "kept", answer.value.byteLength);
+        if (__DEV__) {
+          traceWarmMemory("keep", this.keptBytes(), this.prepared.length);
+        }
         return answer.value;
       };
       const master = await keep(plan.playlistUrl, MAX_MASTER_BYTES);
@@ -723,12 +727,26 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
+  /** The bytes the warm-up holds in all: every prepared target's kept bytes. */
+  private keptBytes(): number {
+    let total = 0;
+    for (const p of this.prepared) {
+      for (const piece of p.bytes.values()) total += piece.byteLength;
+    }
+    return total;
+  }
+
   /** Drops the prepared targets `which` picks: their timers end and their PlaySessions are stopped. */
   private dropPrepared(
     which: (p: Prepared) => boolean,
     why: "drop" | "expiry" = "drop",
   ): void {
     const dropped = this.prepared.filter(which);
+    // Debug builds only: what the warm-up holds, every target about to be dropped included, counted once BEFORE the list is cut (only when a
+    // dropped target held some). The sums are not evaluated outside a debug build.
+    if (__DEV__ && dropped.some((p) => p.bytes.size > 0)) {
+      traceWarmMemory("drop", this.keptBytes(), this.prepared.length);
+    }
     this.prepared = this.prepared.filter((p) => !which(p));
     for (const p of dropped) this.stopPrepared(p, why);
   }
@@ -772,6 +790,10 @@ export class ServerPlaybackSource implements PlaybackSource {
       clearTimeout(hit.timer);
       // Used: the stream's fetch gets the bytes already kept; what the warm-up still has in flight is cut.
       hit.taken = true;
+      // Debug builds only: what the warm-up holds as a tune takes this target (its bytes go to the stream's fetch; only a target that held some).
+      if (__DEV__ && hit.bytes.size > 0) {
+        traceWarmMemory("take", this.keptBytes(), this.prepared.length);
+      }
       // Debug builds only: a tune took the target and ends its warm requests in flight.
       if (hit.flying > 0) trace("warm:abort", "take", hit.flying);
       hit.abort.abort();

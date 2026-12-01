@@ -1290,6 +1290,8 @@ describe("the route ladder (one computed route for the request, the URL and the 
         true,
       );
       expect(limits[limits.length - 1]).toBeLessThanOrEqual(1000);
+      // Released at the end: the target's lifetime timer must not fire after the run.
+      capped.release();
     });
 
     it("is silent: a failing or throwing fetch, or a playlist that is not one, keeps nothing and signs nobody out", async () => {
@@ -1568,6 +1570,118 @@ describe("the route ladder (one computed route for the request, the URL and the 
           });
         return { lines, restore: () => spy.mockRestore() };
       };
+      const total =
+        text(MASTER_TEXT).byteLength +
+        text(MEDIA_TEXT).byteLength +
+        INIT.byteLength +
+        SEG.byteLength;
+
+      it("says the bytes kept in all at each keep, and the targets", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+        } finally {
+          restore();
+        }
+        const keeps = lines.filter((l) => l.includes("warm:mem kind=keep"));
+        expect(keeps).toHaveLength(4);
+        expect(keeps[0]).toBe(
+          `[sb-debug] warm:mem kind=keep n=${text(MASTER_TEXT).byteLength}`,
+        );
+        expect(keeps[3]).toBe(`[sb-debug] warm:mem kind=keep n=${total}`);
+        expect(lines).toContain("[sb-debug] warm:targets kind=keep n=1");
+      });
+
+      it("says the bytes held at a drop, before they are cleared, and at a take", async () => {
+        const dropped = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+          await source.describe(ITEM, 0);
+        } finally {
+          dropped.restore();
+        }
+        expect(dropped.lines).toContain(
+          `[sb-debug] warm:mem kind=drop n=${total}`,
+        );
+        expect(dropped.lines).toContain(
+          "[sb-debug] warm:targets kind=drop n=1",
+        );
+        const taken = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          await flush();
+          await flush();
+          await source.describe(NEXT, 0);
+        } finally {
+          taken.restore();
+        }
+        expect(taken.lines).toContain(
+          `[sb-debug] warm:mem kind=take n=${total}`,
+        );
+      });
+
+      it("a drop of two targets in one call says the targets and the bytes of both, once (not the half-filtered list per target)", async () => {
+        const { lines, restore } = spyLines();
+        let one = 0;
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          source.prepare("cccccccccccccccccccccccccccccccc", 60_000, true);
+          for (let i = 0; i < 20; i++) await flush();
+          one = lines.filter((l) => l.includes("warm:mem kind=keep")).length;
+          source.release();
+        } finally {
+          restore();
+        }
+        // Two targets, each with its four pieces kept.
+        expect(one).toBe(8);
+        const drops = lines.filter((l) => l.includes("warm:mem kind=drop"));
+        expect(drops).toEqual([`[sb-debug] warm:mem kind=drop n=${total * 2}`]);
+        expect(lines).toContain("[sb-debug] warm:targets kind=drop n=2");
+      });
+
+      it("does not do the accounting at all outside a debug build (the sums are not evaluated before the gate)", async () => {
+        const g = globalThis as unknown as { __DEV__: boolean };
+        const was = g.__DEV__;
+        const spy = jest.spyOn(
+          ServerPlaybackSource.prototype as unknown as {
+            keptBytes: () => number;
+          },
+          "keptBytes",
+        );
+        g.__DEV__ = false;
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000, true);
+          for (let i = 0; i < 20; i++) await flush();
+          await source.describe(ITEM, 0);
+          expect(spy).not.toHaveBeenCalled();
+        } finally {
+          g.__DEV__ = was;
+          spy.mockRestore();
+        }
+      });
+
+      it("says nothing of memory when no warm-up ran (no flag)", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig();
+          source.prepare(NEXT, 60_000);
+          await flush();
+          await flush();
+          await source.describe(ITEM, 0);
+        } finally {
+          restore();
+        }
+        expect(lines.some((l) => l.includes("warm:mem"))).toBe(false);
+      });
 
       it("the lifetime timer's abort has its own word (expiry), not the drop's", async () => {
         const { lines, restore } = spyLines();
@@ -3245,6 +3359,7 @@ describe("with the real client", () => {
         expect(bytes.length).toBeGreaterThan(0);
         for (const u of bytes)
           expect(u.startsWith(`${ORIGIN}/Videos/${ITEM}/`)).toBe(true);
+        source.release();
       },
     );
   });
