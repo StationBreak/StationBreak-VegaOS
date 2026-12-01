@@ -267,6 +267,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // equals `tuneToken`.
   const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The tune whose first picture's drift was traced (`play:drift`), so a resume or a later `playing` does not trace it again.
+  const driftTraced = useRef(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // What shows the banner of a programme that started on its own, once its picture plays (every tune resets it).
   const bannerAtPlay = useRef<(() => void) | null>(null);
@@ -401,7 +403,27 @@ export function LiveScreen(props: LiveScreenProps) {
         // its first picture (#87).
         if (playerToken.current === tuneToken.current) {
           // The ledger starts from where the player really is at this picture (#208); it stays in the ledger.
-          reporting.current?.playing(controller.current?.positionMs() ?? null);
+          const at = controller.current?.positionMs() ?? null;
+          reporting.current?.playing(at);
+          // Debug builds only: how far the tune's first picture is from the schedule, in whole seconds (the tune's own describe, settle and
+          // load time shows here: the picture lands on the offset asked at the tune, not on the clock at the picture).
+          // Not after a seek (the viewer's own step, not tune latency): `pendingSeek` is still set here, it is cleared just below.
+          if (
+            at !== null &&
+            pendingSeek.current === null &&
+            driftTraced.current !== tuneToken.current
+          ) {
+            driftTraced.current = tuneToken.current;
+            const drift = transport.current?.driftMs(Date.now(), at);
+            if (drift !== undefined && Number.isFinite(drift)) {
+              const seconds = Math.round(Math.abs(drift) / 1000);
+              trace(
+                "play:drift",
+                seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
+                seconds,
+              );
+            }
+          }
         }
         // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
         // a pause is over, as the new player plays whatever the transport believes, and watched time runs on from the
@@ -825,6 +847,18 @@ export function LiveScreen(props: LiveScreenProps) {
       }
 
       const wait = msUntilBlockEnd(air, nowTune);
+      if (air.kind !== "offAir" && wait !== null) {
+        // Debug builds only: the block this tune plays and when its timer is armed, in whole seconds: the second of the minute it starts
+        // and ends at (blocks need not start on a minute; the guide shows minutes), its length, and the wait until the timer.
+        trace("tune:block", "start", Math.floor(air.blockStartMs / 1000) % 60);
+        trace("tune:block", "end", Math.floor(air.blockEndMs / 1000) % 60);
+        trace(
+          "tune:block",
+          "length",
+          Math.round((air.blockEndMs - air.blockStartMs) / 1000),
+        );
+        trace("tune:block", "wait", Math.round(wait / 1000));
+      }
       if (wait !== null) {
         blockTimer.current = setTimeout(() => {
           const now = Date.now();

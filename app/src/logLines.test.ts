@@ -141,6 +141,16 @@ const REVIEWED: Record<string, string> = {
     "fixed words",
   '"tune:skipped", "background"': "fixed words",
   '"tune:same", undefined, number': "a channel number the app assigns",
+  '"tune:block", "start", Math.floor(air.blockStartMs / 1000) % 60':
+    "a fixed word and a second of the minute (0 to 59)",
+  '"tune:block", "end", Math.floor(air.blockEndMs / 1000) % 60':
+    "a fixed word and a second of the minute (0 to 59)",
+  '"tune:block", "length", Math.round((air.blockEndMs - air.blockStartMs) / 1000)':
+    "a fixed word and a whole number of seconds",
+  '"play:drift", seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead", seconds':
+    "a fixed word (ontime, behind or ahead) and a whole number of seconds",
+  '"tune:block", "wait", Math.round(wait / 1000)':
+    "a fixed word and a whole number of seconds",
   '"tune:retry"': "a fixed word",
   '"block:end", behind ? "behind" : "go", Math.max(0, Math.round((now - (nowTune + wait)) / 1000))':
     "a fixed word (go or behind) and a whole number of seconds",
