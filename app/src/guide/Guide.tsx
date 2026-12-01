@@ -30,7 +30,11 @@ import {
   detailsOf,
   formatClock,
   GUIDE_CLOCK,
+  GUIDE_PANEL_WORDING,
   GUIDE_PLAYING_MARKER,
+  wordsOf,
+  type GuideWords,
+  type PanelWording,
   keyOf,
 } from "./guideDetails";
 import {
@@ -93,6 +97,8 @@ export interface GuideProps {
   readonly backLabel?: boolean;
   /** A test seam for `GUIDE_PLAYING_MARKER`: absent, the constant. */
   readonly playingMarker?: boolean;
+  /** A test seam for the panel's time wording (`GUIDE_PANEL_WORDING`, one switch each): absent fields, the constants. */
+  readonly panelWording?: Partial<PanelWording>;
   /** A test seam for `GUIDE_CLOCK`: absent, the constant. */
   readonly showClock?: boolean;
   readonly onTune: (channelNumber: number) => void;
@@ -158,12 +164,13 @@ function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;
   nowMs: number;
+  words: GuideWords;
   s: (px: number) => number;
 }) {
-  const { row, identity, nowMs, s } = props;
+  const { row, identity, nowMs, words, s } = props;
   const tagLine = identity === null ? null : tagLineOf(identity);
   const tags = identity === null ? [] : channelTagsOf(identity);
-  const line = onNowNextLine(row.cells, nowMs);
+  const line = onNowNextLine(row.cells, nowMs, formatClock, words);
   const showNext =
     line !== null &&
     line.next !== null &&
@@ -241,8 +248,9 @@ function CellView(props: {
   viewportStartMs: number;
   spanMs: number;
   layout: Layout;
+  wording: PanelWording;
 }) {
-  const { cell, focused, viewportStartMs, spanMs, layout } = props;
+  const { cell, focused, viewportStartMs, spanMs, layout, wording } = props;
   const { s, gridWidth, rowHeight } = layout;
   const from = Math.max(cell.startMs, viewportStartMs);
   const to = Math.min(cell.endMs, viewportStartMs + spanMs);
@@ -252,10 +260,13 @@ function CellView(props: {
   const label = compact
     ? ""
     : cell.kind === "slate"
-      ? `Off air until ${formatClock(cell.endMs)}`
+      ? // The Fire draws a slate on the grid as the "OFF THE AIR" plate and says when it ends in the panel (`CellLabels.kt`).
+        wording.offTheAirWord
+        ? wordsOf(wording).offAir.toUpperCase()
+        : `Off air until ${formatClock(cell.endMs)}`
       : cell.kind === "break"
         ? STATION_BREAK.toUpperCase()
-        : (cell.title ?? "Unavailable");
+        : (cell.title ?? wordsOf(wording).removed);
   // An arrow where the cell carries on past the edge of what is shown, so it is not mistaken for a short cell.
   const before = cell.startMs < viewportStartMs ? "◀ " : "";
   const after = cell.endMs > viewportStartMs + spanMs ? " ▶" : "";
@@ -456,6 +467,12 @@ export function Guide(props: GuideProps) {
   const backLabel: BackLabel = backLabels
     ? backLabelOf(model, state, ctx)
     : "Close";
+  // The panel's time wording and the slate and removed words, one source for the panel, the grid and the channel box.
+  const wording = useMemo(
+    () => ({ ...GUIDE_PANEL_WORDING, ...props.panelWording }),
+    [props.panelWording],
+  );
+  const words = wordsOf(wording);
   const focus = state.focus;
   const focusedRow = focus === null ? undefined : model.rows[focus.row];
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
@@ -467,6 +484,7 @@ export function Guide(props: GuideProps) {
           nowMs,
           (props.playingMarker ?? GUIDE_PLAYING_MARKER) &&
             props.currentChannel === focusedRow.channelNumber,
+          wording,
         )
       : null;
 
@@ -548,6 +566,7 @@ export function Guide(props: GuideProps) {
               row={focusedRow}
               identity={identities.get(focusedRow.channelId) ?? null}
               nowMs={nowMs}
+              words={words}
               s={s}
             />
           ) : details === null ? (
@@ -588,7 +607,7 @@ export function Guide(props: GuideProps) {
                 {details.channel}
               </Text>
               <Text style={{ fontSize: s(36), color: COLOURS.text }}>
-                {details.time} · {details.status}
+                {details.line}
               </Text>
               {details.meta !== null && (
                 <Text style={{ fontSize: s(32), color: COLOURS.dim }}>
@@ -707,6 +726,7 @@ export function Guide(props: GuideProps) {
                         viewportStartMs={state.viewportStartMs}
                         spanMs={spanMs}
                         layout={layout}
+                        wording={wording}
                       />
                     ))}
                 </View>

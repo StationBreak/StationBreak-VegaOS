@@ -65,6 +65,9 @@ function minutes(ms: number): number {
   return Math.max(1, Math.round(ms / 60_000));
 }
 
+/** The status word of a programme that is over (`statusOf`'s; `detailsOf` drops it with `noEndedStatus`). */
+export const ENDED = "Ended";
+
 /** "Now", "Starts in 25 min" (or "1 h 5 min"), or "Ended". */
 export function statusOf(cell: GuideCell, nowMs: number): string {
   if (cell.startMs <= nowMs && nowMs < cell.endMs) {
@@ -76,7 +79,7 @@ export function statusOf(cell: GuideCell, nowMs: number): string {
       ? `Starts in ${m} min`
       : `Starts in ${Math.floor(m / 60)} h ${m % 60} min`;
   }
-  return "Ended";
+  return ENDED;
 }
 
 export interface CellDetails {
@@ -85,7 +88,13 @@ export interface CellDetails {
   readonly episode: string | null;
   readonly channel: string;
   readonly time: string;
+  /**
+   * "Now", "Starts in N min" or "Ended"; the EMPTY string means no status text (a programme that is over, with `noEndedStatus`): `line` is
+   * the one the screen draws and has no separator then.
+   */
   readonly status: string;
+  /** The time line the panel draws: the slot, then " · " and the status when there is one. */
+  readonly line: string;
   /** Year and runtime, when known. */
   readonly meta: string | null;
   readonly onAir: boolean;
@@ -116,15 +125,103 @@ export const GUIDE_PLAYING_MARKER = true;
 /** The word the channel line adds for the playing channel (the Fire's `guide_playing`). */
 const PLAYING_WORD = "Playing";
 
+/**
+ * The details panel's time wording, one switch each, `false` restoring the earlier text exactly (94c4c413, the Fire):
+ * - `slotLikeFire`: a slot reads "8:00 – 8:30 PM" (the meridiem once when both ends are in the same half of the day, an en dash, the weekday
+ *   in front when it starts on another day than today) as `ProgramText.slotOn` writes it (core/ui ProgramText.kt:64-101); before it was
+ *   "8:00 PM - 8:30 PM".
+ * - `noEndedStatus`: a programme that is over shows no status text, as `GuidePanel.kt`'s `LaterTimes` shows none (`else -> null`, :384); before it
+ *   said "Ended".
+ * - `removedWord`: a programme that left the library is "Removed" (`GuideText.kt` `cellTitle`, string `guide_unavailable`); before, "Unavailable".
+ * - `offTheAirWord`: a slate is "Off the air until 8:30 PM" (string `program_off_air_until`); before, "Off air until 8:30 PM".
+ */
+export interface PanelWording {
+  readonly slotLikeFire: boolean;
+  readonly noEndedStatus: boolean;
+  readonly removedWord: boolean;
+  readonly offTheAirWord: boolean;
+}
+
+export const GUIDE_PANEL_WORDING: PanelWording = {
+  slotLikeFire: true,
+  noEndedStatus: true,
+  removedWord: true,
+  offTheAirWord: true,
+};
+
+/** The words the slate and a removed programme are called, in the panel, on the grid and in the channel box: ONE source, so they cannot drift. */
+export interface GuideWords {
+  readonly offAir: string;
+  readonly removed: string;
+}
+
+/** The Fire's words ("Off the air", `guide_off_air`; "Removed", `guide_unavailable`) or, per switch, the earlier ones ("Off air", "Unavailable"). */
+export function wordsOf(wording: PanelWording): GuideWords {
+  return {
+    offAir: wording.offTheAirWord ? "Off the air" : "Off air",
+    removed: wording.removedWord ? "Removed" : "Unavailable",
+  };
+}
+
+const SHORT_WEEKDAYS = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+] as const;
+
+const meridiem = (ms: number): string =>
+  new Date(ms).getHours() < 12 ? "AM" : "PM";
+
+/** "8:30" for the minutes of a 12-hour clock, with no meridiem. */
+function plainClock(ms: number): string {
+  const d = new Date(ms);
+  const h = d.getHours();
+  return `${h % 12 === 0 ? 12 : h % 12}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * A slot as the Fire writes it (`ProgramText.slotOn`): "8:00 – 8:30 PM", "11:30 AM – 12:00 PM" when the ends are in different halves of the
+ * day, with the weekday in front ("Tue 1:00 – 1:30 AM") when it starts on another day than `todayMs`. Always 12-hour here, as `formatClock`
+ * is (the Fire follows the device's 24-hour setting: gap B3, held).
+ */
+export function slotOf(
+  startMs: number,
+  endMs: number,
+  todayMs?: number,
+): string {
+  const sameHalf = meridiem(startMs) === meridiem(endMs);
+  const first = sameHalf ? plainClock(startMs) : formatClock(startMs);
+  const slot = `${first} – ${formatClock(endMs)}`;
+  // No day to compare to (the Fire's banner slot, `ProgramText.slot`): no weekday.
+  if (todayMs === undefined) return slot;
+  const start = new Date(startMs);
+  const today = new Date(todayMs);
+  const sameDay =
+    start.getFullYear() === today.getFullYear() &&
+    start.getMonth() === today.getMonth() &&
+    start.getDate() === today.getDate();
+  return sameDay ? slot : `${SHORT_WEEKDAYS[start.getDay()]} ${slot}`;
+}
+
 export function detailsOf(
   row: GuideRow,
   cell: GuideCell,
   nowMs: number,
   playing = false,
+  wording: PanelWording = GUIDE_PANEL_WORDING,
 ): CellDetails {
   const channel = `${row.channelNumber}  ${row.channelName}${playing ? ` · ${PLAYING_WORD}` : ""}`;
-  const time = formatRange(cell.startMs, cell.endMs);
-  const status = statusOf(cell, nowMs);
+  const time = wording.slotLikeFire
+    ? slotOf(cell.startMs, cell.endMs, nowMs)
+    : formatRange(cell.startMs, cell.endMs);
+  const said = statusOf(cell, nowMs);
+  const status = wording.noEndedStatus && said === ENDED ? "" : said;
+  const line = status === "" ? time : `${time} · ${status}`;
+  const words = wordsOf(wording);
   const onAir = status === "Now";
   if (cell.kind === "break") {
     // The reference's panel: the title "Station break", the meta line what is up next (upNextLine).
@@ -134,17 +231,19 @@ export function detailsOf(
       channel,
       time,
       status,
+      line,
       meta: upNextLine(cell),
       onAir,
     };
   }
   if (cell.kind === "slate") {
     return {
-      title: `Off air until ${formatClock(cell.endMs)}`,
+      title: `${words.offAir} until ${formatClock(cell.endMs)}`,
       episode: null,
       channel,
       time,
       status,
+      line,
       meta: null,
       onAir,
     };
@@ -152,11 +251,12 @@ export function detailsOf(
   const info = cell.info;
   if (info === null) {
     return {
-      title: "Unavailable",
+      title: words.removed,
       episode: null,
       channel,
       time,
       status,
+      line,
       meta: null,
       onAir,
     };
@@ -176,6 +276,7 @@ export function detailsOf(
     channel,
     time,
     status,
+    line,
     meta: parts.length === 0 ? null : parts.join("  ·  "),
     onAir,
   };

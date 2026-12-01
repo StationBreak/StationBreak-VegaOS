@@ -46,16 +46,25 @@ describe("minutesLeft: more edges", () => {
   });
 });
 
+// The Fire's banner writes its slot with `ProgramText.slot` (CableBanner.kt:260-262), which is the panel's slot without the weekday.
 describe("bannerMeta", () => {
-  it("is the slot and the minutes left", () => {
-    expect(bannerMeta(T, T + 30 * MIN, T + 8 * MIN)).toBe(
-      `${formatRange(T, T + 30 * MIN)} · 22 min left`,
+  const local = (h: number, m: number) => new Date(2026, 6, 6, h, m).getTime();
+
+  it("is the Fire's slot, no weekday, and the minutes left", () => {
+    expect(bannerMeta(local(20, 0), local(20, 30), local(20, 8))).toBe(
+      "8:00 – 8:30 PM · 22 min left",
     );
   });
 
   it("says 1 min left in the last minute", () => {
-    expect(bannerMeta(T, T + 30 * MIN, T + 30 * MIN - 5_000)).toBe(
-      `${formatRange(T, T + 30 * MIN)} · 1 min left`,
+    expect(bannerMeta(local(20, 0), local(20, 30), local(20, 30) - 5_000)).toBe(
+      "8:00 – 8:30 PM · 1 min left",
+    );
+  });
+
+  it("with the slot switch off it is the guide's earlier form (both meridiems, a hyphen)", () => {
+    expect(bannerMeta(local(20, 0), local(20, 30), local(20, 8), false)).toBe(
+      `${formatRange(local(20, 0), local(20, 30))} · 22 min left`,
     );
   });
 });

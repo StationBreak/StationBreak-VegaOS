@@ -6,8 +6,13 @@ import {
 import {
   dayTimeText,
   detailsOf,
+  ENDED,
+  slotOf,
+  wordsOf,
+  type PanelWording,
   episodeLine,
   formatClock,
+  formatRange,
   keyOf,
   statusOf,
   upNextLine,
@@ -29,6 +34,166 @@ const row = m.rows[0];
 const now = T0 + 10 * MIN;
 
 // The guide's clock, as the Fire writes it (ProgramText.dayTime: the weekday and the wall-clock time, upper-cased: "MON 8:12 PM").
+// The details panel's time wording as the Fire writes it (94c4c413): `ProgramText.slotOn` (core/ui ProgramText.kt:64-101), `GuidePanel.kt`'s
+// `LaterTimes` (a past programme has no status text, :384), `GuideText.kt` `cellTitle` ("Off the air until %1$s" and "Removed", strings
+// `program_off_air_until`, `guide_unavailable`).
+describe("slotOf (the Fire's ProgramText.slotOn)", () => {
+  const at = (day: number, h: number, min: number) =>
+    new Date(2026, 6, day, h, min).getTime();
+  const today = at(6, 12, 0);
+
+  it("writes the meridiem once when both ends are in the same half of the day, with an en dash", () => {
+    expect(slotOf(at(6, 20, 0), at(6, 20, 30), today)).toBe("8:00 – 8:30 PM");
+    expect(slotOf(at(6, 9, 0), at(6, 9, 30), today)).toBe("9:00 – 9:30 AM");
+  });
+
+  it("writes both when the slot crosses noon, and reads 12 at midnight", () => {
+    expect(slotOf(at(6, 11, 30), at(6, 12, 0), today)).toBe(
+      "11:30 AM – 12:00 PM",
+    );
+    expect(slotOf(at(6, 23, 30), at(7, 0, 0), today)).toBe(
+      "11:30 PM – 12:00 AM",
+    );
+  });
+
+  it("puts the weekday in front when the programme starts on another day than today", () => {
+    expect(slotOf(at(7, 1, 0), at(7, 1, 30), today)).toBe("Tue 1:00 – 1:30 AM");
+    expect(slotOf(at(5, 20, 0), at(5, 20, 30), today)).toBe(
+      "Sun 8:00 – 8:30 PM",
+    );
+  });
+});
+
+describe("slotOf: more edges", () => {
+  const at = (day: number, h: number, min: number) =>
+    new Date(2026, 6, day, h, min).getTime();
+  const today = at(6, 12, 0);
+
+  it("12:00 AM to 12:30 AM and 12:00 PM to 12:30 PM write the meridiem once", () => {
+    expect(slotOf(at(6, 0, 0), at(6, 0, 30), today)).toBe("12:00 – 12:30 AM");
+    expect(slotOf(at(6, 12, 0), at(6, 12, 30), today)).toBe("12:00 – 12:30 PM");
+  });
+
+  it("a zero-length slot, an end before the start and a slot of more than a day are written, never thrown", () => {
+    expect(slotOf(at(6, 20, 0), at(6, 20, 0), today)).toBe("8:00 – 8:00 PM");
+    expect(slotOf(at(6, 20, 30), at(6, 20, 0), today)).toBe("8:30 – 8:00 PM");
+    expect(slotOf(at(6, 20, 0), at(7, 21, 0), today)).toBe("8:00 – 9:00 PM");
+  });
+
+  it("without a day to compare to there is no weekday (the Fire's banner slot, ProgramText.slot)", () => {
+    expect(slotOf(at(7, 1, 0), at(7, 1, 30))).toBe("1:00 – 1:30 AM");
+  });
+
+  it("a day with a clock change reads the local hours as they are (a local-time pair across the usual change dates)", () => {
+    for (const [month, day] of [
+      [2, 8],
+      [2, 29],
+      [9, 25],
+      [10, 1],
+      [10, 4],
+    ]) {
+      const start = new Date(2026, month, day, 1, 30).getTime();
+      const end = new Date(2026, month, day, 3, 30).getTime();
+      expect(slotOf(start, end, start)).toBe("1:30 – 3:30 AM");
+    }
+  });
+});
+
+describe("the panel's wording, independence both ways", () => {
+  const later = T0 + 40 * MIN;
+  it("the slot off with Ended off: the old slot and no status", () => {
+    const w: PanelWording = {
+      slotLikeFire: false,
+      noEndedStatus: true,
+      removedWord: true,
+      offTheAirWord: true,
+    };
+    const d = detailsOf(row, ep, later, false, w);
+    expect(d.time).toBe(formatRange(ep.startMs, ep.endMs));
+    expect(d.status).toBe("");
+  });
+
+  it("Ended kept with the slot on: the Fire's slot and Ended", () => {
+    const w: PanelWording = {
+      slotLikeFire: true,
+      noEndedStatus: false,
+      removedWord: true,
+      offTheAirWord: true,
+    };
+    const d = detailsOf(row, ep, later, false, w);
+    expect(d.time).toBe(slotOf(ep.startMs, ep.endMs, later));
+    expect(d.status).toBe(ENDED);
+    expect(d.line).toBe(`${d.time} · Ended`);
+  });
+
+  it("the time line has no dangling separator when there is no status", () => {
+    expect(detailsOf(row, ep, later).line).toBe(detailsOf(row, ep, later).time);
+  });
+});
+
+describe("wordsOf: the one source of the slate and removed words", () => {
+  it("is the Fire's words, and the earlier ones per switch", () => {
+    const all = {
+      slotLikeFire: true,
+      noEndedStatus: true,
+      removedWord: true,
+      offTheAirWord: true,
+    };
+    expect(wordsOf(all)).toEqual({ offAir: "Off the air", removed: "Removed" });
+    expect(
+      wordsOf({ ...all, removedWord: false, offTheAirWord: false }),
+    ).toEqual({ offAir: "Off air", removed: "Unavailable" });
+  });
+});
+
+describe("the panel's wording, each with its switch", () => {
+  const OLD: PanelWording = {
+    slotLikeFire: false,
+    noEndedStatus: false,
+    removedWord: false,
+    offTheAirWord: false,
+  };
+
+  it("a programme's time line is the Fire's slot", () => {
+    const d = detailsOf(row, ep, now);
+    expect(d.time).toBe(slotOf(ep.startMs, ep.endMs, now));
+    expect(detailsOf(row, ep, now, false, OLD).time).toBe(
+      formatRange(ep.startMs, ep.endMs),
+    );
+  });
+
+  it("a past programme has no status text (Fire shows none), with the switch off it says Ended", () => {
+    const later = T0 + 40 * MIN; // ep (0-30) is over, movie (30-90) is on
+    expect(detailsOf(row, ep, later).status).toBe("");
+    expect(detailsOf(row, ep, later).onAir).toBe(false);
+    expect(detailsOf(row, ep, later, false, OLD).status).toBe("Ended");
+    // The others keep their words.
+    expect(detailsOf(row, movie, later).status).toBe("Now");
+    expect(detailsOf(row, movie, now).status).toBe("Starts in 20 min");
+  });
+
+  it("a slate says Off the air until, as the Fire does; the switch off says Off air until", () => {
+    const at = formatClock(slate.endMs);
+    expect(detailsOf(row, slate, now).title).toBe(`Off the air until ${at}`);
+    expect(detailsOf(row, slate, now, false, OLD).title).toBe(
+      `Off air until ${at}`,
+    );
+  });
+
+  it("a programme that left the library says Removed, as the Fire does; the switch off says Unavailable", () => {
+    expect(detailsOf(row, gone, now).title).toBe("Removed");
+    expect(detailsOf(row, gone, now, false, OLD).title).toBe("Unavailable");
+  });
+
+  it("each switch is its own: turning one off leaves the others on", () => {
+    const some = { ...OLD, removedWord: true };
+    expect(detailsOf(row, gone, now, false, some).title).toBe("Removed");
+    expect(detailsOf(row, slate, now, false, some).title).toBe(
+      `Off air until ${formatClock(slate.endMs)}`,
+    );
+  });
+});
+
 describe("dayTimeText", () => {
   it("is the weekday and the time, in capitals", () => {
     // 6 July 2026 is a Monday.
@@ -185,9 +350,9 @@ describe("detailsOf", () => {
 
   it("labels a slate by when it ends and an unavailable cell plainly", () => {
     expect(detailsOf(row, slate, now).title).toBe(
-      `Off air until ${formatClock(slate.endMs)}`,
+      `Off the air until ${formatClock(slate.endMs)}`,
     );
-    expect(detailsOf(row, gone, now).title).toBe("Unavailable");
+    expect(detailsOf(row, gone, now).title).toBe("Removed");
   });
 
   it("counts hours and says Ended", () => {
