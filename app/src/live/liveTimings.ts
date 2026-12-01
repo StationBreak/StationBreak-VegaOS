@@ -40,6 +40,13 @@ export const LAST_CHANNEL_READ_MS = 400;
  */
 export const HOLD_EARLY_FLIPS = true;
 /**
+ * Whether the guide opens by itself, once, over the first channel of a first visit: when the store was read and had no last channel for
+ * this sign-in, after that channel is tuned (the Fire's `onFirstVisit`, 94c4c413: LiveChannel.kt `choose` sets `firstVisit` when nothing
+ * was saved, and the first tune calls it once, #94). Not when the read failed or timed out (nothing is known of a first visit then), nor when
+ * the viewer chose the channel. Its welcome note (the Fire's `FirstVisitNote`) is not here. `false` is the revert.
+ */
+export const FIRST_VISIT_GUIDE = true;
+/**
  * The most flips kept (mine; the Fire keeps all): a key held at the remote's repeat rate adds one press, so 20 distinct presses within
  * the 400 ms window is a stuck key or a test, and more would only spin the channel. `HOLD_EARLY_FLIPS` and this are build-time
  * constants (a revert, not runtime switches).

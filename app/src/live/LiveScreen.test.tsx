@@ -1906,7 +1906,7 @@ describe("LiveScreen", () => {
         expect(guideOpen()).toBe(false);
       });
 
-      it("once: coming back from the background does not open it again", async () => {
+      it("once: after the guide has opened, the app leaving and returning (a retune of the channel that was on) does not open it again", async () => {
         const { keeper: k } = keeper(null);
         const { pending } = await open(k);
         expect(guideOpen()).toBe(true);
@@ -1954,7 +1954,8 @@ describe("LiveScreen", () => {
 
     it("saves the channel's id and number when a channel is tuned, once for a channel, not at each block", async () => {
       const { keeper: k, writes } = keeper(null);
-      const { pending } = await open(k);
+      // Nothing saved is a first visit, which opens the guide over the picture: not what this test is about.
+      const { pending } = await open(k, { firstVisitGuide: false });
       await act(async () => pending[0].answer(TARGET));
       expect(writes).toEqual([{ id: "ch-1", number: 1 }]);
       // The block ends and the next one on the same channel is tuned: not a new channel, no new save.
