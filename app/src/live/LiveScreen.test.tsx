@@ -1298,6 +1298,41 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("the first picture of a tune says how far it is from the schedule (play:drift)", () => {
+    const drifts = () =>
+      (trace as jest.Mock).mock.calls.filter((c) => c[0] === "play:drift");
+    const playedAt = async (positionMs: number | null, afterMs: number) => {
+      (trace as jest.Mock).mockClear();
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(afterMs);
+      });
+      controller().positionMs.mockReturnValue(positionMs);
+      act(() => controller().deps.onPlaying());
+    };
+
+    it("a picture that lands where the tune asked, 8 s after the tune, is 8 s behind", async () => {
+      // The clock is at minute 10 of the block, where the fixture's item is 15 minutes in (its in-point is 5 minutes).
+      await playedAt(15 * MIN, 8_000);
+      expect(drifts()).toEqual([["play:drift", "behind", 8]]);
+    });
+
+    it("a picture ahead of the schedule says ahead", async () => {
+      await playedAt(15 * MIN + 5_000, 0);
+      expect(drifts()).toEqual([["play:drift", "ahead", 5]]);
+    });
+
+    it("only the tune's first picture is traced, and nothing when the position is unknown", async () => {
+      await playedAt(15 * MIN, 3_000);
+      act(() => controller().deps.onPlaying());
+      expect(drifts()).toHaveLength(1);
+      await playedAt(null, 3_000);
+      expect(drifts()).toHaveLength(0);
+    });
+  });
+
   describe("the block's end is traced, so a late switch can be told apart (stick run: 15-20 s after the boundary)", () => {
     const blockEnds = () =>
       (trace as jest.Mock).mock.calls.filter((c) => c[0] === "block:end");

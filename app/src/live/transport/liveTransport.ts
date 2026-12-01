@@ -68,6 +68,11 @@ export class LiveTransport {
     );
   }
 
+  /** The schedule's media position at `nowMs` minus the player's: positive when the picture runs behind the schedule, whatever the mode. */
+  driftMs(nowMs: number, playerMs: number): number {
+    return TransportMath.liveMs(this.block, nowMs) - playerMs;
+  }
+
   /** Play/Pause: pause holds the picture (the viewer is now behind); play carries on from the paused place. */
   toggle(nowMs: number, playerMs: number | null): TransportAction[] {
     const media = this.mediaAt(nowMs, playerMs);

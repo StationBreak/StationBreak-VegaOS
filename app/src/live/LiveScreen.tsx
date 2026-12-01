@@ -267,6 +267,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // equals `tuneToken`.
   const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The tune whose first picture's drift was traced (`play:drift`), so a resume or a later `playing` does not trace it again.
+  const driftTraced = useRef(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // What shows the banner of a programme that started on its own, once its picture plays (every tune resets it).
   const bannerAtPlay = useRef<(() => void) | null>(null);
@@ -401,7 +403,21 @@ export function LiveScreen(props: LiveScreenProps) {
         // its first picture (#87).
         if (playerToken.current === tuneToken.current) {
           // The ledger starts from where the player really is at this picture (#208); it stays in the ledger.
-          reporting.current?.playing(controller.current?.positionMs() ?? null);
+          const at = controller.current?.positionMs() ?? null;
+          reporting.current?.playing(at);
+          // Debug builds only: how far the tune's first picture is from the schedule, in whole seconds (the tune's own describe, settle and
+          // load time shows here: the picture lands on the offset asked at the tune, not on the clock at the picture).
+          if (at !== null && driftTraced.current !== tuneToken.current) {
+            driftTraced.current = tuneToken.current;
+            const drift = transport.current?.driftMs(Date.now(), at);
+            if (drift !== undefined) {
+              trace(
+                "play:drift",
+                drift >= 0 ? "behind" : "ahead",
+                Math.round(Math.abs(drift) / 1000),
+              );
+            }
+          }
         }
         // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
         // a pause is over, as the new player plays whatever the transport believes, and watched time runs on from the
