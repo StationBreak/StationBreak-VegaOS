@@ -4011,6 +4011,23 @@ describe("LiveScreen", () => {
       expect(mockGuideProps).not.toBeNull();
     };
 
+    // What the guide's "Playing" means: the channel tuned last, the one playing OR BEING TUNED (the Fire's `playingChannel`, LiveChannel.kt:167-168,
+    // "The channel tuned last (the one playing, or being tuned)"). So it is the tuned channel while its picture loads and while a card is up.
+    it("tells the guide the tuned channel is the playing one while its describe is still being asked", async () => {
+      const { source } = fakePlayback();
+      mount(source);
+      openGuide();
+      expect(mockGuideProps?.currentChannel).toBe(1);
+    });
+
+    it("and over a card: a channel in its slate is the playing channel", async () => {
+      jest.setSystemTime(DAY_START + 70 * MIN);
+      const { source } = fakePlayback();
+      mount(source);
+      openGuide();
+      expect(mockGuideProps?.currentChannel).toBe(1);
+    });
+
     it("opens on Back at the channel that is on, and a pick tunes it, closes the guide and settles no flip of its own", async () => {
       const { source, pending } = fakePlayback();
       mount(source);

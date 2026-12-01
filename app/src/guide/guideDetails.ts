@@ -88,7 +88,10 @@ export function upNextLine(cell: GuideCell): string {
 /**
  * Whether the panel's channel line says the channel is the one live TV is on ("3 · Name · Playing"): the Fire's `GuideText.channelLine`
  * with the `guide_playing` word (94c4c413, GuidePanel.kt:103-104,206-211: `playing = current != null && shown.channel == current`, for every
- * kind of cell). `false` is the revert: number and name only.
+ * kind of cell). "Playing" there means the channel TUNED LAST, the one playing or being tuned (`LiveChannel.kt:167-168` `playingChannel`: "The
+ * channel tuned last (the one playing, or being tuned)"), so it shows while the picture loads and over a card, as in the Fire; the Vega
+ * `currentChannel` is the same (set when a tune starts). The Fire's channel panel (`GuideChannelPanel.kt`) has no such word, so neither has the
+ * channel box here. `false` is the revert: number and name only.
  */
 export const GUIDE_PLAYING_MARKER = true;
 

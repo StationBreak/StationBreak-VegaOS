@@ -562,6 +562,7 @@ export function Guide(props: GuideProps) {
                 </Text>
               )}
               <Text
+                numberOfLines={1}
                 style={{
                   fontSize: s(36),
                   color: COLOURS.dim,
