@@ -1040,6 +1040,11 @@ describe("the route ladder (one computed route for the request, the URL and the 
   });
 
   describe("the neighbour's bytes (Level 2: playlists, init and first segment kept ahead; still no player)", () => {
+    // Every source a test makes is released at its end: a request left hanging would otherwise fire its 10 s limit after the run.
+    const made: ServerPlaybackSource[] = [];
+    afterEach(() => {
+      for (const source of made.splice(0)) source.release();
+    });
     const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
     const NEXT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const MASTER_TEXT = [
@@ -1107,6 +1112,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
         warmNeighbourBytes: true,
         ...options,
       });
+      made.push(source);
       return { source, asked, stopped, signals };
     }
     const names = (urls: string[]) =>
@@ -1550,6 +1556,102 @@ describe("the route ladder (one computed route for the request, the URL and the 
         headers: {},
       });
       expect(asked).toHaveLength(warmed + 1);
+    });
+
+    describe("the debug traces of a warm request (for reading a stick run)", () => {
+      const spyLines = () => {
+        const lines: string[] = [];
+        const spy = jest
+          .spyOn(console, "log")
+          .mockImplementation((l: unknown) => {
+            lines.push(String(l));
+          });
+        return { lines, restore: () => spy.mockRestore() };
+      };
+
+      it("the lifetime timer's abort has its own word (expiry), not the drop's", async () => {
+        const { lines, restore } = spyLines();
+        try {
+          const { source } = warmRig({}, () => new Promise(() => {}));
+          source.prepare(NEXT, 40, true);
+          await flush();
+          await flush();
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        } finally {
+          restore();
+        }
+        expect(lines).toContain("[sb-debug] warm:abort kind=expiry n=1");
+        expect(lines.some((l) => l.includes("warm:abort kind=drop"))).toBe(
+          false,
+        );
+      });
+
+      it("a failed request settles as failed, a transport timeout as timeout, and a throw as threw", async () => {
+        const run = async (answer: () => Promise<never>) => {
+          const { lines, restore } = spyLines();
+          try {
+            const { source } = warmRig({}, answer as never);
+            source.prepare(NEXT, 60_000, true);
+            await flush();
+            await flush();
+          } finally {
+            restore();
+          }
+          return lines.filter((l) => l.includes("warm:settled"));
+        };
+        const failed = await run(
+          () =>
+            Promise.resolve(
+              failure({ kind: "ServerError", causes: [] } as MediaServerError),
+            ) as never,
+        );
+        expect(failed[0]).toMatch(/warm:settled kind=failed n=\d+$/);
+        const timedOut = await run(
+          () =>
+            Promise.resolve(
+              failure({ kind: "Timeout", causes: [] } as MediaServerError),
+            ) as never,
+        );
+        expect(timedOut[0]).toMatch(/warm:settled kind=timeout n=\d+$/);
+        const threw = await run(() => Promise.reject(new Error("synthetic")));
+        expect(threw[0]).toMatch(/warm:settled kind=threw n=\d+$/);
+      });
+    });
+
+    describe("a warm request is also cut at the look-ahead's own limit, and at a direct sign-in change it runs only to the lifetime", () => {
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it("a warm request still in flight when the 10 s limit fires has its signal aborted", async () => {
+        jest.useFakeTimers();
+        const { source, signals } = warmRig({}, () => new Promise(() => {}));
+        source.prepare(NEXT, 60_000, true);
+        await jest.advanceTimersByTimeAsync(50);
+        expect(signals).toHaveLength(1);
+        expect(signals[0]?.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(PREPARE_LIMIT_MS + 10);
+        expect(signals[0]?.aborted).toBe(true);
+      });
+
+      it("after a direct sign-in change (no release, no tune) the old request is cut by the target's lifetime, not left running", async () => {
+        jest.useFakeTimers();
+        let held: Session = SESSION;
+        const { source, signals } = warmRig(
+          {},
+          () => new Promise(() => {}),
+          undefined,
+          () => held,
+        );
+        source.prepare(NEXT, 20_000, true);
+        await jest.advanceTimersByTimeAsync(50);
+        held = sessionOf();
+        await jest.advanceTimersByTimeAsync(5_000);
+        // Nothing dropped it yet: a request already sent runs on (the next one is never made).
+        expect(signals[0]?.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(20_000);
+        expect(signals[0]?.aborted).toBe(true);
+      });
     });
 
     it("the switch (warmNeighbourBytes false) fetches nothing", async () => {
@@ -3338,6 +3440,10 @@ describe("a warm request in flight is cut at the drop, through the app's real tr
     StartupWizardCompleted: true,
   });
   const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const made: ServerPlaybackSource[] = [];
+  afterEach(() => {
+    for (const source of made.splice(0)) source.release();
+  });
 
   function rig() {
     const hanging: { url: string; signal: AbortSignal | undefined }[] = [];
@@ -3391,6 +3497,7 @@ describe("a warm request in flight is cut at the drop, through the app's real tr
     const source = new ServerPlaybackSource(media, () => SESSION, {
       warmNeighbourBytes: true,
     });
+    made.push(source);
     return { source, hanging, all };
   }
   const warmRequest = async (

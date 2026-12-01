@@ -312,6 +312,8 @@ interface Programme extends PlayingProgramme {
 /** One look-ahead request in flight: `live` is false once it was given up. */
 interface Ask {
   live: boolean;
+  /** Cuts the byte warm-up's requests in flight, once the look-ahead has a target; the look-ahead's own limit calls it. */
+  stopWarm?: () => void;
 }
 
 /** A target described ahead: the answer and what it is for, never a session. */
@@ -483,7 +485,11 @@ export class ServerPlaybackSource implements PlaybackSource {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<void>((resolve) => {
       timer = setTimeout(() => {
+        // Only an ask still live: one already ended (a tune, a release) has had its warm requests cut by that.
+        const wasLive = ask.live;
         ask.live = false;
+        // A warm request still in flight is cut here too (the target itself stays until its lifetime or a tune).
+        if (wasLive) ask.stopWarm?.();
         resolve();
       }, PREPARE_LIMIT_MS);
     });
@@ -585,10 +591,15 @@ export class ServerPlaybackSource implements PlaybackSource {
       ask,
       until: this.now() + lifetimeMs,
       timer: setTimeout(() => {
-        this.dropPrepared((p) => p === entry);
+        this.dropPrepared((p) => p === entry, "expiry");
       }, lifetimeMs),
     };
     this.prepared.push(entry);
+    ask.stopWarm = () => {
+      // Debug builds only: the look-ahead's limit cuts the warm requests in flight (how many, a whole number).
+      if (entry.flying > 0) trace("warm:abort", "limit", entry.flying);
+      entry.abort.abort();
+    };
     if (
       warmBytes &&
       (this.options.warmNeighbourBytes ?? WARM_NEIGHBOUR_BYTES)
@@ -645,14 +656,24 @@ export class ServerPlaybackSource implements PlaybackSource {
             maxBytes: Math.min(maxBytes, left),
             signal: entry.abort.signal,
           });
+        } catch (e) {
+          // Debug builds only: the call threw (the outer handler keeps what was fetched and ends the warm-up, as before).
+          trace("warm:settled", "threw", Math.round(this.now() - sentAt));
+          throw e;
         } finally {
           entry.flying--;
         }
-        // Debug builds only: how a warm request ended (a fixed word: aborted by the drop, or done) and how long it took in whole ms, to
-        // show on the stick whether an abort made it end at once.
+        // Debug builds only: how a warm request ended and how long it took in whole ms, to show on the stick whether an abort made it end at
+        // once. A fixed word: aborted (our signal had fired), done, timeout (the transport's own) or failed (any other failure).
         trace(
           "warm:settled",
-          entry.abort.signal.aborted ? "aborted" : "done",
+          entry.abort.signal.aborted
+            ? "aborted"
+            : answer.kind === "ok"
+              ? "done"
+              : answer.error.kind === "Timeout"
+                ? "timeout"
+                : "failed",
           Math.round(this.now() - sentAt),
         );
         if (!wanted()) {
@@ -703,16 +724,19 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   /** Drops the prepared targets `which` picks: their timers end and their PlaySessions are stopped. */
-  private dropPrepared(which: (p: Prepared) => boolean): void {
+  private dropPrepared(
+    which: (p: Prepared) => boolean,
+    why: "drop" | "expiry" = "drop",
+  ): void {
     const dropped = this.prepared.filter(which);
     this.prepared = this.prepared.filter((p) => !which(p));
-    for (const p of dropped) this.stopPrepared(p);
+    for (const p of dropped) this.stopPrepared(p, why);
   }
 
-  private stopPrepared(p: Prepared): void {
+  private stopPrepared(p: Prepared, why: "drop" | "expiry" = "drop"): void {
     clearTimeout(p.timer);
     // Debug builds only: the drop aborts the warm requests in flight (how many, a whole number).
-    if (p.flying > 0) trace("warm:abort", "drop", p.flying);
+    if (p.flying > 0) trace("warm:abort", why, p.flying);
     p.abort.abort();
     p.bytes.clear();
     const current = this.currentSession();
