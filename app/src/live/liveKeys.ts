@@ -71,3 +71,15 @@ export function pictureKeyOf(
       return null;
   }
 }
+
+/**
+ * The digit a number key is, or null: the plain digit and the prefixed forms the platform may use (`digit5`, `num_5`, `numpad5`,
+ * `number_5`, `key_5`), in any case. A Vega addition for typing a channel number (the Fire has none); the stick's `tv:raw` trace shows
+ * which name its remote really sends.
+ */
+export function digitOf(eventType: string): number | null {
+  const match = /^(?:(?:digit|num|numpad|number|key)_?)?([0-9])$/i.exec(
+    eventType,
+  );
+  return match === null ? null : Number.parseInt(match[1], 10);
+}
