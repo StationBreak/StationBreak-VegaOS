@@ -60,6 +60,7 @@ import {
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
   HOLD_EARLY_FLIPS,
+  FIRST_VISIT_GUIDE,
   MAX_HELD_FLIPS,
   PREPARE_DAYS_DELAY_MS,
   FLIP_REPEAT_DELAY_MS,
@@ -140,6 +141,8 @@ export interface LiveScreenProps {
   readonly nowBannerAtBlockStart?: boolean;
   /** A test seam for `HOLD_EARLY_FLIPS`: absent, the constant. */
   readonly holdEarlyFlips?: boolean;
+  /** A test seam for `FIRST_VISIT_GUIDE`: absent, the constant. */
+  readonly firstVisitGuide?: boolean;
   /** A test seam for `BANNER_SERIES_TITLE`: absent, the constant. */
   readonly bannerSeriesTitle?: boolean;
   /** A test seam for `BANNER_TIME_LINE`: absent, the constant. */
@@ -998,7 +1001,7 @@ export function LiveScreen(props: LiveScreenProps) {
     // Any tune made after this point (a guide pick, a typed number, a flip, the app leaving) moves the token: the opening tune then
     // finds something already tuned and does not replace it.
     const openedAt = tuneToken.current;
-    const open = (first: number | null) => {
+    const open = (first: number | null, firstVisit = false) => {
       // The queue goes with this tune (any other tune empties it): it is applied from `first`, once the tune has started. It is taken
       // first because it must be emptied whatever happens next.
       const queued = earlyFlips.current;
@@ -1008,12 +1011,20 @@ export function LiveScreen(props: LiveScreenProps) {
         tune(first);
         // Only when the tune started (it does not in the background, while signing out, or for a channel with nothing on air): a press
         // made in the background, before the screen could tune, is dropped with the queue.
-        if (tuneToken.current !== openedAt) flushEarlyFlips(first, queued);
+        if (tuneToken.current !== openedAt) {
+          if (firstVisit && (props.firstVisitGuide ?? FIRST_VISIT_GUIDE)) {
+            // The guide covers the picture: a press made before the first channel is not applied under it.
+            setBanner(null);
+            setGuideOpen(true);
+          } else {
+            flushEarlyFlips(first, queued);
+          }
+        }
       } else {
         setStatus({ kind: "card", text: CARD_TEXT.noChannels });
       }
     };
-    const openFrom = (saved: SavedChannel | null) => {
+    const openFrom = (saved: SavedChannel | null, readOk: boolean) => {
       if (!mountedRef.current) return;
       const held = latest.current.days;
       const number = openChannelFor(held, saved);
@@ -1028,7 +1039,8 @@ export function LiveScreen(props: LiveScreenProps) {
       if (saved !== null && day?.channel.id.value === saved.id) {
         rememberedNumber.current = number;
       }
-      open(number);
+      // A first visit: the store answered and had no last channel.
+      open(number, readOk && saved === null);
     };
     const chosen =
       wanted !== null && flipOrder(latest.current.days).includes(wanted);
@@ -1041,18 +1053,23 @@ export function LiveScreen(props: LiveScreenProps) {
     // hangs must not hold the screen on a blank: after a short wait it opens on the first channel, and an answer that comes
     // later is ignored.
     let opened = false;
-    const finish = (saved: SavedChannel | null) => {
+    const finish = (saved: SavedChannel | null, readOk: boolean) => {
       clearTimeout(timer);
       if (opened) return;
       opened = true;
-      openFrom(saved);
+      openFrom(saved, readOk);
     };
     const timer = setTimeout(() => {
-      finish(null);
+      finish(null, false);
     }, LAST_CHANNEL_READ_MS);
-    keeper.read().then(finish, () => {
-      finish(null);
-    });
+    keeper.read().then(
+      (saved) => {
+        finish(saved, true);
+      },
+      () => {
+        finish(null, false);
+      },
+    );
     // Only when the screen opens: a later startChannel is a new screen (the caller remounts it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune, flushEarlyFlips]);
