@@ -46,6 +46,9 @@ import {
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
   GUIDE_SELECT_LIKE_FIRE,
+  backLabelOf,
+  GUIDE_BACK_LABEL,
+  type BackLabel,
   selectHint,
   carriedState,
   initialState,
@@ -86,6 +89,8 @@ export interface GuideProps {
   readonly hours?: number;
   /** A test seam for what OK does on a cell (see `GUIDE_SELECT_LIKE_FIRE`): absent, the constant. */
   readonly selectLikeFire?: boolean;
+  /** A test seam for `GUIDE_BACK_LABEL`: absent, the constant. */
+  readonly backLabel?: boolean;
   /** A test seam for `GUIDE_PLAYING_MARKER`: absent, the constant. */
   readonly playingMarker?: boolean;
   /** A test seam for `GUIDE_CLOCK`: absent, the constant. */
@@ -444,6 +449,13 @@ export function Guide(props: GuideProps) {
   }, [press]);
 
   const { state } = current;
+  // What Back will do, said on the hint line (`GUIDE_BACK_LABEL`). "Back to programmes" (the channel column) is built by `backLabelOf` but not
+  // drawn: the column shows the channel box with its own line, not this hint. The `disabled` overlay (the sign-out question) is not folded
+  // in: the guide takes no keys then, and the hint is behind the overlay.
+  const backLabels = props.backLabel ?? GUIDE_BACK_LABEL;
+  const backLabel: BackLabel = backLabels
+    ? backLabelOf(model, state, ctx)
+    : "Close";
   const focus = state.focus;
   const focusedRow = focus === null ? undefined : model.rows[focus.row];
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
@@ -584,15 +596,18 @@ export function Guide(props: GuideProps) {
                 </Text>
               )}
               <Text
+                numberOfLines={1}
                 style={{
                   fontSize: s(30),
                   color: COLOURS.dim,
                   marginTop: s(16),
                 }}
               >
-                {state.infoOpen || focusedCell === undefined
-                  ? "Back  Close"
-                  : selectHint(focusedCell, nowMs, likeFire)}
+                {(backLabels && state.menu !== null) ||
+                state.infoOpen ||
+                focusedCell === undefined
+                  ? `Back  ${backLabel}`
+                  : selectHint(focusedCell, nowMs, likeFire, backLabel)}
               </Text>
             </>
           )}

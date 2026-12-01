@@ -141,6 +141,63 @@ describe("with the switch off (selectLikeFire: false), the earlier behaviour and
   });
 });
 
+describe("the hint says what Back will do (Fire's backHintOf)", () => {
+  it("on the playing cell Back opens the menu, away from it Back goes to what is playing", () => {
+    const { tree } = mount({ currentChannel: 1 });
+    expect(lines(tree).join("|")).toContain("Back  Open the menu");
+    key("right");
+    expect(lines(tree).join("|")).toContain("Back  To what's playing");
+  });
+
+  it("in the menu row the line is only Back: Close the menu after Menu", () => {
+    const { tree } = mount({ currentChannel: 1 });
+    key("menu");
+    const shown = lines(tree).join("|");
+    expect(shown).toContain("Back  Close the menu");
+    expect(shown).not.toContain("OK  Watch");
+    // (Exit live TV, the label of a row Back opened, is checked on the nav state in guideNav.test.ts: Back reaches the guide through the
+    // platform's back handler, not this key event.)
+  });
+
+  // The revert is exactly the old hint, also in the menu row: the cell's own line with "Back  Close".
+  it("the switch off keeps the old hint in the menu row too (OK and Back Close)", () => {
+    const { tree } = mount({ currentChannel: 1, backLabel: false });
+    key("menu");
+    expect(lines(tree).join("|")).toContain("OK  Watch  ·  Back  Close");
+  });
+
+  // "Exit live TV": Back from the playing cell opens the menu row (its last step), and Back there leaves live TV. Back reaches the guide through
+  // the platform's back handler.
+  it("Back on the playing cell opens the menu row saying Exit live TV, and Back there leaves (onClose fires)", () => {
+    let backPress: () => boolean = () => false;
+    jest
+      .spyOn(ReactNative.BackHandler, "addEventListener")
+      .mockImplementation((_event, handler) => {
+        backPress = handler as () => boolean;
+        return { remove: jest.fn() } as unknown as ReturnType<
+          typeof ReactNative.BackHandler.addEventListener
+        >;
+      });
+    const onClose = jest.fn();
+    const { tree } = mount({ currentChannel: 1, onClose });
+    act(() => {
+      backPress();
+    });
+    expect(lines(tree).join("|")).toContain("Back  Exit live TV");
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => {
+      backPress();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("the switch off (backLabel: false) says Close, as before", () => {
+    const { tree } = mount({ currentChannel: 1, backLabel: false });
+    expect(lines(tree).join("|")).toContain("Back  Close");
+    expect(lines(tree).join("|")).not.toContain("Open the menu");
+  });
+});
+
 describe("the panel's channel line says Playing for the channel live TV is on (Fire's GuidePanel)", () => {
   it("when it is the playing channel", () => {
     const { tree } = mount({ currentChannel: 1 });

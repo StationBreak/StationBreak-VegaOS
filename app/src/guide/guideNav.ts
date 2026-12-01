@@ -113,17 +113,89 @@ export function selectHint(
   cell: GuideCell,
   nowMs: number,
   likeFire: boolean,
+  back: BackLabel = "Close",
 ): string {
   switch (selectOutcome(cell, nowMs, likeFire)) {
     case "tune":
       // The Fire's hints: "Watch" on a cell on air, "Watch channel" on a programme that has not begun or is over.
       return onAirAt(cell, nowMs)
-        ? "OK  Watch  ·  Back  Close"
-        : "OK  Watch channel  ·  Back  Close";
+        ? `OK  Watch  ·  Back  ${back}`
+        : `OK  Watch channel  ·  Back  ${back}`;
     case "info":
-      return "OK  Info  ·  Back  Close";
+      return `OK  Info  ·  Back  ${back}`;
     case "none":
-      return "Back  Close";
+      return `Back  ${back}`;
+  }
+}
+
+/**
+ * Whether the hint says what Back will do, as the Fire's does (94c4c413, GuideHints.kt `backHintOf`, strings.xml:29-37: "Exit live TV",
+ * "To what's playing", "Open the menu", "Close the menu", "Back to programmes"). `false` is the revert: always "Close".
+ */
+export const GUIDE_BACK_LABEL = true;
+
+/** What Back does from a state: the one ladder `reduce` carries out and the hint line words (`backLabelOf`). */
+export type BackOutcome =
+  | "exit"
+  | "closeMenu"
+  | "closeInfo"
+  | "leaveChannel"
+  | "toPlaying"
+  | "openMenu";
+
+/**
+ * What Back does from `state`, following the reference's ladder: from the menu row, close it when the Menu key opened it and leave the guide
+ * (live TV) when Back did; with the earlier select rule's info open, close it; from the channel column, back to the programmes; away from
+ * the playing channel's cell, to it; otherwise (on it, or with no playing cell) open the menu row on Exit.
+ */
+export function backOutcome(
+  model: GuideModel,
+  state: GuideNavState,
+  ctx: GuideNavContext,
+): BackOutcome {
+  if (state.menu !== null) return state.menuByBack ? "exit" : "closeMenu";
+  if (state.infoOpen) return "closeInfo";
+  if (state.onChannel) return "leaveChannel";
+  const playing = playingFocus(model, ctx.currentChannel, ctx.nowMs);
+  const focus = state.focus;
+  if (
+    playing !== null &&
+    focus !== null &&
+    (focus.row !== playing.row || focus.cellIndex !== playing.cellIndex)
+  ) {
+    return "toPlaying";
+  }
+  return "openMenu";
+}
+
+/** The hint's words for Back (the Fire's strings, `strings.xml:29-37`; "Close" is the earlier hint, and the info's). */
+export type BackLabel =
+  | "Exit live TV"
+  | "Close the menu"
+  | "Close"
+  | "Back to programmes"
+  | "To what's playing"
+  | "Open the menu";
+
+/** What Back will do from `state`, in the Fire's words: `backOutcome` mapped to its label. */
+export function backLabelOf(
+  model: GuideModel,
+  state: GuideNavState,
+  ctx: GuideNavContext,
+): BackLabel {
+  switch (backOutcome(model, state, ctx)) {
+    case "exit":
+      return "Exit live TV";
+    case "closeMenu":
+      return "Close the menu";
+    case "closeInfo":
+      return "Close";
+    case "leaveChannel":
+      return "Back to programmes";
+    case "toPlaying":
+      return "To what's playing";
+    case "openMenu":
+      return "Open the menu";
   }
 }
 
@@ -427,7 +499,7 @@ export function reduce(
       case "back":
         // A row the Menu key opened is closed by Back, the focus where it was (the reference: Back in a sheet the Menu key
         // opened closes it). One the Back ladder opened is its last step: out of the guide (the caller leaves live TV).
-        return state.menuByBack
+        return backOutcome(model, state, ctx) === "exit"
           ? { state, effect: { type: "close" } }
           : { state: { ...state, menu: null }, effect: null };
       case "menu":
@@ -459,26 +531,25 @@ export function reduce(
   }
 
   if (key === "back") {
-    // The ladder (reference `back()`): info, then the channel column, then the playing cell, then the menu row on Exit,
-    // then out.
-    if (state.infoOpen) {
-      return { state: { ...state, infoOpen: false }, effect: null };
+    // The ladder (reference `back()`), as `backOutcome` says it: info, then the channel column, then the playing cell, then the menu row on
+    // Exit, then out.
+    switch (backOutcome(model, state, ctx)) {
+      case "closeInfo":
+        return { state: { ...state, infoOpen: false }, effect: null };
+      case "leaveChannel":
+        return { state: { ...state, onChannel: false }, effect: null };
+      case "toPlaying": {
+        const playing = playingFocus(model, ctx.currentChannel, ctx.nowMs);
+        return playing === null
+          ? stay
+          : { state: opened(model, playing, ctx), effect: null };
+      }
+      default:
+        return {
+          state: { ...state, menu: MENU_ITEMS.length - 1, menuByBack: true },
+          effect: null,
+        };
     }
-    if (state.onChannel) {
-      return { state: { ...state, onChannel: false }, effect: null };
-    }
-    const playing = playingFocus(model, ctx.currentChannel, ctx.nowMs);
-    if (
-      playing !== null &&
-      focus !== null &&
-      (focus.row !== playing.row || focus.cellIndex !== playing.cellIndex)
-    ) {
-      return { state: opened(model, playing, ctx), effect: null };
-    }
-    return {
-      state: { ...state, menu: MENU_ITEMS.length - 1, menuByBack: true },
-      effect: null,
-    };
   }
 
   if (focus === null || cell === undefined || state.infoOpen) {
