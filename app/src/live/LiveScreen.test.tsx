@@ -1506,6 +1506,57 @@ describe("LiveScreen", () => {
       expect(mockGuideMounted).toBe(false);
     });
 
+    it("a release that never comes: the next press after the repeat window is a fresh press (the key works again)", async () => {
+      await playing();
+      guide(0);
+      expect(mockGuideMounted).toBe(true);
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_REPEAT_WINDOW_MS + 100);
+      });
+      guide(0);
+      expect(mockGuideMounted).toBe(false);
+    });
+
+    it("a held key whose repeats come inside the window toggles once, the window sliding with each repeat", async () => {
+      await playing();
+      guide(0);
+      for (let i = 0; i < 4; i++) {
+        act(() => {
+          jest.advanceTimersByTime(DIGIT_REPEAT_WINDOW_MS - 100);
+        });
+        guide(0);
+      }
+      expect(mockGuideMounted).toBe(true);
+    });
+
+    it("two quick presses before the screen has rendered open and close it (the open state is read live)", async () => {
+      await playing();
+      act(() => {
+        mockKeyHandler?.({ eventType: "guide", eventKeyAction: 0 });
+        mockKeyHandler?.({ eventType: "guide", eventKeyAction: 1 });
+        mockKeyHandler?.({ eventType: "guide", eventKeyAction: 0 });
+        mockKeyHandler?.({ eventType: "guide", eventKeyAction: 1 });
+      });
+      expect(mockGuideMounted).toBe(false);
+    });
+
+    it("is ignored while the sign-out question is up (the Fire's Sign out? is a screen of its own), and while a sign-out runs", async () => {
+      await playing({ onSignOut: jest.fn() });
+      tapGuide();
+      act(() => mockGuideProps?.onMenu("signOut"));
+      expect(mockQuestionProps).not.toBeNull();
+      tapGuide();
+      expect(mockGuideMounted).toBe(true);
+      act(() => {
+        mockQuestionProps?.onSignOut();
+      });
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_REPEAT_WINDOW_MS + 100);
+      });
+      tapGuide();
+      expect(mockGuideMounted).toBe(true);
+    });
+
     it("ends a number being typed, like Back does", async () => {
       const { pending } = await playing();
       act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
