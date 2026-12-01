@@ -1941,7 +1941,7 @@ const REUSE_PLAYER_FOR_FALLBACK = true;
 // this is the retry on Shaka. ON: the engine is destroyed at each tune (the source unloaded, the player paused, the tune's listeners taken
 // back), the surface handle is cleared before the new load and set again once it is ready, and a reused tune that fails makes the next one
 // a fresh player. Turns the controller's reuse on by itself (REUSE_PLAYER_FOR_FALLBACK is then not needed). Turn it on by setting this to true (or `reusePlayerAcrossTunes` in a test).
-const REUSE_PLAYER_ACROSS_TUNES = false;
+const REUSE_PLAYER_ACROSS_TUNES = true;
 // The kill switch of remembering a copy that failed with a 500 and then ran the fallback: false remembers only a player or decode error,
 // as before.
 const REMEMBER_AFTER_SERVER_ERROR = true;
