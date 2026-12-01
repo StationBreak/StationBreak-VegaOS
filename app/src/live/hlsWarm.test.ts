@@ -3,8 +3,11 @@ import {
   MAX_LINE_CHARS,
   mediaUrisOf,
   resolveUri,
-  variantUriOf,
+  variantOf,
 } from "./hlsWarm";
+
+const variantUriOf = (text: string): string | null =>
+  variantOf(text)?.uri ?? null;
 
 // What the neighbour's byte warm-up reads of the server's own playlists: the first variant of the master, then the init segment and the
 // first segment of that variant's media playlist. Pure; the text is the server's, so anything odd is "none", never a throw.
@@ -52,11 +55,29 @@ describe("variantUriOf", () => {
   });
 });
 
+describe("variantOf", () => {
+  it("carries the first variant's BANDWIDTH, or none", () => {
+    expect(variantOf(MASTER)).toEqual({
+      uri: "main.m3u8?MediaSourceId=abc&PlaySessionId=p1",
+      bandwidth: 2000000,
+    });
+    expect(variantOf('#EXT-X-STREAM-INF:CODECS="x"\nv.m3u8')).toEqual({
+      uri: "v.m3u8",
+      bandwidth: null,
+    });
+    expect(
+      variantOf("#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=5,BANDWIDTH=7\nv.m3u8")
+        ?.bandwidth,
+    ).toBe(7);
+  });
+});
+
 describe("mediaUrisOf", () => {
   it("is the map's URI and the first segment's", () => {
     expect(mediaUrisOf(MEDIA)).toEqual({
       init: "-1.mp4?runtimeTicks=0",
       firstSegment: "0.mp4?runtimeTicks=0&actualSegmentLengthTicks=60000000",
+      targetSeconds: 6,
     });
   });
 
@@ -64,10 +85,12 @@ describe("mediaUrisOf", () => {
     expect(mediaUrisOf("#EXTM3U\n#EXTINF:6.0,\n0.ts\n")).toEqual({
       init: null,
       firstSegment: "0.ts",
+      targetSeconds: null,
     });
     expect(mediaUrisOf("#EXTM3U\n")).toEqual({
       init: null,
       firstSegment: null,
+      targetSeconds: null,
     });
   });
 
@@ -166,7 +189,11 @@ describe("the parsers on hostile text (linear, with a time limit)", () => {
     const media =
       "#EXTM3U\n" + "#EXTINF:6.0,\n#EXT-X-DISCONTINUITY\n".repeat(100_000);
     expect(timed(() => mediaUrisOf(media))).toBeLessThan(500);
-    expect(mediaUrisOf(media)).toEqual({ init: null, firstSegment: null });
+    expect(mediaUrisOf(media)).toEqual({
+      init: null,
+      firstSegment: null,
+      targetSeconds: null,
+    });
   });
 
   it("a very long #EXT-X-MAP line is skipped before any regex", () => {
@@ -174,7 +201,11 @@ describe("the parsers on hostile text (linear, with a time limit)", () => {
       '#EXT-X-MAP:BYTERANGE="' + "1@0,".repeat(2_000_000) + 'URI="x"';
     const media = `#EXTM3U\n${long}\n#EXTINF:1,\ns.mp4\n`;
     expect(timed(() => mediaUrisOf(media))).toBeLessThan(500);
-    expect(mediaUrisOf(media)).toEqual({ init: null, firstSegment: "s.mp4" });
+    expect(mediaUrisOf(media)).toEqual({
+      init: null,
+      firstSegment: "s.mp4",
+      targetSeconds: null,
+    });
   });
 
   it("a segment line longer than a line is none, and the read stops there", () => {

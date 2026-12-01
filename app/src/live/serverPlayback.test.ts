@@ -812,16 +812,20 @@ describe("the route ladder (one computed route for the request, the URL and the 
       let n = 0;
       const requested: string[] = [];
       const held = new Set([NEXT_ITEM, THIRD_ITEM]);
+      // The PlaySession each item was given, recorded as the answer is made (answers are numbered as they land).
+      const playOf = new Map<string, string>();
       const { source, stopped } = rig(
         {},
         {
           playbackInfo: async (_s, item) => {
             requested.push(item.value);
             if (held.has(item.value)) await gate;
+            const play = `play-${++n}`;
+            playOf.set(item.value, play);
             return ok(
               playbackInfo(
                 item,
-                playSessionId(`play-${++n}`),
+                playSessionId(play),
                 [copyable("src00001", true)],
                 new HlsUrls(ADDRESS, item, null),
               ),
@@ -843,10 +847,13 @@ describe("the route ladder (one computed route for the request, the URL and the 
       release();
       await flush();
       // The two old answers landed after the tune: both stopped, not kept.
-      expect(
-        stopped.filter((id) => id === "play-2" || id === "play-3").length,
-      ).toBeGreaterThanOrEqual(0);
-      expect(stopped).toHaveLength(2);
+      expect([...stopped].sort()).toEqual(
+        [playOf.get(NEXT_ITEM), playOf.get(THIRD_ITEM)].sort(),
+      );
+      // And the later ones (the tune's own item, the fourth and the fifth) were not stopped.
+      for (const id of [ITEM, FOURTH, FIFTH]) {
+        expect(stopped).not.toContain(playOf.get(id));
+      }
     });
 
     it("a release ends the look-aheads in flight the same way", async () => {
@@ -1061,9 +1068,11 @@ describe("the route ladder (one computed route for the request, the URL and the 
         ReturnType<typeof ok<Uint8Array>> | ReturnType<typeof failure>
       >,
       sources = [copyable("src00001", true)],
+      current: () => Session = () => SESSION,
     ) {
       const asked: string[] = [];
       const stopped: string[] = [];
+      const signals: Array<AbortSignal | undefined> = [];
       let n = 0;
       const media: ServerMedia = {
         playbackInfo: (_s, item) =>
@@ -1081,8 +1090,9 @@ describe("the route ladder (one computed route for the request, the URL and the 
           stopped.push(play.value);
           return Promise.resolve(ok(undefined));
         },
-        authorizedBytes: (_s, url) => {
+        authorizedBytes: (_s, url, opts) => {
           asked.push(url);
+          signals.push(opts?.signal);
           if (answer !== undefined) return answer(url) as never;
           const path = new URL(url).pathname;
           if (path.endsWith("master.m3u8"))
@@ -1093,8 +1103,11 @@ describe("the route ladder (one computed route for the request, the URL and the 
           return Promise.resolve(ok(SEG));
         },
       };
-      const source = new ServerPlaybackSource(media, () => SESSION, options);
-      return { source, asked, stopped };
+      const source = new ServerPlaybackSource(media, current, {
+        warmNeighbourBytes: true,
+        ...options,
+      });
+      return { source, asked, stopped, signals };
     }
     const names = (urls: string[]) =>
       urls.map((u) => new URL(u).pathname.split("/").pop());
@@ -1260,7 +1273,9 @@ describe("the route ladder (one computed route for the request, the URL and the 
           return Promise.resolve(ok(new Uint8Array(1000)));
         },
       };
-      const capped = new ServerPlaybackSource(media, () => SESSION, {});
+      const capped = new ServerPlaybackSource(media, () => SESSION, {
+        warmNeighbourBytes: true,
+      });
       capped.prepare(NEXT, 60_000, true);
       await flush();
       await flush();
@@ -1321,6 +1336,220 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(asked).toHaveLength(2);
       const target = await source.describe(NEXT, 0);
       if (target.kind !== "hlsMse") throw new Error("setup");
+    });
+
+    it("is off by default: with no option a look-ahead with the warm flag fetches nothing but the PlaybackInfo", async () => {
+      const { source, asked } = warmRig({ warmNeighbourBytes: undefined });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(asked).toEqual([]);
+    });
+
+    it("each fetch carries a signal, and a tune that does not use the target aborts it, the bytes in flight with it", async () => {
+      const { source, signals } = warmRig({}, () => new Promise(() => {}));
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(false);
+      await source.describe(ITEM, 0);
+      expect(signals[0]?.aborted).toBe(true);
+    });
+
+    it("a release aborts it, and so does the target's own expiry", async () => {
+      const a = warmRig({}, () => new Promise(() => {}));
+      a.source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      a.source.release();
+      expect(a.signals[0]?.aborted).toBe(true);
+      jest.useFakeTimers();
+      try {
+        const b = warmRig({}, () => new Promise(() => {}));
+        b.source.prepare(NEXT, 1000, true);
+        await jest.advanceTimersByTimeAsync(10);
+        expect(b.signals[0]?.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(1000);
+        expect(b.signals[0]?.aborted).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a tune that uses the target ends the warm-up: what is still in flight is aborted", async () => {
+      const { source, signals } = warmRig({}, () => new Promise(() => {}));
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      await source.describe(NEXT, 0);
+      expect(signals[0]?.aborted).toBe(true);
+    });
+
+    it("the first segment is skipped when the variant's BANDWIDTH times the TARGETDURATION does not fit what is left of the cap", async () => {
+      const { source, asked } = warmRig({}, async (url) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("master.m3u8"))
+          return ok(
+            text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=80000000\nmain.m3u8"),
+          );
+        if (path.endsWith("main.m3u8"))
+          return ok(
+            text(
+              '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MAP:URI="-1.mp4"\n#EXTINF:6.0,\n0.mp4\n',
+            ),
+          );
+        return ok(INIT);
+      });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      // 80 Mbit/s over 6 s is 60 MB, over the 8 MiB cap: the init is kept, the segment is not fetched.
+      expect(names(asked)).toEqual(["master.m3u8", "main.m3u8", "-1.mp4"]);
+    });
+
+    it("a segment that fits is fetched: 2 Mbit/s over 6 s is 1.5 MB", async () => {
+      const { source, asked } = warmRig({}, async (url) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("master.m3u8")) return ok(text(MASTER_TEXT));
+        if (path.endsWith("main.m3u8"))
+          return ok(text("#EXT-X-TARGETDURATION:6\n" + MEDIA_TEXT));
+        return ok(INIT);
+      });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(names(asked)).toEqual([
+        "master.m3u8",
+        "main.m3u8",
+        "-1.mp4",
+        "0.mp4",
+      ]);
+    });
+
+    it("the playlists are read with their own, smaller limits (a master 64 KiB, a media playlist 1 MiB)", async () => {
+      const limits: Array<number | undefined> = [];
+      const { source } = warmRig({}, async (url) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("master.m3u8")) return ok(text(MASTER_TEXT));
+        if (path.endsWith("main.m3u8")) return ok(text(MEDIA_TEXT));
+        return ok(INIT);
+      });
+      const media = (source as unknown as { media: ServerMedia }).media;
+      const real = media.authorizedBytes.bind(media);
+      media.authorizedBytes = (s, u, o) => {
+        limits.push(o.maxBytes);
+        return real(s, u, o);
+      };
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(limits.slice(0, 2)).toEqual([64 * 1024, 1024 * 1024]);
+    });
+
+    it("a request in flight when the target is dropped stops the PlaySession again once it settles (the server may have started the remux)", async () => {
+      let release: () => void = () => {};
+      const { source, stopped } = warmRig({}, (url) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("master.m3u8"))
+          return Promise.resolve(ok(text(MASTER_TEXT)));
+        if (path.endsWith("main.m3u8"))
+          return Promise.resolve(ok(text(MEDIA_TEXT)));
+        if (path.endsWith("-1.mp4")) return Promise.resolve(ok(INIT));
+        // The first segment: the request is out and the viewer tunes elsewhere before it answers.
+        return new Promise((resolve) => {
+          release = () => resolve(ok(SEG));
+        });
+      });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      await flush();
+      await source.describe(ITEM, 0);
+      expect(stopped.filter((id) => id === "play-1")).toHaveLength(1);
+      release();
+      await flush();
+      expect(stopped.filter((id) => id === "play-1")).toHaveLength(2);
+    });
+
+    it("a request in flight when a tune USES the target is not stopped as an orphan: its PlaySession is the stream's", async () => {
+      let release: () => void = () => {};
+      const { source, stopped } = warmRig({}, (url) => {
+        if (new URL(url).pathname.endsWith("master.m3u8"))
+          return new Promise((resolve) => {
+            release = () => resolve(ok(text(MASTER_TEXT)));
+          });
+        return Promise.resolve(ok(SEG));
+      });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      const target = await source.describe(NEXT, 0);
+      expect(target.kind).toBe("hlsMse");
+      release();
+      await flush();
+      expect(stopped).not.toContain("play-1");
+    });
+
+    it("no second stop when nothing was in flight at the drop", async () => {
+      const { source, stopped } = warmRig();
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      await source.describe(ITEM, 0);
+      await flush();
+      expect(stopped.filter((id) => id === "play-1")).toHaveLength(1);
+    });
+
+    it("a direct sign-in change (no sign-out between) ends the warm-up: nothing more is fetched with the old session", async () => {
+      let held: Session = SESSION;
+      let release: () => void = () => {};
+      const { source, asked } = warmRig(
+        {},
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(ok(text(MASTER_TEXT)));
+          }),
+        undefined,
+        () => held,
+      );
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      expect(asked).toHaveLength(1);
+      held = sessionOf();
+      release();
+      await flush();
+      await flush();
+      expect(asked).toHaveLength(1);
+    });
+
+    it("the kept bytes do not outlive the first use: a stream's fetch asked long after the tune is a normal fetch", async () => {
+      let now = 1_000_000;
+      const { source, asked } = warmRig({ now: () => now });
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      const warmed = asked.length;
+      const target = await source.describe(NEXT, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      now += 60_000;
+      await target.fetch(asked[0], { headers: {}, playlist: true });
+      expect(asked).toHaveLength(warmed + 1);
+    });
+
+    it("a URL the server would refuse (a dot segment) is not answered from the kept bytes either, though it normalises to a kept key", async () => {
+      const { source, asked } = warmRig();
+      source.prepare(NEXT, 60_000, true);
+      await flush();
+      await flush();
+      const warmed = asked.length;
+      const target = await source.describe(NEXT, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      await target.fetch(`${ORIGIN}/Videos/${NEXT}/x/../0.mp4?runtimeTicks=0`, {
+        headers: {},
+      });
+      expect(asked).toHaveLength(warmed + 1);
     });
 
     it("the switch (warmNeighbourBytes false) fetches nothing", async () => {
@@ -2807,6 +3036,116 @@ describe("with the real client", () => {
       });
     }
   }
+
+  describe("the byte warm-up with a hostile playlist (the real client decides what is sent)", () => {
+    const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const hostile: Array<[string, string, string]> = [
+      ["a foreign absolute segment", "", "https://evil.example/1.mp4"],
+      [
+        "userinfo naming this host",
+        "",
+        `https://media.example@evil.example/x.mp4`,
+      ],
+      ["a protocol-relative segment", "", "//evil.example/x.mp4"],
+      ["a segment climbing out of the item", "", "../../Users/Me/1.mp4"],
+      ["a foreign init", "https://evil.example/init.mp4", "hls1/main/0.mp4"],
+      ["a foreign variant", "main", "main"],
+    ];
+    it.each(hostile)(
+      "%s: nothing is sent to it",
+      async (name, mapUri, segment) => {
+        const transport = new Serving();
+        const real = transport.send.bind(transport);
+        const text = (t: string): RawResponse => ({
+          kind: "response",
+          status: 200,
+          location: null,
+          body: "",
+          bytes: new TextEncoder().encode(t),
+        });
+        transport.send = (request) => {
+          if (
+            name === "a foreign variant" &&
+            request.url.endsWith("master.m3u8")
+          )
+            return Promise.resolve({
+              ...text(
+                "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://evil.example/m.m3u8\n",
+              ),
+              finalUrl: request.url,
+            } as RawResponse);
+          if (request.url.includes("main.m3u8") && mapUri !== "main") {
+            const map = mapUri === "" ? "hls1/main/-1.mp4" : mapUri;
+            return Promise.resolve({
+              ...text(
+                `#EXTM3U\n#EXT-X-MAP:URI="${map}"\n#EXTINF:6.0,\n${segment}\n`,
+              ),
+              finalUrl: request.url,
+            } as RawResponse);
+          }
+          return real(request);
+        };
+        const server = new JellyfinMediaServer(
+          transport,
+          { deviceId: () => Promise.resolve("synthetic-device") },
+          clientIdentity("StationBreak", "Synthetic TV", "0.0.1"),
+          { timeoutMs: 1000 },
+        );
+        const resumed = await server.resume(
+          storedSession(
+            userId("user0001"),
+            new AccessToken(TOKEN),
+            serverId(SERVER_ID),
+            ADDRESS,
+            null,
+          ),
+        );
+        if (resumed.kind !== "ok") throw new Error("setup");
+        const session = resumed.value;
+        const source = new ServerPlaybackSource(
+          {
+            ...stubMedia().media,
+            playbackInfo: (_s, item) =>
+              Promise.resolve(
+                ok(
+                  playbackInfo(
+                    item,
+                    playSessionId("play-1"),
+                    [
+                      mediaSource(
+                        mediaSourceId("src00001"),
+                        null,
+                        "mkv",
+                        null,
+                        false,
+                        true,
+                        true,
+                      ),
+                    ],
+                    new HlsUrls(ADDRESS, item, null),
+                  ),
+                ),
+              ),
+            authorizedBytes: (s, u, o) => server.authorizedBytes(s, u, o),
+          },
+          () => session,
+          { warmNeighbourBytes: true },
+        );
+        source.prepare(ITEM, 60_000, true);
+        for (let i = 0; i < 20; i++) await flush();
+        const sent = transport.seen.map((r) => r.url);
+        expect(sent.filter((u) => u.includes("evil"))).toEqual([]);
+        expect(sent.filter((u) => u.includes("/Users/Me/"))).toEqual([]);
+        // Every request for bytes is under this item's own videos, on this origin.
+        const bytes = transport.seen
+          .filter((r) => r.as === "bytes")
+          .map((r) => r.url);
+        expect(bytes.length).toBeGreaterThan(0);
+        for (const u of bytes)
+          expect(u.startsWith(`${ORIGIN}/Videos/${ITEM}/`)).toBe(true);
+      },
+    );
+  });
 
   async function setup(transport: RawTransport) {
     const server = new JellyfinMediaServer(

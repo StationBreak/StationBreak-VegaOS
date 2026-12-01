@@ -28,21 +28,31 @@ function eachLine(
   }
 }
 
-/** The URI of the first variant of a master playlist (the line after its first `#EXT-X-STREAM-INF`), or null. */
-export function variantUriOf(master: string): string | null {
-  let uri: string | null = null;
+/**
+ * The first variant of a master playlist: the URI on the line after its first `#EXT-X-STREAM-INF` and that tag's `BANDWIDTH` (bits
+ * per second, null when it has none), or null.
+ */
+export function variantOf(
+  master: string,
+): { readonly uri: string; readonly bandwidth: number | null } | null {
+  let found: { uri: string; bandwidth: number | null } | null = null;
+  let bandwidth: number | null = null;
   let waiting = false;
   eachLine(master, (line) => {
     if (!waiting) {
-      if (line !== null && line.startsWith("#EXT-X-STREAM-INF")) waiting = true;
+      if (line !== null && line.startsWith("#EXT-X-STREAM-INF")) {
+        waiting = true;
+        const b = /[:,]BANDWIDTH=(\d{1,12})(?![\d])/.exec(line);
+        bandwidth = b === null ? null : Number(b[1]);
+      }
       return;
     }
     if (line === "" || (line !== null && line.startsWith("#"))) return;
     // The first line that is a URI: too long to be one is none.
-    uri = line;
+    if (line !== null) found = { uri: line, bandwidth };
     return true;
   });
-  return uri;
+  return found;
 }
 
 /**
@@ -52,9 +62,12 @@ export function variantUriOf(master: string): string | null {
 export function mediaUrisOf(media: string): {
   readonly init: string | null;
   readonly firstSegment: string | null;
+  /** `#EXT-X-TARGETDURATION` in seconds, or null. */
+  readonly targetSeconds: number | null;
 } {
   let init: string | null = null;
   let firstSegment: string | null = null;
+  let targetSeconds: number | null = null;
   let waiting = false;
   eachLine(media, (line) => {
     if (waiting) {
@@ -66,11 +79,14 @@ export function mediaUrisOf(media: string): {
     if (init === null && line.startsWith("#EXT-X-MAP")) {
       const uri = /(?:^|[:,])URI="([^"]*)"/.exec(line);
       if (uri !== null && uri[1] !== "") init = uri[1];
+    } else if (line.startsWith("#EXT-X-TARGETDURATION:")) {
+      const t = /^#EXT-X-TARGETDURATION:(\d{1,6})$/.exec(line);
+      if (t !== null) targetSeconds = Number(t[1]);
     } else if (line.startsWith("#EXTINF")) {
       waiting = true;
     }
   });
-  return { init, firstSegment };
+  return { init, firstSegment, targetSeconds };
 }
 
 // RFC 3986, Appendix B: the five parts of a reference. It has no nested or ambiguous repeats, so it cannot backtrack badly.
