@@ -830,7 +830,7 @@ export function LiveScreen(props: LiveScreenProps) {
           trace(
             "block:end",
             behind ? "behind" : "go",
-            Math.max(0, Math.round((now - air.blockEndMs) / 1000)),
+            Math.max(0, Math.round((now - (nowTune + wait)) / 1000)),
           );
           // A viewer behind stays put: the transport's own tick catches up at the item's end.
           if (behind) return;
