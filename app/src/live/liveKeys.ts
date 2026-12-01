@@ -10,8 +10,17 @@ export type PictureKey =
   | "playPause"
   | "stepBack"
   | "stepAhead"
+  /** The remote's Guide key: opens the guide over the picture, and closes it again (`GUIDE_KEY`). */
+  | "guide"
   /** Debug builds only: show the timings screen. */
   | "results";
+
+/**
+ * Whether the remote's Guide key toggles the guide, as the Fire's does (94c4c413, LiveKeys.kt:77 `key == Key.Guide ->
+ * KeyAction.Guide(open = !up.guide)`: opens it from the picture and closes it from the guide, back to the picture). The key's name is
+ * "guide" in the platform's list; a stick run shows the real name (`tv:raw`). `false` is the revert.
+ */
+export const GUIDE_KEY = true;
 
 /**
  * Up and Channel Up flip to the next higher channel, Down and Channel Down to the next lower (the reference's
@@ -51,6 +60,8 @@ export function pictureKeyOf(
       return "banner";
     case "menu":
       return "recall";
+    case "guide":
+      return "guide";
     case "playpause":
     case "play_pause":
     case "play":

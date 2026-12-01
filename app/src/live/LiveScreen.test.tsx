@@ -85,9 +85,18 @@ let mockGuideProps: {
   dayEndMs?: number;
   onNeedNextDay?: () => void;
 } | null = null;
+// Whether the stood-in guide is mounted now (it renders nothing; its props are kept above).
+let mockGuideMounted = false;
 jest.mock("../guide/Guide", () => ({
   Guide: (props: typeof mockGuideProps) => {
+    const { useEffect } = require("react") as typeof import("react");
     mockGuideProps = props;
+    useEffect(() => {
+      mockGuideMounted = true;
+      return () => {
+        mockGuideMounted = false;
+      };
+    }, []);
     return null;
   },
 }));
@@ -248,6 +257,7 @@ beforeEach(() => {
   mockControllers.length = 0;
   mockKeyHandler = null;
   mockGuideProps = null;
+  mockGuideMounted = false;
   mockQuestionProps = null;
   app = fakeAppState();
 });
@@ -1446,6 +1456,70 @@ describe("LiveScreen", () => {
       await toBlockStart(TARGET, { nowBannerAtBlockStart: false });
       act(() => controller().deps.onPlaying());
       expect(shown()).not.toContain("Channel 1");
+    });
+  });
+
+  describe("the remote's Guide key toggles the guide over the picture (Fire's LiveKeys: Key.Guide -> Guide(open = !up.guide))", () => {
+    const guide = (action: 0 | 1 = 0) =>
+      act(() =>
+        mockKeyHandler?.({ eventType: "guide", eventKeyAction: action }),
+      );
+    const tapGuide = () => {
+      guide(0);
+      guide(1);
+    };
+    const playing = async (over: Partial<LiveScreenProps> = {}) => {
+      const { source, pending } = fakePlayback();
+      mount(source, over);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      return { source, pending };
+    };
+
+    it("opens the guide from the picture", async () => {
+      await playing();
+      expect(mockGuideMounted).toBe(false);
+      tapGuide();
+      expect(mockGuideMounted).toBe(true);
+    });
+
+    it("closes it again from the guide, back to the picture, without leaving live TV or tuning", async () => {
+      const { pending } = await playing();
+      tapGuide();
+      expect(mockGuideMounted).toBe(true);
+      tapGuide();
+      expect(mockGuideMounted).toBe(false);
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS * 3);
+      });
+      expect(pending).toHaveLength(1);
+    });
+
+    it("a held key (repeats with no release) toggles once, not on every repeat", async () => {
+      await playing();
+      guide(0);
+      guide(0);
+      expect(mockGuideMounted).toBe(true);
+      guide(1);
+      // A fresh press after the release closes it.
+      guide(0);
+      expect(mockGuideMounted).toBe(false);
+    });
+
+    it("ends a number being typed, like Back does", async () => {
+      const { pending } = await playing();
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      tapGuide();
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending).toHaveLength(1);
+    });
+
+    it("the switch off (guideKey: false) does nothing, as before", async () => {
+      await playing({ guideKey: false });
+      tapGuide();
+      expect(mockGuideMounted).toBe(false);
     });
   });
 

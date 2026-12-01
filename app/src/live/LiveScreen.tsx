@@ -47,7 +47,7 @@ import {
   typeDigit,
   type Typed,
 } from "./digitEntry";
-import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
+import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
 import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
@@ -140,6 +140,8 @@ export interface LiveScreenProps {
   readonly nowBannerAtBlockStart?: boolean;
   /** A test seam for `HOLD_EARLY_FLIPS`: absent, the constant. */
   readonly holdEarlyFlips?: boolean;
+  /** A test seam for `GUIDE_KEY`: absent, the constant. */
+  readonly guideKey?: boolean;
   /** A test seam for `BANNER_SERIES_TITLE`: absent, the constant. */
   readonly bannerSeriesTitle?: boolean;
   /** A test seam for `BANNER_TIME_LINE`: absent, the constant. */
@@ -291,6 +293,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const transport = useRef<LiveTransport | null>(null);
   // The key event type last seen down, so a press while it is still down counts as a repeat.
   const keyDown = useRef<string | null>(null);
+  // Whether the Guide key is down (it toggles once per press).
+  const guideKeyDown = useRef(false);
   // Debug builds read it: what the current hold of a flip key was (counts only).
   const hold = useRef({ downs: 0, steps: 0, otherReleases: 0 });
   // The platform's media controls (remote transport keys, voice) come to the transport too; the gate drops their echo of
@@ -1372,6 +1376,17 @@ export function LiveScreen(props: LiveScreenProps) {
       if (key === "stepBack") commandGate.current.keyHandled("back", now);
       if (key === "stepAhead") commandGate.current.keyHandled("ahead", now);
     }
+    // The Guide key toggles the guide, once per press (a repeat, a held key, does not toggle again).
+    if (key === "guide" && (props.guideKey ?? GUIDE_KEY)) {
+      if (event.eventKeyAction === 1) {
+        guideKeyDown.current = false;
+      } else if (!guideKeyDown.current) {
+        guideKeyDown.current = true;
+        if (guideOpen) setGuideOpen(false);
+        else openGuide();
+      }
+      return;
+    }
     if (guideOpen) {
       if (event.eventKeyAction === 1 && keyDown.current === event.eventType) {
         keyDown.current = null;
@@ -1526,6 +1541,15 @@ export function LiveScreen(props: LiveScreenProps) {
     }
   }
 
+  // Opens the guide over the picture (Back and the Guide key do the same).
+  const openGuide = useCallback(() => {
+    // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
+    trace("guide:open", "requested");
+    setBanner(null);
+    earlyFlips.current = [];
+    setGuideOpen(true);
+  }, []);
+
   // Back from the picture opens the guide. While the guide is open it registers its own, later and so first.
   useEffect(() => {
     if (guideOpen) return undefined;
@@ -1536,11 +1560,7 @@ export function LiveScreen(props: LiveScreenProps) {
         return false;
       }
       trace("back:press", "openguide");
-      // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
-      trace("guide:open", "requested");
-      setBanner(null);
-      earlyFlips.current = [];
-      setGuideOpen(true);
+      openGuide();
       return true;
     });
     trace("back:handler", "registered");
@@ -1548,7 +1568,7 @@ export function LiveScreen(props: LiveScreenProps) {
       sub.remove();
       trace("back:handler", "removed");
     };
-  }, [guideOpen]);
+  }, [guideOpen, openGuide]);
 
   // The day after, for a guide window that crosses the boundary. It is the engine's whole schedule for every channel, and it
   // runs on the JS thread, where no key is handled until it is done: built at open (#284) or just after (#285) it froze the
