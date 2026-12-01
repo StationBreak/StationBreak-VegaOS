@@ -502,31 +502,33 @@ export const App = () => {
         <Text style={styles.error} aria-live="polite">
           {errorText(screen.error)}
         </Text>
-        <Action
-          label="Retry"
-          hint="Checks your server again"
-          onPress={() => {
-            setScreen(RESTORING);
-            runRestore();
-          }}
-          preferred
-        />
-        <Action
-          label="Change server"
-          hint="Goes to sign-in with the server address filled in"
-          onPress={() => {
-            // The address is read first, so sign-in opens with it already in the field.
-            service.storedAddress().then(
-              (stored) => {
-                if (!mounted.current) return;
-                setRememberedAddress(stored);
-                setSignInNotice(null);
-                setScreen({ kind: "signin" });
-              },
-              () => undefined,
-            );
-          }}
-        />
+        <View style={styles.actions}>
+          <Action
+            label="Retry"
+            hint="Checks your server again"
+            onPress={() => {
+              setScreen(RESTORING);
+              runRestore();
+            }}
+            preferred
+          />
+          <Action
+            label="Change server"
+            hint="Goes to sign-in with the server address filled in"
+            onPress={() => {
+              // The address is read first, so sign-in opens with it already in the field.
+              service.storedAddress().then(
+                (stored) => {
+                  if (!mounted.current) return;
+                  setRememberedAddress(stored);
+                  setSignInNotice(null);
+                  setScreen({ kind: "signin" });
+                },
+                () => undefined,
+              );
+            }}
+          />
+        </View>
       </View>
     );
   }
@@ -790,7 +792,7 @@ const Action = (props: {
       onBlur={() => setFocused(false)}
       style={[styles.action, focused && styles.rowFocused]}
     >
-      <Text style={styles.name}>{props.label}</Text>
+      <Text style={styles.actionLabel}>{props.label}</Text>
     </Pressable>
   );
 };
@@ -849,5 +851,9 @@ const styles = StyleSheet.create({
   },
   number: { color: "#ffcc33", fontSize: 28, width: 90 },
   name: { color: "#ffffff", fontSize: 28, flex: 1 },
+  // A button's label: no `flex` (the row's `name` has it): in a column it stretched the button down the screen.
+  actionLabel: { color: "#ffffff", fontSize: 28 },
+  // The buttons of a screen that offers a choice, side by side as the Fire's are.
+  actions: { flexDirection: "row", columnGap: 24, alignItems: "flex-start" },
   playing: { color: "#c8d0d8", fontSize: 26, width: 360 },
 });

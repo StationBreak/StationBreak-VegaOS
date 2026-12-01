@@ -3,6 +3,21 @@
 /** How long the channel banner stays after a tune. */
 export const BANNER_MS = 4000;
 /**
+ * Whether the banner's title for an episode of a known series is the series name, as the guide's cells and the Fire's banner show it
+ * (94c4c413, Banners.kt `titleOf`: an episode of a known series shows the series name, anything else the item's title). `false` is the
+ * revert: the item's own title. The episode line ("S2 E5 · episode title", the Fire's `ProgramText.episodeLine`) is under this switch too: it
+ * is what keeps an episode's own title on the banner once the title is the series name, so the two go together.
+ */
+export const BANNER_SERIES_TITLE = true;
+
+/**
+ * Whether the banner has the Fire's second line under the title: the programme's slot and the minutes left, read once when the banner
+ * appears (the Fire's `CableBanner` meta line, 94c4c413: the slot from `ProgramText.slot`, "N min left" from `BannerText.minutesLeft`).
+ * `false` is the revert: number, name and title only. Not here: the label, the progress line, the Next line, a film's year.
+ */
+export const BANNER_TIME_LINE = true;
+
+/**
  * Whether a programme that starts on its own (the block before it ended) shows the banner once its picture plays, for `BANNER_MS`, as the
  * Fire does (94c4c413, Sitting.kt `playProgram` ~465-468: the label is "Now" for a cut at a block boundary, and `showWatching` ~630-660
  * shows the banner for `bannerLinger`). The Vega banner has no label, so it is the same banner a flip shows. `false` is the revert.
