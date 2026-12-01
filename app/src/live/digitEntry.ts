@@ -10,6 +10,13 @@ export const DIGIT_COMMIT_MS = 1500;
 /** How long "No such channel" stays when the number typed is not a channel. */
 export const NO_SUCH_CHANNEL_MS = 1500;
 
+/**
+ * A digit key's press this soon after its last press, with no release between, is the remote repeating it; a later one is a fresh press
+ * (a release was lost). The window slides with every repeat, so a key held down stays a repeat.
+ */
+export const DIGIT_REPEAT_WINDOW_MS = 700;
+
+/** The most digits that can be typed: a channel number of 5 or more digits cannot be reached by typing it (the guide and the flips still do). */
 const MAX_DIGITS_CAP = 4;
 
 /** What typing a digit comes to. `text` is what was typed, leading zeros included, for the screen. */

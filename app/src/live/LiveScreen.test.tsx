@@ -5,7 +5,11 @@ import { AppState, BackHandler, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
-import { DIGIT_COMMIT_MS, NO_SUCH_CHANNEL_MS } from "./digitEntry";
+import {
+  DIGIT_COMMIT_MS,
+  DIGIT_REPEAT_WINDOW_MS,
+  NO_SUCH_CHANNEL_MS,
+} from "./digitEntry";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -586,6 +590,129 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(2 * DIGIT_COMMIT_MS);
       });
       expect(pending).toHaveLength(1);
+    });
+
+    it("a digit typed before the first answer comes tunes the channel typed, and the late first answer loses (the tune token)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { run: RUN12, startChannel: 5 });
+      expect(pending.map((p) => p.id)).toEqual(["i5"]);
+      press("7");
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i7"]);
+      await act(async () => pending[0].answer(TARGET));
+      expect(controller().start).not.toHaveBeenCalled();
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(controller().start).toHaveBeenCalledTimes(1);
+      expect(controller().start).toHaveBeenCalledWith(NEXT_TARGET);
+    });
+
+    it("the commit uses the render it happens in, not the one the last digit was typed in: the new lineup's days are asked", async () => {
+      // Channel 12's day ends a second after the digit is typed, so the days are stale at the commit and are asked for again.
+      const short = TWELVE.map((d, i) =>
+        i === 11 ? dayOf(12, [[0, 10 + 1 / 60, "i12", 0]]) : d,
+      );
+      const oldDaysAt = jest.fn(() => TWELVE);
+      const newDaysAt = jest.fn(() => TWELVE);
+      const runOf = (daysAt: () => typeof TWELVE) =>
+        ({
+          days: short,
+          daysAt,
+          describe: () => null,
+        }) as unknown as LineupResult;
+      const { source, pending } = fakePlayback();
+      mount(source, { run: runOf(oldDaysAt), startChannel: 5 });
+      await act(async () => pending[0].answer(TARGET));
+      press("1");
+      act(() => {
+        mounted?.update(
+          <LiveScreen
+            run={runOf(newDaysAt)}
+            playback={source}
+            onExit={jest.fn()}
+            startChannel={5}
+          />,
+        );
+      });
+      oldDaysAt.mockClear();
+      newDaysAt.mockClear();
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(newDaysAt).toHaveBeenCalled();
+      expect(oldDaysAt).not.toHaveBeenCalled();
+      expect(pending[pending.length - 1].id).toBe("i1");
+    });
+
+    it("a digit has its own key state: tapping one while a flip key is held does not restart the held flip", async () => {
+      const { pending } = await open();
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      // Pending flip: the digit is ignored, and the held key's repeat is still a repeat (it does not tune twice).
+      press("7");
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i6"]);
+    });
+
+    it("two digit keys overlapping: a repeat of the first, while the second is down, types no extra digit", async () => {
+      const { pending } = await open(1);
+      // 1 down (types 1), 2 down (types 2: channel 12), then the repeat of 1 must not type again.
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      expect(pending).toHaveLength(1);
+      act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 0 }));
+      expect(pending.map((p) => p.id)).toEqual(["i1", "i12"]);
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 1 }));
+      act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i1", "i12"]);
+    });
+
+    it("a lost release does not drop the digit typed again later: a press long after the last one is a fresh press", async () => {
+      const { pending } = await open();
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      // No release comes. A second press a second or more later is the viewer typing 1 again, not a repeat.
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_REPEAT_WINDOW_MS + 100);
+      });
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 1 }));
+      // 1 then 1 is "11", a channel, at the longest length: tuned at once.
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i11"]);
+    });
+
+    it("a held digit key's repeats keep it a repeat, however long it is held", async () => {
+      const { pending } = await open();
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      for (let i = 0; i < 20; i++) {
+        act(() => {
+          jest.advanceTimersByTime(100);
+        });
+        act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+      }
+      act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i5", "i1"]);
+    });
+
+    it("a card that appears while digits wait ends the entry: the timer does not tune over it", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { run: RUN12, startChannel: 5 });
+      press("1");
+      await act(async () =>
+        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+      );
+      expect(shown()).toContain("isn't available");
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      expect(pending).toHaveLength(1);
+      expect(shown()).toContain("isn't available");
     });
 
     it("the number typed shows the channel's name when it is one", async () => {

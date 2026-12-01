@@ -41,6 +41,7 @@ import {
   commitTyped,
   DIGIT_COMMIT_MS,
   DIGIT_ENTRY,
+  DIGIT_REPEAT_WINDOW_MS,
   NO_SUCH_CHANNEL_MS,
   typeDigit,
   type Typed,
@@ -213,6 +214,8 @@ export function LiveScreen(props: LiveScreenProps) {
     readonly name: string | null;
   } | null>(null);
   const typed = useRef("");
+  // The digit keys that are down and when each was last pressed (a digit's own state: it shares nothing with the held flip's keyDown).
+  const digitsDown = useRef(new Map<string, number>());
   const entryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [guideOpen, setGuideOpen] = useState(false);
@@ -382,7 +385,11 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }
 
-  // (The guide opening, and the screen going, end it too: see the effects below.)
+  // The entry's timer calls these through refs, so it uses the render it fires in, not the one the last digit was typed in.
+  const tuneRef = useRef<(number: number) => void>(() => undefined);
+  const refreshDaysRef = useRef<(now: number) => typeof days>(() => days);
+  const applyTypedRef = useRef<(result: Typed) => void>(() => undefined);
+  // (The guide opening, a card appearing, and the screen going end it too: see the effects below.)
   // Ends a number being typed, or the "No such channel" that followed one: nothing is tuned for it.
   const clearEntry = useCallback(() => {
     typed.current = "";
@@ -394,6 +401,10 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (guideOpen) clearEntry();
   }, [guideOpen, clearEntry]);
+  // A card (a failure, nothing to play, a slate) ends it: the timer must not tune over the card.
+  useEffect(() => {
+    if (status.kind === "card") clearEntry();
+  }, [status.kind, clearEntry]);
   useEffect(
     () => () => {
       if (entryTimer.current !== null) clearTimeout(entryTimer.current);
@@ -852,6 +863,9 @@ export function LiveScreen(props: LiveScreenProps) {
     [playAir, refreshDays],
   );
 
+  tuneRef.current = tune;
+  refreshDaysRef.current = refreshDays;
+
   if (settler.current === null) {
     settler.current = new FlipSettler(
       realTimers,
@@ -1205,21 +1219,23 @@ export function LiveScreen(props: LiveScreenProps) {
           setEntry(null);
           return;
         }
-        // The delay ended on digits that could still have been longer: the number is taken as it is.
+        // The delay ended on digits that could still have been longer: the number is taken as it is. Through the refs: this closure is
+        // from the render of the last digit, the screen may have moved on since.
         const taken = commitTyped(
           typed.current,
-          flipOrder(refreshDays(Date.now())),
+          flipOrder(refreshDaysRef.current(Date.now())),
         );
         typed.current = "";
         if (taken === null) {
           setEntry(null);
         } else {
-          applyTyped(taken);
+          applyTypedRef.current(taken);
         }
       },
       result.kind === "unknown" ? NO_SUCH_CHANNEL_MS : DIGIT_COMMIT_MS,
     );
   }
+  applyTypedRef.current = applyTyped;
 
   function handleKey(event: RemoteKeyEvent): void {
     const now = Date.now();
@@ -1238,14 +1254,18 @@ export function LiveScreen(props: LiveScreenProps) {
       if (key === "flipUp" || key === "flipDown") trace("flip:guide");
       return;
     }
-    // A digit key (a Vega addition): a press types it, a repeat of a key held down does not, a release only lets go.
+    // A digit key (a Vega addition): a press types it; a press of a key that is down, soon after its last press, is the remote repeating it
+    // and types nothing; a release lets go. A digit keeps its own state (`digitsDown`), apart from the held flip key's.
     const digit = DIGIT_ENTRY ? digitOf(event.eventType) : null;
     if (digit !== null) {
       if (event.eventKeyAction === 1) {
-        if (keyDown.current === event.eventType) keyDown.current = null;
-      } else if (keyDown.current !== event.eventType) {
-        keyDown.current = event.eventType;
-        typeDigitKey(digit);
+        digitsDown.current.delete(event.eventType);
+      } else {
+        const last = digitsDown.current.get(event.eventType);
+        digitsDown.current.set(event.eventType, now);
+        if (last === undefined || now - last > DIGIT_REPEAT_WINDOW_MS) {
+          typeDigitKey(digit);
+        }
       }
       return;
     }
