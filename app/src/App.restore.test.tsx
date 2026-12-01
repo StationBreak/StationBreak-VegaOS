@@ -6,7 +6,7 @@
 // The screens, the load and the service are stood in for; the holder is the real one. Synthetic data only.
 
 import React from "react";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
@@ -372,6 +372,58 @@ describe("App launch", () => {
     expect(texts(tree)).not.toContain("sign-in screen");
     expect(mockSignInRenders.count).toBe(0);
     act(() => tree.unmount());
+  });
+
+  // The stick showed one tall Retry and no Change server: a button's label carried `flex: 1`, so in a column it stretched down the screen
+  // and pushed the second button off it. The buttons are side by side, as the Fire's are (LaunchScreen.kt `Unavailable`: a Row, Retry
+  // focused first), and no label fills its container.
+  describe("the two buttons of the unavailable screen are both on the screen", () => {
+    const unavailable = async () => {
+      mockRestore.mockResolvedValue({
+        kind: "unavailable",
+        error: { kind: "Timeout", causes: [] },
+      });
+      return mount(<App />);
+    };
+    const button = (tree: ReactTestRenderer, label: string) => {
+      const found = tree.root
+        .findAll((node) => typeof node.props.onPress === "function")
+        .find((node) =>
+          node.findAllByType(Text).some((t) => t.props.children === label),
+        );
+      if (found === undefined) throw new Error(`no ${label}`);
+      return found;
+    };
+    const style = (node: { props: { style?: unknown } }) =>
+      StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+
+    it("Retry and Change server share one row, Retry first and focused by default", async () => {
+      const tree = await unavailable();
+      const retry = button(tree, "Retry");
+      const change = button(tree, "Change server");
+      // The same row container: the nearest parent that is not one of the two.
+      const row = retry.parent?.parent ?? null;
+      expect(row).not.toBeNull();
+      expect(change.parent?.parent).toBe(row);
+      expect(style(row as never).flexDirection).toBe("row");
+      const order = row?.findAll((n) => n === retry || n === change);
+      expect(order?.[0]).toBe(retry);
+      // The button component's own `preferred` prop is what sets the platform's preferred focus.
+      expect(retry.props.preferred).toBe(true);
+      expect(change.props.preferred).toBeFalsy();
+      act(() => tree.unmount());
+    });
+
+    it("no button's label has flex: it must not stretch to fill its container", async () => {
+      const tree = await unavailable();
+      for (const label of ["Retry", "Change server"]) {
+        const text = button(tree, label)
+          .findAllByType(Text)
+          .find((t) => t.props.children === label);
+        expect(style(text as never).flex).toBeUndefined();
+      }
+      act(() => tree.unmount());
+    });
   });
 
   it("Retry asks again: the checking line shows, then the new answer decides", async () => {
