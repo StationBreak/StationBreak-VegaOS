@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { AppState, type AppStateStatus } from "react-native";
+import { trace } from "../debugTrace";
 import { watchBackground } from "./watchBackground";
+
+jest.mock("../debugTrace", () => ({ trace: jest.fn() }));
 
 function fakeAppState(current: AppStateStatus) {
   let listener: ((state: AppStateStatus) => void) | null = null;
@@ -43,6 +46,22 @@ afterEach(() => {
 });
 
 describe("watchBackground", () => {
+  it("traces every app state change as a fixed word (active, background, inactive, else other), so a stick run shows when Home arrives", () => {
+    const app = fakeAppState("active");
+    (trace as jest.Mock).mockClear();
+    watchBackground(fakeGate().gate);
+    app.send("inactive");
+    app.send("background");
+    app.send("active");
+    app.send("unknown" as AppStateStatus);
+    expect((trace as jest.Mock).mock.calls).toEqual([
+      ["app:state", "inactive"],
+      ["app:state", "background"],
+      ["app:state", "active"],
+      ["app:state", "other"],
+    ]);
+  });
+
   it("passes going to the background and coming back to the gate", () => {
     const app = fakeAppState("active");
     const { gate, calls } = fakeGate();

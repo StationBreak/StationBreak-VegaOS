@@ -646,8 +646,11 @@ export class ServerPlaybackSource implements PlaybackSource {
       const keep = async (
         url: string,
         maxBytes: number,
+        piece: "master" | "media" | "init" | "segment",
       ): Promise<Uint8Array | null> => {
         if (!wanted() || left <= 0) return null;
+        // Debug builds only: which piece this request is (a fixed word), so a failed one can be named.
+        trace("warm:piece", piece);
         const sentAt = this.now();
         entry.flying++;
         let answer: ServerResult<Uint8Array>;
@@ -696,13 +699,13 @@ export class ServerPlaybackSource implements PlaybackSource {
         }
         return answer.value;
       };
-      const master = await keep(plan.playlistUrl, MAX_MASTER_BYTES);
+      const master = await keep(plan.playlistUrl, MAX_MASTER_BYTES, "master");
       const masterText = master === null ? null : decodeUtf8Strict(master);
       const variant = masterText === null ? null : variantOf(masterText);
       const mediaUrl =
         variant === null ? null : resolveUri(variant.uri, plan.playlistUrl);
       if (variant === null || mediaUrl === null) return;
-      const media = await keep(mediaUrl, MAX_MEDIA_BYTES);
+      const media = await keep(mediaUrl, MAX_MEDIA_BYTES, "media");
       const mediaText = media === null ? null : decodeUtf8Strict(media);
       if (mediaText === null) return;
       const { init, firstSegment, targetSeconds } = mediaUrisOf(mediaText);
@@ -720,7 +723,12 @@ export class ServerPlaybackSource implements PlaybackSource {
         }
         const url = resolveUri(reference, mediaUrl);
         if (url === null) continue;
-        await keep(url, WARM_BYTES_CAP);
+        // The trace word only; the skip above is decided by the reference, as before.
+        await keep(
+          url,
+          WARM_BYTES_CAP,
+          reference === firstSegment ? "segment" : "init",
+        );
       }
     } catch {
       // Silent: a failed warm-up is a normal fetch later.
