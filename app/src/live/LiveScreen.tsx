@@ -704,6 +704,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // A new tune: a seek that had not landed is over (#87).
       pendingSeek.current = null;
       setChannel(number);
+      // The key handler reads the channel from here, not from state: a press between this tune and React's commit is a normal press.
+      latest.current = { ...latest.current, channel: number };
       history.current.moveTo(number);
       remember(number);
       setTransportLine("");
@@ -939,13 +941,20 @@ export function LiveScreen(props: LiveScreenProps) {
   // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
   const openChannel = useCallback(() => {
     const wanted = props.startChannel ?? null;
+    // Any tune made after this point (a guide pick, a typed number, a flip, the app leaving) moves the token: the opening tune then
+    // finds something already tuned and does not replace it.
+    const openedAt = tuneToken.current;
     const open = (first: number | null) => {
-      // The queue goes with this tune (any other tune empties it): it is applied from `first`, once the tune has started.
+      // The queue goes with this tune (any other tune empties it): it is applied from `first`, once the tune has started. It is taken
+      // first because it must be emptied whatever happens next.
       const queued = earlyFlips.current;
       earlyFlips.current = [];
+      if (tuneToken.current !== openedAt) return;
       if (first !== null) {
         tune(first);
-        flushEarlyFlips(first, queued);
+        // Only when the tune started (it does not in the background, while signing out, or for a channel with nothing on air): a press
+        // made in the background, before the screen could tune, is dropped with the queue.
+        if (tuneToken.current !== openedAt) flushEarlyFlips(first, queued);
       } else {
         setStatus({ kind: "card", text: CARD_TEXT.noChannels });
       }
