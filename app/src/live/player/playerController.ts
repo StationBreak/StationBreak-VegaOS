@@ -118,6 +118,13 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * Absent: nothing is read for it. Optional.
    */
   readonly onFirstPosition?: (positionMs: number) => void;
+  /**
+   * Keep ONE player across tunes (the screen's `REUSE_PLAYER_ACROSS_TUNES`; absent or false: as before, a player is kept once, for the
+   * fallback only). With it, every `start(target, { keepPlayer: true })` keeps the player (the engine is destroyed, the tune's listeners
+   * taken back, the player paused), the surface handle is cleared before the new load and set again once it is ready, and a reused tune
+   * that fails (the engine, its load, the player) marks the player failed, so the next tune makes a fresh one. Needs `reusePlayer: true`.
+   */
+  readonly reuseAcrossTunes?: boolean;
   /** The debug alive trace's period in ms (the screen passes it in debug builds only); absent: no trace and no timer. */
   readonly aliveMs?: number;
   /**
@@ -163,6 +170,9 @@ export class PlayerController<P extends PlayerLike> {
 
   // Whether the current player has been kept for a second stream already: it is kept once.
   private reused = false;
+
+  // The tunes played on the current player since it was made (debug trace `reuse:tune`, so the Nth flip shows).
+  private tunes = 0;
 
   // The player's own error listener, put on in `openPlayer` and taken off in `release` only (the tune's listeners go sooner).
   private failureListener: (() => void) | null = null;
@@ -220,9 +230,26 @@ export class PlayerController<P extends PlayerLike> {
         const refusal = options.keepPlayer === true ? this.refusal() : null;
         const keep = options.keepPlayer === true && refusal === null;
         // Debug builds only: why a reuse that was asked for was not made (a fixed word), so a stick run shows whether it happens.
-        if (refusal !== null) trace("play:reuserefused", refusal);
+        // The first tune of a player (nothing to keep yet) is not a refused reuse when the player is kept across tunes.
+        if (
+          refusal !== null &&
+          !(
+            this.deps.reuseAcrossTunes === true && refusal === "not-initialised"
+          )
+        ) {
+          trace("play:reuserefused", refusal);
+        }
         if (keep) this.reused = true;
-        await (keep ? this.releaseEngine() : this.release());
+        if (keep && this.deps.reuseAcrossTunes === true) {
+          const began = Date.now();
+          await this.releaseEngine();
+          // The old surface handle is cleared now and set again once the new load is ready (#124, `play`).
+          if (this.current !== null) this.surface.release(this.current);
+          // Debug builds only: how long the reset between tunes took, in whole ms.
+          trace("reuse:reset", undefined, Date.now() - began);
+        } else {
+          await (keep ? this.releaseEngine() : this.release());
+        }
         return keep;
       })
       .then((keep) => this.play(run, target, keep))
@@ -230,6 +257,8 @@ export class PlayerController<P extends PlayerLike> {
         // Anything a tune throws (the platform, the engine's setup) ends that tune, reported once, and never the chain:
         // a rejected chain would skip every later release and leave the player playing.
         trace("play:threw", errorClass(e));
+        // A tune of a kept player that threw: the player is not kept for the next one.
+        if (this.deps.reuseAcrossTunes === true) this.playerFailed = true;
         if (this.generation === run) this.deps.onError("player");
       });
   }
@@ -455,7 +484,9 @@ export class PlayerController<P extends PlayerLike> {
     // check before `not-initialised`, and in step with the `playerFailed` condition in `dropEngine`.
     if (this.playerFailed) return "failed";
     if (this.current === null || !this.initialised) return "not-initialised";
-    return this.reused ? "already-reused" : null;
+    return this.reused && this.deps.reuseAcrossTunes !== true
+      ? "already-reused"
+      : null;
   }
 
   /** Pauses `player` and destroys its `engine`, whatever either says (the end of both releases). */
@@ -526,6 +557,7 @@ export class PlayerController<P extends PlayerLike> {
     this.initialised = false;
     this.playerFailed = false;
     this.reused = false;
+    this.tunes = 0;
     trace("play:create");
     try {
       await player.initialize();
@@ -570,6 +602,17 @@ export class PlayerController<P extends PlayerLike> {
     const player = kept ?? (await this.openPlayer(stale));
     if (player === null) return;
     if (kept !== null) trace("play:reuse");
+    this.tunes += 1;
+    // Debug builds only: the tune's number on this player (the first is 1), said for every reused one.
+    if (kept !== null && this.deps.reuseAcrossTunes === true) {
+      trace("reuse:tune", undefined, this.tunes);
+    }
+    // A tune of a kept player that fails in any way makes the next tune a fresh player.
+    const failedKept = (): void => {
+      if (kept !== null && this.deps.reuseAcrossTunes === true) {
+        this.playerFailed = true;
+      }
+    };
     const { platform } = this.deps;
 
     const onPlayerError = (): void => {
@@ -729,6 +772,7 @@ export class PlayerController<P extends PlayerLike> {
     let engineFailed = false;
     engine.onError((failure) => {
       engineFailed = true;
+      failedKept();
       trace("play:enginefailed", failure.kind, failure.code ?? undefined);
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
@@ -745,6 +789,7 @@ export class PlayerController<P extends PlayerLike> {
     }
     if (stale()) return;
     if (failure !== null) {
+      failedKept();
       trace("play:loadfailed", failure.kind, failure.code ?? undefined);
       if (failure.httpStatus !== undefined) {
         trace("play:failstatus", undefined, failure.httpStatus);
@@ -763,6 +808,10 @@ export class PlayerController<P extends PlayerLike> {
     this.startMs = target.startOffsetMs;
     this.placed = true;
     loaded = true;
+    // A kept player's surface handle was cleared before this load: it is set again now that the load is ready, before play (#124).
+    if (kept !== null && this.deps.reuseAcrossTunes === true) {
+      this.surface.ready(player);
+    }
     // Debug builds only: where the element really is after the engine's seek, and where its buffer ends, in whole
     // milliseconds.
     const atMs = Math.round(player.currentTime * 1000);

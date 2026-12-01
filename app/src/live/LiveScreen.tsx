@@ -146,6 +146,8 @@ export interface LiveScreenProps {
   readonly guideKey?: boolean;
   /** A test seam for `FIRST_VISIT_GUIDE`: absent, the constant. */
   readonly firstVisitGuide?: boolean;
+  /** A test seam for `REUSE_PLAYER_ACROSS_TUNES`: absent, the constant. */
+  readonly reusePlayerAcrossTunes?: boolean;
   /** A test seam for `ONE_WAY_PLAY_PAUSE`: absent, the constant. */
   readonly oneWayPlayPause?: boolean;
   /** A test seam for `BANNER_SERIES_TITLE`: absent, the constant. */
@@ -342,6 +344,10 @@ export function LiveScreen(props: LiveScreenProps) {
   // What the player's audio focus events do (#199); made below, where the teardown it uses exists.
   const focusPolicy = useRef<AudioFocusPolicy | null>(null);
 
+  // One player across tunes (`REUSE_PLAYER_ACROSS_TUNES`): read once, as the controller is made once.
+  const reuseAcrossRef = useRef(
+    props.reusePlayerAcrossTunes ?? REUSE_PLAYER_ACROSS_TUNES,
+  );
   const controller = useRef<PlayerController<VideoPlayer> | null>(null);
   if (controller.current === null) {
     controller.current = new PlayerController<VideoPlayer>({
@@ -351,6 +357,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // freed before the next one is made.
       releaseSettleMs: RELEASE_SETTLE_MS,
       reusePlayer: REUSE_PLAYER_FOR_FALLBACK,
+      // Absent when off, so the controller is exactly as before.
+      reuseAcrossTunes: reuseAcrossRef.current ? true : undefined,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
       // before it is dropped, instead of a new view per player.
@@ -717,6 +725,9 @@ export function LiveScreen(props: LiveScreenProps) {
             // player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
             if (options?.forceTranscode === true) {
               controller.current?.start(target, { keepPlayer: true });
+            } else if (reuseAcrossRef.current) {
+              // One player across tunes: the engine was dropped at the ask (or is dropped now), the player kept.
+              controller.current?.start(target, { keepPlayer: true });
             } else {
               controller.current?.start(target);
             }
@@ -846,7 +857,9 @@ export function LiveScreen(props: LiveScreenProps) {
         if (RELEASE_AT_TUNE_ASK && channelChange) {
           // Debug builds only: the old player's release began at the ask, not at the answer.
           trace("tune:release");
-          controller.current?.stop();
+          // One player across tunes: only its engine is let go now (the player, its surface and captions stay).
+          if (reuseAcrossRef.current) controller.current?.dropEngine();
+          else controller.current?.stop();
         }
         startAt(air, air.offsetMs, token);
       }
@@ -1924,6 +1937,12 @@ const RELEASE_SETTLE_MS = 500;
 // The kill switch of the fallback's player reuse: false is a full release and a new player for the fallback, as every tune has
 // (#124 froze the platform from switching the source on one player, which only the stick can show for this).
 const REUSE_PLAYER_FOR_FALLBACK = true;
+// The kill switch of keeping ONE VideoPlayer alive across every tune (flips and block-end retunes), on the Shaka path. OFF: each tune
+// releases the player in full and makes a new one (#124), as today. The #138/#139 freeze at the 8th flip was the earlier custom HLS feeder;
+// this is the retry on Shaka. ON: the engine is destroyed at each tune (the source unloaded, the player paused, the tune's listeners taken
+// back), the surface handle is cleared before the new load and set again once it is ready, and a reused tune that fails makes the next one
+// a fresh player. Needs REUSE_PLAYER_FOR_FALLBACK. Turn it on by setting this to true (or `reusePlayerAcrossTunes` in a test).
+const REUSE_PLAYER_ACROSS_TUNES = false;
 // The kill switch of remembering a copy that failed with a 500 and then ran the fallback: false remembers only a player or decode error,
 // as before.
 const REMEMBER_AFTER_SERVER_ERROR = true;

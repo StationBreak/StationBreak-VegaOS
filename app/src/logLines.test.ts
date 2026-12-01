@@ -147,6 +147,9 @@ const REVIEWED: Record<string, string> = {
     "a fixed word and a second of the minute (0 to 59)",
   '"tune:block", "length", Math.round((air.blockEndMs - air.blockStartMs) / 1000)':
     "a fixed word and a whole number of seconds",
+  '"reuse:reset", undefined, Date.now() - began':
+    "whole ms of the reset between tunes",
+  '"reuse:tune", undefined, this.tunes': "a whole count of tunes on the player",
   '"play:surface", "given"': "a fixed word",
   '"play:surface", "taken"': "a fixed word",
   '"play:alive", undefined, Math.round(player.currentTime * 1000)':

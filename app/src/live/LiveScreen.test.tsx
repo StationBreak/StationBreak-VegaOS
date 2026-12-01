@@ -1056,6 +1056,61 @@ describe("LiveScreen", () => {
       expect(controller().stop).toHaveBeenCalledTimes(1);
     });
 
+    describe("one player across tunes (REUSE_PLAYER_ACROSS_TUNES): off by default", () => {
+      it("OFF: a flip stops the player and starts the next with the target alone, as before", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(TARGET));
+        flip();
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        expect(controller().stop).toHaveBeenCalledTimes(1);
+        expect(controller().dropEngine).not.toHaveBeenCalled();
+        expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
+        expect(controller().start.mock.calls.every((c) => c.length === 1)).toBe(
+          true,
+        );
+        expect(
+          (controller().deps as { reuseAcrossTunes?: boolean })
+            .reuseAcrossTunes,
+        ).toBeUndefined();
+      });
+
+      it("ON: a flip drops only the engine and the next tune asks to keep the player", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, { reusePlayerAcrossTunes: true });
+        await act(async () => pending[0].answer(TARGET));
+        flip();
+        expect(controller().stop).not.toHaveBeenCalled();
+        expect(controller().dropEngine).toHaveBeenCalledTimes(1);
+        expect(orderOf(controller().dropEngine)).toBeLessThan(
+          orderOf(source.describe, 1),
+        );
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET, {
+          keepPlayer: true,
+        });
+        expect(
+          (controller().deps as { reuseAcrossTunes?: boolean })
+            .reuseAcrossTunes,
+        ).toBe(true);
+      });
+
+      it("ON: a block-end retune of the same channel keeps the player too", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, { reusePlayerAcrossTunes: true });
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() => {
+          // Just after minute 90, when item b's block starts (its describe has a 20 s deadline).
+          jest.advanceTimersByTime(80 * MIN + 5_000);
+        });
+        await act(async () => pending[pending.length - 1].answer(NEXT_TARGET));
+        expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET, {
+          keepPlayer: true,
+        });
+      });
+    });
+
     it("a second change while the first describe is in flight starts once: the first answer is dropped", async () => {
       const { source, pending } = fakePlayback();
       mount(source);

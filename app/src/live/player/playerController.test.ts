@@ -141,6 +141,8 @@ function setup(
     aliveMs?: number;
     /** Gives the controller the first-position handler (debug builds); "throws": one that throws. */
     debugPosition?: boolean | "throws";
+    /** The reuse-across-tunes switch (`reuseAcrossTunes`); absent: off. */
+    reuseAcrossTunes?: boolean;
   } = {},
 ) {
   const log: Log = [];
@@ -210,6 +212,7 @@ function setup(
               throw new Error("synthetic");
           },
     aliveMs: options.aliveMs,
+    reuseAcrossTunes: options.reuseAcrossTunes,
     playTimeoutMs: options.playTimeoutMs,
     releaseSettleMs: options.releaseSettleMs,
     reusePlayer:
@@ -239,6 +242,9 @@ function setup(
     plays: () => plays,
     misses: () => misses,
     landed,
+    failNextLoads: (failure: EngineFailure | null) => {
+      config.loadResult = failure;
+    },
     breakEngine: (broken: boolean) => {
       engineThrows = broken;
     },
@@ -1951,5 +1957,118 @@ describe("debug traces to tell 'never played' from 'playing but black'", () => {
     expect(out.some((l) => l.startsWith("play:alive"))).toBe(true);
     expect(out.some((l) => l.startsWith("play:ready"))).toBe(false);
     expect(out.some((l) => l.startsWith("play:frames"))).toBe(false);
+  });
+});
+
+describe("one player across many tunes (reuseAcrossTunes)", () => {
+  const FAILURE = { kind: "network", code: null } as unknown as EngineFailure;
+  async function lines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.map((l) => l.replace("[sb-debug] ", ""));
+  }
+  /** One tune after another the way the screen asks: the old engine dropped at the ask, then the new stream started, keeping the player. */
+  async function tunes(t: ReturnType<typeof setup>, n: number) {
+    t.controller.attachSurface("h1");
+    t.controller.start(t.target(0));
+    await settle();
+    for (let i = 1; i < n; i++) {
+      t.controller.dropEngine();
+      t.controller.start(t.target(i * 1000), { keepPlayer: true });
+      await settle();
+    }
+  }
+
+  it("ON: twelve tunes make one player, each tune its own engine, the old engines destroyed", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 12);
+    expect(t.players).toHaveLength(1);
+    expect(t.engines).toHaveLength(12);
+    expect(t.log.filter((l) => l.endsWith(".destroyed"))).toHaveLength(11);
+    expect(t.log.filter((l) => l.includes("deinitialize"))).toHaveLength(0);
+    expect(t.players[0].plays).toBe(12);
+  });
+
+  it("OFF: the same asks keep the player once only (the fallback's rule), the third gets a new one", async () => {
+    const t = setup();
+    await tunes(t, 3);
+    expect(t.players).toHaveLength(2);
+  });
+
+  it("ON: each reused tune clears the surface handle, loads, then sets it, before play", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 3);
+    const from = t.log.indexOf("e2.load 1");
+    expect(from).toBeGreaterThan(0);
+    const clear = t.log.lastIndexOf("p1.clearSurface h1", from);
+    const set = t.log.indexOf("p1.setSurface h1", from);
+    const play = t.log.indexOf("p1.play", from);
+    expect(clear).toBeGreaterThan(-1);
+    expect(clear).toBeLessThan(from);
+    expect(set).toBeGreaterThan(from);
+    expect(set).toBeLessThan(play);
+  });
+
+  it("ON: says the tune count since the player was made, and how long the reset took (debug only)", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    const out = await lines(async () => {
+      await tunes(t, 9);
+    });
+    expect(out.filter((l) => l.startsWith("reuse:tune"))).toEqual(
+      [2, 3, 4, 5, 6, 7, 8, 9].map((n) => `reuse:tune n=${n}`),
+    );
+    expect(out.filter((l) => l.startsWith("reuse:reset")).length).toBe(8);
+    expect(out.some((l) => l.includes("reuserefused"))).toBe(false);
+  });
+
+  it("OFF: says none of that", async () => {
+    const t = setup();
+    const out = await lines(async () => {
+      await tunes(t, 2);
+    });
+    expect(out.some((l) => l.startsWith("reuse:"))).toBe(false);
+  });
+
+  it("ON: a reused tune whose load fails is reported, and the next tune gets a fresh player", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 3);
+    t.failNextLoads(FAILURE);
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.errors.length).toBeGreaterThan(0);
+    t.failNextLoads(null);
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.players[1].plays).toBe(1);
+  });
+
+  it("ON: a player that reports an error is not kept for the next tune", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 2);
+    t.players[0].emit("error");
+    t.controller.dropEngine();
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.players).toHaveLength(2);
+  });
+
+  it("ON: the first tune, with no player yet, is not a refused reuse", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0), { keepPlayer: true });
+      await settle();
+    });
+    expect(out.some((l) => l.includes("play:reuserefused"))).toBe(false);
+    expect(t.players).toHaveLength(1);
   });
 });
