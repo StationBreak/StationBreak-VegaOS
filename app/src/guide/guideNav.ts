@@ -6,8 +6,9 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 //                   moves in whole half hours, only as far as needed to show the focused cell),
 //                   `firstVisibleRowFor` (rows scroll one at a time), `initialFocus` (the cell on air now on the
 //                   playing channel, else the first row with cells).
-//   GuideViewModel.kt `back()` (the Back ladder), `select` (on air now tunes; a later programme opens its info;
-//                   a slate or unavailable cell does nothing) and the channel column (#631: Left from a row's
+//   GuideViewModel.kt `back()` (the Back ladder), `select` (`selectOutcome`: a programme tunes its channel at any time, any
+//                   other cell only while on air; the earlier Vega rule, behind `GUIDE_SELECT_LIKE_FIRE`, opened a later
+//                   programme's info instead) and the channel column (#631: Left from a row's
 //                   earliest cell reaches it, Right or Back returns).
 // The menu row above the grid is ported as the Roku port has it: Channels / Sign out / Exit (the reference's Settings
 // is not here yet). As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
@@ -39,7 +40,7 @@ export interface GuideNavState {
   readonly focus: GuideFocus | null;
   /** The focus is on the channel column of `focus.row` rather than its cell. */
   readonly onChannel: boolean;
-  /** The info of a later programme is open (Select on it); Back closes it first. */
+  /** The info of a later programme is open (Select on it; only with `GUIDE_SELECT_LIKE_FIRE` off, see `selectOutcome`); Back closes it first. */
   readonly infoOpen: boolean;
   /** Left edge of the visible time range, a whole number of half hours from the window start. */
   readonly viewportStartMs: number;
@@ -85,10 +86,46 @@ export const DEFAULT_VIEWPORT_SPAN_MS = 90 * 60 * 1000;
 /**
  * What OK does on a cell, as the Fire's `GuideViewModel.selectCell` does it (94c4c413, GuideViewModel.kt:546-555): a programme cell tunes
  * its channel at any time (a later one, one that has ended but is still on the grid), and any other cell (a slate, a break, an
- * unavailable programme) tunes only while it is on air. `false` is the one-line revert: only a programme on air tunes, a later one opens
- * its info (a Vega addition the Fire does not have: its panel shows the focused cell by itself) and the rest do nothing.
+ * unavailable programme) tunes only while it is on air. `false` is the build-time revert (not a runtime switch): the earlier Vega rule,
+ * where only a programme on air tunes, a later programme opens its info (a Vega addition the Fire does not have: its panel shows the
+ * focused cell by itself) and every other cell does nothing. The info state (`infoOpen`, its border and "Back  Close" hint in Guide.tsx,
+ * its step in the Back ladder) is kept only for that revert; it cannot be reached with this `true`.
  */
 export const GUIDE_SELECT_LIKE_FIRE = true;
+
+export type SelectOutcome = "tune" | "info" | "none";
+
+/** What OK does on `cell` at `nowMs`: the one rule the key (`reduce`) and the hint line (`selectHint`) both read. */
+export function selectOutcome(
+  cell: GuideCell,
+  nowMs: number,
+  likeFire: boolean,
+): SelectOutcome {
+  const onAir = onAirAt(cell, nowMs);
+  if (likeFire) return cell.kind === "programme" || onAir ? "tune" : "none";
+  if (cell.kind !== "programme") return "none";
+  if (onAir) return "tune";
+  return cell.startMs > nowMs ? "info" : "none";
+}
+
+/** The hint line under the details of a focused cell: what OK does there (from `selectOutcome`) and Back. */
+export function selectHint(
+  cell: GuideCell,
+  nowMs: number,
+  likeFire: boolean,
+): string {
+  switch (selectOutcome(cell, nowMs, likeFire)) {
+    case "tune":
+      // The Fire's hints: "Watch" on a cell on air, "Watch channel" on a programme that has not begun or is over.
+      return onAirAt(cell, nowMs)
+        ? "OK  Watch  ·  Back  Close"
+        : "OK  Watch channel  ·  Back  Close";
+    case "info":
+      return "OK  Info  ·  Back  Close";
+    case "none":
+      return "Back  Close";
+  }
+}
 
 const onAirAt = (cell: GuideCell, ms: number): boolean =>
   cell.startMs <= ms && ms < cell.endMs;
@@ -519,19 +556,14 @@ export function reduce(
       if (state.onChannel) {
         return tune;
       }
-      if (onAirAt(cell, ctx.nowMs)) {
-        return cell.kind === "programme" || likeFire ? tune : stay;
+      switch (selectOutcome(cell, ctx.nowMs, likeFire)) {
+        case "tune":
+          return tune;
+        case "info":
+          return { state: { ...state, infoOpen: true }, effect: null };
+        case "none":
+          return stay;
       }
-      if (cell.kind !== "programme") {
-        return stay;
-      }
-      if (likeFire) {
-        return tune;
-      }
-      if (cell.startMs > ctx.nowMs) {
-        return { state: { ...state, infoOpen: true }, effect: null };
-      }
-      return stay;
     }
   }
 }

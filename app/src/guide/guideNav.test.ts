@@ -1,10 +1,12 @@
-import { buildGuideModel, SLOT_MS } from "./guideModel";
+import { buildGuideModel, SLOT_MS, type GuideCell } from "./guideModel";
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
   firstRowFor,
   carriedState,
   initialState,
   reduce,
+  selectHint,
+  selectOutcome,
   type GuideKey,
   type GuideNavContext,
   type GuideNavState,
@@ -286,6 +288,106 @@ describe("select", () => {
       type: "tune",
       channelNumber: 2,
     });
+  });
+});
+
+describe("what OK does on a cell: one rule for the key and its hint", () => {
+  const cell = (
+    kind: GuideCell["kind"],
+    startMs: number,
+    endMs: number,
+  ): GuideCell =>
+    ({
+      startMs,
+      endMs,
+      clippedStart: false,
+      clippedEnd: false,
+      kind,
+      title: null,
+      info: null,
+      itemId: null,
+    }) as GuideCell;
+  const KINDS: GuideCell["kind"][] = [
+    "programme",
+    "slate",
+    "break",
+    "unavailable",
+  ];
+  const NOW = T0 + 30 * MIN;
+  // The cell's time against now: on air, not begun, over.
+  const TIMES = {
+    onAir: [T0, T0 + 60 * MIN],
+    future: [T0 + 40 * MIN, T0 + 90 * MIN],
+    ended: [T0 - 60 * MIN, T0 + 10 * MIN],
+  } as const;
+  type When = keyof typeof TIMES;
+
+  // [kind][when] for the Fire's rule (selectCell, GuideViewModel.kt:546-555) and for the earlier behaviour (the switch off).
+  const FIRE = (kind: string, when: When) =>
+    kind === "programme" || when === "onAir" ? "tune" : "none";
+  const EARLIER = (kind: string, when: When) =>
+    kind !== "programme"
+      ? "none"
+      : when === "onAir"
+        ? "tune"
+        : when === "future"
+          ? "info"
+          : "none";
+  const HINT = {
+    tune: (when: When) =>
+      when === "onAir"
+        ? "OK  Watch  ·  Back  Close"
+        : "OK  Watch channel  ·  Back  Close",
+    info: () => "OK  Info  ·  Back  Close",
+    none: () => "Back  Close",
+  } as const;
+
+  it.each(
+    KINDS.flatMap((kind) =>
+      (Object.keys(TIMES) as When[]).flatMap((when) =>
+        [true, false].map((likeFire) => [kind, when, likeFire] as const),
+      ),
+    ),
+  )(
+    "%s %s, like the Fire %s: the outcome and the hint agree",
+    (kind, when, likeFire) => {
+      const c = cell(kind, TIMES[when][0], TIMES[when][1]);
+      const expected = likeFire ? FIRE(kind, when) : EARLIER(kind, when);
+      const outcome = selectOutcome(c, NOW, likeFire);
+      expect(outcome).toBe(expected);
+      expect(selectHint(c, NOW, likeFire)).toBe(HINT[outcome](when));
+    },
+  );
+
+  it("the reducer does what the outcome says, for every cell of the model, at three times, both ways", () => {
+    for (const likeFire of [true, false]) {
+      for (const nowMs of [T0 + 10 * MIN, T0 + 70 * MIN, T0 + 200 * MIN]) {
+        for (let row = 0; row < model.rows.length; row++) {
+          for (
+            let cellIndex = 0;
+            cellIndex < model.rows[row].cells.length;
+            cellIndex++
+          ) {
+            const c = model.rows[row].cells[cellIndex];
+            const state: GuideNavState = {
+              ...initialState(model, ctx({ nowMs })),
+              focus: { row, cellIndex, anchorMs: c.startMs },
+              onChannel: false,
+              infoOpen: false,
+            };
+            const r = reduce(
+              model,
+              state,
+              "select",
+              ctx({ nowMs, selectLikeFire: likeFire }),
+            );
+            const outcome = selectOutcome(c, nowMs, likeFire);
+            expect(r.effect !== null).toBe(outcome === "tune");
+            expect(r.state.infoOpen).toBe(outcome === "info");
+          }
+        }
+      }
+    }
   });
 });
 

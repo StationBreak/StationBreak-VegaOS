@@ -33,13 +33,16 @@ const DAYS = [
 const key = (eventType: string) =>
   act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
 
-function mount(): { tree: ReactTestRenderer; onTune: jest.Mock } {
+function mount(
+  over: Partial<React.ComponentProps<typeof Guide>> = {},
+  days: React.ComponentProps<typeof Guide>["days"] = DAYS,
+): { tree: ReactTestRenderer; onTune: jest.Mock } {
   const onTune = jest.fn();
   let tree!: ReactTestRenderer;
   act(() => {
     tree = create(
       <Guide
-        days={DAYS}
+        days={days}
         nowMs={DAY_START + 10 * MIN}
         describe={(id) => ({
           title: `Show ${id}`,
@@ -53,6 +56,7 @@ function mount(): { tree: ReactTestRenderer; onTune: jest.Mock } {
         onTune={onTune}
         onClose={jest.fn()}
         dayEndMs={DAY_START + 1440 * MIN}
+        {...over}
       />,
     );
   });
@@ -73,18 +77,64 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+// A channel that is in a slate now (no item), then a programme.
+const SLATE_DAYS = (() => {
+  const day = dayOf(1, [
+    [0, 60, null],
+    [60, 120, "b", 0],
+  ]);
+  return [
+    { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
+  ] as unknown as React.ComponentProps<typeof Guide>["days"];
+})();
+
 describe("OK on a later programme", () => {
-  it("says Watch channel, and tunes that channel", () => {
+  it("says Watch channel, and tunes that channel by its number", () => {
     const { tree, onTune } = mount();
     key("right");
     expect(lines(tree).join("|")).toContain("OK  Watch channel");
     expect(lines(tree).join("|")).not.toContain("OK  Info");
     key("select");
     expect(onTune).toHaveBeenCalledTimes(1);
+    expect(onTune).toHaveBeenCalledWith(1);
+    // That the live screen then closes the guide for a guide tune is its own test: LiveScreen.test.tsx, "the guide (#175)".
   });
 
   it("on the programme on air says Watch", () => {
     const { tree } = mount();
     expect(lines(tree).join("|")).toContain("OK  Watch  ·");
+  });
+
+  it("on a slate that is on air says Watch and tunes it", () => {
+    const { tree, onTune } = mount({}, SLATE_DAYS);
+    expect(lines(tree).join("|")).toContain("OK  Watch  ·");
+    key("select");
+    expect(onTune).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("with the switch off (selectLikeFire: false), the earlier behaviour and a hint that says what OK does", () => {
+  it("a later programme says Info, and OK opens it without tuning", () => {
+    const { tree, onTune } = mount({ selectLikeFire: false });
+    key("right");
+    expect(lines(tree).join("|")).toContain("OK  Info");
+    key("select");
+    expect(onTune).not.toHaveBeenCalled();
+    expect(lines(tree).join("|")).toContain("Back  Close");
+    expect(lines(tree).join("|")).not.toContain("OK  Info");
+  });
+
+  it("the programme on air says Watch and tunes", () => {
+    const { tree, onTune } = mount({ selectLikeFire: false });
+    expect(lines(tree).join("|")).toContain("OK  Watch  ·");
+    key("select");
+    expect(onTune).toHaveBeenCalledWith(1);
+  });
+
+  it("a slate on air says nothing about OK (it does nothing), where the hint used to say Watch", () => {
+    const { tree, onTune } = mount({ selectLikeFire: false }, SLATE_DAYS);
+    expect(lines(tree).join("|")).not.toContain("OK  Watch");
+    key("select");
+    expect(onTune).not.toHaveBeenCalled();
   });
 });

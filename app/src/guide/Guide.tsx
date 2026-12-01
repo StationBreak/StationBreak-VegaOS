@@ -39,6 +39,7 @@ import {
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
   GUIDE_SELECT_LIKE_FIRE,
+  selectHint,
   carriedState,
   initialState,
   reduce,
@@ -76,6 +77,8 @@ export interface GuideProps {
   /** The channel the picture is playing: where the guide opens and where Back first returns. */
   readonly currentChannel?: number | null;
   readonly hours?: number;
+  /** A test seam for what OK does on a cell (see `GUIDE_SELECT_LIKE_FIRE`): absent, the constant. */
+  readonly selectLikeFire?: boolean;
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
   /** Select on the menu row's Channels or Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
@@ -278,6 +281,7 @@ function CellView(props: {
 
 export function Guide(props: GuideProps) {
   const { days, nextDays, nowMs, describe, onTune, onClose, onMenu } = props;
+  const likeFire = props.selectLikeFire ?? GUIDE_SELECT_LIKE_FIRE;
   const disabled = useRef(props.disabled === true);
   disabled.current = props.disabled === true;
   const { width } = useWindowDimensions();
@@ -317,10 +321,11 @@ export function Guide(props: GuideProps) {
       viewportSpanMs: spanMs,
       visibleRows: VISIBLE_ROWS,
       currentChannel: props.currentChannel ?? null,
+      selectLikeFire: likeFire,
       // The time the unlabelled width stands for on the grid: a break shorter than it is passed over.
       narrowBreakBelowMs: (s(COMPACT_BELOW) / layout.gridWidth) * spanMs,
     }),
-    [nowMs, spanMs, props.currentChannel, s, layout.gridWidth],
+    [nowMs, spanMs, props.currentChannel, likeFire, s, layout.gridWidth],
   );
 
   const [nav, setNav] = useState<{ model: GuideModel; state: GuideNavState }>(
@@ -567,15 +572,9 @@ export function Guide(props: GuideProps) {
                   marginTop: s(16),
                 }}
               >
-                {state.infoOpen
+                {state.infoOpen || focusedCell === undefined
                   ? "Back  Close"
-                  : details.onAir
-                    ? "OK  Watch  ·  Back  Close"
-                    : focusedCell?.kind === "programme"
-                      ? GUIDE_SELECT_LIKE_FIRE
-                        ? "OK  Watch channel  ·  Back  Close"
-                        : "OK  Info  ·  Back  Close"
-                      : "Back  Close"}
+                  : selectHint(focusedCell, nowMs, likeFire)}
               </Text>
             </>
           )}
