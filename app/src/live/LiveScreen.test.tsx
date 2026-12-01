@@ -3422,6 +3422,41 @@ describe("LiveScreen", () => {
       expect(controller().resume).toHaveBeenCalledTimes(1);
     });
 
+    // The platform's media controls report the key back as a command (handlePlay, handlePause, handleTogglePlayPause): the gate drops that
+    // echo for any of the three keys, as it did when they were all the one "playPause" key.
+    const mediaControls = () => {
+      const { setMediaControlTarget } = jest.requireMock(
+        "./player/w3cPlatform",
+      ) as { setMediaControlTarget: jest.Mock };
+      const calls = setMediaControlTarget.mock.calls;
+      return calls[calls.length - 1][0].handler as {
+        handlePlay: () => Promise<void>;
+        handlePause: () => Promise<void>;
+        handleTogglePlayPause: () => Promise<void>;
+      };
+    };
+
+    it("a Pause key's echo as a toggle command does nothing (the key paused; the echo must not resume)", async () => {
+      await playing();
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await mediaControls().handleTogglePlayPause();
+      });
+      expect(controller().resume).not.toHaveBeenCalled();
+    });
+
+    it("Play then Pause inside a second is not undone by a late Play echo", async () => {
+      await playing();
+      press("play");
+      press("pause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await mediaControls().handlePlay();
+      });
+      expect(controller().resume).not.toHaveBeenCalled();
+    });
+
     it("with the one-way switch off (oneWayPlayPause: false) Play and Pause toggle, as before", async () => {
       const { source, pending } = fakePlayback();
       mount(source, { oneWayPlayPause: false });
