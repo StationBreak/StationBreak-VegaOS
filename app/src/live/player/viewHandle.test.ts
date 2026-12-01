@@ -36,4 +36,13 @@ describe("ViewHandle", () => {
     handle.created("h2", "p", true);
     expect(calls).toEqual(["give p h1", "take p h1", "give p h2"]);
   });
+
+  it("reset ends a hold: a handle that arrives after it is given at once", () => {
+    const { calls, handle } = rig();
+    handle.created("h1", "p", true);
+    handle.holdBack();
+    handle.reset();
+    handle.created("h2", "p", true);
+    expect(calls).toEqual(["give p h1", "take p h1", "give p h2"]);
+  });
 });

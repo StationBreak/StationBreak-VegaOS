@@ -2230,4 +2230,35 @@ describe("one player across many tunes (reuseAcrossTunes)", () => {
       await t.controller.stop();
     }
   });
+
+  it("ON: a release while a handle is held back ends the hold, so the next player is given the view's handle once", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    await tunes(t, 1);
+    const release = t.holdLoad();
+    t.controller.dropEngine();
+    t.controller.start(t.target(1000), { keepPlayer: true });
+    await settle();
+    const stopping = t.controller.stop();
+    release();
+    await stopping;
+    t.controller.attachSurface("h2");
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.log.filter((l) => l === "p2.setSurface h2")).toHaveLength(1);
+  });
+
+  it("ON: the first tune of a fresh player that fails is not released by the reuse rule (only a kept player's is); a throw is, kept or not", async () => {
+    const t = setup({ reuseAcrossTunes: true });
+    t.failNextLoads(FAILURE);
+    t.controller.attachSurface("h1");
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.errors.length).toBe(1);
+    expect(t.log.filter((l) => l.includes("deinitialize"))).toEqual([]);
+    t.failNextLoads(null);
+    t.breakEngine(true);
+    t.controller.start(t.target(0), { keepPlayer: true });
+    await settle();
+    expect(t.log.filter((l) => l.includes("deinitialize")).length).toBe(1);
+  });
 });

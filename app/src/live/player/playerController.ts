@@ -122,7 +122,8 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * Keep ONE player across tunes (the screen's `REUSE_PLAYER_ACROSS_TUNES`; absent or false: as before, a player is kept once, for the
    * fallback only). With it, every `start(target, { keepPlayer: true })` keeps the player (the engine is destroyed, the tune's listeners
    * taken back, the player paused), the surface handle is cleared before the new load and set again once it is ready, and a reused tune
-   * that fails (the engine, its load, the player) marks the player failed, so the next tune makes a fresh one. Needs `reusePlayer: true`.
+   * that fails (the engine, its load, the player) releases the player at once, so the next tune makes a fresh one; a player's FIRST tune that fails is
+   * left to the screen's fallback, which may keep it, while a tune that throws releases the player kept or not. Needs `reusePlayer: true`.
    */
   readonly reuseAcrossTunes?: boolean;
   /** The debug alive trace's period in ms (the screen passes it in debug builds only); absent: no trace and no timer. */
@@ -562,6 +563,8 @@ export class PlayerController<P extends PlayerLike> {
     this.deps.onPlayer(null);
     this.captions.release(player);
     this.surface.release(player);
+    // A hold on the handle (a kept player's load under way) ends with the player it was for.
+    this.surface.reset();
     this.initialised = false;
     this.placed = false;
     await this.stopEngine(player, engine);
