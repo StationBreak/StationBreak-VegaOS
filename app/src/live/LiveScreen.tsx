@@ -407,14 +407,20 @@ export function LiveScreen(props: LiveScreenProps) {
           reporting.current?.playing(at);
           // Debug builds only: how far the tune's first picture is from the schedule, in whole seconds (the tune's own describe, settle and
           // load time shows here: the picture lands on the offset asked at the tune, not on the clock at the picture).
-          if (at !== null && driftTraced.current !== tuneToken.current) {
+          // Not after a seek (the viewer's own step, not tune latency): `pendingSeek` is still set here, it is cleared just below.
+          if (
+            at !== null &&
+            pendingSeek.current === null &&
+            driftTraced.current !== tuneToken.current
+          ) {
             driftTraced.current = tuneToken.current;
             const drift = transport.current?.driftMs(Date.now(), at);
-            if (drift !== undefined) {
+            if (drift !== undefined && Number.isFinite(drift)) {
+              const seconds = Math.round(Math.abs(drift) / 1000);
               trace(
                 "play:drift",
-                drift >= 0 ? "behind" : "ahead",
-                Math.round(Math.abs(drift) / 1000),
+                seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
+                seconds,
               );
             }
           }

@@ -5,7 +5,7 @@ import { AppState, BackHandler, Text, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import { formatRange, slotOf } from "../guide/guideDetails";
-import { DAY_START, FULL, MIN, dayOf } from "./liveFixtures";
+import { DAY_START, FULL, MIN, dayOf, type Spec } from "./liveFixtures";
 import { LastChannelStore, lastChannelKeeper } from "./lastChannel";
 import {
   DIGIT_COMMIT_MS,
@@ -1301,6 +1301,10 @@ describe("LiveScreen", () => {
   describe("the first picture of a tune says how far it is from the schedule (play:drift)", () => {
     const drifts = () =>
       (trace as jest.Mock).mock.calls.filter((c) => c[0] === "play:drift");
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
     const playedAt = async (positionMs: number | null, afterMs: number) => {
       (trace as jest.Mock).mockClear();
       const { source, pending } = fakePlayback();
@@ -1324,12 +1328,81 @@ describe("LiveScreen", () => {
       expect(drifts()).toEqual([["play:drift", "ahead", 5]]);
     });
 
+    it("a drift that rounds to 0 s is on time, not ahead", async () => {
+      await playedAt(15 * MIN, 400);
+      expect(drifts()).toEqual([["play:drift", "ontime", 0]]);
+    });
+
+    it("a stale player's picture (another tune has begun) says nothing", async () => {
+      (trace as jest.Mock).mockClear();
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2 });
+      await act(async () => pending[0].answer(TARGET));
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      controller().positionMs.mockReturnValue(15 * MIN);
+      act(() => controller().deps.onPlaying());
+      expect(drifts()).toEqual([]);
+    });
+
+    it("with no transport (a slate is on) nothing is said and nothing throws", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      // Minute 61: item a's block is over and the slate's tune has ended the transport.
+      act(() => {
+        jest.advanceTimersByTime(51 * MIN);
+      });
+      (trace as jest.Mock).mockClear();
+      controller().positionMs.mockReturnValue(15 * MIN);
+      expect(() => act(() => controller().deps.onPlaying())).not.toThrow();
+      expect(drifts()).toEqual([]);
+    });
+
     it("only the tune's first picture is traced, and nothing when the position is unknown", async () => {
       await playedAt(15 * MIN, 3_000);
       act(() => controller().deps.onPlaying());
       expect(drifts()).toHaveLength(1);
       await playedAt(null, 3_000);
       expect(drifts()).toHaveLength(0);
+    });
+  });
+
+  describe("tune:block seconds are the second OF THE MINUTE (a block that does not start or end on a minute)", () => {
+    const blockLines = async (specs: readonly Spec[]) => {
+      (trace as jest.Mock).mockClear();
+      const days = [dayOf(1, specs)];
+      const run = {
+        days,
+        daysAt: () => days,
+        describe: () => null,
+      } as unknown as LineupResult;
+      const { source, pending } = fakePlayback();
+      mount(source, { run, startChannel: 1 });
+      await act(async () => pending[0].answer(TARGET));
+      return (trace as jest.Mock).mock.calls
+        .filter((c) => c[0] === "tune:block")
+        .map((c) => [c[1], c[2]]);
+    };
+
+    it("a block from 15 s to 60 min 15 s: 15 and 15, length 3600", async () => {
+      const lines = await blockLines([[0.25, 60.25, "a", 5]]);
+      expect(lines.slice(0, 3)).toEqual([
+        ["start", 15],
+        ["end", 15],
+        ["length", 3600],
+      ]);
+    });
+
+    it("a block from 30 s to 60 min 45 s: 30 and 45 (they differ), length 3615", async () => {
+      const lines = await blockLines([[0.5, 60.75, "a", 5]]);
+      expect(lines.slice(0, 3)).toEqual([
+        ["start", 30],
+        ["end", 45],
+        ["length", 3615],
+      ]);
     });
   });
 
@@ -3836,6 +3909,18 @@ describe("LiveScreen", () => {
       // Only once: a later play (a retry) is not another landing.
       act(() => controller().deps.onPlaying());
       expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
+    it("the first picture after a seek says no play:drift (the seek is the viewer's, not tune latency)", async () => {
+      const { pending } = await playing();
+      await rewind(pending);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      (trace as jest.Mock).mockClear();
+      controller().positionMs.mockReturnValue(5 * MIN);
+      act(() => controller().deps.onPlaying());
+      expect(
+        (trace as jest.Mock).mock.calls.filter((c) => c[0] === "play:drift"),
+      ).toEqual([]);
     });
 
     it("a seek made while paused reports the resume too, since the new player plays", async () => {
