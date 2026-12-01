@@ -39,6 +39,8 @@ import {
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
   GUIDE_SELECT_LIKE_FIRE,
+  backLabelOf,
+  GUIDE_BACK_LABEL,
   selectHint,
   carriedState,
   initialState,
@@ -79,6 +81,8 @@ export interface GuideProps {
   readonly hours?: number;
   /** A test seam for what OK does on a cell (see `GUIDE_SELECT_LIKE_FIRE`): absent, the constant. */
   readonly selectLikeFire?: boolean;
+  /** A test seam for `GUIDE_BACK_LABEL`: absent, the constant. */
+  readonly backLabel?: boolean;
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
   /** Select on the menu row's Channels or Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
@@ -327,7 +331,6 @@ export function Guide(props: GuideProps) {
     }),
     [nowMs, spanMs, props.currentChannel, likeFire, s, layout.gridWidth],
   );
-
   const [nav, setNav] = useState<{ model: GuideModel; state: GuideNavState }>(
     () => ({ model, state: initialState(model, ctx) }),
   );
@@ -433,6 +436,11 @@ export function Guide(props: GuideProps) {
   }, [press]);
 
   const { state } = current;
+  // What Back will do, said on the hint line (`GUIDE_BACK_LABEL`).
+  const backLabel =
+    (props.backLabel ?? GUIDE_BACK_LABEL)
+      ? backLabelOf(model, state, ctx)
+      : "Close";
   const focus = state.focus;
   const focusedRow = focus === null ? undefined : model.rows[focus.row];
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
@@ -572,9 +580,11 @@ export function Guide(props: GuideProps) {
                   marginTop: s(16),
                 }}
               >
-                {state.infoOpen || focusedCell === undefined
-                  ? "Back  Close"
-                  : selectHint(focusedCell, nowMs, likeFire)}
+                {state.menu !== null ||
+                state.infoOpen ||
+                focusedCell === undefined
+                  ? `Back  ${backLabel}`
+                  : selectHint(focusedCell, nowMs, likeFire, backLabel)}
               </Text>
             </>
           )}

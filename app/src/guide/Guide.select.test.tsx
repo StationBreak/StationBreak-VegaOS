@@ -138,3 +138,28 @@ describe("with the switch off (selectLikeFire: false), the earlier behaviour and
     expect(onTune).not.toHaveBeenCalled();
   });
 });
+
+describe("the hint says what Back will do (Fire's backHintOf)", () => {
+  it("on the playing cell Back opens the menu, away from it Back goes to what is playing", () => {
+    const { tree } = mount({ currentChannel: 1 });
+    expect(lines(tree).join("|")).toContain("Back  Open the menu");
+    key("right");
+    expect(lines(tree).join("|")).toContain("Back  To what's playing");
+  });
+
+  it("in the menu row the line is only Back: Close the menu after Menu", () => {
+    const { tree } = mount({ currentChannel: 1 });
+    key("menu");
+    const shown = lines(tree).join("|");
+    expect(shown).toContain("Back  Close the menu");
+    expect(shown).not.toContain("OK  Watch");
+    // (Exit live TV, the label of a row Back opened, is checked on the nav state in guideNav.test.ts: Back reaches the guide through the
+    // platform's back handler, not this key event.)
+  });
+
+  it("the switch off (backLabel: false) says Close, as before", () => {
+    const { tree } = mount({ currentChannel: 1, backLabel: false });
+    expect(lines(tree).join("|")).toContain("Back  Close");
+    expect(lines(tree).join("|")).not.toContain("Open the menu");
+  });
+});

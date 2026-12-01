@@ -113,18 +113,52 @@ export function selectHint(
   cell: GuideCell,
   nowMs: number,
   likeFire: boolean,
+  back = "Close",
 ): string {
   switch (selectOutcome(cell, nowMs, likeFire)) {
     case "tune":
       // The Fire's hints: "Watch" on a cell on air, "Watch channel" on a programme that has not begun or is over.
       return onAirAt(cell, nowMs)
-        ? "OK  Watch  ·  Back  Close"
-        : "OK  Watch channel  ·  Back  Close";
+        ? `OK  Watch  ·  Back  ${back}`
+        : `OK  Watch channel  ·  Back  ${back}`;
     case "info":
-      return "OK  Info  ·  Back  Close";
+      return `OK  Info  ·  Back  ${back}`;
     case "none":
-      return "Back  Close";
+      return `Back  ${back}`;
   }
+}
+
+/**
+ * Whether the hint says what Back will do, as the Fire's does (94c4c413, GuideHints.kt `backHintOf`, strings.xml:29-37: "Exit live TV",
+ * "To what's playing", "Open the menu", "Close the menu", "Back to programmes"). `false` is the revert: always "Close".
+ */
+export const GUIDE_BACK_LABEL = true;
+
+/**
+ * What Back will do from `state`, in the Fire's words, following `reduce`'s back ladder: from the menu row, close it when the Menu key
+ * opened it and leave live TV when Back did; with the earlier select rule's info open, close it; from the channel column, back to the
+ * programmes; away from the playing channel's cell, to it; otherwise (on it, or with no playing cell) open the menu row.
+ */
+export function backLabelOf(
+  model: GuideModel,
+  state: GuideNavState,
+  ctx: GuideNavContext,
+): string {
+  if (state.menu !== null) {
+    return state.menuByBack ? "Exit live TV" : "Close the menu";
+  }
+  if (state.infoOpen) return "Close";
+  if (state.onChannel) return "Back to programmes";
+  const playing = playingFocus(model, ctx.currentChannel, ctx.nowMs);
+  const focus = state.focus;
+  if (
+    playing !== null &&
+    focus !== null &&
+    (focus.row !== playing.row || focus.cellIndex !== playing.cellIndex)
+  ) {
+    return "To what's playing";
+  }
+  return "Open the menu";
 }
 
 const onAirAt = (cell: GuideCell, ms: number): boolean =>

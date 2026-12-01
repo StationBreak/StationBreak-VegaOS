@@ -4,6 +4,7 @@ import {
   firstRowFor,
   carriedState,
   initialState,
+  backLabelOf,
   reduce,
   selectHint,
   selectOutcome,
@@ -388,6 +389,50 @@ describe("what OK does on a cell: one rule for the key and its hint", () => {
         }
       }
     }
+  });
+});
+
+// What Back does, said on the hint line (the Fire's `backHintOf`, GuideHints.kt:14-28, and its strings: "Exit live TV", "To what's playing",
+// "Open the menu", "Close the menu", "Back to programmes"), following the same ladder as `reduce`'s back case.
+describe("backLabelOf: the hint says what Back will do", () => {
+  const start = initialState(model, ctx());
+  const label = (state: GuideNavState, c = ctx()) =>
+    backLabelOf(model, state, c);
+
+  it("on the playing cell Back opens the menu row", () => {
+    expect(label(start)).toBe("Open the menu");
+  });
+
+  it("away from the playing cell Back goes to what is playing", () => {
+    expect(label(press(start, "right").s)).toBe("To what's playing");
+    expect(label(press(start, "down").s)).toBe("To what's playing");
+  });
+
+  it("with no playing cell Back opens the menu row (the ladder's next step)", () => {
+    expect(label(start, ctx({ currentChannel: null }))).toBe("Open the menu");
+  });
+
+  it("on the channel column Back goes back to the programmes", () => {
+    expect(label(press(start, "left").s)).toBe("Back to programmes");
+  });
+
+  it("in the menu row the Menu key opened Back closes it, and in the one Back opened Back leaves live TV", () => {
+    expect(label(press(start, "menu").s)).toBe("Close the menu");
+    expect(label(press(start, "back").s)).toBe("Exit live TV");
+  });
+
+  it("with the info open (the earlier select rule only) Back closes it", () => {
+    expect(label({ ...start, infoOpen: true })).toBe("Close");
+  });
+
+  it("selectHint carries it after OK", () => {
+    const c = model.rows[0].cells[0];
+    expect(selectHint(c, T0 + 10 * MIN, true, "To what's playing")).toBe(
+      "OK  Watch  ·  Back  To what's playing",
+    );
+    expect(selectHint(c, T0 + 200 * MIN, true, "Open the menu")).toBe(
+      "OK  Watch channel  ·  Back  Open the menu",
+    );
   });
 });
 
