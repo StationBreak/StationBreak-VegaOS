@@ -1189,9 +1189,13 @@ describe("LiveScreen", () => {
 
   describe("a programme that starts on its own shows the banner when its picture plays (Fire's Now banner)", () => {
     // Channel 1: item a to minute 60, a slate to 90, item b after. The clock starts at minute 10.
-    const toBlockStart = async () => {
+    const toBlockStart = async (
+      target: PlaybackTarget = TARGET,
+      over: Partial<LiveScreenProps> = {},
+      answer = true,
+    ) => {
       const { source, pending } = fakePlayback();
-      mount(source);
+      mount(source, over);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
       // Just after minute 90, when item b's block starts (its describe has a 20 s deadline).
@@ -1199,10 +1203,21 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(80 * MIN + 5_000);
       });
       expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
-      await act(async () => pending[1].answer(TARGET));
+      if (answer) await act(async () => pending[1].answer(target));
       return { source, pending };
     };
     const shown = () => JSON.stringify(mounted?.toJSON());
+    const STREAM = {
+      kind: "hlsMse",
+      tag: "copy",
+      route: "stream",
+      pin: "src00002",
+      sessionKey: 7,
+    } as unknown as PlaybackTarget;
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
 
     it("shows it once the picture plays, for the banner's time, not before", async () => {
       await toBlockStart();
@@ -1226,12 +1241,95 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Channel 1");
     });
 
-    it("is not shown again when the same picture plays again, or for a tune the viewer made", async () => {
+    it("is not shown again when the same picture plays again", async () => {
       await toBlockStart();
       act(() => controller().deps.onPlaying());
       act(() => {
         jest.advanceTimersByTime(BANNER_MS + 1);
       });
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("is not shown for a tune the viewer made (the flip's banner was at its press), nor for a stale picture before the new answer", async () => {
+      const { pending } = await toBlockStart();
+      act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(BANNER_MS + 1);
+      });
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[2].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(BANNER_MS + 1);
+      });
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 2");
+    });
+
+    it("an old picture playing before the new block's answer shows nothing, and the new picture then shows it once", async () => {
+      await toBlockStart(TARGET, {}, false);
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("the failed block's retry is a plain tune: no banner at its picture", async () => {
+      const { pending } = await toBlockStart();
+      act(() => controller().deps.onError("stream"));
+      expect(pending.map((p) => p.id)).toEqual(["a", "b", "b"]);
+      await act(async () => pending[2].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("a copy that fails before its first picture runs the fallback, and the fallback's picture is the block's first: the banner shows then", async () => {
+      const { pending } = await toBlockStart(STREAM);
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(3);
+      await act(async () => pending[2].answer(NEXT_TARGET));
+      expect(shown()).not.toContain("Channel 1");
+      act(() => controller().deps.onPlaying());
+      expect(shown()).toContain("Channel 1");
+    });
+
+    it("a seek made while the block's picture is loading shows no banner at the seek's picture", async () => {
+      const { pending } = await toBlockStart();
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "b", "b"]);
+      await act(async () => pending[2].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("a failure that ends in the card leaves no banner for a later picture", async () => {
+      await toBlockStart();
+      act(() => controller().deps.onError("timeout"));
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("a block that ends into a slate shows its card and no banner", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      // Minute 61: item a is over and the slate runs to 90.
+      act(() => {
+        jest.advanceTimersByTime(51 * MIN);
+      });
+      expect(shown()).toContain("Station break");
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("the switch off (nowBannerAtBlockStart: false) shows nothing, as before", async () => {
+      await toBlockStart(TARGET, { nowBannerAtBlockStart: false });
       act(() => controller().deps.onPlaying());
       expect(shown()).not.toContain("Channel 1");
     });

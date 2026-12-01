@@ -129,6 +129,8 @@ export interface LiveScreenProps {
   readonly onDebugResults?: () => void;
   /** Debug builds: says the picture is the local test stream, not the item on the schedule. */
   readonly testStream?: boolean;
+  /** A test seam for `NOW_BANNER_AT_BLOCK_START`: absent, the constant. */
+  readonly nowBannerAtBlockStart?: boolean;
   /** Playback reporting to the signed-in server (ADR-0018); null or absent reports nothing. */
   readonly reporter?: PlaybackReporter | null;
   /**
@@ -343,6 +345,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Tuning the same channel again is a retry.
         airing.current = null;
         pendingSeek.current = null;
+        bannerAtPlay.current = null;
         reporting.current?.failed();
         setStatus(TROUBLE);
         // Nothing plays now: the failed player is stopped (Shaka does not retry an on-demand stream after an error event,
@@ -659,8 +662,9 @@ export function LiveScreen(props: LiveScreenProps) {
     });
   }, []);
 
-  // Plays `air`, and arranges to move to the next block when it ends. `quiet` (a block that ended on its own) skips the
-  // banner, and leaves the picture alone when that block is already on.
+  // Plays `air`, and arranges to move to the next block when it ends. `quiet` (the block timer, a retry, a catch-up: none a viewer's
+  // tune) skips the banner at the tune and leaves the picture alone when that block is already on; `atBlockStart` (the block timer
+  // only) has the banner shown instead when the block's first picture plays (`NOW_BANNER_AT_BLOCK_START`).
   const playAirRef = useRef<
     (air: OnAir, quiet: boolean, atBlockStart?: boolean) => void
   >(() => undefined);
@@ -703,7 +707,9 @@ export function LiveScreen(props: LiveScreenProps) {
       const token = ++tuneToken.current;
       // Every tune drops the last one's banner-at-play; a programme starting on its own sets its own, shown once its picture plays.
       bannerAtPlay.current =
-        NOW_BANNER_AT_BLOCK_START && atBlockStart && air.kind === "program"
+        (props.nowBannerAtBlockStart ?? NOW_BANNER_AT_BLOCK_START) &&
+        atBlockStart &&
+        air.kind === "program"
           ? () => showBanner(air)
           : null;
       // A new tune: a seek that had not landed is over (#87).
@@ -763,7 +769,15 @@ export function LiveScreen(props: LiveScreenProps) {
         }, wait);
       }
     },
-    [showBanner, refreshDays, startAt, endAir, remember, clearEntry],
+    [
+      showBanner,
+      refreshDays,
+      startAt,
+      endAir,
+      remember,
+      clearEntry,
+      props.nowBannerAtBlockStart,
+    ],
   );
   playAirRef.current = playAir;
 
@@ -791,6 +805,8 @@ export function LiveScreen(props: LiveScreenProps) {
             const air = onAirNow.current;
             if (air === null) break;
             const token = ++tuneToken.current;
+            // A seek is the viewer's: its picture is not the block's first, so no banner for the block's start.
+            bannerAtPlay.current = null;
             reporting.current?.seeking(
               controller.current?.positionMs() ?? null,
               action.toMs,
