@@ -1,5 +1,6 @@
 import React from "react";
 import * as ReactNative from "react-native";
+import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
@@ -137,6 +138,39 @@ describe("with the switch off (selectLikeFire: false), the earlier behaviour and
     expect(lines(tree).join("|")).not.toContain("OK  Watch");
     key("select");
     expect(onTune).not.toHaveBeenCalled();
+  });
+});
+
+describe("the panel's channel line says Playing for the channel live TV is on (Fire's GuidePanel)", () => {
+  it("when it is the playing channel", () => {
+    const { tree } = mount({ currentChannel: 1 });
+    expect(lines(tree).join("|")).toContain("1  Channel 1 · Playing");
+  });
+
+  it("not for another channel, or when none is playing", () => {
+    const other = mount({ currentChannel: 2 });
+    expect(lines(other.tree).join("|")).not.toContain("Playing");
+    const none = mount({ currentChannel: null });
+    expect(lines(none.tree).join("|")).not.toContain("Playing");
+  });
+
+  // The Fire clamps the channel line to one line with an ellipsis (GuidePanel.kt `maxLines = 1, overflow = Ellipsis`): a long name must not
+  // make the panel grow and push the hint line down.
+  it("the channel line is one line even with a long channel name", () => {
+    const long = dayOf(1, [[0, 60, "a", 0]], null, "N".repeat(200));
+    const days = [
+      { ...long, channel: { ...long.channel, source: { kind: "custom" } } },
+    ] as unknown as React.ComponentProps<typeof Guide>["days"];
+    const { tree } = mount({ currentChannel: 1 }, days);
+    const line = tree.root
+      .findAllByType(Text)
+      .find((t) => [t.props.children].flat().join("").includes("Playing"));
+    expect(line?.props.numberOfLines).toBe(1);
+  });
+
+  it("the switch off (playingMarker: false) says nothing, as before", () => {
+    const { tree } = mount({ currentChannel: 1, playingMarker: false });
+    expect(lines(tree).join("|")).not.toContain("Playing");
   });
 });
 
