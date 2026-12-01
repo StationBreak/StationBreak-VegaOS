@@ -25,7 +25,13 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
-import { detailsOf, formatClock, keyOf } from "./guideDetails";
+import {
+  dayTimeText,
+  detailsOf,
+  formatClock,
+  GUIDE_CLOCK,
+  keyOf,
+} from "./guideDetails";
 import {
   buildGuideModel,
   floorToSlot,
@@ -79,6 +85,8 @@ export interface GuideProps {
   readonly hours?: number;
   /** A test seam for what OK does on a cell (see `GUIDE_SELECT_LIKE_FIRE`): absent, the constant. */
   readonly selectLikeFire?: boolean;
+  /** A test seam for `GUIDE_CLOCK`: absent, the constant. */
+  readonly showClock?: boolean;
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
   /** Select on the menu row's Channels or Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
@@ -588,7 +596,16 @@ export function Guide(props: GuideProps) {
         ]}
       >
         <View style={[styles.header, { height: s(56) }]}>
-          <View style={{ width: layout.channelWidth }} />
+          <View style={[styles.clockBox, { width: layout.channelWidth }]}>
+            {(props.showClock ?? GUIDE_CLOCK) && (
+              <Text
+                numberOfLines={1}
+                style={[styles.clock, { fontSize: s(28) }]}
+              >
+                {dayTimeText(nowMs)}
+              </Text>
+            )}
+          </View>
           <View style={{ width: layout.gridWidth }}>
             {ticks.map((t) => (
               <Text
@@ -707,6 +724,8 @@ const styles = StyleSheet.create({
   menuRow: { flexDirection: "row" },
   menuItem: { alignItems: "center" },
   menuText: { fontWeight: "700" },
+  clockBox: { justifyContent: "center" },
+  clock: { color: COLOURS.dim, fontWeight: "600" },
   tick: {
     position: "absolute",
     top: 0,
