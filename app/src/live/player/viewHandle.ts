@@ -45,6 +45,11 @@ export class ViewHandle<P> {
     }
   }
 
+  /** Whether the current player holds the view's handle now (debug traces). */
+  get isGiven(): boolean {
+    return this.given !== null;
+  }
+
   /** Ends a hold without giving anything: the player it was for is gone, so a hold never outlives it. */
   reset(): void {
     this.held = false;

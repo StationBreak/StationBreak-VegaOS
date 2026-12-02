@@ -56,9 +56,10 @@ jest.mock(
   { virtual: true },
 );
 // The debug trace prints in a test run; the screen's own behaviour is what these tests look at.
-import { trace } from "../debugTrace";
+import { trace, traceFields } from "../debugTrace";
 jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
+  traceFields: jest.fn(),
   errorClass: () => "error",
 }));
 jest.mock(
@@ -1356,6 +1357,185 @@ describe("LiveScreen", () => {
         ["tune:block", "length", 3600],
         ["tune:block", "wait", 3000],
       ]);
+    });
+  });
+
+  describe("first-frame and tick lines (debug builds only)", () => {
+    const fields = () =>
+      (traceFields as jest.Mock).mock.calls.filter(
+        (c) => c[0] === "flip:first-frame",
+      );
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    beforeEach(() => (traceFields as jest.Mock).mockClear());
+
+    it("a release build hands the controller none of it", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      const deps = controller().deps as unknown as Record<string, unknown>;
+      expect(deps.onFrameSignals).toBeUndefined();
+      expect(deps.tickExtras).toBeUndefined();
+    });
+
+    it("a flip tune says key to frame: the press, the tune ask, the signals and the best of them, once the player says them", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2, onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      const ask = Date.now();
+      const deps = controller().deps as unknown as {
+        onFrameSignals: (s: {
+          playCalledAt: number;
+          playing: number | null;
+          update: number | null;
+          frames: number | null;
+          counter: boolean;
+        }) => void;
+      };
+      deps.onFrameSignals({
+        playCalledAt: ask + 100,
+        playing: ask + 900,
+        update: ask + 1000,
+        frames: ask + 800,
+        counter: true,
+      });
+      expect(fields()).toHaveLength(1);
+      const f = fields()[0][1] as Record<string, number>;
+      // kk: the press to the tune ask (the settle), pl/pg/tu/fr: from the ask; ms: the press to the best signal (frames).
+      expect(f.kk).toBeGreaterThanOrEqual(0);
+      expect(f.kk).toBeLessThanOrEqual(SETTLE_MS + 1);
+      // The ask was a millisecond before this test's own stamp (the settle's last tick).
+      expect(f.pl).toBeGreaterThanOrEqual(100);
+      expect(f.pl).toBeLessThanOrEqual(102);
+      expect(f.fr).toBeGreaterThan(0);
+      expect(f.fq).toBe(1);
+      expect(f.ms).toBe(f.kk + f.fr);
+    });
+
+    it("with no frame count the best signal is the first timeupdate, and a tune not begun by a key has kk -1", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      const deps = controller().deps as unknown as {
+        onFrameSignals: (s: Record<string, number | boolean | null>) => void;
+      };
+      const now = Date.now();
+      deps.onFrameSignals({
+        playCalledAt: now,
+        playing: now + 500,
+        update: now + 700,
+        frames: null,
+        counter: false,
+      });
+      const f = fields()[0][1] as Record<string, number>;
+      expect(f.kk).toBe(-1);
+      expect(f.fr).toBe(-1);
+      expect(f.fq).toBe(0);
+      expect(f.ms).toBe(f.tu);
+    });
+
+    it("a number typed within 5 s after a flip is not a flip tune: kk -1, not the press-to-ask of the flip", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2, onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      press("2");
+      act(() => {
+        jest.advanceTimersByTime(DIGIT_COMMIT_MS + 1);
+      });
+      await act(async () => pending[pending.length - 1].answer(NEXT_TARGET));
+      const deps = controller().deps as unknown as {
+        onFrameSignals: (s: Record<string, number | boolean | null>) => void;
+      };
+      const now = Date.now();
+      deps.onFrameSignals({
+        playCalledAt: now,
+        playing: now + 100,
+        update: now + 200,
+        frames: null,
+        counter: false,
+      });
+      expect((fields().at(-1)?.[1] as Record<string, number>).kk).toBe(-1);
+    });
+
+    it("a block-end retune within 5 s after a flip is not a flip tune either", async () => {
+      jest.setSystemTime(DAY_START + 59 * MIN + 58_000);
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2, onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      press("down");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+      // Channel 1's block ends at minute 60: the retune is made by its timer, not by the flip.
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+      const deps = controller().deps as unknown as {
+        onFrameSignals: (s: Record<string, number | boolean | null>) => void;
+      };
+      const now = Date.now();
+      act(() =>
+        deps.onFrameSignals({
+          playCalledAt: now,
+          playing: now + 100,
+          update: now + 200,
+          frames: null,
+          counter: false,
+        }),
+      );
+      const last = fields().at(-1)?.[1] as Record<string, number> | undefined;
+      expect(last === undefined || last.kk === -1).toBe(true);
+    });
+
+    it("a stale tune's signals say nothing", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2, onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      // The second describe is still in flight: the player token is the first tune's.
+      const deps = controller().deps as unknown as {
+        onFrameSignals: (s: Record<string, number | boolean | null>) => void;
+      };
+      deps.onFrameSignals({
+        playCalledAt: 1,
+        playing: 2,
+        update: 3,
+        frames: null,
+        counter: false,
+      });
+      expect(fields()).toEqual([]);
+    });
+
+    it("the tick's screen fields: status (0 tuning, 1 playing, 2 card), tune number, guide open", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { onDebugResults: jest.fn() });
+      const deps = controller().deps as unknown as {
+        tickExtras: () => Record<string, number>;
+      };
+      expect(deps.tickExtras()).toMatchObject({ st: 0, gd: 0 });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(deps.tickExtras()).toMatchObject({ st: 1, gd: 0 });
+      expect(typeof deps.tickExtras().tn).toBe("number");
     });
   });
 

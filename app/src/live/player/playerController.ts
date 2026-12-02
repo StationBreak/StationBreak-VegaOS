@@ -1,5 +1,5 @@
 import type { PlaybackTarget } from "../playbackSource";
-import { errorClass, trace } from "../../debugTrace";
+import { errorClass, trace, traceFields } from "../../debugTrace";
 import { checkSeek } from "./seekCheck";
 import type { EngineFailure, EngineSource, StreamEngine } from "./streamEngine";
 import { ViewHandle } from "./viewHandle";
@@ -32,6 +32,8 @@ export interface PlayerLike {
   setCaptionViewHandle?(handle: string): void;
   /** Takes the captions view's handle back before the player is dropped; optional, paired with the above (#88). */
   clearCaptionViewHandle?(handle: string): void;
+  /** Whether the element is paused, when the platform offers it; read only by the debug tick line. */
+  readonly paused?: boolean;
   /** The element's ready state (0 to 4), when the platform offers it; read only by the debug alive trace. */
   readonly readyState?: number;
   /** The decoded and dropped frame counts, when the platform offers them; read only by the debug alive trace. */
@@ -126,6 +128,25 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * left to the screen's fallback, which may keep it, while a tune that throws releases the player kept or not. Needs `reusePlayer: true`.
    */
   readonly reuseAcrossTunes?: boolean;
+  /**
+   * Debug builds only (the screen passes it then): the screen's own fields for the compact `live:tick` line (its status, tune number,
+   * whether the guide is open: whole numbers). Absent: only the controller's own fields.
+   */
+  readonly tickExtras?: () => {
+    readonly st: number;
+    readonly tn: number;
+    readonly gd: number;
+  };
+  /**
+   * Debug builds only: when each sign of a first picture came, as `Date.now()` stamps (`null` while it has not): `playing` (the player's
+   * `playing` event), `update` (its first `timeupdate`), `frames` (the first poll that saw a video frame count above 0; null when the
+   * platform has no `getVideoPlaybackQuality`). Called at the first `timeupdate` and again `frameRepeatMs` and twice that later, so a lossy
+   * log still catches one. Absent: nothing is polled and nothing is said.
+   */
+  readonly onFrameSignals?: (signals: FrameSignals) => void;
+  /** Seams for the first-frame signals: the repeat period (default 1000 ms) and the frame-count poll period (default 100 ms). */
+  readonly frameRepeatMs?: number;
+  readonly framePollMs?: number;
   /** The debug alive trace's period in ms (the screen passes it in debug builds only); absent: no trace and no timer. */
   readonly aliveMs?: number;
   /**
@@ -139,6 +160,16 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * switch. Optional; false when absent: the app asks for the reuse (`LiveScreen`).
    */
   readonly reusePlayer?: boolean;
+}
+
+/** The stamps `onFrameSignals` hands over (see there). */
+export interface FrameSignals {
+  readonly playCalledAt: number;
+  readonly playing: number | null;
+  readonly update: number | null;
+  readonly frames: number | null;
+  /** Whether the platform has a decoded-frame counter at all (then `frames` null means "not seen yet", else "cannot say"). */
+  readonly counter: boolean;
 }
 
 /** How `start` begins the tune. */
@@ -215,6 +246,9 @@ export class PlayerController<P extends PlayerLike> {
   private playTimeout: ReturnType<typeof setTimeout> | null = null;
   // Debug builds only: the alive trace's timer, while a tune is loaded.
   private aliveTimer: ReturnType<typeof setInterval> | null = null;
+  // Debug builds only: the first-frame poll and its repeated reports, while a tune is loaded.
+  private frameTimer: ReturnType<typeof setInterval> | null = null;
+  private frameEmits: Array<ReturnType<typeof setTimeout>> = [];
 
   // Starts and stops run one after another, so a player is released before the next one is made.
   private job: Promise<void> = Promise.resolve();
@@ -457,7 +491,59 @@ export class PlayerController<P extends PlayerLike> {
       } catch {
         // nothing
       }
+      this.sayTick(player);
     }, ms);
+  }
+
+  /**
+   * Debug builds only: the one compact line a lossy log can carry (`live:tick`): the element's ready state, paused flag, position, buffer
+   * ahead of it, video frames decoded and dropped (each -1 when the platform does not say), whether the surface handle is given, then the
+   * screen's own fields. Each field read alone.
+   */
+  private sayTick(player: P): void {
+    const read = (get: () => number): number => {
+      try {
+        const value = get();
+        return Number.isFinite(value) ? Math.round(value) : -1;
+      } catch {
+        return -1;
+      }
+    };
+    const position = read(() => player.currentTime * 1000);
+    let extras: { st: number; tn: number; gd: number } = {
+      st: -1,
+      tn: -1,
+      gd: -1,
+    };
+    try {
+      extras = this.deps.tickExtras?.() ?? extras;
+    } catch {
+      // The screen's fields are a trace; they never stop this one.
+    }
+    // Every field is whole numbers from `read` (-1 when the platform does not say), the surface flag, or the screen's three: reviewed
+    // in `logLines.test.ts`, which also refuses a bare variable or a spread here. `su` is the app's own record that it GAVE the handle.
+    traceFields("live:tick", {
+      rs: read(() =>
+        typeof player.readyState === "number" ? player.readyState : -1,
+      ),
+      pa: read(() =>
+        typeof player.paused === "boolean" ? (player.paused ? 1 : 0) : -1,
+      ),
+      pos: position,
+      bf: read(() => {
+        const ranges = player.buffered;
+        if (position < 0 || ranges.length === 0) return -1;
+        return Math.max(0, ranges.end(ranges.length - 1) * 1000 - position);
+      }),
+      fr: read(() => player.getVideoPlaybackQuality?.().totalVideoFrames ?? -1),
+      dr: read(
+        () => player.getVideoPlaybackQuality?.().droppedVideoFrames ?? -1,
+      ),
+      su: this.surface.isGiven ? 1 : 0,
+      st: extras.st,
+      tn: extras.tn,
+      gd: extras.gd,
+    });
   }
 
   /** Takes back every listener the current tune put on `player`, so the next tune starts from none (#124). */
@@ -472,6 +558,13 @@ export class PlayerController<P extends PlayerLike> {
     this.tuneListeners = [];
   }
 
+  private clearFrameTimers(): void {
+    if (this.frameTimer !== null) clearInterval(this.frameTimer);
+    this.frameTimer = null;
+    for (const timer of this.frameEmits) clearTimeout(timer);
+    this.frameEmits = [];
+  }
+
   private clearTuneTimers(): void {
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = null;
@@ -479,6 +572,7 @@ export class PlayerController<P extends PlayerLike> {
     this.playTimeout = null;
     if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
     this.aliveTimer = null;
+    this.clearFrameTimers();
   }
 
   private removeFailureListener(player: P): void {
@@ -689,6 +783,29 @@ export class PlayerController<P extends PlayerLike> {
     // (a periodic event that reaches the log when single event lines have not, stick run 10 on #85).
     let playCalledAt: number | null = null;
     let summarySaid = false;
+    // Debug builds only: the first-frame stamps (see `onFrameSignals`); null when the screen asked for none.
+    const frameSignals =
+      this.deps.onFrameSignals === undefined
+        ? null
+        : {
+            playCalledAt: 0,
+            playing: null as number | null,
+            update: null as number | null,
+            frames: null as number | null,
+            counter: false,
+          };
+    const sayFrameSignals = (): void => {
+      try {
+        if (frameSignals !== null) {
+          this.deps.onFrameSignals?.({
+            ...frameSignals,
+            counter: typeof player.getVideoPlaybackQuality === "function",
+          });
+        }
+      } catch {
+        // A trace handler: whatever it throws is not the tune's concern.
+      }
+    };
     const judgeLanding = (): void => {
       if (!loaded || landingSaid || stale()) return;
       landingReads += 1;
@@ -732,6 +849,19 @@ export class PlayerController<P extends PlayerLike> {
     onAny("timeupdate", () => {
       if (playing) judgeLanding();
       if (playing) sayFirstPosition();
+      if (frameSignals !== null && frameSignals.update === null && !stale()) {
+        frameSignals.update = Date.now();
+        sayFrameSignals();
+        // Again twice, so a lossy log still catches one; the timers end with the tune's.
+        const every = this.deps.frameRepeatMs ?? 1000;
+        for (const k of [1, 2]) {
+          this.frameEmits.push(
+            setTimeout(() => {
+              if (!stale()) sayFrameSignals();
+            }, every * k),
+          );
+        }
+      }
       if (playCalledAt !== null && !summarySaid && !stale()) {
         summarySaid = true;
         // Fixed words and whole numbers: how the stream reaches the screen and the ms from play() to here; whether the
@@ -779,6 +909,9 @@ export class PlayerController<P extends PlayerLike> {
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);
       this.playTimeout = null;
       trace("play:playing");
+      if (frameSignals !== null && frameSignals.playing === null) {
+        frameSignals.playing = Date.now();
+      }
       try {
         if (!stale()) this.deps.onPlaying?.();
       } finally {
@@ -860,6 +993,34 @@ export class PlayerController<P extends PlayerLike> {
     playCalledAt = Date.now();
     if (this.deps.aliveMs !== undefined)
       this.startAlive(player, stale, this.deps.aliveMs);
+    if (frameSignals !== null) {
+      frameSignals.playCalledAt = playCalledAt;
+      // The first poll that sees a decoded frame, for up to 10 s; a platform without the count never sets it (`counter` false).
+      const began = playCalledAt;
+      // Any poll of an earlier tune is over before this one's starts.
+      this.clearFrameTimers();
+      const timer: ReturnType<typeof setInterval> = setInterval(() => {
+        if (
+          stale() ||
+          frameSignals.frames !== null ||
+          Date.now() - began > 10_000
+        ) {
+          // Its own handle, not whatever `this.frameTimer` holds by now.
+          clearInterval(timer);
+          if (this.frameTimer === timer) this.frameTimer = null;
+          return;
+        }
+        try {
+          const total = player.getVideoPlaybackQuality?.().totalVideoFrames;
+          if (typeof total === "number" && total > 0) {
+            frameSignals.frames = Date.now();
+          }
+        } catch {
+          // Nothing: the platform's message is not kept.
+        }
+      }, this.deps.framePollMs ?? 100);
+      this.frameTimer = timer;
+    }
     try {
       // A W3C play() may answer with a promise; its rejection is not this tune's error, and must not go unhandled.
       const played: unknown = player.play();

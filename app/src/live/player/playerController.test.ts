@@ -143,6 +143,16 @@ function setup(
     debugPosition?: boolean | "throws";
     /** The reuse-across-tunes switch (`reuseAcrossTunes`); absent: off. */
     reuseAcrossTunes?: boolean;
+    tickExtras?: () => { st: number; tn: number; gd: number };
+    onFrameSignals?: (s: {
+      playCalledAt: number;
+      playing: number | null;
+      update: number | null;
+      frames: number | null;
+      counter: boolean;
+    }) => void;
+    frameRepeatMs?: number;
+    framePollMs?: number;
   } = {},
 ) {
   const log: Log = [];
@@ -213,6 +223,10 @@ function setup(
           },
     aliveMs: options.aliveMs,
     reuseAcrossTunes: options.reuseAcrossTunes,
+    tickExtras: options.tickExtras,
+    onFrameSignals: options.onFrameSignals,
+    frameRepeatMs: options.frameRepeatMs,
+    framePollMs: options.framePollMs,
     playTimeoutMs: options.playTimeoutMs,
     releaseSettleMs: options.releaseSettleMs,
     reusePlayer:
@@ -2260,5 +2274,388 @@ describe("one player across many tunes (reuseAcrossTunes)", () => {
     t.controller.start(t.target(0), { keepPlayer: true });
     await settle();
     expect(t.log.filter((l) => l.includes("deinitialize")).length).toBe(1);
+  });
+});
+
+describe("the compact periodic line and the first-frame signals (debug only)", () => {
+  async function lines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.map((l) => l.replace("[sb-debug] ", ""));
+  }
+  type Rich = FakePlayer & {
+    readyState?: number;
+    paused?: boolean;
+    getVideoPlaybackQuality?: () => {
+      totalVideoFrames: number;
+      droppedVideoFrames: number;
+    };
+  };
+
+  it("one line says ready state, paused, position, buffer ahead, frames, dropped, surface, then the screen's own fields", async () => {
+    const t = setup({
+      aliveMs: 15,
+      tickExtras: () => ({ st: 1, tn: 3, gd: 0 }),
+    });
+    const out = await lines(async () => {
+      t.controller.attachSurface("h1");
+      t.controller.start(t.target(0));
+      await settle();
+      const p = t.players[0] as Rich;
+      p.currentTime = 12.5;
+      p.readyState = 4;
+      p.paused = false;
+      p.buffered = { length: 1, end: () => 15 };
+      p.getVideoPlaybackQuality = () => ({
+        totalVideoFrames: 300,
+        droppedVideoFrames: 2,
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    expect(out).toContain(
+      "live:tick rs=4 pa=0 pos=12500 bf=2500 fr=300 dr=2 su=1 st=1 tn=3 gd=0",
+    );
+  });
+
+  it("what the platform does not offer is -1, and a surface not given is 0", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].currentTime = 3;
+      await new Promise((r) => setTimeout(r, 40));
+      await t.controller.stop();
+    });
+    expect(out).toContain(
+      "live:tick rs=-1 pa=-1 pos=3000 bf=-1 fr=-1 dr=-1 su=0 st=-1 tn=-1 gd=-1",
+    );
+  });
+
+  it("without aliveMs the line is not said", async () => {
+    const t = setup();
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(out.some((l) => l.startsWith("live:tick"))).toBe(false);
+  });
+
+  it("the first-frame signals come at the first timeupdate and again, with the playing, timeupdate and frame times", async () => {
+    const seen: Array<{
+      playing: number | null;
+      update: number | null;
+      frames: number | null;
+    }> = [];
+    const t = setup({
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 20,
+      framePollMs: 5,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    const p = t.players[0] as Rich;
+    let total = 0;
+    p.getVideoPlaybackQuality = () => ({
+      totalVideoFrames: total,
+      droppedVideoFrames: 0,
+    });
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    expect(seen).toHaveLength(1);
+    expect(seen[0].playing).not.toBeNull();
+    expect(seen[0].update).not.toBeNull();
+    expect(seen[0].frames).toBeNull();
+    total = 10;
+    await new Promise((r) => setTimeout(r, 70));
+    expect(seen.length).toBe(3);
+    expect(seen[2].frames).not.toBeNull();
+    await t.controller.stop();
+    const after = seen.length;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(seen).toHaveLength(after);
+  });
+
+  it("a player with no frame count says null for it, and nothing is polled for ever", async () => {
+    const seen: Array<{ frames: number | null }> = [];
+    const t = setup({
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 10,
+      framePollMs: 5,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(seen.every((s) => s.frames === null)).toBe(true);
+    await t.controller.stop();
+  });
+
+  it("without the handler nothing is polled and nothing is said", async () => {
+    const t = setup();
+    const spy = jest.spyOn(globalThis, "setInterval");
+    try {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("playing");
+      t.players[0].emit("timeupdate");
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("the debug timers and handlers cannot leak or throw", () => {
+  async function lines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.map((l) => l.replace("[sb-debug] ", ""));
+  }
+  type Rich = FakePlayer & {
+    getVideoPlaybackQuality?: () => {
+      totalVideoFrames: number;
+      droppedVideoFrames: number;
+    };
+  };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  type Seen = {
+    playing: number | null;
+    update: number | null;
+    frames: number | null;
+    counter: boolean;
+  };
+
+  it("a new start during polling ends the old tune's poll and repeats: nothing more is said for it", async () => {
+    const seen: Seen[] = [];
+    const t = setup({
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 30,
+      framePollMs: 5,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    expect(seen).toHaveLength(1);
+    t.controller.start(t.target(0));
+    await settle();
+    await wait(100);
+    expect(seen).toHaveLength(1);
+    await t.controller.stop();
+  });
+
+  it("the kept-player path (releaseEngine) ends them too", async () => {
+    const seen: Seen[] = [];
+    const t = setup({
+      reuseAcrossTunes: true,
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 30,
+      framePollMs: 5,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    t.controller.dropEngine();
+    t.controller.start(t.target(1000), { keepPlayer: true });
+    await settle();
+    await wait(100);
+    expect(seen).toHaveLength(1);
+    await t.controller.stop();
+  });
+
+  it("a failed load starts none (the poll starts only after a good load)", async () => {
+    const t = setup({
+      loadFailure: { kind: "network", code: null } as never,
+      onFrameSignals: () => undefined,
+      framePollMs: 5,
+    });
+    const spy = jest.spyOn(globalThis, "setInterval");
+    try {
+      t.controller.start(t.target(0));
+      await settle();
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("an engine failure after the load, then the fallback's dropEngine, ends them", async () => {
+    const seen: Seen[] = [];
+    const t = setup({
+      reuseAcrossTunes: true,
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 30,
+      framePollMs: 5,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    t.engines[0].fail({ kind: "network", code: null } as never);
+    t.controller.dropEngine();
+    await settle();
+    await wait(100);
+    expect(seen).toHaveLength(1);
+    await t.controller.stop();
+  });
+
+  it("the poll gives up after 10 s: the counter is not read again", async () => {
+    const t = setup({ onFrameSignals: () => undefined, framePollMs: 5 });
+    const now = jest.spyOn(Date, "now");
+    try {
+      now.mockReturnValue(5_000_000);
+      t.controller.start(t.target(0));
+      await settle();
+      const reads = { n: 0 };
+      (t.players[0] as Rich).getVideoPlaybackQuality = () => {
+        reads.n += 1;
+        return { totalVideoFrames: 0, droppedVideoFrames: 0 };
+      };
+      await wait(30);
+      expect(reads.n).toBeGreaterThan(0);
+      now.mockReturnValue(5_000_000 + 10_001);
+      await wait(30);
+      const after = reads.n;
+      await wait(40);
+      expect(reads.n).toBe(after);
+    } finally {
+      now.mockRestore();
+      await t.controller.stop();
+    }
+  });
+
+  it("a counter that throws in the poll does not escape; the repeats still come, frames null", async () => {
+    const seen: Seen[] = [];
+    const t = setup({
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 20,
+      framePollMs: 5,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    (t.players[0] as Rich).getVideoPlaybackQuality = () => {
+      throw new Error("boom");
+    };
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    await wait(70);
+    expect(seen.length).toBe(3);
+    expect(seen.every((s) => s.frames === null)).toBe(true);
+    await t.controller.stop();
+  });
+
+  it("says whether the platform has a counter at all, so null frames can be told apart", async () => {
+    const seen: Seen[] = [];
+    const t = setup({
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 1000,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    expect(seen[0].counter).toBe(false);
+    await t.controller.stop();
+    const t2 = setup({
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 1000,
+    });
+    t2.controller.start(t2.target(0));
+    await settle();
+    (t2.players[0] as Rich).getVideoPlaybackQuality = () => ({
+      totalVideoFrames: 0,
+      droppedVideoFrames: 0,
+    });
+    t2.players[0].emit("playing");
+    t2.players[0].emit("timeupdate");
+    expect(seen[1].counter).toBe(true);
+    await t2.controller.stop();
+  });
+
+  it("handlers that throw (frame signals, the screen's tick fields) never escape", async () => {
+    const t = setup({
+      aliveMs: 15,
+      onFrameSignals: () => {
+        throw new Error("boom");
+      },
+      tickExtras: () => {
+        throw new Error("boom");
+      },
+      frameRepeatMs: 20,
+      framePollMs: 5,
+    });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      t.players[0].emit("playing");
+      expect(() => t.players[0].emit("timeupdate")).not.toThrow();
+      await wait(50);
+      await t.controller.stop();
+    });
+    expect(
+      out.some(
+        (l) => l.startsWith("live:tick") && l.endsWith("st=-1 tn=-1 gd=-1"),
+      ),
+    ).toBe(true);
+  });
+
+  it("getters that throw in the tick say -1 for their own field and hide no other", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      const p = t.players[0] as FakePlayer & Record<string, unknown>;
+      Object.defineProperty(p, "buffered", {
+        get() {
+          throw new Error("boom");
+        },
+      });
+      Object.defineProperty(p, "readyState", {
+        get() {
+          throw new Error("boom");
+        },
+      });
+      p.currentTime = 4;
+      await wait(50);
+      await t.controller.stop();
+    });
+    expect(
+      out.some((l) => /^live:tick rs=-1 pa=-1 pos=4000 bf=-1 /.test(l)),
+    ).toBe(true);
+  });
+
+  it("a position that cannot be read says bf -1, and a buffer behind the playhead says 0, never negative", async () => {
+    const t = setup({ aliveMs: 15 });
+    const out = await lines(async () => {
+      t.controller.start(t.target(0));
+      await settle();
+      const p = t.players[0];
+      p.currentTime = 10;
+      p.buffered = { length: 1, end: () => 9 };
+      await wait(40);
+      await t.controller.stop();
+    });
+    expect(out.some((l) => /^live:tick .* pos=10000 bf=0 /.test(l))).toBe(true);
+    expect(out.some((l) => /bf=-\d*[1-9]/.test(l.replace("bf=-1 ", "")))).toBe(
+      false,
+    );
   });
 });
