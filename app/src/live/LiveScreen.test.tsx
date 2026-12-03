@@ -1416,10 +1416,11 @@ describe("LiveScreen", () => {
       expect(f.pl).toBeLessThanOrEqual(102);
       expect(f.fr).toBeGreaterThan(0);
       expect(f.fq).toBe(1);
-      expect(f.ms).toBe(f.kk + f.fr);
+      // The later of the playing event (900) and the decoded frame (800): the label goes with the former.
+      expect(f.ms).toBe(f.kk + f.pg);
     });
 
-    it("with no frame count the best signal is the first timeupdate, and a tune not begun by a key has kk -1", async () => {
+    it("with no frame count the best signal is the playing event, and a tune not begun by a key has kk -1", async () => {
       const { source, pending } = fakePlayback();
       mount(source, { onDebugResults: jest.fn() });
       await act(async () => pending[0].answer(TARGET));
@@ -1438,7 +1439,34 @@ describe("LiveScreen", () => {
       expect(f.kk).toBe(-1);
       expect(f.fr).toBe(-1);
       expect(f.fq).toBe(0);
-      expect(f.ms).toBe(f.tu);
+      expect(f.ms).toBe(f.pg);
+    });
+
+    it("a frame decoded after the playing event is the later sign, and with neither the first timeupdate is used", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      const deps = controller().deps as unknown as {
+        onFrameSignals: (s: Record<string, number | boolean | null>) => void;
+      };
+      const now = Date.now();
+      deps.onFrameSignals({
+        playCalledAt: now,
+        playing: now + 500,
+        update: now + 700,
+        frames: now + 900,
+        counter: true,
+      });
+      deps.onFrameSignals({
+        playCalledAt: now,
+        playing: null,
+        update: now + 700,
+        frames: null,
+        counter: false,
+      });
+      const [a, b] = fields().map((c) => c[1] as Record<string, number>);
+      expect(a.ms).toBe(a.fr);
+      expect(b.ms).toBe(b.tu);
     });
 
     it("a number typed within 5 s after a flip is not a flip tune: kk -1, not the press-to-ask of the flip", async () => {
