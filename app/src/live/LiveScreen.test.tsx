@@ -1371,6 +1371,20 @@ describe("LiveScreen", () => {
     };
     beforeEach(() => (traceFields as jest.Mock).mockClear());
 
+    it("the corner marker is drawn in a debug build and not at all in a release build", async () => {
+      const drawn = () => JSON.stringify(mounted?.toJSON());
+      const release = fakePlayback();
+      mount(release.source);
+      await act(async () => release.pending[0].answer(TARGET));
+      expect(drawn()).not.toContain("fr=");
+      act(() => mounted?.unmount());
+      mounted = null;
+      const debug = fakePlayback();
+      mount(debug.source, { onDebugResults: jest.fn() });
+      await act(async () => debug.pending[0].answer(TARGET));
+      expect(drawn()).toContain("fr=");
+    });
+
     it("a release build hands the controller none of it", async () => {
       const { source, pending } = fakePlayback();
       mount(source);

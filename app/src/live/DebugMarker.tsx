@@ -1,0 +1,56 @@
+import React, { useEffect, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+
+// Debug builds only (LiveScreen draws it only then): a small text in the corner of the picture with the decoded video frames, the playhead
+// and a count that moves twice a second. A screenshot of a black picture then shows whether the UI plane is alive (the count is moving)
+// while the video plane is black (content, surface, decoder), or both are black (display, idle, the app). It takes no focus, no keys and no
+// touches. To remove it: delete this file and its one `<DebugMarker />` line in LiveScreen.tsx.
+
+export interface MarkerSnapshot {
+  readonly frames: number;
+  readonly positionMs: number;
+}
+
+/** How often the marker redraws, in ms. */
+const MARKER_MS = 500;
+
+export function DebugMarker(props: {
+  /** The player's decoded frames and position now, or null when there is no player. */
+  read: () => MarkerSnapshot | null;
+}): React.JSX.Element {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setCount((n) => n + 1), MARKER_MS);
+    return () => clearInterval(timer);
+  }, []);
+  let snapshot: MarkerSnapshot | null = null;
+  try {
+    snapshot = props.read();
+  } catch {
+    // A marker reads for display only; whatever it throws is not the screen's concern.
+  }
+  const frames = snapshot === null ? -1 : snapshot.frames;
+  const position =
+    snapshot === null || snapshot.positionMs < 0
+      ? -1
+      : Math.round(snapshot.positionMs / 100) / 10;
+  return (
+    <View style={styles.box} pointerEvents="none">
+      <Text
+        style={styles.text}
+      >{`fr=${frames} pos=${position} n=${count}`}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  text: { color: "#FFFF00", fontSize: 14 },
+});

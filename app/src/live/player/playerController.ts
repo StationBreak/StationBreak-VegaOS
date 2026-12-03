@@ -32,6 +32,9 @@ export interface PlayerLike {
   setCaptionViewHandle?(handle: string): void;
   /** Takes the captions view's handle back before the player is dropped; optional, paired with the above (#88). */
   clearCaptionViewHandle?(handle: string): void;
+  /** The decoded video's size in pixels, when the platform offers it; read only by the debug tick line. */
+  readonly videoWidth?: number;
+  readonly videoHeight?: number;
   /** Whether the element is paused, when the platform offers it; read only by the debug tick line. */
   readonly paused?: boolean;
   /** The element's ready state (0 to 4), when the platform offers it; read only by the debug alive trace. */
@@ -361,11 +364,36 @@ export class PlayerController<P extends PlayerLike> {
    * initializing, or by `play` once it has; it is given once per handle.
    */
   attachSurface(handle: string): void {
+    // Debug builds only: the surface VIEW was made (apart from the handle being given or taken, `play:surface`).
+    trace("play:view", "created");
     this.surface.created(handle, this.current, this.initialised);
+  }
+
+  /**
+   * Debug builds only (the corner marker's read): the current player's decoded video frames and playhead, whole numbers, -1 where there is
+   * no player or the platform does not say. Reads only.
+   */
+  debugSnapshot(): { frames: number; positionMs: number } {
+    const player = this.current;
+    const read = (get: (p: P) => number): number => {
+      try {
+        if (player === null) return -1;
+        const value = get(player);
+        return Number.isFinite(value) ? Math.round(value) : -1;
+      } catch {
+        return -1;
+      }
+    };
+    return {
+      frames: read((p) => p.getVideoPlaybackQuality?.().totalVideoFrames ?? -1),
+      positionMs: read((p) => p.currentTime * 1000),
+    };
   }
 
   /** Takes `handle` back from the current player, if it holds it, and forgets it as the view's surface (#124). */
   detachSurface(handle: string): void {
+    // Debug builds only: the surface VIEW went.
+    trace("play:view", "destroyed");
     this.surface.destroyed(handle, this.current);
   }
 
@@ -539,6 +567,8 @@ export class PlayerController<P extends PlayerLike> {
       dr: read(
         () => player.getVideoPlaybackQuality?.().droppedVideoFrames ?? -1,
       ),
+      vw: read(() => player.videoWidth ?? -1),
+      vh: read(() => player.videoHeight ?? -1),
       su: this.surface.isGiven ? 1 : 0,
       st: extras.st,
       tn: extras.tn,

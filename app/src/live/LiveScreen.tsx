@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { errorClass, trace, traceFields } from "../debugTrace";
+import { DebugMarker } from "./DebugMarker";
 import { monotonicMs } from "../input/quietGate";
 import {
   useKeplerAppStateManager,
@@ -1901,6 +1902,9 @@ export function LiveScreen(props: LiveScreenProps) {
           controller.current?.detachCaptions(handle)
         }
       />
+      {debugBuild && (
+        <DebugMarker read={() => controller.current?.debugSnapshot() ?? null} />
+      )}
       {status.kind === "loading" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
           <Text style={styles.loading}>Tuning...</Text>
