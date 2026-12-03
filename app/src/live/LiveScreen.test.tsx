@@ -1385,6 +1385,22 @@ describe("LiveScreen", () => {
       expect(drawn()).toContain("fr=");
     });
 
+    it("the marker's k is the ms since the last flip key, and -1 before any", async () => {
+      const drawn = () => JSON.stringify(mounted?.toJSON());
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2, onDebugResults: jest.fn() });
+      await act(async () => pending[0].answer(TARGET));
+      expect(drawn()).toContain("k=-1");
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(300);
+      });
+      const m = /k=(\d+)/.exec(drawn());
+      expect(m).not.toBeNull();
+      expect(Number(m?.[1])).toBeGreaterThanOrEqual(200);
+      expect(Number(m?.[1])).toBeLessThanOrEqual(400);
+    });
+
     it("a release build hands the controller none of it", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
