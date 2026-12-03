@@ -2384,6 +2384,25 @@ describe("the compact periodic line and the first-frame signals (debug only)", (
     expect(seen).toHaveLength(after);
   });
 
+  it("a timeupdate before the playing event (the engine's seek to the start) is not a sign of a picture: nothing is said until playing", async () => {
+    const seen: Array<{ playing: number | null; update: number | null }> = [];
+    const t = setup({
+      onFrameSignals: (s) => seen.push(s),
+      frameRepeatMs: 1000,
+      framePollMs: 5,
+    });
+    t.controller.start(t.target(5000));
+    await settle();
+    t.players[0].emit("timeupdate");
+    expect(seen).toEqual([]);
+    t.players[0].emit("playing");
+    t.players[0].emit("timeupdate");
+    expect(seen).toHaveLength(1);
+    expect(seen[0].playing).not.toBeNull();
+    expect(seen[0].update).not.toBeNull();
+    await t.controller.stop();
+  });
+
   it("a player with no frame count says null for it, and nothing is polled for ever", async () => {
     const seen: Array<{ frames: number | null }> = [];
     const t = setup({

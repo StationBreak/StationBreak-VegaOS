@@ -491,9 +491,10 @@ export function LiveScreen(props: LiveScreenProps) {
             const pg = after(signals.playing);
             const tu = after(signals.update);
             const fr = after(signals.frames);
-            const best = fr >= 0 ? fr : tu >= 0 ? tu : pg;
-            // ms: the press (or, with kk -1, the tune ask) to the best sign of a picture: the first decoded frame when the platform counts
-            // them (fr), else the first timeupdate (tu), else the playing event (pg). fq: whether the platform has a frame counter at all
+            // The latest of the signs that came (the picture is up once the label can go AND a frame was decoded), else the first timeupdate.
+            const best = Math.max(pg, fr) >= 0 ? Math.max(pg, fr) : tu;
+            // ms: the press (or, with kk -1, the tune ask) to the best sign of a picture: the later of the playing event (pg, when "Tuning..."
+            // goes) and the first decoded frame (fr), else the first timeupdate (tu). fq: whether the platform has a frame counter at all
             // (fr -1 with fq 1 is "not seen yet", with fq 0 "cannot say"). Every value is whole milliseconds, a count or a 0/1 flag.
             traceFields("flip:first-frame", {
               ms: best < 0 ? -1 : (kk >= 0 ? kk : 0) + best,

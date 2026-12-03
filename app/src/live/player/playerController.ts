@@ -849,7 +849,13 @@ export class PlayerController<P extends PlayerLike> {
     onAny("timeupdate", () => {
       if (playing) judgeLanding();
       if (playing) sayFirstPosition();
-      if (frameSignals !== null && frameSignals.update === null && !stale()) {
+      // Only a timeupdate after `playing` is a sign of a picture: the engine's seek to the start fires one during the load, before play().
+      if (
+        frameSignals !== null &&
+        frameSignals.update === null &&
+        playing &&
+        !stale()
+      ) {
         frameSignals.update = Date.now();
         sayFrameSignals();
         // Again twice, so a lossy log still catches one; the timers end with the tune's.
