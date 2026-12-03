@@ -1903,7 +1903,10 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       />
       {debugBuild && (
-        <DebugMarker read={() => controller.current?.debugSnapshot() ?? null} />
+        <DebugMarker
+          read={() => controller.current?.debugSnapshot() ?? null}
+          keyAgeMs={() => (keyAt.current > 0 ? Date.now() - keyAt.current : -1)}
+        />
       )}
       {status.kind === "loading" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
