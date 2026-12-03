@@ -18,7 +18,11 @@ const MARKER_MS = 100;
 export function DebugMarker(props: {
   /** The player's decoded frames and position now, or null when there is no player. */
   read: () => MarkerSnapshot | null;
-  /** The ms since the last flip key went down, or -1 when none has. */
+  /**
+   * The ms since the last flip key went down, or -1 when none has. `k` counts from the last flip key-down, auto-repeats included, so for a
+   * held key it undercounts the time since the first press; one press per flip reads right. `k` is not reset: after a block-end retune, a
+   * guide open or a Menu press it keeps counting from the last flip key, so it is only meaningful for a picture a flip caused.
+   */
   keyAgeMs: () => number;
 }): React.JSX.Element {
   const [count, setCount] = useState(0);
