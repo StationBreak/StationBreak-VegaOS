@@ -2312,6 +2312,8 @@ describe("the compact periodic line and the first-frame signals (debug only)", (
       p.currentTime = 12.5;
       p.readyState = 4;
       p.paused = false;
+      (p as unknown as { videoWidth: number }).videoWidth = 1280;
+      (p as unknown as { videoHeight: number }).videoHeight = 720;
       p.buffered = { length: 1, end: () => 15 };
       p.getVideoPlaybackQuality = () => ({
         totalVideoFrames: 300,
@@ -2321,7 +2323,7 @@ describe("the compact periodic line and the first-frame signals (debug only)", (
       await t.controller.stop();
     });
     expect(out).toContain(
-      "live:tick rs=4 pa=0 pos=12500 bf=2500 fr=300 dr=2 su=1 st=1 tn=3 gd=0",
+      "live:tick rs=4 pa=0 pos=12500 bf=2500 fr=300 dr=2 vw=1280 vh=720 su=1 st=1 tn=3 gd=0",
     );
   });
 
@@ -2335,7 +2337,7 @@ describe("the compact periodic line and the first-frame signals (debug only)", (
       await t.controller.stop();
     });
     expect(out).toContain(
-      "live:tick rs=-1 pa=-1 pos=3000 bf=-1 fr=-1 dr=-1 su=0 st=-1 tn=-1 gd=-1",
+      "live:tick rs=-1 pa=-1 pos=3000 bf=-1 fr=-1 dr=-1 vw=-1 vh=-1 su=0 st=-1 tn=-1 gd=-1",
     );
   });
 
@@ -2676,5 +2678,67 @@ describe("the debug timers and handlers cannot leak or throw", () => {
     expect(out.some((l) => /bf=-\d*[1-9]/.test(l.replace("bf=-1 ", "")))).toBe(
       false,
     );
+  });
+});
+
+describe("the surface view's life, and the debug snapshot the marker reads (debug only)", () => {
+  async function lines(run: () => Promise<void>): Promise<string[]> {
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return printed.map((l) => l.replace("[sb-debug] ", ""));
+  }
+
+  it("says the view was created and destroyed, apart from the handle being given or taken", async () => {
+    const t = setup();
+    const out = await lines(async () => {
+      t.controller.attachSurface("h1");
+      t.controller.detachSurface("h1");
+    });
+    expect(out.filter((l) => l.startsWith("play:view"))).toEqual([
+      "play:view kind=created",
+      "play:view kind=destroyed",
+    ]);
+  });
+
+  it("the snapshot says the decoded frames and the position in whole ms, -1 for what is not there", async () => {
+    const t = setup();
+    expect(t.controller.debugSnapshot()).toEqual({
+      frames: -1,
+      positionMs: -1,
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].currentTime = 4.25;
+    expect(t.controller.debugSnapshot()).toEqual({
+      frames: -1,
+      positionMs: 4250,
+    });
+    (
+      t.players[0] as unknown as Record<string, unknown>
+    ).getVideoPlaybackQuality = () => ({
+      totalVideoFrames: 77,
+      droppedVideoFrames: 0,
+    });
+    expect(t.controller.debugSnapshot()).toEqual({
+      frames: 77,
+      positionMs: 4250,
+    });
+    Object.defineProperty(t.players[0], "currentTime", {
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(t.controller.debugSnapshot()).toEqual({
+      frames: 77,
+      positionMs: -1,
+    });
+    await t.controller.stop();
   });
 });
