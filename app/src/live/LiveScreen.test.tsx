@@ -1744,6 +1744,105 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("a file that ends before its block holds the ident card until the block ends (Fire's Held.Ended -> holdIdent)", () => {
+    const ENDING = {
+      days: [
+        dayOf(1, [
+          [0, 60, "a", 5],
+          [60, 120, "b", 0],
+        ]),
+        dayOf(2, [[0, 24 * 60, "c", 0]]),
+      ],
+      daysAt: undefined as unknown,
+      describe: () => null,
+    };
+    const run = () =>
+      ({ ...ENDING, daysAt: () => ENDING.days }) as unknown as LineupResult;
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const ended = () =>
+      (controller().deps as unknown as { onEnded: () => void }).onEnded();
+    const playing = async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { run: run(), startChannel: 1 });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      return { source, pending };
+    };
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+
+    it("ended before the block's end stops the player, frees the source and shows the card, as a slate does", async () => {
+      const { source } = await playing();
+      expect(shown()).not.toContain("Station break");
+      act(() => ended());
+      expect(controller().stop).toHaveBeenCalled();
+      expect(source.release).toHaveBeenCalled();
+      expect(shown()).toContain("Station break. Back soon.");
+    });
+
+    it("the card stays until the block timer, which then tunes the next block", async () => {
+      const { pending } = await playing();
+      act(() => ended());
+      act(() => {
+        jest.advanceTimersByTime(49 * MIN);
+      });
+      expect(shown()).toContain("Station break. Back soon.");
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      act(() => {
+        jest.advanceTimersByTime(MIN + 1_000);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+      expect(shown()).not.toContain("Station break");
+    });
+
+    it("ended at or after the block's end changes nothing (the block timer is the end)", async () => {
+      const { source } = await playing();
+      jest.setSystemTime(DAY_START + 60 * MIN);
+      const stops = controller().stop.mock.calls.length;
+      act(() => ended());
+      expect(controller().stop.mock.calls.length).toBe(stops);
+      expect(source.release).not.toHaveBeenCalled();
+      expect(shown()).not.toContain("Station break");
+    });
+
+    it("an old tune's ended, after a newer tune began, changes nothing", async () => {
+      const { pending } = await playing();
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      act(() => ended());
+      expect(shown()).not.toContain("Station break");
+    });
+
+    it("a later tune clears the card", async () => {
+      const { pending } = await playing();
+      act(() => ended());
+      expect(shown()).toContain("Station break. Back soon.");
+      press("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      expect(shown()).not.toContain("Station break");
+      expect(shown()).toContain("Tuning...");
+    });
+
+    it("a viewer who is behind (paused, then the file ends) gets the card too, and the timer then moves on", async () => {
+      const { pending } = await playing();
+      press("playpause");
+      act(() => ended());
+      expect(shown()).toContain("Station break. Back soon.");
+      act(() => {
+        jest.advanceTimersByTime(51 * MIN);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+    });
+  });
+
   describe("the block's end is traced, so a late switch can be told apart (stick run: 15-20 s after the boundary)", () => {
     const blockEnds = () =>
       (trace as jest.Mock).mock.calls.filter((c) => c[0] === "block:end");

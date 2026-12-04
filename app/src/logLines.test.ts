@@ -154,6 +154,7 @@ const REVIEWED: Record<string, string> = {
     "fixed field names; every value is whole milliseconds from stamps, a flag, a tune count or the app's own channel number",
   '"live:tick", { rs: read(() => typeof player.readyState === "number" ? player.readyState : -1), pa: read(() => typeof player.paused === "boolean" ? (player.paused ? 1 : 0) : -1), pos: position, bf: read(() => { const ranges = player.buffered; if (position < 0 || ranges.length === 0) return -1; return Math.max(0, ranges.end(ranges.length - 1) * 1000 - position); }), fr: read(() => player.getVideoPlaybackQuality?.().totalVideoFrames ?? -1), dr: read(() => player.getVideoPlaybackQuality?.().droppedVideoFrames ?? -1), vw: read(() => player.videoWidth ?? -1), vh: read(() => player.videoHeight ?? -1), su: this.surface.isGiven ? 1 : 0, st: extras.st, tn: extras.tn, gd: extras.gd}':
     "fixed field names; every value is a whole number read from the player (-1 when it cannot say), a 0/1 flag, or the screen's status, tune count and guide flag",
+  '"play:endedhold"': "a fixed word",
   '"play:view", "created"': "a fixed word",
   '"play:view", "destroyed"': "a fixed word",
   '"play:surface", "given"': "a fixed word",

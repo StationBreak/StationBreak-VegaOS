@@ -439,6 +439,7 @@ export function LiveScreen(props: LiveScreenProps) {
             );
           }
         : undefined,
+      onEnded: () => endedRef.current(),
       onPlaying: () => {
         // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
@@ -555,6 +556,12 @@ export function LiveScreen(props: LiveScreenProps) {
     setGuideOpen(true);
   }, [clearEntry]);
 
+  // The file ended before its block did (the player's `ended`): the ident card to the block's end, as the Fire does (`Sitting.kt` Held.Ended
+  // and EndedInBlock -> `holdIdent`, which stops the player and shows the ident until the block's end; REFERENCE_COMMIT 9bac16f). The same
+  // card and teardown as a slate block (`playAir`); the block timer, still armed, then tunes what follows, which also ends the card. Ended at
+  // or after the block's end, or for a tune that is over, changes nothing.
+  const endedRef = useRef<() => void>(() => undefined);
+
   // Ends what is on the air: the air, its transport and reporting visit, and the player. The off-air and slate branch of
   // `playAir` ends only this and releases the source itself; `dropTune` adds the rest.
   const endAir = useCallback(() => {
@@ -566,6 +573,23 @@ export function LiveScreen(props: LiveScreenProps) {
     reporting.current?.leave();
     controller.current?.stop();
   }, []);
+
+  endedRef.current = () => {
+    if (playerToken.current !== tuneToken.current) return;
+    const air = onAirNow.current;
+    if (
+      air === null ||
+      air.kind !== "program" ||
+      Date.now() >= air.blockEndMs
+    ) {
+      return;
+    }
+    // Debug builds only: the file ended before its block, the card is up.
+    trace("play:endedhold");
+    endAir();
+    latest.current.playback.release?.();
+    setStatus({ kind: "card", text: CARD_TEXT.slate });
+  };
 
   // Ends the tune the screen is on: nothing more is started or fed from it. The one copy of that teardown, used when the
   // app goes to the background, when a sign-out begins and when the screen goes; each adds only what is its own.
