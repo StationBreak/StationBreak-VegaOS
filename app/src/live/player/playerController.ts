@@ -881,7 +881,12 @@ export class PlayerController<P extends PlayerLike> {
     onAny("waiting", () => trace("play:waiting"));
     onAny("ended", () => {
       trace("play:ended");
-      if (!stale()) this.deps.onEnded?.();
+      if (stale()) return;
+      try {
+        this.deps.onEnded?.();
+      } catch {
+        // The screen's handler: whatever it throws never reaches the platform's event dispatch, and its message is not kept.
+      }
     });
     let playing = false;
     onAny("timeupdate", () => {

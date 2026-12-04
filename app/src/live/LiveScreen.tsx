@@ -588,6 +588,8 @@ export function LiveScreen(props: LiveScreenProps) {
     trace("play:endedhold");
     endAir();
     latest.current.playback.release?.();
+    // The transport is gone, so nothing recomputes its line: a "Paused" or "behind" label would stay over the card (the slate branch clears it too).
+    setTransportLine("");
     setStatus({ kind: "card", text: CARD_TEXT.slate });
   };
 

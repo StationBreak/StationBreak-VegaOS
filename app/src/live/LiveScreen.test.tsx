@@ -1773,17 +1773,23 @@ describe("LiveScreen", () => {
       act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
     };
 
-    it("ended before the block's end stops the player, frees the source and shows the card, as a slate does", async () => {
+    it("ended before the block's end stops the player, frees the source ONCE, leaves the reporting visit and shows the card, as a slate does", async () => {
+      const leave = jest.spyOn(LiveReporting.prototype, "leave");
       const { source } = await playing();
       expect(shown()).not.toContain("Station break");
+      const leaves = leave.mock.calls.length;
       act(() => ended());
       expect(controller().stop).toHaveBeenCalled();
-      expect(source.release).toHaveBeenCalled();
+      expect(source.release).toHaveBeenCalledTimes(1);
+      expect(leave.mock.calls.length).toBe(leaves + 1);
       expect(shown()).toContain("Station break. Back soon.");
+      // A second ended (the on-air state is cleared) does nothing more.
+      act(() => ended());
+      expect(source.release).toHaveBeenCalledTimes(1);
     });
 
-    it("the card stays until the block timer, which then tunes the next block", async () => {
-      const { pending } = await playing();
+    it("the card stays until the block timer, which then tunes the next block; the source was freed once, up to that tune", async () => {
+      const { pending, source } = await playing();
       act(() => ended());
       act(() => {
         jest.advanceTimersByTime(49 * MIN);
@@ -1795,6 +1801,9 @@ describe("LiveScreen", () => {
       });
       expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
       expect(shown()).not.toContain("Station break");
+      // `release` is safe to repeat (it clears the programme, bumps the epoch, stops what is held), and here it is called once: a
+      // same-channel programme tune does not release, a slate tune or a retry would.
+      expect(source.release).toHaveBeenCalledTimes(1);
     });
 
     it("ended at or after the block's end changes nothing (the block timer is the end)", async () => {
@@ -1831,10 +1840,29 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("Tuning...");
     });
 
-    it("a viewer who is behind (paused, then the file ends) gets the card too, and the timer then moves on", async () => {
-      const { pending } = await playing();
+    it("a viewer who is behind (paused, then the file ends) loses the Paused label, gets the card, keys do nothing on it, and the timer moves on", async () => {
+      // On a real player `ended` cannot fire while the picture is paused; this case is synthetic, to pin the teardown of a behind viewer.
+      const leave = jest.spyOn(LiveReporting.prototype, "leave");
+      const { pending, source } = await playing();
       press("playpause");
+      expect(shown()).toContain("Paused");
+      const leaves = leave.mock.calls.length;
       act(() => ended());
+      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).not.toContain("Paused");
+      expect(leave.mock.calls.length).toBe(leaves + 1);
+      expect(source.release).toHaveBeenCalledTimes(1);
+      // The transport is gone: play/pause and the step keys are inert on the card.
+      const pauses = controller().pause.mock.calls.length;
+      const resumes = controller().resume.mock.calls.length;
+      press("playpause");
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(controller().pause.mock.calls.length).toBe(pauses);
+      expect(controller().resume.mock.calls.length).toBe(resumes);
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
       expect(shown()).toContain("Station break. Back soon.");
       act(() => {
         jest.advanceTimersByTime(51 * MIN);

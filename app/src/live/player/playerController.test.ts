@@ -2769,6 +2769,18 @@ describe("the file ending (the `ended` event) is handed to the screen", () => {
     await t.controller.stop();
   });
 
+  it("a handler that throws never escapes into the platform's event dispatch", async () => {
+    const t = setup({
+      onEnded: () => {
+        throw new Error("boom");
+      },
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    expect(() => t.players[0].emit("ended")).not.toThrow();
+    await t.controller.stop();
+  });
+
   it("without a handler an ended event is as before (a trace only)", async () => {
     const t = setup();
     t.controller.start(t.target(0));
