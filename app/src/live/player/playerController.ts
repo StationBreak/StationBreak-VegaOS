@@ -117,6 +117,11 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    */
   readonly onLandingMiss?: () => void;
   /**
+   * The current tune's file ended (the player's `ended` event). Not called for a tune that is over (a stop, a newer tune). The screen
+   * decides what that means: before the block's end it holds the ident card to the block's end (Fire's Held.Ended -> holdIdent). Optional.
+   */
+  readonly onEnded?: () => void;
+  /**
    * Debug builds only (a trace): the tune's first readable position, in whole ms, said once. Read on the playing and timeupdate events
    * apart from the landing check (whose five reads can run out while a player still reports a hidden position), until the first
    * `FIRST_POSITION_GIVE_UP_MS` of the tune have passed. A handler that throws is ignored; it can never change what the landing check does.
@@ -874,7 +879,15 @@ export class PlayerController<P extends PlayerLike> {
       }
     };
     onAny("waiting", () => trace("play:waiting"));
-    onAny("ended", () => trace("play:ended"));
+    onAny("ended", () => {
+      trace("play:ended");
+      if (stale()) return;
+      try {
+        this.deps.onEnded?.();
+      } catch {
+        // The screen's handler: whatever it throws never reaches the platform's event dispatch, and its message is not kept.
+      }
+    });
     let playing = false;
     onAny("timeupdate", () => {
       if (playing) judgeLanding();

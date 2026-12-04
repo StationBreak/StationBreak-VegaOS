@@ -143,6 +143,7 @@ function setup(
     debugPosition?: boolean | "throws";
     /** The reuse-across-tunes switch (`reuseAcrossTunes`); absent: off. */
     reuseAcrossTunes?: boolean;
+    onEnded?: () => void;
     tickExtras?: () => { st: number; tn: number; gd: number };
     onFrameSignals?: (s: {
       playCalledAt: number;
@@ -223,6 +224,7 @@ function setup(
           },
     aliveMs: options.aliveMs,
     reuseAcrossTunes: options.reuseAcrossTunes,
+    onEnded: options.onEnded,
     tickExtras: options.tickExtras,
     onFrameSignals: options.onFrameSignals,
     frameRepeatMs: options.frameRepeatMs,
@@ -2739,6 +2741,51 @@ describe("the surface view's life, and the debug snapshot the marker reads (debu
       frames: 77,
       positionMs: -1,
     });
+    await t.controller.stop();
+  });
+});
+
+describe("the file ending (the `ended` event) is handed to the screen", () => {
+  it("says it once to the screen for the current tune", async () => {
+    const ended: number[] = [];
+    const t = setup({ onEnded: () => ended.push(1) });
+    t.controller.start(t.target(0));
+    await settle();
+    t.players[0].emit("ended");
+    expect(ended).toHaveLength(1);
+    await t.controller.stop();
+  });
+
+  it("says nothing for a tune that is over (a stop, or a newer tune)", async () => {
+    const ended: number[] = [];
+    const t = setup({ onEnded: () => ended.push(1) });
+    t.controller.start(t.target(0));
+    await settle();
+    const first = t.players[0];
+    t.controller.start(t.target(0));
+    await settle();
+    first.emit("ended");
+    expect(ended).toEqual([]);
+    await t.controller.stop();
+  });
+
+  it("a handler that throws never escapes into the platform's event dispatch", async () => {
+    const t = setup({
+      onEnded: () => {
+        throw new Error("boom");
+      },
+    });
+    t.controller.start(t.target(0));
+    await settle();
+    expect(() => t.players[0].emit("ended")).not.toThrow();
+    await t.controller.stop();
+  });
+
+  it("without a handler an ended event is as before (a trace only)", async () => {
+    const t = setup();
+    t.controller.start(t.target(0));
+    await settle();
+    expect(() => t.players[0].emit("ended")).not.toThrow();
     await t.controller.stop();
   });
 });
