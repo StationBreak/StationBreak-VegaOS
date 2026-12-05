@@ -26,8 +26,7 @@ export const TEEN_MAX_RATING = "TV-14";
  * (`tierLimit`). A retired recipe's channel (custom, but with a `starter:` or `leftovers:` ID) counts as built-in. A viewer's
  * own custom channel keeps its own ceiling there: no hidden filters.
  *
- * This is the reference's reader exactly. The day build reads `Ceilings` (`channelDays.ts`), which is this plus one narrowing
- * of the port (a custom channel numbered 34 to 99 is held to PG) until the floor migration is ported.
+ * This is the reference's reader exactly, and what the day build's `Ceilings` reads.
  */
 export const ChannelCeilings = {
   /** The ceiling `channel` is scheduled under in `catalog`, or null for none. */

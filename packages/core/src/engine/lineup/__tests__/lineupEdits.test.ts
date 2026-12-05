@@ -215,7 +215,7 @@ function randomEdit(gen: SeededGen, lineup: Lineup): ChannelEdit {
         id: fresh,
         rules: newRules,
         number: given,
-        kids: gen.chance(30),
+        band: gen.chance(30) ? "kids" : null,
       });
     }
     case 5: {
@@ -225,7 +225,7 @@ function randomEdit(gen: SeededGen, lineup: Lineup): ChannelEdit {
         rules: newRules,
         number: given,
         swapWith: swap,
-        kids: gen.chance(30),
+        band: gen.chance(30) ? "kids" : null,
       });
     }
     case 6:
@@ -250,7 +250,7 @@ function assertKidStatusKept(
     const allowed =
       old.id.value === edit.id.value &&
       edit.kind === "replaceCustom" &&
-      !edit.kids;
+      edit.band === null;
     if (!allowed) {
       throw new Error(
         `${old.id.value} stopped being a kid channel by ${edit.kind}`,
@@ -287,7 +287,8 @@ function assertCustomEdit(
       break;
     case "addCustom":
       expect(now?.state).toBe("on");
-      if (edit.kids) expect(isKidChannel(now as LineupChannel)).toBe(true);
+      if (edit.band === "kids")
+        expect(isKidChannel(now as LineupChannel)).toBe(true);
       break;
     default:
       break;
@@ -589,19 +590,28 @@ describe("LineupEdits", () => {
     });
 
     it("swapsWithAGrownUpChannelOutsideTheBandAndNeverSendsOneInto", () => {
+      // From a high number the grown-up holder takes it and the retired channel goes to 310.
       const swapped = applied(
-        lineupOf(retired(shipped), starter("western", 310)),
+        lineupOf(retired(150), starter("western", 310)),
         setNumberEdit(id, 310, western),
       );
       expect(numberOf(byId(swapped, id))).toBe(310);
-      expect(numberOf(byId(swapped, western))).toBe(shipped);
-      // From inside the band, the swap would put the grown-up channel in the Kids band: refused.
+      expect(numberOf(byId(swapped, western))).toBe(150);
+      // From inside the Kids band, the swap would put the grown-up channel in the Kids band: refused.
       expect(
         refusal(
           lineupOf(retired(20), starter("western", 310)),
           setNumberEdit(id, 310, western),
         ),
       ).toEqual({ kind: "kidsBandOnly" });
+      // From its shipped number, a Family or Teen number, the grown-up holder would land below its band floor (General, 100):
+      // refused (#1097; this row was a swap before the band floors were ported).
+      expect(
+        refusal(
+          lineupOf(retired(shipped), starter("western", 310)),
+          setNumberEdit(id, 310, western),
+        ),
+      ).toEqual({ kind: "belowBand", needs: "general" });
     });
   });
 
@@ -677,7 +687,7 @@ describe("LineupEdits", () => {
       rules: someRules,
       number: 651,
       swapWith: channelId("custom:other"),
-      kids: false,
+      band: null,
     });
 
     const after = applied(lineup, edit);
@@ -855,5 +865,44 @@ describe("LineupEdits", () => {
     });
     expect(appliedCount).toBeGreaterThan(1_000);
     expect(refusedCount).toBeGreaterThan(1_000);
+  });
+});
+
+// Ported from LineupEditsTest.kt (#1147): a channel set to leave at the boundary does not count as on for the last-on rule, or
+// switching off the other one would leave no channel on after the boundary. The removeCustom rows are not in Fire's test (it
+// pins switchOff only); the guard is one function in both.
+describe("the last-on guard counts only the channels that stay", () => {
+  const leaving = (): LineupChannel =>
+    copyChannel(starter("mystery", 205), { leavesAtMs: 99n + DAY_MS });
+
+  it("switchOffRefusesTheLastChannelThatStaysWhenTheOtherOneIsLeaving", () => {
+    const lineup = lineupOf(starter("western", 310), leaving());
+    expect(refusal(lineup, switchOffEdit(western))).toEqual({ kind: "lastOn" });
+  });
+
+  it("switchOffOfALeavingChannelIsAllowedWhileAnotherStays", () => {
+    const lineup = lineupOf(starter("western", 310), leaving());
+    expect(byId(applied(lineup, switchOffEdit(mystery)), mystery).state).toBe(
+      "userHidden",
+    );
+  });
+
+  it("removeCustomRefusesTheLastChannelThatStays", () => {
+    const mine = custom("mine", 650, "on");
+    const lineup = lineupOf(mine, leaving());
+    expect(refusal(lineup, removeCustomEdit(mine.id))).toEqual({
+      kind: "lastOn",
+    });
+  });
+
+  it("removeCustomOfALeavingChannelAndOfOneAmongSeveralStayingIsAllowed", () => {
+    const mine = custom("mine", 650, "on");
+    const lineup = lineupOf(mine, starter("western", 310), leaving());
+    expect(applied(lineup, removeCustomEdit(mine.id)).channels.length).toBe(2);
+  });
+
+  it("with nothing leaving the guard is the old one: the only channel on stays on", () => {
+    const only = lineupOf(starter("western", 310));
+    expect(refusal(only, switchOffEdit(western))).toEqual({ kind: "lastOn" });
   });
 });

@@ -26,8 +26,9 @@ import { StarterCatalog } from "./starterCatalog";
 // PORT DIVERGENCES (none in what is computed): (1) `copyLineupChannel` stands for Kotlin's `copy`, so every channel
 // rebuilt here is checked again by the lineup invariants; (2) the band's numbers are an array (`bandNumbers`), not a Kotlin
 // range; (3) the planner-level tests (a real `LineupPlanner.plan` over the move) and the boundary and idempotence tests are
-// the port's own. The `moving.length === 0 && oldKids.length === 0` shortcut is the reference's too. The PG ceiling for a
-// custom channel at 34 to 99 (`channelDays.ts`, `isPgCapped`) is a divergence of the port, outside this file: see there.
+// the port's own. The `moving.length === 0 && oldKids.length === 0` shortcut is the reference's too. What a
+// custom channel left at 34 to 99 airs is its own ceiling, held by the band floors: see "kid channel versus kid ceiling" in
+// `channelDays.ts`.
 // Channel ids are never changed by it (the planner computes its keepers from the channels before it runs).
 //
 // Moves an installed lineup to the numbers of a newer catalog (catalog 8, the young bands, #1002; catalog 12, the two holiday

@@ -64,8 +64,6 @@ import {
 } from "./lineupDay";
 import { householdFor, rulesFor } from "./lineupRoll";
 import {
-  BAND_NUMBERS,
-  withinLimit,
   type LeftoversRecipe,
   type Recipe,
   type StarterCatalogView,
@@ -489,31 +487,16 @@ export { KIDS_MAX_RATING };
 // KID CHANNEL VERSUS KID CEILING (the one explanation; `kidStatus.ts` and `catalogRenumbering.ts` link here). A kid channel is
 // known by its number (the Kids band, 1 to 33) or by an ever-kid-safe key (`isKidChannel`). Before catalog 8 the Kids band was
 // 1 to 99, so a custom channel numbered 34 to 99 was a kid channel by number. `catalogRenumbering.ts` moves such a custom
-// channel into 1 to 33 at the refresh that takes catalog 8, but two things stay outside the Kids band and so are NOT kid
-// channels (`isKidChannel` is false, `basePolicyOf` is the custom policy, no kids-only pool): one that cannot move (the Kids
-// band is full; the reference documents the same limit), and a starter whose recipe left the catalog and turned custom at 34
-// to 99 (the planner makes it, and a move only happens at catalog 8). For those the kid CEILING still holds.
-//
-// The reference's reader (`ChannelCeilings.of`, `channelCeilings.ts`) caps a BUILT-IN channel in the Family band at PG and in the
-// Teen band at TV-14, and gives a viewer's own custom channel no hidden cap, because its `FloorMigration` moves a custom channel
-// whose ceiling is above its band up to a band that fits it (`ChannelFloors`). That migration is not ported yet (the planner and
-// edits PR). Until it is, `Ceilings.of` below keeps the port's own narrowing on top of the reference's reader: a custom-source
-// channel (a viewer's own, or a retired recipe's) numbered 34 to 99 is held to PG. It is a deliberate divergence of the port from
-// the reference, narrowing only (#222): never looser than the reference's reader, and it differs from it only on that one kind of
-// channel. It goes when the migration lands. Nothing creates a custom channel in the app yet (`app/src/noCustomChannels.test.ts`).
-function isCustomInYoungBands(channel: LineupChannel): boolean {
-  const number = channelNumber(channel);
-  return (
-    channel.source.kind === "custom" &&
-    number !== null &&
-    number >= BAND_NUMBERS.family.first &&
-    number <= BAND_NUMBERS.teen.last
-  );
-}
+// channel into 1 to 33 at the refresh that takes catalog 8, but one that cannot move (the Kids band is full; the reference
+// documents the same limit) stays where it is and is NOT a kid channel (`isKidChannel` is false, `basePolicyOf` is the custom
+// policy, no kids-only pool). What such a channel airs is its own ceiling, as in the reference: a viewer's own custom channel
+// has no hidden cap, because `FloorMigration` (on every refresh) moves one whose ceiling is above its band up to a band that fits
+// it, and the edits refuse to place one below its floor (`ChannelFloors`, `belowBand`). The port used to hold a custom channel
+// numbered 34 to 99 to PG (#222) until those two were ported; it no longer does.
 
 /**
- * The rating ceiling a channel is scheduled under, which never comes from the stored lineup alone (`Ceilings.kt`, which is
- * `ChannelCeilings.of` over the catalog): `ChannelCeilings.of`, with a custom channel numbered 34 to 99 held to PG (see above).
+ * The rating ceiling a channel is scheduled under, which never comes from the stored lineup alone (`Ceilings.kt`): `ChannelCeilings.of`
+ * over the catalog.
  */
 export class Ceilings {
   private readonly catalog: StarterCatalogView;
@@ -524,11 +507,7 @@ export class Ceilings {
 
   /** The ceiling `channel` is scheduled under, or null for none. */
   of(channel: LineupChannel): string | null {
-    const ceiling = ChannelCeilings.of(channel, this.catalog);
-    return isCustomInYoungBands(channel) &&
-      !withinLimit(ceiling, KIDS_MAX_RATING)
-      ? KIDS_MAX_RATING
-      : ceiling;
+    return ChannelCeilings.of(channel, this.catalog);
   }
 }
 

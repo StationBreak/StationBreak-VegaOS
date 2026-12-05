@@ -20,8 +20,9 @@ import { StarterCatalog } from "./starterCatalog";
 //  - `isKidRecipe`: `kidSafe` or `isKidKey`. What a recipe is held to (`policyOfRecipe`).
 //  - `isKidChannel`: in the Kids band (`BAND_NUMBERS.kids`) by number, or kid by key (read from the id for a retired recipe's custom channel).
 //    What a channel is held to (`basePolicyOf`, `policyOfChannel`).
-// A sixth thing, `isPgCapped` (`channelDays.ts`), is not a kid predicate but the rating CEILING: it covers kid channels, the
-// Family keys of `EVER_KID_SAFE_KEYS`, and a custom channel numbered 34 to 99 (see "kid channel versus kid ceiling" there).
+// A sixth thing, `ChannelCeilings.of` (`channelCeilings.ts`), is not a kid predicate but the rating CEILING: it covers kid
+// channels, the Family keys of `EVER_KID_SAFE_KEYS`, and a built-in channel numbered in the Family or Teen band (see "kid
+// channel versus kid ceiling" in `channelDays.ts`).
 // `kidModel.test.ts` pins how these relate, so a change to one that breaks the others fails there.
 //
 // Which recipes and channels are kid ones, and so held to made-for-kids content (spec 18, ADR-0019). Here, in the
@@ -130,7 +131,7 @@ function isKidKey(key: string): boolean {
 export function isKidChannel(channel: LineupChannel): boolean {
   const number = channelNumber(channel);
   // By number (the Kids band, 1 to 33) or by key. A custom channel left at 34 to 99 is NOT a kid channel here: see "kid
-  // channel versus kid ceiling" in `channelDays.ts` (`catalogRenumbering.ts` moves most of them; the ceiling holds the rest).
+  // channel versus kid ceiling" in `channelDays.ts` (`catalogRenumbering.ts` moves most of them; the floors move or refuse the rest).
   // The app creates no custom channel and stores no lineup yet (guarded by app/src/noCustomChannels.test.ts).
   const inKidsBand = number !== null && inRange(BAND_NUMBERS.kids, number);
   const key = recipeKeyOf(channel);

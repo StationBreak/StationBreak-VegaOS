@@ -13,6 +13,8 @@ import {
   planOf,
 } from "../../../testing/plannerFixtures";
 import { Ceilings } from "../channelDays";
+import { ChannelFloors } from "../channelFloors";
+import { FloorMigration } from "../floorMigration";
 import { applyCatalogRenumbering } from "../catalogRenumbering";
 import { Src, rules as snapshotRules } from "../../../testing/snapshots";
 import { basePolicyOf, isKidChannel } from "../kidStatus";
@@ -639,8 +641,9 @@ describe("CatalogRenumbering: the same as the reference", () => {
       .map((n) => custom(`f${n}`, n));
 
   // 1. A kid custom that cannot move is a plain custom channel here (the reference's own "known limit"): kid status is by
-  //    number, so it loses the kids-only pool policy, and only its rating ceiling is held to PG.
-  it("anOldKidCustomThatCannotMoveIsACustomChannelHeldToPgByItsCeilingOnly", () => {
+  //    number, so it loses the kids-only pool policy and airs its own ceiling. It is below its band floor (no ceiling: Adult, 100),
+  //    so the floor migration then moves it out of the young bands (#1097); the port used to hold it to PG instead (#222).
+  it("anOldKidCustomThatCannotMoveIsACustomChannelAiringItsOwnCeilingAndTheFloorsMoveItUp", () => {
     const reserved = new Set([
       ...StarterCatalog.recipes.map((r) => r.number),
       ...StarterCatalog.leftovers.map((l) => l.number),
@@ -655,7 +658,11 @@ describe("CatalogRenumbering: the same as the reference", () => {
     expect(channelNumber(stuck)).toBe(36);
     expect(isKidChannel(stuck)).toBe(false);
     expect(basePolicyOf(stuck).kind).toBe("custom");
-    expect(new Ceilings(StarterCatalog).of(stuck)).toBe("PG");
+    expect(new Ceilings(StarterCatalog).of(stuck)).toBeNull();
+    expect(ChannelFloors.of(stuck, StarterCatalog)).toBe(100);
+    const floored = FloorMigration.apply([stuck], StarterCatalog, 1n)
+      .channels[0];
+    expect(channelNumber(floored)).toBeGreaterThanOrEqual(100);
   });
 
   // 2. A starter or leftovers channel with no free number is shelved with no default and is never renumbered again (the

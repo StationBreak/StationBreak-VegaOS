@@ -13,19 +13,15 @@ import {
   type LineupChannel,
 } from "../lineup";
 import { recipeKeyOf } from "../kidStatus";
-import { ratingRank } from "../../../rules/rating";
 import { StarterCatalog } from "../starterCatalog";
 
 // Ported from BandCapTest.kt (#1078, #1088) and the ChannelCeilings cases of RetiredKidHoldTest.kt (#1052): the band cap of
-// a built-in channel numbered in the Family or Teen band, as every reader takes it from `ChannelCeilings.of`. The planner
-// half of BandCapTest (the scored pool of a starter moved into a band) needs `PlannerSelection.curationOf` and comes with the
-// curation port.
+// a built-in channel numbered in the Family or Teen band, as every reader takes it from `ChannelCeilings.of`..
+// The planner half of BandCapTest is `bandCapPlanner.test.ts`.
 //
-// ONE DIVERGENCE, STRICTER THAN THE REFERENCE, KEPT ON PURPOSE: the reference gives a viewer's own custom channel no hidden
-// cap, because its `FloorMigration` moves a custom channel with a ceiling above its band up to a band that fits it. That
-// migration is not ported yet (the planner and edits PR), so the day build's `Ceilings` still holds a custom channel numbered
-// 34 to 99 to PG (`channelDays.ts`, `isPgCapped`). `ChannelCeilings.of` is the reference's, exactly; `Ceilings.of` is it
-// plus that narrowing. Both are pinned here, and the second is dropped with the divergence when the migration lands.
+// The port used to hold a viewer's own custom channel numbered 34 to 99 to PG in the day build's `Ceilings` (stricter than the
+// reference) until `FloorMigration` and the `belowBand` refusal were ported; it no longer does, and the reader here is the
+// reference's.
 
 const catalog = testCatalog([recipeOf("alpha", 310)]);
 
@@ -142,17 +138,9 @@ describe("the band cap of a built-in channel", () => {
     expect(of(retired("custom:mine", 150, "R"))).toBe("R");
   });
 
-  // The divergence: what the day build schedules. Stricter than the reference, never looser.
-  it("the scheduled ceiling of a viewer's own custom channel at 34 to 99 is held to PG until the floor migration is ported", () => {
-    const ceilings = new Ceilings(catalog);
-    expect(ceilings.of(retired("custom:mine", 50))).toBe("PG");
-    expect(ceilings.of(retired("custom:mine", 80, "R"))).toBe("PG");
-    expect(ceilings.of(retired("custom:mine", 80, "G"))).toBe("G");
-    expect(ceilings.of(retired("custom:mine", 150, "R"))).toBe("R");
-    expect(ceilings.of(retired("custom:mine", 150))).toBeNull();
-  });
-
-  it("the scheduled ceiling is never looser than the reference's, and differs only for a viewer's own custom channel at 34 to 99", () => {
+  // The day build reads the reference's reader: the port's old narrowing of a custom channel at 34 to 99 to PG went with the band
+  // floors (it held until `FloorMigration` and the `belowBand` refusal were ported).
+  it("the day build's Ceilings is ChannelCeilings, for every kind of channel at every number and stored ceiling", () => {
     const ceilings = new Ceilings(catalog);
     const numbers = [null, 1, 20, 33, 34, 50, 66, 67, 80, 99, 100, 150, 640];
     const stored = [null, "G", "PG", "PG-13", "TV-14", "R"];
@@ -167,24 +155,12 @@ describe("the band cap of a built-in channel", () => {
           leftovers("odds", number, max),
         ];
         for (const c of channels) {
-          const ref = of(c);
-          const now = ceilings.of(c);
-          const label = { id: c.id.value, number, max };
-          // Never looser: `ref` null is no ceiling (anything is at most that).
-          const looser =
-            ref !== null &&
-            (now === null ||
-              (ratingRank(ref) !== null &&
-                (ratingRank(now) === null ||
-                  (ratingRank(now) as number) > (ratingRank(ref) as number))));
-          expect({ ...label, looser }).toEqual({ ...label, looser: false });
-          const ownInYoung =
-            c.source.kind === "custom" &&
-            number !== null &&
-            number >= 34 &&
-            number <= 99;
-          if (!ownInYoung)
-            expect({ ...label, now }).toEqual({ ...label, now: ref });
+          expect({ id: c.id.value, number, max, got: ceilings.of(c) }).toEqual({
+            id: c.id.value,
+            number,
+            max,
+            got: of(c),
+          });
         }
       }
     }
