@@ -81,11 +81,51 @@ import {
  * (`NUMBERS_WAIVED_AT_13`, ADR-0030). One Season Only already has its Mini-Series genre and no in-order promise (catalog
  * 7), so it is unchanged. No rules format or hold version changes. An installed lineup's Oddly Funny takes its new number
  * through the renumbering step (`catalogRenumbering.ts`, #222).
+ *
+ * Version 14 (#1078, with `kid-hold-8` / `grown-up-hold-7`): After Hours (key `after-hours`) gains the genres Hentai, Porn,
+ * Pornography and Sexploitation and the tags hentai, pornography, porn, softcore, sexploitation and erotic movie, so a custom
+ * copy of it keeps most of its reach; the starter itself airs every Explicit title (`explicitOnly`). Its fingerprint changes;
+ * its key, number, band and opt-in flag are kept, and every other entry is as it was at 13. No rules format change.
+ *
+ * Version 15 (#1103): the band names reach the leftovers channels. Keys, numbers, ceilings and stored ids are unchanged; only
+ * the names move, to Tots' (33, key `kids-odds-and-ends`), Kids' (66) and Teens' (99) Odds & Ends. No fingerprint, hold or rules
+ * format change.
+ *
+ * Version 16 (#1002): Rainy Day Matinee (key `rainy-day-matinee`, 39) loses its Films format promise, so the +80 fit points no
+ * longer let it out-home Popcorn Matinee, Big Screen Toons and Starship Sunday. It is still films only (the Movie filter). Key,
+ * number, band, ceiling and opt-in are unchanged; its fingerprint changes. No rules format or hold version change.
+ *
+ * Version 17 (#1154): Cartoons After Dark (key `cartoons-after-dark`, 516) needs an adult signal for a title that comes in
+ * through the Animation genre alone: a decisive rating of PG-13 / TV-14 or higher. Kid-rated, Family-tier and unrated animation
+ * with no Family genre no longer airs there; a title that reaches the channel through an adult tag, a theme studio or an anchor
+ * is unchanged. Unrated titles still fail up to the Adult tier; they are simply not admitted through the genre. The rule is the
+ * recipe's `Theme.adultSignalOnGenreEntry`, read by the curation only: it is not in any channel's rules, the rules format or a
+ * stored file. Key, number, band, ceiling and opt-in are unchanged; its fingerprint changes. No rules format or hold version
+ * change.
+ *
+ * Version 18 (#1031): Little Spirits (key `little-spirits`, 42) stops airing every PG anime. The bare Anime genre and the generic
+ * `anime` tag are no longer its sources, so a long PG series (a mecha show) does not flood it. It keeps the `family anime` tag
+ * and the Ghibli and Miyazaki collection anchors, and gains three theme studios (Studio Ghibli, Studio Ponoc, GKIDS), so a
+ * family anime film that is in no collection still comes in. It stays anime only, PG, Family band, number 42. Its fingerprint
+ * changes; every other entry is as it was at 17. No rules format or hold version change.
+ *
+ * Version 19 (#1030): The Cheap Seats (key `the-cheap-seats`, 320) also anchors on the riff shows of The Mads and Total Riff Off
+ * by title (`TheMadsAreBack`, `The Mads Are Back`, `TheBestOfTheMads`, `TotalRiffOff`, `Total Riff Off`), so a file with no
+ * genre, tag, rating, year or studio still enters it. Deep Space Drift (key `deep-space-drift`, 356) keeps riff content (Mystery
+ * Science Theater, RiffTrax, The Mads, Total Riff Off) out of its candidates, so it can neither home nor guest there: the
+ * recipe's `Theme.keepOutTitles`, read by the curation only, never in a channel's rules, the rules format or a stored file. Keys,
+ * numbers, bands, ceilings and opt-in are unchanged; the two fingerprints change. No rules format or hold version change.
+ *
+ * Version 20 (#1033): Prestige (key `prestige`, 204) drops bare Drama as a source, so a long drama of any kind no longer comes
+ * in on its genre alone. It keeps the `prestige` and `drama series` tags and takes the Apple TV, HBO (and HBO Max), AMC (AMC+,
+ * AMC Networks, AMC Studios) and FX (FXX, FX Productions) networks as theme studios, with a Drama genre filter so a comedy from
+ * the same network does not qualify on the studio alone. BBC stays on Tea Time. Keys, numbers, bands, ceilings and opt-in are
+ * unchanged; the one fingerprint changes. No rules format or hold version change.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 13;
+const VERSION = 20;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`catalogRenumbering.ts`). */
 const YOUNG_BANDS_VERSION = 8;
@@ -103,25 +143,25 @@ const ODDLY_FUNNY_KEY = "satire-desk";
 const LEFTOVERS: readonly LeftoversRecipe[] = [
   createLeftoversRecipe({
     key: "kids-odds-and-ends",
-    name: "Kids' Odds & Ends",
+    name: "Tots' Odds & Ends",
     personality:
-      "Whatever the other kids' channels didn't take, still safe to watch.",
+      "Whatever the other Tots' channels didn't take, still safe to watch.",
     number: 33,
     maxRating: "PG",
   }),
   createLeftoversRecipe({
     key: "family-odds-and-ends",
-    name: "Family Odds & Ends",
+    name: "Kids' Odds & Ends",
     personality:
-      "Whatever the other family channels didn't take, still fine for everyone.",
+      "Whatever the other Kids' channels didn't take, still fine for everyone.",
     number: 66,
     maxRating: "PG",
   }),
   createLeftoversRecipe({
     key: "teen-odds-and-ends",
-    name: "Teen Odds & Ends",
+    name: "Teens' Odds & Ends",
     personality:
-      "Whatever the other teen channels didn't take, nothing past PG-13.",
+      "Whatever the other Teens' channels didn't take, nothing past PG-13.",
     number: 99,
     maxRating: "TV-14",
   }),

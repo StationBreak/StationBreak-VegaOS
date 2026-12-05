@@ -129,14 +129,14 @@ describe("a small library's first choice", () => {
     const starters = onStarters(lineup);
     // `the first choice finalises (starters on: ${starters.length})`
     expect(lineup.finalised).toBe(true);
-    // "a few recipes qualify". Fire's `starters.size in 1 until PLENTY` (fewer than five) does NOT port 1:1: the reference
-    // catalog at that commit is a newer one (33; this port has 13), and under catalog 13 this library fills exactly five
-    // starters, the old threshold. So the count is pinned to what this catalog gives instead of bounded under five.
+    // "a few recipes qualify": Fire's `starters.size in 1 until PLENTY` (fewer than five). Under catalog 13 this library filled
+    // exactly five starters (the old threshold) and the bound could not be ported; since catalog 20 (Prestige no longer takes
+    // every drama on the Drama genre, #1033) it fills four, so the bound holds and the set is pinned as well.
     expect(starters.length).toBeGreaterThanOrEqual(1);
+    expect(starters.length).toBeLessThan(5);
     expect(starters.map((c) => starterOf(c).recipeKey).sort()).toEqual([
       "cold-case-cable",
       "front-lines",
-      "prestige",
       "rabbit-ears",
       "silver-screen",
     ]);

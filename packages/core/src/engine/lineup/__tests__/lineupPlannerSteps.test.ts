@@ -24,19 +24,26 @@ import { StarterCatalog } from "../starterCatalog";
 // keeps the order of arrays, Map entries and object keys; it does not see functions or undefined fields (the lineup has
 // none).
 
+// RE-FROZEN at catalog 20 (engine catch-up PR 6a, #382; the previous values were made at catalog 13 by main at 4f297ec). Every
+// case moved, for these reasons only (checked by dumping every channel of every case under both catalogs and comparing): the
+// lineup's `catalogVersion` is 20 (13 before); `starter:after-hours` has the widened sources of catalog 14, `starter:little-spirits`
+// the sources and studios of catalog 18 and `starter:prestige` those of catalog 20, so their stored rules differ; and Prestige,
+// which no longer takes every drama on the Drama genre, is on the shelf with the reason `empty` (it was on) in every library of
+// these cases (the small library: `tooThin` before, `empty` now). No other channel's number, state, reason or rules moved, and
+// no channel was added or removed (102 channels, 103 with the kept custom one). The leftovers names are not in a lineup.
 const FROZEN: Record<string, string> = {
-  "first plan, 600 items": "7aac06bfa1b6d9eb:154704",
-  "first plan, 1500 items": "aff079718e873a22:154696",
-  "first plan with a kept (custom) channel": "fe46f93391773894:155385",
+  "first plan, 600 items": "4707c43790379cb0:155516",
+  "first plan, 1500 items": "fd4db744f30ee68d:155508",
+  "first plan with a kept (custom) channel": "867eb57e9b3b4bf1:156197",
   "collections not synced and not waited for (withoutCollections)":
-    "aff079718e873a22:154696",
+    "fd4db744f30ee68d:155508",
   "collections not synced and waited for: nothing on yet (unfinalised early return)":
-    "fd0602b524550a94:235",
-  "a small library (it finalises too, #1246)": "46a9ed469820f2fb:154810",
+    "a95d21d74ce57c3a:235",
+  "a small library (it finalises too, #1246)": "801cf289ef9a529d:155614",
   "a small library planned again against a big library (a refresh of the finalised lineup)":
-    "6a16c35f81d111b3:154904",
+    "8965cc2bd0a83966:155709",
   "a refresh that changes the lineup (a smaller library, 60 days on)":
-    "1f921e4072e40679:155633",
+    "8af5b81a93806104:156395",
 };
 
 // The lineup gained `movedNotices` (empty unless the floor migration moved a channel, #1097). FROZEN was made before the field

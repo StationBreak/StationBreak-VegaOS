@@ -1069,7 +1069,7 @@ describe("leftovers names (#126)", () => {
     const rows = rowsOf(lineup, context(lineup));
     const names = new Map(rows.map((row) => [row.id, row.name]));
     expect(names.get("leftovers:odds-and-ends")).toBe("Odds & Ends");
-    expect(names.get("leftovers:kids-odds-and-ends")).toBe("Kids' Odds & Ends");
+    expect(names.get("leftovers:kids-odds-and-ends")).toBe("Tots' Odds & Ends");
   });
 });
 
