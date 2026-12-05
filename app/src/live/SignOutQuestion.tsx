@@ -19,8 +19,8 @@ import {
 // Fire's, verbatim (feature/settings and core/ui strings.xml at the pinned commit): "Sign out?", "You'll need to sign in
 // again on this TV.", "Stay signed in", "Sign out", "Signing out…", and the hint row "OK Choose", "Back Stay signed in". The
 // focus starts on "Stay signed in"; Up and Down move; Select chooses; Back stays. What a key does is `signOutAnswer.ts`.
-// Not ported: the Fire's "Signed in to <server>" line, and its "server couldn't be told" and "Something went wrong" steps (the
-// sign-out here returns nothing to show: see the PR).
+// Also the Fire's "Signed in to <server>" line (the server's name, never its address) and its "Something went wrong. Try again." step. Its
+// "server couldn't be told" step is the sign-in screen's notice here (the question has gone by then: see the PR).
 
 const KEYS: Readonly<Record<string, QuestionKey>> = {
   up: "up",
@@ -28,14 +28,24 @@ const KEYS: Readonly<Record<string, QuestionKey>> = {
   select: "select",
 };
 
+/**
+ * How a Select on "Sign out" went: `started` (the sign-out runs; the question shows "Signing out…"), `none` (none is possible, or one is already
+ * running: the question falls back to Stay), `threw` (its first step threw: the question asks again and says something went wrong, as the
+ * Fire's does, `SignOutViewModel` `null -> SignOutState(failed = true)`).
+ */
+export type SignOutStart = "started" | "none" | "threw";
+
 export interface SignOutQuestionProps {
   /** Back, or Select on "Stay signed in": close the question. Called at most once. */
   readonly onStay: () => void;
   /**
-   * Select on "Sign out", after the quiet window. Called at most once. True when a sign-out started; false when none did
-   * (none is possible, or one is already running): the question then falls back to Stay, never stuck on "Signing out…".
+   * Select on "Sign out", after the quiet window. How it went (`SignOutStart`): the question never stays stuck on "Signing out…". Called once
+   * per asking; after "threw" it can be called again, but only once the question has asked again (a fresh open: the focus on Stay signed in
+   * and the quiet window re-armed from that moment).
    */
-  readonly onSignOut: () => boolean;
+  readonly onSignOut: () => SignOutStart;
+  /** The server's name (as the libraries screen shows it, never its address) for the "Signed in to" line; none or blank, no line. */
+  readonly serverName?: string | null;
   /**
    * The live screen's door for the remote's presses (the one place that listens to the remote, so which listener the platform calls first
    * never matters): the question sets it while it is up and clears it when it goes. The screen passes presses only, never releases.
@@ -48,6 +58,7 @@ export interface SignOutQuestionProps {
 export function SignOutQuestion({
   onStay,
   onSignOut,
+  serverName,
   keys,
   now = monotonicMs,
 }: SignOutQuestionProps) {
@@ -56,6 +67,8 @@ export function SignOutQuestion({
   const state = useRef<QuestionState>(openQuestion(clock.current()));
   const [focus, setFocus] = useState(state.current.focus);
   const [busy, setBusy] = useState(false);
+  // The last sign-out threw: the question asks again and says so until the next key (Fire `failed`).
+  const [failed, setFailed] = useState(false);
   const { width } = useWindowDimensions();
   const styles = useMemo(() => stylesFor(width), [width]);
   const stay = useRef(onStay);
@@ -63,14 +76,25 @@ export function SignOutQuestion({
   const out = useRef(onSignOut);
   out.current = onSignOut;
 
+  // Untrusted text: whitespace (newlines included) collapsed to single spaces, trimmed, and drawn on at most two lines.
+  const trimmed = serverName?.replace(/\s+/g, " ").trim() ?? "";
+  const name = trimmed === "" ? null : trimmed;
   const press = (key: QuestionKey) => {
     const result = pressQuestion(state.current, key, clock.current());
     state.current = result.state;
     setFocus(result.state.focus);
+    // The note goes with the next key, whichever it is.
+    setFailed(false);
     if (result.answer === "stay") stay.current();
     else if (result.answer === "signOut") {
-      if (out.current()) setBusy(true);
-      else stay.current();
+      const started = out.current();
+      if (started === "started") setBusy(true);
+      else if (started === "threw") {
+        // Asks again, on Stay signed in (the safe answer), and says something went wrong.
+        state.current = openQuestion(clock.current());
+        setFocus(state.current.focus);
+        setFailed(true);
+      } else stay.current();
     }
   };
 
@@ -98,7 +122,19 @@ export function SignOutQuestion({
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>Sign out?</Text>
+      {name !== null && (
+        <Text
+          style={styles.note}
+          numberOfLines={2}
+          ellipsizeMode="tail"
+        >{`Signed in to ${name}`}</Text>
+      )}
       <Text style={styles.note}>You'll need to sign in again on this TV.</Text>
+      {failed && !busy && (
+        <Text style={styles.note} aria-live="polite">
+          Something went wrong. Try again.
+        </Text>
+      )}
       {busy ? (
         <Text style={styles.note}>Signing out…</Text>
       ) : (

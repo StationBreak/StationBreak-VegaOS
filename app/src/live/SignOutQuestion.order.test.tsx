@@ -60,7 +60,7 @@ describe("Back with the sign-out question over the guide", () => {
         />
         <SignOutQuestion
           onStay={onStay}
-          onSignOut={() => true}
+          onSignOut={() => "started"}
           keys={{ current: null }}
         />
       </>

@@ -2,7 +2,7 @@ import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { YES_ARM_MS } from "../input/quietGate";
-import { SignOutQuestion } from "./SignOutQuestion";
+import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 
 // The live screen's door for the remote's presses: the question sets it while it is up (the screen passes presses only).
 const keys: { current: ((eventType: string) => void) | null } = {
@@ -28,7 +28,8 @@ const press = (eventType: string) =>
 function mount(
   clock: { t: number },
   onStay = jest.fn(),
-  onSignOut: jest.Mock<boolean, []> = jest.fn(() => true),
+  onSignOut: jest.Mock<SignOutStart, []> = jest.fn(() => "started"),
+  serverName?: string | null,
 ) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -37,6 +38,7 @@ function mount(
         onStay={onStay}
         onSignOut={onSignOut}
         keys={keys}
+        serverName={serverName}
         now={() => clock.t}
       />,
     );
@@ -128,7 +130,7 @@ describe("SignOutQuestion", () => {
 
   it("falls back to Stay, never stuck on Signing out…, when the sign-out did not start", () => {
     const clock = { t: 0 };
-    const onSignOut = jest.fn(() => false);
+    const onSignOut = jest.fn((): SignOutStart => "none");
     const { onStay, tree } = mount(clock, jest.fn(), onSignOut);
     press("down");
     clock.t = YES_ARM_MS + 5;
@@ -136,5 +138,66 @@ describe("SignOutQuestion", () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
     expect(shown(tree)).not.toContain("Signing out…");
     expect(onStay).toHaveBeenCalledTimes(1);
+  });
+
+  it("says who is signed in, the server's name (never an address), under the title, and nothing when there is no name", () => {
+    const named = mount({ t: 0 }, jest.fn(), undefined, "Synthetic Home");
+    expect(shown(named.tree)).toContain("Signed in to Synthetic Home");
+    const none = mount({ t: 0 }, jest.fn(), undefined, null);
+    expect(shown(none.tree)).not.toContain("Signed in to");
+    const blank = mount({ t: 0 }, jest.fn(), undefined, "  ");
+    expect(shown(blank.tree)).not.toContain("Signed in to");
+  });
+
+  it("a sign-out that threw asks again on Stay signed in and says something went wrong, until the next key", () => {
+    const clock = { t: 0 };
+    const onSignOut = jest
+      .fn<SignOutStart, []>()
+      .mockReturnValueOnce("threw")
+      .mockReturnValue("started");
+    const { onStay, tree } = mount(clock, jest.fn(), onSignOut);
+    press("down");
+    clock.t = YES_ARM_MS + 5;
+    press("select");
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(onStay).not.toHaveBeenCalled();
+    expect(shown(tree)).toContain("Something went wrong. Try again.");
+    expect(shown(tree)).not.toContain("Signing out…");
+    // Asking again: the focus is back on Stay signed in, so OK stays, and a move clears the note.
+    press("down");
+    expect(shown(tree)).not.toContain("Something went wrong");
+    clock.t += YES_ARM_MS + 5;
+    press("select");
+    expect(onSignOut).toHaveBeenCalledTimes(2);
+    expect(shown(tree)).toContain("Signing out…");
+  });
+
+  it("after a throw the focus is on Stay signed in: OK straight after stays signed in", () => {
+    const clock = { t: 0 };
+    const { onStay } = mount(
+      clock,
+      jest.fn(),
+      jest.fn((): SignOutStart => "threw"),
+    );
+    press("down");
+    clock.t = YES_ARM_MS + 5;
+    press("select");
+    press("select");
+    expect(onStay).toHaveBeenCalledTimes(1);
+  });
+
+  it("collapses whitespace in the server's name and shows at most two lines, ellipsized (it is untrusted text)", () => {
+    const { tree } = mount(
+      { t: 0 },
+      jest.fn(),
+      undefined,
+      "  My\n\n  Home\t Server  ",
+    );
+    expect(shown(tree)).toContain("Signed in to My Home Server");
+    const line = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .find((n) => String(n.children.join("")).startsWith("Signed in to"));
+    expect(line?.props.numberOfLines).toBe(2);
+    expect(line?.props.ellipsizeMode).toBe("tail");
   });
 });
