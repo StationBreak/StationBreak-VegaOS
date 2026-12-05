@@ -18,7 +18,8 @@ import type { MediaServerError, Session } from "@stationbreak/core";
 import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
-import { createAppServices } from "./composition";
+import { createAppServices, type AppServices } from "./composition";
+import { ScreenFitHost, useScreenPadding } from "./layout/ScreenFitContext";
 import { SignInScreen } from "./signin";
 import { LibrariesScreen, UNREADABLE, sameIds } from "./libraries";
 import {
@@ -291,10 +292,17 @@ const SIGN_OUT_NOT_TOLD =
 
 export const App = () => {
   // The one composition root (composition.ts): the holder, the client and the service, made once.
-  const { holder, media, service, selection } = useMemo(
-    () => createAppServices(),
-    [],
+  const services = useMemo(() => createAppServices(), []);
+  return (
+    <ScreenFitHost setting={services.screenFit}>
+      <AppScreens services={services} />
+    </ScreenFitHost>
   );
+};
+
+const AppScreens = ({ services }: { readonly services: AppServices }) => {
+  const { holder, media, service, selection } = services;
+  const pad = useScreenPadding();
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
   const screenNow = useRef<Screen>(screen);
@@ -681,7 +689,7 @@ export const App = () => {
 
   if (screen.kind === "unavailable") {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, pad]}>
         <Text style={styles.title}>StationBreak</Text>
         <Text style={styles.text}>Can’t connect to your server</Text>
         <Text style={styles.error} aria-live="polite">
@@ -841,7 +849,7 @@ export const App = () => {
   }
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, pad]}>
       <Text style={styles.title}>StationBreak</Text>
       {screen.kind === "loading" && (
         <Text style={styles.text}>
@@ -1047,7 +1055,7 @@ const Row = (props: {
 };
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#101418", padding: 48 },
+  screen: { flex: 1, backgroundColor: "#101418" },
   title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
   text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
   error: { color: "#ff8080", fontSize: 24, marginVertical: 16 },

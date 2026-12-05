@@ -8,6 +8,8 @@ import {
 } from "react-native";
 import { monotonicMs } from "../input/quietGate";
 import { scaleFor } from "../layout/designScale";
+import { useSafeInsets } from "../layout/ScreenFitContext";
+import type { Insets } from "../layout/screenFit";
 import {
   openQuestion,
   pressQuestion,
@@ -70,7 +72,8 @@ export function SignOutQuestion({
   // The last sign-out threw: the question asks again and says so until the next key (Fire `failed`).
   const [failed, setFailed] = useState(false);
   const { width } = useWindowDimensions();
-  const styles = useMemo(() => stylesFor(width), [width]);
+  const insets = useSafeInsets();
+  const styles = useMemo(() => stylesFor(width, insets), [width, insets]);
   const stay = useRef(onStay);
   stay.current = onStay;
   const out = useRef(onSignOut);
@@ -158,7 +161,7 @@ export function SignOutQuestion({
 }
 
 // Sized like the guide: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number) {
+function stylesFor(width: number, insets: Insets) {
   const s = scaleFor(width);
   return StyleSheet.create({
     panel: {
@@ -166,8 +169,12 @@ function stylesFor(width: number) {
       left: 0,
       top: 0,
       bottom: 0,
-      width: s(640),
-      padding: s(48),
+      // The panel runs to the screen's edge; what is on it keeps to the safe area (screen fit), and its inner width stays what it was.
+      width: s(592) + insets.left,
+      paddingLeft: insets.left,
+      paddingTop: insets.top,
+      paddingBottom: insets.bottom,
+      paddingRight: s(48),
       backgroundColor: "rgba(8, 10, 18, 0.96)",
     },
     title: { color: "#FFFFFF", fontSize: s(44), fontWeight: "700" },

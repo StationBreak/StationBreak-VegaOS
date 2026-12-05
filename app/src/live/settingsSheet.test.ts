@@ -13,34 +13,41 @@ import {
 describe("the Settings sheet", () => {
   it("has the Fire's Library group (Libraries, a link) above the Account group (Sign out, an action), in the Fire's order", () => {
     expect(groupsFor({ libraries: true })).toEqual([
+      { flag: "Picture", rows: ["screenFit"] },
       { flag: "Library", rows: ["libraries", "update"] },
       { flag: "Account", rows: ["signOut"] },
     ]);
+    expect(SETTINGS_LABELS.screenFit).toBe("Screen fit");
     expect(SETTINGS_LABELS.libraries).toBe("Libraries");
     expect(SETTINGS_LABELS.update).toBe("Update library");
     expect(SETTINGS_LABELS.signOut).toBe("Sign out");
     expect(SETTINGS_KINDS).toEqual({
+      screenFit: "choice",
       libraries: "link",
       update: "action",
       signOut: "action",
     });
   });
 
-  it("has no Libraries row where there is no server to change (the demo data): the Account group alone", () => {
+  it("has no Libraries row where there is no server to change (the demo data): the Picture and Account groups", () => {
     expect(groupsFor({ libraries: false })).toEqual([
+      { flag: "Picture", rows: ["screenFit"] },
       { flag: "Account", rows: ["signOut"] },
     ]);
-    expect(rowsOf(groupsFor({ libraries: false }))).toEqual(["signOut"]);
+    expect(rowsOf(groupsFor({ libraries: false }))).toEqual([
+      "screenFit",
+      "signOut",
+    ]);
   });
 
   it("opens on the first row; Up and Down move over the rows and stop at the ends; Select asks for the row; Back closes", () => {
     const rows = rowsOf(groupsFor({ libraries: true }));
-    const first = openSheet(rows);
+    const top = openSheet(rows);
+    expect(top.row).toBe("screenFit");
+    expect(pressSheet(top, "up", rows)).toEqual({ state: top, effect: null });
+    expect(pressSheet(top, "select", rows).effect).toBe("screenFit");
+    const first = pressSheet(top, "down", rows).state;
     expect(first.row).toBe("libraries");
-    expect(pressSheet(first, "up", rows)).toEqual({
-      state: first,
-      effect: null,
-    });
     const update = pressSheet(first, "down", rows).state;
     expect(update.row).toBe("update");
     expect(pressSheet(update, "select", rows).effect).toBe("update");

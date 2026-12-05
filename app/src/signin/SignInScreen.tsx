@@ -1,3 +1,4 @@
+import { useScreenPadding } from "../layout/ScreenFitContext";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type DebugPreset, presetRefill } from "./debugPreset";
 import { trace } from "../debugTrace";
@@ -117,6 +118,7 @@ export const SignInScreen = ({
   notice = null,
   now = monotonicMs,
 }: SignInScreenProps) => {
+  const pad = useScreenPadding();
   const [address, setAddress] = useState(
     preset?.address ?? initialAddress ?? "",
   );
@@ -285,7 +287,10 @@ export const SignInScreen = ({
 
   return (
     // Scrolls, so a focused control below the fold (the buttons, under the debug note) comes into view.
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, pad]}
+    >
       <Text style={styles.title}>StationBreak</Text>
       <Text style={styles.text}>Sign in to your Jellyfin server</Text>
       {notice !== null && (
@@ -461,7 +466,7 @@ const Button = (props: {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#101418" },
-  content: { padding: 48 },
+  content: {},
   title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
   text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
   field: { marginBottom: 12, maxWidth: 900 },

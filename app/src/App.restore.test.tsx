@@ -55,6 +55,7 @@ jest.mock("./composition", () => ({
     media: {},
     service: mockService,
     selection: mockSelection,
+    screenFit: { load: async () => "safe", save: async () => true },
   }),
 }));
 

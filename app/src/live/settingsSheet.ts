@@ -1,16 +1,26 @@
 // The guide's Settings sheet, apart from React so it can be tested without a renderer. No React or Vega imports.
 //
 // The Fire's sheet (feature/guide ui/GuideSettings.kt at 94c4c413): rows in groups, each group a teletype flag over its rows; Up and Down
-// move between rows, Select on an Action row does it (or asks first), Back closes. Vega starts with the Account group's one row, Sign out
-// (`SettingsRow.SignOut`, `SettingsGroup.Account`) and, where there is a server, the Library group: the Fire's [Libraries, SyncNow] (SyncNow is Update library, a rebuild of the lineup here); the other groups come with their own changes.
+// move between rows, Select on an Action row does it (or asks first), Back closes. Vega has the Picture group's Screen fit, where there is a server
+// the Library group (the Fire's [Libraries, SyncNow]; SyncNow is Update library, a rebuild of the lineup here) and the Account group's Sign
+// out; the other rows and groups come with their own changes.
 // TODO(#91): Fire locks the Libraries row under Kids Mode (`KIDS_LOCKED_ROWS`); Vega has no Kids Mode state yet, so nothing locks it.
 
 /** A row of the sheet. */
-export type SettingsRow = "libraries" | "update" | "signOut";
+export type SettingsRow = "screenFit" | "libraries" | "update" | "signOut";
 
-/** How a row behaves (Fire `SettingsRow` kinds): a Link opens another screen (drawn with a chevron), an Action does something. */
-export const SETTINGS_KINDS: Readonly<Record<SettingsRow, "link" | "action">> =
-  { libraries: "link", update: "action", signOut: "action" };
+/**
+ * How a row behaves (Fire `SettingsRow` kinds): a Link opens another screen (drawn with a chevron), an Action does something, a Choice
+ * shows its value and Select cycles it (the sheet does that itself: it is never asked of the screen).
+ */
+export const SETTINGS_KINDS: Readonly<
+  Record<SettingsRow, "link" | "action" | "choice">
+> = {
+  screenFit: "choice",
+  libraries: "link",
+  update: "action",
+  signOut: "action",
+};
 
 export interface SettingsGroup {
   /** The teletype flag over the group's rows (Fire `guide_settings_group_*`). */
@@ -28,9 +38,11 @@ export interface SheetOptions {
 export function groupsFor(options: SheetOptions): readonly SettingsGroup[] {
   const account: SettingsGroup = { flag: "Account", rows: ["signOut"] };
   // "Library" is Fire's own group flag (`guide_settings_group_library`).
+  // Fire `guide_settings_group_picture`; its Appearance row is S2.
+  const picture: SettingsGroup = { flag: "Picture", rows: ["screenFit"] };
   return options.libraries
-    ? [{ flag: "Library", rows: ["libraries", "update"] }, account]
-    : [account];
+    ? [picture, { flag: "Library", rows: ["libraries", "update"] }, account]
+    : [picture, account];
 }
 
 export function rowsOf(groups: readonly SettingsGroup[]): SettingsRow[] {
@@ -39,6 +51,8 @@ export function rowsOf(groups: readonly SettingsGroup[]): SettingsRow[] {
 
 /** The rows' labels (Fire `guide_settings_sign_out`). */
 export const SETTINGS_LABELS: Readonly<Record<SettingsRow, string>> = {
+  // Fire `guide_settings_screen_fit`.
+  screenFit: "Screen fit",
   libraries: "Libraries",
   // Fire `guide_settings_sync_now`.
   update: "Update library",

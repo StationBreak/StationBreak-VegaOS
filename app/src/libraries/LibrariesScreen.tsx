@@ -14,6 +14,7 @@ import type {
   ServerResult,
 } from "@stationbreak/core";
 import { errorText } from "../session/errorText";
+import { useScreenPadding } from "../layout/ScreenFitContext";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   canFinish,
@@ -85,6 +86,7 @@ export const LibrariesScreen = ({
   onBack,
   initial,
 }: LibrariesScreenProps) => {
+  const pad = useScreenPadding();
   const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
   const mounted = useRef(true);
   const stateRef = useRef<PickerState>(state);
@@ -168,7 +170,10 @@ export const LibrariesScreen = ({
   const { phase } = state;
   const editable = phase === "Choosing" || phase === "SaveFailed";
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, pad]}
+    >
       <Text style={styles.title}>StationBreak</Text>
       <Text style={styles.heading}>{LIBRARIES_TEXT.headline}</Text>
       <Text style={styles.text}>{LIBRARIES_TEXT.subtitle}</Text>
@@ -290,7 +295,7 @@ const Button = (props: {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#101418" },
-  content: { padding: 48 },
+  content: {},
   title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
   heading: { color: "#ffffff", fontSize: 32, marginTop: 8 },
   text: { color: "#c8d0d8", fontSize: 24, marginVertical: 12, maxWidth: 900 },
