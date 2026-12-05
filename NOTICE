@@ -6,7 +6,7 @@ This product includes material derived from the Android Open Source Project:
   Android TV app, rating systems
   Copyright (C) 2015 The Android Open Source Project
   Licensed under the Apache License, Version 2.0 (the "License"). You may obtain a copy of the License at
-  https://www.apache.org/licenses/LICENSE-2.0
+  https://www.apache.org/licenses/LICENSE-2.0 (the text is in LICENSES/Apache-2.0.txt)
   Source: https://android.googlesource.com/platform/packages/apps/TV/+/4e256ebdeb1333af4f2b9832d61078965e4a672f/ratings/
   (ratings/res/xml/tv_content_rating_systems.xml, blob 361393f5728921ff08c73b0e65224b70a478fba8, and
   ratings/res/values/rating_system_strings.xml, blob 9922cb1cd6652de5205ec7eab4a4007891a6024e)

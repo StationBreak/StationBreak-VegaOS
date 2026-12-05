@@ -9,6 +9,7 @@ import {
 import { KID_LEVEL, decisiveLevel } from "./episodeRating";
 import { bumpListLists } from "./kidBumpList";
 import { isMadeForKids } from "./kidHold";
+import { isExplicit } from "./ratingMap";
 
 // Ported from RatingTier.kt. The four exclusive audience tiers of `kid-hold-6` (ADR-0028, #576). Every title is in exactly
 // one; a rejection only moves it up, toward `adult`. Unrated and unknown ratings are `adult`. Frozen, with its lists, under
@@ -115,6 +116,15 @@ export function ratingTierOf(
   entry: RuleItem,
   series: RuleSeries | null,
 ): RatingTier {
+  // Fail up (Fire's `explicitIsAdult`, until the Explicit tier lands with the Holds port): an Explicit rating on the entry or
+  // on its known series sends it to adult, whatever level `decisiveLevel` reads. Without it an episode with an Explicit own
+  // rating under a lower-rated series would be placed on the series' rating alone.
+  if (
+    isExplicit(entry.officialRating) ||
+    (series !== null && isExplicit(series.officialRating))
+  ) {
+    return "adult";
+  }
   const level = decisiveLevel(entry, series);
   if (level === null || explicit(entry, series)) return "adult";
   if (level <= FAMILY_LEVEL && !gory(entry, series)) {

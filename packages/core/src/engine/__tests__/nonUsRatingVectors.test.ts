@@ -314,8 +314,6 @@ describe("NonUsRatingVectors", () => {
     expect(ratingLevelOf(null)).toBeNull();
   });
 
-  // The Explicit tier of these rows (NZ-AO, ES-X) is the Holds port's; here they are level 7, which no hold at kid-hold-7
-  // reads as anything below adult.
   it("theTiersOfAKidsGenreTitleAtEachEdge", () => {
     const tiers: ReadonlyArray<readonly [string, RatingTier]> = [
       ["DE-6", "kids"],
@@ -331,6 +329,9 @@ describe("NonUsRatingVectors", () => {
       ["DE-18", "adult"],
       ["FSK 16", "adult"],
       ["CA-EXEMPT", "adult"],
+      // Explicit in Fire; adult here until the Holds port adds the Explicit tier.
+      ["NZ-AO", "adult"],
+      ["ES-X", "adult"],
     ];
     for (const [rating, tier] of tiers) {
       const title = movie(idOf(1), { rating, genres: ["Kids"] });

@@ -20,8 +20,16 @@
 // `countryRatingTables.ts` turns the hints into ladder levels and holds the StationBreak overrides. The US systems are
 // left out (the US ladder reads them), so are the sub-ratings (D, L, S, V). A rating the XML does not have is not here;
 // do not add one from another source (#987: no MovieLabs, Jellyfin, MediaPortal or TMDb tables). The rows are the Fire
-// port's, unchanged; the Fire file records that a second reader compared every entry's age hint with the XML, 500
-// entries, 0 mismatches.
+// port's, unchanged.
+//
+// Provenance: converted from stationbreaktv `core/engine/src/commonMain/kotlin/tv/stationbreak/core/engine/
+// AndroidTvRatingSystems.kt` as of commit 07fbfd660 (last changed there by a72269c47, #1125), by a one-off script that read
+// each `system(...)` block and each `rating(ageHint, names...)` call and wrote them out as the objects below, in the same
+// order (14 systems, 132 ratings; the script is not kept). Fire's own file says: "the rows were generated from the XML by
+// a reader outside the repository, and on 2026-11-23 a second reader, also outside it, re-fetched both files and compared
+// every (country, spelling) entry's age hint here with the XML's `contentAgeHint`. 500 entries, 0 mismatches. Both readers
+// parse the XML with a standard XML parser, resolve `@string/` titles from the strings file, and take a rating ID's suffix
+// after its system name." `androidTvRatings.test.ts` checks every row's level and that there are over 500 spellings.
 
 /** One rating: the XML's `contentAgeHint` and its spellings. */
 export interface AndroidTvRating {
