@@ -89,7 +89,9 @@ describe.each([300, 1500] as const)(
     });
 
     it("gives what it gave before the days build was made steppable (golden master of the sync path)", () => {
-      expect(hashes(planAndBuild(snapshot, names, ARGS))).toEqual(GOLDEN[n]);
+      const sync = planAndBuild(snapshot, names, ARGS);
+      expect(sync.lineup.movedNotices).toEqual([]);
+      expect(hashes(sync)).toEqual(GOLDEN[n]);
     });
 
     it("the paced build gives the same, and equals the sync build value for value", async () => {

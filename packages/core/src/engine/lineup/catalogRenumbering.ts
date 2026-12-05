@@ -78,15 +78,24 @@ export function applyCatalogRenumbering(
  * The IDs (texts) of the starter and leftovers channels `applyCatalogRenumbering` would renumber for `catalog` from
  * `fromVersion` (#1115): the ones a refresh that waits for the catalog (for a full collection pass) leaves on their old
  * numbers. The floor work (`FloorMigration`) leaves them alone until then, so a number it picks cannot outlast the catalog's.
+ * At the move to catalog 8 the old kids custom channels are listed too (see below).
  */
 export function pendingRenumbering(
   channels: readonly LineupChannel[],
   fromVersion: number,
   catalog: StarterCatalogView,
 ): Set<string> {
-  return new Set(
+  const pending = new Set(
     movingAt(channels, fromVersion, catalog).map(([c]) => c.id.value),
   );
+  // The old kids custom channels (a custom at 34 to 99 of a lineup from before catalog 8) move into the Kids band at the same
+  // time, so they wait as well. Without this the floor work moved one with no ceiling to 600 while the catalog waited, and the
+  // renumbering (which looks at 34 to 99 only) never found it again: a child's channel left uncapped for good. A deviation from
+  // Fire, which has the same gap (`CatalogRenumbering.pending` lists only the moving starters), and stricter than it.
+  if (atTheMove(fromVersion, catalog)) {
+    for (const c of oldKidCustoms(channels)) pending.add(c.id.value);
+  }
+  return pending;
 }
 
 // Only the moves to catalog 8, 12 and 13 renumber. A stored default can differ from the catalog's for another reason (a number
