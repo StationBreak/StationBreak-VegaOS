@@ -146,13 +146,14 @@ describe("PoolEvaluatorGrownUpHold", () => {
     expect(pool.counts.madeForKidsOut).toBe(0);
   });
 
-  it("anEpisodeWhoseSeriesIsMissingFromTheSnapshotIsKept", () => {
+  it("anEpisodeWhoseSeriesIsMissingFromTheSnapshotIsDroppedWithNoCeiling", () => {
     const snap = snapshot({
       items: [episode(idOf(1), show, { rating: "TV-Y" })],
     });
     const pool = evaluatePool(libraryRules(), snap, POOL_GROWN_UP);
-    expect(idsOf(pool)).toEqual([idOf(1)]);
+    expect(idsOf(pool)).toEqual([]);
     expect(pool.counts.madeForKidsOut).toBe(0);
+    expect(pool.counts.blockedByCeiling).toBe(1);
   });
 
   it("madeForKidsOutCountsOnlyWhatIsDropped", () => {

@@ -10,13 +10,18 @@ import type { ChannelRules, Source } from "../rules/types";
 import { effectiveExclusions, matchesStudiosByFold2 } from "../rules/types";
 import { RULES_VOCABULARY } from "../rules/vocabulary";
 import { passesCeiling } from "./ceilingCheck";
-import { dropsFromGrownUp } from "./grownUpHold";
+import { drops, seriesMissing, tierLimit } from "./grownUpHold";
 import { ItemFilters } from "./itemFilters";
 import { passesKidCeiling } from "./kidHold";
 import type { Pool } from "./pool";
 import type { PoolPolicy } from "./poolPolicy";
 import { approvedIsUnrated } from "./poolPolicy";
-import { admits } from "./ratingTier";
+import {
+  admits,
+  ratingTierOf,
+  tierAtMost,
+  type RatingTier,
+} from "./ratingTier";
 import { SourceMatcher } from "./sourceMatcher";
 
 const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
@@ -30,15 +35,20 @@ const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
  * 3. The pool is every item that matches any source, once, minus every item that matches any exclusion. Exclusions fail
  *    closed: if a `collection` exclusion is not in the snapshot the pool is empty, and a `genre` or `tag` exclusion
  *    also removes an episode whose series is missing from the snapshot.
- * 4. Under `maxRating`, a movie needs its own rating to pass, and an episode needs its effective rating and its series'
- *    rating to pass: `passesCeiling`, with no series for an episode with no series ID and the snapshot's series
- *    otherwise.
+ * 4. Under `maxRating`, `open` is rules-format rule 4: a movie needs its own rating, and an episode needs its effective rating
+ *    and its series' rating (`isEpisodeEligible`). Every other policy reads `ceilingRatingOf`: the series rating when the
+ *    series is known and rated, otherwise the episode's own, with no second check of the episode rating (`grown-up-hold-16`).
+ *    A series ID the snapshot lacks fails closed either way.
  *
  * **Policies.** Under `kidsOnly` (a kid channel, spec 18), an item that survives the exclusions must also be in the kids
  * tier (`admits`, ADR-0028) and within the kid ceiling (`passesKidCeiling`) in place of the ladder (ADR-0019). Under
- * `grownUp` it must not be something a kid channel could take (`dropsFromGrownUp`: the kids tier); the ladder applies as
- * usual (ADR-0020). This is the app's narrowing, not rules-format behaviour: rules format v1 knows nothing of it, and
- * `open` is exactly the evaluation above.
+ * `grownUp` it must not be something a kid channel could take (`dropsFromGrownUp`: the kids tier, counted in
+ * `madeForKidsOut`, or the Explicit tier, counted in `blockedByCeiling`); the ceiling reads `ceilingRatingOf` (ADR-0028
+ * addendum 2026-12-01), and under a young ceiling so does its tier limit (`tierLimit`, #1078; a title above it is
+ * `blockedByCeiling`). Under `custom` with a young ceiling that tier limit applies too, and nothing else of the grown-up hold
+ * (#1108, `grown-up-hold-9`). Under `explicitOnly` (After Hours, #1078) every Explicit title counts as matched by a source (it
+ * is not in `matchedBySource`), and then the kids tier is dropped as under `grownUp`. This is the app's narrowing, not
+ * rules-format behaviour: rules format v1 knows nothing of it, and `open` is exactly the evaluation above.
  *
  * **Filters.** The `genres`, `tags`, `studios`, `notGenres`, `years` and `kind` parts of `rules.filters` apply to what
  * remains after the exclusions and the policy hold, before the ceiling (`ItemFilters`). The `runtime` part is the
@@ -110,6 +120,8 @@ class Pass {
 
   private readonly maxRating: string | null;
 
+  private readonly tierLimit: RatingTier;
+
   private readonly filters: ItemFilters;
 
   // The IDs seen so far, built only once the items stop being in strictly ascending ID order: a snapshot is canonical,
@@ -162,6 +174,7 @@ class Pass {
     );
     this.excludeAll = this.unresolvedExclusions.length > 0;
     this.maxRating = rules.maxRating;
+    this.tierLimit = tierLimit(rules.maxRating);
     this.filters = new ItemFilters(rules.filters, snapshot, fold2);
     this.matched = new Int32Array(rules.sources.length);
   }
@@ -172,7 +185,12 @@ class Pass {
     const seriesId = item.seriesId;
     const series =
       seriesId === null ? null : (this.snapshot.series.get(seriesId) ?? null);
-    if (!this.sourceMatcher.tally(entry, series, this.matched)) return;
+    const sourced = this.sourceMatcher.tally(entry, series, this.matched);
+    // After Hours takes every Explicit title as if a source matched it.
+    const explicitOnAfterHours =
+      this.policy.kind === "explicitOnly" &&
+      ratingTierOf(entry, series) === "explicit";
+    if (!sourced && !explicitOnAfterHours) return;
     if (this.excludeAll || this.exclusionMatcher.matches(entry, series)) {
       this.excluded++;
     } else {
@@ -184,9 +202,19 @@ class Pass {
   private applyPolicy(entry: RuleItem, series: RuleSeries | null): void {
     const policy = this.policy;
     switch (policy.kind) {
-      case "open":
-      case "custom": {
+      case "open": {
         this.admit(entry, series);
+        return;
+      }
+      // A custom channel under a young ceiling (PG or TV-14 or less) airs what that band's built-in channels air: its tier
+      // limit applies (#1108), so PG-rated horror or a gore tag stays out as it does from the Family band. Above that, or
+      // with no ceiling, it is open.
+      case "custom": {
+        this.admit(
+          entry,
+          series,
+          this.tierLimit !== "adult" ? ratingTierOf(entry, series) : null,
+        );
         return;
       }
       case "kidsOnly": {
@@ -195,7 +223,23 @@ class Pass {
         return;
       }
       case "grownUp": {
-        if (dropsFromGrownUp(entry, series)) this.madeForKidsOut++;
+        const tier = ratingTierOf(entry, series);
+        if (tier === "kids") {
+          this.madeForKidsOut++;
+        } else if (
+          drops(tier) ||
+          (this.maxRating === null && seriesMissing(entry, series))
+        ) {
+          // Explicit: above every grown-up channel's limit (After Hours alone airs it). An episode whose series is missing
+          // may hide an Explicit series: dropped with no ceiling (a ceiling blocks it).
+          this.blocked++;
+        } else {
+          this.admit(entry, series, tier);
+        }
+        return;
+      }
+      case "explicitOnly": {
+        if (admits(entry, series)) this.madeForKidsOut++;
         else this.admit(entry, series);
         return;
       }
@@ -207,8 +251,12 @@ class Pass {
   }
 
   // What matched, was not excluded and is not held out: dropped by the filters, or counted, then kept or blocked by the
-  // ceiling.
-  private admit(entry: RuleItem, series: RuleSeries | null): void {
+  // ceiling (and, for a grown-up channel, whose `tier` is given, by the ceiling's tier limit).
+  private admit(
+    entry: RuleItem,
+    series: RuleSeries | null,
+    tier: RatingTier | null = null,
+  ): void {
     if (!this.filters.passes(entry, series)) {
       this.filteredOut++;
       return;
@@ -226,8 +274,11 @@ class Pass {
             this.maxRating,
             approvedIsUnrated(this.policy),
           );
-    if (passes) this.kept.push(item);
-    else this.blocked++;
+    if (passes && (tier === null || tierAtMost(tier, this.tierLimit))) {
+      this.kept.push(item);
+    } else {
+      this.blocked++;
+    }
   }
 
   private requireNew(id: string): void {

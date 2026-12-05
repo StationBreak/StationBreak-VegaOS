@@ -2,7 +2,7 @@
 // Ported from the ratings half of KidHold6VectorCheck.kt: the 'ratingMap' and 'explicitRating' rows of every hold vector
 // file (`kid-hold-6.json` to `kid-hold-15.json`) are held to the rating map. A later version supersedes some rows of an
 // earlier file; the files are never edited, so the rows below are held to their new answer, as Fire holds them. The other
-// sections (tier, ceilings, tierLimit, noMetadata) of `kid-hold-8.json` and later belong to the Holds port.
+// sections (tier, ceilings, tierLimit, noMetadata) are held in kidHold6Vectors.test.ts.
 
 import { loadVectorFile } from "../../testing/vectors";
 import { isExplicit, ratingLevelOf } from "../ratingMap";

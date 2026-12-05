@@ -12,18 +12,38 @@ import { isMadeForKids } from "./kidHold";
 import { tidy } from "./noiseTidy";
 import { isExplicit } from "./ratingMap";
 
-// Ported from RatingTier.kt. The four exclusive audience tiers of `kid-hold-6` (ADR-0028, #576). Every title is in exactly
-// one; a rejection only moves it up, toward `adult`. Unrated and unknown ratings are `adult`. Frozen, with its lists, under
-// `KID_HOLD_VERSION_NAME`. `kid-hold-7` (ADR-0029) adds moves up: a family title with a violence-heavy tag or the Horror genre
-// is `teen`, and a series on the hand-kept bump list (`kidBumpList.ts`) is `family`, not `kids`.
+// Ported from RatingTier.kt. The exclusive audience tiers of `kid-hold-6` (ADR-0028, #576), with the moves up of `kid-hold-7`
+// (ADR-0029) and the `explicit` tier of `kid-hold-8` (ADR-0028 addendum 2026-11-22, #1078). Every title is in exactly one; a
+// rejection only moves it up, toward `explicit`. Unrated and unknown ratings are `adult`. Frozen, with its lists, under
+// `KID_HOLD_VERSION_NAME`. `kid-hold-7` adds moves up: a family title with a violence-heavy tag or the Horror genre is `teen`,
+// and a series on the hand-kept bump list (`kidBumpList.ts`) is `family`, not `kids`.
 //
 // - `kids`: a kid rating (level ALL or 7) plus made-for-kids evidence (`isMadeForKids`), and no veto.
 // - `family`: up to PG / TV-PG (level 10), not kids, no veto.
 // - `teen`: PG-13 / TV-14 (levels 13 and 14), no explicit tag or adult genre.
 // - `adult`: everything else: R and up, unrated, unknown, a missing series, and what a veto sent up.
-export type RatingTier = "kids" | "family" | "teen" | "adult";
+// - `explicit` (`kid-hold-8`): an Explicit rating (`isExplicit`), genre (`EXPLICIT_TIER_GENRES`) or tag (`EXPLICIT_TIER_TAGS`)
+//   on the title or its known series, anime or not. It airs on After Hours alone.
+export type RatingTier = "kids" | "family" | "teen" | "adult" | "explicit";
 
-/** Tags that send a title to `adult` whatever its rating (folded, exact): explicit and sexual content. */
+/** The tiers in declaration order, lowest first: a tier limit admits every tier up to it. */
+export const RATING_TIER_ORDER: readonly RatingTier[] = [
+  "kids",
+  "family",
+  "teen",
+  "adult",
+  "explicit",
+];
+
+/** Whether `tier` is at or below `limit` in `RATING_TIER_ORDER`. */
+export function tierAtMost(tier: RatingTier, limit: RatingTier): boolean {
+  return RATING_TIER_ORDER.indexOf(tier) <= RATING_TIER_ORDER.indexOf(limit);
+}
+
+/**
+ * Tags that send a title to `adult` whatever its rating (folded, exact): explicit and sexual content. Those that are also in
+ * `EXPLICIT_TIER_TAGS` send it further, to `explicit`. `kid-hold-8` adds `sex comedy`, `teen sex comedy` and `erotic thriller`.
+ */
 export const EXPLICIT_TAGS: readonly string[] = [
   "hentai",
   "ecchi",
@@ -55,9 +75,9 @@ export const EXPLICIT_TAGS: readonly string[] = [
 ];
 
 /**
- * Tags that send a title to Fire's Explicit tier (`kid-hold-8`, #1078; folded, exact, matched after `tidy`): the TMDb
- * keywords of explicit material and the spellings of other scrapers. Copied from Fire's `RatingTier.EXPLICIT_TIER_TAGS`.
- * The Explicit tier itself comes with the Holds port; until then `ratingTierOf` sends a title with one of these to `adult`.
+ * Tags that send a title to `explicit` (`kid-hold-8`, #1078; folded, exact, matched after `tidy`): the TMDb keywords of
+ * explicit material and the spellings of other scrapers. The plot keywords `porn industry` and `porn star` are not here on
+ * purpose, nor `ecchi`, `nudity`, `harem`, `sex`, `sex comedy`, `erotic` or `erotic thriller`, which stay `adult`.
  */
 export const EXPLICIT_TIER_TAGS: readonly string[] = [
   "hentai",
@@ -81,6 +101,17 @@ export const EXPLICIT_TIER_TAGS: readonly string[] = [
   "explicit sex",
   "adult film",
   "18 restricted",
+];
+
+/** Genres that send a title to `explicit` (`kid-hold-8`, #1078; folded, exact). `ecchi` stays `adult`. */
+export const EXPLICIT_TIER_GENRES: readonly string[] = [
+  "hentai",
+  "adult",
+  "erotica",
+  "erotic",
+  "porn",
+  "pornography",
+  "sexploitation",
 ];
 
 /** Genres that send a title to `adult` whatever its rating (folded, exact). */
@@ -110,8 +141,9 @@ export const GORE_TAGS: readonly string[] = [
   "cannibalism",
 ];
 
-const FAMILY_LEVEL = 2;
-const TEEN_LEVEL = 4;
+/** The highest level of `family` (PG, TV-PG) and of `teen` (TV-14), on the rating map. */
+export const FAMILY_LEVEL = 2;
+export const TEEN_LEVEL = 4;
 
 /**
  * Tags that keep a PG-or-below title out of `family` (folded, exact): violence-heavy content (#988). `murder` and `killer`
@@ -132,6 +164,7 @@ export const FAMILY_VETO_GENRES: readonly string[] = ["horror"];
 
 const explicitTags: ReadonlySet<string> = new Set(EXPLICIT_TAGS);
 const explicitTierTags: ReadonlySet<string> = new Set(EXPLICIT_TIER_TAGS);
+const explicitTierGenres: ReadonlySet<string> = new Set(EXPLICIT_TIER_GENRES);
 const adultGenres: ReadonlySet<string> = new Set(ADULT_GENRES);
 const goreTags: ReadonlySet<string> = new Set(GORE_TAGS);
 const familyVetoTags: ReadonlySet<string> = new Set(FAMILY_VETO_TAGS);
@@ -150,10 +183,7 @@ export function ratingTierOf(
   entry: RuleItem,
   series: RuleSeries | null,
 ): RatingTier {
-  // Fail up (Fire's `explicitIsAdult`, until the Explicit tier lands with the Holds port): an Explicit rating or an Explicit
-  // tier tag on the entry or on its known series sends it to adult, whatever level `decisiveLevel` reads. Without it an
-  // episode with an Explicit own rating under a lower-rated series would be placed on the series' rating alone.
-  if (explicitTier(entry, series)) return "adult";
+  if (explicitTier(entry, series)) return "explicit";
   const level = decisiveLevel(entry, series);
   if (level === null || explicit(entry, series)) return "adult";
   if (level <= FAMILY_LEVEL && !gory(entry, series)) {
@@ -169,15 +199,16 @@ export function ratingTierOf(
   return level <= TEEN_LEVEL ? "teen" : "adult";
 }
 
-// Fire's `explicitTier`, less the genres (`ADULT_GENRES` already covers its Explicit genres): the entry's own rating counts
-// as well as its series'.
+// Fail up: the entry's own rating counts as well as its series', whichever decides the level.
 function explicitTier(entry: RuleItem, series: RuleSeries | null): boolean {
   return (
     isExplicit(entry.officialRating) ||
     anyIn(explicitTierTags, ruleItemFoldedTags(entry)) ||
+    anyIn(explicitTierGenres, ruleItemFoldedGenres(entry)) ||
     (series !== null &&
       (isExplicit(series.officialRating) ||
-        anyIn(explicitTierTags, ruleSeriesFoldedTags(series))))
+        anyIn(explicitTierTags, ruleSeriesFoldedTags(series)) ||
+        anyIn(explicitTierGenres, ruleSeriesFoldedGenres(series))))
   );
 }
 

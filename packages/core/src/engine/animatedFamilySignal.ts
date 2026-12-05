@@ -3,6 +3,7 @@ import type { RuleItem, RuleSeries } from "../model/types";
 import { ruleItemFoldedGenres, ruleSeriesFoldedGenres } from "../model/types";
 import { trimWhitespace } from "../model/kotlinText";
 import { decisiveRating, isRatingAbsent } from "./episodeRating";
+import { tidy } from "./noiseTidy";
 import { normaliseRating } from "../rules/rating";
 
 /** The distance from an ASCII capital to its small letter, `'a' - 'A'`. */
@@ -80,7 +81,9 @@ function contains(folded: readonly string[], name: string): boolean {
 
 function ratingPasses(rating: string | null): boolean {
   if (rating === null || isRatingAbsent(rating)) return true;
-  const name = normaliseRating(rating);
+  // Tidied as the rating map tidies (a dash variant is `-`), so `TV\u2013Y` reads as `TV-Y` (kid-hold-14, #1006); the published
+  // ladder itself stays ASCII-only.
+  const name = normaliseRating(tidy(rating, false));
   // trimWhitespace below only matches the NR spellings (kept from kid-hold-3); it never decides absent.
   if (name !== null) return RATINGS.has(name);
   return UNRATED_SPELLINGS.has(upperAscii(trimWhitespace(rating)));

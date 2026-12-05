@@ -41,20 +41,34 @@ export function decisiveRating(
 export const KID_LEVEL = 1;
 
 /**
- * The rating level (`ratingLevelOf`) that decides for `entry`: a movie's or a series-less episode's own; for an episode of
- * a known `series`, the series' when present, else the episode's own (`decisiveRating`, `kid-hold-5`). Null when unknown,
- * unrated, or the episode's series is missing from the snapshot (`series` is null for an episode that has a series ID).
+ * The rating a ceiling reads for `entry` (ADR-0028 rule 4, extended to every app channel on 2026-12-01): a movie's own, or an
+ * episode's own when it has no series ID; for an episode of a known `series`, the series rating when it is present (not
+ * absent, see `isRatingAbsent`), otherwise the episode's own. Null when the episode's series ID is set and the snapshot has
+ * no such series, so the ceiling fails closed. `decisiveLevel` reads this same value.
+ */
+export function ceilingRatingOf(
+  entry: RuleItem,
+  series: RuleSeries | null,
+): string | null {
+  const item = entry.item;
+  if (item.kind === "Movie" || item.seriesId === null) {
+    return entry.officialRating;
+  }
+  if (series === null) return null;
+  return decisiveRating(entry, series);
+}
+
+/**
+ * The rating level (`ratingLevelOf`) that decides for `entry`: the level of `ceilingRatingOf`, a movie's or a series-less
+ * episode's own; for an episode of a known `series`, the series' when present, else the episode's own (`decisiveRating`,
+ * `kid-hold-5`). Null when unknown, unrated, or the episode's series is missing from the snapshot (`series` is null for an
+ * episode that has a series ID).
  */
 export function decisiveLevel(
   entry: RuleItem,
   series: RuleSeries | null,
 ): number | null {
-  const item = entry.item;
-  if (item.kind === "Movie" || item.seriesId === null) {
-    return ratingLevelOf(entry.officialRating);
-  }
-  if (series === null) return null;
-  return ratingLevelOf(decisiveRating(entry, series));
+  return ratingLevelOf(ceilingRatingOf(entry, series));
 }
 
 /** Whether a rating level is a kid one (ALL or 7); an unknown level (null) is not. The one place that says so. */
