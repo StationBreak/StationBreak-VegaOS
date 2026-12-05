@@ -117,6 +117,8 @@ async function loadFrom(
 
 // DRAFT copy for Phil: the line when the stored choice cannot be read as the Libraries row is opened (live TV stays).
 const LIBRARIES_UNREADABLE = "Couldn’t read your saved libraries. Try again.";
+// DRAFT copy for Phil: the line when Update library finds no stored choice to build from.
+const LIBRARIES_NONE_CHOSEN = "No libraries chosen. Choose them in Libraries.";
 // Fire's own line for a change of libraries that did not go through (the libraries screen's notice at 94c4c413).
 const LIBRARIES_CHANGE_FAILED = "Couldn’t change your libraries. Try again.";
 
@@ -491,8 +493,13 @@ export const App = () => {
   // nothing to store again). A failure leaves the lineup that was playing. With no choice to build from, a line says so.
   const updateLibrary = (run: LineupResult) =>
     withStoredChoice(run, (session, chosen) => {
-      if (chosen === null || chosen === UNREADABLE) {
+      if (chosen === UNREADABLE && hasDeviceStore()) {
         setLiveNotice(LIBRARIES_UNREADABLE);
+        return;
+      }
+      // Nothing stored (a device with no store keeps nothing): there is no choice to build from, and trying again does not help.
+      if (chosen === null || chosen === UNREADABLE) {
+        setLiveNotice(LIBRARIES_NONE_CHOSEN);
         return;
       }
       load(serverSourceFor(session, chosen), session, {

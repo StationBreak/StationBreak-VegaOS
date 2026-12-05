@@ -5,15 +5,36 @@ const err = (kind: MediaServerErrorKind) => ({ kind, causes: [] }) as never;
 
 describe("the Update library lines (Fire guide_sync_*)", () => {
   it("a network-shaped failure says the server could not be reached, and that nothing changed", () => {
-    for (const k of ["DnsFailure", "Timeout", "TlsHandshakeFailed"] as const) {
+    for (const k of ["DnsFailure", "Timeout", "NotTls"] as const) {
       expect(updateFailedLine(err(k))).toBe(
         "Couldn’t reach the server. Nothing changed.",
       );
     }
   });
 
-  it("any other failure, and a throw, says the server had a problem", () => {
-    for (const why of [err("ServerError"), err("Unknown"), null]) {
+  it("a refused sign-in says it expired, as the Fire's classification does (unauthorized too)", () => {
+    for (const k of [
+      "SessionExpired",
+      "ServerMismatch",
+      "HttpUnauthorized",
+    ] as const) {
+      expect(updateFailedLine(err(k))).toBe(
+        "Sign-in expired. Nothing changed.",
+      );
+    }
+  });
+
+  it("any other failure (forbidden, not found, an old server, a redirect), and a throw, says the server had a problem; no raw text anywhere", () => {
+    for (const why of [
+      err("ServerError"),
+      err("Unknown"),
+      err("HttpForbidden"),
+      err("NotFound"),
+      err("UnsupportedVersion"),
+      err("NotJellyfin"),
+      err("Redirected"),
+      null,
+    ]) {
       expect(updateFailedLine(why)).toBe(
         "The server had a problem. Nothing changed.",
       );

@@ -8,6 +8,13 @@ import { formatClock } from "../guide/guideDetails";
 /** Why an update did not finish: the listing's or the build's error, "gone" (none of the chosen libraries is on the server any more), or a throw. */
 export type UpdateWhy = MediaServerError | "gone" | null;
 
+// Fire's classification (`MediaServerError.toSyncFailure`, data/library FirstSyncEngine.kt at 94c4c413): a refused sign-in, the network kinds, and
+// everything else (forbidden, not found, an unsupported version, ...) as "the server had a problem".
+const SESSION = new Set<string>([
+  "SessionExpired",
+  "ServerMismatch",
+  "HttpUnauthorized",
+]);
 const NETWORK = new Set<string>([
   "DnsFailure",
   "ConnectionRefused",
@@ -20,13 +27,14 @@ const NETWORK = new Set<string>([
   "TlsCertificateChanged",
   "TlsHandshakeFailed",
   "NotTls",
-  "Redirected",
-  "TransportUnsafe",
 ]);
 
 export function updateFailedLine(why: UpdateWhy): string {
   if (why === "gone") {
     return "This TV’s libraries are gone from the server. Choose them in Libraries. Nothing changed.";
+  }
+  if (why !== null && SESSION.has(why.kind)) {
+    return "Sign-in expired. Nothing changed.";
   }
   if (why !== null && NETWORK.has(why.kind)) {
     return "Couldn’t reach the server. Nothing changed.";
