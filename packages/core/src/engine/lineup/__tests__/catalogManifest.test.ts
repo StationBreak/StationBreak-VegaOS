@@ -35,6 +35,18 @@ import { CATALOG_MANIFEST_V17 } from "../../../testing/catalogManifestV17";
 import { CATALOG_MANIFEST_V18 } from "../../../testing/catalogManifestV18";
 import { CATALOG_MANIFEST_V19 } from "../../../testing/catalogManifestV19";
 import { CATALOG_MANIFEST_V20 } from "../../../testing/catalogManifestV20";
+import { CATALOG_MANIFEST_V21 } from "../../../testing/catalogManifestV21";
+import { CATALOG_MANIFEST_V22 } from "../../../testing/catalogManifestV22";
+import { CATALOG_MANIFEST_V23 } from "../../../testing/catalogManifestV23";
+import { CATALOG_MANIFEST_V24 } from "../../../testing/catalogManifestV24";
+import { CATALOG_MANIFEST_V25 } from "../../../testing/catalogManifestV25";
+import { CATALOG_MANIFEST_V26 } from "../../../testing/catalogManifestV26";
+import { CATALOG_MANIFEST_V27 } from "../../../testing/catalogManifestV27";
+import { CATALOG_MANIFEST_V28 } from "../../../testing/catalogManifestV28";
+import { CATALOG_MANIFEST_V29 } from "../../../testing/catalogManifestV29";
+import { CATALOG_MANIFEST_V30 } from "../../../testing/catalogManifestV30";
+import { CATALOG_MANIFEST_V31 } from "../../../testing/catalogManifestV31";
+import { CATALOG_MANIFEST_V32 } from "../../../testing/catalogManifestV32";
 import {
   NUMBERS_WAIVED_AT_8,
   NUMBERS_WAIVED_AT_12,
@@ -92,7 +104,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 20,
+    version: 32,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -103,7 +115,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V20);
+  return manifestProblems(view, CATALOG_MANIFEST_V32);
 }
 
 function keysOf(manifest: {
@@ -131,7 +143,7 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V20.recipes.size,
+      CATALOG_MANIFEST_V32.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
@@ -153,6 +165,18 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V18.version).toBe(18);
     expect(CATALOG_MANIFEST_V19.version).toBe(19);
     expect(CATALOG_MANIFEST_V20.version).toBe(20);
+    expect(CATALOG_MANIFEST_V21.version).toBe(21);
+    expect(CATALOG_MANIFEST_V22.version).toBe(22);
+    expect(CATALOG_MANIFEST_V23.version).toBe(23);
+    expect(CATALOG_MANIFEST_V24.version).toBe(24);
+    expect(CATALOG_MANIFEST_V25.version).toBe(25);
+    expect(CATALOG_MANIFEST_V26.version).toBe(26);
+    expect(CATALOG_MANIFEST_V27.version).toBe(27);
+    expect(CATALOG_MANIFEST_V28.version).toBe(28);
+    expect(CATALOG_MANIFEST_V29.version).toBe(29);
+    expect(CATALOG_MANIFEST_V30.version).toBe(30);
+    expect(CATALOG_MANIFEST_V31.version).toBe(31);
+    expect(CATALOG_MANIFEST_V32.version).toBe(32);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -196,7 +220,9 @@ describe("CatalogManifest", () => {
       "laugh-track",
       ...StarterCatalog.recipes
         .filter((r) => r.qualifyingBar === "niche")
-        .map((r) => r.key),
+        .map((r) => r.key)
+        // Short Stack (catalog 26) is new since version 5.
+        .filter((key) => CATALOG_MANIFEST_V4.recipes.has(key)),
     ];
     expect(new Set(changed)).toEqual(new Set(named));
   });
@@ -398,6 +424,7 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V12.leftovers).toEqual(
       CATALOG_MANIFEST_V11.leftovers,
     );
+    // The season of the recipes of the manifest at 12 only: Fireside (catalog 31) is a seasonal recipe too, but new since then.
     const seasonal = new Set([
       "snowglobe",
       "spooky-sleepover",
@@ -424,7 +451,7 @@ describe("CatalogManifest", () => {
           .filter((r) => r.season !== null)
           .map((r) => r.key),
       ),
-    ).toEqual(seasonal);
+    ).toEqual(new Set([...seasonal, "fireside"])); // catalog 31 (#1186) adds a third Christmas channel
     expect(new Set(NUMBERS_WAIVED_AT_12.keys())).toEqual(
       new Set(["always-december", "jack-o-lantern-lounge"]),
     );
@@ -578,6 +605,107 @@ describe("CatalogManifest", () => {
     }
   });
 
+  // Catalogs 21 to 32, each against the one before: exactly the recipes named are added, exactly the named fingerprints change, no
+  // key is dropped, no number, band or opt-in moves, a ceiling changes only where named, and the leftovers are as they were.
+  it("versionsTwentyOneToThirtyTwoAddAndChangeOnlyTheNamedRecipes", () => {
+    const steps: readonly (readonly [
+      number,
+      readonly string[],
+      readonly string[],
+    ])[] = [
+      [21, ["couch-premiere"], []],
+      [22, ["banners-and-battlements"], []],
+      [23, ["ink-and-paint"], []],
+      [24, ["wrong-side"], []],
+      [25, ["smoke-filled-room"], []],
+      [26, ["short-stack"], []],
+      [27, ["out-and-about"], []],
+      [28, ["festival-circuit"], []],
+      [29, ["wild-hours"], []],
+      [30, ["fjord-and-fog"], []],
+      [31, ["fireside"], ["snowglobe", "always-december"]],
+      [32, [], ["docs-and-dusters", "continental-drift"]],
+    ];
+    const byVersion = new Map(CATALOG_MANIFESTS.map((m) => [m.version, m]));
+    for (const [version, added, changed] of steps) {
+      const before = byVersion.get(version - 1)!;
+      const after = byVersion.get(version)!;
+      expect({
+        version,
+        added: [...after.recipes.keys()].filter((k) => !before.recipes.has(k)),
+      }).toEqual({ version, added: [...added] });
+      expect(
+        [...before.recipes.keys()].every((k) => after.recipes.has(k)),
+      ).toBe(true);
+      expect(after.leftovers).toEqual(before.leftovers);
+      const moved = [...before.recipes]
+        .filter(
+          ([k, old]) => old.fingerprint !== after.recipes.get(k)?.fingerprint,
+        )
+        .map(([k]) => k);
+      expect({ version, moved }).toEqual({ version, moved: [...changed] });
+      for (const [k, old] of before.recipes) {
+        const now = after.recipes.get(k)!;
+        const ceiling =
+          version === 31 && k === "snowglobe" ? "TV-Y7" : old.maxRating;
+        expect({
+          version,
+          k,
+          number: now.number,
+          band: now.band,
+          optIn: now.optIn,
+          maxRating: now.maxRating,
+        }).toEqual({
+          version,
+          k,
+          number: old.number,
+          band: old.band,
+          optIn: old.optIn,
+          maxRating: ceiling,
+        });
+      }
+    }
+  });
+
+  // The recipes new since 20 sit where Fire puts them (number and band), and the young ones carry their band's ceiling.
+  it("theNewRecipesSitWhereTheReferencePutsThem", () => {
+    const where = new Map<string, readonly [number, string, string | null]>([
+      ["couch-premiere", [194, "general", null]],
+      ["banners-and-battlements", [276, "drama", null]],
+      ["ink-and-paint", [54, "family", "PG"]],
+      ["wrong-side", [210, "drama", null]],
+      ["smoke-filled-room", [272, "drama", null]],
+      ["short-stack", [198, "general", null]],
+      ["out-and-about", [284, "drama", null]],
+      ["festival-circuit", [380, "genre", null]],
+      ["wild-hours", [192, "general", null]],
+      ["fjord-and-fog", [444, "world", null]],
+      ["fireside", [63, "family", "PG"]],
+    ]);
+    for (const [key, [number, band, rating]] of where) {
+      const r = StarterCatalog.recipe(key);
+      expect({
+        key,
+        number: r?.number,
+        band: r?.band,
+        rating: r?.maxRating,
+        optIn: r?.optIn,
+      }).toEqual({
+        key,
+        number,
+        band,
+        rating,
+        optIn: false,
+      });
+    }
+    expect(StarterCatalog.recipe("snowglobe")?.maxRating).toBe("TV-Y7");
+    // Fireside is plain (no exclusions) and seasonal; Snowglobe stays kids-only and Fireside is not an ever-kid-safe key.
+    expect(StarterCatalog.recipe("fireside")?.exclusions).toEqual([]);
+    expect(StarterCatalog.recipe("fireside")?.season).toBe("christmas");
+    expect(StarterCatalog.EVER_KID_SAFE_KEYS.has("fireside")).toBe(false);
+    expect(StarterCatalog.EVER_KID_SAFE_KEYS.has("ink-and-paint")).toBe(false);
+  });
+
   it("theSeasonIsInTheFingerprintOnlyWhenARecipeHasOne", () => {
     const grownUp = CATALOG_V2_RECIPES.find((r) => r.maxRating === null);
     if (grownUp === undefined) throw new Error("no grown-up recipe");
@@ -678,7 +806,12 @@ describe("CatalogManifest", () => {
     expect(has("curtain-call", ...g("Musical"))).toBe(true);
     expect(named("dead-drop")).toEqual(t("spy", "heist", "espionage"));
     expect(recipe("dead-drop").filters?.genres).toContain("Thriller");
-    expect(recipe("docs-and-dusters").filters?.genres).toEqual(["Documentary"]);
+    // Catalog 32 (#1013): Documentary genre OR the biography tag, no filter; History alone still does not qualify (#998).
+    expect(named("docs-and-dusters")).toEqual([
+      ...g("Documentary"),
+      ...t("biography"),
+    ]);
+    expect(recipe("docs-and-dusters").filters).toBeNull();
     expect(named("docs-and-dusters")).not.toContain("genre:History");
     expect(named("front-lines")).not.toContain("genre:War & Politics");
     expect(has("noir-nights", ...g("Film-Noir"))).toBe(true);
@@ -1052,7 +1185,7 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 21 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 33 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
       l.number === 33 ? { ...l, maxRating: "G" } : l,
@@ -1061,25 +1194,25 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 21 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 33 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 21 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 33 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 21 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 33 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 21,
+      version: 33,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 21,
+      version: 33,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -1089,14 +1222,14 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 21 }))
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 33 }))
         .length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 21 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 33 }))
         .length,
     ).toBeGreaterThan(0);
   });

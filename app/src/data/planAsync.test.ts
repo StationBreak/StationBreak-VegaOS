@@ -27,6 +27,22 @@ const ARGS = {
 };
 const LATER = ARGS.nowMs + 24n * 3_600_000n;
 
+// Engine catch-up PR 6b (#382, catalog 21 to 32): the `lineup`, `days` and `later` digests moved at both sizes, `channels` did not
+// (the guide rows are identical), and every change is accounted for (old = PR 6a, new = this change; found by dumping every
+// channel, day, block list and row of both builds and comparing):
+//  - lineup: 113 channels (102 before). The eleven new starters join the SHELF with the reason `empty` at their catalog numbers
+//    (Ink & Paint 54, Fireside 63, Wild Hours 192, Couch Premiere 194, Short Stack 198, Wrong Side 210, Smoke-Filled Room 272,
+//    Banners & Battlements 276, Out & About 284, Festival Circuit 380, Fjord & Fog 444): the synthetic library has none of their
+//    genres, tags or studios. Three starters' stored rules differ: `snowglobe` and `always-december` (the bare `holiday` tag is
+//    gone, catalog 31) and `docs-and-dusters` (the Documentary genre or the biography tag, no filter, catalog 32). No existing
+//    channel's number, state or reason moved; 17 and 19 channels have a day, as before.
+//  - days and later: EVERY field of every day is identical before and after (name, n, hidden reason, ceiling rank, pool, blocks,
+//    films, weights, settings) except the `channel` each day carries. The digests move only because Docs & Dusters (the one of the
+//    three starters with a day: Snowglobe and Always December are out of season) carries its new stored rules: 528 characters
+//    fewer (1684 to 1156), which is exactly the 528 characters by which each `days` and `later` digest shrinks (251200 to 250672
+//    at 300 items). Docs & Dusters airs the same titles in the same order (its pool and blocks are identical): the old and the new
+//    rule select the same titles from the synthetic library.
+//  - channels: byte-identical.
 // Engine catch-up PR 6a (#382, catalog 14 to 20): ALL FOUR digests moved at both sizes, re-captured, and every changed slot is accounted
 // for (old = 4f297ec, new = this change; found by dumping every channel, day, block list and row of both builds and comparing):
 //  - lineup: 102 channels before and after, none added or removed. Three starters differ: `after-hours` (the widened sources of
@@ -74,16 +90,16 @@ function lineupHash(lineup: ReturnType<typeof planAndBuild>["lineup"]): string {
 
 const GOLDEN = {
   300: {
-    lineup: "147d7c8869044d91:157045",
-    days: "e16d4f9e38561291:251200",
+    lineup: "6f652d653f5f629e:177284",
+    days: "3411de91820ed642:250672",
     channels: "15afafdc2157c610:1034",
-    later: "f7291e1b85b47bea:250768",
+    later: "8ec034c46f6bdcf3:250240",
   },
   1500: {
-    lineup: "4af792dac08036bb:157029",
-    days: "4ec97ec7e5e3dee5:923589",
+    lineup: "d1aace9f40033d56:177268",
+    days: "e5ba96e67e728c24:923061",
     channels: "a6c56141102295f6:1169",
-    later: "93042e163c0a56b7:926478",
+    later: "759f867fffc1f870:925950",
   },
 } as const;
 

@@ -31,19 +31,29 @@ import { StarterCatalog } from "../starterCatalog";
 // which no longer takes every drama on the Drama genre, is on the shelf with the reason `empty` (it was on) in every library of
 // these cases (the small library: `tooThin` before, `empty` now). No other channel's number, state, reason or rules moved, and
 // no channel was added or removed (102 channels, 103 with the kept custom one). The leftovers names are not in a lineup.
+// RE-FROZEN at catalog 32 (engine catch-up PR 6b, #382; the values before were made at catalog 20 by PR 6a). Every case moved, for
+// these reasons only (checked by dumping every channel of every case under both catalogs and comparing): the lineup's
+// `catalogVersion` is 32 (20 before); eleven channels join, all on the shelf with the reason `empty` (the synthetic library has
+// none of their genres, tags or studios): Ink & Paint 54, Fireside 63, Wild Hours 192, Couch Premiere 194, Short Stack 198, Wrong
+// Side 210, Smoke-Filled Room 272, Banners & Battlements 276, Out & About 284, Festival Circuit 380, Fjord & Fog 444; and three
+// starters' stored rules differ: `snowglobe` and `always-december` (the bare `holiday` tag is gone, catalog 31) and
+// `docs-and-dusters` (the Documentary genre or the biography tag, no filter, catalog 32). No existing channel's number, state or
+// reason moved and the number of channels that are on is the same in every case (the new ones are on the shelf); 102 channels
+// before, 113 after (103 and 114 with the kept custom one). Earlier history: at catalog 20 (PR 6a) these digests moved for the
+// reasons given there.
 const FROZEN: Record<string, string> = {
-  "first plan, 600 items": "4707c43790379cb0:155516",
-  "first plan, 1500 items": "fd4db744f30ee68d:155508",
-  "first plan with a kept (custom) channel": "867eb57e9b3b4bf1:156197",
+  "first plan, 600 items": "e1f0e695a508fe22:175590",
+  "first plan, 1500 items": "72a6ab474f157171:175582",
+  "first plan with a kept (custom) channel": "4ddde6885ab60cc3:176271",
   "collections not synced and not waited for (withoutCollections)":
-    "fd4db744f30ee68d:155508",
+    "72a6ab474f157171:175582",
   "collections not synced and waited for: nothing on yet (unfinalised early return)":
-    "a95d21d74ce57c3a:235",
-  "a small library (it finalises too, #1246)": "801cf289ef9a529d:155614",
+    "c5c23178bd4525ff:235",
+  "a small library (it finalises too, #1246)": "037c73526391a123:175688",
   "a small library planned again against a big library (a refresh of the finalised lineup)":
-    "8965cc2bd0a83966:155709",
+    "1a2582c1c22300fe:175783",
   "a refresh that changes the lineup (a smaller library, 60 days on)":
-    "8af5b81a93806104:156395",
+    "82be9afb52654d9c:176469",
 };
 
 // The lineup gained `movedNotices` (empty unless the floor migration moved a channel, #1097). FROZEN was made before the field

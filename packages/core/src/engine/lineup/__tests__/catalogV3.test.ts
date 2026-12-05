@@ -65,9 +65,38 @@ const NEW_YOUNG_AT_8: ReadonlySet<string> = new Set([
   "popcorn-epic",
   "nervous-laughter",
 ]);
+// Catalog 21 to 31 (#1019, #1020, #1018, #1017, #1022, #1021, #1023, #1024, #1025, #1026, #1186): Couch Premiere, Banners &
+// Battlements, Ink & Paint, Wrong Side, Smoke-Filled Room, Short Stack, Out & About, Festival Circuit, Wild Hours, Fjord & Fog,
+// Fireside.
+const NEW_SINCE_2: ReadonlySet<string> = new Set([
+  ...NEW_YOUNG_AT_8,
+  "couch-premiere",
+  "banners-and-battlements",
+  "ink-and-paint",
+  "wrong-side",
+  "smoke-filled-room",
+  "short-stack",
+  "out-and-about",
+  "festival-circuit",
+  "wild-hours",
+  "fjord-and-fog",
+  "fireside",
+]);
+
+// Catalog 31 (#1186): Snowglobe's label goes from G to the Tots cap it always aired at. Fireside is new and plain (as Spooky
+// Sleepover is): a PG title with the Kids genre is Family tier and belongs on it.
+const CEILINGS_CHANGED_AT_31: ReadonlyMap<string, string> = new Map([
+  ["snowglobe", "TV-Y7"],
+]);
+const PLAIN_NEW_AT_31: ReadonlySet<string> = new Set(["fireside"]);
+
+// Catalog 26 (#1021), 28 (#1024): `Short` and `Indie` are IMDb / TVDb genres, not TMDB ones; only Short Stack and Festival Circuit
+// read them.
 const EXEMPT_AT_8: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["starship-sunday", new Set(["Sci-Fi"])],
   ["popcorn-epic", new Set(["Sci-Fi"])],
+  ["short-stack", new Set(["Short"])],
+  ["festival-circuit", new Set(["Indie"])],
 ]);
 
 // Catalog 7 (#994, #997, #998, #1000): TVDb / OMDb spellings, allowed per recipe and nowhere else.
@@ -101,12 +130,16 @@ const GENRES_GAINED_AT_6: ReadonlyMap<string, readonly Source[]> = new Map([
   ],
 ]);
 
-// Not TMDB genres: anime, and the preschool shelf scrapers file under their own genre (Little Farm, #591).
-const SCRAPER_GENRES: ReadonlySet<string> = new Set([
-  "Anime",
-  "Preschool",
-  "Pre-school",
+const EXEMPT_AT_6: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["little-farm", new Set(["Preschool", "Pre-school"])],
 ]);
+
+// Not a TMDB genre: anime. The preschool shelf scrapers file under their own genre; only Little Farm reads it (EXEMPT_AT_6, #591).
+const SCRAPER_GENRES: ReadonlySet<string> = new Set(["Anime"]);
+
+function ceilingChangedSince2(key: string): string | undefined {
+  return CEILINGS_LOWERED_AT_6.get(key) ?? CEILINGS_CHANGED_AT_31.get(key);
+}
 
 function recipe(key: string): Recipe {
   const found = v3.find((r) => r.key === key);
@@ -271,6 +304,7 @@ const ANCHOR_PINS: ReadonlyMap<string, string> = new Map([
   ["giant-robot-hour", "4 TC TC TC TC 7011d495573fbd6b"],
   ["tea-time", "1 CE 939e2a7ac2fed760"],
   ["cartoons-after-dark", "4 SC SC CC CC 9c2b04cc7e35d92f"],
+  ["ink-and-paint", "4 SE SE SP SP 2310f98379951cdf"],
 ]);
 
 const STUDIO_PINS: ReadonlyMap<string, string> = new Map([
@@ -279,13 +313,15 @@ const STUDIO_PINS: ReadonlyMap<string, string> = new Map([
   ["tea-time", "11 P W C P W P C C C C C db89332bceb39108"],
   // Catalog 7 (#999): the World recipes rebuilt on studios; Whodunit Isles shares Tea Time's set.
   ["whodunit-isles", "11 P W C P W P C C C C C db89332bceb39108"],
-  ["continental-drift", "8 C C C C C C C C 166a74a0283f0a2e"],
+  ["continental-drift", "6 C C C C C C 937d0d34622f188f"],
   ["seoul-sundays", "5 W W W W W 789ba92813c20086"],
   ["masala-hour", "3 C C C 9c382452ff7eb8ee"],
   ["telenovela-tonight", "4 C C C C 95e97009de92c3a6"],
   ["cartoons-after-dark", "5 C C E E P 56928bf9033f4b0f"],
   // Catalog 18 (#1031): Little Spirits gains its three theme studios; catalog 20 (#1033): Prestige takes the networks.
   ["little-spirits", "3 C C C de3ccc88dd63debb"],
+  // Catalog 30 (#1026): the short names are exact so `TV 2` does not take a look-alike.
+  ["fjord-and-fog", "5 E E E P E 3b531d7ebb5b24f8"],
   ["prestige", "10 C E E E E E P E E P 799fbba7c8955258"],
 ]);
 
@@ -305,6 +341,7 @@ describe("CatalogV3", () => {
           ok:
             TMDB_GENRES.has(name) ||
             SCRAPER_GENRES.has(name) ||
+            (EXEMPT_AT_6.get(r.key)?.has(name) ?? false) ||
             (EXEMPT_AT_7.get(r.key)?.has(name) ?? false) ||
             (EXEMPT_AT_8.get(r.key)?.has(name) ?? false),
         }).toEqual({ key: r.key, name, ok: true });
@@ -495,14 +532,14 @@ describe("CatalogV3", () => {
   // What catalog 2 promised, as frozen in its manifest, and in catalog order.
   it("keysNumbersBandsCeilingsAndOptInMatchCatalogTwo", () => {
     const kept = new Set(
-      v3.map((r) => r.key).filter((k) => !NEW_YOUNG_AT_8.has(k)),
+      v3.map((r) => r.key).filter((k) => !NEW_SINCE_2.has(k)),
     );
     // Catalog 9 retired three of catalog 2's recipes (#995).
     const live = (keys: Iterable<string>) =>
       new Set([...keys].filter((k) => !StarterCatalog.retiredKeys.has(k)));
     expect(live(v2.map((r) => r.key))).toEqual(kept);
     expect(live(CATALOG_MANIFEST_V2.recipes.keys())).toEqual(kept);
-    for (const now of v3.filter((x) => !NEW_YOUNG_AT_8.has(x.key))) {
+    for (const now of v3.filter((x) => !NEW_SINCE_2.has(x.key))) {
       const old = CATALOG_MANIFEST_V2.recipes.get(now.key);
       // The waived renumberings of catalogs 8, 12 and 13 (#1002, #592, #1000); the Kids band of catalog 2 is the three
       // young bands now.
@@ -524,7 +561,7 @@ describe("CatalogV3", () => {
       });
       expect({ key: now.key, maxRating: now.maxRating }).toEqual({
         key: now.key,
-        maxRating: CEILINGS_LOWERED_AT_6.get(now.key) ?? old?.maxRating,
+        maxRating: ceilingChangedSince2(now.key) ?? old?.maxRating,
       });
       expect({ key: now.key, optIn: now.optIn }).toEqual({
         key: now.key,
@@ -536,7 +573,10 @@ describe("CatalogV3", () => {
   it("grownUpRecipesKeepTheKidsGenreExclusionsAndAnimeAndKidRecipesHaveNone", () => {
     const kidsGenres = KIDS_GENRES.map(genre);
     for (const r of v3) {
-      if (r.maxRating !== null && !NEW_YOUNG_AT_8.has(r.key)) {
+      if (
+        r.maxRating !== null &&
+        (!NEW_SINCE_2.has(r.key) || PLAIN_NEW_AT_31.has(r.key))
+      ) {
         expect({ key: r.key, exclusions: r.exclusions }).toEqual({
           key: r.key,
           exclusions: [],
@@ -581,7 +621,7 @@ describe("CatalogV3", () => {
       expect(old).toHaveLength(1);
       expect({ key: now.key, maxRating: now.maxRating }).toEqual({
         key: now.key,
-        maxRating: CEILINGS_LOWERED_AT_6.get(now.key) ?? old[0].maxRating,
+        maxRating: ceilingChangedSince2(now.key) ?? old[0].maxRating,
       });
       expect({
         key: now.key,
