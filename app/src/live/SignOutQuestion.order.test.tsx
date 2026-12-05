@@ -58,7 +58,11 @@ describe("Back with the sign-out question over the guide", () => {
           onClose={onClose}
           disabled
         />
-        <SignOutQuestion onStay={onStay} onSignOut={() => true} />
+        <SignOutQuestion
+          onStay={onStay}
+          onSignOut={() => true}
+          keys={{ current: null }}
+        />
       </>
     );
     let root!: ReturnType<typeof create>;

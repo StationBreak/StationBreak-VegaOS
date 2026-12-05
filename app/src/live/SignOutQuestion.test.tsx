@@ -4,19 +4,10 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { YES_ARM_MS } from "../input/quietGate";
 import { SignOutQuestion } from "./SignOutQuestion";
 
-let mockKeys:
-  ((e: { eventType: string; eventKeyAction: number }) => void) | null = null;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (
-      h: (e: { eventType: string; eventKeyAction: number }) => void,
-    ) => {
-      mockKeys = h;
-    },
-  }),
-  { virtual: true },
-);
+// The live screen's door for the remote's presses: the question sets it while it is up (the screen passes presses only).
+const keys: { current: ((eventType: string) => void) | null } = {
+  current: null,
+};
 
 let back: () => boolean = () => false;
 beforeEach(() => {
@@ -31,11 +22,7 @@ afterEach(() => jest.restoreAllMocks());
 
 const press = (eventType: string) =>
   act(() => {
-    mockKeys?.({ eventType, eventKeyAction: 0 });
-  });
-const release = (eventType: string) =>
-  act(() => {
-    mockKeys?.({ eventType, eventKeyAction: 1 });
+    keys.current?.(eventType);
   });
 
 function mount(
@@ -49,6 +36,7 @@ function mount(
       <SignOutQuestion
         onStay={onStay}
         onSignOut={onSignOut}
+        keys={keys}
         now={() => clock.t}
       />,
     );
@@ -109,12 +97,19 @@ describe("SignOutQuestion", () => {
     expect(shown(tree)).toContain("Signing out…");
   });
 
-  it("key releases do nothing", () => {
+  it("keys that are not Up, Down or Select do nothing (releases never arrive: the screen passes presses only)", () => {
     const { onStay, onSignOut } = mount({ t: 0 });
-    release("select");
-    release("down");
+    press("left");
+    press("menu");
     expect(onStay).not.toHaveBeenCalled();
     expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it("gives its key door back when it goes", () => {
+    const { tree } = mount({ t: 0 });
+    expect(keys.current).not.toBeNull();
+    act(() => tree.unmount());
+    expect(keys.current).toBeNull();
   });
 
   it("while signing out, Back is consumed and does nothing", () => {

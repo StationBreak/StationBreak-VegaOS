@@ -10,8 +10,8 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 //                   other cell only while on air; the earlier Vega rule, behind `GUIDE_SELECT_LIKE_FIRE`, opened a later
 //                   programme's info instead) and the channel column (#631: Left from a row's
 //                   earliest cell reaches it, Right or Back returns).
-// The menu row above the grid is ported as the Roku port has it: Channels / Sign out / Exit (the reference's Settings
-// is not here yet). As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
+// The menu row above the grid is the reference's: Channels / Settings / Exit (`GuideMenuEntry`, the Fire has no Sign out entry: it is the
+// Settings sheet's Account row), behind `GUIDE_SETTINGS_MENU`; with it off the earlier Roku-port row Channels / Sign out / Exit. As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
 // (the caller leaves live TV), Down returns to the grid at the focus it had, Left and Right move between the items
 // and stop at the ends, Select reports the chosen item as an effect, and Up there does nothing. Up and Down on the grid
 // wrap as before. Focus here is by (row, cell index), which is valid for one model; build the model once per window and
@@ -20,11 +20,24 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 export type GuideKey =
   "up" | "down" | "left" | "right" | "select" | "back" | "menu";
 
-/** A row of the menu above the grid (the Roku port's three items). */
-export type MenuItem = "channels" | "signOut" | "exit";
+/** An item of the menu above the grid. */
+export type MenuItem = "channels" | "settings" | "signOut" | "exit";
+
+/**
+ * Whether the menu is the Fire's Channels / Settings / Exit (Settings opens the sheet whose Account row holds Sign out: `GuideMenuEntry` and
+ * `SettingsRow.SignOut`, 94c4c413). `false` is the revert: the Roku port's Channels / Sign out / Exit.
+ */
+export const GUIDE_SETTINGS_MENU = true;
+
+/** The menu's items, left to right, for the switch's value. */
+export function menuItemsOf(settingsMenu: boolean): readonly MenuItem[] {
+  return settingsMenu
+    ? ["channels", "settings", "exit"]
+    : ["channels", "signOut", "exit"];
+}
 
 /** The menu's items, left to right. */
-export const MENU_ITEMS: readonly MenuItem[] = ["channels", "signOut", "exit"];
+export const MENU_ITEMS: readonly MenuItem[] = menuItemsOf(GUIDE_SETTINGS_MENU);
 
 type Direction = "up" | "down" | "left" | "right";
 
@@ -74,6 +87,8 @@ export interface GuideNavContext {
   readonly narrowBreakBelowMs?: number;
   /** A test seam: absent, `GUIDE_SELECT_LIKE_FIRE`. */
   readonly selectLikeFire?: boolean;
+  /** The menu's items (`GUIDE_SETTINGS_MENU`); absent, `MENU_ITEMS`. */
+  readonly menuItems?: readonly MenuItem[];
 }
 
 export interface GuideNavResult {
@@ -490,7 +505,10 @@ export function reduce(
         };
       case "right":
         return {
-          state: { ...state, menu: Math.min(menu + 1, MENU_ITEMS.length - 1) },
+          state: {
+            ...state,
+            menu: Math.min(menu + 1, (ctx.menuItems ?? MENU_ITEMS).length - 1),
+          },
           effect: null,
         };
       case "down":
@@ -506,7 +524,10 @@ export function reduce(
         // The Menu key closes what it opened (the reference's menu sheet), back on the grid at the same focus.
         return { state: { ...state, menu: null }, effect: null };
       case "select":
-        return { state, effect: { type: "menu", item: MENU_ITEMS[menu] } };
+        return {
+          state,
+          effect: { type: "menu", item: (ctx.menuItems ?? MENU_ITEMS)[menu] },
+        };
       default:
         // Up does nothing while the menu is focused.
         return stay;
@@ -546,7 +567,11 @@ export function reduce(
       }
       default:
         return {
-          state: { ...state, menu: MENU_ITEMS.length - 1, menuByBack: true },
+          state: {
+            ...state,
+            menu: (ctx.menuItems ?? MENU_ITEMS).length - 1,
+            menuByBack: true,
+          },
           effect: null,
         };
     }

@@ -3,6 +3,7 @@ import {
   DEFAULT_VIEWPORT_SPAN_MS,
   MENU_ITEMS,
   initialState,
+  menuItemsOf,
   reduce,
   type GuideKey,
   type GuideNavContext,
@@ -83,7 +84,7 @@ describe("menu row", () => {
     });
     expect(press(menu, "right", "select").effect).toEqual({
       type: "menu",
-      item: "signOut",
+      item: "settings",
     });
     expect(press(menu, "right", "right", "select").effect).toEqual({
       type: "menu",
@@ -129,9 +130,9 @@ describe("the Menu key (the reference opens the menu sheet from the guide with i
     expect(at(r.s)).toEqual(at(start));
   });
 
-  it("reaches Sign out in two more presses: Menu, Right, then Select reports it", () => {
+  it("reaches Settings in two more presses: Menu, Right, then Select reports it", () => {
     const r = press(start, "menu", "right", "select");
-    expect(r.effect).toEqual({ type: "menu", item: "signOut" });
+    expect(r.effect).toEqual({ type: "menu", item: "settings" });
   });
 
   it("works from an empty guide too", () => {
@@ -220,5 +221,27 @@ describe("the reference's parity rules for the menu row (Back from any row, Sele
     expect(press(start, "menu", "back", "back", "select").effect).toEqual(
       exitEffect,
     );
+  });
+});
+
+describe("the menu's items (GUIDE_SETTINGS_MENU: the Fire's Channels / Settings / Exit; Sign out lives in the Settings sheet)", () => {
+  it("are Channels, Settings and Exit by default, and the earlier Channels, Sign out and Exit with the switch off", () => {
+    expect(MENU_ITEMS).toEqual(["channels", "settings", "exit"]);
+    expect(menuItemsOf(true)).toEqual(["channels", "settings", "exit"]);
+    expect(menuItemsOf(false)).toEqual(["channels", "signOut", "exit"]);
+  });
+
+  it("the context's own list is what Select reports and where the row ends (the switch off reports Sign out)", () => {
+    const off = ctx({ menuItems: menuItemsOf(false) });
+    const menu = reduce(
+      model,
+      reduce(model, initialState(model, off), "menu", off).state,
+      "right",
+      off,
+    ).state;
+    expect(reduce(model, menu, "select", off).effect).toEqual({
+      type: "menu",
+      item: "signOut",
+    });
   });
 });

@@ -60,7 +60,8 @@ import {
   type GuideKey,
   type GuideNavContext,
   type GuideNavState,
-  MENU_ITEMS,
+  GUIDE_SETTINGS_MENU,
+  menuItemsOf,
   type MenuItem,
 } from "./guideNav";
 
@@ -101,9 +102,11 @@ export interface GuideProps {
   readonly panelWording?: Partial<PanelWording>;
   /** A test seam for `GUIDE_CLOCK`: absent, the constant. */
   readonly showClock?: boolean;
+  /** A test seam for `GUIDE_SETTINGS_MENU`: absent, the constant. */
+  readonly settingsMenu?: boolean;
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
-  /** Select on the menu row's Channels or Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
+  /** Select on the menu row's Channels, Settings or (the switch off) Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
   readonly onMenu?: (item: Exclude<MenuItem, "exit">) => void;
   /** A question is over the guide (the sign-out question): the guide takes no key, and leaves Back to the question. */
   readonly disabled?: boolean;
@@ -118,9 +121,10 @@ export interface GuideProps {
 // Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
 const ON_NOW_ROOM = 72;
 
-// The menu row's labels (the Roku port's row: Channels, Sign out, Exit).
+// The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
   channels: "Channels",
+  settings: "Settings",
   signOut: "Sign out",
   exit: "Exit",
 };
@@ -342,8 +346,13 @@ export function Guide(props: GuideProps) {
     return out;
   }, [days, catalog]);
 
+  const menuItems = useMemo(
+    () => menuItemsOf(props.settingsMenu ?? GUIDE_SETTINGS_MENU),
+    [props.settingsMenu],
+  );
   const ctx: GuideNavContext = useMemo(
     () => ({
+      menuItems,
       nowMs,
       viewportSpanMs: spanMs,
       visibleRows: VISIBLE_ROWS,
@@ -352,7 +361,15 @@ export function Guide(props: GuideProps) {
       // The time the unlabelled width stands for on the grid: a break shorter than it is passed over.
       narrowBreakBelowMs: (s(COMPACT_BELOW) / layout.gridWidth) * spanMs,
     }),
-    [nowMs, spanMs, props.currentChannel, likeFire, s, layout.gridWidth],
+    [
+      nowMs,
+      spanMs,
+      props.currentChannel,
+      likeFire,
+      s,
+      layout.gridWidth,
+      menuItems,
+    ],
   );
 
   const [nav, setNav] = useState<{ model: GuideModel; state: GuideNavState }>(
@@ -508,7 +525,7 @@ export function Guide(props: GuideProps) {
           { paddingHorizontal: s(80), paddingTop: s(32), gap: s(24) },
         ]}
       >
-        {MENU_ITEMS.map((item, index) => {
+        {menuItems.map((item, index) => {
           const focused = state.menu === index;
           return (
             <View

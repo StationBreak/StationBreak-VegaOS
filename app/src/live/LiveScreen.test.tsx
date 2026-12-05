@@ -80,7 +80,7 @@ jest.mock("./player/w3cPlatform", () => ({
 let mockGuideProps: {
   currentChannel: number | null;
   onTune: (number: number) => void;
-  onMenu: (item: "channels" | "signOut") => void;
+  onMenu: (item: "channels" | "settings" | "signOut") => void;
   onClose: () => void;
   disabled?: boolean;
   nowMs?: number;
@@ -108,10 +108,43 @@ jest.mock("../guide/Guide", () => ({
 let mockQuestionProps: {
   onStay: () => void;
   onSignOut: () => boolean;
+  keys: { current: ((eventType: string) => void) | null };
 } | null = null;
 jest.mock("./SignOutQuestion", () => ({
   SignOutQuestion: (props: typeof mockQuestionProps) => {
     mockQuestionProps = props;
+    jest.requireActual<typeof import("react")>("react").useEffect(
+      () => () => {
+        mockQuestionProps = null;
+      },
+      [],
+    );
+    return null;
+  },
+}));
+// The Settings sheet is stood in for the same way: its props are kept, a key of the viewer is a call to them.
+let mockSheetProps: {
+  onClose: () => void;
+  onRow: (row: "signOut") => void;
+  keys: { current: ((eventType: string) => void) | null };
+  covered?: boolean;
+} | null = null;
+// What reached the sheet's key door.
+const mockSheetKeys: string[] = [];
+jest.mock("./SettingsSheet", () => ({
+  SettingsSheet: (props: typeof mockSheetProps) => {
+    mockSheetProps = props;
+    if (props !== null) {
+      props.keys.current = (type) => mockSheetKeys.push(type);
+    }
+    // Gone with its mount, so a test can tell a sheet that closed from one that is up.
+    jest.requireActual<typeof import("react")>("react").useEffect(
+      () => () => {
+        if (mockSheetProps !== null) mockSheetProps.keys.current = null;
+        mockSheetProps = null;
+      },
+      [],
+    );
     return null;
   },
 }));
@@ -268,6 +301,8 @@ beforeEach(() => {
   mockGuideProps = null;
   mockGuideMounted = false;
   mockQuestionProps = null;
+  mockSheetProps = null;
+  mockSheetKeys.length = 0;
   app = fakeAppState();
 });
 
@@ -4605,6 +4640,130 @@ describe("LiveScreen", () => {
         expect((mockGuideProps as { nowMs?: number } | null)?.nowMs).toBe(
           Date.now(),
         );
+      });
+    });
+
+    describe("Settings on the guide's menu opens the sheet, whose Sign out row asks the same question", () => {
+      it("Settings opens the sheet and the guide takes no key under it; Sign out on the sheet asks, and the sheet stays", async () => {
+        const onSignOut = jest.fn();
+        await mountAndOpenGuide(onSignOut);
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        expect(mockSheetProps).not.toBeNull();
+        expect(mockGuideProps?.disabled).toBe(true);
+        expect(mockQuestionProps).toBeNull();
+        act(() => {
+          mockSheetProps?.onRow("signOut");
+        });
+        expect(mockQuestionProps).not.toBeNull();
+        expect(mockSheetProps).not.toBeNull();
+        expect(mockSheetProps?.covered).toBe(true);
+        expect(onSignOut).not.toHaveBeenCalled();
+      });
+
+      it("Stay signed in on the question goes back to the sheet; Back on the sheet goes back to the guide", async () => {
+        await mountAndOpenGuide(jest.fn());
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockSheetProps?.onRow("signOut");
+        });
+        act(() => {
+          mockQuestionProps?.onStay();
+        });
+        expect(mockQuestionProps).toBeNull();
+        expect(mockSheetProps).not.toBeNull();
+        expect(mockSheetProps?.covered).toBe(false);
+        expect(mockGuideProps?.disabled).toBe(true);
+        act(() => {
+          mockSheetProps?.onClose();
+        });
+        expect(mockSheetProps).toBeNull();
+        expect(mockGuideProps?.disabled).toBe(false);
+      });
+
+      it("answering Sign out from the sheet signs out as the menu's Sign out did", async () => {
+        const onSignOut = jest.fn();
+        await mountAndOpenGuide(onSignOut);
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockSheetProps?.onRow("signOut");
+        });
+        act(() => {
+          mockQuestionProps?.onSignOut();
+        });
+        await act(async () => undefined);
+        expect(onSignOut).toHaveBeenCalledTimes(1);
+      });
+
+      it("with no sign-out handler the row does nothing, and a sign-out already running is not asked again", async () => {
+        const { source, pending } = fakePlayback();
+        mountedProps = {
+          run: RUN,
+          playback: source,
+          onExit: jest.fn(),
+        } as unknown as LiveScreenProps;
+        act(() => {
+          mounted = create(<LiveScreen {...mountedProps} />);
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuide();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockSheetProps?.onRow("signOut");
+        });
+        expect(mockQuestionProps).toBeNull();
+        expect(mockSheetProps).not.toBeNull();
+      });
+
+      it("the earlier menu's Sign out item (the switch off) still asks the question, as before", async () => {
+        await mountAndOpenGuide(jest.fn());
+        act(() => {
+          mockGuideProps?.onMenu("signOut");
+        });
+        expect(mockQuestionProps).not.toBeNull();
+        expect(mockSheetProps).toBeNull();
+      });
+
+      it("the remote's presses reach the sheet while it is up (not the releases), and nothing after it closes", async () => {
+        await mountAndOpenGuide(jest.fn());
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        // A press in the turn the sheet opened in (the opening press, delivered to another listener of the same event) is not its own.
+        act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+        expect(mockSheetKeys).toEqual([]);
+        act(() => {
+          jest.advanceTimersByTime(1);
+        });
+        act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));
+        expect(mockSheetKeys).toEqual(["select"]);
+        act(() => {
+          mockSheetProps?.onClose();
+        });
+        act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+        expect(mockSheetKeys).toEqual(["select"]);
+      });
+
+      it("a guide that goes away takes the sheet with it, and the next guide opens without it", async () => {
+        await mountAndOpenGuide(jest.fn());
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockGuideProps?.onTune(2);
+        });
+        expect(mockSheetProps).toBeNull();
+        openGuide();
+        expect(mockSheetProps).toBeNull();
+        expect(mockGuideProps?.disabled).toBe(false);
       });
     });
 
