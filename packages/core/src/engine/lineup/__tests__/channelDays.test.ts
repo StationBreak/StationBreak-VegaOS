@@ -290,10 +290,14 @@ describe("Ceilings", () => {
     expect(ceilings.of(edited("once-upon", 36, rules("Comedy", "G")))).toBe(
       "G",
     );
-    // A Family starter that is new at catalog 8 is not ever kid-safe: its stored ceiling stands.
+    // A Family starter that is new at catalog 8 is not ever kid-safe: its stored ceiling stands outside the young bands...
+    expect(
+      ceilings.of(edited("prime-time-pals", 150, rules("Comedy", "R"))),
+    ).toBe("R");
+    // ...and inside the Family band the band cap holds it to PG wherever it is moved (#1078, `ChannelCeilings`).
     expect(
       ceilings.of(edited("prime-time-pals", 60, rules("Comedy", "R"))),
-    ).toBe("R");
+    ).toBe("PG");
   });
 
   // A deliberate divergence from the reference (#221, #222): before catalog 8 a custom channel numbered 34 to 99 was a kid

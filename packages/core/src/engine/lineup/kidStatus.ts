@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { AFTER_HOURS_KEY } from "../../rules/adultMark";
 import {
   POOL_CUSTOM,
   POOL_GROWN_UP,
@@ -132,14 +133,31 @@ export function isKidChannel(channel: LineupChannel): boolean {
   // channel versus kid ceiling" in `channelDays.ts` (`catalogRenumbering.ts` moves most of them; the ceiling holds the rest).
   // The app creates no custom channel and stores no lineup yet (guarded by app/src/noCustomChannels.test.ts).
   const inKidsBand = number !== null && inRange(BAND_NUMBERS.kids, number);
-  const source = channel.source;
-  const key =
-    source.kind === "starter" || source.kind === "leftovers"
-      ? source.recipeKey
-      : source.kind === "custom"
-        ? keyOfRetiredId(channel.id.value)
-        : null;
+  const key = recipeKeyOf(channel);
   return inKidsBand || (key !== null && isKidKey(key));
+}
+
+/**
+ * The recipe key of a built-in channel: from its source, or, for a retired recipe's channel (custom with a `starter:` or
+ * `leftovers:` ID), from the ID. Null for a viewer's own channel and an unusable one (`LineupChannel.recipeKey`).
+ */
+export function recipeKeyOf(channel: LineupChannel): string | null {
+  const source = channel.source;
+  switch (source.kind) {
+    case "starter":
+    case "leftovers":
+      return source.recipeKey;
+    case "custom":
+      return keyOfRetiredId(channel.id.value);
+    default:
+      return null;
+  }
+}
+
+/** Whether `channel` is the After Hours starter, edited or not (not a custom copy). */
+export function isAfterHoursStarter(channel: LineupChannel): boolean {
+  const source = channel.source;
+  return source.kind === "starter" && source.recipeKey === AFTER_HOURS_KEY;
 }
 
 // The key of an ID that is `starter:<key>` or `leftovers:<key>`, else null (`ChannelId.value.takeIf { ... }?.substringAfter(':')`).
