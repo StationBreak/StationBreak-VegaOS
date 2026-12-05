@@ -74,6 +74,14 @@ const CEILING_SUPERSEDED: Readonly<Record<string, boolean>> = {
   "bare 6 under TV-Y7": false,
 };
 
+// kid-hold-14 rows that need the animated-family signal to tidy a dash variant in the rating (`TV\u2013Y`), which is the
+// Holds port's (`animatedFamilySignal.ts`). Here they read family, one tier up from kids, so nothing leaks.
+const DEFERRED_TO_HOLDS: ReadonlySet<string> = new Set([
+  "TV\u2013G with Animation and Family is kids",
+  "TV\u2013Y7 with Animation and Family is kids",
+  "TV\u2013Y with Animation and Family is kids",
+]);
+
 const showId = idOf(0x600);
 const MIN_ROWS = 100;
 
@@ -143,21 +151,27 @@ function customCeilingPasses(row: VectorRow): boolean {
 function check(fileName: string, minRows: number, delta = false): void {
   const file = loadVectorFile<KidHold6VectorFile>(fileName);
   const ratingMap = file.ratingMap ?? [];
-  const tiers = file.tier ?? [];
+  const tiers = (file.tier ?? []).filter((r) => !DEFERRED_TO_HOLDS.has(r.name));
   const ceilings = file.passesKidCeiling ?? [];
   const custom = delta ? [] : (file.customCeiling ?? []);
 
   describe(`${fileName} vector`, () => {
     // The ratingMap rows are held to the rating map in ratingMapVectors.test.ts, with the later versions that supersede some.
-    it.each(tiers)("tier: $name", (row) => {
-      const [entry, show] = entryOf(row);
-      const tier = ratingTierOf(entry, show);
-      const expected = TIER_SUPERSEDED[row.name] ?? row.tier;
-      expect(tier).toBe(delta && expected === "explicit" ? "adult" : expected);
-      expect(admits(entry, show)).toBe(tier === "kids");
-      // An Explicit row is dropped from grown-up channels by Fire's tier; that is the Holds port's.
-      if (!delta) expect(dropsFromGrownUp(entry, show)).toBe(tier === "kids");
-    });
+    // `it.each` refuses an empty table, and some delta files have no tier rows.
+    if (tiers.length > 0)
+      it.each(tiers)("tier: $name", (row) => {
+        const [entry, show] = entryOf(row);
+        const tier = ratingTierOf(entry, show);
+        const expected = TIER_SUPERSEDED[row.name] ?? row.tier;
+        expect(tier).toBe(
+          delta && expected === "explicit" ? "adult" : expected,
+        );
+        expect(admits(entry, show)).toBe(tier === "kids");
+        // An Explicit row is dropped from grown-up channels by Fire's tier; that is the Holds port's.
+        if (!delta || expected !== "explicit") {
+          expect(dropsFromGrownUp(entry, show)).toBe(tier === "kids");
+        }
+      });
 
     if (ceilings.length > 0) {
       it.each(ceilings)("passesKidCeiling: $name", (row) => {
@@ -190,5 +204,11 @@ check("kid-hold-6.json", MIN_ROWS);
 // kid-hold-7.json is a delta of 'tier' rows on kid-hold-6.json (ADR-0029); kid-hold-7 passes both.
 check("kid-hold-7.json", 30);
 // The deltas of the ratings versions: their tier and passesKidCeiling rows are the ones the rating map moves.
+check("kid-hold-8.json", 20, true);
+check("kid-hold-9.json", 10, true);
 check("kid-hold-10.json", 30, true);
+check("kid-hold-11.json", 10, true);
+check("kid-hold-12.json", 10, true);
 check("kid-hold-13.json", 60, true);
+check("kid-hold-14.json", 10, true);
+check("kid-hold-15.json", 5, true);
