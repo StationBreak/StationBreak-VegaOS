@@ -1,3 +1,4 @@
+import { MARK_ASSETS } from "./markAssets";
 import { markSourceOf } from "./markSource";
 
 const assets = {
@@ -23,6 +24,14 @@ describe("markSourceOf", () => {
     expect(markSourceOf("nope", "colour", assets)).toBeNull();
     expect(markSourceOf("toString", "colour", assets)).toBeNull();
     expect(markSourceOf("small", "mono", assets)).toBeNull();
+  });
+
+  it("gives the colour and the mono source of the real map their own files", () => {
+    const colour = markSourceOf("little-farm", "colour");
+    const mono = markSourceOf("little-farm", "mono");
+    expect(colour).toBe(MARK_ASSETS["little-farm"].colour[64]);
+    expect(mono).toBe(MARK_ASSETS["little-farm"].mono[64]);
+    expect(colour).not.toBe(mono);
   });
 
   it("finds a source for the bundled starter key and none for a custom channel", () => {

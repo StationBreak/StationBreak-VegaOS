@@ -17,7 +17,8 @@
     "build:debug": "react-native build-vega --build-type Debug",
     "build": "npm run build:release",
     "pretypecheck": "node scripts/debug-preset.js --ensure",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "gen:marks": "node scripts/gen-mark-assets.js"
   },
   "dependencies": {
     "@amazon-devices/kepler-file-system": "0.0.9",

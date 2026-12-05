@@ -123,15 +123,18 @@ export interface GuideProps {
 // Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
 const ON_NOW_ROOM = 72;
 
-// The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 // The channel tile (the reference's GuideGrid ChannelTile): the number, then the mark in its 50 by 28 dp box. Sizes are
-// the reference's dp at the density of 2 the guide is laid out for, in design pixels.
-const NUMBER_WIDTH = 44;
+// the reference's dp at the density of 2 the guide is laid out for (scaleFor's 1920 design width, and MARK_DENSITY in
+// marks/markSource.ts, must agree), in design pixels. The reference draws the number at 11 sp in a 22 dp box; 22 px is
+// that size, and the box is widened from 44 to 56 px so a three or four digit number (504, 900, 1000) fits.
+const NUMBER_WIDTH = 56;
+const NUMBER_FONT = 22;
 const NUMBER_GAP = 8;
 const MARK_WIDTH = 100;
 const MARK_HEIGHT = 56;
 const MARK_FONT = 24;
 
+// The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
   channels: "Channels",
   settings: "Settings",
@@ -347,6 +350,15 @@ export function Guide(props: GuideProps) {
   );
   const catalog = props.catalog ?? StarterCatalog;
   // Every channel's identity, read once per lineup: the box shows it the moment focus reaches the channel.
+  const identities = useMemo(() => {
+    const out = new Map<string, ChannelIdentity>();
+    for (const day of days) {
+      const identity = channelIdentityOf(day.channel, catalog);
+      if (identity !== null) out.set(day.channel.id.value, identity);
+    }
+    return out;
+  }, [days, catalog]);
+
   // Initials for the channels with no mark, unique within a band over the whole guide (the reference's assignInitials).
   const initials = useMemo(
     () =>
@@ -359,15 +371,10 @@ export function Guide(props: GuideProps) {
       ),
     [model],
   );
-  const identities = useMemo(() => {
-    const out = new Map<string, ChannelIdentity>();
-    for (const day of days) {
-      const identity = channelIdentityOf(day.channel, catalog);
-      if (identity !== null) out.set(day.channel.id.value, identity);
-    }
-    return out;
-  }, [days, catalog]);
-
+  const markBox = useMemo(
+    () => ({ width: layout.s(MARK_WIDTH), height: layout.s(MARK_HEIGHT) }),
+    [layout],
+  );
   const menuItems = useMemo(
     () => menuItemsOf(props.settingsMenu ?? GUIDE_SETTINGS_MENU),
     [props.settingsMenu],
@@ -718,6 +725,8 @@ export function Guide(props: GuideProps) {
                 style={[styles.row, { height: layout.rowHeight }]}
               >
                 <View
+                  accessible
+                  accessibilityLabel={`${row.channelNumber} ${row.channelName}`}
                   style={[
                     styles.channel,
                     {
@@ -740,7 +749,7 @@ export function Guide(props: GuideProps) {
                       width: s(NUMBER_WIDTH),
                       textAlign: "right",
                       marginRight: s(NUMBER_GAP),
-                      fontSize: s(34),
+                      fontSize: s(NUMBER_FONT),
                       fontWeight: rowFocused ? "800" : "500",
                       color: channelFocused ? "#101010" : COLOURS.text,
                     }}
@@ -750,7 +759,7 @@ export function Guide(props: GuideProps) {
                   <ChannelMark
                     markKey={row.markKey}
                     initials={initials.get(row.channelId) ?? ""}
-                    box={{ width: s(MARK_WIDTH), height: s(MARK_HEIGHT) }}
+                    box={markBox}
                     fontSize={s(MARK_FONT)}
                     color={channelFocused ? "#101010" : COLOURS.text}
                   />
