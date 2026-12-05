@@ -13,7 +13,12 @@ import {
 } from "../lineup";
 import { BAND_NUMBERS, withinLimit } from "../recipe";
 import { StarterCatalog } from "../starterCatalog";
-import { POOL_GROWN_UP, POOL_KIDS_ONLY } from "../../poolPolicy";
+import {
+  POOL_EXPLICIT_ONLY,
+  POOL_GROWN_UP,
+  POOL_KIDS_ONLY,
+} from "../../poolPolicy";
+import { AFTER_HOURS_KEY } from "../../../rules/adultMark";
 
 // The kid model of kidStatus.ts ("The kid model", #223): how the five predicates relate, over the shipped catalog. A change
 // to one that breaks another fails here, not in a review.
@@ -55,8 +60,13 @@ describe("the kid model", () => {
         key: recipe.key,
         kid: expected,
       });
+      // After Hours is the one grown-up recipe with its own policy (#1078).
       expect(policyOfRecipe(recipe)).toBe(
-        isKidRecipe(recipe) ? POOL_KIDS_ONLY : POOL_GROWN_UP,
+        isKidRecipe(recipe)
+          ? POOL_KIDS_ONLY
+          : recipe.key === AFTER_HOURS_KEY
+            ? POOL_EXPLICIT_ONLY
+            : POOL_GROWN_UP,
       );
     }
   });

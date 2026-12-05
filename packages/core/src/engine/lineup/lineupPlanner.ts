@@ -9,6 +9,7 @@ import {
   applyCatalogRenumbering,
   pendingRenumbering,
 } from "./catalogRenumbering";
+import { AFTER_HOURS_KEY, withAdultMark } from "../../rules/adultMark";
 import { FloorMigration } from "./floorMigration";
 import { MovedNotice, type MovedNoticeEntry } from "./movedNotice";
 import {
@@ -405,6 +406,39 @@ function backToBack(channel: LineupChannel): LineupChannel {
   return createLineupChannel({ ...channel, source: fixed });
 }
 
+// The rules a starter keeps as a custom channel when its recipe leaves the catalog. After Hours stays adult (#984).
+function customRulesOf(
+  source: ChannelSourceStarter,
+  nowMs: bigint,
+): ChannelRules {
+  const rules = rulesFor(source, nowMs);
+  return source.recipeKey === AFTER_HOURS_KEY
+    ? withAdultMark(rules, true)
+    : rules;
+}
+
+// A retired recipe's channel as a custom one, keeping the rules of today, so a change waiting for its boundary is not applied to
+// a channel that is frozen. It has no shelf reason. One the viewer never touched is not kept on: it leaves at the boundary (a
+// playing show is never cut, #562), keeps its number (retired), and the viewer can switch it on from the shelf.
+function retiredToCustom(
+  channel: LineupChannel,
+  source: ChannelSourceStarter,
+  p: Planning,
+): LineupChannel {
+  const unseen =
+    channel.state === "on" &&
+    !source.edited &&
+    channel.viewerChoice === "none" &&
+    p.catalog.retiredKeys.has(source.recipeKey);
+  return copyLineupChannel(channel, {
+    source: customSource(customRulesOf(source, p.nowMs)),
+    // A custom channel cannot hold the added mark (`canHoldAddedMark`).
+    viewerChoice: minViewerChoice(channel.viewerChoice, "touched"),
+    leavesAtMs: unseen ? (channel.leavesAtMs ?? p.boundaryMs) : null,
+    shelfReason: null,
+  });
+}
+
 // Catalog updates and the hint pass of every synced call. Edited, custom and unusable channels are never touched. Only
 // a keeper (see `previousKeepers`: the protected starters that hold previous rules come first) keeps previous rules, so
 // a protected starter's rules for today never change in the middle of a day.
@@ -419,18 +453,7 @@ function refreshedChannel(
     case "starter": {
       const recipe = p.recipe(source.recipeKey);
       if (recipe === null) {
-        if (newer) {
-          // A custom channel has no day to leave on and no shelf reason. It keeps the rules of today, so a change
-          // still waiting for its boundary is not applied to a channel that is frozen.
-          return copyLineupChannel(channel, {
-            source: customSource(rulesFor(source, p.nowMs)),
-            // A custom channel cannot hold the added mark (`canHoldAddedMark`).
-            viewerChoice: minViewerChoice(channel.viewerChoice, "touched"),
-            leavesAtMs: null,
-            shelfReason: null,
-          });
-        }
-        return channel;
+        return newer ? retiredToCustom(channel, source, p) : channel;
       }
       if (source.edited) return channel;
       if (!(newer || rehinted(channel, recipe, p))) {

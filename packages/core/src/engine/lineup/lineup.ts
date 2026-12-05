@@ -199,7 +199,7 @@ export interface CurationBasis {
  * planner had not picked, and the viewer's channels that add take no planner seat. The `onSinceMs` of a Shelf starter can
  * also mean "when the planner unpicked it" (a pick for the next boundary it took back: the time of the plan, never
  * ahead), as opposed to the time ahead of a viewer's switch-off of one waiting to start. `leavesAtMs` is when an
- * untouched starter the planner dropped goes to the shelf, and `shelfReason` why it is there (starters only). On a
+ * untouched starter the planner dropped goes to the shelf, and `shelfReason` why it is there (starters only). A retired starter kept as a custom channel also has a `leavesAtMs`, when the planner shelves one the viewer never touched (`LineupPlanner`'s retiredToCustom), but never a `shelfReason`; a leftovers channel never leaves. On a
  * `userHidden` starter that was on the air, `leavesAtMs` is an edit marker, not a departure: the boundary the viewer's
  * switch-off took effect at, which tells a switch-on before it to be an undo and which `rolled` clears and lowers an
  * "added" mark at. Build one with `createLineupChannel`, which holds the Kotlin `init` check.
@@ -289,14 +289,13 @@ export function createLineupChannel(input: LineupChannelInput): LineupChannel {
   ) {
     throw new RangeError("chosenByViewer contradicts viewerChoice");
   }
-  if (!(
-    input.source.kind === "starter" ||
-    (leavesAtMs === null && shelfReason === null)
-  )) {
-    throw new RangeError(
-      "Only a starter leaves the lineup or sits on the shelf for a reason",
-    );
+  if (!(input.source.kind === "starter" || shelfReason === null)) {
+    throw new RangeError("Only a starter sits on the shelf for a reason");
   }
+  if (!(input.source.kind !== "leftovers" || leavesAtMs === null)) {
+    throw new RangeError("A leftovers channel cannot leave the lineup");
+  }
+
   return {
     id: input.id,
     defaultNumber: input.defaultNumber,
