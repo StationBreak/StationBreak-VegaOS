@@ -104,17 +104,18 @@ describe("the throwaway server's synthetic seed", () => {
     // The long block's series lines: "A|TV-PG|Comedy|Synthetic Studio 2|1998|sitcom|30".
     const lines = [
       ...script.matchAll(
-        /"([A-H])\|([^|]+)\|([^|]+)\|[^|]+\|(\d+)\|([^|]*)\|(\d+)"/g,
+        /"([A-H])\|([^|]+)\|([^|]+)\|([^|]+)\|(\d+)\|([^|]*)\|(\d+)"/g,
       ),
     ]
-      .filter((m) => m[5] !== "" && m[6] !== undefined)
+      .filter((m) => m[6] !== "" && m[7] !== undefined)
       .map((m) => ({
         letter: m[1],
+        studio: m[4],
         rating: m[2],
         genres: m[3].split(","),
-        year: Number(m[4]),
-        tag: m[5],
-        minutes: Number(m[6]),
+        year: Number(m[5]),
+        tag: m[6],
+        minutes: Number(m[7]),
       }));
     expect(lines).toEqual(LONG_SERIES);
     // The film length: `(80 + (i * 13) % 50) * 60`.
@@ -131,6 +132,13 @@ describe("the throwaway server's synthetic seed", () => {
     ].map((m) => ({ rating: m[1], genres: m[2].split(",") }));
     expect(patterns).toHaveLength(10);
     expect(patterns).toEqual(LONG_FILM_PATTERNS);
+    // The pattern of film `i` is `patterns[i % 10]` in the long block (the default block uses `(i - 1) % 10`, which would
+    // shift every film by one), and a film's studio is `Synthetic Studio (1 + i % 3)`, as the seed here models it (series
+    // studios are read from the lines above).
+    expect(script).toContain(
+      "IFS='|' read -r rating genres <<<\"${patterns[$((i % 10))]}\"",
+    );
+    expect(script).toContain('studio="Synthetic Studio $((1 + i % 3))"');
     // SB_CLUSTER: the series years by letter and the film year formula.
     expect(script).toContain(`cluster_years=(${CLUSTER_YEARS.join(" ")})`);
     expect(script).toContain("year=$((1985 + (i * 7) % 40))");

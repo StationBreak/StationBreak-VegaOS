@@ -66,8 +66,8 @@ export interface PlanOptions {
  *
  * Until a lineup is finalised it is chosen afresh at `standardOffsetMinutes`. The first choice waits for a full
  * collection pass (`collectionsSynced`) unless `withoutCollections`; a snapshot with no items (a library not synced
- * yet) chooses nothing either. Otherwise the first choice finalises however few recipes fill (#1246). A finalised lineup keeps its offset, its numbers and every switched-on
- * or hidden channel's state; see the Kotlin `LineupPlanner.plan` for the whole contract, which this port keeps.
+ * yet) chooses nothing either. Otherwise the first choice finalises however few recipes fill (#1246). A finalised
+ * lineup keeps its offset, its numbers and every switched-on or hidden channel's state; see the Kotlin `LineupPlanner.plan` for the whole contract, which this port keeps.
  * Throws `RangeError` where the Kotlin `require` fails ("The lineup is another account's").
  */
 function plan(
