@@ -25,6 +25,8 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
+import { ChannelMark } from "../marks/ChannelMark";
+import { assignInitials } from "../marks/markInitials";
 import {
   dayTimeText,
   detailsOf,
@@ -122,6 +124,14 @@ export interface GuideProps {
 const ON_NOW_ROOM = 72;
 
 // The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
+// The channel tile (the reference's GuideGrid ChannelTile): the number, then the mark in its 50 by 28 dp box. Sizes are
+// the reference's dp at the density of 2 the guide is laid out for, in design pixels.
+const NUMBER_WIDTH = 44;
+const NUMBER_GAP = 8;
+const MARK_WIDTH = 100;
+const MARK_HEIGHT = 56;
+const MARK_FONT = 24;
+
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
   channels: "Channels",
   settings: "Settings",
@@ -337,6 +347,18 @@ export function Guide(props: GuideProps) {
   );
   const catalog = props.catalog ?? StarterCatalog;
   // Every channel's identity, read once per lineup: the box shows it the moment focus reaches the channel.
+  // Initials for the channels with no mark, unique within a band over the whole guide (the reference's assignInitials).
+  const initials = useMemo(
+    () =>
+      assignInitials(
+        model.rows.map((r) => ({
+          id: r.channelId,
+          number: r.channelNumber,
+          name: r.channelName,
+        })),
+      ),
+    [model],
+  );
   const identities = useMemo(() => {
     const out = new Map<string, ChannelIdentity>();
     for (const day of days) {
@@ -699,6 +721,8 @@ export function Guide(props: GuideProps) {
                   style={[
                     styles.channel,
                     {
+                      flexDirection: "row",
+                      alignItems: "center",
                       width: layout.channelWidth - s(12),
                       height: layout.rowHeight - s(8),
                       borderRadius: s(8),
@@ -713,13 +737,23 @@ export function Guide(props: GuideProps) {
                   <Text
                     numberOfLines={1}
                     style={{
+                      width: s(NUMBER_WIDTH),
+                      textAlign: "right",
+                      marginRight: s(NUMBER_GAP),
                       fontSize: s(34),
                       fontWeight: rowFocused ? "800" : "500",
                       color: channelFocused ? "#101010" : COLOURS.text,
                     }}
                   >
-                    {row.channelNumber} {row.channelName}
+                    {row.channelNumber}
                   </Text>
+                  <ChannelMark
+                    markKey={row.markKey}
+                    initials={initials.get(row.channelId) ?? ""}
+                    box={{ width: s(MARK_WIDTH), height: s(MARK_HEIGHT) }}
+                    fontSize={s(MARK_FONT)}
+                    color={channelFocused ? "#101010" : COLOURS.text}
+                  />
                 </View>
                 <View
                   style={{ width: layout.gridWidth, height: layout.rowHeight }}
