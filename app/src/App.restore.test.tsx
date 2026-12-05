@@ -155,7 +155,15 @@ jest.mock("./live", () => ({
   SyntheticPlaybackSource: class {},
   vegaCapabilities: () => ({}),
 }));
-jest.mock("./channels/ChannelsRoute", () => ({ ChannelsRoute: () => null }));
+const mockChannels: {
+  props: { onDone?: (next: unknown, watch: number | null) => void } | null;
+} = { props: null };
+jest.mock("./channels/ChannelsRoute", () => ({
+  ChannelsRoute: (props: NonNullable<typeof mockChannels.props>) => {
+    mockChannels.props = props;
+    return null;
+  },
+}));
 jest.mock("./report", () => ({
   conditions: () => ({}),
   postFocus: jest.fn(),
@@ -655,7 +663,7 @@ describe("App launch", () => {
         act(() => tree.unmount());
       });
 
-      it('a stored choice that cannot be read (with a device store) does NOT open the picker on defaults: the "couldn\'t read" screen asks again', async () => {
+      it("a stored choice that cannot be read (with a device store) does NOT open the picker on defaults: live TV stays, with a line saying so", async () => {
         const tree = await live();
         mockStore.present = true;
         mockSelection.load.mockResolvedValueOnce("unreadable");
@@ -663,8 +671,9 @@ describe("App launch", () => {
         await open();
         expect(texts(tree)).not.toContain("libraries screen");
         expect(mockLibraries.count).toBe(0);
+        expect(mockLive.props).not.toBeNull();
         expect(texts(tree)).toContain(
-          "Couldn’t read your saved libraries on this TV. Choose Retry to try again.",
+          "Couldn’t read your saved libraries. Try again.",
         );
         expect(mockSelection.save).not.toHaveBeenCalled();
         act(() => tree.unmount());
@@ -709,6 +718,36 @@ describe("App launch", () => {
         await act(async () => {
           mockLive.props?.onChannels?.();
         });
+        mockLibraries.count = 0;
+        await act(async () => answer(CHOSEN));
+        expect(mockLibraries.count).toBe(0);
+        act(() => tree.unmount());
+      });
+
+      it("a read that lands after the live screen was replaced by another lineup's opens nothing (a stale run is never captured)", async () => {
+        const tree = await live();
+        let answer: (c: ReadonlySet<string>) => void = () => undefined;
+        mockSelection.load.mockImplementationOnce(
+          () => new Promise((resolve) => (answer = resolve)),
+        );
+        await act(async () => {
+          mockLive.props?.onLibraries?.();
+        });
+        await act(async () => {
+          mockLive.props?.onChannels?.();
+        });
+        await act(async () => {
+          mockChannels.props?.onDone?.(
+            {
+              counts: { selectionEmpty: false, listedLibraries: 2 },
+              channels: [],
+              source: "server",
+              nowMs: 5n,
+            },
+            null,
+          );
+        });
+        expect(mockLive.props).not.toBeNull();
         mockLibraries.count = 0;
         await act(async () => answer(CHOSEN));
         expect(mockLibraries.count).toBe(0);
@@ -822,6 +861,34 @@ describe("App launch", () => {
           await act(async () => {
             jest.advanceTimersByTime(9000);
           });
+          expect(texts(tree)).not.toContain(CHANGE_FAILED);
+          act(() => tree.unmount());
+        });
+
+        it("the line is gone once live TV is left (Channels), and does not come back with the live screen", async () => {
+          const tree = await changed();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Unavailable", causes: [] },
+            });
+          });
+          expect(texts(tree)).toContain(CHANGE_FAILED);
+          await act(async () => {
+            mockLive.props?.onChannels?.();
+          });
+          await act(async () => {
+            mockChannels.props?.onDone?.(
+              {
+                counts: { selectionEmpty: false, listedLibraries: 2 },
+                channels: [],
+                source: "server",
+                nowMs: 0n,
+              },
+              null,
+            );
+          });
+          expect(mockLive.props).not.toBeNull();
           expect(texts(tree)).not.toContain(CHANGE_FAILED);
           act(() => tree.unmount());
         });

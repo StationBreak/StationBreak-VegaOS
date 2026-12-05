@@ -110,10 +110,12 @@ async function loadFrom(
   });
 }
 
-// The live screen with what it plays, made once per lineup.
+// DRAFT copy for Phil: the line when the stored choice cannot be read as the Libraries row is opened (live TV stays).
+const LIBRARIES_UNREADABLE = "Couldn’t read your saved libraries. Try again.";
 // Fire's own line for a change of libraries that did not go through (the libraries screen's notice at 94c4c413).
 const LIBRARIES_CHANGE_FAILED = "Couldn’t change your libraries. Try again.";
 
+// The live screen with what it plays, made once per lineup.
 const LiveRoute = (props: {
   run: LineupResult;
   media: ServerMedia & ReportServer;
@@ -313,6 +315,11 @@ export const App = () => {
     const id = setTimeout(() => setLiveNotice(null), 8000);
     return () => clearTimeout(id);
   }, [liveNotice]);
+  // The line belongs to live TV: gone with whatever leaves it (Channels, sign-out, an expiry), so it never shows over a later session.
+  const onLive = screen.kind === "channels" && screen.view === "live";
+  useEffect(() => {
+    if (!onLive) setLiveNotice(null);
+  }, [onLive]);
   // One change of libraries being opened at a time (a second Select while the stored choice is read).
   const opening = useRef(false);
   const showNotice = useCallback((text: string | null) => {
@@ -421,7 +428,7 @@ export const App = () => {
     );
 
   // The Settings sheet's Libraries row: reads the stored choice and shows the picker, replacing the live screen. A choice that cannot be read
-  // is never answered with wide defaults (as at launch, `beginWith`): the "couldn't read" screen asks again. No device store keeps nothing, so
+  // is never answered with wide defaults (as at launch, `beginWith`): live TV stays, with a line saying so. No device store keeps nothing, so
   // the picker then starts from the defaults.
   const changeLibraries = (run: LineupResult) => {
     const session = holder.current();
@@ -434,18 +441,19 @@ export const App = () => {
         () => UNREADABLE,
       )
       .then((chosen) => {
-        opening.current = false;
-        // Signed out, or somewhere else, while the choice was being read: nothing to open.
+        // Signed out, or somewhere else (or another lineup), while the choice was being read: nothing to open.
+        const now = screenNow.current;
         if (
           !mounted.current ||
           holder.current() !== session ||
-          screenNow.current.kind !== "channels" ||
-          screenNow.current.view !== "live"
+          now.kind !== "channels" ||
+          now.view !== "live" ||
+          now.run !== run
         ) {
           return;
         }
         if (chosen === UNREADABLE && hasDeviceStore()) {
-          setScreen({ kind: "selectionUnreadable", session });
+          setLiveNotice(LIBRARIES_UNREADABLE);
           return;
         }
         setScreen({
@@ -457,7 +465,8 @@ export const App = () => {
           },
         });
       })
-      .catch(() => {
+      .catch(() => undefined)
+      .finally(() => {
         opening.current = false;
       });
   };
