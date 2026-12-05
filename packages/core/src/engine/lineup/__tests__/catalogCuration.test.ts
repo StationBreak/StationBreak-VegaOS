@@ -107,14 +107,18 @@ describe("Cartoons After Dark (catalog 17)", () => {
     expect(got.has(unrated)).toBe(false);
   });
 
-  it("a kid-rated cartoon that carries the recipe's own tag still comes in (the tag is not a genre entry)", () => {
+  // PG is no adult signal, so only the recipe's own tag route can admit this title (a tag entry is not a genre entry).
+  it("a PG cartoon that carries the recipe's own tag still comes in, and the same cartoon without the tag does not", () => {
     const l = new Library();
     const tagged = l.film({
       genres: ["Animation"],
-      rating: "TV-14",
+      rating: "PG",
       tags: ["adult animation"],
     });
-    expect(aired(recipe("cartoons-after-dark"), l).has(tagged)).toBe(true);
+    const untagged = l.film({ genres: ["Animation"], rating: "PG" });
+    const got = aired(recipe("cartoons-after-dark"), l);
+    expect(got.has(tagged)).toBe(true);
+    expect(got.has(untagged)).toBe(false);
   });
 });
 
@@ -146,5 +150,47 @@ describe("Deep Space Drift and The Cheap Seats (catalog 19)", () => {
     const got = aired(recipe("the-cheap-seats"), l);
     expect(got.has(bare)).toBe(true);
     expect(got.has(plain)).toBe(false);
+  });
+});
+
+describe("Little Spirits (catalog 18)", () => {
+  // The bare Anime genre and tag are no longer sources: a family anime comes in by its tag, its collection or a theme studio, and
+  // the channel stays anime only, PG, Family band.
+  it("airs a PG anime of a theme studio, not a PG film of that studio that is no anime, not a PG-13 anime, and not a plain PG anime", () => {
+    const l = new Library();
+    const ghibliAnime = l.film({
+      genres: ["Anime", "Animation"],
+      rating: "PG",
+      studios: ["GKIDS"],
+    });
+    const notAnime = l.film({
+      genres: ["Drama"],
+      rating: "PG",
+      studios: ["GKIDS"],
+    });
+    const teenAnime = l.film({
+      genres: ["Anime", "Animation"],
+      rating: "PG-13",
+      studios: ["GKIDS"],
+    });
+    const plainAnime = l.film({
+      genres: ["Anime", "Animation"],
+      rating: "PG",
+    });
+    const tagged = l.film({
+      genres: ["Anime", "Animation"],
+      rating: "PG",
+      tags: ["family anime"],
+    });
+    const got = aired(recipe("little-spirits"), l);
+    for (const [name, id, expected] of [
+      ["ghibliAnime", ghibliAnime, true],
+      ["notAnime", notAnime, false],
+      ["teenAnime", teenAnime, false],
+      ["plainAnime", plainAnime, false],
+      ["tagged", tagged, true],
+    ] as const) {
+      expect({ name, in: got.has(id) }).toEqual({ name, in: expected });
+    }
   });
 });
