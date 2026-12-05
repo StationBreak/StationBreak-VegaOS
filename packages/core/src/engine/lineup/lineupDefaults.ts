@@ -30,8 +30,6 @@ export const LineupDefaults = {
   PLANNER_PICKS: 48,
   /** The most previous-rules copies kept for the protected and switched-on starters (the bound of the lineup file). */
   KEEPER_COPIES: 60,
-  /** Fewer qualifying recipes than this and the first choice is not finalised yet. */
-  FINALISE_THRESHOLD: 5,
   /** The broadcast day starts at this wall-clock time. */
   DAY_START: "06:00",
   /** Numbers kept for the user's own channels: spec 12's reserved band, where a new custom channel is numbered. */

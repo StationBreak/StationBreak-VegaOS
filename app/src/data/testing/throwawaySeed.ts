@@ -22,9 +22,10 @@ const id = (n: number): CanonicalId =>
   canonicalId(n.toString(16).padStart(32, "0"));
 const ADDED = BigInt(Date.UTC(2020, 0, 1));
 
-/** The long profile's series, as the script lists them: letter, rating, genres, year, tag, minutes. */
+/** The long profile's series, as the script lists them: letter, studio, rating, genres, year, tag, minutes. */
 export const LONG_SERIES: readonly {
   letter: string;
+  studio: string;
   rating: string;
   genres: readonly string[];
   year: number;
@@ -33,6 +34,7 @@ export const LONG_SERIES: readonly {
 }[] = [
   {
     letter: "A",
+    studio: "Synthetic Studio 2",
     rating: "TV-PG",
     genres: ["Comedy"],
     year: 1998,
@@ -41,6 +43,7 @@ export const LONG_SERIES: readonly {
   },
   {
     letter: "B",
+    studio: "Synthetic Studio 3",
     rating: "TV-14",
     genres: ["Drama"],
     year: 2012,
@@ -49,6 +52,7 @@ export const LONG_SERIES: readonly {
   },
   {
     letter: "C",
+    studio: "Synthetic Studio 1",
     rating: "TV-14",
     genres: ["Crime", "Mystery"],
     year: 1987,
@@ -57,6 +61,7 @@ export const LONG_SERIES: readonly {
   },
   {
     letter: "D",
+    studio: "Synthetic Studio 2",
     rating: "TV-Y7",
     genres: ["Animation", "Comedy"],
     year: 2004,
@@ -65,6 +70,7 @@ export const LONG_SERIES: readonly {
   },
   {
     letter: "E",
+    studio: "Synthetic Studio 3",
     rating: "TV-PG",
     genres: ["Reality"],
     year: 2016,
@@ -73,6 +79,7 @@ export const LONG_SERIES: readonly {
   },
   {
     letter: "F",
+    studio: "Synthetic Studio 1",
     rating: "TV-G",
     genres: ["Documentary"],
     year: 2021,
@@ -81,6 +88,7 @@ export const LONG_SERIES: readonly {
   },
   {
     letter: "G",
+    studio: "Synthetic Studio 2",
     rating: "TV-14",
     genres: ["Science Fiction"],
     year: 1993,
@@ -89,6 +97,7 @@ export const LONG_SERIES: readonly {
   },
   {
     letter: "H",
+    studio: "Synthetic Studio 3",
     rating: "TV-PG",
     genres: ["Comedy", "Talk"],
     year: 1975,
@@ -142,6 +151,26 @@ export const CLUSTER_YEARS: readonly number[] = [
 /** The long profile's film runtime in minutes, by number: `(80 + (i * 13) % 50)`, as the script writes it. */
 export const longFilmMinutes = (i: number): number => 80 + ((i * 13) % 50);
 
+/**
+ * The long profile's film patterns, rating and genres by number mod 10, as the script's `patterns` array (`seed-media.sh`, `SB_LONG=1`).
+ * The short profile keeps the earlier test mix (PG-13 or R, Comedy or Drama): only its runtime matters to the planner.
+ */
+export const LONG_FILM_PATTERNS: readonly {
+  rating: string;
+  genres: readonly string[];
+}[] = [
+  { rating: "PG-13", genres: ["Comedy"] },
+  { rating: "R", genres: ["Drama"] },
+  { rating: "PG-13", genres: ["Action"] },
+  { rating: "PG-13", genres: ["Science Fiction"] },
+  { rating: "R", genres: ["Thriller"] },
+  { rating: "PG-13", genres: ["Comedy", "Romance"] },
+  { rating: "G", genres: ["Family", "Kids"] },
+  { rating: "G", genres: ["Family", "Animation", "Kids"] },
+  { rating: "G", genres: ["Family", "Animation", "Kids"] },
+  { rating: "G", genres: ["Fantasy", "Family", "Kids"] },
+];
+
 /** The library items of the seed, in the engine's input form. */
 export function throwawaySeed(profile: SeedProfile): SnapshotInput {
   const long = profile !== "short";
@@ -167,7 +196,7 @@ export function throwawaySeed(profile: SeedProfile): SnapshotInput {
       officialRating: s.rating,
       genres: [...s.genres],
       tags: long ? [(s as (typeof LONG_SERIES)[number]).tag] : [],
-      studios: [],
+      studios: long ? [(s as (typeof LONG_SERIES)[number]).studio] : [],
       providerIds: new Map(),
     } as SeriesInfo);
     for (let season = 1; season <= seasons; season++) {
@@ -192,7 +221,7 @@ export function throwawaySeed(profile: SeedProfile): SnapshotInput {
           seasonId: id(0x2000 + season),
           seasonNumber: season,
           episodeNumber: ep,
-          studios: [],
+          studios: long ? [(s as (typeof LONG_SERIES)[number]).studio] : [],
           providerIds: new Map(),
         } as MediaItem);
       }
@@ -213,14 +242,22 @@ export function throwawaySeed(profile: SeedProfile): SnapshotInput {
       dateCreated: ADDED,
       premiereDate: `${year}-06-01`,
       productionYear: year,
-      officialRating: i % 2 === 0 ? "PG-13" : "R",
-      genres: i % 3 === 0 ? ["Comedy"] : ["Drama"],
+      officialRating: long
+        ? LONG_FILM_PATTERNS[i % 10].rating
+        : i % 2 === 0
+          ? "PG-13"
+          : "R",
+      genres: long
+        ? [...LONG_FILM_PATTERNS[i % 10].genres]
+        : i % 3 === 0
+          ? ["Comedy"]
+          : ["Drama"],
       tags: [],
       seriesId: null,
       seasonId: null,
       seasonNumber: null,
       episodeNumber: null,
-      studios: [],
+      studios: long ? [`Synthetic Studio ${1 + (i % 3)}`] : [],
       providerIds: new Map(),
     } as MediaItem);
   }

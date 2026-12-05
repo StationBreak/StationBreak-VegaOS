@@ -47,9 +47,10 @@ The image is never pulled unless you set `SB_PULL=1`. On a machine without the i
 
 ## Seeding for a lineup (so the app builds channels)
 
-The app builds a channel only from a pool holding 12 hours of airable runtime (the Fire's rule, `LineupDefaults.MIN_AIRABLE_RUNTIME_MS`). The
-default seed (clips of 2 to 6 minutes, about 6 hours in all) never reaches it, and `SB_LONG=1` alone is long enough but spreads the years over
-1955-2024 and 1975-2021, so no decade pool does either: both give an empty guide ("No channels on the air yet"). To get a lineup:
+The app builds a themed channel only from a pool holding 12 hours of airable runtime (the Fire's rule, `LineupDefaults.MIN_AIRABLE_RUNTIME_MS`).
+The first choice finalises however few themed channels fill (Fire #1246), so the four Odds & Ends channels air from any seed. The default seed
+(clips of 2 to 6 minutes, about 6 hours in all) fills no themed channel, and `SB_LONG=1` alone spreads the years over 1955-2024 and 1975-2021,
+so only two fill. For a fuller lineup:
 
 ```sh
 ./up.sh
@@ -58,7 +59,7 @@ SB_LONG=1 SB_CLUSTER=1 ./seed-media.sh   # add SB_SILENT=1 for the virtual devic
 ```
 
 `seed-media.sh` prints the seed's total runtime and says so when it is under 12 hours. `app/src/data/throwawaySeed.test.ts` plans these shapes
-headlessly (default: no channels; `SB_LONG=1`: none; `SB_LONG=1 SB_CLUSTER=1`: at least 3) and reads the script, so the two cannot drift apart.
+headlessly (default: the four Odds & Ends only; `SB_LONG=1`: two themed channels; `SB_LONG=1 SB_CLUSTER=1`: three) and reads the script, so the two cannot drift apart.
 
 ## Virtual device: silent media
 

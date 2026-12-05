@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { type RuleSnapshot } from "../../../model/types";
 import { SERVER, USER } from "../../../testing/catalogFixtures";
-import { nextDayStart } from "../../../testing/plannerFixtures";
+import { nextDayStart, onKeys } from "../../../testing/plannerFixtures";
 import {
   NAMES,
   PLANNER_CASES,
@@ -11,14 +11,18 @@ import {
 import { stableHash } from "../../../testing/stableHash";
 import { syntheticSnapshot } from "../../../testing/syntheticSnapshot";
 import { StepsCancelled, type StepOptions } from "../../stepping";
+import type { Lineup } from "../lineup";
 import { LineupPlanner } from "../lineupPlanner";
+import { Planning } from "../planning";
 import { StarterCatalog } from "../starterCatalog";
 
 // The planner's first choice is written once as steps (a pause between the recipes' pools, the lanes of the selection in
 // chunks); `plan` drives them to the end, `planAsync` paces them. The lineups must be what the planner gave before it was
 // made steppable: FROZEN holds the hashes of the plans of PLANNER_CASES made by main at commit 8dc5fbe (sync API, scratch run
-// on that commit), and neither the sync plan nor the paced one may differ. stableHash writes bigints, Maps and Sets out and
-// keeps the order of arrays, Map entries and object keys; it does not see functions or undefined fields (the lineup has none).
+// on that commit; the two small-library cases were re-frozen when the finalise threshold went, #1246), and neither the
+// sync plan nor the paced one may differ. stableHash writes bigints, Maps and Sets out and
+// keeps the order of arrays, Map entries and object keys; it does not see functions or undefined fields (the lineup has
+// none).
 
 const FROZEN: Record<string, string> = {
   "first plan, 600 items": "7aac06bfa1b6d9eb:154704",
@@ -28,9 +32,9 @@ const FROZEN: Record<string, string> = {
     "aff079718e873a22:154696",
   "collections not synced and waited for: nothing on yet (unfinalised early return)":
     "fd0602b524550a94:235",
-  "a library too small to finalise": "fd0602b524550a94:235",
-  "an unfinalised lineup planned again against a big library (the first choice again)":
-    "fd84ac8ce0b4106c:154696",
+  "a small library (it finalises too, #1246)": "46a9ed469820f2fb:154810",
+  "a small library planned again against a big library (a refresh of the finalised lineup)":
+    "6a16c35f81d111b3:154904",
   "a refresh that changes the lineup (a smaller library, 60 days on)":
     "1f921e4072e40679:155633",
 };
@@ -59,6 +63,9 @@ const planPaced =
       stepOptions,
       options,
     );
+
+const keyOf = (c: Lineup["channels"][number]): string =>
+  c.source.kind === "starter" ? c.source.recipeKey : "";
 
 describe("the planner gives what it gave before it was made steppable", () => {
   it.each(PLANNER_CASES.map((c) => [c.name, c] as const))(
@@ -218,5 +225,65 @@ describe("planAsync", () => {
       // The work after the last pause (the starters, the numbering, the leftovers) reads no item.
       expect(tail()).toBe(0);
     });
+  });
+
+  // The two small-library hashes were REGENERATED when the finalise threshold went (#1246): the old "a library too small to
+  // finalise" hash was the empty lineup's. These say what the new ones mean, so the re-freeze can be checked by reading.
+  const SMALL = "a small library (it finalises too, #1246)";
+  const REFRESHED =
+    "a small library planned again against a big library (a refresh of the finalised lineup)";
+  const caseOf = (name: string) => {
+    const found = PLANNER_CASES.find((c) => c.name === name);
+    if (found === undefined) throw new Error(name);
+    return found;
+  };
+  const planningOf = (snap: RuleSnapshot, nowMs: bigint) =>
+    new Planning({
+      serverId: SERVER,
+      offset: 0,
+      snapshot: snap,
+      collections: NAMES,
+      catalog: StarterCatalog,
+      nowMs,
+      boundaryMs: nextDayStart(nowMs),
+    });
+  const fillingStarters = (snap: RuleSnapshot, nowMs: bigint): Set<string> => {
+    const planning = planningOf(snap, nowMs);
+    const candidates = StarterCatalog.recipes
+      .filter((r) => !r.optIn)
+      .map((r) => [r, planning.resolve(r)] as const);
+    return new Set(planning.ranked(candidates).map((r) => r.key));
+  };
+
+  it("the small-library case finalises: the on-channels are the leftovers plus the one starter that qualifies", async () => {
+    const lineup = await caseOf(SMALL).run(planSync);
+    expect(lineup.finalised).toBe(true);
+    const leftovers = StarterCatalog.leftovers.map((l) => l.key);
+    const fills = fillingStarters(syntheticSnapshot(40), 1n);
+    // The first choice is the curation's selection, which is stricter than runtime alone (starport fills 12 hours but is
+    // left off): so the on-starters are a subset of the filling ones, and here exactly one.
+    const starters = [...onKeys(lineup)].filter((k) => !leftovers.includes(k));
+    expect(starters).toEqual(["rabbit-ears"]);
+    expect(starters.every((k) => fills.has(k))).toBe(true);
+    expect(onKeys(lineup)).toEqual(new Set([...leftovers, ...starters]));
+    expect(leftovers.every((k) => onKeys(lineup).has(k))).toBe(true);
+  });
+
+  it("the refresh case: the big library switches the starters that now fill on, from the boundary", async () => {
+    const small = await caseOf(SMALL).run(planSync);
+    const refreshed = await caseOf(REFRESHED).run(planSync);
+    expect(refreshed.finalised).toBe(true);
+    const before = onKeys(small);
+    const boundary = nextDayStart(2n);
+    const fresh = refreshed.channels.filter(
+      (c) =>
+        c.state === "on" &&
+        c.source.kind === "starter" &&
+        !before.has(keyOf(c)),
+    );
+    expect(fresh.length).toBeGreaterThan(0);
+    for (const c of fresh) expect(c.onSinceMs).toBe(boundary);
+    // What aired already keeps its place.
+    for (const k of before) expect(onKeys(refreshed).has(k)).toBe(true);
   });
 });

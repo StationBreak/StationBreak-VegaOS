@@ -31,9 +31,10 @@ SB_LONG="${SB_LONG:-0}"
 [[ "${SB_LONG}" == 0 || "${SB_LONG}" == 1 ]] || die "SB_LONG must be 0 or 1"
 export SB_LONG
 
-# SB_CLUSTER=1 (with SB_LONG=1): the same items with their years clustered (series 2014-2022, films 1985-2024). The planner builds a channel only
-# from a pool holding 12 hours of airable runtime (the Fire's rule, `LineupDefaults.MIN_AIRABLE_RUNTIME_MS`); spread over 1955-2024 and 1975-2021
-# the long seed's decade pools each fall short of it and the app builds NO channel ("No channels on the air yet"), clustered they do not.
+# SB_CLUSTER=1 (with SB_LONG=1): the same items with their years clustered (series 2014-2022, films 1985-2024). The planner builds a themed
+# channel only from a pool holding 12 hours of airable runtime (the Fire's rule, `LineupDefaults.MIN_AIRABLE_RUNTIME_MS`); spread over 1955-2024
+# and 1975-2021 the long seed's decade pools fall short of it, so only two themed channels fill; clustered, three do (and the first choice
+# finalises however few fill, Fire #1246, so the Odds & Ends channels air in every case).
 SB_CLUSTER="${SB_CLUSTER:-0}"
 [[ "${SB_CLUSTER}" == 0 || "${SB_CLUSTER}" == 1 ]] || die "SB_CLUSTER must be 0 or 1"
 [[ "${SB_CLUSTER}" == 0 || "${SB_LONG}" == 1 ]] || die "SB_CLUSTER=1 needs SB_LONG=1"
@@ -285,7 +286,7 @@ find "${media}" -name '*.part.mp4' -delete
 # How much airable runtime this seed holds, against the planner's 12-hour floor per channel pool (see SB_CLUSTER above).
 awk -F '\t' -v long="${SB_LONG}" '{ s += (long == 1 && $4 > $3) ? $4 : $3 } END {
   printf "seed runtime: %.1f hours\n", s / 3600
-  if (s < 43200) print "note: under 12 hours: the app will build no channels from this seed; use SB_LONG=1 SB_CLUSTER=1"
+  if (s < 43200) print "note: under 12 hours: no themed channel can fill from this seed (only the Odds & Ends); use SB_LONG=1 SB_CLUSTER=1"
 }' "${jobs_file}"
 clips="$(find "${media}" -name '*.mp4' | wc -l)"
 echo "clips: ${clips} ($(du -sh "${media}" | cut -f1) total)"
