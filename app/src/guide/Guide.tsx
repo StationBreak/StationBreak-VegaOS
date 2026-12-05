@@ -642,49 +642,52 @@ export function Guide(props: GuideProps) {
             </Text>
           ) : (
             <>
-              <Text
-                numberOfLines={2}
-                style={{
-                  fontSize: s(56),
-                  fontWeight: "800",
-                  color: COLOURS.text,
-                }}
-              >
-                {details.title}
-              </Text>
-              {details.episode !== null && (
+              {/* What yields when the panel is short (Fire's GuidePanel: the title is one line, and the lines below it are dropped from the
+                  bottom): this body shrinks and clips, and the hint line under it never does. Vega has no overview to give way first. */}
+              <View style={styles.detailsBody}>
                 <Text
                   numberOfLines={1}
-                  style={{ fontSize: s(36), color: COLOURS.text }}
+                  style={{
+                    fontSize: s(56),
+                    fontWeight: "800",
+                    color: COLOURS.text,
+                  }}
                 >
-                  {details.episode}
+                  {details.title}
                 </Text>
-              )}
+                {details.episode !== null && (
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontSize: s(36), color: COLOURS.text }}
+                  >
+                    {details.episode}
+                  </Text>
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: s(36),
+                    color: COLOURS.dim,
+                    marginTop: s(12),
+                  }}
+                >
+                  {details.channel}
+                </Text>
+                <Text style={{ fontSize: s(36), color: COLOURS.text }}>
+                  {details.line}
+                </Text>
+                {details.meta !== null && (
+                  <Text style={{ fontSize: s(32), color: COLOURS.dim }}>
+                    {details.meta}
+                  </Text>
+                )}
+              </View>
               <Text
                 numberOfLines={1}
-                style={{
-                  fontSize: s(36),
-                  color: COLOURS.dim,
-                  marginTop: s(12),
-                }}
-              >
-                {details.channel}
-              </Text>
-              <Text style={{ fontSize: s(36), color: COLOURS.text }}>
-                {details.line}
-              </Text>
-              {details.meta !== null && (
-                <Text style={{ fontSize: s(32), color: COLOURS.dim }}>
-                  {details.meta}
-                </Text>
-              )}
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: s(30),
-                  color: COLOURS.dim,
-                  marginTop: s(16),
-                }}
+                style={[
+                  styles.detailsHint,
+                  { fontSize: s(30), color: COLOURS.dim, marginTop: s(16) },
+                ]}
               >
                 {(backLabels && state.menu !== null) ||
                 state.infoOpen ||
@@ -848,6 +851,9 @@ const styles = StyleSheet.create({
   // The details row may shrink (and clip its last pixels) rather than push the grid off the screen if a long title and a Safe margin leave too little room.
   top: { flexDirection: "row", flexShrink: 1, overflow: "hidden" },
   details: { backgroundColor: COLOURS.panel },
+  detailsBody: { flexShrink: 1, overflow: "hidden" },
+  // The hint under the body never shrinks.
+  detailsHint: { flexShrink: 0 },
   grid: { backgroundColor: COLOURS.scrim },
   header: { flexDirection: "row" },
   menuRow: { flexDirection: "row" },

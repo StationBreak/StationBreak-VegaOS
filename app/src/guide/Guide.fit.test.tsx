@@ -89,4 +89,51 @@ describe("the guide's margins follow the screen fit", () => {
       act(() => tree.unmount());
     }
   });
+
+  it("the details panel yields from the bottom and never loses its hint line: one-line title, a shrinking body above the hint, and a hint that does not shrink", async () => {
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(
+        withFit(
+          <Guide
+            days={RUN.days}
+            nowMs={NOW}
+            describe={() => null}
+            onTune={jest.fn()}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    const s = scaleFor(TEST_WINDOW.width);
+    const textOf = (n: { props: { children?: unknown } }) =>
+      [n.props.children].flat(Infinity).join("");
+    const texts = tree.root.findAll((n) => (n.type as unknown) === "Text");
+    const hint = texts.find((t) => /^(OK|Back)\b/.test(textOf(t)));
+    expect(hint).toBeDefined();
+    expect(flatStyle(hint?.props.style).flexShrink).toBe(0);
+    // The body that shrinks and clips is a View of its own; the hint is not inside it, the title and the lines of the programme are.
+    const body = tree.root.find((n) => {
+      const st = flatStyle(n.props.style);
+      return (
+        (n.type as unknown) === "View" &&
+        st.flexShrink === 1 &&
+        st.overflow === "hidden" &&
+        st.flexDirection === undefined
+      );
+    });
+    const inBody = body
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map(textOf);
+    expect(inBody.some((t) => /^(OK|Back)\b/.test(t))).toBe(false);
+    const title = body.find(
+      (n) =>
+        (n.type as unknown) === "Text" &&
+        flatStyle(n.props.style).fontSize === s(56),
+    );
+    expect(title.props.numberOfLines).toBe(1);
+    expect(inBody.length).toBeGreaterThanOrEqual(3);
+    act(() => tree.unmount());
+  });
 });
