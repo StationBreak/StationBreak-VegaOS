@@ -107,7 +107,8 @@ jest.mock("../guide/Guide", () => ({
 // The sign-out question is stood in for, with its props kept: the viewer's answer is a call to them.
 let mockQuestionProps: {
   onStay: () => void;
-  onSignOut: () => boolean;
+  onSignOut: () => "started" | "none" | "threw";
+  serverName?: string | null;
   keys: { current: ((eventType: string) => void) | null };
 } | null = null;
 jest.mock("./SignOutQuestion", () => ({
@@ -4752,6 +4753,18 @@ describe("LiveScreen", () => {
         expect(mockSheetKeys).toEqual(["select"]);
       });
 
+      it("the doors' arming timer does not outlive the screen", async () => {
+        await mountAndOpenGuide(jest.fn());
+        const before = jest.getTimerCount();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        expect(jest.getTimerCount()).toBeGreaterThan(before);
+        act(() => mounted?.unmount());
+        mounted = null;
+        expect(jest.getTimerCount()).toBeLessThanOrEqual(before);
+      });
+
       it("a guide that goes away takes the sheet with it, and the next guide opens without it", async () => {
         await mountAndOpenGuide(jest.fn());
         act(() => {
@@ -4800,16 +4813,53 @@ describe("LiveScreen", () => {
       act(() => {
         mockGuideProps?.onMenu("signOut");
       });
-      let first = false;
-      let second = true;
+      let first: string = "";
+      let second: string = "";
       act(() => {
-        first = mockQuestionProps?.onSignOut() ?? false;
+        first = mockQuestionProps?.onSignOut() ?? "";
       });
       act(() => {
-        second = mockQuestionProps?.onSignOut() ?? true;
+        second = mockQuestionProps?.onSignOut() ?? "";
       });
-      expect(first).toBe(true);
-      expect(second).toBe(false);
+      expect(first).toBe("started");
+      expect(second).toBe("none");
+    });
+
+    it("a sign-out whose first step throws says it threw (so the question can say something went wrong), and can be asked again", async () => {
+      await mountAndOpenGuide(jest.fn());
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      controller().stop.mockImplementationOnce(() => {
+        throw new Error("synthetic");
+      });
+      let first: string = "";
+      let second: string = "";
+      act(() => {
+        first = mockQuestionProps?.onSignOut() ?? "";
+      });
+      expect(first).toBe("threw");
+      act(() => {
+        second = mockQuestionProps?.onSignOut() ?? "";
+      });
+      expect(second).toBe("started");
+    });
+
+    it("the question is given the server's name the screen was given, and none when it had none", async () => {
+      const { source, pending } = fakePlayback();
+      mountedProps = {
+        ...signOutProps(source, jest.fn()),
+        serverName: "Synthetic Home",
+      };
+      act(() => {
+        mounted = create(<LiveScreen {...mountedProps} />);
+      });
+      await act(async () => pending[0].answer(TARGET));
+      openGuide();
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      expect(mockQuestionProps?.serverName).toBe("Synthetic Home");
     });
 
     it("Stay signed in closes the question and gives the guide its keys back", async () => {

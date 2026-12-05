@@ -140,6 +140,12 @@ const LiveRoute = (props: {
     });
   }, [run, media, holder]);
   const lastChannel = useMemo(() => lastChannelFor(run, holder), [run, holder]);
+  // The signed-in server's name, as the held session has it (the libraries screen shows it too); none for the demo data.
+  const serverName = useMemo(
+    () =>
+      run.source === "server" ? (holder.current()?.server.name ?? null) : null,
+    [run, holder],
+  );
   return (
     <LiveScreen
       run={run}
@@ -148,6 +154,7 @@ const LiveRoute = (props: {
       testStream={run.source === "synthetic" && DEBUG_BUILD}
       onExit={props.onExit}
       onSignOut={props.onSignOut}
+      serverName={serverName}
       onChannels={props.onChannels}
       startChannel={props.startChannel}
       lastChannel={lastChannel}
@@ -249,6 +256,10 @@ const CHOICES_STORE = new ChoicesStore();
 
 /** Where the viewer's audio, subtitle and version choices are kept on this device (#88); read when a stream is described. */
 const TRACK_CHOICES = new DeviceTrackChoiceStore();
+
+// The Fire's `settings_signed_out_not_revoked`, without its "Press Select to go on" (this notice sits on the sign-in screen).
+const SIGN_OUT_NOT_TOLD =
+  "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.";
 
 export const App = () => {
   // The one composition root (composition.ts): the holder, the client and the service, made once.
@@ -487,7 +498,22 @@ export const App = () => {
   const leave = (kind: LineupKind) => {
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
-    if (leavingSignsOut(kind)) service.signOut();
+    if (leavingSignsOut(kind)) {
+      // The sign-out's answer: when the server could not be told (or a leftover could not be read), the sign-in screen says so, as the Fire's
+      // sign-out question does (`settings_signed_out_not_revoked`). Only while no session is held again and the App is still here.
+      service.signOut().then(
+        (result) => {
+          if (
+            result === "incomplete" &&
+            mounted.current &&
+            holder.current() === null
+          ) {
+            setSignInNotice(SIGN_OUT_NOT_TOLD);
+          }
+        },
+        () => undefined,
+      );
+    }
     // After a sign-out the holder's own notice does this; with no session left to clear (an expired token already
     // signed out, demo data) nothing else would.
     loadId.current++;

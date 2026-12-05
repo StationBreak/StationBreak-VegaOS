@@ -13,6 +13,10 @@ import type { RestoreResult } from "./session";
 import { SessionHolder } from "./session/sessionHolder";
 
 const mockHolder = { current: new SessionHolder() };
+// How complete the next sign-out was (the service's answer).
+const mockSignOutResult: { value: "complete" | "incomplete" } = {
+  value: "complete",
+};
 const mockRestore = jest.fn<Promise<RestoreResult>, []>();
 const mockStoredAddress = jest.fn<Promise<string | null>, []>(async () => null);
 const mockService = {
@@ -21,9 +25,9 @@ const mockService = {
   storedAddress: () => mockStoredAddress(),
   reopen: jest.fn(),
   close: jest.fn(),
-  signOut: jest.fn(() => {
+  signOut: jest.fn((): Promise<"complete" | "incomplete"> => {
     mockHolder.current.clear();
-    return Promise.resolve();
+    return Promise.resolve(mockSignOutResult.value);
   }),
   abandonAttempts: jest.fn(),
 };
@@ -198,6 +202,7 @@ describe("App launch", () => {
     mockLibraries.props = {};
     mockStore.present = false;
     mockService.signOut.mockClear();
+    mockSignOutResult.value = "complete";
     mockService.close.mockClear();
     mockLoads.length = 0;
     mockSignInRenders.count = 0;
@@ -550,6 +555,33 @@ describe("App launch", () => {
       expect(mockSignInRenders.props.notice).toBe(
         "The server no longer accepts this sign-in.",
       );
+      act(() => tree.unmount());
+    });
+
+    it("a sign-out the server could not be told of says so on the sign-in screen", async () => {
+      mockSelection.load.mockResolvedValue(null);
+      mockSignOutResult.value = "incomplete";
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLibraries.props.onBack?.();
+      });
+      expect(texts(tree)).toContain("sign-in screen");
+      expect(mockSignInRenders.props.notice).toBe(
+        "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.",
+      );
+      act(() => tree.unmount());
+    });
+
+    it("a complete sign-out says nothing on the sign-in screen", async () => {
+      mockSelection.load.mockResolvedValue(null);
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLibraries.props.onBack?.();
+      });
+      expect(texts(tree)).toContain("sign-in screen");
+      expect(mockSignInRenders.props.notice ?? null).toBeNull();
       act(() => tree.unmount());
     });
 

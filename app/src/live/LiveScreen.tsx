@@ -50,7 +50,7 @@ import {
 } from "./digitEntry";
 import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
 import { SettingsSheet } from "./SettingsSheet";
-import { SignOutQuestion } from "./SignOutQuestion";
+import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
   BANNER_MS,
   BANNER_SERIES_TITLE,
@@ -126,6 +126,8 @@ export interface LiveScreenProps {
   readonly onExit: () => void;
   /** The guide's menu row, Sign out: ends the session and returns to sign-in. The player is released first. */
   readonly onSignOut?: () => void;
+  /** The signed-in server's name (as the libraries screen shows it, never its address), for the sign-out question's "Signed in to" line. */
+  readonly serverName?: string | null;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
   /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
@@ -228,6 +230,7 @@ export function LiveScreen(props: LiveScreenProps) {
     playback,
     onExit,
     onSignOut,
+    serverName,
     onChannels,
     onDebugResults,
     testStream,
@@ -274,11 +277,22 @@ export function LiveScreen(props: LiveScreenProps) {
   const settingsKeys = useRef<((eventType: string) => void) | null>(null);
   const doorArmed = useRef({ question: true, sheet: true });
   const overlayUp = useRef(false);
+  const armTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const armDoor = useCallback((which: "question" | "sheet") => {
     doorArmed.current[which] = false;
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      armTimers.current.delete(timer);
       doorArmed.current[which] = true;
     }, 0);
+    armTimers.current.add(timer);
+  }, []);
+  // The arming timers do not outlive the screen.
+  useEffect(() => {
+    const timers = armTimers.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
   }, []);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [transportLine, setTransportLine] = useState("");
@@ -1522,14 +1536,14 @@ export function LiveScreen(props: LiveScreenProps) {
     // The sign-out question, else the Settings sheet, takes the presses while it is up (the guide is disabled under them, and handleKey
     // leaves the guide's keys alone). THIS is the one listener for them, and one door is chosen per event: which listener the platform calls
     // first can never send one press to both. A door that opened during this same event (its opening press) takes nothing until a later turn.
-    if (event.eventKeyAction !== 1) {
-      if (questionKeys.current !== null) {
-        if (doorArmed.current.question) questionKeys.current(event.eventType);
-      } else if (settingsKeys.current !== null) {
-        if (doorArmed.current.sheet) settingsKeys.current(event.eventType);
-      }
-    }
     try {
+      if (event.eventKeyAction !== 1) {
+        if (questionKeys.current !== null) {
+          if (doorArmed.current.question) questionKeys.current(event.eventType);
+        } else if (settingsKeys.current !== null) {
+          if (doorArmed.current.sheet) settingsKeys.current(event.eventType);
+        }
+      }
       handleKey(event);
     } catch (e) {
       // Debug builds only (LogBox hides it there): a throw from the handler, by class, never its message.
@@ -1884,8 +1898,8 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // Whether a sign-out started: false when there is none to run (no handler, or one already running), or the first step
   // threw (the question then falls back to Stay and the guard is released).
-  const startSignOut = useCallback((): boolean => {
-    if (onSignOut === undefined || signingOut.current) return false;
+  const startSignOut = useCallback((): SignOutStart => {
+    if (onSignOut === undefined || signingOut.current) return "none";
     signingOut.current = true;
     let reports: LiveReporting | null = null;
     try {
@@ -1899,8 +1913,9 @@ export function LiveScreen(props: LiveScreenProps) {
       // Debug builds only: the sign-out's steps, one line each, to show where a hang stops (fixed words).
       trace("signout:step", "dropped");
     } catch {
+      // The first step threw: nothing was signed out, the guard is released, and the question says something went wrong and asks again.
       signingOut.current = false;
-      return false;
+      return "threw";
     }
     void (async () => {
       try {
@@ -1920,7 +1935,7 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       }
     })();
-    return true;
+    return "started";
   }, [onSignOut, playback, dropTune]);
 
   // Sign out asked for, from the menu (`GUIDE_SETTINGS_MENU` off) or the Settings sheet's Account row: the same question either way.
@@ -2054,6 +2069,7 @@ export function LiveScreen(props: LiveScreenProps) {
           {askSignOut && (
             <SignOutQuestion
               keys={questionKeys}
+              serverName={serverName}
               onStay={() => setAskSignOut(false)}
               onSignOut={startSignOut}
             />
