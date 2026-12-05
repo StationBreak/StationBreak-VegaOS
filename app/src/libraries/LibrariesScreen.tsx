@@ -22,6 +22,7 @@ import {
   tooManyTicked,
   type PickerState,
 } from "./libraryPicker";
+import { sameIds } from "./librarySelection";
 
 // The library picker (the Fire app's `LibrariesScreen`, `LibrariesViewModel`): the server's libraries as a checklist, every one
 // ticked except home videos, Continue stores the choice. Behaviour and structure only: the words are Fire's
@@ -141,6 +142,11 @@ export const LibrariesScreen = ({
     const now = stateRef.current;
     if (!canFinish(now)) return;
     const ids = now.selected;
+    // The stored choice, unchanged (changing libraries after setup): nothing to write, so a failing store cannot hold Continue back.
+    if (initial != null && sameIds(initial, ids)) {
+      onFinished(ids);
+      return;
+    }
     dispatch({ kind: "Done" });
     save(ids).then(
       (stored) => {

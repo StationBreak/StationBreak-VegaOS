@@ -44,6 +44,10 @@ export function chosenLibraries(
 /** What `load` says when the store itself failed (as opposed to nothing, or something else, being stored). */
 export const UNREADABLE = "unreadable";
 
+/** The same libraries, whatever the order. */
+export const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+  a.size === b.size && [...a].every((id) => b.has(id));
+
 export class LibrarySelectionSetting {
   constructor(private readonly kv: KeyValueStore) {}
 

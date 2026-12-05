@@ -20,7 +20,7 @@ import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices } from "./composition";
 import { SignInScreen } from "./signin";
-import { LibrariesScreen, UNREADABLE } from "./libraries";
+import { LibrariesScreen, UNREADABLE, sameIds } from "./libraries";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
@@ -111,8 +111,8 @@ async function loadFrom(
 }
 
 // The live screen with what it plays, made once per lineup.
-const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
-  a.size === b.size && [...a].every((id) => b.has(id));
+// Fire's own line for a change of libraries that did not go through (the libraries screen's notice at 94c4c413).
+const LIBRARIES_CHANGE_FAILED = "Couldn’t change your libraries. Try again.";
 
 const LiveRoute = (props: {
   run: LineupResult;
@@ -122,7 +122,7 @@ const LiveRoute = (props: {
   onSessionExpired: () => void;
   onExit: () => void;
   onChannels: () => void;
-  /** The Settings sheet's Libraries row (a server lineup): the library picker over this lineup. Absent for the demo data. */
+  /** The Settings sheet's Libraries row (a server lineup): the library picker, which replaces the live screen. Absent for the demo data. */
   onLibraries?: () => void;
   startChannel: number | null;
   /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). */
@@ -200,8 +200,9 @@ const RESTORING = {
 type Screen =
   | { readonly kind: "signin" }
   // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
-  // `change`: opened from live TV's Settings sheet over the lineup `run`, with the stored choice (null: none readable) to start from;
-  // Back then returns to that lineup and does not sign out.
+  // `change`: opened from live TV's Settings sheet, replacing the live screen (live TV re-tunes on return), with the stored choice (null:
+  // none was stored) to start from. `run` is the lineup that was playing: Back, an unchanged Continue and a rebuild that fails all return to
+  // it, signed in.
   | {
       readonly kind: "libraries";
       readonly session: Session;
@@ -305,6 +306,15 @@ export const App = () => {
   // Which event owns the sign-in notice: moved by every change of it (`showNotice`) and by every server sign-out (`leave`), so a late answer of
   // an older sign-out never lands on a notice, a screen or a server that came after it.
   const noticeId = useRef(0);
+  // A line over live TV: a library change that could not be built (the lineup that was playing is back). Cleared after a few seconds.
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (liveNotice === null) return;
+    const id = setTimeout(() => setLiveNotice(null), 8000);
+    return () => clearTimeout(id);
+  }, [liveNotice]);
+  // One change of libraries being opened at a time (a second Select while the stored choice is read).
+  const opening = useRef(false);
   const showNotice = useCallback((text: string | null) => {
     noticeId.current++;
     setNotice(text);
@@ -410,10 +420,13 @@ export const App = () => {
       () => beginWith(session, UNREADABLE),
     );
 
-  // The Settings sheet's Libraries row: reads the stored choice (one that cannot be read starts from the defaults) and shows the picker.
+  // The Settings sheet's Libraries row: reads the stored choice and shows the picker, replacing the live screen. A choice that cannot be read
+  // is never answered with wide defaults (as at launch, `beginWith`): the "couldn't read" screen asks again. No device store keeps nothing, so
+  // the picker then starts from the defaults.
   const changeLibraries = (run: LineupResult) => {
     const session = holder.current();
-    if (session === null) return;
+    if (session === null || opening.current) return;
+    opening.current = true;
     selection
       .load(session.server.id.value, session.userId.value)
       .then(
@@ -421,7 +434,20 @@ export const App = () => {
         () => UNREADABLE,
       )
       .then((chosen) => {
-        if (!mounted.current || holder.current() !== session) return;
+        opening.current = false;
+        // Signed out, or somewhere else, while the choice was being read: nothing to open.
+        if (
+          !mounted.current ||
+          holder.current() !== session ||
+          screenNow.current.kind !== "channels" ||
+          screenNow.current.view !== "live"
+        ) {
+          return;
+        }
+        if (chosen === UNREADABLE && hasDeviceStore()) {
+          setScreen({ kind: "selectionUnreadable", session });
+          return;
+        }
         setScreen({
           kind: "libraries",
           session,
@@ -430,12 +456,38 @@ export const App = () => {
             stored: typeof chosen === "string" ? null : chosen,
           },
         });
+      })
+      .catch(() => {
+        opening.current = false;
       });
   };
 
-  const load = (source: LineupSource, session?: Session) => {
+  // `restore`: a rebuild after a changed choice (the picker replaced the live screen, and its save has already replaced the stored choice).
+  // One that cannot be built must not cost the viewer live TV: the previous choice is stored again and the lineup that was playing is back,
+  // with a line saying so. A refused session still signs out, as for any load.
+  const load = (
+    source: LineupSource,
+    session?: Session,
+    restore?: {
+      readonly run: LineupResult;
+      readonly stored: ReadonlySet<string> | null;
+    },
+  ) => {
     const mine = ++loadId.current;
     const current = () => mounted.current && loadId.current === mine;
+    const restoreLive = async (): Promise<boolean> => {
+      if (restore === undefined || session === undefined) return false;
+      if (restore.stored !== null) {
+        // A store that fails again leaves the new choice stored: the next launch builds it. Nothing more can be done here.
+        await selection
+          .save(session.server.id.value, session.userId.value, restore.stored)
+          .catch(() => false);
+      }
+      if (!current()) return true;
+      setScreen({ kind: "channels", run: restore.run, view: "live" });
+      setLiveNotice(LIBRARIES_CHANGE_FAILED);
+      return true;
+    };
     setScreen({ kind: "loading", progress: null });
     trace("load:start", source.kind);
     // Let "Loading..." paint first: the engine blocks the JS thread while it runs.
@@ -461,7 +513,7 @@ export const App = () => {
             result.error.kind === "ServerMismatch"
           ) {
             service.signOut();
-          }
+          } else if (await restoreLive()) return;
           setScreen({
             kind: "failed",
             message: errorText(result.error),
@@ -477,6 +529,7 @@ export const App = () => {
             result.value.counts.listedLibraries === 0) &&
           session !== undefined
         ) {
+          if (await restoreLive()) return;
           setScreen({
             kind: "selectionGone",
             session,
@@ -492,7 +545,7 @@ export const App = () => {
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
         trace("load:failed", "thrown");
-        if (current()) {
+        if (current() && !(await restoreLive())) {
           setScreen({
             kind: "failed",
             message: errorText({ kind: "Unknown", causes: [] }),
@@ -653,7 +706,13 @@ export const App = () => {
           // The same choice as the one stored builds nothing: back to the lineup that is playing.
           if (change?.stored != null && sameIds(change.stored, ids)) {
             setScreen({ kind: "channels", run: change.run, view: "live" });
-          } else load(serverSourceFor(held, ids), held);
+          } else {
+            load(
+              serverSourceFor(held, ids),
+              held,
+              change && { run: change.run, stored: change.stored },
+            );
+          }
         }}
         onSessionLost={(error) => {
           // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
@@ -694,25 +753,34 @@ export const App = () => {
   if (screen.kind === "channels" && screen.view === "live") {
     const run = screen.run;
     return (
-      <LiveRoute
-        key={`${String(run.nowMs)}:${screen.startChannel ?? ""}`}
-        onChannels={() => setScreen({ kind: "channels", run, view: "manage" })}
-        onLibraries={
-          run.source === "server" ? () => changeLibraries(run) : undefined
-        }
-        startChannel={screen.startChannel ?? null}
-        run={run}
-        media={media}
-        holder={holder}
-        onSessionExpired={onSessionExpired}
-        onExit={() => BackHandler.exitApp()}
-        onSignOut={() => leave(run.source)}
-        onDebugResults={
-          DEBUG_BUILD
-            ? () => setScreen({ kind: "channels", run, view: "results" })
-            : undefined
-        }
-      />
+      <>
+        <LiveRoute
+          key={`${String(run.nowMs)}:${screen.startChannel ?? ""}`}
+          onChannels={() =>
+            setScreen({ kind: "channels", run, view: "manage" })
+          }
+          onLibraries={
+            run.source === "server" ? () => changeLibraries(run) : undefined
+          }
+          startChannel={screen.startChannel ?? null}
+          run={run}
+          media={media}
+          holder={holder}
+          onSessionExpired={onSessionExpired}
+          onExit={() => BackHandler.exitApp()}
+          onSignOut={() => leave(run.source)}
+          onDebugResults={
+            DEBUG_BUILD
+              ? () => setScreen({ kind: "channels", run, view: "results" })
+              : undefined
+          }
+        />
+        {liveNotice !== null && (
+          <View style={styles.liveNotice} pointerEvents="none">
+            <Text style={styles.text}>{liveNotice}</Text>
+          </View>
+        )}
+      </>
     );
   }
 
@@ -927,6 +995,14 @@ const styles = StyleSheet.create({
   title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
   text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
   error: { color: "#ff8080", fontSize: 24, marginVertical: 16 },
+  liveNotice: {
+    position: "absolute",
+    bottom: 48,
+    left: 48,
+    right: 48,
+    backgroundColor: "rgba(8, 10, 18, 0.9)",
+    paddingHorizontal: 24,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",

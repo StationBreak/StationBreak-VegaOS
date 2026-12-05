@@ -128,7 +128,7 @@ export interface LiveScreenProps {
   readonly onSignOut?: () => void;
   /** The signed-in server's name (as the libraries screen shows it, never its address), for the sign-out question's "Signed in to" line. */
   readonly serverName?: string | null;
-  /** The Settings sheet's Libraries row: leaves live TV for the library picker (a server lineup only; absent, the sheet has no such row). */
+  /** The Settings sheet's Libraries row: opens the library picker, which replaces this screen (live TV re-tunes on return; a server lineup only; absent, the sheet has no such row). */
   readonly onLibraries?: () => void;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
