@@ -31,6 +31,14 @@ SB_LONG="${SB_LONG:-0}"
 [[ "${SB_LONG}" == 0 || "${SB_LONG}" == 1 ]] || die "SB_LONG must be 0 or 1"
 export SB_LONG
 
+# SB_CLUSTER=1 (with SB_LONG=1): the same items with their years clustered (series 2014-2022, films 1985-2024). The planner builds a channel only
+# from a pool holding 12 hours of airable runtime (the Fire's rule, `LineupDefaults.MIN_AIRABLE_RUNTIME_MS`); spread over 1955-2024 and 1975-2021
+# the long seed's decade pools each fall short of it and the app builds NO channel ("No channels on the air yet"), clustered they do not.
+SB_CLUSTER="${SB_CLUSTER:-0}"
+[[ "${SB_CLUSTER}" == 0 || "${SB_CLUSTER}" == 1 ]] || die "SB_CLUSTER must be 0 or 1"
+[[ "${SB_CLUSTER}" == 0 || "${SB_LONG}" == 1 ]] || die "SB_CLUSTER=1 needs SB_LONG=1"
+cluster_years=(2018 2019 2016 2014 2021 2020 2017 2022) # series A to H
+
 media="${SB_THROWAWAY_DIR}/media"
 shows="${media}/shows"
 movies="${media}/movies"
@@ -144,6 +152,10 @@ fi
 
 for entry in "${series[@]}"; do
   IFS='|' read -r letter rating genres studio year tag minutes <<<"${entry}"
+  if [[ "${SB_CLUSTER}" == 1 ]]; then
+    letter_index=$(($(printf '%d' "'${letter}") - 65))
+    year="${cluster_years[${letter_index}]}"
+  fi
   name="Synthetic Show ${letter}"
   sdir="${shows}/${name} (${year})"
   mkdir -p "${sdir}"
@@ -229,6 +241,7 @@ for i in $(seq 1 30); do
     IFS='|' read -r rating genres <<<"${patterns[$((i % 10))]}"
     studio="Synthetic Studio $((1 + i % 3))"
     year=$((1955 + (i * 7) % 70))
+    [[ "${SB_CLUSTER}" == 1 ]] && year=$((1985 + (i * 7) % 40))
   else
     IFS='|' read -r rating genres <<<"${patterns[$(((i - 1) % 10))]}"
     # Three overrides add TV-rated films so the whole US ladder is present.
@@ -269,6 +282,11 @@ echo "encoding ${total} clips with ${SB_JOBS} parallel jobs ..."
 xargs -a "${jobs_file}" -d '\n' -P "${SB_JOBS}" -I{} bash -c 'IFS=$'"'"'\t'"'"' read -r o l d f <<<"$1"; make_clip "$o" "$l" "$d" "$f"' _ {}
 
 find "${media}" -name '*.part.mp4' -delete
+# How much airable runtime this seed holds, against the planner's 12-hour floor per channel pool (see SB_CLUSTER above).
+awk -F '\t' -v long="${SB_LONG}" '{ s += (long == 1 && $4 > $3) ? $4 : $3 } END {
+  printf "seed runtime: %.1f hours\n", s / 3600
+  if (s < 43200) print "note: under 12 hours: the app will build no channels from this seed; use SB_LONG=1 SB_CLUSTER=1"
+}' "${jobs_file}"
 clips="$(find "${media}" -name '*.mp4' | wc -l)"
 echo "clips: ${clips} ($(du -sh "${media}" | cut -f1) total)"
 [[ "${clips}" -eq "${total}" ]] || die "expected ${total} clips, found ${clips}"

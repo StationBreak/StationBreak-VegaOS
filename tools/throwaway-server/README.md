@@ -27,6 +27,7 @@ Needs `docker`, `ffmpeg` (with libx264 and drawtext), `curl`, `jq` and `openssl`
 | `SB_SUBS`                  | `1`                                      | `0` skips the English `.en.srt` subtitle sidecar per clip (made with the clip: a clip seeded before keeps none). |
 | `SB_SEED`, `SB_JOBS`       | `1`, `8`                                 | Seed for durations and tones; parallel ffmpeg jobs.       |
 | `SB_LONG`                 | unset (0)                                | `1` makes realistic lengths (episodes 20-25 min, films 80-100 min) so the engine can fill channels; about 4 GB. |
+| `SB_CLUSTER`              | unset (0)                                | `1` (with `SB_LONG=1`) clusters the years (series 2014-2022, films 1985-2024) so the app builds channels: see "Seeding for a lineup". |
 | `SB_ALLOW_ANY_ADDRESS`     | unset                                    | `1` lets `expose.sh` publish on `0.0.0.0`.                |
 | `SB_ALLOW_OLD_DOCKER`      | unset                                    | `1` lets `up.sh` run on Docker Engine older than 28.      |
 
@@ -43,6 +44,21 @@ directory is recorded in `~/.local/state/sb-throwaway/current` (with a random no
 
 The image is never pulled unless you set `SB_PULL=1`. On a machine without the image, run
 `SB_PULL=1 ./up.sh`. The resolved image id is printed and recorded in `server.env`.
+
+## Seeding for a lineup (so the app builds channels)
+
+The app builds a channel only from a pool holding 12 hours of airable runtime (the Fire's rule, `LineupDefaults.MIN_AIRABLE_RUNTIME_MS`). The
+default seed (clips of 2 to 6 minutes, about 6 hours in all) never reaches it, and `SB_LONG=1` alone is long enough but spreads the years over
+1955-2024 and 1975-2021, so no decade pool does either: both give an empty guide ("No channels on the air yet"). To get a lineup:
+
+```sh
+./up.sh
+SB_LONG=1 SB_CLUSTER=1 ./seed-media.sh   # add SB_SILENT=1 for the virtual device
+./configure.sh
+```
+
+`seed-media.sh` prints the seed's total runtime and says so when it is under 12 hours. `app/src/data/throwawaySeed.test.ts` plans these shapes
+headlessly (default: no channels; `SB_LONG=1`: none; `SB_LONG=1 SB_CLUSTER=1`: at least 3) and reads the script, so the two cannot drift apart.
 
 ## Virtual device: silent media
 
