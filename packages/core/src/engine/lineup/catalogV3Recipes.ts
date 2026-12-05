@@ -48,6 +48,12 @@ function tags(...names: string[]): Source[] {
   return names.map((name) => checked({ kind: "tag", name, extras: NO_EXTRAS }));
 }
 
+function studioSources(...names: string[]): Source[] {
+  return names.map((name) =>
+    checked({ kind: "studio", name, extras: NO_EXTRAS }),
+  );
+}
+
 function years(from: number, to: number): Source[] {
   return [checked({ kind: "yearRange", from, to, extras: NO_EXTRAS })];
 }
@@ -163,6 +169,8 @@ interface RecipeArgs {
   readonly adultSignalOnGenreEntry?: boolean;
   /** Catalog 19 (#1030): titles whose name matches are never a candidate of the channel. Curation data, never in the rules. */
   readonly keepOutTitles?: readonly NameMatcher[];
+  /** More exclusions than the recipe's default (catalog 24): sources that keep a title out, added after the default ones. */
+  readonly alsoOut?: readonly Source[];
   /** No exclusions at all, as a kids recipe has: a young channel outside the Kids band that must keep what it airs. */
   readonly plain?: boolean;
   /** The season the recipe airs in (catalog 12): its pool is empty outside the window. */
@@ -170,9 +178,13 @@ interface RecipeArgs {
 }
 
 function exclusionsOf(a: RecipeArgs): readonly Source[] {
-  if (a.band === "kids" || a.plain === true) return [];
-  if (a.animeOnly === true || a.optIn === true) return KIDS_GENRE_EXCLUSIONS;
-  return [...KIDS_GENRE_EXCLUSIONS, ...ANIME_EXCLUSIONS];
+  const base: readonly Source[] =
+    a.band === "kids" || a.plain === true
+      ? []
+      : a.animeOnly === true || a.optIn === true
+        ? KIDS_GENRE_EXCLUSIONS
+        : [...KIDS_GENRE_EXCLUSIONS, ...ANIME_EXCLUSIONS];
+  return [...base, ...(a.alsoOut ?? [])];
 }
 
 function recipe(a: RecipeArgs): Recipe {
@@ -363,8 +375,8 @@ const kidsBand: readonly Recipe[] = [
     key: "snowglobe",
     name: "Snowglobe",
     says: "Winter holidays for small people, sprinkles included.",
-    sources: tags("Christmas", "holiday", "winter holiday"),
-    rating: "G",
+    sources: tags("Christmas", "winter holiday"),
+    rating: "TV-Y7",
     anchors: collections(exactMatcher("Christmas")),
     season: "christmas",
   }),
@@ -506,6 +518,26 @@ const familyBand: readonly Recipe[] = [
     rating: "PG",
     filters: filters({ kind: "movie" }),
   }),
+  // Catalog 23 (#1018): the animation studio lot. Studios match by exact name or prefix, never by Contains, so a look-alike ("Pixar
+  // Fan Films Ltd") stays out; "Pixar Animation Studios" is the company's own name. No bare Disney needle (live-action Family
+  // films stay on Popcorn and Rainy Day). The PG ceiling and the Horror veto are the Family hold's, as on the neighbours; the
+  // kids-genre and anime exclusions are the recipe default. No per-starter Pro mark (ADR-0023).
+  recipe({
+    band: "family",
+    n: 54,
+    key: "ink-and-paint",
+    name: "Ink & Paint",
+    says: "Big-screen cartoons, colored carefully inside the lines.",
+    sources: studioSources("Pixar"),
+    rating: "PG",
+    anchors: studios(
+      exactMatcher("Pixar"),
+      exactMatcher("Pixar Animation Studios"),
+      prefixMatcher("DreamWorks Animation"),
+      prefixMatcher("Walt Disney Animation"),
+    ),
+    filters: filters({ kind: "movie" }),
+  }),
   recipe({
     band: "family",
     n: 57,
@@ -528,6 +560,21 @@ const familyBand: readonly Recipe[] = [
     sources: genres("Family"),
     rating: "PG",
     filters: filters({ kind: "episode" }),
+  }),
+  // Catalog 31 (#1186): the family-tier Christmas home. Snowglobe (Kids 20) is kids-only and caps at TV-Y7, so a PG Christmas film
+  // (Family tier) has no home there; a Family-band recipe is grown-up, which drops the kids tier, so the two never air the same
+  // title. Plain, as Spooky Sleepover is: a PG title with the Kids genre is Family tier and belongs here, so the kids-genre
+  // exclusion a grown-up recipe carries would turn it away. Not in `EVER_KID_SAFE_KEYS`. The bare `holiday` tag is not a source.
+  recipe({
+    band: "family",
+    n: 63,
+    key: "fireside",
+    name: "Fireside",
+    says: "Family Christmas up to PG: cocoa, wool socks and a movie by the fire.",
+    sources: tags("Christmas", "winter holiday"),
+    plain: true,
+    rating: "PG",
+    season: "christmas",
   }),
 ];
 
@@ -807,7 +854,7 @@ const generalBand: readonly Recipe[] = [
     name: "Always December",
     says: "Holiday cheer from late November to New Year, snow guaranteed.",
     season: "christmas",
-    sources: tags("Christmas", "holiday", "winter holiday"),
+    sources: tags("Christmas", "winter holiday"),
     anchors: collections(
       exactMatcher("Christmas"),
       containsMatcher("Santa Clause"),
@@ -842,6 +889,43 @@ const generalBand: readonly Recipe[] = [
       notGenres: ["Animation"],
     }),
     format: "shortSeries",
+  }),
+  // Catalog 29 (#1025): grown-up nature documentaries. The tags are the source and the `Documentary` genre a filter on top, so a
+  // nature-tagged drama or a kids' nature show (kids genres are excluded by `recipe`) stays out. The General exclusions (kids
+  // genres, anime) come from `recipe`; no rating ceiling, no per-starter Pro mark (ADR-0023). Typical-library-only: a library
+  // without a nature shelf leaves it empty.
+  recipe({
+    band: "general",
+    n: 192,
+    key: "wild-hours",
+    name: "Wild Hours",
+    says: "Lions, glaciers and a narrator with a soothing voice.",
+    sources: tags("nature", "wildlife", "animals", "ocean"),
+    filters: filters({ genres: ["Documentary"] }),
+  }),
+  // Catalog 21 (#1019): TMDb's stock `TV Movie` genre, read by no other starter. Movies only; the General exclusions (kids
+  // genres, anime) come from `recipe`. Like every starter it is switched on by the planner when the library fills it, and
+  // switching one on is Pro (ADR-0023); there is no per-starter Pro mark.
+  recipe({
+    band: "general",
+    n: 194,
+    key: "couch-premiere",
+    name: "Couch Premiere",
+    says: "Made-for-TV movies: tidy plots, tidy budgets, tidy endings.",
+    sources: genres("TV Movie"),
+    filters: filters({ kind: "movie" }),
+  }),
+  // Catalog 26 (#1021): short films, the `Short` genre or the `short film` tag, movies under 40 minutes. The General exclusions
+  // (kids genres, anime) come from `recipe`. Niche bar (a thin lane), no rating ceiling, no per-starter Pro mark (ADR-0023).
+  recipe({
+    band: "general",
+    n: 198,
+    key: "short-stack",
+    name: "Short Stack",
+    says: "Short films, back to back, none long enough for a nap.",
+    sources: [...genres("Short"), ...tags("short film")],
+    filters: filters({ kind: "movie", maxRuntime: 40 }),
+    bar: "niche",
   }),
 ];
 
@@ -1005,12 +1089,11 @@ const dramaBand: readonly Recipe[] = [
     key: "docs-and-dusters",
     name: "Docs & Dusters",
     says: "Documentaries and history, with plenty of archive footage.",
-    sources: [
-      ...genres("Documentary"),
-      ...tags("documentary", "history", "biography"),
-    ],
-    // History alone no longer qualifies: it must come with Documentary (#998).
-    filters: filters({ genres: ["Documentary"] }),
+    // Documentary genre OR the biography tag (catalog 32, #1013). The filters are all-must-pass, so the old Documentary filter
+    // could not let a biography-tagged non-Documentary title through; it is gone, and the History and documentary tags go with
+    // it (History alone still does not qualify, #998: those titles only ever got in through the Documentary genre, which stays a
+    // source).
+    sources: [...genres("Documentary"), ...tags("biography")],
   }),
   recipe({
     band: "drama",
@@ -1092,6 +1175,69 @@ const dramaBand: readonly Recipe[] = [
     name: "Disaster Zone",
     says: "Earthquakes, tornadoes, volcanoes, and an ensemble cast in peril.",
     sources: tags("disaster", "natural disaster"),
+  }),
+  // Catalog 22 (#1020): historical epics. A History documentary stays on Docs & Dusters (notGenres), and the General exclusions
+  // (kids genres, anime) come from `recipe`. No per-starter Pro mark (ADR-0023).
+  recipe({
+    band: "drama",
+    n: 276,
+    key: "banners-and-battlements",
+    name: "Banners & Battlements",
+    says: "Swords, sandals and a cast of thousands.",
+    sources: [
+      ...genres("History"),
+      ...tags(
+        "ancient rome",
+        "roman empire",
+        "ancient greece",
+        "medieval",
+        "knight",
+      ),
+    ],
+    filters: filters({ notGenres: ["Documentary"] }),
+  }),
+  // Catalog 24 (#1017): the crime split of Cold Case. Crime without a Mystery genre and without the detective tags (`alsoOut`,
+  // as exclusions); Cold Case, Dead Drop and Family Business are untouched and one-home scoring sends a title to the more
+  // specific home. The General exclusions (kids genres, anime) come from `recipe`. No rating ceiling and no per-starter Pro mark
+  // (ADR-0023).
+  recipe({
+    band: "drama",
+    n: 210,
+    key: "wrong-side",
+    name: "Wrong Side",
+    says: "Capers, hoods and cop shows that never solve a mystery.",
+    sources: genres("Crime"),
+    filters: filters({ notGenres: ["Mystery"] }),
+    alsoOut: tags("detective", "whodunit", "police procedural"),
+  }),
+  // Catalog 25 (#1022): political drama, tag-only (the lane Front Lines' War & Politics reading leaves open). A Documentary stays
+  // out (notGenres); the General exclusions (kids genres, anime) come from `recipe`. No rating ceiling and no per-starter Pro
+  // mark (ADR-0023).
+  recipe({
+    band: "drama",
+    n: 272,
+    key: "smoke-filled-room",
+    name: "Smoke-Filled Room",
+    says: "Back rooms, ballots and one speech that changes everything.",
+    sources: tags(
+      "politics",
+      "political thriller",
+      "president",
+      "election",
+      "white house",
+    ),
+    filters: filters({ notGenres: ["Documentary"] }),
+  }),
+  // Catalog 27 (#1023): queer stories, tag-only (whole tags, matched case-insensitively). The General exclusions (kids genres,
+  // anime) come from `recipe`; no other filter, no rating ceiling, no per-starter Pro mark (ADR-0023). Typical-library-only: a
+  // library without the tags leaves it empty.
+  recipe({
+    band: "drama",
+    n: 284,
+    key: "out-and-about",
+    name: "Out & About",
+    says: "Queer stories up front, with nobody left in the margins.",
+    sources: tags("lgbt", "gay", "lesbian", "transgender", "bisexual"),
   }),
 ];
 
@@ -1351,6 +1497,18 @@ const genreBand: readonly Recipe[] = [
     says: "Dark comedies for people who laugh at the wrong moments.",
     sources: tags("dark comedy", "black comedy", "gallows humor"),
   }),
+  // Catalog 28 (#1024): indie films, the `Indie` genre or the `independent film` and `sundance` tags, movies only. The General
+  // exclusions (kids genres, anime) come from `recipe`; no rating ceiling, no per-starter Pro mark (ADR-0023).
+  // Typical-library-only: `Indie` is not a TMDB genre, so a thin library leaves it empty.
+  recipe({
+    band: "genre",
+    n: 380,
+    key: "festival-circuit",
+    name: "Festival Circuit",
+    says: "Indie films that did the festival rounds and never quite left.",
+    sources: [...genres("Indie"), ...tags("independent film", "sundance")],
+    filters: filters({ kind: "movie" }),
+  }),
 ];
 
 const worldBand: readonly Recipe[] = [
@@ -1420,15 +1578,14 @@ const worldBand: readonly Recipe[] = [
     name: "Continental Drift",
     says: "World cinema with subtitles; read along and travel.",
     sources: tags("foreign", "world cinema", "subtitled", "international"),
-    // A first list (#999): eight widely scraped non-US studios and networks, as TMDb names them. The rules have no
-    // language field, so studios are the only portable signal. Widen it only with evidence.
+    // A first list (#999): six widely scraped non-US studios and networks, as TMDb names them (Wild Bunch and Constantin Film
+    // dropped at catalog 32, the owner's call). The rules have no language field, so studios are the only portable signal. Widen
+    // it only with evidence.
     themeStudios: [
       containsMatcher("Canal+"),
       containsMatcher("StudioCanal"),
       containsMatcher("Gaumont"),
       containsMatcher("Pathé"),
-      containsMatcher("Wild Bunch"),
-      containsMatcher("Constantin Film"),
       containsMatcher("Rai Cinema"),
       containsMatcher("Toho"),
     ],
@@ -1483,6 +1640,27 @@ const worldBand: readonly Recipe[] = [
     says: "Slice-of-life anime: quiet days, good tea and falling petals.",
     sources: tags("slice of life", "slice-of-life", "iyashikei"),
     animeOnly: true,
+  }),
+  // Catalog 30 (#1026): Nordic crime. The tags and the five networks (as TMDb writes them into Studios) are the sources, the
+  // genres a filter on top, so a Nordic comedy stays out. The short names are Exact so `TV 2` does not take a `TV 2 Australia`;
+  // the Finnish public broadcaster airs several channels, hence the `Yle` prefix. The General exclusions (kids genres, anime) come
+  // from `recipe`; no rating ceiling, no per-starter Pro mark (ADR-0023). Typical-library-only: a library with no Nordic series
+  // leaves it empty.
+  recipe({
+    band: "world",
+    n: 444,
+    key: "fjord-and-fog",
+    name: "Fjord & Fog",
+    says: "Nordic crime: gray skies, long coats, longer silences.",
+    sources: tags("nordic noir", "scandinavia", "denmark", "sweden", "norway"),
+    themeStudios: [
+      exactMatcher("DR1"),
+      exactMatcher("SVT1"),
+      exactMatcher("NRK1"),
+      prefixMatcher("Yle"),
+      exactMatcher("TV 2"),
+    ],
+    filters: filters({ genres: ["Crime", "Mystery", "Thriller", "Drama"] }),
   }),
 ];
 

@@ -111,9 +111,10 @@ describe("Season", () => {
     }
   });
 
-  it("theFourSeasonalRecipesCarryTheirWindows", () => {
+  it("theFiveSeasonalRecipesCarryTheirWindows", () => {
     const season = (key: string) => StarterCatalog.recipe(key)?.season;
     expect(season("snowglobe")).toBe("christmas");
+    expect(season("fireside")).toBe("christmas"); // catalog 31 (#1186)
     expect(season("always-december")).toBe("christmas");
     expect(season("spooky-sleepover")).toBe("halloween");
     expect(season("jack-o-lantern-lounge")).toBe("halloween");
@@ -125,10 +126,10 @@ describe("Season", () => {
       ),
     ).toEqual(new Set([900, 910]));
     expect(StarterCatalog.recipe("prestige")?.season).toBeNull();
-    // Snowglobe and Spooky Sleepover stay where they were, and keep their ceilings.
+    // Snowglobe and Spooky Sleepover stay where they were; Snowglobe's label is the Tots cap (catalog 31, #1186).
     const snowglobe = StarterCatalog.recipe("snowglobe");
     const spooky = StarterCatalog.recipe("spooky-sleepover");
-    expect([snowglobe?.number, snowglobe?.maxRating]).toEqual([20, "G"]);
+    expect([snowglobe?.number, snowglobe?.maxRating]).toEqual([20, "TV-Y7"]);
     expect([spooky?.number, spooky?.maxRating]).toEqual([45, "PG"]);
   });
 

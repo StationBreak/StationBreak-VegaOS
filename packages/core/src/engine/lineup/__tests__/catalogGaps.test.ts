@@ -38,6 +38,7 @@ const NICHE_KEYS = new Set([
   "backstage-pass",
   "tokyo-after-school",
   "cartoons-after-dark",
+  "short-stack", // catalog 26 (#1021)
 ]);
 
 function poolOf(r: Recipe, items: ReturnType<typeof movie>[]): Set<string> {

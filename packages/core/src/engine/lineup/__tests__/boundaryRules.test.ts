@@ -38,7 +38,6 @@ import { LineupDefaults } from "../lineupDefaults";
 import { LineupEdits, switchOffEdit, switchOnEdit } from "../lineupEdits";
 import { isDayStart, rulesFor, withNewRules } from "../lineupRoll";
 import type { Recipe, StarterCatalogView } from "../recipe";
-import { StarterCatalog } from "../starterCatalog";
 import { RecipeResolver } from "../recipeResolver";
 
 // Ported from BoundaryRulesTest.kt: a change to what an unedited starter airs starts at the next day boundary (spec 23,
@@ -128,8 +127,10 @@ function copyStarter(
   return starterSource({ ...source, ...changes });
 }
 
-// Today's catalog's starters (asserted below to exceed the keeper bound).
-const VIEWER_ON = StarterCatalog.recipes.length;
+// The number of starters the viewer switches on: fixed at 95 as the reference fixes it (its catalog's size when the test was
+// written). It must exceed the keeper bound (asserted below) and the numbers 101 + n must stay clear of Odds & Ends (199), so it
+// no longer follows the catalog's size (109 since catalog 31).
+const VIEWER_ON = 95;
 
 describe("BoundaryRules", () => {
   it("aRulesChangeAppliesFromTheBoundary", () => {

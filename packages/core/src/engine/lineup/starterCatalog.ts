@@ -121,11 +121,68 @@ import {
  * AMC Networks, AMC Studios) and FX (FXX, FX Productions) networks as theme studios, with a Drama genre filter so a comedy from
  * the same network does not qualify on the studio alone. BBC stays on Tea Time. Keys, numbers, bands, ceilings and opt-in are
  * unchanged; the one fingerprint changes. No rules format or hold version change.
+ *
+ * Version 21 (#1019): Couch Premiere (key `couch-premiere`, 194, General) is new: the made-for-TV movies of TMDb's `TV
+ * Movie` genre, movies only, with the General exclusions (kids genres and anime) and no rating ceiling. Every other entry
+ * is as it was at 20. No rules format or hold version change.
+ *
+ * Version 22 (#1020): Banners & Battlements (key `banners-and-battlements`, 276, Drama) is new: the historical epics of
+ * TMDb's `History` genre and the `ancient rome`, `roman empire`, `ancient greece`, `medieval` and `knight` tags, with
+ * Documentary kept out (a History documentary stays on Docs & Dusters), the General exclusions (kids genres and anime) and
+ * no rating ceiling. Every other entry is as it was at 21. No rules format or hold version change.
+ *
+ * Version 23 (#1018): Ink & Paint (key `ink-and-paint`, 54, Family) is new: the animation studio lot, movies of Pixar,
+ * DreamWorks Animation and Walt Disney Animation (studios by exact name or prefix, never a bare Disney), PG / TV-PG and
+ * below under the Family hold, with the kids-genre and anime exclusions every non-plain recipe carries. Every other entry
+ * is as it was at 22. No rules format or hold version change.
+ *
+ * Version 24 (#1017): Wrong Side (key `wrong-side`, 210, Drama) is new: the crime split of Cold Case, the Crime genre
+ * without the Mystery genre and without the `detective`, `whodunit` and `police procedural` tags (as exclusions), the kids-
+ * genre and anime exclusions every non-plain recipe carries, no rating ceiling. Cold Case, Dead Drop and Family Business
+ * are as they were at 23. No rules format or hold version change.
+ *
+ * Version 25 (#1022): Smoke-Filled Room (key `smoke-filled-room`, 272, Drama) is new: political drama, the `politics`,
+ * `political thriller`, `president`, `election` and `white house` tags (no genre source), never a Documentary, the kids-
+ * genre and anime exclusions every non-plain recipe carries, no rating ceiling. Every other entry is as it was at 24. No
+ * rules format or hold version change.
+ *
+ * Version 26 (#1021): Short Stack (key `short-stack`, 198, General) is new: the `Short` genre or the `short film` tag,
+ * movies of at most 40 minutes, the kids-genre and anime exclusions every non-plain recipe carries, the Niche qualifying
+ * bar, no rating ceiling. Every other entry is as it was at 25. No rules format or hold version change.
+ *
+ * Version 27 (#1023): Out & About (key `out-and-about`, 284, Drama) is new: queer stories, the `lgbt`, `gay`, `lesbian`,
+ * `transgender` and `bisexual` tags (no genre source), the kids-genre and anime exclusions every non-plain recipe carries,
+ * no rating ceiling. Every other entry is as it was at 26. No rules format or hold version change.
+ *
+ * Version 28 (#1024): Festival Circuit (key `festival-circuit`, 380, Genre) is new: the `Indie` genre or the `independent
+ * film` and `sundance` tags, movies only, the kids-genre and anime exclusions every non-plain recipe carries, no rating
+ * ceiling. Every other entry is as it was at 27. No rules format or hold version change.
+ *
+ * Version 29 (#1025): Wild Hours (key `wild-hours`, 192, General) is new: the `nature`, `wildlife`, `animals` and `ocean`
+ * tags filtered to the `Documentary` genre, the kids-genre and anime exclusions every non-plain recipe carries, no rating
+ * ceiling. Every other entry is as it was at 28. No rules format or hold version change.
+ *
+ * Version 30 (#1026): Fjord & Fog (key `fjord-and-fog`, 444, World) is new: the `nordic noir`, `scandinavia`, `denmark`,
+ * `sweden` and `norway` tags and the studios `DR1`, `SVT1`, `NRK1`, `TV 2` and any starting `Yle`, filtered to the `Crime`,
+ * `Mystery`, `Thriller` and `Drama` genres, the kids-genre and anime exclusions every non-plain recipe carries, no rating
+ * ceiling. Every other entry is as it was at 29. No rules format or hold version change.
+ *
+ * Version 31 (#1186): Fireside (key `fireside`, 63, Family) is new: the `Christmas` and `winter holiday` tags, ceiling PG,
+ * in the Christmas season only, so a family-tier Christmas title has a home (it is GrownUp, so it never airs a kids-tier
+ * title). Snowglobe's labeled ceiling goes from G to TV-Y7 (the Tots cap it always had, so it airs what it aired plus a
+ * TV-Y7 kids-tier title the G label rejected), and Snowglobe and Always December drop the bare `holiday` tag (a summer-
+ * holiday film is not Christmas). Every other entry is as it was at 30. No rules format or hold version change.
+ *
+ * Version 32 (#1013): Docs & Dusters (key `docs-and-dusters`, 236) airs the Documentary genre or the `biography` tag (it
+ * lost its Documentary filter and the `documentary` and `history` tags, which only ever counted with that filter), so a
+ * biography-tagged title without the Documentary genre has a path; the kids-genre and anime exclusions still apply.
+ * Continental Drift (424) drops the studios Wild Bunch and Constantin Film and keeps the other six. Every other entry is as
+ * it was at 31. No rules format or hold version change.
  */
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 20;
+const VERSION = 32;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`catalogRenumbering.ts`). */
 const YOUNG_BANDS_VERSION = 8;

@@ -19,6 +19,18 @@ import { CATALOG_MANIFEST_V17 } from "./catalogManifestV17";
 import { CATALOG_MANIFEST_V18 } from "./catalogManifestV18";
 import { CATALOG_MANIFEST_V19 } from "./catalogManifestV19";
 import { CATALOG_MANIFEST_V20 } from "./catalogManifestV20";
+import { CATALOG_MANIFEST_V21 } from "./catalogManifestV21";
+import { CATALOG_MANIFEST_V22 } from "./catalogManifestV22";
+import { CATALOG_MANIFEST_V23 } from "./catalogManifestV23";
+import { CATALOG_MANIFEST_V24 } from "./catalogManifestV24";
+import { CATALOG_MANIFEST_V25 } from "./catalogManifestV25";
+import { CATALOG_MANIFEST_V26 } from "./catalogManifestV26";
+import { CATALOG_MANIFEST_V27 } from "./catalogManifestV27";
+import { CATALOG_MANIFEST_V28 } from "./catalogManifestV28";
+import { CATALOG_MANIFEST_V29 } from "./catalogManifestV29";
+import { CATALOG_MANIFEST_V30 } from "./catalogManifestV30";
+import { CATALOG_MANIFEST_V31 } from "./catalogManifestV31";
+import { CATALOG_MANIFEST_V32 } from "./catalogManifestV32";
 
 /**
  * The starter catalog as it shipped at version 1, frozen. Never edit it: a key or number that shipped here is kept or
@@ -1009,4 +1021,16 @@ export const CATALOG_MANIFESTS: readonly CatalogManifest[] = [
   CATALOG_MANIFEST_V18,
   CATALOG_MANIFEST_V19,
   CATALOG_MANIFEST_V20,
+  CATALOG_MANIFEST_V21,
+  CATALOG_MANIFEST_V22,
+  CATALOG_MANIFEST_V23,
+  CATALOG_MANIFEST_V24,
+  CATALOG_MANIFEST_V25,
+  CATALOG_MANIFEST_V26,
+  CATALOG_MANIFEST_V27,
+  CATALOG_MANIFEST_V28,
+  CATALOG_MANIFEST_V29,
+  CATALOG_MANIFEST_V30,
+  CATALOG_MANIFEST_V31,
+  CATALOG_MANIFEST_V32,
 ];

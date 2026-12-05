@@ -410,7 +410,8 @@ describe("LineupPlanner migration", () => {
 
     expect(next.catalogVersion).toBe(StarterCatalog.VERSION);
     expect(next.viewerChoicesKnown).toBe(true);
-    // Catalog 8 adds the nine young channels and the Family and Teen leftovers; every old channel stays.
+    // Catalog 8 adds the nine young channels and the Family and Teen leftovers, and catalogs 21 to 31 the eleven channels named
+    // below (as the reference's test lists them); every old channel stays.
     const joined = new Set(
       next.channels
         .map((c) => c.id.value)
@@ -428,6 +429,17 @@ describe("LineupPlanner migration", () => {
           "level-up",
           "popcorn-epic",
           "nervous-laughter",
+          "couch-premiere",
+          "banners-and-battlements",
+          "ink-and-paint",
+          "wrong-side",
+          "smoke-filled-room",
+          "short-stack",
+          "out-and-about",
+          "festival-circuit",
+          "wild-hours",
+          "fjord-and-fog",
+          "fireside",
         ].map((k) => `starter:${k}`),
         "leftovers:family-odds-and-ends",
         "leftovers:teen-odds-and-ends",

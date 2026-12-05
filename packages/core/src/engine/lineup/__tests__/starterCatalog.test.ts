@@ -87,8 +87,8 @@ describe("StarterCatalog", () => {
   it("theCatalogHasSeventyToAHundredRecipes", () => {
     expect(recipes.length).toBeGreaterThanOrEqual(70);
     expect(recipes.length).toBeLessThanOrEqual(110);
-    expect(StarterCatalog.VERSION).toBe(20);
-    expect(StarterCatalog.version).toBe(20);
+    expect(StarterCatalog.VERSION).toBe(32);
+    expect(StarterCatalog.version).toBe(32);
     // The CATALOG_V3_RECIPES list is the live one (catalog 5 edits it).
     expect(recipes).toEqual(CATALOG_V3_RECIPES);
   });
@@ -222,12 +222,16 @@ describe("StarterCatalog", () => {
       new Set([
         "big-screen-toons",
         "popcorn-matinee",
+        "ink-and-paint",
         "starship-sunday",
         "prime-time-pals",
+        "fireside",
       ]),
     );
-    // Paper Lantern (54) is dropped (#1002).
-    expect(recipes.some((x) => x.number === 54)).toBe(false);
+    // Paper Lantern (54) is dropped (#1002); the number is Ink & Paint's from catalog 23 (#1018).
+    expect(recipes.filter((x) => x.number === 54).map((x) => x.key)).toEqual([
+      "ink-and-paint",
+    ]);
   });
 
   it("everyRecipeResolvesWithinTheRulesListLimits", () => {
@@ -288,7 +292,10 @@ describe("StarterCatalog", () => {
       expect(
         all.every(
           (s) =>
-            s.kind === "genre" || s.kind === "tag" || s.kind === "yearRange",
+            s.kind === "genre" ||
+            s.kind === "tag" ||
+            s.kind === "yearRange" ||
+            s.kind === "studio",
         ),
       ).toBe(true);
     }

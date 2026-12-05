@@ -103,7 +103,7 @@ function policyGivenKidLeftovers(
 }
 
 /**
- * Whether `lineup` has a kid leftovers channel (Kids' Odds & Ends) switched on, whenever it starts; with `day`, whether
+ * Whether `lineup` has a kid leftovers channel (Tots' Odds & Ends, 33, key `kids-odds-and-ends`) switched on, whenever it starts; with `day`, whether
  * it has one on the air on `day` (`isOnAirOn`): one starting later is off.
  */
 export function hasKidLeftoversOn(lineup: Lineup, day?: LineupDay): boolean {
