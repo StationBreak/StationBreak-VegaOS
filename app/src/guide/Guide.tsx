@@ -25,6 +25,8 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
+import { ChannelMark } from "../marks/ChannelMark";
+import { assignInitials } from "../marks/markInitials";
 import {
   dayTimeText,
   detailsOf,
@@ -120,6 +122,17 @@ export interface GuideProps {
 
 // Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
 const ON_NOW_ROOM = 72;
+
+// The channel tile (the reference's GuideGrid ChannelTile): the number, then the mark in its 50 by 28 dp box. Sizes are
+// the reference's dp at the density of 2 the guide is laid out for (scaleFor's 1920 design width, and MARK_DENSITY in
+// marks/markSource.ts, must agree), in design pixels. The reference draws the number at 11 sp in a 22 dp box; 22 px is
+// that size, and the box is widened from 44 to 56 px so a three or four digit number (504, 900, 1000) fits.
+const NUMBER_WIDTH = 56;
+const NUMBER_FONT = 22;
+const NUMBER_GAP = 8;
+const MARK_WIDTH = 100;
+const MARK_HEIGHT = 56;
+const MARK_FONT = 24;
 
 // The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
@@ -346,6 +359,22 @@ export function Guide(props: GuideProps) {
     return out;
   }, [days, catalog]);
 
+  // Initials for the channels with no mark, unique within a band over the whole guide (the reference's assignInitials).
+  const initials = useMemo(
+    () =>
+      assignInitials(
+        model.rows.map((r) => ({
+          id: r.channelId,
+          number: r.channelNumber,
+          name: r.channelName,
+        })),
+      ),
+    [model],
+  );
+  const markBox = useMemo(
+    () => ({ width: layout.s(MARK_WIDTH), height: layout.s(MARK_HEIGHT) }),
+    [layout],
+  );
   const menuItems = useMemo(
     () => menuItemsOf(props.settingsMenu ?? GUIDE_SETTINGS_MENU),
     [props.settingsMenu],
@@ -696,9 +725,13 @@ export function Guide(props: GuideProps) {
                 style={[styles.row, { height: layout.rowHeight }]}
               >
                 <View
+                  accessible
+                  accessibilityLabel={`${row.channelNumber} ${row.channelName}`}
                   style={[
                     styles.channel,
                     {
+                      flexDirection: "row",
+                      alignItems: "center",
                       width: layout.channelWidth - s(12),
                       height: layout.rowHeight - s(8),
                       borderRadius: s(8),
@@ -713,13 +746,23 @@ export function Guide(props: GuideProps) {
                   <Text
                     numberOfLines={1}
                     style={{
-                      fontSize: s(34),
+                      width: s(NUMBER_WIDTH),
+                      textAlign: "right",
+                      marginRight: s(NUMBER_GAP),
+                      fontSize: s(NUMBER_FONT),
                       fontWeight: rowFocused ? "800" : "500",
                       color: channelFocused ? "#101010" : COLOURS.text,
                     }}
                   >
-                    {row.channelNumber} {row.channelName}
+                    {row.channelNumber}
                   </Text>
+                  <ChannelMark
+                    markKey={row.markKey}
+                    initials={initials.get(row.channelId) ?? ""}
+                    box={markBox}
+                    fontSize={s(MARK_FONT)}
+                    color={channelFocused ? "#101010" : COLOURS.text}
+                  />
                 </View>
                 <View
                   style={{ width: layout.gridWidth, height: layout.rowHeight }}

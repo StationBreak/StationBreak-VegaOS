@@ -33,6 +33,8 @@ import {
   type ChannelsContext,
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
+import { ChannelMark } from "../marks/ChannelMark";
+import { markInitialsOf } from "../marks/markInitials";
 import type { ViewerChoices } from "./viewerChoices";
 
 // The Channels screen's view (spec 21; issue #89, part 3b-3): the pure model of app/src/channels/channelsModel.ts
@@ -195,6 +197,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   readonly s: (px: number) => number;
 }): React.JSX.Element {
   const { row, focused, s } = props;
+  const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
   const status = rowStatus(row);
   return (
     <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
@@ -221,6 +224,17 @@ const ChannelLine = React.memo(function ChannelLine(props: {
         >
           {row.number === null ? "\u2014" : String(row.number)}
         </Text>
+        {/* Fire's ChannelsList RowLine: the initials are markInitialsOf(row.name) per row, not the guide's unique-per-band
+            assignInitials. The box is Fire's 40 by 22 dp row mark (the guide's tile is 50 by 28); 2x for density 2. */}
+        <View style={{ marginRight: s(20) }}>
+          <ChannelMark
+            markKey={row.markKey}
+            initials={markInitialsOf(row.name)}
+            box={markBox}
+            fontSize={s(24)}
+            color={focused ? COLOURS.onFocus : COLOURS.text}
+          />
+        </View>
         <Text
           numberOfLines={1}
           style={{

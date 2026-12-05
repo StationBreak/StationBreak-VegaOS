@@ -1,0 +1,32 @@
+Channel marks (sl_*.png) and channelmarks.sha256
+
+These 452 PNG files (113 fictional in-app channels, one mark each, in colour and mono, at 48 dp and 64 dp at 2x) are
+copied byte for byte from the StationBreak Fire TV app (stationbreaktv, core/ui/src/main/assets/channelmarks/). The
+manifest channelmarks.sha256 is that app's core/ui/channelmarks.sha256 with the folder prefix removed from each path
+(so the paths are relative to this folder); the hashes are unchanged.
+
+They are made for the StationBreak project (designed under the owner's direction, with AI assistance) and are project
+art, not third-party art. They are not the StationBreak company brand.
+
+Copyright the StationBreak contributors.
+Licence: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore, the licence of the StationBreak Fire TV app that the
+files come from. The text of the GNU General Public License, version 3, is at https://www.gnu.org/licenses/gpl-3.0.txt
+
+The additional permission, as in the Fire TV app (docs/legal/app-store-exception.md, a draft):
+
+  Additional permission under GNU GPL version 3 section 7
+
+  If you convey this Program, or a work based on it, through an application
+  store or distribution platform whose terms of service or usage rules impose
+  restrictions on recipients beyond those the GNU GPL permits (for example,
+  device limits, usage rules, or technical measures applied by the store
+  operator), the licensors of this Program grant you additional permission to
+  convey it through that store, provided that:
+
+    (a) the Corresponding Source of the work as conveyed is also made available
+        to recipients, free of charge, under the GNU GPL with this additional
+        permission, by a means other than that store; and
+
+    (b) you impose no restrictions of your own beyond those the store requires.
+        This permission does not cover DRM or other technical measures that you
+        choose to apply.
