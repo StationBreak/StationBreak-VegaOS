@@ -108,6 +108,7 @@ jest.mock("../guide/Guide", () => ({
 let mockQuestionProps: {
   onStay: () => void;
   onSignOut: () => boolean;
+  keys: { current: ((eventType: string) => void) | null };
 } | null = null;
 jest.mock("./SignOutQuestion", () => ({
   SignOutQuestion: (props: typeof mockQuestionProps) => {
@@ -4734,6 +4735,12 @@ describe("LiveScreen", () => {
         await mountAndOpenGuide(jest.fn());
         act(() => {
           mockGuideProps?.onMenu("settings");
+        });
+        // A press in the turn the sheet opened in (the opening press, delivered to another listener of the same event) is not its own.
+        act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+        expect(mockSheetKeys).toEqual([]);
+        act(() => {
+          jest.advanceTimersByTime(1);
         });
         act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
         act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));

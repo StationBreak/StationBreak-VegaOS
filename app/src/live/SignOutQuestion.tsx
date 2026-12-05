@@ -6,7 +6,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { monotonicMs } from "../input/quietGate";
 import { scaleFor } from "../layout/designScale";
 import {
@@ -37,6 +36,11 @@ export interface SignOutQuestionProps {
    * (none is possible, or one is already running): the question then falls back to Stay, never stuck on "Signing out…".
    */
   readonly onSignOut: () => boolean;
+  /**
+   * The live screen's door for the remote's presses (the one place that listens to the remote, so which listener the platform calls first
+   * never matters): the question sets it while it is up and clears it when it goes. The screen passes presses only, never releases.
+   */
+  readonly keys: React.MutableRefObject<((eventType: string) => void) | null>;
   /** The clock of the quiet window; tests pass their own. */
   readonly now?: () => number;
 }
@@ -44,6 +48,7 @@ export interface SignOutQuestionProps {
 export function SignOutQuestion({
   onStay,
   onSignOut,
+  keys,
   now = monotonicMs,
 }: SignOutQuestionProps) {
   const clock = useRef(now);
@@ -69,15 +74,19 @@ export function SignOutQuestion({
     }
   };
 
-  // Only a press counts, not the release (eventKeyAction 1).
-  useTVEventHandler((event) => {
-    const key = KEYS[event.eventType];
-    if (key !== undefined && event.eventKeyAction !== 1) press(key);
-  });
   // Always consumes Back (a Back while signing out does nothing). Which handler is asked first does not matter: the guide
   // returns false while it is disabled, so Back reaches this one whichever registered last.
   const pressRef = useRef(press);
   pressRef.current = press;
+  useEffect(() => {
+    keys.current = (eventType) => {
+      const key = KEYS[eventType];
+      if (key !== undefined) pressRef.current(key);
+    };
+    return () => {
+      keys.current = null;
+    };
+  }, [keys]);
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       pressRef.current("back");
