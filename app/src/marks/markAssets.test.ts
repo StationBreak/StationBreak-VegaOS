@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 import { MARK_ASSETS } from "./markAssets";
-import { markKeyOf, markVariantOf } from "./markFiles";
+import { markKeyOf } from "./markFiles";
 
 // The bundled marks are exactly the files in channelmarks.sha256 (Fire's core/ui ChannelMarkManifestTest.kt): every
 // file matches its hash, no file is missing from the manifest or from disk, and the counts and pixel sizes are Fire's.
