@@ -84,8 +84,18 @@ describe("NameMatcher", () => {
             matcherMatches(m, fold(`x ${m.folded} y`)),
           ]).toEqual([m.folded, true]);
           break;
+        case "exact":
+          expect([
+            m.folded,
+            matcherMatches(m, fold(m.name.toUpperCase())),
+          ]).toEqual([m.folded, true]);
+          expect([
+            m.folded,
+            matcherMatches(m, fold(`${m.folded} productions`)),
+          ]).toEqual([m.folded, false]);
+          break;
         default:
-          throw new Error("The table holds only Word and Contains");
+          throw new Error("The table holds only Word, Contains and Exact");
       }
     }
     expect(CurationTables.ANIME_STUDIOS.some((m) => m.kind === "word")).toBe(
@@ -97,6 +107,6 @@ describe("NameMatcher", () => {
   });
 
   it("theCurationTablesVersionIsPinned", () => {
-    expect(CurationTables.VERSION_NAME).toBe("curation-1");
+    expect(CurationTables.VERSION_NAME).toBe("curation-3");
   });
 });

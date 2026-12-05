@@ -18,10 +18,18 @@ export function curationWorld(
   const lib = new Library();
   const rating = (i: number) => [null, "G", "PG", "TV-14", "R", "TV-MA"][i % 6];
   for (let i = 0; i < shows; i++) {
-    lib.show(4, { genres: [GENRES[i % 6]], rating: rating(i) });
+    lib.show(4, {
+      genres: [GENRES[i % 6]],
+      rating: rating(i),
+      name: i % 7 === 0 ? `Show ${i}` : null,
+    });
   }
   for (let i = 0; i < films; i++) {
-    lib.film({ genres: [GENRES[(i * 5) % 6]], rating: rating(i + 3) });
+    lib.film({
+      genres: [GENRES[(i * 5) % 6]],
+      rating: rating(i + 3),
+      name: i % 5 === 0 ? `Film ${i}` : null,
+    });
   }
   const snap = lib.snapshot();
   const pool = snap.items.map((e) => e.item);

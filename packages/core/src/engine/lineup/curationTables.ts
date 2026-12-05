@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { containsMatcher, wordMatcher, type NameMatcher } from "./theme";
+import {
+  containsMatcher,
+  exactMatcher,
+  wordMatcher,
+  type NameMatcher,
+} from "./theme";
 
 /**
  * Name tables the curation reads, frozen under `VERSION_NAME`: a change to either is a new version. Studio and network
@@ -11,11 +16,12 @@ export const CurationTables: {
   readonly ADULT_ANIMATION_NETWORKS: readonly NameMatcher[];
 } = {
   /** The version name of both tables. Later code (day inputs, the curation digest) refers to this constant. */
-  VERSION_NAME: "curation-1",
+  VERSION_NAME: "curation-3",
 
   /**
    * Studios and networks that mark an animated title as anime. A one-word name is a whole-word match, so a short name
-   * does not match inside a longer one; a name of several words is a substring match.
+   * does not match inside a longer one; a name of several words is a substring match. "Sunrise" is an exact match (with its
+   * legal name): a longer name that starts with it, such as "Sunrise Productions", is another company.
    */
   ANIME_STUDIOS: [
     containsMatcher("Tokyo MX"),
@@ -24,7 +30,9 @@ export const CurationTables: {
     containsMatcher("Fuji TV"),
     containsMatcher("TV Tokyo"),
     wordMatcher("Aniplex"),
-    wordMatcher("Sunrise"),
+    exactMatcher("Sunrise"),
+    exactMatcher("Sunrise Inc."),
+    exactMatcher("Sunrise Inc"),
     containsMatcher("Toei Animation"),
     wordMatcher("Madhouse"),
     containsMatcher("Production I.G"),

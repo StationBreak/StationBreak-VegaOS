@@ -145,10 +145,24 @@ export type FormatPromise = (typeof FORMAT_PROMISES)[number];
 /**
  * What makes a recipe themed: `anchors` (the sources it is built round), `themeStudios` (studios whose items fit it),
  * a `format` promise, and `animeOnly` for a channel that airs anime alone.
+ *
+ * `adultSignalOnGenreEntry` (catalog 17, #1154) is curation data, not rules: it is never written to a channel's rules, a lineup
+ * file or the rules format. When set, a title the channel's genre source brings in must also show an adult signal (a decisive
+ * rating of PG-13 / TV-14 or higher; see `admits`), or reach the channel another way (one of the recipe's tag sources, a theme
+ * studio or studio anchor, or an anchor). A title with no rating is not admitted through the genre alone. The curation reads
+ * it; nothing else does.
+ *
+ * `keepOutTitles` (catalog 19, #1030) is curation data of the same kind: a title or film whose name one of them matches is
+ * never a candidate of the channel, so it can neither home nor guest there. It is not in any channel's rules, the rules format
+ * or a stored file.
+ *
+ * Both are optional and default to off, as in the reference; no shipped recipe sets either until the catalog PR.
  */
 export interface Theme {
   readonly anchors: readonly Anchor[];
   readonly themeStudios: readonly NameMatcher[];
   readonly format: FormatPromise | null;
   readonly animeOnly: boolean;
+  readonly adultSignalOnGenreEntry?: boolean;
+  readonly keepOutTitles?: readonly NameMatcher[];
 }

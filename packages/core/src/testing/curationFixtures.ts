@@ -46,8 +46,9 @@ export function idOf(n: number): CanonicalId {
 export function collection(
   id: CanonicalId,
   movies: Iterable<CanonicalId>,
+  episodes: Iterable<CanonicalId> = [],
 ): RuleCollection {
-  return collectionOf(id, { movies });
+  return collectionOf(id, { movies, episodes });
 }
 
 /** The sources of the reference's `Source.Genre`, `Source.Series`, ... as plain values. */
@@ -120,6 +121,9 @@ export interface ShowOptions {
   readonly rating?: string | null;
   readonly studios?: readonly string[];
   readonly epRatings?: readonly (string | null)[] | null;
+  readonly tags?: readonly string[];
+  /** The series' own name (episodes keep none), what a title anchor and a keep-out read. */
+  readonly name?: string | null;
 }
 
 /** What `Library.film` takes. */
@@ -128,6 +132,9 @@ export interface FilmOptions {
   readonly genres?: readonly string[];
   readonly rating?: string | null;
   readonly studios?: readonly string[];
+  readonly tags?: readonly string[];
+  /** The film's name. */
+  readonly name?: string | null;
 }
 
 /** A small library: neutral titles with increasing IDs, so the snapshot's canonical order is the order of creation. */
@@ -149,7 +156,11 @@ export class Library {
     const studios = o.studios ?? [];
     const epRatings = o.epRatings ?? null;
     const id = idOf(this.next++);
-    this.series.push(seriesOf(id, { rating, genres, studios }));
+    const tags = o.tags ?? [];
+    this.series.push({
+      ...seriesOf(id, { rating, genres, studios, tags }),
+      name: o.name ?? null,
+    });
     const list: ScheduleItem[] = this.byTitle.get(id) ?? [];
     this.byTitle.set(id, list);
     for (let i = 0; i < eps; i++) {
@@ -159,6 +170,7 @@ export class Library {
         rating: epRating,
         genres,
         studios,
+        tags,
         runtimeMs: epMs,
       });
       this.items.push(ep);
@@ -169,12 +181,16 @@ export class Library {
 
   film(o: FilmOptions = {}): CanonicalId {
     const id = idOf(this.next++);
-    const film = movieOf(id, {
-      rating: o.rating ?? null,
-      genres: o.genres ?? [],
-      studios: o.studios ?? [],
-      runtimeMs: o.ms ?? 2n * HOUR,
-    });
+    const film = {
+      ...movieOf(id, {
+        rating: o.rating ?? null,
+        genres: o.genres ?? [],
+        studios: o.studios ?? [],
+        tags: o.tags ?? [],
+        runtimeMs: o.ms ?? 2n * HOUR,
+      }),
+      name: o.name ?? null,
+    };
     this.items.push(film);
     this.byTitle.set(id, [film.item]);
     return id;

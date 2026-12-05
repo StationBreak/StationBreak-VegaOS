@@ -23,6 +23,12 @@ import { fitPointsQ16, specificityQ16 } from "./fitScore";
 import { runSync, type Steps } from "../../stepping";
 import { Chunker } from "./chunking";
 import { Titles, TITLE_FORMATS, type Title } from "./titles";
+import { AFTER_HOURS_KEY } from "../../../rules/adultMark";
+import {
+  anchoredGroupsSteps,
+  hasAdultSignal,
+  wantsAdultSignal,
+} from "./adultSignal";
 
 /** The number of tones: made for kids or not, adult animation or not, times the three formats. */
 export const TONES = 12;
@@ -92,6 +98,7 @@ export function createLane(
 interface LaneParts {
   readonly titles: readonly FoldedTitle[];
   readonly titleIndex: ReadonlyMap<CanonicalId, number>;
+  readonly titleMs: readonly bigint[];
   readonly lanes: readonly Lane[];
 }
 
@@ -107,11 +114,18 @@ export class LaneBuilder {
   /** The titles of every airable pool item the snapshot holds, ascending by ID. */
   readonly titles: readonly FoldedTitle[];
 
+  /**
+   * The airable hours of each title (parallel to `titles`) over every pool, each item once, before any channel's own filter
+   * (#1153): what an anchor's channel is measured against.
+   */
+  readonly titleMs: readonly bigint[];
+
   readonly lanes: readonly Lane[];
 
   private constructor(parts: LaneParts) {
     this.titleIndex = parts.titleIndex;
     this.titles = parts.titles;
+    this.titleMs = parts.titleMs;
     this.lanes = parts.lanes;
   }
 
@@ -173,6 +187,7 @@ class LaneWork {
       yield "airable-channel";
     }
     this.titles = yield* this.foldTitles(pools);
+    const titleMs = yield* this.titleMsOf(pools);
     this.scratchMs = this.titles.map(() => 0n);
     this.scratchPos = new Int32Array(this.titles.length).fill(-1);
     const lanes: Lane[] = [];
@@ -180,7 +195,25 @@ class LaneWork {
       lanes.push(yield* this.build(channels[i], pools[i]));
       yield "lane";
     }
-    return { titles: this.titles, titleIndex: this.titleIndex, lanes };
+    return {
+      titles: this.titles,
+      titleIndex: this.titleIndex,
+      titleMs,
+      lanes,
+    };
+  }
+
+  // The airable hours of each title over every pool, each item once (#1153).
+  private *titleMsOf(
+    pools: readonly (readonly ScheduleItem[])[],
+  ): Steps<bigint[]> {
+    const total: bigint[] = this.titles.map(() => 0n);
+    for (const item of yield* distinctItemsSteps(pools, this.chunk)) {
+      const t = this.titleOf(item);
+      if (t >= 0) total[t] = wrapLong(total[t] + item.runtimeMs);
+      if (this.chunk.due()) yield "title-ms";
+    }
+    return total;
   }
 
   private *foldTitles(
@@ -213,13 +246,20 @@ class LaneWork {
     pool: readonly ScheduleItem[],
   ): Steps<Lane> {
     const titles = this.titles;
+    const anchored = yield* anchoredGroupsSteps(
+      this.snapshot,
+      channel,
+      pool,
+      this.chunk,
+    );
     const itemTitle = new Int32Array(pool.length);
     const touched = new Int32Array(pool.length);
     let count = 0;
     for (let i = 0; i < pool.length; i++) {
       if (this.chunk.due()) yield "build-items";
       const t = this.titleOf(pool[i]);
-      itemTitle[i] = t >= 0 && admits(channel, titles[t].title) ? t : -1;
+      itemTitle[i] =
+        t >= 0 && admits(channel, titles[t].title, anchored) ? t : -1;
       if (itemTitle[i] < 0) continue;
       if (this.scratchPos[t] < 0) {
         this.scratchPos[t] = 0;
@@ -405,12 +445,33 @@ function foldTitle(title: Title): FoldedTitle {
   };
 }
 
-// The anime rule: an anime-only channel keeps only anime; a grown-up channel that is not anime-only drops it.
-export function admits(channel: CurationChannel, title: Title): boolean {
+// The anime rule: an anime-only channel keeps only anime; a grown-up channel that is not anime-only drops it. After Hours is
+// exempt (#1078): an Explicit title, anime or not, airs there or nowhere. Then the adult-signal rule (catalog 17, #1154) for a
+// channel that asks for it. A keep-out title (catalog 19, #1030) is out of any channel that names it, After Hours aside.
+export function admits(
+  channel: CurationChannel,
+  title: Title,
+  anchored: ReadonlySet<CanonicalId> = NO_ANCHORED,
+): boolean {
+  // The recipe is read once: the lane build calls this per item, and its slice bound counts these reads.
+  const recipe = channel.recipe;
   const anime = title.format === "anime";
-  if (channel.recipe.theme?.animeOnly === true) return anime;
-  if (!channel.kid) return !anime;
-  return true;
+  if (recipe.key === AFTER_HOURS_KEY) return true;
+  if (keptOut(recipe, title)) return false;
+  if (recipe.theme?.animeOnly === true) return anime;
+  if (!channel.kid && anime) return false;
+  return !wantsAdultSignal(recipe) || hasAdultSignal(recipe, title, anchored);
+}
+
+const NO_ANCHORED: ReadonlySet<CanonicalId> = new Set();
+
+// Catalog 19 (#1030): a title whose name a keep-out matcher of the recipe matches is never a candidate there.
+function keptOut(recipe: Recipe, title: Title): boolean {
+  const matchers = recipe.theme?.keepOutTitles ?? [];
+  return (
+    matchers.length > 0 &&
+    title.names.some((name) => matchers.some((m) => matcherMatches(m, name)))
+  );
 }
 
 // Films promise a title that is not a series; short series promise a series; no promise gives no bonus.
@@ -425,7 +486,7 @@ function formatFits(promise: FormatPromise | null, title: Title): boolean {
   }
 }
 
-function idSourcesOf(sources: readonly Source[]): Source[] {
+export function idSourcesOf(sources: readonly Source[]): Source[] {
   const out: Source[] = [];
   for (const s of sources) {
     if (s.kind === "collection" || s.kind === "series" || s.kind === "item") {
@@ -443,7 +504,7 @@ function studioAnchorsOf(recipe: Recipe): NameMatcher[] {
   return out;
 }
 
-function foldedDistinct(names: readonly string[]): string[] {
+export function foldedDistinct(names: readonly string[]): string[] {
   const out: string[] = [];
   for (const n of names) {
     const f = foldNameAscii(n);
@@ -458,7 +519,7 @@ function hits(wanted: readonly string[], have: readonly string[]): number {
   return n;
 }
 
-function matchesAny(
+export function matchesAny(
   matchers: readonly NameMatcher[],
   foldedNames: readonly string[],
 ): boolean {

@@ -243,6 +243,8 @@ export const Curation = {
 };
 
 // A guest's packed sort key keeps its index in the low bits: far more than any channel's candidates.
+// An anchor homes a title only where its channel holds at least 1 / ANCHOR_SHARE_DEN of the title's airable hours (#1153).
+const ANCHOR_SHARE_DEN = 4n;
 const GUEST_BITS = 24n;
 const GUEST_MASK = (1n << GUEST_BITS) - 1n;
 
@@ -325,16 +327,30 @@ class CurationRun {
     for (let t = 0; t < this.titles.length; t++) this.placeHome(t);
   }
 
-  // The best fit among the title's candidate channels, guest-only ones left out while any other fits. Ties go to the
-  // lower number: lanes are in number order and only a strictly higher score replaces the best so far.
+  // The best fit among the title's candidate channels, guest-only ones left out while any other fits, and so are anchors that
+  // cannot air a quarter of the title (#1153): they stay guest candidates. With no one left, the rule before #1153 stands. Ties
+  // go to the lower number: lanes are in number order and only a strictly higher score replaces the best so far.
   private placeHome(t: number): void {
     let anyRegular = false;
     for (let e = this.titleStart[t]; e < this.titleStart[t + 1]; e++) {
       anyRegular = anyRegular || !this.lanes[this.entryLane[e]].guestOnly;
     }
+    let best = this.bestHome(t, anyRegular, true);
+    if (best < 0) best = this.bestHome(t, anyRegular, false);
+    this.homeLane[t] = best < 0 ? -1 : this.entryLane[best];
+    if (best >= 0) this.home[this.entryLane[best]][this.entryPos[best]] = true;
+  }
+
+  private bestHome(t: number, anyRegular: boolean, shareRule: boolean): number {
     let best = -1;
     for (let e = this.titleStart[t]; e < this.titleStart[t + 1]; e++) {
-      const eligible = !anyRegular || !this.lanes[this.entryLane[e]].guestOnly;
+      const lane = this.lanes[this.entryLane[e]];
+      const short =
+        shareRule &&
+        lane.anchor[this.entryPos[e]] &&
+        wrapLong(lane.ms[this.entryPos[e]] * ANCHOR_SHARE_DEN) <
+          this.built.titleMs[t];
+      const eligible = (!anyRegular || !lane.guestOnly) && !short;
       if (
         eligible &&
         (best < 0 || this.entryScore[e] > this.entryScore[best])
@@ -342,8 +358,7 @@ class CurationRun {
         best = e;
       }
     }
-    this.homeLane[t] = best < 0 ? -1 : this.entryLane[best];
-    if (best >= 0) this.home[this.entryLane[best]][this.entryPos[best]] = true;
+    return best;
   }
 
   // A member airs here: every candidate of a kid channel, the homes and guests of a grown-up one.
