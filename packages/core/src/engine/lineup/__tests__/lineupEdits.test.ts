@@ -739,16 +739,67 @@ describe("LineupEdits", () => {
     expect(after.curationBasis?.on).toEqual(new Set([western]));
   });
 
-  it("onlyAStarterHoldsADayBoundaryFieldOrAShelfReason", () => {
-    expect(() => copyChannel(custom("a", 650), { leavesAtMs: 1n })).toThrow(
-      RangeError,
-    );
+  it("onlyAStarterHoldsAShelfReasonAndOnlyAStarterOrCustomLeaves", () => {
     expect(() =>
       copyChannel(custom("a", 650), { shelfReason: "empty" }),
     ).toThrow(RangeError);
+    // A retired starter kept as a custom channel may carry a leave time.
+    expect(copyChannel(custom("a", 650), { leavesAtMs: 1n }).leavesAtMs).toBe(
+      1n,
+    );
     expect(
       copyChannel(starter("western", 310), { leavesAtMs: 1n }).leavesAtMs,
     ).toBe(1n);
+  });
+
+  // Ported from LineupEditsTest.kt (#1148): a retired starter set to leave that the viewer rewrites or reshuffles is theirs now:
+  // it stays on, marked touched.
+  it("rewritingOrReshufflingARetiredStarterThatIsLeavingKeepsItOn", () => {
+    const leaving = createLineupChannel({
+      id: channelId("custom:starter:gone"),
+      defaultNumber: null,
+      numberOverride: 650,
+      nameOverride: null,
+      state: "on",
+      source: customSource(someRules),
+      onSinceMs: 5n,
+      leavesAtMs: 1_000n,
+    });
+    const lineup = lineupOf(leaving);
+    const edits: LineupEdit[] = [
+      replaceCustomEdit({
+        id: leaving.id,
+        rules: someRules,
+        number: null,
+        band: null,
+      }),
+      reseedEdit(leaving.id, 7n),
+    ];
+    for (const edit of edits) {
+      const after = byId(applied(lineup, edit), leaving.id);
+      expect({ edit: edit.kind, leaves: after.leavesAtMs }).toEqual({
+        edit: edit.kind,
+        leaves: null,
+      });
+      expect(after.viewerChoice).toBe("touched");
+      expect(after.state).toBe("on");
+    }
+  });
+
+  // Not in Fire's test: only the viewer's rewrite or reshuffle keeps it; a channel that is not leaving is left as it is (no mark
+  // is invented), and a higher mark is never lowered.
+  it("keepingARetiredStarterDoesNotInventAMarkOrLowerOne", () => {
+    const plain = copyChannel(custom("mine", 650, "on"), {});
+    const out = applied(
+      lineupOf(plain, starter("western", 310)),
+      replaceCustomEdit({
+        id: plain.id,
+        rules: someRules,
+        number: null,
+        band: null,
+      }),
+    );
+    expect(byId(out, plain.id).viewerChoice).toBe("none");
   });
 
   it("swapWithAChannelThatNoLongerHoldsTheNumberIsRefused", () => {

@@ -2,6 +2,7 @@
 import { AFTER_HOURS_KEY } from "../../rules/adultMark";
 import {
   POOL_CUSTOM,
+  POOL_EXPLICIT_ONLY,
   POOL_GROWN_UP,
   POOL_KIDS_ONLY,
   type PoolPolicy,
@@ -30,19 +31,33 @@ import { StarterCatalog } from "./starterCatalog";
 // is a set of functions here. Its `policyOf` overloads are `policyOfRecipe` (a recipe) and `policyOfChannel` (a channel
 // in a lineup, with or without a day).
 
-/** A kid recipe is kids-only; any other (starter) recipe is grown-up (ADR-0020). */
+/**
+ * A kid recipe is kids-only; After Hours is `explicitOnly` (#1078); any other (starter) recipe is grown-up (ADR-0020).
+ */
 export function policyOfRecipe(recipe: Recipe): PoolPolicy {
-  return isKidRecipe(recipe) ? POOL_KIDS_ONLY : POOL_GROWN_UP;
+  if (isKidRecipe(recipe)) return POOL_KIDS_ONLY;
+  if (recipe.key === AFTER_HOURS_KEY) return POOL_EXPLICIT_ONLY;
+  return POOL_GROWN_UP;
 }
+
+/** The lowest number After Hours may hold as `explicitOnly` (#1078): the young bands below it promise their audience by number. */
+const AFTER_HOURS_FLOOR = BAND_NUMBERS.general.first;
 
 /**
  * The policy of `channel` on its own (ADR-0019, ADR-0020): a kid channel (the kids leftovers included) is
- * kids-only; any other starter, edited or not, and the grown-up leftovers channel are grown-up; a custom channel
- * is `custom` (open, with `Approved` unrated under a ceiling; ADR-0028). It ignores the grown-up leftovers fallback, so it is wrong for a leftovers channel: every pool and
+ * kids-only; the After Hours starter, edited or not, is `explicitOnly` (#1078); any other starter, edited or not, and the
+ * grown-up leftovers channel are grown-up; a custom channel (a copy of After Hours included) is `custom` (open, with `Approved` unrated under a ceiling; ADR-0028). It ignores the grown-up leftovers fallback, so it is wrong for a leftovers channel: every pool and
  * every inputs key must use `policyOfChannel` with the lineup. Safe on its own only for a starter or custom channel.
  */
 export function basePolicyOf(channel: LineupChannel): PoolPolicy {
   if (isKidChannel(channel)) return POOL_KIDS_ONLY;
+  // A stored After Hours below the floor (#1078: no edit puts it there) is held as grown-up.
+  if (
+    isAfterHoursStarter(channel) &&
+    (channelNumber(channel) ?? Number.MAX_SAFE_INTEGER) >= AFTER_HOURS_FLOOR
+  ) {
+    return POOL_EXPLICIT_ONLY;
+  }
   if (
     channel.source.kind === "starter" ||
     channel.source.kind === "leftovers"

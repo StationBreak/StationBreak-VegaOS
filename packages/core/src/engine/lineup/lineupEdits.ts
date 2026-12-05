@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { ChannelId } from "../../model/channelId";
+import { isAdultMarked, withAdultMark } from "../../rules/adultMark";
 import { orderingMode, type ChannelRules } from "../../rules/types";
 import { valueEquals } from "../valueEquals";
 import { ChannelFloors } from "./channelFloors";
@@ -616,8 +617,15 @@ function replaceCustom(
   if (channel.source.kind !== "custom") return refused({ kind: "notCustom" });
   requireYoungOrNone(edit.band);
   const stored: ChannelSourceCustom = channel.source;
-  const rules = copyRules(edit.rules, { seed: stored.rules.seed });
-  const changed = copyChannel(channel, { source: customSource(rules) });
+  // The stored seed stays, and so does the adult mark of a copy of After Hours (#984): a rewrite cannot unmark it. Stricter than
+  // the reference, which carries over the seed only and so lets a rewrite drop the mark.
+  const rules = withAdultMark(
+    copyRules(edit.rules, { seed: stored.rules.seed }),
+    isAdultMarked(stored.rules) || isAdultMarked(edit.rules),
+  );
+  const changed = copyChannel(keptByViewer(channel), {
+    source: customSource(rules),
+  });
   const number =
     edit.number ?? keptOrFirstFree(lineup, channel, edit.band, catalog);
   if (number === null) return refused({ kind: "noFreeNumber" });
@@ -657,6 +665,16 @@ function isYoungNumber(number: number): boolean {
   return band !== null && isYoungBand(band);
 }
 
+// A retired starter set to leave (`leavesAtMs`) that the viewer rewrites or reseeds is theirs now: it stays (#1148).
+function keptByViewer(channel: LineupChannel): LineupChannel {
+  return channel.leavesAtMs === null
+    ? channel
+    : copyChannel(channel, {
+        leavesAtMs: null,
+        viewerChoice: maxViewerChoice(channel.viewerChoice, "touched"),
+      });
+}
+
 function reseed(
   lineup: Lineup,
   channel: LineupChannel,
@@ -667,7 +685,7 @@ function reseed(
   if (!shuffles(stored.rules)) return refused({ kind: "notShuffle" });
   return applied(
     lineup,
-    copyChannel(channel, {
+    copyChannel(keptByViewer(channel), {
       source: customSource(copyRules(stored.rules, { seed })),
     }),
   );

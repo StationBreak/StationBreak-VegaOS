@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { channelId, type ChannelId } from "../../../model/channelId";
-import { AFTER_HOURS_KEY, withAdultMark } from "../../../rules/adultMark";
+import {
+  AFTER_HOURS_KEY,
+  isAdultMarked,
+  withAdultMark,
+} from "../../../rules/adultMark";
 import type { ChannelRules } from "../../../rules/types";
 import {
   SERVER,
@@ -444,6 +448,47 @@ describe("After Hours never moves below 100", () => {
         starter(AFTER_HOURS_KEY, 504),
       ),
     ).toBe(700);
+  });
+});
+
+// Not in Fire's test (Fire has the same gap): a rewrite of a copy of After Hours cannot drop the adult mark, so the copy stays adult
+// (floor 100) whatever rules the edit carries.
+describe("a rewrite keeps the adult mark of a copy", () => {
+  const marked = withAdultMark(rulesOf("PG"), true);
+  const replaceWith = (stored: ChannelRules, given: ChannelRules) => {
+    const copy = custom("copy", 650, null, stored);
+    const edit = replaceCustomEdit({
+      id: copy.id,
+      rules: given,
+      number: null,
+      band: null,
+    });
+    const out = applied(lineupOf(starter("western", 310), copy), edit);
+    const after = out.channels.find((c) => c.id.value === copy.id.value);
+    if (after === undefined || after.source.kind !== "custom") {
+      throw new Error("lost");
+    }
+    return after.source.rules;
+  };
+
+  it("a marked copy stays marked when the edit carries unmarked rules", () => {
+    expect(isAdultMarked(replaceWith(marked, rulesOf("PG")))).toBe(true);
+  });
+
+  it("an edit that carries the mark marks an unmarked stored copy, and neither marked stays unmarked", () => {
+    expect(isAdultMarked(replaceWith(rulesOf(), marked))).toBe(true);
+    expect(isAdultMarked(replaceWith(rulesOf(), rulesOf("PG")))).toBe(false);
+  });
+
+  it("the copy keeps its floor after the rewrite", () => {
+    const rewritten = replaceWith(marked, rulesOf());
+    const copy = custom("copy", 650, null, rewritten);
+    expect(
+      refusal(
+        lineupOf(starter("western", 310), copy),
+        setNumberEdit(copy.id, 45),
+      ),
+    ).toEqual(general);
   });
 });
 

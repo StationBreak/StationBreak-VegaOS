@@ -59,6 +59,8 @@ import type { Recipe, StarterCatalogView } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
 import { POOL_KIDS_ONLY } from "../../poolPolicy";
+import { Ceilings } from "../channelDays";
+import { withinLimit } from "../recipe";
 import type { Theme } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
 
@@ -1086,6 +1088,177 @@ describe("LineupPlanner migration", () => {
           policy: POOL_KIDS_ONLY,
         });
       }
+    }
+  });
+});
+
+// Ported from LineupPlannerMigrationTest.kt (#1148, #562). Device check: a retired starter the viewer never touched must not stay
+// on the air as a custom channel at its old number (the Teens band). It leaves at the boundary, never mid-show, and keeps its
+// retired number.
+describe("a retired starter the viewer never touched", () => {
+  const keyOfChannel = (c: LineupChannel): string =>
+    c.id.value.slice(c.id.value.indexOf(":") + 1);
+  // By ID, so a retired starter that has become a custom channel (same ID) is still found.
+  const isRetired = (c: LineupChannel): boolean =>
+    c.id.value.startsWith("starter:") &&
+    StarterCatalog.retiredKeys.has(keyOfChannel(c));
+
+  function retiredBefore(): Lineup {
+    const lineup = createLineup({
+      ...before(real2, realLibrary()),
+      viewerChoicesKnown: true,
+    });
+    const retired = lineup.channels.filter(isRetired);
+    expect(new Set(retired.map(keyOfChannel))).toEqual(
+      StarterCatalog.retiredKeys,
+    );
+    return createLineup({
+      ...lineup,
+      channels: lineup.channels.map((c) =>
+        retired.includes(c) ? copyChannel(c, { state: "on" }) : c,
+      ),
+    });
+  }
+
+  it("anUntouchedRetiredStarterLeavesAtTheBoundaryAndIsShelvedThen", () => {
+    const lineup = retiredBefore();
+    const retired = lineup.channels.filter(isRetired);
+    expect(retired.every((c) => c.viewerChoice === "none")).toBe(true);
+    const next = swap(lineup, realLibrary(), StarterCatalog);
+    const byId = new Map(next.channels.map((c) => [c.id.value, c] as const));
+    for (const old of retired) {
+      const now = byId.get(old.id.value) as LineupChannel;
+      expect(now.source.kind).toBe("custom");
+      // Its number stays retired, never reused.
+      expect(channelNumber(now)).toBe(channelNumber(old));
+      // On today, so a playing show is not cut: it leaves at the boundary.
+      expect({
+        id: old.id.value,
+        state: now.state,
+        leaves: now.leavesAtMs,
+      }).toEqual({
+        id: old.id.value,
+        state: "on",
+        leaves: boundary,
+      });
+    }
+    const after = rolled(next, boundary);
+    for (const old of retired) {
+      expect(
+        (
+          after.channels.find(
+            (c) => c.id.value === old.id.value,
+          ) as LineupChannel
+        ).state,
+      ).toBe("shelf");
+    }
+    expect(after.channels.filter((c) => c.state === "on").some(isRetired)).toBe(
+      false,
+    );
+    const numbers = after.channels
+      .map((c) => channelNumber(c))
+      .filter((n): n is number => n !== null);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    for (const r of retired) {
+      const n = channelNumber(r);
+      expect(
+        after.channels.some(
+          (c) => c.id.value !== r.id.value && channelNumber(c) === n,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  // Not in Fire's test: the leave path does not touch the kid hold. A retired kid-key starter that becomes a leaving custom channel
+  // is still a kid channel by its key, kids-only, and capped at PG (#1044, #1052).
+  it("a retired kid starter that leaves is still kids-only and PG by its key", () => {
+    const next = swap(retiredBefore(), realLibrary(), StarterCatalog);
+    const kidKeys = [...StarterCatalog.retiredKeys].filter((k) =>
+      StarterCatalog.EVER_KID_SAFE_KEYS.has(k),
+    );
+    expect(kidKeys.length).toBeGreaterThan(0);
+    for (const key of kidKeys) {
+      const now = channelOf(next, key);
+      expect({ key, leaves: now.leavesAtMs, kind: now.source.kind }).toEqual({
+        key,
+        leaves: boundary,
+        kind: "custom",
+      });
+      expect({ key, kid: isKidChannel(now) }).toEqual({ key, kid: true });
+      expect(basePolicyOf(now)).toEqual(POOL_KIDS_ONLY);
+      expect(withinLimit(new Ceilings(StarterCatalog).of(now), "PG")).toBe(
+        true,
+      );
+    }
+  });
+
+  it("aViewerChosenRetiredStarterStaysOnAsCustom", () => {
+    const lineup = withChannel(retiredBefore(), "tall-tales-club", (c) =>
+      copyChannel(c, { viewerChoice: "touched" }),
+    );
+    const next = swap(lineup, realLibrary(), StarterCatalog);
+    const now = channelOf(next, "tall-tales-club");
+    expect(now.source.kind).toBe("custom");
+    expect(now.state).toBe("on");
+    expect(now.leavesAtMs).toBeNull();
+    expect(channelOf(rolled(next, boundary), "tall-tales-club").state).toBe(
+      "on",
+    );
+  });
+
+  it("anEditedRetiredStarterStaysOnAsCustom", () => {
+    const lineup = withChannel(retiredBefore(), "tall-tales-club", (c) =>
+      copyChannel(c, {
+        source: starterSource({ ...starterOf(c), edited: true }),
+      }),
+    );
+    const now = channelOf(
+      swap(lineup, realLibrary(), StarterCatalog),
+      "tall-tales-club",
+    );
+    expect(now.state).toBe("on");
+    expect(now.leavesAtMs).toBeNull();
+  });
+
+  it("aRetiredStarterThatWasOffStaysOff", () => {
+    const lineup = withChannel(retiredBefore(), "tall-tales-club", (c) =>
+      copyChannel(c, { state: "shelf" }),
+    );
+    const now = channelOf(
+      swap(lineup, realLibrary(), StarterCatalog),
+      "tall-tales-club",
+    );
+    expect(now.state).toBe("shelf");
+    expect(now.leavesAtMs).toBeNull();
+  });
+
+  // Known limit: a file from before version 3 has its choices inferred, which marks an on-air retired starter touched, so it keeps
+  // converting on (safe: nothing is shelved that might have been chosen).
+  it("aPreVersion3RetiredStarterIsInferredTouchedAndStaysOn", () => {
+    const lineup = createLineup({
+      ...retiredBefore(),
+      viewerChoicesKnown: false,
+    });
+    const now = channelOf(
+      swap(lineup, realLibrary(), StarterCatalog),
+      "tall-tales-club",
+    );
+    expect(now.source.kind).toBe("custom");
+    expect(now.state).toBe("on");
+    expect(now.leavesAtMs).toBeNull();
+  });
+
+  // Not in Fire's test: a leaving time the planner already set is kept, not moved to a later boundary; a plan at the same boundary
+  // again changes nothing.
+  it("a plan again before the boundary keeps the same leave time", () => {
+    const lineup = retiredBefore();
+    const next = swap(lineup, realLibrary(), StarterCatalog);
+    const again = swap(next, realLibrary(), StarterCatalog);
+    for (const c of next.channels.filter(isRetired)) {
+      expect(
+        (again.channels.find((x) => x.id.value === c.id.value) as LineupChannel)
+          .leavesAtMs,
+      ).toBe(boundary);
     }
   });
 });

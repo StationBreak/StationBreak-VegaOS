@@ -8,6 +8,7 @@ import {
   copyLineupChannel,
   createLineup,
   createLineupChannel,
+  customSource,
   leftoversSource,
   LineupIds,
   lineupOrNull,
@@ -155,9 +156,9 @@ describe("Lineup", () => {
     expect(channelNumber(channel("a", null, "shelf"))).toBeNull();
   });
 
-  it("onlyAStarterLeavesTheLineupOrSitsOnTheShelfForAReason", () => {
-    const message =
-      "Only a starter leaves the lineup or sits on the shelf for a reason";
+  // Fire's invariants since #1148: only a starter sits on the shelf for a reason; a starter or a custom channel (a retired starter
+  // kept as custom) may leave, a leftovers channel may not.
+  it("onlyAStarterHoldsAShelfReasonAndOnlyAStarterOrCustomLeaves", () => {
     const base = {
       id: channelId("a"),
       defaultNumber: 1,
@@ -168,11 +169,21 @@ describe("Lineup", () => {
       onSinceMs: 0n,
     };
     expect(() => createLineupChannel({ ...base, leavesAtMs: 5n })).toThrow(
-      new RangeError(message),
+      new RangeError("A leftovers channel cannot leave the lineup"),
     );
     expect(() =>
       createLineupChannel({ ...base, shelfReason: "belowCap" }),
-    ).toThrow(new RangeError(message));
+    ).toThrow(new RangeError("Only a starter sits on the shelf for a reason"));
+    const customChannel = {
+      ...base,
+      source: customSource(rulesOf(1n)),
+    };
+    expect(
+      createLineupChannel({ ...customChannel, leavesAtMs: 5n }).leavesAtMs,
+    ).toBe(5n);
+    expect(() =>
+      createLineupChannel({ ...customChannel, shelfReason: "empty" }),
+    ).toThrow(new RangeError("Only a starter sits on the shelf for a reason"));
     const starter = starterSource({
       recipeKey: "alpha",
       edited: false,
