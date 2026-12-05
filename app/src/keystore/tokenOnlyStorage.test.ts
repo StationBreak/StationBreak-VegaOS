@@ -19,7 +19,13 @@ import {
   SYNTHETIC_USER,
 } from "../data/testing/fakeJellyfin";
 import type { KeyValueStore } from "../storage/deviceStore";
-import { aad, decodeBlob, IV_LENGTH } from "./blobCodec";
+import {
+  aad,
+  base64FromBytes,
+  bytesFromBase64,
+  decodeBlob,
+  IV_LENGTH,
+} from "./blobCodec";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
 import { FakeNative, b64, unb64, utf8Bytes, utf8Text } from "./testing";
@@ -167,8 +173,8 @@ describe("token only, AES-GCM, a fresh IV per write, /data with the key beside t
         expect(records).toHaveLength(1);
         expect(records[0].iv).toHaveLength(IV_LENGTH);
         expect(records[0].key).toHaveLength(32);
-        ivs.add(Buffer.from(records[0].iv).toString("base64"));
-        keys.add(Buffer.from(records[0].key).toString("base64"));
+        ivs.add(base64FromBytes(records[0].iv));
+        keys.add(base64FromBytes(records[0].key));
         await services.service.signOut();
         await settle();
       }
@@ -177,7 +183,7 @@ describe("token only, AES-GCM, a fresh IV per write, /data with the key beside t
       // The IVs the random source handed out are exactly those sealed with (none reused, none invented).
       expect(new Set(crypto.nonces).size).toBe(crypto.nonces.length);
       expect(
-        crypto.nonces.every((n) => Buffer.from(n, "base64").length === 12),
+        crypto.nonces.every((n) => bytesFromBase64(n)?.length === 12),
       ).toBe(true);
     } finally {
       done();
