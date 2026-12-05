@@ -10,6 +10,7 @@ import React, {
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import type { LineupResult } from "../data/lineupSource";
 import { hiddenReasons } from "../data/plan";
+import { useSafeInsets } from "../layout/ScreenFitContext";
 import { ChannelsScreen } from "./ChannelsScreen";
 import type { ChannelsContext } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
@@ -38,6 +39,8 @@ export interface ChannelsRouteProps {
 }
 
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
+  // The loading line and the could-not-be-saved warning keep to the safe area of the viewer's screen fit (S3b).
+  const insets = useSafeInsets();
   const { run, onDone, mustStore } = props;
   const [opened, setOpened] = useState<ViewerChoices | null>(null);
   const latest = useRef<ViewerChoices>([]);
@@ -138,7 +141,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   if (opened === null) {
     return (
       <View style={styles.screen}>
-        <Text style={styles.text}>Loading channels...</Text>
+        <Text
+          style={[
+            styles.text,
+            { marginLeft: insets.left, marginTop: insets.top },
+          ]}
+        >
+          Loading channels...
+        </Text>
       </View>
     );
   }
@@ -153,7 +163,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         onClose={onClose}
       />
       {failed !== null && (
-        <Text style={styles.warning}>
+        <Text
+          style={[styles.warning, { left: insets.left, bottom: insets.bottom }]}
+        >
           {failed === "unread"
             ? "Your channel changes could not be saved on this TV: the choices saved before could not be read, so they still apply when the app restarts."
             : failed === "memory"
@@ -169,11 +181,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#080A12" },
-  text: { color: "#FFFFFF", fontSize: 32, margin: 80 },
+  text: { color: "#FFFFFF", fontSize: 32 },
   warning: {
     position: "absolute",
-    bottom: 40,
-    left: 80,
     color: "#FFB4A8",
     fontSize: 28,
   },

@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { scaleFor } from "../layout/designScale";
+import { leftPanelStyle } from "../layout/fitLayout";
 import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
 import { SCREEN_FIT_LABELS, nextFit, type Insets } from "../layout/screenFit";
 import {
@@ -143,12 +144,7 @@ function stylesFor(width: number, insets: Insets) {
       left: 0,
       top: 0,
       bottom: 0,
-      // The panel runs to the screen's edge; what is on it keeps to the safe area (screen fit), and its inner width stays what it was.
-      width: s(592) + insets.left,
-      paddingLeft: insets.left,
-      paddingTop: insets.top,
-      paddingBottom: insets.bottom,
-      paddingRight: s(48),
+      ...leftPanelStyle(s, insets),
       backgroundColor: "rgba(8, 10, 18, 0.96)",
     },
     title: { color: "#FFFFFF", fontSize: s(44), fontWeight: "700" },

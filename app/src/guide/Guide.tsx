@@ -25,6 +25,9 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
+import { useSafeInsets } from "../layout/ScreenFitContext";
+import { guideVertical } from "./guideInsets";
+import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
 import { assignInitials } from "../marks/markInitials";
 import {
@@ -163,14 +166,14 @@ interface Layout {
   readonly rowHeight: number;
 }
 
-function layoutFor(width: number): Layout {
+function layoutFor(width: number, insets: Insets): Layout {
   const s = scaleFor(width);
-  const margin = s(80);
   const channelWidth = s(300);
   return {
     s,
     channelWidth,
-    gridWidth: width - 2 * margin - channelWidth,
+    // The grid keeps to the safe area of the viewer's screen fit at both sides.
+    gridWidth: width - insets.left - insets.right - channelWidth,
     rowHeight: s(88),
   };
 }
@@ -329,7 +332,12 @@ export function Guide(props: GuideProps) {
   const disabled = useRef(props.disabled === true);
   disabled.current = props.disabled === true;
   const { width } = useWindowDimensions();
-  const layout = useMemo(() => layoutFor(width), [width]);
+  const insets = useSafeInsets();
+  const layout = useMemo(() => layoutFor(width, insets), [width, insets]);
+  const vertical = useMemo(
+    () => guideVertical(layout.s, insets),
+    [layout.s, insets],
+  );
   const { s } = layout;
   const spanMs = DEFAULT_VIEWPORT_SPAN_MS;
 
@@ -551,7 +559,12 @@ export function Guide(props: GuideProps) {
       <View
         style={[
           styles.menuRow,
-          { paddingHorizontal: s(80), paddingTop: s(32), gap: s(24) },
+          {
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingTop: vertical.menuTop,
+            gap: s(24),
+          },
         ]}
       >
         {menuItems.map((item, index) => {
@@ -591,7 +604,12 @@ export function Guide(props: GuideProps) {
       <View
         style={[
           styles.top,
-          { padding: s(80), paddingTop: s(24), paddingBottom: s(24) },
+          {
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingTop: vertical.detailsTop,
+            paddingBottom: vertical.detailsBottom,
+          },
         ]}
       >
         <View
@@ -624,49 +642,52 @@ export function Guide(props: GuideProps) {
             </Text>
           ) : (
             <>
-              <Text
-                numberOfLines={2}
-                style={{
-                  fontSize: s(56),
-                  fontWeight: "800",
-                  color: COLOURS.text,
-                }}
-              >
-                {details.title}
-              </Text>
-              {details.episode !== null && (
+              {/* What yields when the panel is short (Fire's GuidePanel: the title is one line, and the lines below it are dropped from the
+                  bottom): this body shrinks and clips, and the hint line under it never does. Vega has no overview to give way first. */}
+              <View style={styles.detailsBody}>
                 <Text
                   numberOfLines={1}
-                  style={{ fontSize: s(36), color: COLOURS.text }}
+                  style={{
+                    fontSize: s(56),
+                    fontWeight: "800",
+                    color: COLOURS.text,
+                  }}
                 >
-                  {details.episode}
+                  {details.title}
                 </Text>
-              )}
+                {details.episode !== null && (
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontSize: s(36), color: COLOURS.text }}
+                  >
+                    {details.episode}
+                  </Text>
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: s(36),
+                    color: COLOURS.dim,
+                    marginTop: s(12),
+                  }}
+                >
+                  {details.channel}
+                </Text>
+                <Text style={{ fontSize: s(36), color: COLOURS.text }}>
+                  {details.line}
+                </Text>
+                {details.meta !== null && (
+                  <Text style={{ fontSize: s(32), color: COLOURS.dim }}>
+                    {details.meta}
+                  </Text>
+                )}
+              </View>
               <Text
                 numberOfLines={1}
-                style={{
-                  fontSize: s(36),
-                  color: COLOURS.dim,
-                  marginTop: s(12),
-                }}
-              >
-                {details.channel}
-              </Text>
-              <Text style={{ fontSize: s(36), color: COLOURS.text }}>
-                {details.line}
-              </Text>
-              {details.meta !== null && (
-                <Text style={{ fontSize: s(32), color: COLOURS.dim }}>
-                  {details.meta}
-                </Text>
-              )}
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: s(30),
-                  color: COLOURS.dim,
-                  marginTop: s(16),
-                }}
+                style={[
+                  styles.detailsHint,
+                  { fontSize: s(30), color: COLOURS.dim, marginTop: s(16) },
+                ]}
               >
                 {(backLabels && state.menu !== null) ||
                 state.infoOpen ||
@@ -682,7 +703,12 @@ export function Guide(props: GuideProps) {
       <View
         style={[
           styles.grid,
-          { paddingHorizontal: s(80), paddingVertical: s(24) },
+          {
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingTop: vertical.gridTop,
+            paddingBottom: vertical.gridBottom,
+          },
         ]}
       >
         <View style={[styles.header, { height: s(56) }]}>
@@ -822,8 +848,12 @@ export function Guide(props: GuideProps) {
 
 const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between" },
-  top: { flexDirection: "row" },
+  // The details row may shrink (and clip its last pixels) rather than push the grid off the screen if a long title and a Safe margin leave too little room.
+  top: { flexDirection: "row", flexShrink: 1, overflow: "hidden" },
   details: { backgroundColor: COLOURS.panel },
+  detailsBody: { flexShrink: 1, overflow: "hidden" },
+  // The hint under the body never shrinks.
+  detailsHint: { flexShrink: 0 },
   grid: { backgroundColor: COLOURS.scrim },
   header: { flexDirection: "row" },
   menuRow: { flexDirection: "row" },

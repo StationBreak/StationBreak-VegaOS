@@ -49,6 +49,7 @@ import {
   type Typed,
 } from "./digitEntry";
 import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
+import { useSafeInsets } from "../layout/ScreenFitContext";
 import { SettingsSheet } from "./SettingsSheet";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
@@ -229,6 +230,12 @@ const realTimers = {
 };
 
 export function LiveScreen(props: LiveScreenProps) {
+  // The channel banner keeps to the safe area of the viewer's screen fit (S3b).
+  const insets = useSafeInsets();
+  const bannerFit = useMemo(
+    () => ({ left: insets.left, right: insets.right, bottom: insets.bottom }),
+    [insets],
+  );
   const {
     run,
     playback,
@@ -2005,7 +2012,7 @@ export function LiveScreen(props: LiveScreenProps) {
         </View>
       )}
       {entry !== null && !guideOpen && (
-        <View style={styles.banner} pointerEvents="none">
+        <View style={[styles.banner, bannerFit]} pointerEvents="none">
           <Text style={styles.bannerNumber}>{entry.text}</Text>
           <View style={styles.bannerText}>
             <Text style={styles.bannerName} numberOfLines={1}>
@@ -2017,7 +2024,7 @@ export function LiveScreen(props: LiveScreenProps) {
         </View>
       )}
       {banner !== null && entry === null && !guideOpen && (
-        <View style={styles.banner} pointerEvents="none">
+        <View style={[styles.banner, bannerFit]} pointerEvents="none">
           <Text style={styles.bannerNumber}>{banner.channel}</Text>
           <View style={styles.bannerText}>
             <Text style={styles.bannerName} numberOfLines={1}>
@@ -2140,9 +2147,6 @@ const styles = StyleSheet.create({
   cardText: { color: "#ffffff", fontSize: 32, textAlign: "center" },
   banner: {
     position: "absolute",
-    left: 60,
-    right: 60,
-    bottom: 60,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "rgba(8, 10, 18, 0.85)",
