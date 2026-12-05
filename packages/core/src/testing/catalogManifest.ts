@@ -432,6 +432,15 @@ function canonicalOfTheme(theme: Theme): string {
       break;
   }
   out += "anime" + String(theme.animeOnly);
+  // Catalog 17: only a recipe that asks for it writes it, so every other keeps its fingerprint.
+  if (theme.adultSignalOnGenreEntry === true) out += "adultsignal";
+  // Catalog 19: likewise for the titles a recipe keeps out.
+  const keepOut = theme.keepOutTitles ?? [];
+  if (keepOut.length > 0) {
+    out += "keepout[";
+    for (const matcher of keepOut) out += canonicalOfMatcher(matcher);
+    out += "]";
+  }
   return out;
 }
 

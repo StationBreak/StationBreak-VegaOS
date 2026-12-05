@@ -28,6 +28,13 @@ import { CATALOG_MANIFEST_V10 } from "../../../testing/catalogManifestV10";
 import { CATALOG_MANIFEST_V11 } from "../../../testing/catalogManifestV11";
 import { CATALOG_MANIFEST_V12 } from "../../../testing/catalogManifestV12";
 import { CATALOG_MANIFEST_V13 } from "../../../testing/catalogManifestV13";
+import { CATALOG_MANIFEST_V14 } from "../../../testing/catalogManifestV14";
+import { CATALOG_MANIFEST_V15 } from "../../../testing/catalogManifestV15";
+import { CATALOG_MANIFEST_V16 } from "../../../testing/catalogManifestV16";
+import { CATALOG_MANIFEST_V17 } from "../../../testing/catalogManifestV17";
+import { CATALOG_MANIFEST_V18 } from "../../../testing/catalogManifestV18";
+import { CATALOG_MANIFEST_V19 } from "../../../testing/catalogManifestV19";
+import { CATALOG_MANIFEST_V20 } from "../../../testing/catalogManifestV20";
 import {
   NUMBERS_WAIVED_AT_8,
   NUMBERS_WAIVED_AT_12,
@@ -85,7 +92,7 @@ function catalog(
   options: Partial<TestCatalogOptions> = {},
 ): StarterCatalogView {
   return testCatalog(recipes, {
-    version: 13,
+    version: 20,
     leftovers: StarterCatalog.leftovers,
     ...options,
   });
@@ -96,7 +103,7 @@ function withFirst(change: (r: Recipe) => Recipe): Recipe[] {
 }
 
 function problems(view: StarterCatalogView): string[] {
-  return manifestProblems(view, CATALOG_MANIFEST_V13);
+  return manifestProblems(view, CATALOG_MANIFEST_V20);
 }
 
 function keysOf(manifest: {
@@ -124,7 +131,7 @@ describe("CatalogManifest", () => {
       StarterCatalog.VERSION,
     );
     expect(StarterCatalog.recipes.length).toBe(
-      CATALOG_MANIFEST_V13.recipes.size,
+      CATALOG_MANIFEST_V20.recipes.size,
     );
     expect(CATALOG_MANIFEST_V1.version).toBe(1);
     expect(CATALOG_MANIFEST_V2.version).toBe(2);
@@ -139,6 +146,13 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V11.version).toBe(11);
     expect(CATALOG_MANIFEST_V12.version).toBe(12);
     expect(CATALOG_MANIFEST_V13.version).toBe(13);
+    expect(CATALOG_MANIFEST_V14.version).toBe(14);
+    expect(CATALOG_MANIFEST_V15.version).toBe(15);
+    expect(CATALOG_MANIFEST_V16.version).toBe(16);
+    expect(CATALOG_MANIFEST_V17.version).toBe(17);
+    expect(CATALOG_MANIFEST_V18.version).toBe(18);
+    expect(CATALOG_MANIFEST_V19.version).toBe(19);
+    expect(CATALOG_MANIFEST_V20.version).toBe(20);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.
@@ -487,6 +501,83 @@ describe("CatalogManifest", () => {
     }
   });
 
+  // Catalog 14 (#1078) changes only After Hours' fingerprint (its new explicit genres and tags); every key, number, band, opt-in
+  // flag, ceiling and leftovers entry, and every other fingerprint, is as it was at 13.
+  it("versionFourteenChangesOnlyAfterHours", () => {
+    const before = CATALOG_MANIFEST_V13.recipes;
+    const after = CATALOG_MANIFEST_V14.recipes;
+    expect(new Set(after.keys())).toEqual(new Set(before.keys()));
+    expect(CATALOG_MANIFEST_V14.leftovers).toEqual(
+      CATALOG_MANIFEST_V13.leftovers,
+    );
+    for (const [key, old] of before) {
+      const now = after.get(key) as { fingerprint: string };
+      expect({ key, rest: { ...old, fingerprint: "" } }).toEqual({
+        key,
+        rest: { ...now, fingerprint: "" },
+      });
+      expect({ key, changed: old.fingerprint !== now.fingerprint }).toEqual({
+        key,
+        changed: key === "after-hours",
+      });
+    }
+    const named = StarterCatalog.recipe("after-hours")?.sources ?? [];
+    const has = (kind: string, name: string) =>
+      named.some((x) => x.kind === kind && "name" in x && x.name === name);
+    for (const genre of ["Hentai", "Porn", "Pornography", "Sexploitation"]) {
+      expect({ genre, in: has("genre", genre) }).toEqual({ genre, in: true });
+    }
+    for (const tag of [
+      "hentai",
+      "pornography",
+      "porn",
+      "softcore",
+      "sexploitation",
+      "erotic movie",
+    ]) {
+      expect({ tag, in: has("tag", tag) }).toEqual({ tag, in: true });
+    }
+    for (const manifest of CATALOG_MANIFESTS.filter((m) => m.version < 14)) {
+      expect(manifestProblems(StarterCatalog, manifest)).toEqual([]);
+    }
+  });
+
+  // Catalogs 15 to 20, each against the one before: exactly the recipes named change their fingerprint, nothing else about any
+  // recipe (number, band, opt-in, ceiling) moves, no key is added or dropped, and the leftovers keep their numbers and ceilings.
+  it("versionsFifteenToTwentyChangeOnlyTheNamedFingerprints", () => {
+    const steps: readonly (readonly [number, readonly string[]])[] = [
+      [15, []],
+      [16, ["rainy-day-matinee"]],
+      [17, ["cartoons-after-dark"]],
+      [18, ["little-spirits"]],
+      [19, ["the-cheap-seats", "deep-space-drift"]],
+      [20, ["prestige"]],
+    ];
+    const byVersion = new Map(CATALOG_MANIFESTS.map((m) => [m.version, m]));
+    for (const [version, changed] of steps) {
+      const before = byVersion.get(version - 1)!;
+      const after = byVersion.get(version)!;
+      expect(new Set(after.recipes.keys())).toEqual(
+        new Set(before.recipes.keys()),
+      );
+      expect(after.leftovers).toEqual(before.leftovers);
+      const moved = [...before.recipes]
+        .filter(
+          ([k, old]) => old.fingerprint !== after.recipes.get(k)?.fingerprint,
+        )
+        .map(([k]) => k);
+      expect({ version, moved }).toEqual({ version, moved: [...changed] });
+      for (const [k, old] of before.recipes) {
+        const now = after.recipes.get(k)!;
+        expect({ version, k, rest: { ...old, fingerprint: "" } }).toEqual({
+          version,
+          k,
+          rest: { ...now, fingerprint: "" },
+        });
+      }
+    }
+  });
+
   it("theSeasonIsInTheFingerprintOnlyWhenARecipeHasOne", () => {
     const grownUp = CATALOG_V2_RECIPES.find((r) => r.maxRating === null);
     if (grownUp === undefined) throw new Error("no grown-up recipe");
@@ -698,10 +789,8 @@ describe("CatalogManifest", () => {
       ...g("Comedy"),
       ...t("silly", "slapstick"),
     ]);
-    expect(sources("little-spirits")).toEqual([
-      ...g("Anime"),
-      ...t("anime", "family anime"),
-    ]);
+    // Catalog 18 (#1031): the bare Anime genre and tag are no longer sources.
+    expect(sources("little-spirits")).toEqual(t("family anime"));
     expect(sources("little-farm")).toEqual([
       ...g("Preschool", "Pre-school"),
       ...t("preschool", "toddler"),
@@ -963,7 +1052,7 @@ describe("CatalogManifest", () => {
     ];
     for (const recipes of changed) {
       expect(problems(catalog(recipes)).length).toBeGreaterThan(0);
-      expect(problems(catalog(recipes, { version: 14 }))).toEqual([]);
+      expect(problems(catalog(recipes, { version: 21 }))).toEqual([]);
     }
     const stricter = StarterCatalog.leftovers.map((l) =>
       l.number === 33 ? { ...l, maxRating: "G" } : l,
@@ -972,25 +1061,25 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: stricter })).length,
     ).toBeGreaterThan(0);
     expect(
-      problems(catalog(shipped, { leftovers: stricter, version: 14 })),
+      problems(catalog(shipped, { leftovers: stricter, version: 21 })),
     ).toEqual([]);
   });
 
   it("aShippedKeyStaysAtItsNumberOrIsRetiredWithIt", () => {
     const moved = withFirst((r) => copyRecipe(r, { number: r.number + 1 }));
-    expect(problems(catalog(moved, { version: 14 })).length).toBeGreaterThan(0);
+    expect(problems(catalog(moved, { version: 21 })).length).toBeGreaterThan(0);
 
     const dropped = shipped.slice(1);
-    expect(problems(catalog(dropped, { version: 14 })).length).toBeGreaterThan(
+    expect(problems(catalog(dropped, { version: 21 })).length).toBeGreaterThan(
       0,
     );
     const keyOnly = catalog(dropped, {
-      version: 14,
+      version: 21,
       retiredKeys: new Set([first.key]),
     });
     expect(problems(keyOnly).length).toBeGreaterThan(0);
     const retired = catalog(dropped, {
-      version: 14,
+      version: 21,
       retiredKeys: new Set([first.key]),
       retiredNumbers: new Set([first.number]),
     });
@@ -1000,14 +1089,14 @@ describe("CatalogManifest", () => {
       (l) => l.number !== 199,
     );
     expect(
-      problems(catalog(shipped, { leftovers: noLeftovers, version: 14 }))
+      problems(catalog(shipped, { leftovers: noLeftovers, version: 21 }))
         .length,
     ).toBeGreaterThan(0);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
       l.number === 199 ? { ...l, number: 198 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 14 }))
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 21 }))
         .length,
     ).toBeGreaterThan(0);
   });

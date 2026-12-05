@@ -159,6 +159,10 @@ interface RecipeArgs {
   readonly format?: FormatPromise;
   readonly animeOnly?: boolean;
   readonly bar?: QualifyingBar;
+  /** Catalog 17 (#1154): a title the genre brings in needs an adult signal in the curation. Curation data, never in the rules. */
+  readonly adultSignalOnGenreEntry?: boolean;
+  /** Catalog 19 (#1030): titles whose name matches are never a candidate of the channel. Curation data, never in the rules. */
+  readonly keepOutTitles?: readonly NameMatcher[];
   /** No exclusions at all, as a kids recipe has: a young channel outside the Kids band that must keep what it airs. */
   readonly plain?: boolean;
   /** The season the recipe airs in (catalog 12): its pool is empty outside the window. */
@@ -190,11 +194,27 @@ function recipe(a: RecipeArgs): Recipe {
       themeStudios: a.themeStudios ?? [],
       format: a.format ?? null,
       animeOnly: a.animeOnly ?? false,
+      adultSignalOnGenreEntry: a.adultSignalOnGenreEntry ?? false,
+      keepOutTitles: a.keepOutTitles ?? [],
     },
     qualifyingBar: a.bar,
     season: a.season,
   });
 }
+
+/**
+ * The riff-show titles The Cheap Seats anchors on, and Deep Space Drift keeps out (catalog 19, #1030). Both spellings of each
+ * show, as a server may hold it with spaces or run together.
+ */
+const RIFF_TITLES: readonly NameMatcher[] = [
+  containsMatcher("Mystery Science Theater"),
+  prefixMatcher("RiffTrax"),
+  containsMatcher("TheMadsAreBack"),
+  containsMatcher("The Mads Are Back"),
+  containsMatcher("TheBestOfTheMads"),
+  containsMatcher("TotalRiffOff"),
+  containsMatcher("Total Riff Off"),
+];
 
 /** The British networks and studios Tea Time and Whodunit Isles share (#999). */
 const BRITISH_STUDIOS: readonly NameMatcher[] = [
@@ -430,7 +450,6 @@ const familyBand: readonly Recipe[] = [
       containsMatcher("Despicable Me"),
     ),
     filters: filters({ kind: "movie" }),
-    format: "films",
   }),
   recipe({
     band: "family",
@@ -438,7 +457,14 @@ const familyBand: readonly Recipe[] = [
     key: "little-spirits",
     name: "Little Spirits",
     says: "Family anime: small heroes, big feelings.",
-    sources: [...genres("Anime"), ...tags("anime", "family anime")],
+    // Catalog 18 (#1031): the bare Anime genre and tag are no longer sources, so a long PG series does not flood the shelf; a
+    // family anime comes in by its tag, its collection or one of these studios.
+    sources: tags("family anime"),
+    themeStudios: [
+      containsMatcher("Studio Ghibli"),
+      containsMatcher("Studio Ponoc"),
+      containsMatcher("GKIDS"),
+    ],
     // Anime only (catalog 8): Family is not the Kids band, so a channel that is not anime-only drops anime.
     animeOnly: true,
     plain: true,
@@ -826,7 +852,23 @@ const dramaBand: readonly Recipe[] = [
     key: "prestige",
     name: "Prestige",
     says: "Slow-burn, award-hungry drama. Bring your full attention.",
-    sources: [...genres("Drama"), ...tags("prestige", "drama series")],
+    // Catalog 20 (#1033): bare Drama is no longer a source, or every long drama on a library came in. The channel is the prestige
+    // tags plus the networks that make prestige drama, with a Drama filter so a comedy from the same network does not qualify on
+    // the studio alone. BBC stays on Tea Time.
+    sources: tags("prestige", "drama series"),
+    themeStudios: [
+      containsMatcher("Apple TV"),
+      exactMatcher("HBO"),
+      exactMatcher("HBO Max"),
+      exactMatcher("AMC"),
+      exactMatcher("AMC+"),
+      exactMatcher("AMC Networks"),
+      prefixMatcher("AMC Studios"),
+      exactMatcher("FX"),
+      exactMatcher("FXX"),
+      prefixMatcher("FX Productions"),
+    ],
+    filters: filters({ genres: ["Drama"] }),
   }),
   recipe({
     band: "drama",
@@ -1141,12 +1183,11 @@ const genreBand: readonly Recipe[] = [
     name: "The Cheap Seats",
     says: "Bad-movie night, with riffing on the soundtrack.",
     sources: tags("bad movie", "riffing", "riffed", "so bad it's good"),
+    // Catalog 19 (#1030): the riff shows of The Mads and Total Riff Off come in by title, whatever metadata (often none) they
+    // carry. A bare Batman title is not claimed: that would catch Batman films.
     anchors: [
       ...collections(exactMatcher("Bad Movies")),
-      ...titles(
-        containsMatcher("Mystery Science Theater"),
-        prefixMatcher("RiffTrax"),
-      ),
+      ...titles(...RIFF_TITLES),
       ...studios(containsMatcher("RiffTrax")),
     ],
   }),
@@ -1258,6 +1299,9 @@ const genreBand: readonly Recipe[] = [
       ...collections(containsMatcher("Stargate")),
     ],
     filters: filters({ genres: ["Science Fiction", "Sci-Fi & Fantasy"] }),
+    // Catalog 19 (#1030): a riffed series is Science Fiction with a `space` tag but is not a space opera; it homes on The Cheap
+    // Seats and cannot guest here either.
+    keepOutTitles: RIFF_TITLES,
   }),
   recipe({
     band: "genre",
@@ -1449,9 +1493,30 @@ const premiumBand: readonly Recipe[] = [
     key: "after-hours",
     name: "After Hours",
     says: "Adults only, and only if you ask for it.",
+    // Catalog 14 (#1078): the pool is every Explicit title (`explicitOnly`); these sources are what a custom copy, which has no
+    // such policy, keeps.
     sources: [
-      ...genres("Adult", "Erotic", "Erotica"),
-      ...tags("adult", "erotic", "18+", "erotica"),
+      ...genres(
+        "Adult",
+        "Erotic",
+        "Erotica",
+        "Hentai",
+        "Porn",
+        "Pornography",
+        "Sexploitation",
+      ),
+      ...tags(
+        "adult",
+        "erotic",
+        "18+",
+        "erotica",
+        "hentai",
+        "pornography",
+        "porn",
+        "softcore",
+        "sexploitation",
+        "erotic movie",
+      ),
     ],
     optIn: true,
   }),
@@ -1493,9 +1558,11 @@ const premiumBand: readonly Recipe[] = [
       exactMatcher("FXX"),
       prefixMatcher("FX Productions"),
     ],
-    // The grown-up hold drops only what is made for kids and passes PG, so a PG animated family film from a studio off
-    // the kid list would come in on the Animation genre: Family stays out. No minimum rating (that would be rules
-    // format 6).
+    // The grown-up hold drops only the kids tier (ADR-0028), so a kid-rated or unrated cartoon with no Family genre would come in
+    // on the Animation genre alone. Catalog 17 (#1154): a title the genre brings in needs an adult signal (PG-13 / TV-14 or
+    // higher) in the curation; a tag, studio or anchor entry is unchanged. Family stays out. A true minimum rating would be rules
+    // format 6.
+    adultSignalOnGenreEntry: true,
     filters: filters({ genres: ["Animation"], notGenres: ["Family"] }),
     bar: "niche",
   }),

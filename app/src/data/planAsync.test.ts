@@ -27,6 +27,23 @@ const ARGS = {
 };
 const LATER = ARGS.nowMs + 24n * 3_600_000n;
 
+// Engine catch-up PR 6a (#382, catalog 14 to 20): ALL FOUR digests moved at both sizes, re-captured, and every changed slot is accounted
+// for (old = 4f297ec, new = this change; found by dumping every channel, day, block list and row of both builds and comparing):
+//  - lineup: 102 channels before and after, none added or removed. Three starters differ: `after-hours` (the widened sources of
+//    catalog 14), `little-spirits` (catalog 18: the family anime tag and three theme studios replace the Anime genre and tag) and
+//    `prestige` (catalog 20: no Drama source, networks as studios, a Drama filter), so their stored rules differ; and Prestige goes
+//    from On to the shelf with the reason `empty` (the synthetic library has no prestige tag and none of its networks). No other
+//    channel's number, state or reason moved. The lineup's `catalogVersion` is 20 (13 before).
+//  - channels: the three leftovers names (Tots', Kids', Teens' Odds & Ends, catalog 15); the Prestige row (204) is gone; and the
+//    `nowPlaying` of the rows whose day changed (300: 66, 130, 134, 236, 304; 1500: 110, 122, 130, 236, 304).
+//  - days and later: 18 channels before, 17 after at 300 (20 and 19 at 1500): Prestige has no day. The set of titles aired is
+//    IDENTICAL before and after (246 of the 300-item library, 1237 of the 1500-item one): every title Prestige aired (46 and 120)
+//    is still aired, now by other channels: Docs & Dusters (+17 and +36 titles), Starport (+4, +13), Big Rumble (+6 at 300) and
+//    the one to four titles each of Rabbit Ears, Flip Phone, Fresh Cut, Binge Row, Dial-Up, Neon Decade and Shag Carpet; the Kids'
+//    (66) and Teens' (99) Odds & Ends pools and Odds & Ends 199 move by a few titles (+7/-2, +1/-4 at 300; +5, +2/-1, -3 at 1500)
+//    as the titles they claim change. Some of the gained titles were already on another channel (as a guest), which is why more
+//    than Prestige's own titles move; no title started or stopped airing. Names of the three leftovers channels are the only
+//    other change in the day records. Binge Row at 300 airs the same titles in a different order. Every other channel's day is byte-identical.
 // Days, channels and later were re-captured for #390 (the holds catch-up, #382: grown-up-hold-16 / kid-hold-15); the lineup hashes are
 // unchanged. Only these moved, and every changed slot is accounted for (old = 9d534b6, new = this change, both sizes):
 //  - Every lineup (recipes and channels) is identical, and only the channels whose pools changed have a different day (300: Family Odds &
@@ -57,16 +74,16 @@ function lineupHash(lineup: ReturnType<typeof planAndBuild>["lineup"]): string {
 
 const GOLDEN = {
   300: {
-    lineup: "8b93666748cf59e4:156233",
-    days: "43796000346bb39a:262476",
-    channels: "909436f811c232c1:1091",
-    later: "b449b77f6d79408d:262782",
+    lineup: "147d7c8869044d91:157045",
+    days: "e16d4f9e38561291:251200",
+    channels: "15afafdc2157c610:1034",
+    later: "f7291e1b85b47bea:250768",
   },
   1500: {
-    lineup: "a7f986cb0626f026:156217",
-    days: "f0b0cc3455e2e9e2:948534",
-    channels: "3d1dec57a239fc92:1225",
-    later: "73a7826d56c7f373:952242",
+    lineup: "4af792dac08036bb:157029",
+    days: "4ec97ec7e5e3dee5:923589",
+    channels: "a6c56141102295f6:1169",
+    later: "93042e163c0a56b7:926478",
   },
 } as const;
 

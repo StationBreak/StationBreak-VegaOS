@@ -262,7 +262,7 @@ const ANCHOR_PINS: ReadonlyMap<string, string> = new Map([
   ["starport", "5 CC CC CC CP TP 5e4078882166f323"],
   ["rubber-suit-theatre", "4 CC CC CC CE 8ed8ce1f6c89cdca"],
   ["midnight-projector", "4 CC CC CC CC 6602327b8627efac"],
-  ["the-cheap-seats", "4 CE TC TP SC fb3069c5ecdba8ad"],
+  ["the-cheap-seats", "9 CE TC TP TC TC TC TC TC SC e0a8deee6c0b9797"],
   ["cape-and-cowl", "7 CC CC CC CC CC CC TC 2bec43d69e5fcdb7"],
   ["jack-o-lantern-lounge", "6 CC CE CC CC CC CC 8e7e7ba4b5043d38"],
   ["paradox", "1 CC 2724622aac041bd0"],
@@ -284,6 +284,9 @@ const STUDIO_PINS: ReadonlyMap<string, string> = new Map([
   ["masala-hour", "3 C C C 9c382452ff7eb8ee"],
   ["telenovela-tonight", "4 C C C C 95e97009de92c3a6"],
   ["cartoons-after-dark", "5 C C E E P 56928bf9033f4b0f"],
+  // Catalog 18 (#1031): Little Spirits gains its three theme studios; catalog 20 (#1033): Prestige takes the networks.
+  ["little-spirits", "3 C C C de3ccc88dd63debb"],
+  ["prestige", "10 C E E E E E P E E P 799fbba7c8955258"],
 ]);
 
 describe("CatalogV3", () => {
@@ -415,7 +418,8 @@ describe("CatalogV3", () => {
 
   it("theFormatPromisesAreWhereTheyShouldBe", () => {
     const matinee = recipe("rainy-day-matinee");
-    expect(matinee.theme?.format).toBe("films");
+    // Catalog 16 (#1002): no format bonus, it would out-home the Popcorn and Toons channels.
+    expect(matinee.theme?.format).toBeNull();
     expect(matinee.filters?.kind).toBe("movie");
     for (const key of ["laugh-track", "satire-desk"]) {
       const r = recipe(key);
@@ -436,9 +440,7 @@ describe("CatalogV3", () => {
     const promised = new Set(
       v3.filter((r) => r.theme?.format != null).map((r) => r.key),
     );
-    expect(promised).toEqual(
-      new Set(["rainy-day-matinee", "laugh-track", "satire-desk"]),
-    );
+    expect(promised).toEqual(new Set(["laugh-track", "satire-desk"]));
   });
 
   it("mustAlsoMatchFiltersAreWhereTheyShouldBe", () => {
