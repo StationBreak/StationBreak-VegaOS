@@ -39,12 +39,18 @@ export function dayOf(
   number: number,
   specs: readonly Spec[],
   hidden: ChannelDay["hidden"] = null,
+  // Absent, the channel has no source (and no mark key); a test that wants one passes it.
+  source?: {
+    readonly kind: string;
+    readonly recipeKey?: string;
+  },
 ): ChannelDay {
   return {
     channel: {
       id: { idKind: "ChannelId", value: `ch-${number}` },
       defaultNumber: number,
       numberOverride: null,
+      ...(source === undefined ? {} : { source }),
     },
     name: `Channel ${number}`,
     hidden,

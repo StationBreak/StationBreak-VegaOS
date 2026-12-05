@@ -6,7 +6,9 @@ import {
   createLineup,
   createLineupChannel,
   LineupIds,
+  customSource,
   leftoversSource,
+  unusableSource,
   starterSource,
   type ChannelState,
   type Lineup,
@@ -191,6 +193,12 @@ function rowOfScreen(screen: ChannelsScreen, id: string): ChannelRow {
   return row;
 }
 
+function rowById(rows: readonly ChannelRow[], id: string): ChannelRow {
+  const row = rows.find((candidate) => candidate.id === id);
+  if (row === undefined) throw new Error(`No row ${id}`);
+  return row;
+}
+
 function rowFor(input: {
   readonly id?: string;
   readonly number?: number | null;
@@ -209,6 +217,7 @@ function rowFor(input: {
     reason: input.reason ?? null,
     shelfReason: input.shelfReason ?? null,
     hasOverride: input.hasOverride ?? false,
+    markKey: null,
   };
 }
 
@@ -1096,5 +1105,61 @@ describe("a channel rules' name (review of #129)", () => {
     const lineup = lineupOf([channel]);
     const [row] = rowsOf(lineup, context(lineup));
     expect(row?.name).toBe(channel.id.value);
+  });
+});
+
+describe("a row's mark key", () => {
+  // The reference's ChannelsMarksTest: a row takes its channel's recipe key, whatever the group, and a custom
+  // channel has none.
+  const custom = (id: string, state: ChannelState): LineupChannel =>
+    createLineupChannel({
+      id: channelId(id),
+      defaultNumber: 620,
+      numberOverride: null,
+      nameOverride: null,
+      state,
+      source: customSource(rulesOf(kidRecipe())),
+      onSinceMs: NOW_MS - 3_600_000n,
+      chosenByViewer: true,
+    });
+
+  it("is a starter's or a leftovers channel's recipe key", () => {
+    const recipe = kidRecipe();
+    const lineup = lineupOf([
+      starterChannel(recipe),
+      leftoversChannel("leftovers:example", 100, { recipeKey: "example-key" }),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    expect(rowById(rows, starterId(recipe)).markKey).toBe(recipe.key);
+    expect(rowById(rows, "leftovers:example").markKey).toBe("example-key");
+  });
+
+  it("is null for a custom channel, so it shows initials", () => {
+    const lineup = lineupOf([custom("custom:mine", "on")]);
+    expect(rowsOf(lineup, context(lineup))[0].markKey).toBeNull();
+  });
+
+  it("is null for a channel the app cannot read", () => {
+    const lineup = lineupOf([
+      createLineupChannel({
+        id: channelId("custom:odd"),
+        defaultNumber: 621,
+        numberOverride: null,
+        nameOverride: null,
+        state: "on",
+        source: unusableSource("{}"),
+        onSinceMs: NOW_MS - 3_600_000n,
+        chosenByViewer: false,
+      }),
+    ]);
+    expect(rowsOf(lineup, context(lineup))[0].markKey).toBeNull();
+  });
+
+  it("is kept whatever the group", () => {
+    const recipe = kidRecipe();
+    const lineup = lineupOf([starterChannel(recipe, { state: "userHidden" })]);
+    const row = rowsOf(lineup, context(lineup))[0];
+    expect(row.group).toBe("off");
+    expect(row.markKey).toBe(recipe.key);
   });
 });
