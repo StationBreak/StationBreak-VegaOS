@@ -30,7 +30,7 @@ export type TitleFormat = (typeof TITLE_FORMATS)[number];
 /**
  * One title the curation homes: a series (all its episodes together) or a film or series-less episode. Names are the
  * stored ones, genres and tags and studios as the server gave them (series first, then episodes, distinct). Build one
- * with `createTitle`.
+ * by `build`.
  */
 export interface Title {
   readonly id: CanonicalId;
@@ -46,14 +46,6 @@ export interface Title {
   readonly adultRated: boolean;
   /** The folded name of a series, or of a film (`foldMatcherName`): what a title anchor and a keep-out read (catalog 19). */
   readonly names: readonly string[];
-}
-
-/** The `Title` of `input`: a plain carrier, with no checks. `adultRated` defaults to false and `names` to none. */
-export function createTitle(
-  input: Omit<Title, "adultRated" | "names"> &
-    Partial<Pick<Title, "adultRated" | "names">>,
-): Title {
-  return { adultRated: false, names: [], ...input };
 }
 
 const ADULT_RANK = 4;

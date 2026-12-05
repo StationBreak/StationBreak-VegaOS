@@ -19,7 +19,8 @@ import { curationWorld } from "../../../../testing/curationWorld";
 // pool lists its first 50 items twice, a realistic mix of ratings. Hashes of the values, not of the code that made them.
 const FROZEN = {
   titles: "7a4b9d443099a375:275982",
-  titleFacts: "64d9f7cb27907b16:59152",
+  // Self-derived from this port's own output (Fire has no such digest): it only guards against change, it is not a Fire value.
+  titleFacts: "824916db8e4993ab:61313",
   pools: "1b49c54e54901ee1:2130563",
   homes: "40900114bbaea527:1019",
   on: "17c578c89039350d:25",

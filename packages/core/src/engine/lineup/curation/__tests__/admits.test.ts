@@ -106,3 +106,69 @@ describe("keep-out titles", () => {
     expect(lateOnTitles(lib, ch)).toEqual(new Set([s]));
   });
 });
+
+describe("a kid lane (not anime-only)", () => {
+  // `kid: true` makes the recipe a Kids-band one (`channel` builds it so). A kid lane keeps what it always kept, anime included;
+  // only keep-out and the adult signal take anything away, and After Hours' exemption is by key, so it cannot reach a kid lane.
+  it("keeps anime and every rating, losing only a keep-out title", () => {
+    const lib = new Library();
+    const anime = lib.film({ genres: ["Anime", "Family"], rating: "G" });
+    const plain = lib.film({ genres: ["Family"], rating: "G" });
+    const unrated = lib.film({ genres: ["Family"] });
+    const banned = lib.film({
+      genres: ["Family"],
+      rating: "G",
+      name: "Deep Space Kids",
+    });
+    const pool = lib.itemsOf([anime, plain, unrated, banned]);
+    const kid = channel("kids-tv", 10, ["Family"], pool, { kid: true });
+    expect(lateOnTitles(lib, kid)).toEqual(
+      new Set([anime, plain, unrated, banned]),
+    );
+    const withKeepOut: Theme = {
+      anchors: [],
+      themeStudios: [],
+      format: null,
+      animeOnly: false,
+      keepOutTitles: [containsMatcher("Deep Space")],
+    };
+    const ko = channel("kids-tv", 10, ["Family"], pool, {
+      kid: true,
+      theme: withKeepOut,
+    });
+    expect(lateOnTitles(lib, ko)).toEqual(new Set([anime, plain, unrated]));
+    const signal: Theme = {
+      anchors: [],
+      themeStudios: [],
+      format: null,
+      animeOnly: false,
+      adultSignalOnGenreEntry: true,
+    };
+    const sig = channel("kids-tv", 10, ["Family"], pool, {
+      kid: true,
+      theme: signal,
+    });
+    expect(lateOnTitles(lib, sig)).toEqual(new Set());
+  });
+
+  it("an anime-only kid lane still keeps only anime (After Hours is exempt by recipe key, never by kid-ness)", () => {
+    const lib = new Library();
+    const banned = lib.film({ genres: ["Family"], name: "Deep Space Kids" });
+    const only: Theme = {
+      anchors: [],
+      themeStudios: [],
+      format: null,
+      animeOnly: true,
+    };
+    // A kid lane that is anime-only still keeps only anime.
+    const live = lib.film({ genres: ["Family"] });
+    const animeOnly = channel(
+      "kids-tv",
+      10,
+      ["Family"],
+      lib.itemsOf([live, banned]),
+      { kid: true, theme: only },
+    );
+    expect(lateOnTitles(lib, animeOnly)).toEqual(new Set());
+  });
+});

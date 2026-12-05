@@ -8,7 +8,6 @@ import {
 } from "../../../../testing/curationFixtures";
 import { scheduleItemGroupId } from "../../../../model/types";
 import { Curation, type CurationChannel } from "../curation";
-import type { CanonicalId } from "../../../../model/types";
 import { HOUR } from "../../../../testing/curationFixtures";
 
 // Ported from CurationAnchorShareTest.kt (#1153): one episode in a small collection must not make a channel the whole series' home.
@@ -81,8 +80,6 @@ describe("an anchor homes a title only where the channel can air a quarter of it
         anchors: [sourceCollection(box)],
       });
     });
-    const home: CanonicalId | null = null as CanonicalId | null;
-    void home;
     expect(Curation.homes(lib.snapshot(), channels).homeOf(s)).toEqual(
       channels[0].id,
     );
