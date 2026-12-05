@@ -33,6 +33,7 @@ import {
   type ChannelsContext,
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
+import { useSafeInsets } from "../layout/ScreenFitContext";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import type { ViewerChoices } from "./viewerChoices";
@@ -409,6 +410,8 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const { ctx, onSave, onReset, onWatch, onClose } = props;
   const { width } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
+  // The title, the list and the message keep to the safe area of the viewer's screen fit.
+  const insets = useSafeInsets();
 
   const [screen, setScreen] = useState<ChannelsScreenState>(() =>
     openChannels(ctx, props.choices),
@@ -489,7 +492,13 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
 
   return (
     <View style={styles.fill} accessible={false}>
-      <View style={{ paddingHorizontal: s(80), paddingTop: s(60) }}>
+      <View
+        style={{
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+          paddingTop: insets.top,
+        }}
+      >
         <Text
           style={{ fontSize: s(56), fontWeight: "800", color: COLOURS.text }}
         >
@@ -510,16 +519,19 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         showsVerticalScrollIndicator={false}
         style={styles.list}
         contentContainerStyle={{
-          paddingHorizontal: s(80),
-          paddingVertical: s(24),
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+          paddingTop: s(24),
+          paddingBottom: Math.max(s(24), insets.bottom),
         }}
       />
       {screen.message !== "" && (
         <Text
           numberOfLines={1}
           style={{
-            paddingHorizontal: s(80),
-            paddingBottom: s(24),
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingBottom: insets.bottom,
             fontSize: s(30),
             color: COLOURS.dim,
           }}

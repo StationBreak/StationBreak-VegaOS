@@ -25,6 +25,8 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
+import { useSafeInsets } from "../layout/ScreenFitContext";
+import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
 import { assignInitials } from "../marks/markInitials";
 import {
@@ -163,14 +165,14 @@ interface Layout {
   readonly rowHeight: number;
 }
 
-function layoutFor(width: number): Layout {
+function layoutFor(width: number, insets: Insets): Layout {
   const s = scaleFor(width);
-  const margin = s(80);
   const channelWidth = s(300);
   return {
     s,
     channelWidth,
-    gridWidth: width - 2 * margin - channelWidth,
+    // The grid keeps to the safe area of the viewer's screen fit at both sides.
+    gridWidth: width - insets.left - insets.right - channelWidth,
     rowHeight: s(88),
   };
 }
@@ -329,7 +331,8 @@ export function Guide(props: GuideProps) {
   const disabled = useRef(props.disabled === true);
   disabled.current = props.disabled === true;
   const { width } = useWindowDimensions();
-  const layout = useMemo(() => layoutFor(width), [width]);
+  const insets = useSafeInsets();
+  const layout = useMemo(() => layoutFor(width, insets), [width, insets]);
   const { s } = layout;
   const spanMs = DEFAULT_VIEWPORT_SPAN_MS;
 
@@ -551,7 +554,12 @@ export function Guide(props: GuideProps) {
       <View
         style={[
           styles.menuRow,
-          { paddingHorizontal: s(80), paddingTop: s(32), gap: s(24) },
+          {
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingTop: insets.top,
+            gap: s(24),
+          },
         ]}
       >
         {menuItems.map((item, index) => {
@@ -591,7 +599,12 @@ export function Guide(props: GuideProps) {
       <View
         style={[
           styles.top,
-          { padding: s(80), paddingTop: s(24), paddingBottom: s(24) },
+          {
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingTop: s(24),
+            paddingBottom: s(24),
+          },
         ]}
       >
         <View
@@ -682,7 +695,12 @@ export function Guide(props: GuideProps) {
       <View
         style={[
           styles.grid,
-          { paddingHorizontal: s(80), paddingVertical: s(24) },
+          {
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingTop: s(24),
+            paddingBottom: insets.bottom,
+          },
         ]}
       >
         <View style={[styles.header, { height: s(56) }]}>

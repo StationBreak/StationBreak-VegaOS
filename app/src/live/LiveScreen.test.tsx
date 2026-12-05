@@ -12,6 +12,7 @@ import {
   DIGIT_REPEAT_WINDOW_MS,
   NO_SUCH_CHANNEL_MS,
 } from "./digitEntry";
+import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -1938,6 +1939,34 @@ describe("LiveScreen", () => {
       });
       expect(blockEnds()).toEqual([["block:end", "behind", 0]]);
       expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+  });
+
+  describe("the channel banner keeps to the safe area of the viewer's screen fit (S3b)", () => {
+    it("sits the banner at the side and bottom margins of the fit (5% by default, 1.5% on Edge)", async () => {
+      for (const [stored, share] of FIT_CASES) {
+        const { source } = fakePlayback();
+        let tree!: ReactTestRenderer;
+        await act(async () => {
+          tree = create(
+            withFit(
+              <LiveScreen run={RUN} playback={source} onExit={jest.fn()} />,
+              stored,
+            ),
+          );
+        });
+        const banner = tree.root.find(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).backgroundColor ===
+              "rgba(8, 10, 18, 0.85)",
+        );
+        const style = flatStyle(banner.props.style);
+        const [side, edge] = marginsAt(share);
+        expect([style.left, style.right]).toEqual([side, side]);
+        expect(style.bottom).toBe(edge);
+        act(() => tree.unmount());
+      }
     });
   });
 
