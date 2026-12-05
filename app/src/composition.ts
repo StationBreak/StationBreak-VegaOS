@@ -20,6 +20,7 @@ import {
 } from "./session";
 import { deviceIdStore } from "./session/deviceIdStore";
 import { LibrarySelectionSetting } from "./libraries/librarySelection";
+import { ScreenFitSetting } from "./layout/screenFit";
 import { ServerSetting } from "./session/serverSetting";
 import { revokeStoredSession } from "./session/revokeStored";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
@@ -35,6 +36,8 @@ export interface AppServices {
   readonly service: SessionService;
   /** The libraries the viewer chose, kept per server and user (plain storage, no secret). */
   readonly selection: LibrarySelectionSetting;
+  /** The viewer's screen fit (plain storage, no secret). */
+  readonly screenFit: ScreenFitSetting;
 }
 
 /** What tests may replace: the device store, the native module (null: absent), the transport and the build type. */
@@ -79,6 +82,7 @@ export function createAppServices(
     holder,
     media,
     selection: new LibrarySelectionSetting(kv),
+    screenFit: new ScreenFitSetting(kv),
     service: new SessionService(media, holder, repository, {
       serverSetting: new ServerSetting(kv),
       cookieJar: nativeCookieJar(

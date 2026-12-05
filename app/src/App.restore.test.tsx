@@ -10,6 +10,7 @@ import { StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
+import { FIT_CASES, flatStyle, marginsAt } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 
 const mockHolder = { current: new SessionHolder() };
@@ -49,12 +50,18 @@ const mockSelection = {
     async () => true,
   ),
 };
+// The viewer's screen fit the App's host reads at launch.
+const mockScreenFit = {
+  load: jest.fn<Promise<"safe" | "edge">, []>(async () => "safe"),
+  save: jest.fn(async () => true),
+};
 jest.mock("./composition", () => ({
   createAppServices: () => ({
     holder: mockHolder.current,
     media: {},
     service: mockService,
     selection: mockSelection,
+    screenFit: mockScreenFit,
   }),
 }));
 
@@ -226,6 +233,8 @@ describe("App launch", () => {
     mockSelection.load.mockResolvedValue(CHOSEN);
     mockSelection.save.mockReset();
     mockSelection.save.mockResolvedValue(true);
+    mockScreenFit.load.mockReset();
+    mockScreenFit.load.mockResolvedValue("safe");
     mockLibraries.count = 0;
     mockLibraries.props = {};
     mockStore.present = false;
@@ -238,6 +247,25 @@ describe("App launch", () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it("keeps the launch screen's content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
+    for (const [stored, share] of FIT_CASES) {
+      mockScreenFit.load.mockResolvedValue(stored === null ? "safe" : "edge");
+      mockRestore.mockReturnValue(deferred<RestoreResult>().promise);
+      const tree = await mount(<App />);
+      expect(texts(tree)).toContain("Checking your server…");
+      const screen = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).backgroundColor === "#101418",
+      );
+      const style = flatStyle(screen.props.style);
+      const [side, edge] = marginsAt(share);
+      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      act(() => tree.unmount());
+    }
   });
 
   it('shows "Checking your server…" while the restore runs, then sign-in when nothing was restored', async () => {

@@ -16,6 +16,7 @@ import type {
 import type { DebugPreset } from "./debugPreset";
 import { serverAddress } from "@stationbreak/core";
 import { monotonicMs, SignInScreen, yesGate, YES_ARM_MS } from "./SignInScreen";
+import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 
 const BOTH: SignInAvailability = {
   password: true,
@@ -712,5 +713,35 @@ describe("the sign-in screen on Vega", () => {
       tree.root.findAll((n) => typeof n.props.onSubmitEditing === "function"),
     ).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it("keeps its content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
+    for (const [stored, share] of FIT_CASES) {
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withFit(
+            <SignInScreen
+              onSignIn={() => Promise.resolve({ ok: true })}
+              onDemo={() => undefined}
+              availability={() => BOTH}
+              onQuickConnect={() => ({
+                cancel: () => undefined,
+                finished: Promise.resolve(),
+              })}
+            />,
+            stored,
+          ),
+        );
+      });
+      const scroll = tree.root.find(
+        (n) => n.props.contentContainerStyle !== undefined,
+      );
+      const style = flatStyle(scroll.props.contentContainerStyle);
+      const [side, edge] = marginsAt(share);
+      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      act(() => tree.unmount());
+    }
   });
 });

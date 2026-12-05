@@ -2072,7 +2072,9 @@ export function LiveScreen(props: LiveScreenProps) {
                   ? onLibraries?.()
                   : row === "update"
                     ? onUpdate?.()
-                    : askToSignOut()
+                    : row === "signOut"
+                      ? askToSignOut()
+                      : undefined
               }
               libraries={onLibraries !== undefined}
               keys={settingsKeys}

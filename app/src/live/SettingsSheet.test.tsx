@@ -2,6 +2,9 @@ import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
+import { ScreenFitHost } from "../layout/ScreenFitContext";
+import { ScreenFitSetting } from "../layout/screenFit";
+import { FIT_CASES, flatStyle, marginsAt } from "../layout/testing";
 
 let back: () => boolean = () => false;
 const remove = jest.fn();
@@ -55,6 +58,9 @@ describe("SettingsSheet", () => {
     const { tree } = mount();
     const t = text(tree);
     expect(t).toContain("Settings");
+    expect(t).toContain("PICTURE");
+    expect(t).toContain("Screen fit");
+    expect(t).toContain("Safe");
     expect(t).toContain("LIBRARY");
     expect(t).toContain("Libraries");
     expect(t).toContain("›");
@@ -65,8 +71,11 @@ describe("SettingsSheet", () => {
     expect(t).toContain("Back Close");
   });
 
-  it("Select on the first row (Libraries) asks for it; Down then Select asks for Update library, and once more for Sign out; the sheet stays open both times", () => {
+  it("Select on the first row (Screen fit) is the sheet's own and asks nothing of the screen; Down then Select asks for Libraries, then Update library, then Sign out; the sheet stays open every time", () => {
     const { onRow, onClose } = mount();
+    press("select");
+    expect(onRow).not.toHaveBeenCalled();
+    press("down");
     press("select");
     expect(onRow).toHaveBeenLastCalledWith("libraries");
     press("down");
@@ -78,12 +87,14 @@ describe("SettingsSheet", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("without a Libraries row (no server) it has the Account group alone, opened on Sign out, with no link", () => {
+  it("without a Libraries row (no server) it has the Picture and Account groups, with no link", () => {
     const { tree, onRow } = mount({ libraries: false });
     const t = text(tree);
+    expect(t).toContain("PICTURE");
     expect(t).not.toContain("LIBRARY");
     expect(t).not.toContain("Libraries");
     expect(t).not.toContain("›");
+    press("down");
     press("select");
     expect(onRow).toHaveBeenCalledWith("signOut");
   });
@@ -116,5 +127,69 @@ describe("SettingsSheet", () => {
     act(() => tree.unmount());
     expect(remove).toHaveBeenCalled();
     expect(keys.current).toBeNull();
+  });
+
+  describe("the Screen fit choice", () => {
+    const setting = (stored: string | null) => {
+      const kv = {
+        getItem: jest.fn(async () => stored),
+        setItem: jest.fn(async () => undefined),
+        removeItem: jest.fn(async () => undefined),
+      };
+      return { kv, setting: new ScreenFitSetting(kv) };
+    };
+    const mountHosted = async (stored: string | null) => {
+      const s = setting(stored);
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          <ScreenFitHost setting={s.setting}>
+            <SettingsSheet
+              onClose={jest.fn()}
+              onRow={jest.fn()}
+              keys={keys}
+              libraries
+            />
+          </ScreenFitHost>,
+        );
+      });
+      return { tree, ...s };
+    };
+
+    it("shows the stored fit, and Select cycles it, saves it, and shows the new value on the row", async () => {
+      const { tree, kv } = await mountHosted("edge");
+      expect(text(tree)).toContain("Edge");
+      press("select");
+      await act(async () => undefined);
+      expect(text(tree)).toContain("Safe");
+      expect(kv.setItem).toHaveBeenLastCalledWith(
+        "stationbreak.screenfit.v1",
+        "safe",
+      );
+      press("select");
+      await act(async () => undefined);
+      expect(text(tree)).toContain("Edge");
+      expect(kv.setItem).toHaveBeenLastCalledWith(
+        "stationbreak.screenfit.v1",
+        "edge",
+      );
+      act(() => tree.unmount());
+    });
+
+    it("keeps what is on its panel to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
+      for (const [stored, share] of FIT_CASES) {
+        const { tree } = await mountHosted(stored);
+        const panel = tree.root.findAll(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).position === "absolute",
+        )[0];
+        const style = flatStyle(panel.props.style);
+        const [side, edge] = marginsAt(share);
+        expect(style.paddingLeft).toBe(side);
+        expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+        act(() => tree.unmount());
+      }
+    });
   });
 });

@@ -193,6 +193,9 @@ describe.each(["first-registered", "last-registered"] as const)(
       await openGuide();
       remote("select");
       settle();
+      // The sheet opens on Screen fit; Sign out is the row below it.
+      remote("down");
+      settle();
       remote("select");
       settle();
       expect(shown()).toContain("Sign out?");
@@ -206,6 +209,9 @@ describe.each(["first-registered", "last-registered"] as const)(
     it("Back with the question up closes only the question; Back again closes the sheet; the guide is back", async () => {
       await openGuide();
       remote("select");
+      settle();
+      // The sheet opens on Screen fit; Sign out is the row below it.
+      remote("down");
       settle();
       remote("select");
       settle();

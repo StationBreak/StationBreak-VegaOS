@@ -7,6 +7,8 @@ import {
   View,
 } from "react-native";
 import { scaleFor } from "../layout/designScale";
+import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
+import { SCREEN_FIT_LABELS, nextFit, type Insets } from "../layout/screenFit";
 import {
   SETTINGS_KINDS,
   SETTINGS_LABELS,
@@ -56,7 +58,11 @@ export function SettingsSheet({
   const state = useRef<SheetState>(openSheet(rows));
   const [row, setRow] = useState(state.current.row);
   const { width } = useWindowDimensions();
-  const styles = useMemo(() => stylesFor(width), [width]);
+  const insets = useSafeInsets();
+  const { fit, setFit } = useScreenFit();
+  const fitNow = useRef({ fit, setFit });
+  fitNow.current = { fit, setFit };
+  const styles = useMemo(() => stylesFor(width, insets), [width, insets]);
   const close = useRef(onClose);
   close.current = onClose;
   const choose = useRef(onRow);
@@ -70,7 +76,13 @@ export function SettingsSheet({
     state.current = result.state;
     setRow(result.state.row);
     if (result.effect === "close") close.current();
-    else if (result.effect !== null) choose.current(result.effect);
+    else if (result.effect !== null) {
+      // Screen fit cycles its own value (a row of the sheet's own); every other row is the screen's to do.
+      if (result.effect === "screenFit") {
+        const now = fitNow.current;
+        now.setFit(nextFit(now.fit));
+      } else choose.current(result.effect);
+    }
   };
 
   const pressRef = useRef(press);
@@ -107,6 +119,9 @@ export function SettingsSheet({
               {SETTINGS_KINDS[r] === "link" && (
                 <Text style={styles.label}>›</Text>
               )}
+              {SETTINGS_KINDS[r] === "choice" && (
+                <Text style={styles.value}>{SCREEN_FIT_LABELS[fit]}</Text>
+              )}
             </View>
           ))}
         </View>
@@ -120,7 +135,7 @@ export function SettingsSheet({
 }
 
 // Sized like the guide and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number) {
+function stylesFor(width: number, insets: Insets) {
   const s = scaleFor(width);
   return StyleSheet.create({
     panel: {
@@ -128,8 +143,12 @@ function stylesFor(width: number) {
       left: 0,
       top: 0,
       bottom: 0,
-      width: s(640),
-      padding: s(48),
+      // The panel runs to the screen's edge; what is on it keeps to the safe area (screen fit), and its inner width stays what it was.
+      width: s(592) + insets.left,
+      paddingLeft: insets.left,
+      paddingTop: insets.top,
+      paddingBottom: insets.bottom,
+      paddingRight: s(48),
       backgroundColor: "rgba(8, 10, 18, 0.96)",
     },
     title: { color: "#FFFFFF", fontSize: s(44), fontWeight: "700" },
@@ -149,6 +168,7 @@ function stylesFor(width: number) {
       borderColor: "transparent",
       borderRadius: s(8),
     },
+    value: { color: "#C9CDD6", fontSize: s(32), fontWeight: "600" },
     label: { color: "#FFFFFF", fontSize: s(32), fontWeight: "600" },
     focused: {
       borderColor: "#FFFFFF",

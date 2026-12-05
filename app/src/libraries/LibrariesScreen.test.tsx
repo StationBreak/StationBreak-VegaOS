@@ -13,6 +13,7 @@ import type {
 } from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
+import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -282,5 +283,34 @@ describe("the library picker screen", () => {
     expect(text(tree)).not.toContain("Choose no more than");
     await press(tree, "Continue");
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
+    for (const [stored, share] of FIT_CASES) {
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withFit(
+            <LibrariesScreen
+              list={() => Promise.resolve(ok(LIBS))}
+              save={() => Promise.resolve(true)}
+              serverName="Synthetic Server"
+              onFinished={() => undefined}
+              onSessionLost={() => undefined}
+              onBack={() => undefined}
+            />,
+            stored,
+          ),
+        );
+      });
+      const scroll = tree.root.find(
+        (n) => n.props.contentContainerStyle !== undefined,
+      );
+      const style = flatStyle(scroll.props.contentContainerStyle);
+      const [side, edge] = marginsAt(share);
+      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      act(() => tree.unmount());
+    }
   });
 });
