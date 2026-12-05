@@ -2,6 +2,7 @@
 import { channelId, type ChannelId } from "../../model/channelId";
 import type { CanonicalId } from "../../model/types";
 import type { ChannelRules } from "../../rules/types";
+import type { MovedNoticeEntry } from "./movedNotice";
 import { RATINGS } from "../../rules/vocabulary";
 
 /** Where a lineup channel stands (the Kotlin `ChannelState`). */
@@ -352,7 +353,8 @@ export function channelNumber(channel: LineupChannel): number | null {
  *
  * `useMyCollections` is the "Use my collections" flag. `curationBasis` keeps the old on-set and flag for days before
  * its boundary. `viewerChoicesKnown` is false for a lineup read from a file before version 3, whose
- * `LineupChannel.viewerChoice` is only inferred.
+ * `LineupChannel.viewerChoice` is only inferred. `movedNotices` are the channels the band-floor migration moved (#1097) that the
+ * viewer has not been told about yet.
  *
  * Invariants: channel IDs are unique, numbers that are set are unique, and every switched-on channel has a number.
  * Build one with `createLineup` or `lineupOrNull`.
@@ -367,16 +369,18 @@ export interface Lineup {
   readonly useMyCollections: boolean;
   readonly curationBasis: CurationBasis | null;
   readonly viewerChoicesKnown: boolean;
+  readonly movedNotices: readonly MovedNoticeEntry[];
 }
 
-/** The fields of a `Lineup` that are given; the last three default to true, null and true. */
+/** The fields of a `Lineup` that are given; the last four default to true, null, true and none. */
 export type LineupInput = Omit<
   Lineup,
-  "useMyCollections" | "curationBasis" | "viewerChoicesKnown"
+  "useMyCollections" | "curationBasis" | "viewerChoicesKnown" | "movedNotices"
 > & {
   readonly useMyCollections?: boolean;
   readonly curationBasis?: CurationBasis | null;
   readonly viewerChoicesKnown?: boolean;
+  readonly movedNotices?: readonly MovedNoticeEntry[];
 };
 
 function withDefaults(input: LineupInput): Lineup {
@@ -390,6 +394,7 @@ function withDefaults(input: LineupInput): Lineup {
     useMyCollections: input.useMyCollections ?? true,
     curationBasis: input.curationBasis ?? null,
     viewerChoicesKnown: input.viewerChoicesKnown ?? true,
+    movedNotices: input.movedNotices ?? [],
   };
 }
 

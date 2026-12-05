@@ -13,7 +13,10 @@ import {
   planOf,
 } from "../../../testing/plannerFixtures";
 import { Ceilings } from "../channelDays";
-import { applyCatalogRenumbering } from "../catalogRenumbering";
+import {
+  applyCatalogRenumbering,
+  pendingRenumbering,
+} from "../catalogRenumbering";
 import { Src, rules as snapshotRules } from "../../../testing/snapshots";
 import { basePolicyOf, isKidChannel } from "../kidStatus";
 import {
@@ -541,6 +544,64 @@ describe("CatalogRenumbering through the planner", () => {
     }
   });
 
+  // Opus review of PR 5a: a catalog that waits for the collection pass renumbers later, and the floor work must not touch an old
+  // kids custom channel (a custom at 34 to 99 of a lineup from before catalog 8) in the meantime: with no ceiling at 50 it is
+  // below its Adult floor, so it would be moved to 600 for good (never again in 1 to 33, and out of reach of the old-kids move).
+  // Stricter than Fire, which has the same gap (CatalogRenumbering.kt `pending` lists only the moving starters).
+  it("an old kids custom channel is left where it is while the catalog waits, then moves into the Kids band", () => {
+    const fills = new Map([
+      ["tots", 30],
+      ["alpha", 30],
+      ["bravo", 30],
+    ]);
+    const v7 = lineupAt(7, [
+      starter("tots", 10),
+      starter("alpha", 110),
+      starter("bravo", 120),
+      custom("old", 50),
+    ]);
+    const catalog = testCatalog(plain, { version: 8 });
+    const old = channelId("custom:old");
+    const waiting = planOf(
+      v7,
+      libraryOf(fills, { collectionsSynced: false }),
+      catalog,
+    );
+    expect(waiting.catalogVersion).toBe(7);
+    expect(channelNumber(byId([...waiting.channels], old))).toBe(50);
+    expect(waiting.movedNotices).toEqual([]);
+    const synced = planOf(
+      waiting,
+      libraryOf(fills, { collectionsSynced: true }),
+      catalog,
+    );
+    expect(synced.catalogVersion).toBe(8);
+    expect(bandNumbers("kids")).toContain(
+      channelNumber(byId([...synced.channels], old)),
+    );
+    expect(synced.movedNotices).toEqual([]);
+  });
+
+  it("pendingRenumbering lists the old kids customs at the move to catalog 8, and none otherwise", () => {
+    const catalog = testCatalog(plain, { version: 8 });
+    const channels = [
+      starter("tots", 10),
+      custom("old", 50),
+      custom("mine", 650),
+      custom("edge", 99),
+      custom("low", 34),
+      custom("kid", 12),
+    ];
+    expect([...pendingRenumbering(channels, 7, catalog)].sort()).toEqual(
+      expect.arrayContaining(["custom:old", "custom:edge", "custom:low"]),
+    );
+    for (const id of ["custom:mine", "custom:kid"]) {
+      expect(pendingRenumbering(channels, 7, catalog).has(id)).toBe(false);
+    }
+    // A lineup already on catalog 8 has nothing pending, whatever it holds.
+    expect([...pendingRenumbering(channels, 8, catalog)]).toEqual([]);
+  });
+
   it("a catalog-11 lineup holding Always December at 182 has it at 900 after planning at the shipped catalog", () => {
     const channels = [
       starter("snowglobe", 20),
@@ -600,7 +661,7 @@ describe("CatalogRenumbering through the planner", () => {
   });
 
   it("the same planning of a lineup already on the catalog renumbers nothing", () => {
-    const channels = [starter("tots", 10), custom("old-kids", 50)];
+    const channels = [starter("tots", 10), custom("old-kids", 650)];
     const v8 = lineupAt(8, channels);
     const planned = planOf(
       v8,
@@ -609,7 +670,24 @@ describe("CatalogRenumbering through the planner", () => {
     );
     expect(
       channelNumber(byId([...planned.channels], channelId("custom:old-kids"))),
-    ).toBe(50);
+    ).toBe(650);
+  });
+
+  // A custom channel with no ceiling at 50 is below its floor (Adult, 100) and the band-floor migration moves it up (#1097), on
+  // any plan: that is the floors, not the renumbering (which is the same planning with nothing to move). It was left at 50 before
+  // the migration was ported.
+  it("a custom channel below its band floor is moved up by the floors on the same planning, not by the renumbering", () => {
+    const planned = planOf(
+      lineupAt(8, [starter("tots", 10), custom("low", 50)]),
+      libraryOf(new Map([["tots", 30]])),
+      testCatalog(plain, { version: 8 }),
+    );
+    expect(
+      channelNumber(byId([...planned.channels], channelId("custom:low"))),
+    ).toBe(600);
+    expect(planned.movedNotices.map((n) => [n.id.value, n.from, n.to])).toEqual(
+      [["custom:low", 50, 600]],
+    );
   });
 });
 

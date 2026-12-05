@@ -43,6 +43,18 @@ const LATER = ARGS.nowMs + 24n * 3_600_000n;
 // JSON text of plain values (bigint, Map and Set written out) over integer arithmetic and code-unit string order: no
 // locale, collation, Intl or local-time call reaches them (grep of packages/core/src and the app's data code: none), so they
 // do not move with the machine's locale or time zone.
+// Engine catch-up PR 5a (#382): a Lineup gained `movedNotices` (empty unless the band-floor migration moved a channel). Only the
+// `lineup` digest moved, and by exactly the 18 characters of `"movedNotices":[]` (156233 to 156251 at 300, 156217 to 156235 at
+// 1500); days, channels and later are unchanged. The GOLDEN lineup hashes are kept as they were and a lineup with no notices is
+// hashed without the field, so they still prove every other part of the lineup is identical. A lineup WITH notices is hashed whole
+// (none of these libraries has one: nothing in them is below its band floor).
+function lineupHash(lineup: ReturnType<typeof planAndBuild>["lineup"]): string {
+  if (lineup.movedNotices.length > 0) return stableHash(lineup);
+  const { movedNotices: _none, ...rest } = lineup;
+  void _none;
+  return stableHash(rest);
+}
+
 const GOLDEN = {
   300: {
     lineup: "8b93666748cf59e4:156233",
@@ -70,14 +82,16 @@ describe.each([300, 1500] as const)(
   (n) => {
     const { snapshot, names } = snapshotOf(new SyntheticLibrary(n));
     const hashes = (p: ReturnType<typeof planAndBuild>) => ({
-      lineup: stableHash(p.lineup),
+      lineup: lineupHash(p.lineup),
       days: stableHash(p.days),
       channels: stableHash(p.channels),
       later: stableHash(p.daysAt(LATER)),
     });
 
     it("gives what it gave before the days build was made steppable (golden master of the sync path)", () => {
-      expect(hashes(planAndBuild(snapshot, names, ARGS))).toEqual(GOLDEN[n]);
+      const sync = planAndBuild(snapshot, names, ARGS);
+      expect(sync.lineup.movedNotices).toEqual([]);
+      expect(hashes(sync)).toEqual(GOLDEN[n]);
     });
 
     it("the paced build gives the same, and equals the sync build value for value", async () => {

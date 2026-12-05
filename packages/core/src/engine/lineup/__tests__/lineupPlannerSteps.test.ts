@@ -39,6 +39,16 @@ const FROZEN: Record<string, string> = {
     "1f921e4072e40679:155633",
 };
 
+// The lineup gained `movedNotices` (empty unless the floor migration moved a channel, #1097). FROZEN was made before the field
+// existed, so a lineup with none is hashed without it: every digest below still proves the rest of the lineup is unchanged. A
+// lineup with notices is hashed whole (none of the frozen cases has one: that would be a real change).
+const frozenHash = (lineup: Lineup): string => {
+  if (lineup.movedNotices.length > 0) return stableHash(lineup);
+  const { movedNotices: _none, ...rest } = lineup;
+  void _none;
+  return stableHash(rest);
+};
+
 /** The finest slicing there is: a pause at every step. A device gets coarser slices (the budget decides); this is not it. */
 const everyStep = (): StepOptions => {
   let t = 0;
@@ -71,8 +81,10 @@ describe("the planner gives what it gave before it was made steppable", () => {
   it.each(PLANNER_CASES.map((c) => [c.name, c] as const))(
     "%s: sync and paced both equal the frozen fixture",
     async (name, planCase) => {
-      expect(stableHash(await planCase.run(planSync))).toBe(FROZEN[name]);
-      expect(stableHash(await planCase.run(planPaced()))).toBe(FROZEN[name]);
+      const synced = await planCase.run(planSync);
+      expect(synced.movedNotices).toEqual([]);
+      expect(frozenHash(synced)).toBe(FROZEN[name]);
+      expect(frozenHash(await planCase.run(planPaced()))).toBe(FROZEN[name]);
     },
   );
 
@@ -120,7 +132,7 @@ describe("planAsync", () => {
       })(null, snap, NOW),
     ).rejects.toBeInstanceOf(StepsCancelled);
     expect(pauses).toBe(3);
-    expect(stableHash(await planPaced()(null, snap, NOW))).toBe(
+    expect(frozenHash(await planPaced()(null, snap, NOW))).toBe(
       FROZEN["first plan, 1500 items"],
     );
   });
@@ -165,10 +177,10 @@ describe("planAsync", () => {
 
     it("a read-only view of the snapshot plans the frozen lineup, sync and paced (no write, no Map or Set mutation)", async () => {
       const view = readOnly(syntheticSnapshot(1500));
-      expect(stableHash(await planSync(null, view, NOW))).toBe(
+      expect(frozenHash(await planSync(null, view, NOW))).toBe(
         FROZEN["first plan, 1500 items"],
       );
-      expect(stableHash(await planPaced()(null, view, NOW))).toBe(
+      expect(frozenHash(await planPaced()(null, view, NOW))).toBe(
         FROZEN["first plan, 1500 items"],
       );
     });
