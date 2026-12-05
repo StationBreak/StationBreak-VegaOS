@@ -13,6 +13,8 @@ import {
   planOf,
 } from "../../../testing/plannerFixtures";
 import { Ceilings } from "../channelDays";
+import { ChannelFloors } from "../channelFloors";
+import { FloorMigration } from "../floorMigration";
 import {
   applyCatalogRenumbering,
   pendingRenumbering,
@@ -582,6 +584,46 @@ describe("CatalogRenumbering through the planner", () => {
     expect(synced.movedNotices).toEqual([]);
   });
 
+  // Opus review of PR 5b: while the old kids custom waits for the catalog it is out of the floor work, so it must still be held to
+  // PG by the day build (the port's old narrowing, kept for exactly this window); once the catalog is taken it is in 1 to 33.
+  it("an old kids custom channel is held to PG while it waits and is a kid channel once the catalog is taken", () => {
+    const fills = new Map([
+      ["tots", 30],
+      ["alpha", 30],
+      ["bravo", 30],
+    ]);
+    const v7 = lineupAt(7, [
+      starter("tots", 10),
+      starter("alpha", 110),
+      starter("bravo", 120),
+      custom("old", 50),
+    ]);
+    const catalog = testCatalog(plain, { version: 8 });
+    const old = channelId("custom:old");
+    const waiting = planOf(
+      v7,
+      libraryOf(fills, { collectionsSynced: false }),
+      catalog,
+    );
+    const waitingOld = byId([...waiting.channels], old);
+    expect(waiting.catalogVersion).toBe(7);
+    expect(channelNumber(waitingOld)).toBe(50);
+    expect(new Ceilings(catalog, waiting.catalogVersion).of(waitingOld)).toBe(
+      "PG",
+    );
+    const synced = planOf(
+      waiting,
+      libraryOf(fills, { collectionsSynced: true }),
+      catalog,
+    );
+    const syncedOld = byId([...synced.channels], old);
+    expect(bandNumbers("kids")).toContain(channelNumber(syncedOld));
+    expect(isKidChannel(syncedOld)).toBe(true);
+    expect(new Ceilings(catalog, synced.catalogVersion).of(syncedOld)).toBe(
+      "PG",
+    );
+  });
+
   it("pendingRenumbering lists the old kids customs at the move to catalog 8, and none otherwise", () => {
     const catalog = testCatalog(plain, { version: 8 });
     const channels = [
@@ -700,8 +742,9 @@ describe("CatalogRenumbering: the same as the reference", () => {
       .map((n) => custom(`f${n}`, n));
 
   // 1. A kid custom that cannot move is a plain custom channel here (the reference's own "known limit"): kid status is by
-  //    number, so it loses the kids-only pool policy, and only its rating ceiling is held to PG.
-  it("anOldKidCustomThatCannotMoveIsACustomChannelHeldToPgByItsCeilingOnly", () => {
+  //    number, so it loses the kids-only pool policy and airs its own ceiling. It is below its band floor (no ceiling: Adult, 100),
+  //    so the floor migration then moves it out of the young bands (#1097); the port used to hold it to PG instead (#222).
+  it("anOldKidCustomThatCannotMoveIsACustomChannelAiringItsOwnCeilingAndTheFloorsMoveItUp", () => {
     const reserved = new Set([
       ...StarterCatalog.recipes.map((r) => r.number),
       ...StarterCatalog.leftovers.map((l) => l.number),
@@ -716,7 +759,11 @@ describe("CatalogRenumbering: the same as the reference", () => {
     expect(channelNumber(stuck)).toBe(36);
     expect(isKidChannel(stuck)).toBe(false);
     expect(basePolicyOf(stuck).kind).toBe("custom");
-    expect(new Ceilings(StarterCatalog).of(stuck)).toBe("PG");
+    expect(new Ceilings(StarterCatalog).of(stuck)).toBeNull();
+    expect(ChannelFloors.of(stuck, StarterCatalog)).toBe(100);
+    const floored = FloorMigration.apply([stuck], StarterCatalog, 1n)
+      .channels[0];
+    expect(channelNumber(floored)).toBeGreaterThanOrEqual(100);
   });
 
   // 2. A starter or leftovers channel with no free number is shelved with no default and is never renumbered again (the

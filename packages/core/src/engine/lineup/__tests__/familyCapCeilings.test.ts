@@ -32,8 +32,7 @@ import { StarterCatalog } from "../starterCatalog";
 // (the series rating when the series is known and rated, otherwise its own); a title whose decisive rating the map cannot read
 // never airs under any cap; a thin pool is a thin channel. The cap is a property of the channel (its number and its ceiling),
 // so two TVs reading the same lineup schedule the same channel (ADR-0017). Every check runs under both ceiling readers: the
-// reference's (`ChannelCeilings.of`) and the day build's (`Ceilings.of`, which is the same or stricter, see
-// `channelCeilings.test.ts`).
+// reference's (`ChannelCeilings.of`) and the day build's (`Ceilings.of`, which reads it).
 
 interface Cap {
   readonly label: string;

@@ -12,7 +12,6 @@ import {
 import { evaluatePool } from "../../poolEvaluator";
 import { POOL_CUSTOM, POOL_KIDS_ONLY } from "../../poolPolicy";
 import { ChannelCeilings } from "../channelCeilings";
-import { Ceilings } from "../channelDays";
 import { basePolicyOf } from "../kidStatus";
 import {
   createLineupChannel,
@@ -23,8 +22,7 @@ import { StarterCatalog } from "../starterCatalog";
 
 // Ported from CustomYoungBandTest.kt (#1108, grown-up-hold-9): a custom channel under a PG or TV-14 ceiling follows that
 // band's tier limit; with no ceiling, or a higher one, it is unchanged. The rules follow the ceiling, never the number it
-// happens to hold. These run on `ChannelCeilings.of`, the reference's reader (see the divergence note in
-// `channelCeilings.test.ts`); the last block pins what the day build's `Ceilings` does to the same channels.
+// happens to hold.
 
 const plain = movie(idOf(1), { rating: "PG" });
 const pgHorror = movie(idOf(2), { rating: "PG", genres: ["Horror"] });
@@ -65,7 +63,6 @@ function custom(number: number, ceiling: string | null): LineupChannel {
 
 type CeilingOf = (channel: LineupChannel) => string | null;
 const reference: CeilingOf = (c) => ChannelCeilings.of(c, StarterCatalog);
-const scheduled: CeilingOf = (c) => new Ceilings(StarterCatalog).of(c);
 
 // The pool a custom channel airs: its own ceiling and the policy the day build gives it, as 1-based positions in `items`.
 function airs(
@@ -145,27 +142,5 @@ describe("a custom channel under a young ceiling (#1108)", () => {
   it("aKidChannelByNumberStaysKidsOnly", () => {
     expect(basePolicyOf(custom(20, "PG"))).toEqual(POOL_KIDS_ONLY);
     expect(basePolicyOf(custom(40, "PG"))).toEqual(POOL_CUSTOM);
-  });
-
-  // The divergence: the day build holds the viewer's own channel at 34 to 99 to PG, so a TV-14 channel at 80 airs what a PG one
-  // does (a subset of the reference's), and nowhere does it air a title the reference's pool does not.
-  it("the scheduled pool of a custom channel is a subset of the reference's, and equal outside 34 to 99", () => {
-    for (const ceiling of [null, "G", "PG", "PG-13", "TV-14", "R"]) {
-      for (const number of [1, 20, 33, 34, 40, 66, 67, 80, 99, 100, 150, 700]) {
-        const ref = airs(custom(number, ceiling), reference);
-        const now = airs(custom(number, ceiling), scheduled);
-        const label = { ceiling, number };
-        expect({ ...label, subset: [...now].every((n) => ref.has(n)) }).toEqual(
-          {
-            ...label,
-            subset: true,
-          },
-        );
-        if (number < 34 || number > 99) {
-          expect({ ...label, now }).toEqual({ ...label, now: ref });
-        }
-      }
-    }
-    expect(airs(custom(80, "TV-14"), scheduled)).toEqual(new Set([1, 9]));
   });
 });

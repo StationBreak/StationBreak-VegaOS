@@ -158,7 +158,7 @@ describe("CustomEdits", () => {
           id: newId,
           rules: rulesOf("New"),
           number: 650,
-          kids: false,
+          band: null,
         }),
       ),
       newId,
@@ -175,7 +175,12 @@ describe("CustomEdits", () => {
   it("addCustomRefusesATakenIdAndANumberOrOutOfRange", () => {
     const lineup = lineupOf(starter("western", 310), custom("mine", 650));
     const add = (id: ChannelId, number: number, kids = false) =>
-      addCustomEdit({ id, rules: anyRules, number, kids });
+      addCustomEdit({
+        id,
+        rules: anyRules,
+        number,
+        band: kids ? "kids" : null,
+      });
 
     expect(refusal(lineup, add(mine, 700))).toEqual({ kind: "idTaken" });
     expect(refusal(lineup, add(newId, 650))).toEqual(numberTaken(mine));
@@ -195,7 +200,7 @@ describe("CustomEdits", () => {
           id: newId,
           rules: rulesOf("Kids"),
           number: 5,
-          kids: true,
+          band: "kids",
         }),
       ),
       newId,
@@ -218,7 +223,7 @@ describe("CustomEdits", () => {
           id: mine,
           rules: rulesOf("Renamed"),
           number: 651,
-          kids: false,
+          band: null,
         }),
       ),
       mine,
@@ -242,7 +247,7 @@ describe("CustomEdits", () => {
         id: mine,
         rules: rulesOf("mine", 9n),
         number: 650,
-        kids: false,
+        band: null,
       }),
     );
 
@@ -317,7 +322,7 @@ describe("CustomEdits", () => {
         id,
         rules: copyRules(read, { name: "New name" }),
         number: 650,
-        kids: false,
+        band: null,
       }),
     );
 
@@ -330,7 +335,7 @@ describe("CustomEdits", () => {
       id: newId,
       rules: rulesOf("a"),
       number: null,
-      kids: false,
+      band: null,
     });
     const first = applied(lineupOf(starter("western", 310)), add);
     expect(numberOf(byId(first, newId))).toBe(600);
@@ -342,7 +347,7 @@ describe("CustomEdits", () => {
         id: channelId("custom:b"),
         rules: rulesOf("b"),
         number: null,
-        kids: false,
+        band: null,
       }),
     );
     expect(numberOf(byId(second, channelId("custom:b")))).toBe(602);
@@ -355,7 +360,7 @@ describe("CustomEdits", () => {
         id: channelId("custom:a"),
         rules: rulesOf("a"),
         number: null,
-        kids: false,
+        band: null,
       }),
     );
     const b = applied(
@@ -364,7 +369,7 @@ describe("CustomEdits", () => {
         id: channelId("custom:b"),
         rules: rulesOf("b"),
         number: null,
-        kids: false,
+        band: null,
       }),
     );
     expect(
@@ -388,7 +393,7 @@ describe("CustomEdits", () => {
           id: newId,
           rules: anyRules,
           number: null,
-          kids: false,
+          band: null,
         }),
       ),
     ).toEqual({ kind: "noFreeNumber" });
@@ -402,7 +407,7 @@ describe("CustomEdits", () => {
         id: newId,
         rules: rulesOf("k"),
         number: null,
-        kids: true,
+        band: "kids",
       }),
     );
 
@@ -418,7 +423,7 @@ describe("CustomEdits", () => {
         id: mine,
         rules: rulesOf("mine"),
         number: 700,
-        kids: false,
+        band: null,
       }),
     );
 
@@ -435,7 +440,7 @@ describe("CustomEdits", () => {
           id: mine,
           rules: rulesOf("mine"),
           number: 310,
-          kids: false,
+          band: null,
         }),
       ),
     ).toEqual(numberTaken(western));
@@ -451,7 +456,7 @@ describe("CustomEdits", () => {
         rules: rulesOf("mine"),
         number: 310,
         swapWith: western,
-        kids: false,
+        band: null,
       }),
     );
 
@@ -476,7 +481,7 @@ describe("CustomEdits", () => {
           rules: rulesOf("kid"),
           number: 650,
           swapWith: mine,
-          kids: false,
+          band: null,
         }),
       ),
     ).toEqual({ kind: "kidsBandOnly" });
@@ -492,7 +497,7 @@ describe("CustomEdits", () => {
           id: mine,
           rules: rulesOf("mine"),
           number: 7,
-          kids: true,
+          band: "kids",
         }),
       ),
       mine,
@@ -516,7 +521,7 @@ describe("CustomEdits", () => {
       rules: rulesOf("mine"),
       number: 5,
       swapWith: kid,
-      kids: true,
+      band: "kids",
     });
 
     expect(refusal(lineup, edit)).toEqual({ kind: "kidsBandOnly" });
@@ -537,7 +542,7 @@ describe("CustomEdits", () => {
         rules: rulesOf("mine"),
         number: 5,
         swapWith: kidStarter.id,
-        kids: true,
+        band: "kids",
       }),
     );
 
@@ -607,7 +612,7 @@ describe("CustomEdits", () => {
           id: mine,
           rules: rulesOf("mine"),
           number: null,
-          kids: false,
+          band: null,
         }),
       ),
       mine,
@@ -618,7 +623,7 @@ describe("CustomEdits", () => {
         id: channelId("custom:kid"),
         rules: rulesOf("kid"),
         number: null,
-        kids: true,
+        band: "kids",
       }),
     );
 
@@ -637,7 +642,7 @@ describe("CustomEdits", () => {
           id: kid,
           rules: rulesOf("kid"),
           number: 700,
-          kids: false,
+          band: null,
         }),
       ),
       kid,
@@ -661,7 +666,7 @@ describe("CustomEdits", () => {
           id: mine,
           rules: rulesOf("mine"),
           number: null,
-          kids: true,
+          band: "kids",
         }),
       ),
       mine,
@@ -670,7 +675,7 @@ describe("CustomEdits", () => {
       id: channelId("custom:kid"),
       rules: rulesOf("kid"),
       number: null,
-      kids: false,
+      band: null,
     });
     const toGrownUp = applied(lineup, grownUp);
 
@@ -685,7 +690,7 @@ describe("CustomEdits", () => {
       id: mine,
       rules: rulesOf("mine"),
       number: null,
-      kids: true,
+      band: "kids",
     });
     expect(refusal(full, noRoom)).toEqual({ kind: "noFreeNumber" });
   });
@@ -700,7 +705,7 @@ describe("CustomEdits", () => {
           id: western,
           rules: anyRules,
           number: 311,
-          kids: false,
+          band: null,
         }),
       ),
     ).toEqual({ kind: "notCustom" });
@@ -708,7 +713,7 @@ describe("CustomEdits", () => {
       id: channelId("nope"),
       rules: anyRules,
       number: 311,
-      kids: false,
+      band: null,
     });
     expect(refusal(lineup, unknown)).toEqual({ kind: "unknownChannel" });
   });
@@ -770,7 +775,7 @@ describe("CustomEdits", () => {
     expect(
       LineupEdits.firstFreeCustom(
         lineupOf(starter("western", 310)),
-        false,
+        null,
         catalog,
       ),
     ).toBe(600);
@@ -780,7 +785,7 @@ describe("CustomEdits", () => {
       custom("mine", 600),
       custom("other", 603),
     );
-    expect(LineupEdits.firstFreeCustom(lineup, false, catalog)).toBe(602);
+    expect(LineupEdits.firstFreeCustom(lineup, null, catalog)).toBe(602);
   });
 
   it("freeCustomNumbersListsEveryFreeNumberInOrderAndFirstFreeIsItsHead", () => {
@@ -790,7 +795,7 @@ describe("CustomEdits", () => {
       custom("mine", 600),
       custom("other", 603),
     );
-    const free = LineupEdits.freeCustomNumbers(lineup, false, catalog);
+    const free = LineupEdits.freeCustomNumbers(lineup, null, catalog);
 
     expect(free.slice(0, 3)).toEqual([602, 604, 605]);
     expect(free).toHaveLength(
@@ -800,13 +805,15 @@ describe("CustomEdits", () => {
         3,
     );
     expect(free[0] ?? null).toBe(
-      LineupEdits.firstFreeCustom(lineup, false, catalog),
+      LineupEdits.firstFreeCustom(lineup, null, catalog),
     );
     const kidsFull = lineupOf(
       starter("w", 310),
       ...customsFilling(BAND_NUMBERS.kids),
     );
-    expect(LineupEdits.freeCustomNumbers(kidsFull, true, catalog)).toEqual([]);
+    expect(LineupEdits.freeCustomNumbers(kidsFull, "kids", catalog)).toEqual(
+      [],
+    );
   });
 
   it("firstFreeCustomForKidsIsInTheKidsBand", () => {
@@ -816,7 +823,7 @@ describe("CustomEdits", () => {
       custom("b", 2),
     );
 
-    expect(LineupEdits.firstFreeCustom(lineup, true, catalog)).toBe(3);
+    expect(LineupEdits.firstFreeCustom(lineup, "kids", catalog)).toBe(3);
   });
 
   it("firstFreeCustomIsNullWhenTheBandIsFull", () => {
@@ -824,12 +831,12 @@ describe("CustomEdits", () => {
       starter("western", 310),
       ...customsFilling(LineupDefaults.CUSTOM_NUMBERS),
     );
-    expect(LineupEdits.firstFreeCustom(full, false, catalog)).toBeNull();
+    expect(LineupEdits.firstFreeCustom(full, null, catalog)).toBeNull();
 
     const kidsFull = lineupOf(
       starter("western", 310),
       ...customsFilling(BAND_NUMBERS.kids),
     );
-    expect(LineupEdits.firstFreeCustom(kidsFull, true, catalog)).toBeNull();
+    expect(LineupEdits.firstFreeCustom(kidsFull, "kids", catalog)).toBeNull();
   });
 });

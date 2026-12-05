@@ -260,6 +260,88 @@ describe("channelDays", () => {
   });
 });
 
+// The one window where the day build still holds a custom channel at 34 to 99 to PG (stricter than the reference): a lineup stored
+// before catalog 8, whose old kids customs wait for the catalog (`pendingRenumbering`). `lineupCatalogVersion` is the lineup's.
+describe("Ceilings in a lineup from before catalog 8", () => {
+  const old = (number: number, r = rules("Comedy")) =>
+    custom("custom:old", number, r);
+  const before = StarterCatalog.YOUNG_BANDS_VERSION - 1;
+
+  it("holds a custom channel at 34 to 99 to PG only while the lineup is below catalog 8", () => {
+    const held = new Ceilings(StarterCatalog, before);
+    const free = new Ceilings(
+      StarterCatalog,
+      StarterCatalog.YOUNG_BANDS_VERSION,
+    );
+    const none = new Ceilings(StarterCatalog);
+    for (const n of [34, 50, 99]) {
+      for (const [stored, expected] of [
+        [null, "PG"],
+        ["R", "PG"],
+        ["TV-14", "PG"],
+        ["PG", "PG"],
+        ["G", "G"],
+      ] as const) {
+        const c = old(n, rules("Comedy", stored));
+        expect({ n, stored, got: held.of(c) }).toEqual({
+          n,
+          stored,
+          got: expected,
+        });
+        expect({ n, stored, got: free.of(c) }).toEqual({
+          n,
+          stored,
+          got: stored,
+        });
+        expect({ n, stored, got: none.of(c) }).toEqual({
+          n,
+          stored,
+          got: stored,
+        });
+      }
+    }
+  });
+
+  it("holds nothing outside 34 to 99 and nothing that is not a custom channel", () => {
+    const held = new Ceilings(StarterCatalog, before);
+    expect(held.of(old(100, rules("Comedy", "R")))).toBe("R");
+    expect(held.of(old(150))).toBeNull();
+    // 33 is the Kids band: capped by number as always.
+    expect(held.of(old(33, rules("Comedy", "R")))).toBe("PG");
+    const odds = leftovers("odds-and-ends", 199);
+    expect(held.of(odds)).toBe(new Ceilings(StarterCatalog).of(odds));
+    // A built-in at 80 is capped by its band (TV-14), not by the window (PG): the window is for custom-source channels only.
+    const teen = createLineupChannel({
+      id: LineupIds.starter("prime-time-pals"),
+      defaultNumber: 80,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: starterSource({
+        recipeKey: "prime-time-pals",
+        edited: true,
+        rules: rules("Comedy", "R"),
+      }),
+      onSinceMs: 0n,
+    });
+    expect(held.of(teen)).toBe("TV-14");
+  });
+
+  it("the day of such a channel airs only within PG until the lineup takes the catalog", () => {
+    const rated = movie(idOf(7), { genres: ["Comedy"], rating: "R" });
+    const lib = library([rated]);
+    const channel = old(50);
+    const at = (version: number) =>
+      daysOf(
+        createLineup({ ...lineupOf(channel), catalogVersion: version }),
+        lib,
+      ).find((d) => d.channel.id.value === "custom:old") as ChannelDay;
+    expect(idsOf(at(before))).not.toContain(idOf(7));
+    expect(idsOf(at(before)).length).toBeGreaterThan(0);
+    expect(idsOf(at(StarterCatalog.YOUNG_BANDS_VERSION))).toContain(idOf(7));
+  });
+});
+
 describe("Ceilings", () => {
   const ceilings = new Ceilings(StarterCatalog);
 
@@ -300,43 +382,23 @@ describe("Ceilings", () => {
     ).toBe("PG");
   });
 
-  // A deliberate divergence from the reference (#221, #222): before catalog 8 a custom channel numbered 34 to 99 was a kid
-  // channel by number. CatalogRenumbering moves one at catalog 8; one that could not move, or that the planner made later,
-  // is still held to PG here.
-  // The early `isKidChannel` return of `isPgCapped` is not redundant: a custom channel in the Kids band (1 to 33) is capped by
-  // it alone (it is not in 34 to 99, and not a starter).
-  // The PG cap of a custom channel, as a table: the numbers around 34 to 99 against every kind of stored ceiling. At 34 and 99 a
-  // ceiling that is missing, unknown or above PG becomes PG (`withinLimit` is false for null and for a name off the ladder, so
-  // the cap applies) and one at or below PG is kept; at 33 (the Kids band, capped by number) and 100 (not capped) the
-  // stored value stands, except that a kid channel at 33 is capped too.
-  it("capsACustomChannelAt34And99ByItsStoredCeiling", () => {
-    expect(ratingRank(KIDS_MAX_RATING)).not.toBeNull();
-    const stored: readonly (string | null)[] = [
-      null,
-      "NotARating",
-      "R",
-      "TV-14",
-      "PG",
-      "G",
-    ];
-    for (const n of [34, 99]) {
+  // The reference gives a viewer's own custom channel no hidden cap: its stored ceiling stands wherever it is numbered, except in
+  // the Kids band (1 to 33), where it is a kid channel by number and capped at PG. The port used to hold one numbered 34 to 99 to
+  // PG (#221, #222) until the band floors were ported: now the migration moves a channel whose ceiling is above its band up, and
+  // the edits refuse to place one below its floor.
+  it("keepsACustomChannelsStoredCeilingAt34And99AsTheReferenceDoes", () => {
+    const stored: readonly (string | null)[] = [null, "R", "TV-14", "PG", "G"];
+    for (const n of [34, 99, 100]) {
       for (const ceiling of stored) {
-        const expected =
-          ceiling === "PG" || ceiling === "G" ? ceiling : KIDS_MAX_RATING;
         expect({
           n,
           ceiling,
           got: ceilings.of(custom(`custom:t${n}`, n, rules("Comedy", ceiling))),
-        }).toEqual({ n, ceiling, got: expected });
+        }).toEqual({ n, ceiling, got: ceiling });
       }
     }
+    // 33 is the Kids band: a kid channel by number, capped at PG; a ceiling at or below it stands.
     for (const ceiling of stored) {
-      // 100 is outside: what it stored stands (an unknown name too).
-      expect({
-        ceiling,
-        got: ceilings.of(custom("custom:t100", 100, rules("Comedy", ceiling))),
-      }).toEqual({ ceiling, got: ceiling });
-      // 33 is the Kids band: a kid channel by number, capped at PG; a ceiling at or below it stands.
       const kidsExpected =
         ceiling === "PG" || ceiling === "G" ? ceiling : KIDS_MAX_RATING;
       expect({
@@ -344,6 +406,7 @@ describe("Ceilings", () => {
         got: ceilings.of(custom("custom:t33", 33, rules("Comedy", ceiling))),
       }).toEqual({ ceiling, got: kidsExpected });
     }
+    expect(ratingRank(KIDS_MAX_RATING)).not.toBeNull();
   });
 
   it("holdsACustomChannelInTheKidsBandToPgByItsNumber", () => {
@@ -355,15 +418,14 @@ describe("Ceilings", () => {
     }
   });
 
-  it("holdsACustomChannelNumberedWhereTheKidsBandWasToPg", () => {
+  it("holdsNoCustomChannelNumberedWhereTheKidsBandWasToPg", () => {
     for (const n of [34, 50, 99]) {
       expect({
         n,
         ceiling: ceilings.of(custom(`custom:${n}`, n, rules("Comedy", "R"))),
-      }).toEqual({ n, ceiling: "PG" });
+      }).toEqual({ n, ceiling: "R" });
     }
     expect(ceilings.of(custom("custom:o", 50, rules("Comedy", "G")))).toBe("G");
-    // Outside 34 to 99 a custom channel keeps what it stored.
     expect(ceilings.of(custom("custom:g", 100, rules("Comedy", "R")))).toBe(
       "R",
     );

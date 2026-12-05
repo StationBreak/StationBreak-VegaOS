@@ -2,6 +2,7 @@
 import type { ChannelId } from "../../model/channelId";
 import { orderingMode, type ChannelRules } from "../../rules/types";
 import { valueEquals } from "../valueEquals";
+import { ChannelFloors } from "./channelFloors";
 import { FreeNumbers, MAX_NUMBER } from "./freeNumbers";
 import { isKidChannel } from "./kidStatus";
 import {
@@ -22,7 +23,13 @@ import { lineupDayEndingAt, startsAfter } from "./lineupDay";
 import { inRange, LineupDefaults, type IntRange } from "./lineupDefaults";
 import { withBasisFor } from "./lineupRoll";
 import { copyRules } from "./planning";
-import { BAND_NUMBERS, type StarterCatalogView } from "./recipe";
+import {
+  BAND_NUMBERS,
+  bandOf,
+  isYoungBand,
+  type Band,
+  type StarterCatalogView,
+} from "./recipe";
 import { StarterCatalog } from "./starterCatalog";
 
 // Edits to a lineup (spec 21): pure, and the result always keeps the `Lineup` invariants. Nothing here checks the
@@ -33,6 +40,14 @@ import { StarterCatalog } from "./starterCatalog";
 export interface UseMyCollectionsEdit {
   readonly kind: "useMyCollections";
   readonly on: boolean;
+}
+
+/**
+ * The viewer has been told of the channels the band-floor migration moved (#1097): the pending `Lineup.movedNotices` are
+ * cleared. A lineup-level edit, not a channel's; clearing none changes nothing.
+ */
+export interface AcknowledgeMovedEdit {
+  readonly kind: "acknowledgeMoved";
 }
 
 /** `confirmedOptIn` must be true to switch on an opt-in (adult) starter. */
@@ -64,26 +79,31 @@ export interface ClearNumberEdit {
 }
 
 /**
- * Adds a custom channel, switched on. `number` null means "the first free one", worked out inside `LineupEdits.apply`:
- * from 600 for grown-up, in the Kids band (1..33) when `kids`. A given number decides alone whether the channel is a kid channel (1..33);
- * `kids` with a number outside that band is refused. A given number may be one the catalog retired; only the automatic
- * pick skips those.
+ * Adds a custom channel, switched on. `number` null means "the first free one", worked out inside `LineupEdits.apply`: from
+ * 600 for grown-up, else the first free number of the young band `band` (kids 1..33, family 34..66, teen 67..99; null is
+ * grown-up). A given number decides alone whether the channel is a kid channel (the Kids band, 1..33); a `band` with a number
+ * outside it is refused (`kidsBandOnly` for the Kids band, `outsideBand` for the others). A given number may be one the catalog
+ * retired; only the automatic pick skips those. A number below the channel's floor (`ChannelFloors`) is refused as
+ * `belowBand`. (Fire's `customLimit`, the free-tier cap on the viewer's channels, is the Pro port's and is not here.)
  */
 export interface AddCustomEdit {
   readonly kind: "addCustom";
   readonly id: ChannelId;
   readonly rules: ChannelRules;
   readonly number: number | null;
-  readonly kids: boolean;
+  readonly band: Band | null;
 }
 
 /**
  * Replaces a custom channel's rules and number; with `swapWith`, that channel, which holds `number`, takes the old
  * number. The stored seed is kept, whatever seed `rules` has: a reshuffle is `ReseedEdit`, never a side effect. The
  * channel itself may move into the Kids band (1..33; it becomes a kid channel by number) or out of it; a swap that would send
- * another, grown-up channel into the band is refused. `number` null means the first free one in the Kids band when `kids`, else in
- * the custom band; a channel that already has a number in the requested side keeps that number. A swap never changes
- * the holder's kid status, so one that would take a kid holder out of the band is refused.
+ * another, grown-up channel into the band is refused. `number` null means the first free one in the young band `band`, else in
+ * the custom band, worked out inside `LineupEdits.apply` like `AddCustomEdit`'s; a channel that already has a number in the
+ * requested band (or, for none, outside the three young bands) keeps that number. A swap never changes the holder's kid status,
+ * so one that would take a kid holder out of the band is refused. The new rules and number must keep the channel at or above its
+ * floor (`ChannelFloors`): raising a ceiling past the band the channel's number is in is refused as `belowBand`, unless the edit
+ * moves it up too.
  */
 export interface ReplaceCustomEdit {
   readonly kind: "replaceCustom";
@@ -91,7 +111,7 @@ export interface ReplaceCustomEdit {
   readonly rules: ChannelRules;
   readonly number: number | null;
   readonly swapWith: ChannelId | null;
-  readonly kids: boolean;
+  readonly band: Band | null;
 }
 
 /** Changes only the stored seed of a custom channel (Reshuffle). */
@@ -122,10 +142,22 @@ export type ChannelEdit =
   | RemoveCustomEdit;
 
 /** One change the user makes to a lineup's channels: on or off, a number, or a custom channel added or edited. */
-export type LineupEdit = UseMyCollectionsEdit | ChannelEdit;
+export type LineupEdit =
+  UseMyCollectionsEdit | AcknowledgeMovedEdit | ChannelEdit;
 
 export function useMyCollectionsEdit(on: boolean): UseMyCollectionsEdit {
   return { kind: "useMyCollections", on };
+}
+
+export function acknowledgeMovedEdit(): AcknowledgeMovedEdit {
+  return { kind: "acknowledgeMoved" };
+}
+
+// A custom channel's band is a young band, or none (Fire's `init` require).
+function requireYoungOrNone(band: Band | null): void {
+  if (band !== null && !isYoungBand(band)) {
+    throw new RangeError("a custom channel's band is a young band, or none");
+  }
 }
 
 export function switchOnEdit(
@@ -158,14 +190,15 @@ export function addCustomEdit(input: {
   readonly id: ChannelId;
   readonly rules: ChannelRules;
   readonly number: number | null;
-  readonly kids: boolean;
+  readonly band: Band | null;
 }): AddCustomEdit {
+  requireYoungOrNone(input.band);
   return {
     kind: "addCustom",
     id: input.id,
     rules: input.rules,
     number: input.number,
-    kids: input.kids,
+    band: input.band,
   };
 }
 
@@ -174,15 +207,16 @@ export function replaceCustomEdit(input: {
   readonly rules: ChannelRules;
   readonly number: number | null;
   readonly swapWith?: ChannelId | null;
-  readonly kids: boolean;
+  readonly band: Band | null;
 }): ReplaceCustomEdit {
+  requireYoungOrNone(input.band);
   return {
     kind: "replaceCustom",
     id: input.id,
     rules: input.rules,
     number: input.number,
     swapWith: input.swapWith ?? null,
-    kids: input.kids,
+    band: input.band,
   };
 }
 
@@ -208,14 +242,21 @@ export type EditRefusal =
   | { readonly kind: "noFreeNumber" }
   /** The number is outside `LineupEdits.MIN_NUMBER`..`LineupEdits.MAX_NUMBER`. */
   | { readonly kind: "outOfRange" }
+  /**
+   * The number is below `ChannelFloors.of` for the channel (#1097, as #1078 for After Hours): `needs` is the lowest band whose
+   * numbers it may use, family, teen or general. A channel may move up a band, never down.
+   */
+  | { readonly kind: "belowBand"; readonly needs: Band }
   /** The edit is for a custom channel and this one is not. */
   | { readonly kind: "notCustom" }
   /** A reseed is for a channel that plays in a shuffle, and this one does not. */
   | { readonly kind: "notShuffle" }
   /** A channel already has the ID of the channel to add. */
   | { readonly kind: "idTaken" }
-  /** The numbers 1 to 33 (the Kids band) are for kid channels. */
+  /** The Kids band (1 to 33) is for kid channels, and a kid channel stays in it. */
   | { readonly kind: "kidsBandOnly" }
+  /** A custom channel asked for the young band `band` (family or teen) and a number outside it. */
+  | { readonly kind: "outsideBand"; readonly band: Band }
   /** Another channel, `holder`, has the number (or the one named to swap is not it). */
   | { readonly kind: "numberTaken"; readonly holder: ChannelId };
 
@@ -267,15 +308,35 @@ function apply(
   boundaryMs: bigint,
   catalog: StarterCatalogView = StarterCatalog,
 ): EditOutcome {
-  const outcome =
-    edit.kind === "useMyCollections"
-      ? appliedLineup(copyLineup(lineup, { useMyCollections: edit.on }))
-      : applyChannelEdit(lineup, edit, nowMs, boundaryMs, catalog);
+  const outcome = applyLineupOrChannelEdit(
+    lineup,
+    edit,
+    nowMs,
+    boundaryMs,
+    catalog,
+  );
   if (outcome.kind !== "applied") return outcome;
   const keys = new Set(catalog.recipes.map((r) => r.key));
   return appliedLineup(
     withBasisFor(lineup, outcome.lineup, nowMs, boundaryMs, keys),
   );
+}
+
+function applyLineupOrChannelEdit(
+  lineup: Lineup,
+  edit: LineupEdit,
+  nowMs: bigint,
+  boundaryMs: bigint,
+  catalog: StarterCatalogView,
+): EditOutcome {
+  switch (edit.kind) {
+    case "useMyCollections":
+      return appliedLineup(copyLineup(lineup, { useMyCollections: edit.on }));
+    case "acknowledgeMoved":
+      return appliedLineup(copyLineup(lineup, { movedNotices: [] }));
+    default:
+      return applyChannelEdit(lineup, edit, nowMs, boundaryMs, catalog);
+  }
 }
 
 function applyChannelEdit(
@@ -450,23 +511,24 @@ function applyTo(
 /** The lowest number free for a new custom channel: the head of `freeCustomNumbers`. Null when there is none. */
 function firstFreeCustom(
   lineup: Lineup,
-  kids: boolean,
+  band: Band | null,
   catalog: StarterCatalogView = StarterCatalog,
 ): number | null {
-  return freeCustomNumbers(lineup, kids, catalog)[0] ?? null;
+  return freeCustomNumbers(lineup, band, catalog)[0] ?? null;
 }
 
 /**
- * Every number free for a new custom channel, lowest first: in the Kids band when `kids`, else in
+ * Every number free for a new custom channel, lowest first: in the young band `band`, else (null) in
  * `LineupDefaults.CUSTOM_NUMBERS`. Free means no channel has it as a default or an override and `catalog` has not
  * retired it.
  */
 function freeCustomNumbers(
   lineup: Lineup,
-  kids: boolean,
+  band: Band | null,
   catalog: StarterCatalogView = StarterCatalog,
 ): number[] {
-  const range = kids ? BAND_NUMBERS.kids : LineupDefaults.CUSTOM_NUMBERS;
+  const range =
+    band === null ? LineupDefaults.CUSTOM_NUMBERS : BAND_NUMBERS[band];
   return [
     ...FreeNumbers.free(
       numbersOf(range),
@@ -482,13 +544,13 @@ function addCustom(
   nowMs: bigint,
   catalog: StarterCatalogView,
 ): EditOutcome {
-  const number = edit.number ?? firstFreeCustom(lineup, edit.kids, catalog);
+  // Checked again here, so an edit object built by hand cannot skip the factory's check.
+  requireYoungOrNone(edit.band);
+  const number = edit.number ?? firstFreeCustom(lineup, edit.band, catalog);
   if (lineup.channels.some((c) => sameId(c.id, edit.id))) {
     return refused({ kind: "idTaken" });
   }
   if (number === null) return refused({ kind: "noFreeNumber" });
-  const refusal = newNumberRefusal(lineup, number, edit.kids);
-  if (refusal !== null) return refused(refusal);
   const channel = createLineupChannel({
     id: edit.id,
     defaultNumber: null,
@@ -498,26 +560,50 @@ function addCustom(
     source: customSource(edit.rules),
     onSinceMs: nowMs,
   });
+  const refusal = newNumberRefusal(lineup, channel, edit.band, catalog);
+  if (refusal !== null) return refused(refusal);
   return appliedLineup(
     copyLineup(lineup, { channels: [...lineup.channels, channel] }),
   );
 }
 
-// Why `number` cannot be a new custom channel's: out of range, held, or not a kids number for a kids request.
+// Why the number of `channel`, new and custom, is not allowed: out of range, held, not a number of the requested young band, or
+// below the channel's floor.
 function newNumberRefusal(
   lineup: Lineup,
-  number: number,
-  kids: boolean,
+  channel: LineupChannel,
+  band: Band | null,
+  catalog: StarterCatalogView,
 ): EditRefusal | null {
+  const number = channelNumber(channel) as number;
   const holder = lineup.channels.find((c) => channelNumber(c) === number);
   if (number < MIN_NUMBER || number > MAX_NUMBER) {
     return { kind: "outOfRange" };
   }
   if (holder !== undefined) return numberTaken(holder.id);
-  if (kids && !inRange(BAND_NUMBERS.kids, number)) {
-    return { kind: "kidsBandOnly" };
+  if (band !== null && !inRange(BAND_NUMBERS[band], number)) {
+    return outsideBand(band);
   }
-  return null;
+  return belowFloor(channel, number, catalog);
+}
+
+// The Kids band keeps its own refusal (the Channels screen words it); Family and Teen name the band.
+function outsideBand(band: Band): EditRefusal {
+  return band === "kids"
+    ? { kind: "kidsBandOnly" }
+    : { kind: "outsideBand", band };
+}
+
+// The refusal when `number` is below the floor of `channel` (#1097), else null.
+function belowFloor(
+  channel: LineupChannel,
+  number: number,
+  catalog: StarterCatalogView,
+): EditRefusal | null {
+  const needs = ChannelFloors.needs(channel, catalog);
+  return number < BAND_NUMBERS[needs].first
+    ? { kind: "belowBand", needs }
+    : null;
 }
 
 // The stored seed stays; the number moves by the rules of SetNumber, on a lineup that already has the new rules.
@@ -528,14 +614,15 @@ function replaceCustom(
   catalog: StarterCatalogView,
 ): EditOutcome {
   if (channel.source.kind !== "custom") return refused({ kind: "notCustom" });
+  requireYoungOrNone(edit.band);
   const stored: ChannelSourceCustom = channel.source;
   const rules = copyRules(edit.rules, { seed: stored.rules.seed });
   const changed = copyChannel(channel, { source: customSource(rules) });
   const number =
-    edit.number ?? keptOrFirstFree(lineup, channel, edit.kids, catalog);
+    edit.number ?? keptOrFirstFree(lineup, channel, edit.band, catalog);
   if (number === null) return refused({ kind: "noFreeNumber" });
-  if (edit.kids && !inRange(BAND_NUMBERS.kids, number)) {
-    return refused({ kind: "kidsBandOnly" });
+  if (edit.band !== null && !inRange(BAND_NUMBERS[edit.band], number)) {
+    return refused(outsideBand(edit.band));
   }
   return setNumber(
     replaced(lineup, changed),
@@ -547,17 +634,27 @@ function replaceCustom(
   );
 }
 
-// The channel's own number when it is already in the requested band, else the first free one of that band.
+// The channel's own number when it is already in the requested band (for none, outside the three young bands), else the first
+// free one of that band.
 function keptOrFirstFree(
   lineup: Lineup,
   channel: LineupChannel,
-  kids: boolean,
+  band: Band | null,
   catalog: StarterCatalogView,
 ): number | null {
   const current = channelNumber(channel);
   const inBand =
-    current !== null && inRange(BAND_NUMBERS.kids, current) === kids;
-  return inBand ? current : firstFreeCustom(lineup, kids, catalog);
+    current !== null &&
+    (band !== null
+      ? inRange(BAND_NUMBERS[band], current)
+      : !isYoungNumber(current));
+  return inBand ? current : firstFreeCustom(lineup, band, catalog);
+}
+
+// Fire's `Band.of(current)?.young != true` negated.
+function isYoungNumber(number: number): boolean {
+  const band = bandOf(number);
+  return band !== null && isYoungBand(band);
 }
 
 function reseed(
@@ -582,12 +679,19 @@ function shuffles(rules: ChannelRules): boolean {
 }
 
 function removeCustom(lineup: Lineup, channel: LineupChannel): EditOutcome {
-  const onCount = lineup.channels.filter((c) => c.state === "on").length;
   if (channel.source.kind !== "custom") return refused({ kind: "notCustom" });
-  if (channel.state === "on" && onCount === 1) {
-    return refused({ kind: "lastOn" });
-  }
+  if (isLastStaying(lineup, channel)) return refused({ kind: "lastOn" });
   return appliedLineup(without(lineup, channel.id));
+}
+
+// On the air and not set to leave at a boundary: a leaving channel does not keep the lineup from going empty (#1147).
+function staysOn(channel: LineupChannel): boolean {
+  return channel.state === "on" && channel.leavesAtMs === null;
+}
+
+// `channel` is the only channel that stays on: taking it off would leave none on after the boundary.
+function isLastStaying(lineup: Lineup, channel: LineupChannel): boolean {
+  return staysOn(channel) && lineup.channels.filter(staysOn).length === 1;
 }
 
 // The lineup without the channel `id`; the curation basis forgets it too.
@@ -697,7 +801,6 @@ function switchOff(
   channel: LineupChannel,
   boundaryMs: bigint,
 ): EditOutcome {
-  const onCount = lineup.channels.filter((c) => c.state === "on").length;
   if (channel.state === "userHidden") return appliedLineup(lineup);
   // Switched on by the planner to start at the boundary: it never aired, so it goes back on the shelf. Checked before
   // the last-on rule: it is not on the air yet, so switching it off takes nothing off it.
@@ -714,9 +817,7 @@ function switchOff(
       }),
     );
   }
-  if (channel.state === "on" && onCount === 1) {
-    return refused({ kind: "lastOn" });
-  }
+  if (isLastStaying(lineup, channel)) return refused({ kind: "lastOn" });
   return hidden(lineup, channel, boundaryMs);
 }
 
@@ -732,36 +833,46 @@ function setNumber(
     lineup.channels.find(
       (c) => !sameId(c.id, channel.id) && channelNumber(c) === number,
     ) ?? null;
-  const refusal = numberRefusal(channel, number, holder, swapWith, ownKidsMove);
+  const refusal = numberRefusal(
+    channel,
+    number,
+    holder,
+    swapWith,
+    ownKidsMove,
+    catalog,
+  );
   if (refusal !== null) return refused(refusal);
   if (channelNumber(channel) === number) return appliedLineup(lineup);
   if (holder === null) return applied(lineup, withNumber(channel, number));
   return swapped(lineup, channel, holder, number, catalog);
 }
 
-// Why `channel` cannot take `number`, held by `holder` (or free). Kids off is the owner's explicit switch
-// (ReplaceCustom, `ownKidsMove`), never a renumber, and only a kid channel moves into the Kids band.
+// Why `channel` cannot take `number`, held by `holder` (or free). Kids off is the owner's explicit switch (ReplaceCustom,
+// `ownKidsMove`), never a renumber, and only a kid channel moves into the Kids band. A channel never goes below its floor
+// (#1097); the edit of its own kids status is judged at the number it moves to.
 function numberRefusal(
   channel: LineupChannel,
   number: number,
   holder: LineupChannel | null,
   swapWith: ChannelId | null,
   ownKidsMove: boolean,
+  catalog: StarterCatalogView,
 ): EditRefusal | null {
-  const holderNotSwapped =
-    holder !== null && (swapWith === null || !sameId(swapWith, holder.id));
+  const taken =
+    holder !== null && (swapWith === null || !sameId(swapWith, holder.id))
+      ? numberTaken(holder.id)
+      : null;
   if (number < MIN_NUMBER || number > MAX_NUMBER) {
     return { kind: "outOfRange" };
   }
   if (ownKidsMove) {
-    return holder !== null && holderNotSwapped ? numberTaken(holder.id) : null;
+    return belowFloor(withNumber(channel, number), number, catalog) ?? taken;
   }
   if (inRange(BAND_NUMBERS.kids, number) && !isKidChannel(channel)) {
     return { kind: "kidsBandOnly" };
   }
   if (leavesKids(channel, number)) return { kind: "kidsBandOnly" };
-  if (holder !== null && holderNotSwapped) return numberTaken(holder.id);
-  return null;
+  return belowFloor(channel, number, catalog) ?? taken;
 }
 
 // Whether `channel`, a kid channel now, would not be one at `number` (a kid key stays kid at any number).
@@ -793,6 +904,12 @@ function swapped(
   const holderNumber =
     old ?? FreeNumbers.lowest(others, holder, holderIsKid, catalog);
   const taken = holderNumber === null ? null : withNumber(holder, holderNumber);
+  // The holder never goes below its floor, at the old number or at one found for it (#1097; one message).
+  const problem: EditRefusal | null =
+    holderNumber === null
+      ? { kind: "noFreeNumber" }
+      : belowFloor(holder, holderNumber, catalog);
+  if (problem !== null) return refused(problem);
   if (taken === null) return refused({ kind: "noFreeNumber" });
   // A swap never changes the holder's kid status: a kid channel that would leave the band stays put.
   if (holderIsKid && !isKidChannel(taken)) {
