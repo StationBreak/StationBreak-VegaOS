@@ -22,6 +22,7 @@ import {
   tooManyTicked,
   type PickerState,
 } from "./libraryPicker";
+import { sameIds } from "./librarySelection";
 
 // The library picker (the Fire app's `LibrariesScreen`, `LibrariesViewModel`): the server's libraries as a checklist, every one
 // ticked except home videos, Continue stores the choice. Behaviour and structure only: the words are Fire's
@@ -71,6 +72,8 @@ export interface LibrariesScreenProps {
   readonly onSessionLost: (error: MediaServerError) => void;
   /** Back (not while the choice is being stored). */
   readonly onBack: () => void;
+  /** The stored choice, when changing libraries after setup: ticked instead of the defaults. */
+  readonly initial?: ReadonlySet<string> | null;
 }
 
 export const LibrariesScreen = ({
@@ -80,6 +83,7 @@ export const LibrariesScreen = ({
   onFinished,
   onSessionLost,
   onBack,
+  initial,
 }: LibrariesScreenProps) => {
   const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
   const mounted = useRef(true);
@@ -101,7 +105,7 @@ export const LibrariesScreen = ({
       (result) => {
         if (!current || !mounted.current) return;
         if (result.kind === "ok") {
-          dispatch({ kind: "Listed", libraries: result.value });
+          dispatch({ kind: "Listed", libraries: result.value, initial });
         } else if (sessionLost(result.error)) {
           onSessionLost(result.error);
         } else {
@@ -138,6 +142,11 @@ export const LibrariesScreen = ({
     const now = stateRef.current;
     if (!canFinish(now)) return;
     const ids = now.selected;
+    // The stored choice, unchanged (changing libraries after setup): nothing to write, so a failing store cannot hold Continue back.
+    if (initial != null && sameIds(initial, ids)) {
+      onFinished(ids);
+      return;
+    }
     dispatch({ kind: "Done" });
     save(ids).then(
       (stored) => {

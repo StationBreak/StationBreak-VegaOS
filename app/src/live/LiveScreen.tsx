@@ -128,6 +128,8 @@ export interface LiveScreenProps {
   readonly onSignOut?: () => void;
   /** The signed-in server's name (as the libraries screen shows it, never its address), for the sign-out question's "Signed in to" line. */
   readonly serverName?: string | null;
+  /** The Settings sheet's Libraries row: opens the library picker, which replaces this screen (live TV re-tunes on return; a server lineup only; absent, the sheet has no such row). */
+  readonly onLibraries?: () => void;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
   /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
@@ -231,6 +233,7 @@ export function LiveScreen(props: LiveScreenProps) {
     onExit,
     onSignOut,
     serverName,
+    onLibraries,
     onChannels,
     onDebugResults,
     testStream,
@@ -2061,7 +2064,10 @@ export function LiveScreen(props: LiveScreenProps) {
           {settingsOpen && (
             <SettingsSheet
               onClose={() => setSettingsOpen(false)}
-              onRow={() => askToSignOut()}
+              onRow={(row) =>
+                row === "libraries" ? onLibraries?.() : askToSignOut()
+              }
+              libraries={onLibraries !== undefined}
               keys={settingsKeys}
               covered={askSignOut}
             />

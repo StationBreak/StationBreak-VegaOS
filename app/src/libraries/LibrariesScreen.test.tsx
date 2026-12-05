@@ -41,6 +41,7 @@ function mount(props: {
   onFinished?: (ids: ReadonlySet<string>) => void;
   onSessionLost?: (error: MediaServerError) => void;
   onBack?: () => void;
+  initial?: ReadonlySet<string> | null;
 }) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -52,6 +53,7 @@ function mount(props: {
         onFinished={props.onFinished ?? (() => undefined)}
         onSessionLost={props.onSessionLost ?? (() => undefined)}
         onBack={props.onBack ?? (() => undefined)}
+        initial={props.initial}
       />,
     );
   });
@@ -131,6 +133,29 @@ describe("the library picker screen", () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]).toEqual(new Set([A, B]));
     expect(finished[0]).toEqual(new Set([A, B]));
+  });
+
+  it("Continue on the stored choice left as it was writes nothing (a failing store cannot hold it back) and goes on; a changed one is written", async () => {
+    const save = jest.fn(() => Promise.resolve(false));
+    const finished: ReadonlySet<string>[] = [];
+    const tree = mount({
+      list: () => Promise.resolve(ok(LIBS)),
+      save,
+      onFinished: (ids) => finished.push(ids),
+      initial: new Set([B, C]),
+    });
+    await settled();
+    expect(rows(tree)[1].props["aria-checked"]).toBe(true);
+    await press(tree, "Continue");
+    expect(save).not.toHaveBeenCalled();
+    expect(finished).toEqual([new Set([B, C])]);
+    // Another tick: now it is written (and this store fails, so the checklist says so and stays).
+    await act(async () => {
+      (rows(tree)[0].props.onPress as () => void)();
+    });
+    await press(tree, "Continue");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(finished).toHaveLength(1);
   });
 
   it("an empty choice is never stored: the line says to choose one, and Continue does nothing", async () => {

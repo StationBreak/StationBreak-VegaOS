@@ -6,6 +6,7 @@ export {
 export {
   LIBRARY_SELECTION_KEY,
   UNREADABLE,
+  sameIds,
   ALL_LIBRARIES,
   type LibrarySelection,
   LibrarySelectionSetting,

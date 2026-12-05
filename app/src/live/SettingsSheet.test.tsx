@@ -38,28 +38,50 @@ function mount(over: Partial<React.ComponentProps<typeof SettingsSheet>> = {}) {
   let tree!: ReactTestRenderer;
   act(() => {
     tree = create(
-      <SettingsSheet onClose={onClose} onRow={onRow} keys={keys} {...over} />,
+      <SettingsSheet
+        onClose={onClose}
+        onRow={onRow}
+        keys={keys}
+        libraries
+        {...over}
+      />,
     );
   });
   return { tree, onClose, onRow };
 }
 
 describe("SettingsSheet", () => {
-  it("says Settings, the Account group and the Sign out row, with the hint row", () => {
+  it("says Settings, the Library group with the Libraries link (a chevron), the Account group and the Sign out row, with the hint row", () => {
     const { tree } = mount();
     const t = text(tree);
     expect(t).toContain("Settings");
+    expect(t).toContain("LIBRARY");
+    expect(t).toContain("Libraries");
+    expect(t).toContain("›");
     expect(t).toContain("ACCOUNT");
     expect(t).toContain("Sign out");
     expect(t).toContain("OK Choose");
     expect(t).toContain("Back Close");
   });
 
-  it("Select on Sign out asks for it, and the sheet stays open (the question comes over it)", () => {
+  it("Select on the first row (Libraries) asks for it; Down then Select asks for Sign out; the sheet stays open both times", () => {
     const { onRow, onClose } = mount();
     press("select");
-    expect(onRow).toHaveBeenCalledWith("signOut");
+    expect(onRow).toHaveBeenLastCalledWith("libraries");
+    press("down");
+    press("select");
+    expect(onRow).toHaveBeenLastCalledWith("signOut");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("without a Libraries row (no server) it has the Account group alone, opened on Sign out, with no link", () => {
+    const { tree, onRow } = mount({ libraries: false });
+    const t = text(tree);
+    expect(t).not.toContain("LIBRARY");
+    expect(t).not.toContain("Libraries");
+    expect(t).not.toContain("›");
+    press("select");
+    expect(onRow).toHaveBeenCalledWith("signOut");
   });
 
   it("Back (the key and the platform's) closes, and the platform's Back is consumed", () => {

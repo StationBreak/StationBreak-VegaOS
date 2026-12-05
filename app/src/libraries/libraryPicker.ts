@@ -31,7 +31,12 @@ export const PICKER_START: PickerState = {
 };
 
 export type PickerAction =
-  | { readonly kind: "Listed"; readonly libraries: readonly Library[] }
+  | {
+      readonly kind: "Listed";
+      readonly libraries: readonly Library[];
+      /** The stored choice, when changing libraries after setup: what to tick (those still listed) instead of the defaults. */
+      readonly initial?: ReadonlySet<string> | null;
+    }
   | { readonly kind: "ListFailed"; readonly error: MediaServerError }
   | { readonly kind: "Toggle"; readonly id: string }
   | { readonly kind: "Done" }
@@ -56,6 +61,16 @@ export function tooManyTicked(state: PickerState): boolean {
   return editable(state) && state.selected.size > MAX_CHOSEN_LIBRARIES;
 }
 
+function startingSelection(
+  libraries: readonly Library[],
+  initial: ReadonlySet<string> | null | undefined,
+): ReadonlySet<string> {
+  const kept = libraries.filter((l) => initial?.has(l.id) === true);
+  return kept.length > 0
+    ? new Set(kept.map((l) => l.id))
+    : defaultSelection(libraries);
+}
+
 export function pickerReduce(
   state: PickerState,
   action: PickerAction,
@@ -67,7 +82,7 @@ export function pickerReduce(
         : {
             phase: "Choosing",
             libraries: action.libraries,
-            selected: defaultSelection(action.libraries),
+            selected: startingSelection(action.libraries, action.initial),
             error: null,
           };
     case "ListFailed":

@@ -126,7 +126,8 @@ jest.mock("./SignOutQuestion", () => ({
 // The Settings sheet is stood in for the same way: its props are kept, a key of the viewer is a call to them.
 let mockSheetProps: {
   onClose: () => void;
-  onRow: (row: "signOut") => void;
+  onRow: (row: "signOut" | "libraries") => void;
+  libraries?: boolean;
   keys: { current: ((eventType: string) => void) | null };
   covered?: boolean;
 } | null = null;
@@ -4730,6 +4731,37 @@ describe("LiveScreen", () => {
         });
         expect(mockQuestionProps).not.toBeNull();
         expect(mockSheetProps).toBeNull();
+      });
+
+      it("the sheet's Libraries row opens the library change (the screen leaves live TV for it) and the sheet has the row only with a handler", async () => {
+        const onLibraries = jest.fn();
+        const { source, pending } = fakePlayback();
+        mountedProps = {
+          ...signOutProps(source, jest.fn()),
+          onLibraries,
+        };
+        act(() => {
+          mounted = create(<LiveScreen {...mountedProps} />);
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuide();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        expect(mockSheetProps?.libraries).toBe(true);
+        act(() => {
+          mockSheetProps?.onRow("libraries");
+        });
+        expect(onLibraries).toHaveBeenCalledTimes(1);
+        expect(mockQuestionProps).toBeNull();
+      });
+
+      it("without a Libraries handler (the demo data) the sheet is told there is no Libraries row", async () => {
+        await mountAndOpenGuide(jest.fn());
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        expect(mockSheetProps?.libraries).toBe(false);
       });
 
       it("the remote's presses reach the sheet while it is up (not the releases), and nothing after it closes", async () => {

@@ -8,10 +8,12 @@ import {
 } from "react-native";
 import { scaleFor } from "../layout/designScale";
 import {
-  SETTINGS_GROUPS,
+  SETTINGS_KINDS,
   SETTINGS_LABELS,
+  groupsFor,
   openSheet,
   pressSheet,
+  rowsOf,
   type SettingsRow,
   type SheetKey,
   type SheetState,
@@ -36,6 +38,8 @@ export interface SettingsSheetProps {
   readonly keys: React.MutableRefObject<((eventType: string) => void) | null>;
   /** Something is over the sheet (the sign-out question): it takes no key and leaves Back to that. */
   readonly covered?: boolean;
+  /** There is a server whose libraries can be changed: the Library group's Libraries link is there. */
+  readonly libraries: boolean;
 }
 
 export function SettingsSheet({
@@ -43,8 +47,13 @@ export function SettingsSheet({
   onRow,
   keys,
   covered,
+  libraries,
 }: SettingsSheetProps) {
-  const state = useRef<SheetState>(openSheet());
+  const groups = useMemo(() => groupsFor({ libraries }), [libraries]);
+  const rows = useMemo(() => rowsOf(groups), [groups]);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const state = useRef<SheetState>(openSheet(rows));
   const [row, setRow] = useState(state.current.row);
   const { width } = useWindowDimensions();
   const styles = useMemo(() => stylesFor(width), [width]);
@@ -57,7 +66,7 @@ export function SettingsSheet({
 
   const press = (key: SheetKey) => {
     if (isCovered.current) return;
-    const result = pressSheet(state.current, key);
+    const result = pressSheet(state.current, key, rowsRef.current);
     state.current = result.state;
     setRow(result.state.row);
     if (result.effect === "close") close.current();
@@ -89,13 +98,16 @@ export function SettingsSheet({
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>Settings</Text>
-      {SETTINGS_GROUPS.map((group) => (
+      {groups.map((group) => (
         <View key={group.flag}>
           <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
           {group.rows.map((r) => (
-            <Text key={r} style={[styles.row, row === r && styles.focused]}>
-              {SETTINGS_LABELS[r]}
-            </Text>
+            <View key={r} style={[styles.row, row === r && styles.focused]}>
+              <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
+              {SETTINGS_KINDS[r] === "link" && (
+                <Text style={styles.label}>›</Text>
+              )}
+            </View>
           ))}
         </View>
       ))}
@@ -128,9 +140,8 @@ function stylesFor(width: number) {
       marginTop: s(32),
     },
     row: {
-      color: "#FFFFFF",
-      fontSize: s(32),
-      fontWeight: "600",
+      flexDirection: "row",
+      justifyContent: "space-between",
       paddingVertical: s(14),
       paddingHorizontal: s(20),
       marginTop: s(8),
@@ -138,6 +149,7 @@ function stylesFor(width: number) {
       borderColor: "transparent",
       borderRadius: s(8),
     },
+    label: { color: "#FFFFFF", fontSize: s(32), fontWeight: "600" },
     focused: {
       borderColor: "#FFFFFF",
       backgroundColor: "rgba(255,255,255,0.14)",
