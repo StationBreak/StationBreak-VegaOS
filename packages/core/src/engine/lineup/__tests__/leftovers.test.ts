@@ -113,7 +113,7 @@ describe("Leftovers", () => {
       items: [
         movie(idOf(1), { rating: "TV-Y", genres: ["Kids"] }),
         movie(idOf(2), { rating: "PG" }),
-        movie(idOf(3), { rating: null }),
+        movie(idOf(3), { rating: null, genres: ["Drama"] }),
       ],
     });
     const pool = leftoversPool(snap, new Set(), null, POOL_GROWN_UP);

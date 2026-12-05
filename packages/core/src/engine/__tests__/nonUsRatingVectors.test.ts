@@ -329,9 +329,8 @@ describe("NonUsRatingVectors", () => {
       ["DE-18", "adult"],
       ["FSK 16", "adult"],
       ["CA-EXEMPT", "adult"],
-      // Explicit in Fire; adult here until the Holds port adds the Explicit tier.
-      ["NZ-AO", "adult"],
-      ["ES-X", "adult"],
+      ["NZ-AO", "explicit"],
+      ["ES-X", "explicit"],
     ];
     for (const [rating, tier] of tiers) {
       const title = movie(idOf(1), { rating, genres: ["Kids"] });

@@ -6,16 +6,23 @@
  *
  * - `open`: no narrowing, exactly the evaluation docs/rules-format.md describes (the reference the pool vectors hold).
  * - `custom`: a custom channel outside the Kids band: the rules-format evaluation, except that under a ceiling `Approved`
- *   is unrated and fails it (`kid-hold-6`, ADR-0028).
+ *   is unrated and fails it (`kid-hold-6`, ADR-0028), and under a young ceiling (PG or TV-14 or less) only that band's
+ *   tiers (`tierLimit`, #1108, `grown-up-hold-9`): the channel airs what a built-in channel of the band it is numbered in
+ *   airs. Its sources and filters stay its own, and it keeps the kids tier.
  * - `kidsOnly`: a kid channel, only the kids tier (`admits`) under the kid ceiling.
- * - `grownUp`: a grown-up channel, nothing a kid channel could take (`dropsFromGrownUp`: the kids tier); the ladder
- *   applies, with `Approved` unrated as under `custom`. Made-for-kids items no kid channel can take stay eligible.
+ * - `grownUp`: a grown-up channel, nothing a kid channel could take and nothing Explicit (`dropsFromGrownUp`: the kids and
+ *   Explicit tiers); the ladder applies, with `Approved` unrated as under `custom`, and under a young ceiling only that
+ *   band's tiers (`tierLimit`, #1078). Made-for-kids items no kid channel can take stay eligible.
+ * - `explicitOnly`: After Hours (#1078): every Explicit title the account can see, as if a source matched it, plus what its
+ *   own sources match; the kids tier is dropped and the ladder applies as under `grownUp`, with no tier limit. Its copies
+ *   are custom channels (`custom`, with the adult mark), not this.
  */
 export type PoolPolicy =
   | { readonly kind: "open" }
   | { readonly kind: "custom" }
   | { readonly kind: "kidsOnly" }
-  | { readonly kind: "grownUp" };
+  | { readonly kind: "grownUp" }
+  | { readonly kind: "explicitOnly" };
 
 /**
  * Whether the policy reads `Approved` as unrated (`kid-hold-6`, ADR-0028): every app policy does, and only `open` (the
@@ -29,6 +36,7 @@ export function approvedIsUnrated(policy: PoolPolicy): boolean {
     case "custom":
     case "kidsOnly":
     case "grownUp":
+    case "explicitOnly":
       return true;
     default: {
       const unhandled: never = policy;
@@ -48,3 +56,8 @@ export const POOL_KIDS_ONLY: PoolPolicy = Object.freeze({ kind: "kidsOnly" });
 
 /** A grown-up channel: nothing a kid channel could take; the ladder applies. */
 export const POOL_GROWN_UP: PoolPolicy = Object.freeze({ kind: "grownUp" });
+
+/** After Hours: every Explicit title, as if a source matched it; the kids tier is dropped; no tier limit. */
+export const POOL_EXPLICIT_ONLY: PoolPolicy = Object.freeze({
+  kind: "explicitOnly",
+});

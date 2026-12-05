@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { ANDROID_TV_SYSTEMS } from "../androidTvRatingSystems";
-import { movie, idOf } from "../../testing/snapshots";
+import { RATING_TIERS } from "../../rules/vocabulary";
+import {
+  LIB,
+  Src,
+  idOf,
+  movie,
+  rules,
+  snapshot,
+} from "../../testing/snapshots";
 import { CEILING_CHOICES, passesKidCeiling } from "../kidHold";
+import { evaluatePool } from "../poolEvaluator";
+import { POOL_CUSTOM, POOL_GROWN_UP } from "../poolPolicy";
 import { admits, ratingTierOf } from "../ratingTier";
+import { ratingRank } from "../../rules/rating";
 import { isExplicit, ratingLevelOf } from "../ratingMap";
 
 // Ported from AndroidTvRatingsTest.kt: the safety rules of the non-US ratings of `kid-hold-10` (#987). The Android TV
 // ratings XML's systems map only at or above their age hint, unknown and unrated stay adult, and a bare age is never kids.
-// The full table is pinned by `kid-hold-10.json`. Left to the Holds port: the Explicit tier and the custom and grown-up
-// ceilings reading the mapped level (`CeilingCheck`).
+// The full table is pinned by `kid-hold-10.json`.
 
 // The ladder rung of an age, from the ladder of #987 (ALL is all ages, 7 is 1 to 7, 10 is 8 to 10, 13 is 11 to 13, 14,
 // 16 is 15 to 16, 18 is 17 and up: kid-hold-14, #1006). Written here on its own, not with the rating map's code.
@@ -115,10 +125,46 @@ describe("AndroidTvRatings", () => {
     });
   });
 
+  // #1124: a custom or grown-up channel's ceiling reads the mapped level, never above it, and under Custom (no hold beyond the
+  // young-ceiling tier limit) exactly at or below it.
+  it("aCeilingPassesARatingExactlyWhenItsMappedLevelIsWithinIt", () => {
+    const ceilings = RATING_TIERS.flat().filter((name) => name !== "Approved");
+    eachRating((key) => {
+      const level = ratingLevelOf(key); // null for Exempt: it fails every ceiling
+      const library = snapshot({ items: [movie(idOf(1), { rating: key })] });
+      for (const ceiling of ceilings) {
+        const channel = rules([Src.library(LIB)], { maxRating: ceiling });
+        const within =
+          level !== null && level <= (ratingRank(ceiling) as number);
+        for (const policy of [POOL_CUSTOM, POOL_GROWN_UP]) {
+          const passes =
+            evaluatePool(channel, library, policy).items.length > 0;
+          // Grown-up also drops Explicit and holds a young ceiling to its tiers, so it may only air less.
+          if (passes)
+            expect({ key, ceiling, policy: policy.kind, within }).toEqual({
+              key,
+              ceiling,
+              policy: policy.kind,
+              within: true,
+            });
+        }
+        const custom =
+          evaluatePool(channel, library, POOL_CUSTOM).items.length > 0;
+        // Under Custom a young ceiling also holds the tier limit, which only removes (a vetoed or gory title); a bare rating has no veto.
+        expect({ key, ceiling, custom }).toEqual({
+          key,
+          ceiling,
+          custom: within,
+        });
+      }
+    });
+  });
+
   it("theAdultOnlyLabelsAreExplicit", () => {
     for (const rating of ["AU-R", "SG-R21", "TH-19"]) {
       expect(ratingLevelOf(rating)).toBe(7);
       expect(isExplicit(rating)).toBe(true);
+      expect(ratingTierOf(movie(idOf(1), { rating }), null)).toBe("explicit");
     }
     // Not the US R, nor the labels one rung below.
     for (const rating of ["R", "AU-M", "SG-M18", "KR-15", "JP-18"]) {
@@ -131,7 +177,7 @@ describe("AndroidTvRatings", () => {
     for (const rating of ["KR-19", "JP-19", "JP-20", "JP-19+", "KR 19"]) {
       expect(isExplicit(rating)).toBe(false);
     }
-    for (const rating of ["KR-19", "JP-19", "JP-20", "JP-19+"]) {
+    for (const rating of ["KR-19", "JP-19", "JP-20", "JP-19+", "KR 19"]) {
       expect(ratingTierOf(movie(idOf(1), { rating }), null)).toBe("adult");
     }
     expect(ratingLevelOf("KR-19")).toBe(6);
@@ -151,6 +197,7 @@ describe("AndroidTvRatings", () => {
       "PG/AU R",
     ]) {
       expect(isExplicit(rating)).toBe(true);
+      expect(ratingTierOf(movie(idOf(1), { rating }), null)).toBe("explicit");
     }
     for (const rating of [
       "AU PG",

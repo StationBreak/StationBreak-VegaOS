@@ -27,6 +27,17 @@ const ARGS = {
 };
 const LATER = ARGS.nowMs + 24n * 3_600_000n;
 
+// Days, channels and later were re-captured for #390 (the holds catch-up, #382: grown-up-hold-16 / kid-hold-15); the lineup hashes are
+// unchanged. Only these moved, and every changed slot is accounted for (old = 9d534b6, new = this change, both sizes):
+//  - Every lineup (recipes and channels) is identical, and only the channels whose pools changed have a different day (300: Family Odds &
+//    Ends, Nervous Laughter, Teen Odds & Ends, Backstage Pass, Odds & Ends, Prestige; 1500: Starship Sunday, Family Odds & Ends, Nervous
+//    Laughter, Teen Odds & Ends, Odds & Ends, Big Rumble). The other channels' days are equal, and `channels` differs only in `nowPlaying`.
+//  - The cause is `ceilingCheck` (grown-up-hold-16, owner decision 2026-12-01): a ceiling now reads the series rating of an episode of a
+//    known rated series, not its own. With only that file put back, all of the 300 result and all but one change of the 1500 result
+//    return to the old one. Every episode added to a ceilinged pool has a series level within the ceiling, and no ceilinged pool holds
+//    one above it; the leftovers and grown-up pools lose what those younger pools now carry.
+//  - The rest (1500 only) is the tier limit of a young ceiling for custom and grown-up channels (#1108): Starship Sunday (PG) no longer
+//    airs the five G/TV-G movies of the Horror genre, which the tier rule puts in the teen tier. The tier of no item changed.
 // What the one-slice build gave on main BEFORE the days build was made steppable, captured from commit 6fa94e6 (the tip of
 // main then, not from this code): a drift of the sync and the async build together cannot pass these. The hashes are of
 // JSON text of plain values (bigint, Map and Set written out) over integer arithmetic and code-unit string order: no
@@ -35,15 +46,15 @@ const LATER = ARGS.nowMs + 24n * 3_600_000n;
 const GOLDEN = {
   300: {
     lineup: "8b93666748cf59e4:156233",
-    days: "a6dffd57f1c9a7d0:262249",
-    channels: "d00dc82345fbb0e6:1092",
-    later: "f9962300fffdbe3d:262348",
+    days: "43796000346bb39a:262476",
+    channels: "909436f811c232c1:1091",
+    later: "b449b77f6d79408d:262782",
   },
   1500: {
     lineup: "a7f986cb0626f026:156217",
-    days: "6204be8e3bd7b457:948386",
-    channels: "eb648ebf20c84c3d:1219",
-    later: "53561747de67572c:953489",
+    days: "f0b0cc3455e2e9e2:948534",
+    channels: "3d1dec57a239fc92:1225",
+    later: "73a7826d56c7f373:952242",
   },
 } as const;
 
