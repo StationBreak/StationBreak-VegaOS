@@ -42,19 +42,14 @@ import {
   type CurationChannel,
   type Homes,
 } from "./curation/curation";
+import { ChannelCeilings, KIDS_MAX_RATING } from "./channelCeilings";
 import { withoutHouseholdCollections } from "./householdSources";
-import {
-  isKidChannel,
-  basePolicyOf,
-  policyOfChannel,
-  policyOfRecipe,
-} from "./kidStatus";
+import { basePolicyOf, policyOfChannel, policyOfRecipe } from "./kidStatus";
 import { leftoversPool as leftoversPoolOf } from "./leftovers";
 import { LibraryNames } from "./libraryNames";
 import {
   channelNumber,
   LineupIds,
-  type ChannelSource,
   type ChannelSourceStarter,
   type Lineup,
   type LineupChannel,
@@ -488,30 +483,28 @@ function lineupDayOf(settings: SchedulerSettings, atMs: bigint): LineupDay {
 // The rating ceiling a channel is scheduled under
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The most a kids' channel may air: the Kids band's maximum. */
-export const KIDS_MAX_RATING = "PG";
+// Re-exported: the constant lives with the reader of the reference (`channelCeilings.ts`).
+export { KIDS_MAX_RATING };
 
-// A kid channel, or a Family channel that was kid-safe before catalog 8 (an ever-kid-safe key): held to PG always.
-//
 // KID CHANNEL VERSUS KID CEILING (the one explanation; `kidStatus.ts` and `catalogRenumbering.ts` link here). A kid channel is
 // known by its number (the Kids band, 1 to 33) or by an ever-kid-safe key (`isKidChannel`). Before catalog 8 the Kids band was
 // 1 to 99, so a custom channel numbered 34 to 99 was a kid channel by number. `catalogRenumbering.ts` moves such a custom
 // channel into 1 to 33 at the refresh that takes catalog 8, but two things stay outside the Kids band and so are NOT kid
 // channels (`isKidChannel` is false, `basePolicyOf` is the custom policy, no kids-only pool): one that cannot move (the Kids
 // band is full; the reference documents the same limit), and a starter whose recipe left the catalog and turned custom at 34
-// to 99 (the planner makes it, and a move only happens at catalog 8). For those the kid CEILING still holds: this function
-// caps a custom channel numbered 34 to 99 at PG. That is a deliberate divergence of the port from the reference, narrowing only
-// (#222); it also covers a lineup that reaches the engine without a refresh. It stays. The early `isKidChannel` return above
-// is NOT redundant (a custom channel in 1 to 33 and the kids leftovers are covered by it alone).
-function isPgCapped(channel: LineupChannel): boolean {
-  if (isKidChannel(channel)) return true;
-  const source = channel.source;
-  if (source.kind === "starter") {
-    return StarterCatalog.EVER_KID_SAFE_KEYS.has(source.recipeKey);
-  }
+// to 99 (the planner makes it, and a move only happens at catalog 8). For those the kid CEILING still holds.
+//
+// The reference's reader (`ChannelCeilings.of`, `channelCeilings.ts`) caps a BUILT-IN channel in the Family band at PG and in the
+// Teen band at TV-14, and gives a viewer's own custom channel no hidden cap, because its `FloorMigration` moves a custom channel
+// whose ceiling is above its band up to a band that fits it (`ChannelFloors`). That migration is not ported yet (the planner and
+// edits PR). Until it is, `Ceilings.of` below keeps the port's own narrowing on top of the reference's reader: a custom-source
+// channel (a viewer's own, or a retired recipe's) numbered 34 to 99 is held to PG. It is a deliberate divergence of the port from
+// the reference, narrowing only (#222): never looser than the reference's reader, and it differs from it only on that one kind of
+// channel. It goes when the migration lands. Nothing creates a custom channel in the app yet (`app/src/noCustomChannels.test.ts`).
+function isCustomInYoungBands(channel: LineupChannel): boolean {
   const number = channelNumber(channel);
   return (
-    source.kind === "custom" &&
+    channel.source.kind === "custom" &&
     number !== null &&
     number >= BAND_NUMBERS.family.first &&
     number <= BAND_NUMBERS.teen.last
@@ -519,9 +512,8 @@ function isPgCapped(channel: LineupChannel): boolean {
 }
 
 /**
- * The rating ceiling a channel is scheduled under, which never comes from the stored lineup alone (`Ceilings.kt`). A
- * leftovers channel takes the catalog's ceiling while its key is in the catalog; an unedited starter of a kid-safe
- * recipe takes the recipe's, an edited one keeps its stored one; a kid channel is never above PG.
+ * The rating ceiling a channel is scheduled under, which never comes from the stored lineup alone (`Ceilings.kt`, which is
+ * `ChannelCeilings.of` over the catalog): `ChannelCeilings.of`, with a custom channel numbered 34 to 99 held to PG (see above).
  */
 export class Ceilings {
   private readonly catalog: StarterCatalogView;
@@ -532,35 +524,11 @@ export class Ceilings {
 
   /** The ceiling `channel` is scheduled under, or null for none. */
   of(channel: LineupChannel): string | null {
-    const stored = this.storedCeiling(channel.source);
-    return isPgCapped(channel) && !withinLimit(stored, KIDS_MAX_RATING)
+    const ceiling = ChannelCeilings.of(channel, this.catalog);
+    return isCustomInYoungBands(channel) &&
+      !withinLimit(ceiling, KIDS_MAX_RATING)
       ? KIDS_MAX_RATING
-      : stored;
-  }
-
-  private storedCeiling(source: ChannelSource): string | null {
-    switch (source.kind) {
-      case "leftovers": {
-        const recipe = this.catalog.leftovers.find(
-          (l) => l.key === source.recipeKey,
-        );
-        return recipe !== undefined ? recipe.maxRating : source.maxRating;
-      }
-      case "starter": {
-        const recipe = this.catalog.recipes.find(
-          (r) => r.key === source.recipeKey,
-        );
-        return recipe !== undefined &&
-          recipe.maxRating !== null &&
-          !source.edited
-          ? recipe.maxRating
-          : source.rules.maxRating;
-      }
-      case "custom":
-        return source.rules.maxRating;
-      case "unusable":
-        return null;
-    }
+      : ceiling;
   }
 }
 
