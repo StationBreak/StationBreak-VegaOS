@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { RATING_TIERS, RATINGS } from "../../rules/vocabulary";
 import { ratingRank } from "../../rules/rating";
-import { RATING_LEVELS, countryLevelIn, ratingLevelOf } from "../ratingMap";
+import { countryLevel, countryPrefix } from "../countryRatingTables";
+import { RATING_LEVELS, ratingLevelOf } from "../ratingMap";
 
 // Ported from RatingMapTest.kt: the US-first rating map (ADR-0028, #987). The full table of cases is in
 // `kid-hold-6.json` (kidHold6Vectors.test.ts).
@@ -14,11 +15,21 @@ describe("RatingMap", () => {
     expect(ratingLevelOf("PG-13")).toBe(3);
   });
 
-  // #987 maps AU PG to 10 once a licensed Australian table lands. Until then it is unknown, so adult.
-  it("auPgIsUnknownUntilALicensedTableLands", () => {
+  // Pins the parse order (#1006): a system prefix is tried before a `/` list. No country table has a `TV` or `PG` code, so
+  // these fall through to the list. FUTURE HAZARD: a PG or TV country table would cut `PG-13/R` and `TV-14/TV-MA` at the
+  // first `-` and misread them, so whoever adds one must see this fail and fix the order first.
+  it("aListLikeUsNamesIsReadAsAListNotAsACountryPrefix", () => {
+    expect(countryLevel("PG-13/R")).toBeNull();
+    expect(countryLevel("TV-14/TV-MA")).toBeNull();
+    expect(ratingLevelOf("PG-13/R")).toBe(5);
+    expect(ratingLevelOf("TV-14/TV-MA")).toBe(6);
+  });
+
+  // kid-hold-10 (#987): AU PG is 10 (the override). A space is not a country separator, so `AU PG` stays unknown.
+  it("auPgIsTenWithACountrySeparator", () => {
     expect(ratingLevelOf("AU PG")).toBeNull();
-    expect(ratingLevelOf("AU-PG")).toBeNull();
-    expect(ratingLevelOf("AU:PG")).toBeNull();
+    expect(ratingLevelOf("AU-PG")).toBe(2);
+    expect(ratingLevelOf("AU:PG")).toBe(2);
   });
 
   it("aUsLadderNameMapsToItsRulesLadderRankExceptApproved", () => {
@@ -33,32 +44,26 @@ describe("RatingMap", () => {
   });
 
   // #215: the cut at the separator is a code-unit index, because the slices are by code unit. A code point count put it in
-  // the wrong place after an astral character (one code point, two code units), which matters once a country table lands.
+  // the wrong place after an astral character (one code point, two code units).
   it("aCountryPrefixIsCutByCodeUnitSoAnAstralCharacterDoesNotMoveIt", () => {
-    const tables = new Map([
-      ["DE", new Map([["12", 3]])],
-      // A code that is one astral character (two code units), as a table keyed by a name or flag might have.
-      ["\u{1F1E9}", new Map([["12", 4]])],
-      ["A\u{1F600}B", new Map([["16", 5]])],
-    ]);
-    expect(countryLevelIn("DE-12", tables)).toBe(3);
-    expect(countryLevelIn("DE:12", tables)).toBe(3);
-    expect(countryLevelIn("DE/12", tables)).toBe(3);
-    expect(countryLevelIn("\u{1F1E9}-12", tables)).toBe(4);
-    expect(countryLevelIn("A\u{1F600}B-16", tables)).toBe(5);
+    expect(countryPrefix("DE-12")).toEqual(["DE", "12"]);
+    expect(countryPrefix("DE:12")).toEqual(["DE", "12"]);
+    expect(countryPrefix("DE/12")).toEqual(["DE", "12"]);
+    // An astral character before the separator is not a code, and moves nothing after it.
+    expect(countryPrefix("\u{1F600}-12")).toBeNull();
+    expect(ratingLevelOf("\u{1F600}-12")).toBeNull();
+    expect(ratingLevelOf("DE-\u{1F600}")).toBeNull();
     // A separator first, no separator, an unknown country or rating: unknown.
-    expect(countryLevelIn("-12", tables)).toBeNull();
-    expect(countryLevelIn("DE12", tables)).toBeNull();
-    expect(countryLevelIn("XX-12", tables)).toBeNull();
-    expect(countryLevelIn("DE-99", tables)).toBeNull();
-    // The empty shipped table maps nothing.
-    expect(ratingLevelOf("DE-12")).toBeNull();
+    expect(countryPrefix("-12")).toBeNull();
+    expect(countryPrefix("DE12")).toBeNull();
+    expect(countryPrefix("DE-")).toBeNull();
+    expect(ratingLevelOf("DE12")).toBeNull();
+    expect(ratingLevelOf("XX-12")).toBeNull();
+    expect(ratingLevelOf("DE-99")).toBeNull();
   });
 
-  // #245: the cut and the lookup never throw and never read an inherited property, whatever the text. The tables here are
-  // tests' own; a shipped table is checked to hold levels 0..RATING_LEVELS.length-1 when one lands (#987).
+  // #245: the cut and the lookup never throw and never read an inherited property, whatever the text.
   it("aCountryKeyThatIsNotInTheTableIsUnknownAndNeverThrows", () => {
-    const tables = new Map([["DE", new Map([["12", 3]])]]);
     const keys = [
       "",
       "   ",
@@ -70,21 +75,17 @@ describe("RatingMap", () => {
       "constructor-12",
       "toString-12",
       "DE-__proto__",
-      "de-12",
+      "DE-constructor",
+      "FSK-toString",
       "DE-" + "1".repeat(100_000),
       "D".repeat(100_000) + "-12",
     ];
     for (const key of keys) {
       const shown = key.slice(0, 12);
-      expect({ key: shown, level: countryLevelIn(key, tables) }).toEqual({
+      expect({ key: shown, level: ratingLevelOf(key) }).toEqual({
         key: shown,
         level: null,
       });
     }
-    // A table keyed like an object prototype is only found by its own key.
-    const own = new Map([["__proto__", new Map([["12", 2]])]]);
-    expect(countryLevelIn("__proto__-12", own)).toBe(2);
-    expect(countryLevelIn("constructor-12", own)).toBeNull();
-    expect(countryLevelIn("DE-12", new Map())).toBeNull();
   });
 });

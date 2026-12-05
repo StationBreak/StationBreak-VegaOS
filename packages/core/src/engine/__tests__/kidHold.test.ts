@@ -104,10 +104,15 @@ describe("KidHold", () => {
   });
 
   it("kidRankReadsAnythingElseAsUnrated", () => {
-    for (const r of ["Approved", "NR", "Unrated", "", "12A"]) {
+    for (const r of ["Approved", "NR", "Unrated", ""]) {
       expect(kidRank(r)).toBeNull();
     }
     expect(kidRank(null)).toBeNull();
+  });
+
+  // kid-hold-13 (#987): the BBFC 12A is read, at level 13.
+  it("kidRankReadsTheBbfcTwelveA", () => {
+    expect(kidRank("12A")).toBe(3);
   });
 
   // --- passesKidCeiling ---

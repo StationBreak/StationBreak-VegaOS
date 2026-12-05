@@ -9,6 +9,8 @@ import {
 import { KID_LEVEL, decisiveLevel } from "./episodeRating";
 import { bumpListLists } from "./kidBumpList";
 import { isMadeForKids } from "./kidHold";
+import { tidy } from "./noiseTidy";
+import { isExplicit } from "./ratingMap";
 
 // Ported from RatingTier.kt. The four exclusive audience tiers of `kid-hold-6` (ADR-0028, #576). Every title is in exactly
 // one; a rejection only moves it up, toward `adult`. Unrated and unknown ratings are `adult`. Frozen, with its lists, under
@@ -47,6 +49,38 @@ export const EXPLICIT_TAGS: readonly string[] = [
   "porn",
   "softcore",
   "sexploitation",
+  "sex comedy",
+  "teen sex comedy",
+  "erotic thriller",
+];
+
+/**
+ * Tags that send a title to Fire's Explicit tier (`kid-hold-8`, #1078; folded, exact, matched after `tidy`): the TMDb
+ * keywords of explicit material and the spellings of other scrapers. Copied from Fire's `RatingTier.EXPLICIT_TIER_TAGS`.
+ * The Explicit tier itself comes with the Holds port; until then `ratingTierOf` sends a title with one of these to `adult`.
+ */
+export const EXPLICIT_TIER_TAGS: readonly string[] = [
+  "hentai",
+  "pornography",
+  "porn",
+  "pornographic video",
+  "pornographic animation",
+  "porn films",
+  "porn classic",
+  "softcore",
+  "sexploitation",
+  "sexsploitation",
+  "erotic movie",
+  "erotic film",
+  "erotica",
+  "vintage erotica",
+  "x rated",
+  "explicite sex",
+  "adult video",
+  "x-rated",
+  "explicit sex",
+  "adult film",
+  "18 restricted",
 ];
 
 /** Genres that send a title to `adult` whatever its rating (folded, exact). */
@@ -97,6 +131,7 @@ export const FAMILY_VETO_TAGS: readonly string[] = [
 export const FAMILY_VETO_GENRES: readonly string[] = ["horror"];
 
 const explicitTags: ReadonlySet<string> = new Set(EXPLICIT_TAGS);
+const explicitTierTags: ReadonlySet<string> = new Set(EXPLICIT_TIER_TAGS);
 const adultGenres: ReadonlySet<string> = new Set(ADULT_GENRES);
 const goreTags: ReadonlySet<string> = new Set(GORE_TAGS);
 const familyVetoTags: ReadonlySet<string> = new Set(FAMILY_VETO_TAGS);
@@ -115,6 +150,10 @@ export function ratingTierOf(
   entry: RuleItem,
   series: RuleSeries | null,
 ): RatingTier {
+  // Fail up (Fire's `explicitIsAdult`, until the Explicit tier lands with the Holds port): an Explicit rating or an Explicit
+  // tier tag on the entry or on its known series sends it to adult, whatever level `decisiveLevel` reads. Without it an
+  // episode with an Explicit own rating under a lower-rated series would be placed on the series' rating alone.
+  if (explicitTier(entry, series)) return "adult";
   const level = decisiveLevel(entry, series);
   if (level === null || explicit(entry, series)) return "adult";
   if (level <= FAMILY_LEVEL && !gory(entry, series)) {
@@ -128,6 +167,18 @@ export function ratingTierOf(
     return familyVeto(entry, series) ? "teen" : "family";
   }
   return level <= TEEN_LEVEL ? "teen" : "adult";
+}
+
+// Fire's `explicitTier`, less the genres (`ADULT_GENRES` already covers its Explicit genres): the entry's own rating counts
+// as well as its series'.
+function explicitTier(entry: RuleItem, series: RuleSeries | null): boolean {
+  return (
+    isExplicit(entry.officialRating) ||
+    anyIn(explicitTierTags, ruleItemFoldedTags(entry)) ||
+    (series !== null &&
+      (isExplicit(series.officialRating) ||
+        anyIn(explicitTierTags, ruleSeriesFoldedTags(series))))
+  );
 }
 
 function explicit(entry: RuleItem, series: RuleSeries | null): boolean {
@@ -157,7 +208,8 @@ function familyVeto(entry: RuleItem, series: RuleSeries | null): boolean {
   );
 }
 
+// Genre and tag names are tidied before the match (`kid-hold-9`, #1088): a no-break space or an en dash does not hide one.
 function anyIn(set: ReadonlySet<string>, folded: readonly string[]): boolean {
-  for (const value of folded) if (set.has(value)) return true;
+  for (const value of folded) if (set.has(tidy(value))) return true;
   return false;
 }

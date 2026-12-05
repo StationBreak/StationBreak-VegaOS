@@ -14,6 +14,7 @@ import { LIB, Src, rules, snapshot } from "../../testing/snapshots";
 import { decisiveLevel } from "../episodeRating";
 import { dropsFromGrownUp } from "../grownUpHold";
 import { evaluatePool } from "../poolEvaluator";
+import { isExplicit } from "../ratingMap";
 import {
   POOL_CUSTOM,
   POOL_GROWN_UP,
@@ -326,11 +327,34 @@ describe("RatingSafetyLeak", () => {
     expect(listed).toBeGreaterThan(50);
   });
 
+  // Fire's `explicitIsAdult`: a title with an Explicit rating of its own or of its known series is adult, never kids, family
+  // or teen, even when the series rating alone is lower (an episode is placed on its series' rating).
+  it("noTitleWithAnExplicitRatingIsKidsFamilyOrTeen", () => {
+    let explicitTitles = 0;
+    for (const entry of library.items) {
+      const show = seriesOf(entry);
+      if (
+        isExplicit(entry.officialRating) ||
+        (show !== null && isExplicit(show.officialRating))
+      ) {
+        explicitTitles++;
+        expect(tierOf(entry)).toBe("adult");
+      }
+    }
+    expect(explicitTitles).toBeGreaterThan(1_000);
+  });
+
   // The tier counts of this synthetic library, pinned so a change to the rules shows up here. Not a target: a deliberate
   // rule change updates them, with the reason in the commit. The library grew with kid-hold-7 (more tag, genre and studio
   // sets, and a listed series every 50th): under kid-hold-6 it had 3090 kids, 3913 family, 5603 teen and 45122 adult.
   // kid-hold-7 moves 2010 titles: 1987 family to teen (violence tags or Horror), 13 kids to family and 10 kids to teen (the
-  // bump list, the latter also Horror).
+  // bump list, the latter also Horror). The ratings data of Fire's kid-hold-10 to
+  // kid-hold-15 moves the rest: bare ages 6 and 6+ cap at Family, DE-12 is the XML's DVB 12, the BBFC `U` is family and
+  // `12A` teen. The Explicit tier (kid-hold-8) is not ported yet; until the Holds port, `ratingTierOf` sends a title with an
+  // Explicit own or series rating to adult (Fire's `explicitIsAdult`). That makes these counts Fire's with its Explicit
+  // tier folded into adult: Fire has 2100 kids, 2274 family, 9105 teen, 26537 adult and 17712 Explicit, and 26537 + 17712 =
+  // 44249. Without that fail-up the series-rating-only reading put 1710 titles (199 kids, 325 family, 1186 teen) one tier
+  // too low: 2299, 2599, 10291 and 42539.
   it("theSyntheticLibraryTierCounts", () => {
     const counts: Record<RatingTier, number> = {
       kids: 0,
@@ -340,10 +364,10 @@ describe("RatingSafetyLeak", () => {
     };
     for (const entry of library.items) counts[tierOf(entry)]++;
     expect(counts).toEqual({
-      kids: 3067,
-      family: 1939,
-      teen: 7600,
-      adult: 45122,
+      kids: 2100,
+      family: 2274,
+      teen: 9105,
+      adult: 44249,
     });
   });
 });
