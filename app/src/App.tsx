@@ -111,6 +111,9 @@ async function loadFrom(
 }
 
 // The live screen with what it plays, made once per lineup.
+const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+  a.size === b.size && [...a].every((id) => b.has(id));
+
 const LiveRoute = (props: {
   run: LineupResult;
   media: ServerMedia & ReportServer;
@@ -119,6 +122,8 @@ const LiveRoute = (props: {
   onSessionExpired: () => void;
   onExit: () => void;
   onChannels: () => void;
+  /** The Settings sheet's Libraries row (a server lineup): the library picker over this lineup. Absent for the demo data. */
+  onLibraries?: () => void;
   startChannel: number | null;
   /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). */
   onSignOut: () => void;
@@ -156,6 +161,7 @@ const LiveRoute = (props: {
       onSignOut={props.onSignOut}
       serverName={serverName}
       onChannels={props.onChannels}
+      onLibraries={props.onLibraries}
       startChannel={props.startChannel}
       lastChannel={lastChannel}
       onDebugResults={props.onDebugResults}
@@ -194,7 +200,16 @@ const RESTORING = {
 type Screen =
   | { readonly kind: "signin" }
   // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
-  | { readonly kind: "libraries"; readonly session: Session }
+  // `change`: opened from live TV's Settings sheet over the lineup `run`, with the stored choice (null: none readable) to start from;
+  // Back then returns to that lineup and does not sign out.
+  | {
+      readonly kind: "libraries";
+      readonly session: Session;
+      readonly change?: {
+        readonly run: LineupResult;
+        readonly stored: ReadonlySet<string> | null;
+      };
+    }
   // A stored selection whose libraries are all gone from the server: nothing was loaded, the choice is kept.
   // `noneListed`: the server lists no library at all (not "the ones you chose are gone").
   | {
@@ -394,6 +409,29 @@ export const App = () => {
       // A read that rejects is a read that failed: never the picker with wide defaults over a choice it could not read.
       () => beginWith(session, UNREADABLE),
     );
+
+  // The Settings sheet's Libraries row: reads the stored choice (one that cannot be read starts from the defaults) and shows the picker.
+  const changeLibraries = (run: LineupResult) => {
+    const session = holder.current();
+    if (session === null) return;
+    selection
+      .load(session.server.id.value, session.userId.value)
+      .then(
+        (chosen) => chosen,
+        () => UNREADABLE,
+      )
+      .then((chosen) => {
+        if (!mounted.current || holder.current() !== session) return;
+        setScreen({
+          kind: "libraries",
+          session,
+          change: {
+            run,
+            stored: typeof chosen === "string" ? null : chosen,
+          },
+        });
+      });
+  };
 
   const load = (source: LineupSource, session?: Session) => {
     const mine = ++loadId.current;
@@ -609,14 +647,27 @@ export const App = () => {
           )) || !hasDeviceStore()
         }
         serverName={held.server.name}
-        onFinished={(ids) => load(serverSourceFor(held, ids), held)}
+        initial={screen.change?.stored}
+        onFinished={(ids) => {
+          const change = screen.change;
+          // The same choice as the one stored builds nothing: back to the lineup that is playing.
+          if (change?.stored != null && sameIds(change.stored, ids)) {
+            setScreen({ kind: "channels", run: change.run, view: "live" });
+          } else load(serverSourceFor(held, ids), held);
+        }}
         onSessionLost={(error) => {
           // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
           showNotice(refusalText(error));
           service.signOut();
           setScreen({ kind: "signin" });
         }}
-        onBack={() => leave("server")}
+        onBack={() => {
+          const change = screen.change;
+          // Changing libraries from live TV: Back is back to live TV, still signed in.
+          if (change !== undefined) {
+            setScreen({ kind: "channels", run: change.run, view: "live" });
+          } else leave("server");
+        }}
       />
     );
   }
@@ -646,6 +697,9 @@ export const App = () => {
       <LiveRoute
         key={`${String(run.nowMs)}:${screen.startChannel ?? ""}`}
         onChannels={() => setScreen({ kind: "channels", run, view: "manage" })}
+        onLibraries={
+          run.source === "server" ? () => changeLibraries(run) : undefined
+        }
         startChannel={screen.startChannel ?? null}
         run={run}
         media={media}

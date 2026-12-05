@@ -123,6 +123,7 @@ const mockLibraries: {
     onFinished?: (ids: ReadonlySet<string>) => void;
     onSessionLost?: (error: MediaServerError) => void;
     onBack?: () => void;
+    initial?: ReadonlySet<string> | null;
   };
 } = { count: 0, props: {} };
 jest.mock("./libraries", () => {
@@ -137,9 +138,11 @@ jest.mock("./libraries", () => {
   };
 });
 // The live screen's props, so a test can leave through its sign-out (demo data: just back to sign-in).
-const mockLive: { props: { onSignOut?: () => void } | null } = { props: null };
+const mockLive: {
+  props: { onSignOut?: () => void; onLibraries?: () => void } | null;
+} = { props: null };
 jest.mock("./live", () => ({
-  LiveScreen: (props: { onSignOut?: () => void }) => {
+  LiveScreen: (props: { onSignOut?: () => void; onLibraries?: () => void }) => {
     mockLive.props = props;
     return null;
   },
@@ -567,6 +570,108 @@ describe("App launch", () => {
         "The server no longer accepts this sign-in.",
       );
       act(() => tree.unmount());
+    });
+
+    describe("changing libraries from live TV (the Settings sheet's Libraries row)", () => {
+      /** A server lineup on the live screen, ready for the change. */
+      const live = async () => {
+        const tree = await held();
+        await startLoads();
+        await act(async () => {
+          mockLoads[0].settle({
+            kind: "ok",
+            value: {
+              counts: { selectionEmpty: false, listedLibraries: 2 },
+              channels: [],
+              source: "server",
+              nowMs: 0n,
+            },
+          });
+        });
+        expect(mockLive.props).not.toBeNull();
+        return tree;
+      };
+      const open = async () => {
+        await act(async () => {
+          mockLive.props?.onLibraries?.();
+        });
+      };
+
+      it("the live screen of a server lineup has the change, and the picker opens pre-ticked with the stored choice", async () => {
+        const tree = await live();
+        expect(mockLive.props?.onLibraries).toBeDefined();
+        const loadsBefore = mockSelection.load.mock.calls.length;
+        await open();
+        expect(texts(tree)).toContain("libraries screen");
+        expect(mockSelection.load.mock.calls.length).toBe(loadsBefore + 1);
+        expect(mockLibraries.props.initial).toBe(CHOSEN);
+        act(() => tree.unmount());
+      });
+
+      it("Back from it returns to live TV and does NOT sign out", async () => {
+        const tree = await live();
+        await open();
+        mockLive.props = null;
+        await act(async () => {
+          mockLibraries.props.onBack?.();
+        });
+        expect(mockService.signOut).not.toHaveBeenCalled();
+        expect(texts(tree)).not.toContain("libraries screen");
+        expect(texts(tree)).not.toContain("sign-in screen");
+        expect(mockLive.props).not.toBeNull();
+        act(() => tree.unmount());
+      });
+
+      it("Continue with another choice is the existing rebuild from it; with the same choice it just returns to live TV", async () => {
+        const tree = await live();
+        const loadsBefore = mockLoads.length;
+        await open();
+        await act(async () => {
+          mockLibraries.props.onFinished?.(new Set(["b".repeat(32)]));
+        });
+        await startLoads();
+        expect(mockLoads.length).toBe(loadsBefore + 1);
+        expect(mockLoads[loadsBefore].chosen).toEqual(
+          new Set(["b".repeat(32)]),
+        );
+        act(() => tree.unmount());
+      });
+
+      it("Continue with the same choice builds nothing and returns to live TV", async () => {
+        const tree = await live();
+        const loadsBefore = mockLoads.length;
+        await open();
+        mockLive.props = null;
+        await act(async () => {
+          mockLibraries.props.onFinished?.(new Set(CHOSEN));
+        });
+        expect(mockLoads.length).toBe(loadsBefore);
+        expect(mockLive.props).not.toBeNull();
+        act(() => tree.unmount());
+      });
+
+      it("a stored choice that cannot be read opens the picker with the defaults (none to start from), never an error", async () => {
+        const tree = await live();
+        mockSelection.load.mockResolvedValueOnce("unreadable");
+        await open();
+        expect(texts(tree)).toContain("libraries screen");
+        expect(mockLibraries.props.initial ?? null).toBeNull();
+        act(() => tree.unmount());
+      });
+
+      it("a session the listing refuses signs out and says so on sign-in, as at setup", async () => {
+        const tree = await live();
+        await open();
+        await act(async () => {
+          mockLibraries.props.onSessionLost?.({
+            kind: "SessionExpired",
+            causes: [],
+          } satisfies MediaServerError);
+        });
+        expect(mockService.signOut).toHaveBeenCalledTimes(1);
+        expect(texts(tree)).toContain("sign-in screen");
+        act(() => tree.unmount());
+      });
     });
 
     it("a sign-out the server could not be told of says so on the sign-in screen", async () => {

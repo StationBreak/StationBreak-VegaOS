@@ -71,6 +71,8 @@ export interface LibrariesScreenProps {
   readonly onSessionLost: (error: MediaServerError) => void;
   /** Back (not while the choice is being stored). */
   readonly onBack: () => void;
+  /** The stored choice, when changing libraries after setup: ticked instead of the defaults. */
+  readonly initial?: ReadonlySet<string> | null;
 }
 
 export const LibrariesScreen = ({
@@ -80,6 +82,7 @@ export const LibrariesScreen = ({
   onFinished,
   onSessionLost,
   onBack,
+  initial,
 }: LibrariesScreenProps) => {
   const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
   const mounted = useRef(true);
@@ -101,7 +104,7 @@ export const LibrariesScreen = ({
       (result) => {
         if (!current || !mounted.current) return;
         if (result.kind === "ok") {
-          dispatch({ kind: "Listed", libraries: result.value });
+          dispatch({ kind: "Listed", libraries: result.value, initial });
         } else if (sessionLost(result.error)) {
           onSessionLost(result.error);
         } else {
