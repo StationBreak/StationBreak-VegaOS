@@ -77,8 +77,8 @@ export function SettingsSheet({
     setRow(result.state.row);
     if (result.effect === "close") close.current();
     else if (result.effect !== null) {
-      // A choice row cycles its own value; anything else is the screen's to do.
-      if (SETTINGS_KINDS[result.effect] === "choice") {
+      // Screen fit cycles its own value (a row of the sheet's own); every other row is the screen's to do.
+      if (result.effect === "screenFit") {
         const now = fitNow.current;
         now.setFit(nextFit(now.fit));
       } else choose.current(result.effect);

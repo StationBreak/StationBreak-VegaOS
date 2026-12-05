@@ -23,6 +23,9 @@ interface Value {
   readonly setFit: (fit: ScreenFit) => void;
 }
 
+/** How long the first screen waits for the stored fit. */
+export const FIT_READ_LIMIT_MS = 1000;
+
 const ScreenFitContext = createContext<Value>({
   fit: "safe",
   setFit: () => undefined,
@@ -36,15 +39,25 @@ export function ScreenFitHost({
   readonly children: React.ReactNode;
 }) {
   const [fit, setFitState] = useState<ScreenFit>("safe");
+  // Nothing is drawn until the stored fit has been read (it never throws), so a viewer who chose Edge never sees Safe margins first. A
+  // store that does not answer in `FIT_READ_LIMIT_MS` is given up on: the app draws with Safe, and the answer, if it comes, still applies.
+  const [ready, setReady] = useState(false);
   // A choice made before the stored one has been read stands: the read does not overwrite it.
   const chosen = useRef(false);
   useEffect(() => {
     let current = true;
+    const limit = setTimeout(() => {
+      if (current) setReady(true);
+    }, FIT_READ_LIMIT_MS);
     setting.load().then((stored) => {
-      if (current && !chosen.current) setFitState(stored);
+      clearTimeout(limit);
+      if (!current) return;
+      if (!chosen.current) setFitState(stored);
+      setReady(true);
     });
     return () => {
       current = false;
+      clearTimeout(limit);
     };
   }, [setting]);
   const setFit = useCallback(
@@ -56,6 +69,7 @@ export function ScreenFitHost({
     [setting],
   );
   const value = useMemo(() => ({ fit, setFit }), [fit, setFit]);
+  if (!ready) return null;
   return (
     <ScreenFitContext.Provider value={value}>
       {children}

@@ -2,6 +2,7 @@ import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { YES_ARM_MS } from "../input/quietGate";
+import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 
 // The live screen's door for the remote's presses: the question sets it while it is up (the screen passes presses only).
@@ -199,5 +200,34 @@ describe("SignOutQuestion", () => {
       .find((n) => String(n.children.join("")).startsWith("Signed in to"));
     expect(line?.props.numberOfLines).toBe(2);
     expect(line?.props.ellipsizeMode).toBe("tail");
+  });
+
+  it("keeps what is on its panel to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
+    for (const [stored, share] of FIT_CASES) {
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withFit(
+            <SignOutQuestion
+              onStay={jest.fn()}
+              onSignOut={() => "started"}
+              keys={keys}
+              now={() => 0}
+            />,
+            stored,
+          ),
+        );
+      });
+      const panel = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).position === "absolute",
+      );
+      const style = flatStyle(panel.props.style);
+      const [side, edge] = marginsAt(share);
+      expect(style.paddingLeft).toBe(side);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      act(() => tree.unmount());
+    }
   });
 });

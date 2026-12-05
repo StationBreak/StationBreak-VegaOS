@@ -13,8 +13,7 @@ import type {
 } from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
-import { ScreenFitHost } from "../layout/ScreenFitContext";
-import { ScreenFitSetting } from "../layout/screenFit";
+import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -287,22 +286,11 @@ describe("the library picker screen", () => {
   });
 
   it("keeps its content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
-    for (const [stored, share] of [
-      [null, 0.05],
-      ["edge", 0.015],
-    ] as const) {
+    for (const [stored, share] of FIT_CASES) {
       let tree!: ReactTestRenderer;
       await act(async () => {
         tree = create(
-          <ScreenFitHost
-            setting={
-              new ScreenFitSetting({
-                getItem: async () => stored,
-                setItem: async () => undefined,
-                removeItem: async () => undefined,
-              })
-            }
-          >
+          withFit(
             <LibrariesScreen
               list={() => Promise.resolve(ok(LIBS))}
               save={() => Promise.resolve(true)}
@@ -310,20 +298,18 @@ describe("the library picker screen", () => {
               onFinished={() => undefined}
               onSessionLost={() => undefined}
               onBack={() => undefined}
-            />
-          </ScreenFitHost>,
+            />,
+            stored,
+          ),
         );
       });
       const scroll = tree.root.find(
         (n) => n.props.contentContainerStyle !== undefined,
       );
-      const style = Object.assign(
-        {},
-        ...[scroll.props.contentContainerStyle].flat(Infinity).filter(Boolean),
-      );
-      // The window in the test renderer is 750 x 1334.
-      expect(style.paddingLeft).toBe(Math.round(750 * share));
-      expect(style.paddingTop).toBe(Math.round(1334 * share));
+      const style = flatStyle(scroll.props.contentContainerStyle);
+      const [side, edge] = marginsAt(share);
+      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
       act(() => tree.unmount());
     }
   });

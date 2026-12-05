@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
 import { ScreenFitHost } from "../layout/ScreenFitContext";
 import { ScreenFitSetting } from "../layout/screenFit";
+import { FIT_CASES, flatStyle, marginsAt } from "../layout/testing";
 
 let back: () => boolean = () => false;
 const remove = jest.fn();
@@ -172,23 +173,23 @@ describe("SettingsSheet", () => {
         "stationbreak.screenfit.v1",
         "edge",
       );
+      act(() => tree.unmount());
     });
 
-    it("keeps the sheet's own margins to the safe area: left, top and bottom follow the fit (5% by default)", async () => {
-      const { tree } = await mountHosted(null);
-      const panel = tree.root.findAll(
-        (n) =>
-          (n.type as unknown) === "View" &&
-          n.props.style?.position === "absolute",
-      )[0];
-      const style = Object.assign(
-        {},
-        ...[panel.props.style].flat(Infinity).filter(Boolean),
-      );
-      // The window in the test renderer is 750 x 1334 (React Native's jest default).
-      expect(style.paddingLeft).toBe(Math.round(750 * 0.05));
-      expect(style.paddingTop).toBe(Math.round(1334 * 0.05));
-      expect(style.paddingBottom).toBe(Math.round(1334 * 0.05));
+    it("keeps what is on its panel to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
+      for (const [stored, share] of FIT_CASES) {
+        const { tree } = await mountHosted(stored);
+        const panel = tree.root.findAll(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).position === "absolute",
+        )[0];
+        const style = flatStyle(panel.props.style);
+        const [side, edge] = marginsAt(share);
+        expect(style.paddingLeft).toBe(side);
+        expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+        act(() => tree.unmount());
+      }
     });
   });
 });
