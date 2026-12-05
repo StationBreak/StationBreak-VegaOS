@@ -268,3 +268,53 @@ describe("a retired former-kid Family key keeps its PG cap (#1052)", () => {
     expect(recipeKeyOf(own(channelId("custom:x")))).toBeNull();
   });
 });
+
+// The PG cap of an ever-kid-safe key comes before the band cap: a former-kid Family key in the Teen band is PG, not TV-14, and
+// outside every band it is PG too. Both readers (`ChannelCeilings.of`, the day build's `Ceilings.of`) agree here.
+describe("a former-kid Family key is held to PG whatever its number, edit or stored ceiling", () => {
+  const numbers = [null, 36, 67, 80, 99, 100, 150, 640];
+  const stored = [null, "R", "TV-MA"];
+  const readers: readonly (readonly [
+    string,
+    (c: LineupChannel) => string | null,
+  ])[] = [
+    ["ChannelCeilings.of", (c) => ChannelCeilings.of(c, StarterCatalog)],
+    ["Ceilings.of", (c) => new Ceilings(StarterCatalog).of(c)],
+  ];
+
+  it.each(readers)("%s", (_name, read) => {
+    const keys = [...StarterCatalog.KIDS_KEYS_NOW_FAMILY];
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      for (const number of numbers) {
+        for (const max of stored) {
+          const channels: readonly (readonly [string, LineupChannel])[] = [
+            ["starter", starter(key, number, max)],
+            ["edited starter", starter(key, number, max, true)],
+            [
+              "retired custom",
+              channel(
+                LineupIds.starter(key),
+                number,
+                customSource(rules([Src.genre("x")], { maxRating: max })),
+              ),
+            ],
+          ];
+          for (const [kind, c] of channels) {
+            const label = { key, kind, number, max };
+            expect({ ...label, got: read(c) }).toEqual({ ...label, got: "PG" });
+          }
+        }
+      }
+    }
+  });
+
+  it("a ceiling at or below PG is kept, not raised", () => {
+    const key = [...StarterCatalog.KIDS_KEYS_NOW_FAMILY][0] as string;
+    for (const number of [null, 80, 150]) {
+      expect(
+        ChannelCeilings.of(starter(key, number, "G", true), StarterCatalog),
+      ).toBe("G");
+    }
+  });
+});

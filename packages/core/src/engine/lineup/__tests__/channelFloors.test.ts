@@ -229,4 +229,22 @@ describe("ChannelFloors", () => {
     // By the number alone, as `isKidChannel` reads it, whatever the source.
     expect(ChannelFloors.needs(at(10), catalog)).toBe("kids");
   });
+
+  // Fire's behaviour, pinned: a retired After Hours copy (custom, `starter:after-hours`, no adult mark) is no After Hours
+  // starter and no adult copy, so it is a built-in placed by its default number's band, else General.
+  it("a retired After Hours copy without the adult mark floors by its default number", () => {
+    const retired = (n: number | null) =>
+      retiredCustom(`starter:${AFTER_HOURS_KEY}`, n);
+    expect(ChannelFloors.needs(retired(504), catalog)).toBe("general");
+    expect(ChannelFloors.needs(retired(null), catalog)).toBe("general");
+    expect(ChannelFloors.needs(retired(40), catalog)).toBe("family");
+    // With the mark it is adult wherever it is numbered.
+    const marked = channel(
+      channelId(`starter:${AFTER_HOURS_KEY}`),
+      40,
+      null,
+      customSource(withAdultMark(rulesOf(), true)),
+    );
+    expect(ChannelFloors.needs(marked, catalog)).toBe("general");
+  });
 });
