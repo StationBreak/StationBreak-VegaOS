@@ -26,6 +26,7 @@ import {
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { guideVertical } from "./guideInsets";
 import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
 import { assignInitials } from "../marks/markInitials";
@@ -333,6 +334,10 @@ export function Guide(props: GuideProps) {
   const { width } = useWindowDimensions();
   const insets = useSafeInsets();
   const layout = useMemo(() => layoutFor(width, insets), [width, insets]);
+  const vertical = useMemo(
+    () => guideVertical(layout.s, insets),
+    [layout.s, insets],
+  );
   const { s } = layout;
   const spanMs = DEFAULT_VIEWPORT_SPAN_MS;
 
@@ -557,7 +562,7 @@ export function Guide(props: GuideProps) {
           {
             paddingLeft: insets.left,
             paddingRight: insets.right,
-            paddingTop: insets.top,
+            paddingTop: vertical.menuTop,
             gap: s(24),
           },
         ]}
@@ -602,8 +607,8 @@ export function Guide(props: GuideProps) {
           {
             paddingLeft: insets.left,
             paddingRight: insets.right,
-            paddingTop: s(24),
-            paddingBottom: s(24),
+            paddingTop: vertical.detailsTop,
+            paddingBottom: vertical.detailsBottom,
           },
         ]}
       >
@@ -698,8 +703,8 @@ export function Guide(props: GuideProps) {
           {
             paddingLeft: insets.left,
             paddingRight: insets.right,
-            paddingTop: s(24),
-            paddingBottom: insets.bottom,
+            paddingTop: vertical.gridTop,
+            paddingBottom: vertical.gridBottom,
           },
         ]}
       >
@@ -840,7 +845,8 @@ export function Guide(props: GuideProps) {
 
 const styles = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between" },
-  top: { flexDirection: "row" },
+  // The details row may shrink (and clip its last pixels) rather than push the grid off the screen if a long title and a Safe margin leave too little room.
+  top: { flexDirection: "row", flexShrink: 1, overflow: "hidden" },
   details: { backgroundColor: COLOURS.panel },
   grid: { backgroundColor: COLOURS.scrim },
   header: { flexDirection: "row" },

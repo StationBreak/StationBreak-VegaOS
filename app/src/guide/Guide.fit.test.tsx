@@ -1,6 +1,8 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Guide } from "./Guide";
+import { guideVertical } from "./guideInsets";
+import { safeInsets } from "../layout/screenFit";
 import { scaleFor } from "../layout/designScale";
 import {
   FIT_CASES,
@@ -56,11 +58,31 @@ describe("the guide's margins follow the screen fit", () => {
       for (const st of padded) {
         expect([st.paddingLeft, st.paddingRight]).toEqual([side, side]);
       }
+      const s = scaleFor(TEST_WINDOW.width);
+      const vertical = guideVertical(
+        s,
+        safeInsets(
+          TEST_WINDOW.width,
+          TEST_WINDOW.height,
+          stored === null ? "safe" : "edge",
+        ),
+      );
       const menu = padded.find((st) => st.gap !== undefined);
       expect(menu?.paddingTop).toBe(edge);
+      expect(menu?.paddingTop).toBe(vertical.menuTop);
       const grid = padded.find((st) => st.backgroundColor !== undefined);
       expect(grid?.paddingBottom).toBe(edge);
-      const s = scaleFor(TEST_WINDOW.width);
+      expect([grid?.paddingTop, grid?.paddingBottom]).toEqual([
+        vertical.gridTop,
+        vertical.gridBottom,
+      ]);
+      // The details row: its gaps take the growth back, and it may shrink and clip rather than push the grid off the screen.
+      const details = padded.find((st) => st.flexShrink !== undefined);
+      expect([details?.paddingTop, details?.paddingBottom]).toEqual([
+        vertical.detailsTop,
+        vertical.detailsBottom,
+      ]);
+      expect([details?.flexShrink, details?.overflow]).toEqual([1, "hidden"]);
       expect(
         styles.some((st) => st.width === TEST_WINDOW.width - 2 * side - s(300)),
       ).toBe(true);

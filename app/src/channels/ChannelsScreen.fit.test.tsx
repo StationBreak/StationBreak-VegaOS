@@ -1,19 +1,33 @@
 import React from "react";
+import * as ReactNative from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
-import type { ChoicesKeeper } from "./choicesWriter";
-import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
+import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
+import { safeInsets } from "../layout/screenFit";
+import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
-// The Channels screen (the manage view) keeps its title and its list to the safe area of the viewer's screen fit (S3b). Synthetic data.
+// The Channels screen (the manage view) keeps its title, its list and its status line to the safe area of the viewer's screen fit (S3b).
+// Synthetic data.
 
 jest.mock(
   "@amazon-devices/react-native-kepler",
   () => ({ useTVEventHandler: () => undefined }),
   { virtual: true },
 );
-
+// The screen's own status line (a refused edit's words) needs a key press to appear; the opening state is given one instead.
+let mockMessage = "";
+jest.mock("./channelsModel", () => {
+  const actual = jest.requireActual("./channelsModel");
+  return {
+    ...actual,
+    openChannels: (...args: unknown[]) => ({
+      ...actual.openChannels(...args),
+      message: mockMessage,
+    }),
+  };
+});
 // The list is the library's; its props are all the test reads.
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 
@@ -22,46 +36,160 @@ const RUN = runEngine({
   nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
   offsetMinutes: 0,
   clock: () => 0,
-});
+}) as unknown as LineupResult;
 const KEEPER: ChoicesKeeper = {
   read: () => Promise.resolve([]),
   write: () => Promise.resolve(true),
   forget: () => Promise.resolve(true),
 };
+// A read that never answers: the screen opens on no choices and says so (the status line under the list).
+const SLOW: ChoicesKeeper = {
+  ...KEEPER,
+  read: () => new Promise(() => undefined),
+};
+// The screen's own scale (it has its own `scaleFor`, a round of width over 1920).
+const scaleOf = (width: number) => (px: number) =>
+  Math.round((px * width) / 1920);
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  mockMessage = "";
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+async function open(
+  keeper: ChoicesKeeper,
+  stored: string | null,
+): Promise<ReactTestRenderer> {
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(
+      withFit(
+        <ChannelsRoute
+          run={RUN}
+          store={keeper}
+          mustStore={false}
+          onDone={jest.fn()}
+        />,
+        stored,
+      ),
+    );
+  });
+  return tree;
+}
+
+const listStyle = (tree: ReactTestRenderer) =>
+  flatStyle(
+    tree.root.find((n) => n.props.contentContainerStyle !== undefined).props
+      .contentContainerStyle,
+  );
+const titleStyle = (tree: ReactTestRenderer, top: number) =>
+  flatStyle(
+    tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).paddingTop === top,
+    ).props.style,
+  );
 
 describe("the Channels screen's margins follow the screen fit", () => {
-  it("the title and the list keep to the sides, the title to the top and the list to the bottom", async () => {
+  it("the title keeps to the sides and the top; the list to the sides and, at the bottom, to the larger of its own 24 and the fit's", async () => {
     for (const [stored, share] of FIT_CASES) {
-      let tree!: ReactTestRenderer;
-      await act(async () => {
-        tree = create(
-          withFit(
-            <ChannelsRoute
-              run={RUN as unknown as LineupResult}
-              store={KEEPER}
-              mustStore={false}
-              onDone={jest.fn()}
-            />,
-            stored,
-          ),
-        );
-      });
-      const [side, edge] = marginsAt(share);
-      const list = tree.root.find(
-        (n) => n.props.contentContainerStyle !== undefined,
+      const tree = await open(KEEPER, stored);
+      const insets = safeInsets(
+        TEST_WINDOW.width,
+        TEST_WINDOW.height,
+        stored === null ? "safe" : "edge",
       );
-      const content = flatStyle(list.props.contentContainerStyle);
-      expect([content.paddingLeft, content.paddingRight]).toEqual([side, side]);
-      expect(content.paddingBottom as number).toBeGreaterThanOrEqual(edge);
-      const title = tree.root.find(
+      expect(share).toBeGreaterThan(0);
+      const s = scaleOf(TEST_WINDOW.width);
+      const content = listStyle(tree);
+      expect([content.paddingLeft, content.paddingRight]).toEqual([
+        insets.left,
+        insets.right,
+      ]);
+      expect(content.paddingBottom).toBe(Math.max(s(24), insets.bottom));
+      const title = titleStyle(tree, insets.top);
+      expect([title.paddingLeft, title.paddingRight]).toEqual([
+        insets.left,
+        insets.right,
+      ]);
+      act(() => tree.unmount());
+    }
+  });
+
+  it("where the window is so short that the fit's bottom margin is under the list's own 24, the 24 stays (Edge never shrinks the list)", async () => {
+    const window = { width: 1920, height: 200, scale: 1, fontScale: 1 };
+    ReactNative.Dimensions.set({ window, screen: window });
+    const tree = await open(KEEPER, null);
+    const insets = safeInsets(1920, 200, "safe");
+    expect(insets.bottom).toBeLessThan(24);
+    expect(listStyle(tree).paddingBottom).toBe(24);
+    act(() => tree.unmount());
+    const back = { ...TEST_WINDOW, scale: 1, fontScale: 1 };
+    ReactNative.Dimensions.set({ window: back, screen: back });
+  });
+
+  it("the screen's status line keeps to the sides and the bottom margin of the fit, below the list's own (so with a message the bottom gap is both)", async () => {
+    mockMessage = "A synthetic status line";
+    for (const [stored] of FIT_CASES) {
+      const tree = await open(KEEPER, stored);
+      const insets = safeInsets(
+        TEST_WINDOW.width,
+        TEST_WINDOW.height,
+        stored === null ? "safe" : "edge",
+      );
+      const line = tree.root.find(
         (n) =>
-          (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).paddingTop === edge,
+          (n.type as unknown) === "Text" &&
+          JSON.stringify(n.props.children) === '"A synthetic status line"',
       );
-      expect([
-        flatStyle(title.props.style).paddingLeft,
-        flatStyle(title.props.style).paddingRight,
-      ]).toEqual([side, side]);
+      const style = flatStyle(line.props.style);
+      expect([style.paddingLeft, style.paddingRight]).toEqual([
+        insets.left,
+        insets.right,
+      ]);
+      expect(style.paddingBottom).toBe(insets.bottom);
+      act(() => tree.unmount());
+    }
+  });
+
+  it("the route's could-not-be-saved warning and its loading line keep to the fit too", async () => {
+    for (const [stored] of FIT_CASES) {
+      const insets = safeInsets(
+        TEST_WINDOW.width,
+        TEST_WINDOW.height,
+        stored === null ? "safe" : "edge",
+      );
+      const tree = await open(SLOW, stored);
+      const loading = flatStyle(
+        tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            JSON.stringify(n.props.children).includes("Loading channels"),
+        ).props.style,
+      );
+      expect([loading.marginLeft, loading.marginTop]).toEqual([
+        insets.left,
+        insets.top,
+      ]);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+      });
+      const warning = flatStyle(
+        tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            JSON.stringify(n.props.children).includes("could not be saved"),
+        ).props.style,
+      );
+      expect([warning.left, warning.bottom]).toEqual([
+        insets.left,
+        insets.bottom,
+      ]);
       act(() => tree.unmount());
     }
   });
