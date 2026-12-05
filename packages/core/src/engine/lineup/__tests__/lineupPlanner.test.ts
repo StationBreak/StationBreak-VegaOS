@@ -168,20 +168,23 @@ describe("LineupPlanner", () => {
     );
   });
 
-  it("aKidsRecipeThatFillsOnlyWithGrownUpItemsIsNotSwitchedOnNorCounted", () => {
-    // Four grown-up recipes and "tots": the fifth qualifier is needed to finalise.
+  it("aKidsRecipeThatFillsOnlyWithGrownUpItemsIsNotSwitchedOn", () => {
     const four = testCatalog([
       ...five.slice(0, 4).map(([k, n]) => recipeOf(k, n)),
       recipeOf("tots", 10),
     ]);
-    const grownUpOnly = libraryOf(fills({}, four), { alsoKids: new Set() });
-    const unfinalised = planOf(null, grownUpOnly, four);
-    // "tots fills only with grown-up items, so it does not count"
-    expect(unfinalised.finalised).toBe(false);
+    const grownUpOnly = planOf(
+      null,
+      libraryOf(fills({}, four), { alsoKids: new Set() }),
+      four,
+    );
+    expect(grownUpOnly.finalised).toBe(true);
+    // "tots fills only with grown-up items"
+    expect(stateOf(grownUpOnly, "tots")).toBe("shelf");
 
-    const kidsItems = libraryOf(fills({}, four));
-    // "with kids' items it counts"
-    expect(planOf(null, kidsItems, four).finalised).toBe(true);
+    const kidsItems = planOf(null, libraryOf(fills({}, four)), four);
+    // "with kids' items it fills"
+    expect(stateOf(kidsItems, "tots")).toBe("on");
 
     // A finalised lineup with "tots" on the shelf does not switch it on from grown-up items either.
     const shelved = withChannel(firstLineup(), "tots", (c) =>
@@ -240,20 +243,37 @@ describe("LineupPlanner", () => {
     expect(planOf(next, unsynced, base, { nowMs: 3_000n })).toEqual(next);
   });
 
-  it("fewQualifiersLeaveLineupUnfinalised", () => {
+  it("fewQualifiersStillFinalise", () => {
+    // #1246: four qualifiers finalise with those four and the leftovers on, never an empty guide.
     const short = fills({ echo: QUALIFYING_ITEMS - 1, tots: 0 });
     const lineup = planOf(null, libraryOf(short), base, { offset: -300 });
-    expect(lineup.finalised).toBe(false);
-    expect(lineup.channels.every((c) => c.state !== "on")).toBe(true);
+    expect(lineup.finalised).toBe(true);
+    expect(onKeys(lineup)).toEqual(
+      new Set(["alpha", "bravo", "charlie", "delta", "kids-odds", "odds"]),
+    );
     expect(lineup.utcOffsetMinutes).toBe(-300);
 
-    // The next sync brings the fifth qualifier: now it finalises, at the standard offset of that call.
-    const next = planOf(lineup, libraryOf(fills()), base, { offset: -240 });
-    expect(next.finalised).toBe(true);
-    expect(next.utcOffsetMinutes).toBe(-240);
-    expect(onKeys(next)).toEqual(
-      new Set([...fiveKeys, "tots", "kids-odds", "odds"]),
-    );
+    // The next sync brings the fifth: the selection switches it on from the boundary, on the lineup's own offset.
+    const next = planOf(lineup, libraryOf(fills({ tots: 0 })), base, {
+      offset: -240,
+    });
+    expect(next.utcOffsetMinutes).toBe(-300);
+    expect(channelOf(next, "echo").onSinceMs).toBe(nextDayStart(1_000n, -300));
+    expect(stateOf(next, "echo")).toBe("on");
+  });
+
+  it("noQualifierStillFinalisesWithTheLeftoversOn", () => {
+    const none = planOf(null, libraryOf(new Map([["zulu", 3]])), base);
+    // "the library has playable titles, so the leftovers air them"
+    expect(none.finalised).toBe(true);
+    expect(onKeys(none)).toEqual(new Set(["kids-odds", "odds"]));
+  });
+
+  it("aLibraryWithNoItemsYetIsNotFinalised", () => {
+    // A library not synced yet is not an empty one (#306): nothing is chosen from it.
+    const none = planOf(null, { ...libraryOf(fills()), items: [] }, base);
+    expect(none.finalised).toBe(false);
+    expect(none.channels.length).toBe(0);
   });
 
   it("firstChoiceWaitsForTheCollectionPass", () => {
@@ -529,9 +549,11 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
   it("optInNeverTurnsOnByItself", () => {
     const late = recipeOf("late", 510, { optIn: true });
     const catalog = testCatalog([...base.recipes, late]);
-    // Four ordinary qualifiers and a full opt-in recipe: the opt-in does not count towards finalising.
+    // Four ordinary qualifiers and a full opt-in recipe: the opt-in stays off.
     const four = fills({ echo: 0, tots: 0, late: 500 }, catalog);
-    expect(planOf(null, libraryOf(four), catalog).finalised).toBe(false);
+    expect(stateOf(planOf(null, libraryOf(four), catalog), "late")).toBe(
+      "shelf",
+    );
 
     const lineup = planOf(
       null,
@@ -982,9 +1004,12 @@ describe("LineupPlanner hints, leftovers and catalog updates", () => {
         it.genres.includes("Kids") ? it : kidRated(it),
       ),
     };
-    // Only "tots" qualifies, so the lineup does not finalise; with G ratings the same library finalises.
-    expect(planOf(null, tvY, four).finalised).toBe(false);
-    expect(planOf(null, libraryOf(fills({}, four)), four).finalised).toBe(true);
+    // Only "tots" qualifies; with G ratings the grown-up recipes fill too.
+    expect(onKeys(planOf(null, tvY, four))).toEqual(
+      new Set(["tots", "kids-odds", "odds"]),
+    );
+    const rated = planOf(null, libraryOf(fills({}, four)), four);
+    expect(four.recipes.every((r) => onKeys(rated).has(r.key))).toBe(true);
   });
 
   // kid-hold-6: a TV-Y rating alone is family; a kids tag next to it makes the item kids tier.

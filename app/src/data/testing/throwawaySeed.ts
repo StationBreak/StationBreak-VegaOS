@@ -142,6 +142,26 @@ export const CLUSTER_YEARS: readonly number[] = [
 /** The long profile's film runtime in minutes, by number: `(80 + (i * 13) % 50)`, as the script writes it. */
 export const longFilmMinutes = (i: number): number => 80 + ((i * 13) % 50);
 
+/**
+ * The long profile's film patterns, rating and genres by number mod 10, as the script's `patterns` array (`seed-media.sh`, `SB_LONG=1`).
+ * The short profile keeps the earlier test mix (PG-13 or R, Comedy or Drama): only its runtime matters to the planner.
+ */
+export const LONG_FILM_PATTERNS: readonly {
+  rating: string;
+  genres: readonly string[];
+}[] = [
+  { rating: "PG-13", genres: ["Comedy"] },
+  { rating: "R", genres: ["Drama"] },
+  { rating: "PG-13", genres: ["Action"] },
+  { rating: "PG-13", genres: ["Science Fiction"] },
+  { rating: "R", genres: ["Thriller"] },
+  { rating: "PG-13", genres: ["Comedy", "Romance"] },
+  { rating: "G", genres: ["Family", "Kids"] },
+  { rating: "G", genres: ["Family", "Animation", "Kids"] },
+  { rating: "G", genres: ["Family", "Animation", "Kids"] },
+  { rating: "G", genres: ["Fantasy", "Family", "Kids"] },
+];
+
 /** The library items of the seed, in the engine's input form. */
 export function throwawaySeed(profile: SeedProfile): SnapshotInput {
   const long = profile !== "short";
@@ -213,8 +233,16 @@ export function throwawaySeed(profile: SeedProfile): SnapshotInput {
       dateCreated: ADDED,
       premiereDate: `${year}-06-01`,
       productionYear: year,
-      officialRating: i % 2 === 0 ? "PG-13" : "R",
-      genres: i % 3 === 0 ? ["Comedy"] : ["Drama"],
+      officialRating: long
+        ? LONG_FILM_PATTERNS[i % 10].rating
+        : i % 2 === 0
+          ? "PG-13"
+          : "R",
+      genres: long
+        ? [...LONG_FILM_PATTERNS[i % 10].genres]
+        : i % 3 === 0
+          ? ["Comedy"]
+          : ["Drama"],
       tags: [],
       seriesId: null,
       seasonId: null,

@@ -65,8 +65,8 @@ export interface PlanOptions {
  * The lineup after a library sync.
  *
  * Until a lineup is finalised it is chosen afresh at `standardOffsetMinutes`. The first choice waits for a full
- * collection pass (`collectionsSynced`) unless `withoutCollections`; with fewer than `FINALISE_THRESHOLD` filling
- * non-opt-in recipes nothing is on yet either. A finalised lineup keeps its offset, its numbers and every switched-on
+ * collection pass (`collectionsSynced`) unless `withoutCollections`; a snapshot with no items (a library not synced
+ * yet) chooses nothing either. Otherwise the first choice finalises however few recipes fill (#1246). A finalised lineup keeps its offset, its numbers and every switched-on
  * or hidden channel's state; see the Kotlin `LineupPlanner.plan` for the whole contract, which this port keeps.
  * Throws `RangeError` where the Kotlin `require` fails ("The lineup is another account's").
  */
@@ -222,13 +222,16 @@ function* firstChoice(
     useMyCollections: setting.useMyCollections,
     curationBasis: setting.curationBasis,
   });
-  return p.snapshot.collectionsSynced || withoutCollections
-    ? yield* chosen(p, unfinalised, kept)
-    : unfinalised;
+  // A snapshot with no items is a library not synced yet, not an empty one (#306): nothing is chosen from it.
+  const ready =
+    (p.snapshot.collectionsSynced || withoutCollections) &&
+    p.snapshot.items.length > 0;
+  return ready ? yield* chosen(p, unfinalised, kept) : unfinalised;
 }
 
-// The first choice proper, made once the collection pass is in (or not waited for): nothing is on yet below the
-// threshold.
+// The first choice proper, made once the collection pass is in (or not waited for) and the library has items. It
+// finalises however few recipes qualify (#1246): the leftovers air the rest, and the selection of every later refresh
+// switches on a recipe that fills once the library grows.
 function* chosen(
   p: Planning,
   unfinalised: Lineup,
@@ -256,7 +259,6 @@ function* chosen(
     numbers,
     rules,
   );
-  if (choice.qualifying < LineupDefaults.FINALISE_THRESHOLD) return unfinalised;
   const starters = recipes.map((recipe) => {
     const id = LineupIds.starter(recipe.key);
     const state = choice.on.has(id.value) ? "on" : "shelf";

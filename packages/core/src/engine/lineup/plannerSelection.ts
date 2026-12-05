@@ -49,12 +49,11 @@ export type SelectionMode = "select" | "hold";
 
 /**
  * The first choice: `on` holds the IDs (their text) switched on; `shelf` the reason of every recipe left off, by ID
- * text; `qualifying` counts the candidates that would be on with room enough, for the finalise threshold.
+ * text.
  */
 export interface Choice {
   readonly on: ReadonlySet<string>;
   readonly shelf: ReadonlyMap<string, ShelfReason>;
-  readonly qualifying: number;
 }
 
 // What a channel is to the selection:
@@ -212,8 +211,7 @@ function shelfValues(selected: Selected): Map<string, ShelfReason> {
  * `LineupDefaults.PLANNER_PICKS` places: the channels kept around it (a reset's custom channels) and the leftovers
  * cost none.
  * `shelf` holds the reason of every recipe left off: an opt-in one is off for being opt-in (N12), one with no number
- * has no room to air (noNumber). `qualifying` counts the candidates that would be on with room enough, for the
- * finalise threshold. `numbers` is `Planning.numbersAround`'s answer.
+ * has no room to air (noNumber). `numbers` is `Planning.numbersAround`'s answer.
  */
 /**
  * The planner's first choice, as steps (`LineupPlanner.plan` drives it to the end, `planAsync` paces it): it yields after each recipe's pool (a pass
@@ -250,10 +248,6 @@ function* firstChoiceSteps(
     room: LineupDefaults.PLANNER_PICKS,
   });
   const selectedShelf = shelfValues(selected);
-  let belowCap = 0;
-  for (const reason of selectedShelf.values()) {
-    if (reason === "belowCap") belowCap++;
-  }
   const shelf = new Map(selectedShelf);
   for (const recipe of recipes) {
     const id = LineupIds.starter(recipe.key);
@@ -263,11 +257,7 @@ function* firstChoiceSteps(
       shelf.set(id.value, "noNumber");
     }
   }
-  return {
-    on: onValues(selected),
-    shelf,
-    qualifying: selected.on.size + belowCap,
-  };
+  return { on: onValues(selected), shelf };
 }
 
 function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K): V {

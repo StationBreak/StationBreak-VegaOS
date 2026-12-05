@@ -17,7 +17,7 @@ import { StarterCatalog } from "../starterCatalog";
 // The planner's first choice is written once as steps (a pause between the recipes' pools, the lanes of the selection in
 // chunks); `plan` drives them to the end, `planAsync` paces them. The lineups must be what the planner gave before it was
 // made steppable: FROZEN holds the hashes of the plans of PLANNER_CASES made by main at commit 8dc5fbe (sync API, scratch run
-// on that commit), and neither the sync plan nor the paced one may differ. stableHash writes bigints, Maps and Sets out and
+// on that commit; the two small-library cases were re-frozen when the finalise threshold went, #1246), and neither the sync plan nor the paced one may differ. stableHash writes bigints, Maps and Sets out and
 // keeps the order of arrays, Map entries and object keys; it does not see functions or undefined fields (the lineup has none).
 
 const FROZEN: Record<string, string> = {
@@ -28,9 +28,9 @@ const FROZEN: Record<string, string> = {
     "aff079718e873a22:154696",
   "collections not synced and waited for: nothing on yet (unfinalised early return)":
     "fd0602b524550a94:235",
-  "a library too small to finalise": "fd0602b524550a94:235",
-  "an unfinalised lineup planned again against a big library (the first choice again)":
-    "fd84ac8ce0b4106c:154696",
+  "a small library (it finalises too, #1246)": "46a9ed469820f2fb:154810",
+  "a small library planned again against a big library (a refresh of the finalised lineup)":
+    "6a16c35f81d111b3:154904",
   "a refresh that changes the lineup (a smaller library, 60 days on)":
     "1f921e4072e40679:155633",
 };

@@ -130,11 +130,11 @@ export const PLANNER_CASES: readonly PlannerCase[] = [
       plan(null, { ...syntheticSnapshot(1500), collectionsSynced: false }, NOW),
   },
   {
-    name: "a library too small to finalise",
+    name: "a small library (it finalises too, #1246)",
     run: async (plan) => plan(null, syntheticSnapshot(40), NOW),
   },
   {
-    name: "an unfinalised lineup planned again against a big library (the first choice again)",
+    name: "a small library planned again against a big library (a refresh of the finalised lineup)",
     run: async (plan) => {
       const small = await plan(null, syntheticSnapshot(40), NOW);
       return plan(small, syntheticSnapshot(1500), 2n);
