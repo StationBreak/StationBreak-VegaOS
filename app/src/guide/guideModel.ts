@@ -1,6 +1,7 @@
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
 import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
 import type { ScheduleBlock } from "@stationbreak/core/src/model/schedule";
+import { markKeyOfChannel } from "../marks/markKey";
 
 // The guide's grid as plain data: channel rows of programme cells over a time window. No React, no Vega.
 // Behaviour ported from the reference's feature/guide/.../GuideModel.kt (`buildGuideModel`, `mergeContinuations`,
@@ -59,6 +60,8 @@ export interface GuideRow {
   readonly channelId: string;
   readonly channelNumber: number;
   readonly channelName: string;
+  /** The key of the channel's mark (a starter or leftovers recipe key); null for a custom channel, which shows initials. */
+  readonly markKey: string | null;
   readonly cells: readonly GuideCell[];
 }
 
@@ -225,6 +228,7 @@ export function buildGuideModel(input: GuideInput): GuideModel {
       channelId: day.channel.id.value,
       channelNumber: number,
       channelName: day.name,
+      markKey: markKeyOfChannel(day.channel),
       cells: withUpNext(cells),
     });
   }

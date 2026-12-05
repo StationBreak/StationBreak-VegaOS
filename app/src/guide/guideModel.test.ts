@@ -1,3 +1,5 @@
+import { customSource } from "@stationbreak/core/src/engine/lineup/lineup";
+import type { ChannelRules } from "@stationbreak/core/src/rules/types";
 import { buildGuideModel, floorToSlot, SLOT_MS } from "./guideModel";
 import { dayOf, inputOf, MIN, T0, BREAK_SPEC } from "./testFixtures";
 
@@ -207,5 +209,37 @@ describe("buildGuideModel", () => {
     const m = buildGuideModel(inputOf([dayOf(1, [[-120, -60, "a"]])]));
     expect(m.rows).toHaveLength(1);
     expect(m.rows[0].cells).toEqual([]);
+  });
+});
+
+describe("a row's mark key", () => {
+  it("is the recipe key of a starter or leftovers channel", () => {
+    // The reference's GuideModelTest `aStarterRowCarriesItsMarkKey`.
+    const m = buildGuideModel(
+      inputOf([
+        dayOf(5, [[0, 60, "a"]], null, {
+          kind: "starter",
+          recipeKey: "little-farm",
+        }),
+        dayOf(6, [[0, 60, "a"]], null, {
+          kind: "leftovers",
+          recipeKey: "kids-odds-and-ends",
+        }),
+      ]),
+    );
+    expect(m.rows.map((r) => r.markKey)).toEqual([
+      "little-farm",
+      "kids-odds-and-ends",
+    ]);
+  });
+
+  it("is null for a custom channel", () => {
+    // The reference's GuideModelTest `aCustomRowHasNoMarkKey`.
+    const m = buildGuideModel(
+      inputOf([
+        dayOf(620, [[0, 60, "a"]], null, customSource({} as ChannelRules)),
+      ]),
+    );
+    expect(m.rows[0].markKey).toBeNull();
   });
 });

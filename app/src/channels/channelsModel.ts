@@ -21,6 +21,7 @@ import { displayName } from "@stationbreak/core/src/engine/lineup/channelDays";
 import { BAND_NUMBERS } from "@stationbreak/core/src/engine/lineup/recipe";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import { choicesAfter, type ViewerChoices } from "./viewerChoices";
+import { markKeyOfChannel } from "../marks/markKey";
 
 // The Channels screen's model (spec 21, channel management): the rows the screen lists, the actions a row offers, the
 // copy of every panel, the number picker, and one key press at a time. Pure: no React, no clock (every time comes from
@@ -63,6 +64,8 @@ export interface ChannelRow {
   readonly reason: string | null;
   readonly shelfReason: ShelfReason | null;
   readonly hasOverride: boolean;
+  /** The key of the channel's mark (a starter or leftovers recipe key); null for a custom channel, which shows initials. */
+  readonly markKey: string | null;
 }
 
 /** The number picker: three digits, and which of them the focus is on. */
@@ -195,6 +198,7 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
       defaultNumber !== null && number !== null && number !== defaultNumber,
+    markKey: markKeyOfChannel(channel),
   };
 }
 
