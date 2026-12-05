@@ -6,7 +6,7 @@ import { Chunker, CURATION_CHUNK_ITEMS } from "../chunking";
 import { Curation, type CurationChannel } from "../curation";
 import { LaneBuilder } from "../curationLanes";
 import { Selection } from "../selection";
-import { Titles } from "../titles";
+import { Titles, type Title } from "../titles";
 import { curationWorld } from "../../../../testing/curationWorld";
 
 // The curation's long loops are written once as generators that yield about every CURATION_CHUNK_ITEMS items; the sync calls
@@ -19,6 +19,7 @@ import { curationWorld } from "../../../../testing/curationWorld";
 // pool lists its first 50 items twice, a realistic mix of ratings. Hashes of the values, not of the code that made them.
 const FROZEN = {
   titles: "7a4b9d443099a375:275982",
+  titleFacts: "64d9f7cb27907b16:59152",
   pools: "1b49c54e54901ee1:2130563",
   homes: "40900114bbaea527:1019",
   on: "17c578c89039350d:25",
@@ -37,6 +38,13 @@ const everyStep = () => {
   };
 };
 
+function withoutNewFields(t: Title) {
+  const { adultRated: _a, names: _n, ...old } = t;
+  void _a;
+  void _n;
+  return old;
+}
+
 function fingerprint(
   snap: RuleSnapshot,
   channels: readonly CurationChannel[],
@@ -48,7 +56,14 @@ function fingerprint(
     snap.items.map((e) => e.item),
   );
   return {
-    titles: stableHash([...titles.entries()]),
+    // The fields this fixture was frozen with. `adultRated` and `names` (curation-3) are hashed apart, in `titleFacts`, so this
+    // digest still proves the earlier fields are unchanged.
+    titles: stableHash(
+      [...titles.entries()].map(([k, t]) => [k, withoutNewFields(t)]),
+    ),
+    titleFacts: stableHash(
+      [...titles.entries()].map(([k, t]) => [k, t.adultRated, t.names]),
+    ),
     pools: stableHash(
       [...curated.pools.entries()].map(([k, v]) => [k.value, v]),
     ),

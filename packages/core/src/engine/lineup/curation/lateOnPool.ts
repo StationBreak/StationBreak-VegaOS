@@ -8,6 +8,7 @@ import {
 } from "../../../model/types";
 import type { CurationChannel, Homes } from "./curation";
 import { CurationDefaults } from "./curationDefaults";
+import { anchoredGroups, wantsAdultSignal } from "./adultSignal";
 import { admits } from "./curationLanes";
 import { Titles, type Title } from "./titles";
 
@@ -29,7 +30,7 @@ export interface LateOnPool {
  *   for kids would guest on a grown-up channel. (A kid channel airs every title of its pool, as a curated one does:
  *   its pool is already held to kid content.)
  * The anime rule holds for every title, as in the curation (an anime-only channel keeps only anime, any other grown-up
- * channel drops it).
+ * channel but After Hours drops it).
  *
  * The tone test and the guest cap of a curated guest are not applied: both are measured against a channel's home
  * hours, and this channel has none, so the curated rules would leave it empty. At the boundary the curation runs over
@@ -42,14 +43,16 @@ export function lateOnPool(
 ): LateOnPool {
   const pool = channel.pool;
   const titles = Titles.of(snapshot, pool);
+  const anchored = anchoredGroups(snapshot, channel, pool);
   const items: ScheduleItem[] = [];
   const homed = new Set<CanonicalId>();
   const weights = new Map<CanonicalId, number>();
   for (const item of pool) {
     const group = scheduleItemGroupId(item);
     const title = titles.get(group);
-    // A title the snapshot does not hold cannot be judged: it stays, as it did before the guests.
-    if (title !== undefined && !admits(channel, title)) continue;
+    // A title the snapshot does not hold cannot be judged: it stays, as it did before the guests, unless the channel asks for an
+    // adult signal, which it cannot show (fail closed).
+    if (!kept(channel, title, anchored)) continue;
     if (homes === null || homes.homeOf(group) === null) {
       items.push(item);
       homed.add(group);
@@ -60,6 +63,17 @@ export function lateOnPool(
     }
   }
   return { items, homed, weights: titleWeightsOf(weights) };
+}
+
+// Whether the channel keeps a pool item of `title` (undefined: the snapshot lacks it).
+function kept(
+  channel: CurationChannel,
+  title: Title | undefined,
+  anchored: ReadonlySet<CanonicalId>,
+): boolean {
+  return title === undefined
+    ? !wantsAdultSignal(channel.recipe)
+    : admits(channel, title, anchored);
 }
 
 // A title made for kids never guests on a grown-up channel (the anime rule is checked for every title).

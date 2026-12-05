@@ -58,7 +58,7 @@ describe("Curation", () => {
   ): CuratedPool => pools.get(c.id) as CuratedPool;
 
   it("versionIsTheTablesVersion", () => {
-    expect(Curation.VERSION_NAME).toBe("curation-1");
+    expect(Curation.VERSION_NAME).toBe("curation-3");
     expect(Curation.VERSION_NAME).toBe(CurationTables.VERSION_NAME);
   });
 

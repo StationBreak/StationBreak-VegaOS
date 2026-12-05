@@ -13,10 +13,12 @@ import {
   type RuleSnapshot,
   type ScheduleItem,
 } from "../../../model/types";
+import { isBlank } from "../../../model/ids";
 import { ratingRank } from "../../../rules/rating";
 import { isMadeForKids, isSeriesMadeForKids } from "../../kidHold";
 import { CurationTables } from "../curationTables";
-import { matcherMatches, type NameMatcher } from "../theme";
+import { foldMatcherName, matcherMatches, type NameMatcher } from "../theme";
+import { isAdultRating } from "./adultRating";
 import { runSync, type Steps } from "../../stepping";
 import { Chunker } from "./chunking";
 
@@ -40,11 +42,18 @@ export interface Title {
   readonly format: TitleFormat;
   readonly madeForKids: boolean;
   readonly adultAnimation: boolean;
+  /** Every rating of the title, its series' and each episode's, is an adult signal (`isAdultRating`; catalog 17, #1154). */
+  readonly adultRated: boolean;
+  /** The folded name of a series, or of a film (`foldMatcherName`): what a title anchor and a keep-out read (catalog 19). */
+  readonly names: readonly string[];
 }
 
-/** The `Title` of `input`: a plain carrier, with no checks. */
-export function createTitle(input: Title): Title {
-  return { ...input };
+/** The `Title` of `input`: a plain carrier, with no checks. `adultRated` defaults to false and `names` to none. */
+export function createTitle(
+  input: Omit<Title, "adultRated" | "names"> &
+    Partial<Pick<Title, "adultRated" | "names">>,
+): Title {
+  return { adultRated: false, names: [], ...input };
 }
 
 const ADULT_RANK = 4;
@@ -144,7 +153,46 @@ function build(
     format,
     madeForKids: madeForKids(series, entries),
     adultAnimation: adult,
+    adultRated: allAdultRated(series, entries),
+    names: namesOf(series, entries),
   };
+}
+
+// The names a title anchor matches: a series' own, or each film's (an episode's own name is not the title's).
+function namesOf(
+  series: RuleSeries | null,
+  entries: readonly RuleItem[],
+): string[] {
+  const raw: string[] = [];
+  if (series !== null) {
+    if (series.name !== null) raw.push(series.name);
+  } else {
+    for (const e of entries) {
+      if (e.item.kind === "Movie" && e.name !== null) raw.push(e.name);
+    }
+  }
+  return raw.map(foldMatcherName);
+}
+
+// MED fix (#1154): the series' rating decides for the hold, but a kids' episode under a TV-14 series, or one TV-14 episode
+// among TV-Y ones, must not enter an adult channel on the genre alone. So the title shows the signal only when its series (if
+// rated) and every episode that has a rating of its own is an adult signal, and an episode with no rating has the series' to
+// lean on. A film, or an episode with no rated series, must be rated itself.
+function allAdultRated(
+  series: RuleSeries | null,
+  entries: readonly RuleItem[],
+): boolean {
+  const seriesRating = nonBlank(series?.officialRating ?? null);
+  if (seriesRating !== null && !isAdultRating(seriesRating)) return false;
+  return entries.every((e) => {
+    const own = nonBlank(e.officialRating);
+    return own !== null ? isAdultRating(own) : seriesRating !== null;
+  });
+}
+
+// Kotlin `takeIf { it.isNotBlank() }`.
+function nonBlank(text: string | null): string | null {
+  return text !== null && !isBlank(text) ? text : null;
 }
 
 // The highest-ranked episode rating, ties (and ratings off the ladder) by the smaller string, so neither the order
