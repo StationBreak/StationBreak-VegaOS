@@ -126,7 +126,7 @@ jest.mock("./SignOutQuestion", () => ({
 // The Settings sheet is stood in for the same way: its props are kept, a key of the viewer is a call to them.
 let mockSheetProps: {
   onClose: () => void;
-  onRow: (row: "signOut" | "libraries") => void;
+  onRow: (row: "signOut" | "libraries" | "update") => void;
   libraries?: boolean;
   keys: { current: ((eventType: string) => void) | null };
   covered?: boolean;
@@ -4753,6 +4753,29 @@ describe("LiveScreen", () => {
           mockSheetProps?.onRow("libraries");
         });
         expect(onLibraries).toHaveBeenCalledTimes(1);
+        expect(mockQuestionProps).toBeNull();
+      });
+
+      it("the sheet's Update library row asks for the update, once per press, and not for the sign-out question", async () => {
+        const onUpdate = jest.fn();
+        const { source, pending } = fakePlayback();
+        mountedProps = {
+          ...signOutProps(source, jest.fn()),
+          onLibraries: jest.fn(),
+          onUpdate,
+        };
+        act(() => {
+          mounted = create(<LiveScreen {...mountedProps} />);
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuide();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockSheetProps?.onRow("update");
+        });
+        expect(onUpdate).toHaveBeenCalledTimes(1);
         expect(mockQuestionProps).toBeNull();
       });
 

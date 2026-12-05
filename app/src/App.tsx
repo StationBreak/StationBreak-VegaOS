@@ -21,6 +21,11 @@ import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices } from "./composition";
 import { SignInScreen } from "./signin";
 import { LibrariesScreen, UNREADABLE, sameIds } from "./libraries";
+import {
+  updatedLine,
+  updateFailedLine,
+  type UpdateWhy,
+} from "./libraries/updateLine";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
@@ -126,6 +131,8 @@ const LiveRoute = (props: {
   onChannels: () => void;
   /** The Settings sheet's Libraries row (a server lineup): the library picker, which replaces the live screen. Absent for the demo data. */
   onLibraries?: () => void;
+  /** The Settings sheet's Update library row (a server lineup): rebuilds the lineup for the stored choice. Absent for the demo data. */
+  onUpdate?: () => void;
   startChannel: number | null;
   /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). */
   onSignOut: () => void;
@@ -164,6 +171,7 @@ const LiveRoute = (props: {
       serverName={serverName}
       onChannels={props.onChannels}
       onLibraries={props.onLibraries}
+      onUpdate={props.onUpdate}
       startChannel={props.startChannel}
       lastChannel={lastChannel}
       onDebugResults={props.onDebugResults}
@@ -427,10 +435,15 @@ export const App = () => {
       () => beginWith(session, UNREADABLE),
     );
 
-  // The Settings sheet's Libraries row: reads the stored choice and shows the picker, replacing the live screen. A choice that cannot be read
-  // is never answered with wide defaults (as at launch, `beginWith`): live TV stays, with a line saying so. No device store keeps nothing, so
-  // the picker then starts from the defaults.
-  const changeLibraries = (run: LineupResult) => {
+  // The Settings sheet's Libraries and Update library rows: read the stored choice, once at a time, and go on with it only if the live screen of
+  // `run` is still the screen (signed out, or somewhere else, or another lineup, while it was read: nothing to do).
+  const withStoredChoice = (
+    run: LineupResult,
+    then: (
+      session: Session,
+      chosen: ReadonlySet<string> | null | typeof UNREADABLE,
+    ) => void,
+  ) => {
     const session = holder.current();
     if (session === null || opening.current) return;
     opening.current = true;
@@ -438,10 +451,9 @@ export const App = () => {
       .load(session.server.id.value, session.userId.value)
       .then(
         (chosen) => chosen,
-        () => UNREADABLE,
+        () => UNREADABLE as typeof UNREADABLE,
       )
       .then((chosen) => {
-        // Signed out, or somewhere else (or another lineup), while the choice was being read: nothing to open.
         const now = screenNow.current;
         if (
           !mounted.current ||
@@ -452,18 +464,7 @@ export const App = () => {
         ) {
           return;
         }
-        if (chosen === UNREADABLE && hasDeviceStore()) {
-          setLiveNotice(LIBRARIES_UNREADABLE);
-          return;
-        }
-        setScreen({
-          kind: "libraries",
-          session,
-          change: {
-            run,
-            stored: typeof chosen === "string" ? null : chosen,
-          },
-        });
+        then(session, chosen);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -471,7 +472,37 @@ export const App = () => {
       });
   };
 
-  // `restore`: a rebuild after a changed choice (the picker replaced the live screen, and its save has already replaced the stored choice).
+  // Libraries: shows the picker, replacing the live screen. A choice that cannot be read is never answered with wide defaults (as at launch,
+  // `beginWith`): live TV stays, with a line saying so. No device store keeps nothing, so the picker then starts from the defaults.
+  const changeLibraries = (run: LineupResult) =>
+    withStoredChoice(run, (session, chosen) => {
+      if (chosen === UNREADABLE && hasDeviceStore()) {
+        setLiveNotice(LIBRARIES_UNREADABLE);
+        return;
+      }
+      setScreen({
+        kind: "libraries",
+        session,
+        change: { run, stored: typeof chosen === "string" ? null : chosen },
+      });
+    });
+
+  // Update library (Fire's Sync now): the lineup is built again from the server for the stored choice, which is not touched (`stored: null`:
+  // nothing to store again). A failure leaves the lineup that was playing. With no choice to build from, a line says so.
+  const updateLibrary = (run: LineupResult) =>
+    withStoredChoice(run, (session, chosen) => {
+      if (chosen === null || chosen === UNREADABLE) {
+        setLiveNotice(LIBRARIES_UNREADABLE);
+        return;
+      }
+      load(serverSourceFor(session, chosen), session, {
+        run,
+        stored: null,
+        update: true,
+      });
+    });
+
+  // `restore`: a rebuild after a changed choice, or an Update library (the picker replaced the live screen, and its save has already replaced the stored choice).
   // One that cannot be built must not cost the viewer live TV: the previous choice is stored again and the lineup that was playing is back,
   // with a line saying so. A refused session still signs out, as for any load.
   const load = (
@@ -480,11 +511,13 @@ export const App = () => {
     restore?: {
       readonly run: LineupResult;
       readonly stored: ReadonlySet<string> | null;
+      /** An Update library (nothing was changed): the lines are the update's, and a finished one says when. */
+      readonly update?: boolean;
     },
   ) => {
     const mine = ++loadId.current;
     const current = () => mounted.current && loadId.current === mine;
-    const restoreLive = async (): Promise<boolean> => {
+    const restoreLive = async (why: UpdateWhy): Promise<boolean> => {
       if (restore === undefined || session === undefined) return false;
       if (restore.stored !== null) {
         // A store that fails again leaves the new choice stored: the next launch builds it. Nothing more can be done here.
@@ -494,7 +527,9 @@ export const App = () => {
       }
       if (!current()) return true;
       setScreen({ kind: "channels", run: restore.run, view: "live" });
-      setLiveNotice(LIBRARIES_CHANGE_FAILED);
+      setLiveNotice(
+        restore.update ? updateFailedLine(why) : LIBRARIES_CHANGE_FAILED,
+      );
       return true;
     };
     setScreen({ kind: "loading", progress: null });
@@ -522,7 +557,7 @@ export const App = () => {
             result.error.kind === "ServerMismatch"
           ) {
             service.signOut();
-          } else if (await restoreLive()) return;
+          } else if (await restoreLive(result.error)) return;
           setScreen({
             kind: "failed",
             message: errorText(result.error),
@@ -538,7 +573,7 @@ export const App = () => {
             result.value.counts.listedLibraries === 0) &&
           session !== undefined
         ) {
-          if (await restoreLive()) return;
+          if (await restoreLive("gone")) return;
           setScreen({
             kind: "selectionGone",
             session,
@@ -547,6 +582,8 @@ export const App = () => {
           return;
         }
         setScreen({ kind: "channels", run: result.value, view: "live" });
+        if (restore?.update)
+          setLiveNotice(updatedLine(Number(result.value.nowMs)));
         // After the guide has had a chance to paint.
         setTimeout(() => {
           if (current()) reportRuns(result.value).catch(() => undefined);
@@ -554,7 +591,7 @@ export const App = () => {
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
         trace("load:failed", "thrown");
-        if (current() && !(await restoreLive())) {
+        if (current() && !(await restoreLive(null))) {
           setScreen({
             kind: "failed",
             message: errorText({ kind: "Unknown", causes: [] }),
@@ -770,6 +807,9 @@ export const App = () => {
           }
           onLibraries={
             run.source === "server" ? () => changeLibraries(run) : undefined
+          }
+          onUpdate={
+            run.source === "server" ? () => updateLibrary(run) : undefined
           }
           startChannel={screen.startChannel ?? null}
           run={run}

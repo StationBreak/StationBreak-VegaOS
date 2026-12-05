@@ -59,15 +59,19 @@ describe("SettingsSheet", () => {
     expect(t).toContain("Libraries");
     expect(t).toContain("›");
     expect(t).toContain("ACCOUNT");
+    expect(t).toContain("Update library");
     expect(t).toContain("Sign out");
     expect(t).toContain("OK Choose");
     expect(t).toContain("Back Close");
   });
 
-  it("Select on the first row (Libraries) asks for it; Down then Select asks for Sign out; the sheet stays open both times", () => {
+  it("Select on the first row (Libraries) asks for it; Down then Select asks for Update library, and once more for Sign out; the sheet stays open both times", () => {
     const { onRow, onClose } = mount();
     press("select");
     expect(onRow).toHaveBeenLastCalledWith("libraries");
+    press("down");
+    press("select");
+    expect(onRow).toHaveBeenLastCalledWith("update");
     press("down");
     press("select");
     expect(onRow).toHaveBeenLastCalledWith("signOut");

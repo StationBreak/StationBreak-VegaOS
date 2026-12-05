@@ -130,6 +130,8 @@ export interface LiveScreenProps {
   readonly serverName?: string | null;
   /** The Settings sheet's Libraries row: opens the library picker, which replaces this screen (live TV re-tunes on return; a server lineup only; absent, the sheet has no such row). */
   readonly onLibraries?: () => void;
+  /** The Settings sheet's Update library row (with Libraries, a server lineup only): rebuilds the lineup from the server for the stored choice. */
+  readonly onUpdate?: () => void;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
   /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
@@ -234,6 +236,7 @@ export function LiveScreen(props: LiveScreenProps) {
     onSignOut,
     serverName,
     onLibraries,
+    onUpdate,
     onChannels,
     onDebugResults,
     testStream,
@@ -2065,7 +2068,11 @@ export function LiveScreen(props: LiveScreenProps) {
             <SettingsSheet
               onClose={() => setSettingsOpen(false)}
               onRow={(row) =>
-                row === "libraries" ? onLibraries?.() : askToSignOut()
+                row === "libraries"
+                  ? onLibraries?.()
+                  : row === "update"
+                    ? onUpdate?.()
+                    : askToSignOut()
               }
               libraries={onLibraries !== undefined}
               keys={settingsKeys}
