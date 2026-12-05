@@ -119,16 +119,17 @@ function explicitOf(row: Row): boolean {
   );
 }
 
+// Each count is the file's actual row count of these two sections, so a truncated vector fails.
 const FILES: ReadonlyArray<readonly [string, number]> = [
-  ["kid-hold-6.json", 90],
-  ["kid-hold-8.json", 50],
-  ["kid-hold-9.json", 30],
-  ["kid-hold-10.json", 1000],
-  ["kid-hold-11.json", 30],
-  ["kid-hold-12.json", 30],
-  ["kid-hold-13.json", 150],
-  ["kid-hold-14.json", 15],
-  ["kid-hold-15.json", 30],
+  ["kid-hold-6.json", 94],
+  ["kid-hold-8.json", 59],
+  ["kid-hold-9.json", 37],
+  ["kid-hold-10.json", 1035],
+  ["kid-hold-11.json", 33],
+  ["kid-hold-12.json", 39],
+  ["kid-hold-13.json", 160],
+  ["kid-hold-14.json", 21],
+  ["kid-hold-15.json", 39],
 ];
 
 describe.each(FILES)("%s ratings rows", (name, minRows) => {

@@ -83,7 +83,6 @@ const DEFERRED_TO_HOLDS: ReadonlySet<string> = new Set([
 ]);
 
 const showId = idOf(0x600);
-const MIN_ROWS = 100;
 
 function flag(value: boolean | string | undefined): boolean {
   return typeof value === "boolean" ? value : String(value) === "true";
@@ -200,15 +199,15 @@ function check(fileName: string, minRows: number, delta = false): void {
   });
 }
 
-check("kid-hold-6.json", MIN_ROWS);
+check("kid-hold-6.json", 169);
 // kid-hold-7.json is a delta of 'tier' rows on kid-hold-6.json (ADR-0029); kid-hold-7 passes both.
-check("kid-hold-7.json", 30);
+check("kid-hold-7.json", 36);
 // The deltas of the ratings versions: their tier and passesKidCeiling rows are the ones the rating map moves.
-check("kid-hold-8.json", 20, true);
-check("kid-hold-9.json", 10, true);
-check("kid-hold-10.json", 30, true);
-check("kid-hold-11.json", 10, true);
-check("kid-hold-12.json", 10, true);
-check("kid-hold-13.json", 60, true);
-check("kid-hold-14.json", 10, true);
+check("kid-hold-8.json", 58, true);
+check("kid-hold-9.json", 24, true);
+check("kid-hold-10.json", 1046, true);
+check("kid-hold-11.json", 27, true);
+check("kid-hold-12.json", 12, true);
+check("kid-hold-13.json", 188, true);
+check("kid-hold-14.json", 30, true);
 check("kid-hold-15.json", 5, true);
