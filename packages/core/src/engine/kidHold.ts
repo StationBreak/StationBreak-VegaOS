@@ -34,10 +34,21 @@ import { ratingLevelOf } from "./ratingMap";
  * `kid-hold-7` (ADR-0029) moves titles only up: a family title with a violence-heavy tag or the Horror genre is teen
  * (`FAMILY_VETO_TAGS`, `FAMILY_VETO_GENRES`), and a series on the hand-kept bump list (`kidBumpList.ts`) is family, not
  * kids. The kid-studio list is unchanged (TV Tokyo was never on it).
+ * `kid-hold-8` (#1078, ADR-0028 addendum 2026-11-22) adds the `explicit` tier above adult (explicit ratings, genres and tags,
+ * `isExplicit`), three adult tags, and X, AO and Adults Only at level 7. What a kid channel admits is unchanged: the kids tier
+ * only. `kid-hold-9` (#1088) tidies input noise before matching (`noiseTidy.ts`): a dash variant or a doubled space in a
+ * rating, a tab or no-break space in a rating read for `isExplicit` (fail up), and odd spaces and dash variants in the genres
+ * and tags of the tier lists. `kid-hold-10` (#987) maps the non-US ratings of the Android TV ratings XML: a rating that was
+ * unknown (adult) can now be kids, family or teen, at or above its age hint (AU PG is 10). A bare age is Family at least
+ * (#1006), so a bare `6` is no longer kids. Unknown and unrated stay adult. `kid-hold-11` to `kid-hold-15` read the adult-only
+ * labels as Explicit (`kid-hold-11`, `-12`, then `-15` after any prefix or with a trailing parenthesis), map the boards the
+ * XML lacks and cap a bare all-ages word at Family (`kid-hold-13`), read a minimum age of 17 as level 6 and tidy a dash
+ * variant in `TV-Y`, `TV-G` and the like in the animated-family signal (`kid-hold-14`): an Animation and Family title rated
+ * `TV\u2013Y` (en dash) was Family and is Kids, as plain `TV-Y` is.
  */
 
 /** The name of this version of the gate lists and the rating table. */
-export const KID_HOLD_VERSION_NAME = "kid-hold-7";
+export const KID_HOLD_VERSION_NAME = "kid-hold-15";
 
 /**
  * The genres that mean made for children, in their spellings. Family is not one of them. The starter catalog's

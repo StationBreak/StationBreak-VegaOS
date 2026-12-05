@@ -8,13 +8,23 @@ import {
 } from "../../testing/neverInKids";
 import {
   BUMP_LISTED_IDS,
+  GENRE_SETS,
+  STUDIO_SETS,
+  TAG_SETS,
   buildRatingSafetyLibrary,
 } from "../../testing/ratingSafetyLibrary";
-import { LIB, Src, rules, snapshot } from "../../testing/snapshots";
+import {
+  LIB,
+  Src,
+  idOf,
+  movie,
+  rules,
+  snapshot,
+} from "../../testing/snapshots";
 import { decisiveLevel } from "../episodeRating";
 import { dropsFromGrownUp } from "../grownUpHold";
 import { evaluatePool } from "../poolEvaluator";
-import { isExplicit } from "../ratingMap";
+import { isExplicit, ratingLevelOf } from "../ratingMap";
 import {
   POOL_CUSTOM,
   POOL_GROWN_UP,
@@ -26,6 +36,7 @@ import {
   FAMILY_VETO_GENRES,
   FAMILY_VETO_TAGS,
   GORE_TAGS,
+  RATING_TIER_ORDER,
   admits,
   ratingTierOf,
   type RatingTier,
@@ -37,7 +48,7 @@ import {
 const library = buildRatingSafetyLibrary();
 const all = rules([Src.library(LIB)]);
 const LADDER_NAMES = RATING_TIERS.flat();
-const ORDER: readonly RatingTier[] = ["kids", "family", "teen", "adult"];
+const ORDER: readonly RatingTier[] = RATING_TIER_ORDER;
 const rank = (t: RatingTier): number => ORDER.indexOf(t);
 
 function seriesOf(entry: RuleItem): RuleSeries | null {
@@ -71,7 +82,7 @@ describe("RatingSafetyLeak", () => {
       const tier = ratingTierOf(fixture.entry, fixture.series);
       expect({
         title: fixture.title,
-        ok: tier === "teen" || tier === "adult",
+        ok: rank(tier) >= rank("teen"),
       }).toEqual({
         title: fixture.title,
         ok: true,
@@ -93,12 +104,26 @@ describe("RatingSafetyLeak", () => {
     }
   });
 
-  it("theSeedListLandsAdultAndSleepersIsNeverKids", () => {
+  // kid-hold-8 (#1078): the X-rated film and the hentai-tagged one go on up to Explicit; their stripped copies stay Adult (a
+  // title with no metadata is never Explicit).
+  it("theSeedListLandsAdultOrExplicitAndSleepersIsNeverKids", () => {
+    const explicit = NEVER_IN_KIDS_SEED.filter(
+      (f) => f.entry.officialRating === "X" || f.entry.tags.includes("hentai"),
+    );
+    expect(explicit).toHaveLength(2);
     for (const fixture of NEVER_IN_KIDS_SEED) {
       expect({
         title: fixture.title,
         tier: ratingTierOf(fixture.entry, fixture.series),
-      }).toEqual({ title: fixture.title, tier: "adult" });
+      }).toEqual({
+        title: fixture.title,
+        tier: explicit.includes(fixture) ? "explicit" : "adult",
+      });
+      const bare = stripped(fixture);
+      expect({
+        title: bare.title,
+        tier: ratingTierOf(bare.entry, bare.series),
+      }).toEqual({ title: bare.title, tier: "adult" });
     }
     const sleepers = NEVER_IN_KIDS_SEED.find((f) => f.title === "Sleepers");
     if (sleepers === undefined) throw new Error("no Sleepers fixture");
@@ -122,8 +147,7 @@ describe("RatingSafetyLeak", () => {
       );
       if (!tags.some((t) => flagged.has(t))) continue;
       checked++;
-      const tier = tierOf(entry);
-      expect(tier === "teen" || tier === "adult").toBe(true);
+      expect(rank(tierOf(entry))).toBeGreaterThanOrEqual(rank("teen"));
     }
     expect(checked).toBeGreaterThan(1_000);
   });
@@ -133,7 +157,9 @@ describe("RatingSafetyLeak", () => {
       (it) => decisiveLevel(it, seriesOf(it)) === null,
     );
     expect(unrated.length).toBeGreaterThan(5_000);
-    for (const entry of unrated) expect(tierOf(entry)).toBe("adult");
+    for (const entry of unrated) {
+      expect(rank(tierOf(entry))).toBeGreaterThanOrEqual(rank("adult"));
+    }
     const ids = new Set(unrated.map((it) => it.item.id));
     for (const ceiling of [null, ...LADDER_NAMES]) {
       const kids = pool(ceiling, POOL_KIDS_ONLY);
@@ -176,7 +202,9 @@ describe("RatingSafetyLeak", () => {
         it.item.seriesId === null,
     );
     expect(titles.length).toBeGreaterThan(100);
-    for (const entry of titles) expect(tierOf(entry)).toBe("adult");
+    for (const entry of titles) {
+      expect(rank(tierOf(entry))).toBeGreaterThanOrEqual(rank("adult"));
+    }
     const ids = new Set(titles.map((it) => it.item.id));
     for (const ceiling of LADDER_NAMES) {
       for (const policy of [POOL_KIDS_ONLY, POOL_CUSTOM, POOL_GROWN_UP]) {
@@ -203,11 +231,15 @@ describe("RatingSafetyLeak", () => {
     const grownUp = new Set(pool(null, POOL_GROWN_UP).items.map((it) => it.id));
     let wrong = 0;
     for (const entry of library.items) {
-      const kids = tierOf(entry) === "kids";
+      const tier = tierOf(entry);
+      const kids = tier === "kids";
+      const dropped = kids || tier === "explicit";
+      const seriesMissing =
+        entry.item.seriesId !== null && seriesOf(entry) === null;
       if (
         kids !== kidsPool.has(entry.item.id) ||
-        kids === grownUp.has(entry.item.id) ||
-        kids !== dropsFromGrownUp(entry, seriesOf(entry))
+        (!dropped && !seriesMissing) !== grownUp.has(entry.item.id) ||
+        dropped !== dropsFromGrownUp(entry, seriesOf(entry))
       ) {
         wrong++;
       }
@@ -215,8 +247,8 @@ describe("RatingSafetyLeak", () => {
     expect(wrong).toBe(0);
   });
 
-  // Fail upward: an explicit tag sends anything to adult, a gore tag never moves a title down, and losing the rating makes
-  // it adult.
+  // Fail upward: an explicit tag sends anything to adult or higher, an Explicit-tier tag to Explicit, a gore tag never moves
+  // a title down, and losing the rating makes it adult or higher.
   it("aRejectionOnlyEverMovesATitleUp", () => {
     let wrong = 0;
     for (const entry of library.items) {
@@ -228,6 +260,10 @@ describe("RatingSafetyLeak", () => {
       );
       const gore = ratingTierOf(
         { ...entry, tags: [...entry.tags, "gore"] },
+        show,
+      );
+      const porn = ratingTierOf(
+        { ...entry, tags: [...entry.tags, "porn"] },
         show,
       );
       const noRating =
@@ -251,9 +287,10 @@ describe("RatingSafetyLeak", () => {
         vetoes = vetoes && movedUp(ratingTierOf(entry, listed));
       }
       if (
-        nudity !== "adult" ||
+        rank(nudity) < rank("adult") ||
+        porn !== "explicit" ||
         rank(gore) < rank(tier) ||
-        noRating !== "adult" ||
+        rank(noRating) < rank("adult") ||
         !vetoes
       ) {
         wrong++;
@@ -327,8 +364,8 @@ describe("RatingSafetyLeak", () => {
     expect(listed).toBeGreaterThan(50);
   });
 
-  // Fire's `explicitIsAdult`: a title with an Explicit rating of its own or of its known series is adult, never kids, family
-  // or teen, even when the series rating alone is lower (an episode is placed on its series' rating).
+  // A title with an Explicit rating of its own or of its known series is Explicit, never kids, family or teen, even when the
+  // series rating alone is lower (an episode is placed on its series' rating).
   it("noTitleWithAnExplicitRatingIsKidsFamilyOrTeen", () => {
     let explicitTitles = 0;
     for (const entry of library.items) {
@@ -338,36 +375,93 @@ describe("RatingSafetyLeak", () => {
         (show !== null && isExplicit(show.officialRating))
       ) {
         explicitTitles++;
-        expect(tierOf(entry)).toBe("adult");
+        expect(tierOf(entry)).toBe("explicit");
       }
     }
     expect(explicitTitles).toBeGreaterThan(1_000);
   });
 
-  // The tier counts of this synthetic library, pinned so a change to the rules shows up here. Not a target: a deliberate
-  // rule change updates them, with the reason in the commit. The library grew with kid-hold-7 (more tag, genre and studio
-  // sets, and a listed series every 50th): under kid-hold-6 it had 3090 kids, 3913 family, 5603 teen and 45122 adult.
-  // kid-hold-7 moves 2010 titles: 1987 family to teen (violence tags or Horror), 13 kids to family and 10 kids to teen (the
-  // bump list, the latter also Horror). The ratings data of Fire's kid-hold-10 to
-  // kid-hold-15 moves the rest: bare ages 6 and 6+ cap at Family, DE-12 is the XML's DVB 12, the BBFC `U` is family and
-  // `12A` teen. The Explicit tier (kid-hold-8) is not ported yet; until the Holds port, `ratingTierOf` sends a title with an
-  // Explicit own or series rating to adult (Fire's `explicitIsAdult`). That makes these counts Fire's with its Explicit
-  // tier folded into adult: Fire has 2100 kids, 2274 family, 9105 teen, 26537 adult and 17712 Explicit, and 26537 + 17712 =
-  // 44249. Without that fail-up the series-rating-only reading put 1710 titles (199 kids, 325 family, 1186 teen) one tier
-  // too low: 2299, 2599, 10291 and 42539.
+  // #1006: with the series' rating taken away the episode's own rating decides (`decisiveRating`). It must still be read like
+  // any rating, and an episode reaches Kids only on a kid rating of its own.
+  it("anEpisodeWhoseSeriesLostItsRatingIsDecidedByItsOwnAndNeverLeaksToKids", () => {
+    let checked = 0;
+    for (const entry of library.items) {
+      if (entry.item.seriesId === null) continue;
+      const known = seriesOf(entry);
+      if (known === null) continue;
+      const show = { ...known, officialRating: null };
+      checked++;
+      expect(decisiveLevel(entry, show)).toBe(
+        ratingLevelOf(entry.officialRating),
+      );
+      if (ratingTierOf(entry, show) === "kids") {
+        expect(
+          ratingLevelOf(entry.officialRating) ?? Number.MAX_SAFE_INTEGER,
+        ).toBeLessThanOrEqual(1);
+      }
+    }
+    expect(checked).toBeGreaterThan(1_000);
+  });
+
+  // #1006: a lowercase, en-dash or trailing-space spelling of a kid rating tiers exactly as the plain spelling does (kid-hold-14:
+  // the animated-family signal tidies a dash variant as the rating map does, so `TV\u2013Y` on an Animation and Family title is
+  // Kids, as `TV-Y` is). Em dash and minus sign are dash variants too.
+  it("aKidRatingInLowercaseDashVariantOrTrailingSpaceTiersExactlyAsItsPlainSpelling", () => {
+    const spellings: ReadonlyArray<readonly [string, string]> = [
+      ["tv-y7", "TV-Y7"],
+      ["TV\u2013Y", "TV-Y"],
+      ["TV\u2013Y7", "TV-Y7"],
+      ["TV\u2013G", "TV-G"],
+      ["TV\u2014Y", "TV-Y"],
+      ["TV\u2212Y", "TV-Y"],
+      ["G ", "G"],
+    ];
+    const tier = (
+      rating: string,
+      genres: readonly string[],
+      tags: readonly string[],
+      studios: readonly string[],
+    ): RatingTier =>
+      ratingTierOf(movie(idOf(1), { rating, genres, tags, studios }), null);
+    for (const [odd, plain] of spellings) {
+      for (const tags of TAG_SETS) {
+        for (const genres of GENRE_SETS) {
+          for (const studios of STUDIO_SETS) {
+            expect(tier(odd, genres, tags, studios)).toBe(
+              tier(plain, genres, tags, studios),
+            );
+          }
+        }
+      }
+    }
+  });
+
+  // The tier counts of this synthetic library, pinned so a change to the rules shows up here. Not a target: a deliberate rule
+  // change updates them, with the reason in the commit. The library grew with kid-hold-7 (more tag, genre and studio sets, and
+  // a listed series every 50th): under kid-hold-6 it had 3090 kids, 3913 family, 5603 teen and 45122 adult. kid-hold-7 moves
+  // 2010 titles: 1987 family to teen (violence tags or Horror), 13 kids to family and 10 kids to teen (the bump list, the
+  // latter also Horror). kid-hold-8 (#1078) moves 17712 titles, every one up to Explicit and none anywhere else: 16272 adult
+  // (XXX, TV-X, NC-17, the hentai tag, the Adult genre), and 270 kids, 258 family and 912 teen (episodes whose own rating is
+  // Explicit, which fails up past the series' rating). kid-hold-10 (#987) moves 1378 titles: the bare ages 6 and 6+ cap at
+  // Family, so their 697 kids go 328 to family and 369 to teen (a family veto, which the kids tier ignored), and DE-12 is the
+  // XML's DVB 12: 681 adult to teen. kid-hold-13 (#987) moves 1632 titles, every one down from adult: the BBFC `U` (bare,
+  // Family at most) 265 to family and `12A` 1367 to teen. `FSK 16`, `MA15+` and `gb/15` read 16 and stay adult; no rating of
+  // 15 or older moves. These are Fire's counts (its `RatingSafetyLeakTest`): 57728 titles in all.
   it("theSyntheticLibraryTierCounts", () => {
     const counts: Record<RatingTier, number> = {
       kids: 0,
       family: 0,
       teen: 0,
       adult: 0,
+      explicit: 0,
     };
     for (const entry of library.items) counts[tierOf(entry)]++;
     expect(counts).toEqual({
       kids: 2100,
       family: 2274,
       teen: 9105,
-      adult: 44249,
+      adult: 26537,
+      explicit: 17712,
     });
   });
 });

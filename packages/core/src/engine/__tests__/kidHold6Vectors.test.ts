@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-// Ported from KidHold6VectorCheck.kt and KidHold6VectorTest.kt: every case of
-// `docs/rules-format/vectors/kid-hold-6.json` is held to the rating map, the four tiers, KidHold and GrownUpHold, so the
-// shared hand-written vector and this port cannot drift. Invented names only.
+// Ported from KidHold6VectorCheck.kt: holds the tiers, KidHold and GrownUpHold to every case of `kid-hold-6.json`, `kid-hold-7.json`
+// (same shape, only 'tier' rows), the deltas `kid-hold-8.json` to `kid-hold-15.json` (the last adds 'tierLimit' and 'noMetadata')
+// and `grown-up-hold-9.json`, so the shared hand-written vectors and this port cannot drift. The 'ratingMap' and
+// 'explicitRating' rows are held to the rating map in ratingMapVectors.test.ts. A later version supersedes some rows of an
+// earlier file; the files are never edited, so those rows are held to their new answer, as Fire holds them. The frozen files
+// before `kid-hold-8` are read as `kid-hold-8` reads them: the Explicit tier was part of their adult tier. Invented names
+// only.
 
 import type { RuleItem, RuleSeries } from "../../model/types";
 import {
@@ -15,7 +19,7 @@ import {
   snapshot,
 } from "../../testing/snapshots";
 import { loadVectorFile } from "../../testing/vectors";
-import { dropsFromGrownUp } from "../grownUpHold";
+import { dropsFromGrownUp, hasNoMetadata, tierLimit } from "../grownUpHold";
 import { passesKidCeiling } from "../kidHold";
 import { evaluatePool } from "../poolEvaluator";
 import {
@@ -46,40 +50,41 @@ interface VectorRow {
   readonly series?: SeriesRow;
   readonly ceiling?: string | null;
   readonly passes?: boolean | string;
+  readonly dropped?: boolean | string;
   readonly policy?: string;
   readonly seriesRating?: string | null;
 }
 
 // kid-hold-7.json has the same shape and only 'tier' rows, so every section is optional.
 interface KidHold6VectorFile {
-  readonly ratingMap?: readonly VectorRow[];
   readonly tier?: readonly VectorRow[];
+  readonly tierLimit?: readonly VectorRow[];
+  readonly noMetadata?: readonly VectorRow[];
   readonly passesKidCeiling?: readonly VectorRow[];
   readonly customCeiling?: readonly VectorRow[];
 }
 
-// The rows of the earlier files that a later ratings version supersedes (the delta files name them; Fire's
-// KidHold6VectorCheck holds them to the new answer). The files themselves are never edited.
-// kid-hold-10: a bare age is Family at least (#1006), and `DE-12` is the XML's DVB 12.
+// kid-hold-10: a bare age is Family at least (#1006), and `DE-12` is the XML's DVB 12. By tier row name.
+// kid-hold-13: a bare `U` is Family at most, with a system (`GB-U`) it keeps its level; KR 19 and JP 19 and 20 are Adult again.
 const TIER_SUPERSEDED: Readonly<Record<string, string>> = {
   "bare 6 with a kids genre": "family",
-  // kid-hold-13: a bare `U` is Family at most, but with a system (`GB-U`) it keeps its level.
-  "GB-U with a kids genre": "kids",
-  "U (UK) stays unknown until a licensed table lands": "family",
-  // kid-hold-13: KR 19 and JP 19 and 20 are Adult again (level 6, never Explicit).
   "KR-19 movie is explicit": "adult",
   "JP-20 movie is explicit": "adult",
+  "GB-U with a kids genre": "kids",
+  "U (UK) stays unknown until a licensed table lands": "family",
 };
-const CEILING_SUPERSEDED: Readonly<Record<string, boolean>> = {
+const CEILING_SUPERSEDED_AT_10: Readonly<Record<string, boolean>> = {
   "bare 6 under TV-Y7": false,
 };
-
-// kid-hold-14 rows that need the animated-family signal to tidy a dash variant in the rating (`TV\u2013Y`), which is the
-// Holds port's (`animatedFamilySignal.ts`). Here they read family, one tier up from kids, so nothing leaks.
-const DEFERRED_TO_HOLDS: ReadonlySet<string> = new Set([
-  "TV\u2013G with Animation and Family is kids",
-  "TV\u2013Y7 with Animation and Family is kids",
-  "TV\u2013Y with Animation and Family is kids",
+// The 'customCeiling' rows of `kid-hold-11.json` whose rating `kid-hold-13` reads (12A, FSK 16): they pass now.
+const CEILING_SUPERSEDED_AT_13: ReadonlySet<string> = new Set([
+  "unknown FSK 16 movie, R ceiling, grown-up",
+  "unknown 12A movie, TV-14 ceiling, custom",
+  "DE-12/FSK 16 list movie, R ceiling, grown-up (an unknown part is unknown)",
+]);
+// `grown-up-hold-16`: an Approved episode of a rated series is judged on the series rating, so it passes.
+const CEILING_SUPERSEDED_AT_16: ReadonlySet<string> = new Set([
+  "Approved episode of a G series, PG-13 ceiling, custom",
 ]);
 
 const showId = idOf(0x600);
@@ -88,7 +93,6 @@ function flag(value: boolean | string | undefined): boolean {
   return typeof value === "boolean" ? value : String(value) === "true";
 }
 
-// The row's item and, for an episode of a known series, its series.
 function entryOf(row: VectorRow): [RuleItem, RuleSeries | null] {
   const o = {
     rating: row.rating ?? null,
@@ -124,10 +128,12 @@ function entryOf(row: VectorRow): [RuleItem, RuleSeries | null] {
 // The row's item alone in a snapshot, through the evaluator under the row's policy and ceiling.
 function customCeilingPasses(row: VectorRow): boolean {
   const rating = row.rating ?? null;
+  const genres = row.genres ?? [];
+  const tags = row.tags ?? [];
   const isEpisode = row.shape === "episode";
   const item = isEpisode
-    ? episode(idOf(2), showId, { rating })
-    : movie(idOf(2), { rating });
+    ? episode(idOf(2), showId, { rating, genres, tags })
+    : movie(idOf(2), { rating, genres, tags });
   const shows = isEpisode
     ? [series(showId, { rating: row.seriesRating ?? null })]
     : [];
@@ -143,34 +149,44 @@ function customCeilingPasses(row: VectorRow): boolean {
   return evaluatePool(channel, library, policy).items.length > 0;
 }
 
-// `delta` is true for `kid-hold-8.json` and later: only their tier and passesKidCeiling rows run here, and an Explicit tier
-// reads as adult, as Fire's `explicitIsAdult` reads the frozen files (`ratingTierOf` sends such a title to adult until the
-// Holds port adds the tier). Their customCeiling, tierLimit and noMetadata rows are the Holds port's (CeilingCheck,
-// GrownUpHold).
-function check(fileName: string, minRows: number, delta = false): void {
+// `explicitIsAdult` is for the frozen files before `kid-hold-8`, which have no Explicit tier: it was part of their adult tier.
+// `rows` is the file's number of rows in the sections run here (the 'ratingMap' and 'explicitRating' rows count in
+// ratingMapVectors.test.ts), so a truncated vector fails.
+function check(fileName: string, rows: number, explicitIsAdult = false): void {
   const file = loadVectorFile<KidHold6VectorFile>(fileName);
-  const ratingMap = file.ratingMap ?? [];
-  const tiers = (file.tier ?? []).filter((r) => !DEFERRED_TO_HOLDS.has(r.name));
+  const tiers = file.tier ?? [];
+  const limits = file.tierLimit ?? [];
+  const bare = file.noMetadata ?? [];
   const ceilings = file.passesKidCeiling ?? [];
-  const custom = delta ? [] : (file.customCeiling ?? []);
+  const custom = file.customCeiling ?? [];
 
   describe(`${fileName} vector`, () => {
-    // The ratingMap rows are held to the rating map in ratingMapVectors.test.ts, with the later versions that supersede some.
-    // `it.each` refuses an empty table, and some delta files have no tier rows.
-    if (tiers.length > 0)
+    // `it.each` refuses an empty table, and the delta files have only some of the sections.
+    if (tiers.length > 0) {
       it.each(tiers)("tier: $name", (row) => {
         const [entry, show] = entryOf(row);
         const tier = ratingTierOf(entry, show);
-        const expected = TIER_SUPERSEDED[row.name] ?? row.tier;
-        expect(tier).toBe(
-          delta && expected === "explicit" ? "adult" : expected,
-        );
+        const read = explicitIsAdult && tier === "explicit" ? "adult" : tier;
+        expect(read).toBe(TIER_SUPERSEDED[row.name] ?? row.tier);
         expect(admits(entry, show)).toBe(tier === "kids");
-        // An Explicit row is dropped from grown-up channels by Fire's tier; that is the Holds port's.
-        if (!delta || expected !== "explicit") {
-          expect(dropsFromGrownUp(entry, show)).toBe(tier === "kids");
-        }
+        expect(dropsFromGrownUp(entry, show)).toBe(
+          tier === "kids" || tier === "explicit",
+        );
       });
+    }
+
+    if (limits.length > 0) {
+      it.each(limits)("tierLimit: $ceiling", (row) => {
+        expect(tierLimit(row.ceiling ?? null)).toBe(row.tier);
+      });
+    }
+
+    if (bare.length > 0) {
+      it.each(bare)("noMetadata: $name", (row) => {
+        const [entry, show] = entryOf(row);
+        expect(hasNoMetadata(entry, show)).toBe(flag(row.dropped));
+      });
+    }
 
     if (ceilings.length > 0) {
       it.each(ceilings)("passesKidCeiling: $name", (row) => {
@@ -179,35 +195,41 @@ function check(fileName: string, minRows: number, delta = false): void {
           genres: ["Kids"],
         });
         expect(passesKidCeiling(film, null, row.ceiling ?? null)).toBe(
-          CEILING_SUPERSEDED[row.name] ?? flag(row.passes),
+          CEILING_SUPERSEDED_AT_10[row.name] ?? flag(row.passes),
         );
       });
     }
 
     if (custom.length > 0) {
       it.each(custom)("customCeiling: $name", (row) => {
-        expect(customCeilingPasses(row)).toBe(flag(row.passes));
+        const expected =
+          CEILING_SUPERSEDED_AT_13.has(row.name) ||
+          CEILING_SUPERSEDED_AT_16.has(row.name) ||
+          flag(row.passes);
+        expect(customCeilingPasses(row)).toBe(expected);
       });
     }
 
     it("theVectorHasRows", () => {
-      const rows =
-        ratingMap.length + tiers.length + ceilings.length + custom.length;
-      // The ratingMap rows count here as rows the vector has, though ratingMapVectors.test.ts checks them.
-      expect(rows).toBeGreaterThanOrEqual(minRows);
+      expect(
+        tiers.length +
+          limits.length +
+          bare.length +
+          ceilings.length +
+          custom.length,
+      ).toBe(rows);
     });
   });
 }
 
-check("kid-hold-6.json", 169);
+check("kid-hold-6.json", 75, true);
 // kid-hold-7.json is a delta of 'tier' rows on kid-hold-6.json (ADR-0029); kid-hold-7 passes both.
-check("kid-hold-7.json", 36);
-// The deltas of the ratings versions: their tier and passesKidCeiling rows are the ones the rating map moves.
-check("kid-hold-8.json", 58, true);
-check("kid-hold-9.json", 24, true);
-check("kid-hold-10.json", 1046, true);
-check("kid-hold-11.json", 27, true);
-check("kid-hold-12.json", 12, true);
-check("kid-hold-13.json", 188, true);
-check("kid-hold-14.json", 30, true);
-check("kid-hold-15.json", 5, true);
+check("kid-hold-7.json", 36, true);
+check("kid-hold-8.json", 64);
+check("kid-hold-9.json", 19);
+check("kid-hold-10.json", 22);
+check("kid-hold-11.json", 43);
+check("kid-hold-13.json", 82);
+check("kid-hold-14.json", 19);
+check("kid-hold-15.json", 5);
+check("grown-up-hold-9.json", 23);
