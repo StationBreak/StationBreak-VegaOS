@@ -330,7 +330,10 @@ describe("RatingSafetyLeak", () => {
   // rule change updates them, with the reason in the commit. The library grew with kid-hold-7 (more tag, genre and studio
   // sets, and a listed series every 50th): under kid-hold-6 it had 3090 kids, 3913 family, 5603 teen and 45122 adult.
   // kid-hold-7 moves 2010 titles: 1987 family to teen (violence tags or Horror), 13 kids to family and 10 kids to teen (the
-  // bump list, the latter also Horror).
+  // bump list, the latter also Horror). The ratings data of Fire's kid-hold-10 to kid-hold-15 moves the rest: bare ages 6 and
+  // 6+ cap at Family, DE-12 is the XML's DVB 12, the BBFC `U` is family and `12A` teen. The Explicit tier (kid-hold-8) is
+  // not ported yet, so a title Fire puts in Explicit stays in the tier it had before; Fire's counts sum to the same 57728
+  // titles.
   it("theSyntheticLibraryTierCounts", () => {
     const counts: Record<RatingTier, number> = {
       kids: 0,
@@ -340,10 +343,10 @@ describe("RatingSafetyLeak", () => {
     };
     for (const entry of library.items) counts[tierOf(entry)]++;
     expect(counts).toEqual({
-      kids: 3067,
-      family: 1939,
-      teen: 7600,
-      adult: 45122,
+      kids: 2299,
+      family: 2599,
+      teen: 10291,
+      adult: 42539,
     });
   });
 });

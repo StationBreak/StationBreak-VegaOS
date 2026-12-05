@@ -24,7 +24,6 @@ import {
   POOL_OPEN,
   type PoolPolicy,
 } from "../poolPolicy";
-import { ratingLevelOf } from "../ratingMap";
 import { admits, ratingTierOf } from "../ratingTier";
 
 interface SeriesRow {
@@ -58,6 +57,19 @@ interface KidHold6VectorFile {
   readonly passesKidCeiling?: readonly VectorRow[];
   readonly customCeiling?: readonly VectorRow[];
 }
+
+// The rows of the earlier files that a later ratings version supersedes (the delta files name them; Fire's
+// KidHold6VectorCheck holds them to the new answer). The files themselves are never edited.
+// kid-hold-10: a bare age is Family at least (#1006), and `DE-12` is the XML's DVB 12.
+const TIER_SUPERSEDED: Readonly<Record<string, string>> = {
+  "bare 6 with a kids genre": "family",
+  // kid-hold-13: a bare `U` is Family at most, but with a system (`GB-U`) it keeps its level.
+  "GB-U with a kids genre": "kids",
+  "U (UK) stays unknown until a licensed table lands": "family",
+};
+const CEILING_SUPERSEDED: Readonly<Record<string, boolean>> = {
+  "bare 6 under TV-Y7": false,
+};
 
 const showId = idOf(0x600);
 const MIN_ROWS = 100;
@@ -129,17 +141,11 @@ function check(fileName: string, minRows: number): void {
   const custom = file.customCeiling ?? [];
 
   describe(`${fileName} vector`, () => {
-    // `it.each` refuses an empty table, and kid-hold-7.json has only 'tier' rows.
-    if (ratingMap.length > 0) {
-      it.each(ratingMap)("ratingMap: [$rating]", (row) => {
-        expect(ratingLevelOf(row.rating ?? null)).toBe(row.level ?? null);
-      });
-    }
-
+    // The ratingMap rows are held to the rating map in ratingMapVectors.test.ts, with the later versions that supersede some.
     it.each(tiers)("tier: $name", (row) => {
       const [entry, show] = entryOf(row);
       const tier = ratingTierOf(entry, show);
-      expect(tier).toBe(row.tier);
+      expect(tier).toBe(TIER_SUPERSEDED[row.name] ?? row.tier);
       expect(admits(entry, show)).toBe(tier === "kids");
       expect(dropsFromGrownUp(entry, show)).toBe(tier === "kids");
     });
@@ -151,7 +157,7 @@ function check(fileName: string, minRows: number): void {
           genres: ["Kids"],
         });
         expect(passesKidCeiling(film, null, row.ceiling ?? null)).toBe(
-          flag(row.passes),
+          CEILING_SUPERSEDED[row.name] ?? flag(row.passes),
         );
       });
     }
@@ -165,6 +171,7 @@ function check(fileName: string, minRows: number): void {
     it("theVectorHasRows", () => {
       const rows =
         ratingMap.length + tiers.length + ceilings.length + custom.length;
+      // The ratingMap rows count here as rows the vector has, though ratingMapVectors.test.ts checks them.
       expect(rows).toBeGreaterThanOrEqual(minRows);
     });
   });
