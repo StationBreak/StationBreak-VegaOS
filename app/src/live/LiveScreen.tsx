@@ -1896,8 +1896,8 @@ export function LiveScreen(props: LiveScreenProps) {
     }
   }, [guideOpen]);
 
-  // Whether a sign-out started: false when there is none to run (no handler, or one already running), or the first step
-  // threw (the question then falls back to Stay and the guard is released).
+  // How a Select on Sign out went (`SignOutStart`): "started" (the sign-out runs), "none" (no handler, or one already running: the question falls
+  // back to Stay), "threw" (the first step threw, nothing was signed out and the guard is released: the question asks again and says so).
   const startSignOut = useCallback((): SignOutStart => {
     if (onSignOut === undefined || signingOut.current) return "none";
     signingOut.current = true;

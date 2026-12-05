@@ -39,7 +39,9 @@ export interface SignOutQuestionProps {
   /** Back, or Select on "Stay signed in": close the question. Called at most once. */
   readonly onStay: () => void;
   /**
-   * Select on "Sign out", after the quiet window. How it went (`SignOutStart`): the question never stays stuck on "Signing out…".
+   * Select on "Sign out", after the quiet window. How it went (`SignOutStart`): the question never stays stuck on "Signing out…". Called once
+   * per asking; after "threw" it can be called again, but only once the question has asked again (a fresh open: the focus on Stay signed in
+   * and the quiet window re-armed from that moment).
    */
   readonly onSignOut: () => SignOutStart;
   /** The server's name (as the libraries screen shows it, never its address) for the "Signed in to" line; none or blank, no line. */
@@ -74,7 +76,8 @@ export function SignOutQuestion({
   const out = useRef(onSignOut);
   out.current = onSignOut;
 
-  const trimmed = serverName?.trim() ?? "";
+  // Untrusted text: whitespace (newlines included) collapsed to single spaces, trimmed, and drawn on at most two lines.
+  const trimmed = serverName?.replace(/\s+/g, " ").trim() ?? "";
   const name = trimmed === "" ? null : trimmed;
   const press = (key: QuestionKey) => {
     const result = pressQuestion(state.current, key, clock.current());
@@ -120,7 +123,11 @@ export function SignOutQuestion({
     <View style={styles.panel}>
       <Text style={styles.title}>Sign out?</Text>
       {name !== null && (
-        <Text style={styles.note}>{`Signed in to ${name}`}</Text>
+        <Text
+          style={styles.note}
+          numberOfLines={2}
+          ellipsizeMode="tail"
+        >{`Signed in to ${name}`}</Text>
       )}
       <Text style={styles.note}>You'll need to sign in again on this TV.</Text>
       {failed && !busy && (

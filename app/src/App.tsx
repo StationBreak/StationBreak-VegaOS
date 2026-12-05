@@ -286,7 +286,15 @@ export const App = () => {
   const [rememberedAddress, setRememberedAddress] = useState<string | null>(
     null,
   );
-  const [signInNotice, setSignInNotice] = useState<string | null>(null);
+  const [signInNotice, setNotice] = useState<string | null>(null);
+  // Which event owns the sign-in notice: moved by every change of it (`showNotice`) and by every server sign-out (`leave`), so a late answer of
+  // an older sign-out never lands on a notice, a screen or a server that came after it.
+  const noticeId = useRef(0);
+  const showNotice = useCallback((text: string | null) => {
+    noticeId.current++;
+    setNotice(text);
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     // Undoes a `close` from a cleanup that was followed by a mount with this same service (Fast Refresh, StrictMode).
@@ -325,8 +333,7 @@ export const App = () => {
           setScreen({ kind: "unavailable", error: result.error });
           return;
         }
-        if (result.kind === "refused")
-          setSignInNotice(refusalText(result.error));
+        if (result.kind === "refused") showNotice(refusalText(result.error));
         setScreen({ kind: "signin" });
       })
       .catch(() => {
@@ -466,7 +473,7 @@ export const App = () => {
       watchSessions(holder, service, {
         wanted: () => mounted.current,
         onSession: (session) => {
-          setSignInNotice(null);
+          showNotice(null);
           // The sign-in just stored the address; the field shows it after a sign-out.
           service.storedAddress().then(
             (stored) => {
@@ -482,6 +489,7 @@ export const App = () => {
           if (!mounted.current) return;
           // Stops a running load: it asks `current()` before its next request.
           loadId.current++;
+          screenNow.current = { kind: "signin" };
           setScreen({ kind: "signin" });
         },
       }),
@@ -501,14 +509,19 @@ export const App = () => {
     if (leavingSignsOut(kind)) {
       // The sign-out's answer: when the server could not be told (or a leftover could not be read), the sign-in screen says so, as the Fire's
       // sign-out question does (`settings_signed_out_not_revoked`). Only while no session is held again and the App is still here.
+      // Its answer counts only if nothing changed the notice or began another sign-out since (`noticeId`) and the sign-in screen is still the
+      // screen: a late answer must not name a server, or show over a screen, that came after it.
+      const mine = ++noticeId.current;
       service.signOut().then(
         (result) => {
           if (
             result === "incomplete" &&
             mounted.current &&
+            noticeId.current === mine &&
+            screenNow.current.kind === "signin" &&
             holder.current() === null
           ) {
-            setSignInNotice(SIGN_OUT_NOT_TOLD);
+            setNotice(SIGN_OUT_NOT_TOLD);
           }
         },
         () => undefined,
@@ -517,6 +530,8 @@ export const App = () => {
     // After a sign-out the holder's own notice does this; with no session left to clear (an expired token already
     // signed out, demo data) nothing else would.
     loadId.current++;
+    // The ref is set now, not at the next render: the sign-out's answer may come before it.
+    screenNow.current = { kind: "signin" };
     setScreen({ kind: "signin" });
   };
 
@@ -547,7 +562,7 @@ export const App = () => {
                 (stored) => {
                   if (!mounted.current) return;
                   setRememberedAddress(stored);
-                  setSignInNotice(null);
+                  showNotice(null);
                   setScreen({ kind: "signin" });
                 },
                 () => undefined,
@@ -569,7 +584,7 @@ export const App = () => {
         initialAddress={rememberedAddress}
         notice={signInNotice}
         onDemo={() => {
-          setSignInNotice(null);
+          showNotice(null);
           // A sign-in still in flight is revoked when it answers.
           service.abandonAttempts();
           trace("demo:start", undefined, LIBRARY_SIZE);
@@ -597,7 +612,7 @@ export const App = () => {
         onFinished={(ids) => load(serverSourceFor(held, ids), held)}
         onSessionLost={(error) => {
           // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
-          setSignInNotice(refusalText(error));
+          showNotice(refusalText(error));
           service.signOut();
           setScreen({ kind: "signin" });
         }}

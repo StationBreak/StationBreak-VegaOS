@@ -185,4 +185,19 @@ describe("SignOutQuestion", () => {
     press("select");
     expect(onStay).toHaveBeenCalledTimes(1);
   });
+
+  it("collapses whitespace in the server's name and shows at most two lines, ellipsized (it is untrusted text)", () => {
+    const { tree } = mount(
+      { t: 0 },
+      jest.fn(),
+      undefined,
+      "  My\n\n  Home\t Server  ",
+    );
+    expect(shown(tree)).toContain("Signed in to My Home Server");
+    const line = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .find((n) => String(n.children.join("")).startsWith("Signed in to"));
+    expect(line?.props.numberOfLines).toBe(2);
+    expect(line?.props.ellipsizeMode).toBe("tail");
+  });
 });
