@@ -77,6 +77,16 @@ class SpyKv implements KeyValueStore {
   }
 }
 
+/** Whether `value` holds the sign-in password, plain, as base64 of its UTF-8, or as base64 text that decodes to it. */
+function holdsPassword(value: string): boolean {
+  return (
+    value.includes(SYNTHETIC_PASSWORD) ||
+    value.includes(b64(utf8Bytes(SYNTHETIC_PASSWORD))) ||
+    (/^[A-Za-z0-9+/=]+$/.test(value) &&
+      utf8Text(unb64(value)).includes(SYNTHETIC_PASSWORD))
+  );
+}
+
 function holdsToken(value: string): boolean {
   return (
     value.includes(SYNTHETIC_TOKEN) ||
@@ -100,6 +110,13 @@ describe("no plaintext storage", () => {
       Object.defineProperty(g, n, { value: webStorage, configurable: true });
     }
     const kv = new SpyKv();
+    // Every line the app prints while it runs (debug traces are on under Jest): none may carry the password.
+    const printed: string[] = [];
+    const consoleSpies = (["log", "info", "warn", "error"] as const).map((m) =>
+      jest.spyOn(console, m).mockImplementation((...args: unknown[]) => {
+        printed.push(args.map(String).join(" "));
+      }),
+    );
     try {
       const { service, media, holder } = createAppServices({
         kv,
@@ -132,6 +149,7 @@ describe("no plaintext storage", () => {
       expect(holder.current()).toBeNull();
       expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(false);
     } finally {
+      consoleSpies.forEach((spy) => spy.mockRestore());
       names.forEach((n, i) => {
         const d = before[i];
         if (d === undefined) delete (g as Record<string, unknown>)[n];
@@ -148,7 +166,13 @@ describe("no plaintext storage", () => {
     );
     for (const [key, value] of kv.writes) {
       expect({ key, token: holdsToken(value) }).toEqual({ key, token: false });
+      // Only the token is sealed (never the password): no write holds it in any form either (docs/design/secret-store.md, #262).
+      expect({ key, password: holdsPassword(value) }).toEqual({
+        key,
+        password: false,
+      });
     }
+    expect(printed.some((line) => holdsPassword(line))).toBe(false);
     for (const spy of [
       webStorage.getItem,
       webStorage.setItem,

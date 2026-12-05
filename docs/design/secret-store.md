@@ -632,6 +632,36 @@ A record that parses but cannot be opened (the store's load fails and the reposi
 but nothing could revoke its token, so `SessionRepository.clear()` reports `cleared: false` (incomplete) that once; the next
 sign-out finds the store empty and is complete. A clear that can revoke the session it knows is complete.
 
+## Decision: token only, AES-256-GCM, a fresh 12-byte IV per write, app-private /data (#262, Phil)
+
+Phil's decision on how the session is stored: **store only the Jellyfin access token, never the password; encrypt it with AES-GCM through
+`@amazon-devices/keplercrypto` under a fresh 12-byte IV for every write; persist it to the app-private `/data` folder through
+`@amazon-devices/kepler-file-system`; the key lives in `/data` too, because the private keystore returns `NotSupportedError` on the stick
+(Amazon community thread 29745).** This is the crypto-file backend of §4b, which is what the stick uses; nothing in the code changed for this
+note, which records the decision and what pins it. It does not touch the numbered decisions above (sign-out, leftovers, which keystore state uses
+which store, the orphan path) or the architecture follow-ups.
+
+Where each point is true (main at the time of writing) and the test that pins it:
+
+| Point | Code | Pinned by |
+| --- | --- | --- |
+| Token only, no password persisted | `encodeStoredSession` (`packages/core/src/model/storedSessionCodec.ts`) seals `{version, userId, token, serverId, address}`; the password is a byte array zero-filled after the sign-in call (`SessionService.signIn`) | `storedSessionCodec.test.ts` (the exact key set); `revealScan.test.ts` (who may read a token); `tokenOnlyStorage.test.ts` (no file, device-store write or printed line holds the password in any form; the opened record has exactly those five keys and no password); `noStorage.test.ts` (the same for the native keystore path) |
+| AES-GCM | `keplerCryptoPorts.ts`: AES-256, GCM context, tag length 128 bits, the key name as additional data | `keplerCryptoPorts.test.ts` ("seals with AES-256 GCM ...") |
+| A fresh 12-byte IV per write | `CryptoFileSessionStore.seal`: `randomBytes(IV_LENGTH)` (12) from `Crypto.getRandom` only, `firstUse` refuses a nonce this process has used; the port refuses any other length; every save also makes a fresh key | `cryptoFileStore.test.ts` (distinct nonces and keys per save; a repeating source seals nothing; no `Math.random`); `tokenOnlyStorage.test.ts` (three sign-ins through the app wiring: three 12-byte IVs and three keys, all distinct) |
+| `/data` through kepler-file-system, the key beside the blob | `platform/filePort.ts` (`DATA_DIR = "/data"`), the record file `{v, n, k, b}` per slot in `cryptoFileStore.ts` | `cryptoFileStore.test.ts` (record keys, 32-byte key); `tokenOnlyStorage.test.ts` (the record is under `/data` and opens with the key in the same record) |
+
+The honest limit stays what §4b says: the key beside the blob is obfuscation against a casual read of the file, not a hardware-backed store.
+
+Debug-build fact, for completeness: a DEBUG build can carry a sign-in preset (`app/src/signin/debugPreset.local.ts`, git-ignored, filled by
+`app/scripts/debug-preset.js` for the throwaway test server only; `docs/debug-signin.md`), and that file holds a throwaway account's password in
+cleartext inside a debug bundle. A release build never requires it (`releaseBundle.test.ts`) and `prebuild:release` empties it. It is a build
+artefact, not something the app stores at run time.
+
+**Open question for Phil.** "Token only" can mean two things. If it means *no password* (never stored, never logged, never in the blob), it is
+met and pinned above. If it means *literally nothing but the token*, it is not met: the sealed JSON also holds `userId`, `serverId` and `address`,
+which are not secrets but which a restore needs (the server it talks to, and whose session it is). Reading it as "no password" is what the code
+and these tests assume; if the stricter reading is wanted, the restore would need another source for the address and the ids, which is a behaviour change and a separate decision.
+
 ## Persistent login: launch routing (checklist 2)
 
 A launch asks `SessionService.restore()`, which answers (the Fire app's `LaunchRouter`, `RestoreOutcome`):
