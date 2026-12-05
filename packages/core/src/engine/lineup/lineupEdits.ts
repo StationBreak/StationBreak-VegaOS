@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import type { ChannelId } from "../../model/channelId";
+import { isAdultMarked, withAdultMark } from "../../rules/adultMark";
 import { orderingMode, type ChannelRules } from "../../rules/types";
 import { valueEquals } from "../valueEquals";
 import { ChannelFloors } from "./channelFloors";
@@ -616,7 +617,12 @@ function replaceCustom(
   if (channel.source.kind !== "custom") return refused({ kind: "notCustom" });
   requireYoungOrNone(edit.band);
   const stored: ChannelSourceCustom = channel.source;
-  const rules = copyRules(edit.rules, { seed: stored.rules.seed });
+  // The stored seed stays, and so does the adult mark of a copy of After Hours (#984): a rewrite cannot unmark it. Stricter than
+  // the reference, which carries over the seed only and so lets a rewrite drop the mark.
+  const rules = withAdultMark(
+    copyRules(edit.rules, { seed: stored.rules.seed }),
+    isAdultMarked(stored.rules) || isAdultMarked(edit.rules),
+  );
   const changed = copyChannel(keptByViewer(channel), {
     source: customSource(rules),
   });

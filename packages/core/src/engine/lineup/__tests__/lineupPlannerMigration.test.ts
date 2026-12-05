@@ -59,6 +59,8 @@ import type { Recipe, StarterCatalogView } from "../recipe";
 import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
 import { POOL_KIDS_ONLY } from "../../poolPolicy";
+import { Ceilings } from "../channelDays";
+import { withinLimit } from "../recipe";
 import type { Theme } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
 
@@ -1164,6 +1166,29 @@ describe("a retired starter the viewer never touched", () => {
           (c) => c.id.value !== r.id.value && channelNumber(c) === n,
         ),
       ).toBe(false);
+    }
+  });
+
+  // Not in Fire's test: the leave path does not touch the kid hold. A retired kid-key starter that becomes a leaving custom channel
+  // is still a kid channel by its key, kids-only, and capped at PG (#1044, #1052).
+  it("a retired kid starter that leaves is still kids-only and PG by its key", () => {
+    const next = swap(retiredBefore(), realLibrary(), StarterCatalog);
+    const kidKeys = [...StarterCatalog.retiredKeys].filter((k) =>
+      StarterCatalog.EVER_KID_SAFE_KEYS.has(k),
+    );
+    expect(kidKeys.length).toBeGreaterThan(0);
+    for (const key of kidKeys) {
+      const now = channelOf(next, key);
+      expect({ key, leaves: now.leavesAtMs, kind: now.source.kind }).toEqual({
+        key,
+        leaves: boundary,
+        kind: "custom",
+      });
+      expect({ key, kid: isKidChannel(now) }).toEqual({ key, kid: true });
+      expect(basePolicyOf(now)).toEqual(POOL_KIDS_ONLY);
+      expect(withinLimit(new Ceilings(StarterCatalog).of(now), "PG")).toBe(
+        true,
+      );
     }
   });
 

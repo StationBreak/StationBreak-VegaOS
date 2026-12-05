@@ -218,6 +218,16 @@ describe("After Hours and the explicitOnly policy", () => {
     expect(basePolicyOf(afterHoursAt(99))).toEqual(POOL_GROWN_UP);
   });
 
+  // The kid check comes first: a stored After Hours in the Kids band is a kid channel by number, so it is kids-only, never explicit.
+  it("an After Hours starter numbered in the Kids band is kids-only", () => {
+    for (const n of [1, 20, 33]) {
+      expect({ n, got: basePolicyOf(afterHoursAt(n)) }).toEqual({
+        n,
+        got: POOL_KIDS_ONLY,
+      });
+    }
+  });
+
   // Not in Fire's test: edited or not it is the same; a custom copy, marked or not, is custom, never explicitOnly; the kid
   // and other starters are unchanged; the lineup-aware policy gives the same answer.
   it("only the After Hours starter is explicitOnly: a custom copy, a kid channel and any other starter are not", () => {
