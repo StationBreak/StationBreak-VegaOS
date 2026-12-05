@@ -68,6 +68,10 @@ describe("the debug probe and the release bundle", () => {
       // The guide's debug trigger for the next day (the colour key, Guide.tsx): in the debug bundle, folded away in release.
       expect(dev).toMatch(FORCED_TRACE);
       expect(release).not.toMatch(FORCED_TRACE);
+      // The debug sign-in preset (a git-ignored file that can hold a throwaway password): required only under the literal __DEV__, so the
+      // release bundle does not name it (docs/design/secret-store.md, #262; signin/debugPreset.test.ts pins the source side).
+      expect(dev).toContain("exports.DEBUG_PRESET_RAW");
+      expect(release).not.toContain("exports.DEBUG_PRESET_RAW");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
