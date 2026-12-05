@@ -5,7 +5,12 @@ import type {
   RuleSnapshot,
 } from "../../model/types";
 import type { ChannelRules } from "../../rules/types";
-import { applyCatalogRenumbering } from "./catalogRenumbering";
+import {
+  applyCatalogRenumbering,
+  pendingRenumbering,
+} from "./catalogRenumbering";
+import { FloorMigration } from "./floorMigration";
+import { MovedNotice, type MovedNoticeEntry } from "./movedNotice";
 import {
   createLineup,
   copyLineupChannel,
@@ -55,6 +60,10 @@ export interface PlanOptions {
   readonly kept?: readonly LineupChannel[];
   /** The flag of a lineup planned from nothing. Default true. */
   readonly useMyCollections?: boolean;
+  /**
+   * The pending notices of a lineup a reset replaces (#1097): those of the kept channels go on to the new one. Default none.
+   */
+  readonly movedNotices?: readonly MovedNoticeEntry[];
   /** The content generation `snapshot` was read at, for `keptReasons`. */
   readonly snapshotGeneration?: bigint | null;
   /** The memo of the kept starters' shelf reasons. */
@@ -162,6 +171,7 @@ function* planSteps(
         utcOffsetMinutes: standardOffsetMinutes,
         finalised: false,
         channels: [],
+        movedNotices: options.movedNotices ?? [],
       });
     const setting =
       current === null ? createLineup({ ...held, useMyCollections }) : held;
@@ -209,9 +219,16 @@ function* firstChoice(
   p: Planning,
   userId: CanonicalId,
   withoutCollections: boolean,
-  kept: readonly LineupChannel[],
+  stored: readonly LineupChannel[],
   setting: Lineup,
 ): Steps<Lineup> {
+  // The viewer's own channels kept across a reset come in line with the band floors too (#1097).
+  const migrated = FloorMigration.apply(
+    stored,
+    p.catalog,
+    MovedNotice.dayOf(p.nowMs),
+  );
+  const kept = migrated.channels;
   const unfinalised = createLineup({
     serverId: p.serverId,
     userId,
@@ -221,6 +238,11 @@ function* firstChoice(
     channels: ordered(kept),
     useMyCollections: setting.useMyCollections,
     curationBasis: setting.curationBasis,
+    movedNotices: MovedNotice.live(
+      [...setting.movedNotices, ...migrated.notices],
+      new Set(kept.map((c) => c.id.value)),
+      MovedNotice.dayOf(p.nowMs),
+    ),
   });
   // A snapshot with no items is a library not synced yet, not an empty one (#306): nothing is chosen from it.
   const ready =
@@ -314,15 +336,24 @@ function refresh(
     p,
     newer,
   );
-  // The numbers of a newer catalog first (catalog 8, 12, 13), so everything below sees a lineup on the new numbers (#222). It
-  // never changes a channel's id (`keepers` above are ids of `current.channels`, so they still name the same channels).
-  const numbered = newer
+  // The numbers of a newer catalog first (catalog 8, 12, 13), so everything below sees a lineup on the new numbers (#222); then
+  // channels below their band's floor move up, once (#1097). Neither changes a channel's id (`keepers` above are ids of
+  // `current.channels`, so they still name the same channels).
+  const renumbered = newer
     ? applyCatalogRenumbering(
         current.channels,
         lineup.catalogVersion,
         p.catalog,
       )
     : current.channels;
+  const today = MovedNotice.dayOf(p.nowMs);
+  // A newer catalog that still waits renumbers later: those channels keep their numbers until it does (#1115).
+  const waiting =
+    p.catalog.version > lineup.catalogVersion && !newer
+      ? pendingRenumbering(current.channels, lineup.catalogVersion, p.catalog)
+      : new Set<string>();
+  const floored = FloorMigration.apply(renumbered, p.catalog, today, waiting);
+  const numbered = floored.channels;
   const refreshedChannels = numbered.map((c) =>
     refreshedChannel(backToBack(c), p, newer, keepers.has(c.id.value)),
   );
@@ -342,6 +373,14 @@ function refresh(
     ...current,
     catalogVersion: newer ? p.catalog.version : current.catalogVersion,
     channels: ordered(planned),
+    movedNotices: [
+      ...MovedNotice.live(
+        current.movedNotices,
+        new Set(planned.map((c) => c.id.value)),
+        today,
+      ),
+      ...floored.notices,
+    ],
   });
   // A change of the curated on-set starts at the boundary: the days before it keep the old one (D1).
   return withBasisFor(current, next, p.nowMs, p.boundaryMs, p.recipeKeys);

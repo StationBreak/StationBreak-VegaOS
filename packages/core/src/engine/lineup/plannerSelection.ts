@@ -4,6 +4,7 @@ import { writeVersion, type ChannelRules } from "../../rules/types";
 import { schedulerSettingsFromRules } from "../schedulerSettingsFromRules";
 import type { PoolPolicy } from "../poolPolicy";
 import { valueEquals } from "../valueEquals";
+import { ChannelCeilings } from "./channelCeilings";
 import { Curation } from "./curation/curation";
 import {
   createCurationChannel,
@@ -230,17 +231,16 @@ function* firstChoiceSteps(
     const number = numbers.get(id.value) ?? null;
     if (recipe.optIn || number === null) continue;
     const policy = policyOfRecipe(recipe);
+    // The pool is scored under the ceiling the day build airs it under (a band cap on a moved starter, #1088).
+    const own = mustGet(rules, recipe.key);
+    const channel = p.starterChannel(recipe, number, "on", own);
+    const ruled = {
+      ...own,
+      maxRating: ChannelCeilings.of(channel, p.catalog),
+    };
     // Ties order by the recipe's number, as in the day build.
     candidates.push(
-      curationChannel(
-        p,
-        id,
-        recipe.number,
-        recipe,
-        policy,
-        mustGet(rules, recipe.key),
-        p.household,
-      ),
+      curationChannel(p, id, recipe.number, recipe, policy, ruled, p.household),
     );
     yield "pool";
   }
@@ -547,9 +547,11 @@ function reasonInputOf(
   const recipe = recipeOfStarter(p, channel);
   const own = channel.state === "on" || source.edited;
   const rules = own ? source.rules : reResolved(p, recipe, source);
+  // Scored under the ceiling the day build airs it under: the recipe's, or a band cap on a moved starter (#1088).
+  const ruled = { ...rules, maxRating: ChannelCeilings.of(channel, p.catalog) };
   return {
     id: channel.id,
-    rules,
+    rules: ruled,
     policy: policyOfChannel(channel, lineup),
     household: household || source.edited,
   };
@@ -588,6 +590,7 @@ function leftOut(
 }
 
 export const PlannerSelection = {
+  curationOf,
   modeOf,
   firstChoiceSteps,
   refreshed,

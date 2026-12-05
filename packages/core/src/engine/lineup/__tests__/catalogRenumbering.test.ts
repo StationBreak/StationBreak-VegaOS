@@ -600,7 +600,7 @@ describe("CatalogRenumbering through the planner", () => {
   });
 
   it("the same planning of a lineup already on the catalog renumbers nothing", () => {
-    const channels = [starter("tots", 10), custom("old-kids", 50)];
+    const channels = [starter("tots", 10), custom("old-kids", 650)];
     const v8 = lineupAt(8, channels);
     const planned = planOf(
       v8,
@@ -609,7 +609,24 @@ describe("CatalogRenumbering through the planner", () => {
     );
     expect(
       channelNumber(byId([...planned.channels], channelId("custom:old-kids"))),
-    ).toBe(50);
+    ).toBe(650);
+  });
+
+  // A custom channel with no ceiling at 50 is below its floor (Adult, 100) and the band-floor migration moves it up (#1097), on
+  // any plan: that is the floors, not the renumbering (which is the same planning with nothing to move). It was left at 50 before
+  // the migration was ported.
+  it("a custom channel below its band floor is moved up by the floors on the same planning, not by the renumbering", () => {
+    const planned = planOf(
+      lineupAt(8, [starter("tots", 10), custom("low", 50)]),
+      libraryOf(new Map([["tots", 30]])),
+      testCatalog(plain, { version: 8 }),
+    );
+    expect(
+      channelNumber(byId([...planned.channels], channelId("custom:low"))),
+    ).toBe(600);
+    expect(planned.movedNotices.map((n) => [n.id.value, n.from, n.to])).toEqual(
+      [["custom:low", 50, 600]],
+    );
   });
 });
 

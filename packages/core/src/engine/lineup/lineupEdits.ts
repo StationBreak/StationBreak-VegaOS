@@ -2,6 +2,7 @@
 import type { ChannelId } from "../../model/channelId";
 import { orderingMode, type ChannelRules } from "../../rules/types";
 import { valueEquals } from "../valueEquals";
+import { FreeNumbers, MAX_NUMBER } from "./freeNumbers";
 import { isKidChannel } from "./kidStatus";
 import {
   canHoldAddedMark,
@@ -228,7 +229,6 @@ export type EditOutcome =
   | { readonly kind: "refused"; readonly refusal: EditRefusal };
 
 const MIN_NUMBER = 1;
-const MAX_NUMBER = 999;
 
 function refused(refusal: EditRefusal): EditOutcome {
   return { kind: "refused", refusal };
@@ -466,15 +466,14 @@ function freeCustomNumbers(
   kids: boolean,
   catalog: StarterCatalogView = StarterCatalog,
 ): number[] {
-  const used = new Set<number>();
-  for (const c of lineup.channels) {
-    if (c.defaultNumber !== null) used.add(c.defaultNumber);
-    if (c.numberOverride !== null) used.add(c.numberOverride);
-  }
   const range = kids ? BAND_NUMBERS.kids : LineupDefaults.CUSTOM_NUMBERS;
-  return [...numbersOf(range)].filter(
-    (n) => !used.has(n) && !catalog.retiredNumbers.has(n),
-  );
+  return [
+    ...FreeNumbers.free(
+      numbersOf(range),
+      FreeNumbers.usedBy(lineup.channels),
+      catalog,
+    ),
+  ];
 }
 
 function addCustom(
@@ -821,59 +820,6 @@ function isOptIn(channel: LineupChannel, catalog: StarterCatalogView): boolean {
     source.kind === "starter" &&
     catalog.recipes.some((r) => r.key === source.recipeKey && r.optIn)
   );
-}
-
-// Finding the number a channel takes when it has none.
-const FreeNumbers = {
-  // Where a grown-up channel looks for a number once its own band is full.
-  ANY_GROWN_UP: {
-    first: BAND_NUMBERS.general.first,
-    last: MAX_NUMBER,
-  } as IntRange,
-
-  // The lowest number free in the channel's own band, then (for a grown-up channel) anywhere from 100; free means no
-  // channel has it as a default or an override and the catalog has not retired it.
-  lowest(
-    channels: readonly LineupChannel[],
-    channel: LineupChannel,
-    isKid: boolean,
-    catalog: StarterCatalogView,
-  ): number | null {
-    const used = new Set<number>(catalog.retiredNumbers);
-    for (const c of channels) {
-      if (c.defaultNumber !== null) used.add(c.defaultNumber);
-      if (c.numberOverride !== null) used.add(c.numberOverride);
-    }
-    const own = bandRangeOf(channel, catalog);
-    const ranges: IntRange[] = isKid
-      ? [BAND_NUMBERS.kids]
-      : [...(own === null ? [] : [own]), FreeNumbers.ANY_GROWN_UP];
-    for (const range of ranges) {
-      for (const n of numbersOf(range)) {
-        if (!used.has(n)) return n;
-      }
-    }
-    return null;
-  },
-} as const;
-
-function bandRangeOf(
-  channel: LineupChannel,
-  catalog: StarterCatalogView,
-): IntRange | null {
-  const source = channel.source;
-  switch (source.kind) {
-    case "starter": {
-      const recipe = catalog.recipes.find((r) => r.key === source.recipeKey);
-      return recipe === undefined ? null : BAND_NUMBERS[recipe.band];
-    }
-    case "leftovers":
-      return BAND_NUMBERS.general;
-    case "custom":
-      return LineupDefaults.CUSTOM_NUMBERS;
-    case "unusable":
-      return null;
-  }
 }
 
 export const LineupEdits = {

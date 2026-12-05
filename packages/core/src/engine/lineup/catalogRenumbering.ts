@@ -64,21 +64,53 @@ export function applyCatalogRenumbering(
   fromVersion: number,
   catalog: StarterCatalogView,
 ): readonly LineupChannel[] {
-  // Only the moves to catalog 8, 12 and 13 renumber. A stored default can differ from the catalog's for another reason (a
-  // number a viewer's channel held when it was chosen), and that stays.
+  const moving = movingAt(channels, fromVersion, catalog);
+  const oldKids = atTheMove(fromVersion, catalog)
+    ? oldKidCustoms(channels)
+    : [];
+  return moving.length === 0 && oldKids.length === 0
+    ? channels
+    : renumbered(channels, catalog, moving, oldKids);
+}
+
+/**
+ * The IDs (texts) of the starter and leftovers channels `applyCatalogRenumbering` would renumber for `catalog` from
+ * `fromVersion` (#1115): the ones a refresh that waits for the catalog (for a full collection pass) leaves on their old
+ * numbers. The floor work (`FloorMigration`) leaves them alone until then, so a number it picks cannot outlast the catalog's.
+ */
+export function pendingRenumbering(
+  channels: readonly LineupChannel[],
+  fromVersion: number,
+  catalog: StarterCatalogView,
+): Set<string> {
+  return new Set(
+    movingAt(channels, fromVersion, catalog).map(([c]) => c.id.value),
+  );
+}
+
+// Only the moves to catalog 8, 12 and 13 renumber. A stored default can differ from the catalog's for another reason (a number
+// a viewer's channel held when it was chosen), and that stays.
+function atTheMove(fromVersion: number, catalog: StarterCatalogView): boolean {
   const first = StarterCatalog.YOUNG_BANDS_VERSION;
-  const atTheMove = fromVersion < first && catalog.version >= first;
+  return fromVersion < first && catalog.version >= first;
+}
+
+function movingAt(
+  channels: readonly LineupChannel[],
+  fromVersion: number,
+  catalog: StarterCatalogView,
+): readonly Moving[] {
   // Catalog 12 moves the two holiday channels into the seasonal band: only the seasonal recipes move then.
   const seasonal = StarterCatalog.SEASONAL_VERSION;
   const atSeasonal = fromVersion < seasonal && catalog.version >= seasonal;
   // Catalog 13 moves Oddly Funny from Premium to General.
   const oddly = StarterCatalog.ODDLY_FUNNY_VERSION;
   const atOddlyFunny = fromVersion < oddly && catalog.version >= oddly;
-  let moving: readonly Moving[] = [];
-  if (atTheMove) {
-    moving = movingChannels(channels, catalog, true, () => true);
-  } else if (atSeasonal || atOddlyFunny) {
-    moving = movingChannels(
+  if (atTheMove(fromVersion, catalog)) {
+    return movingChannels(channels, catalog, true, () => true);
+  }
+  if (atSeasonal || atOddlyFunny) {
+    return movingChannels(
       channels,
       catalog,
       false,
@@ -87,10 +119,7 @@ export function applyCatalogRenumbering(
         (atOddlyFunny && recipe.key === StarterCatalog.ODDLY_FUNNY_KEY),
     );
   }
-  const oldKids = atTheMove ? oldKidCustoms(channels) : [];
-  return moving.length === 0 && oldKids.length === 0
-    ? channels
-    : renumbered(channels, catalog, moving, oldKids);
+  return [];
 }
 
 function renumbered(
