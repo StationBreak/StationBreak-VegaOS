@@ -20,7 +20,8 @@ import { StarterCatalog } from "../starterCatalog";
 // The planner half of BandCapTest is `bandCapPlanner.test.ts`.
 //
 // The port used to hold a viewer's own custom channel numbered 34 to 99 to PG in the day build's `Ceilings` (stricter than the
-// reference) until `FloorMigration` and the `belowBand` refusal were ported; it no longer does, and the reader here is the
+// reference). It now does so only in a lineup stored before catalog 8 (`channelDays.test.ts`, `catalogRenumbering.test.ts`: the
+// old kids customs that wait for the catalog); with the lineup's catalog version not given the reader here is the
 // reference's.
 
 const catalog = testCatalog([recipeOf("alpha", 310)]);
@@ -139,7 +140,7 @@ describe("the band cap of a built-in channel", () => {
   });
 
   // The day build reads the reference's reader: the port's old narrowing of a custom channel at 34 to 99 to PG went with the band
-  // floors (it held until `FloorMigration` and the `belowBand` refusal were ported).
+  // floors, except in a lineup from before catalog 8 (see `channelDays.test.ts`).
   it("the day build's Ceilings is ChannelCeilings, for every kind of channel at every number and stored ceiling", () => {
     const ceilings = new Ceilings(catalog);
     const numbers = [null, 1, 20, 33, 34, 50, 66, 67, 80, 99, 100, 150, 640];

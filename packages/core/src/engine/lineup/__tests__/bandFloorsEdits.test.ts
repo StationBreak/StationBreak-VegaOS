@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { channelId, type ChannelId } from "../../../model/channelId";
-import { withAdultMark } from "../../../rules/adultMark";
+import { AFTER_HOURS_KEY, withAdultMark } from "../../../rules/adultMark";
 import type { ChannelRules } from "../../../rules/types";
 import {
   SERVER,
@@ -367,6 +367,83 @@ describe("band floors on every number path", () => {
     expect(
       numberOf(applied(lineup, setNumberEdit(kidStarter.id, 40)), kidStarter),
     ).toBe(40);
+  });
+});
+
+// Ported from LineupEditsTest.kt (#1078, #1088): the young bands promise their audience by number, so After Hours never moves
+// below 100, by a number, a swap, ClearNumber or ReplaceCustom. `ChannelFloors.needs` reads `isAfterHoursStarter`.
+describe("After Hours never moves below 100", () => {
+  const ah = LineupIds.starter(AFTER_HOURS_KEY);
+  const western = LineupIds.starter("western");
+
+  it("afterHoursCannotMoveBelow100ByANumberOrASwap", () => {
+    const lineup = lineupOf(
+      starter(AFTER_HOURS_KEY, 504),
+      starter("western", 310),
+      custom("low", 60),
+    );
+    for (const number of [40, 60, 80, 99]) {
+      expect({
+        number,
+        got: refusal(lineup, setNumberEdit(ah, number)),
+      }).toEqual({
+        number,
+        got: general,
+      });
+    }
+    // Into the Kids band it is refused as not a kid channel, as any grown-up channel is.
+    expect(refusal(lineup, setNumberEdit(ah, 1))).toEqual({
+      kind: "kidsBandOnly",
+    });
+    expect(
+      channelNumber(
+        applied(lineup, setNumberEdit(ah, 101)).channels.find(
+          (c) => c.id.value === ah.value,
+        ) as LineupChannel,
+      ),
+    ).toBe(101);
+    // The channel at 60 asking for 504 would send After Hours to 60.
+    expect(
+      refusal(lineup, setNumberEdit(channelId("custom:low"), 504, ah)),
+    ).toEqual(general);
+    // A grown-up built-in cannot move into 34 to 99 either (#1097): its floor is its band's.
+    expect(refusal(lineup, setNumberEdit(western, 50))).toEqual(general);
+  });
+
+  // The same guard through ClearNumber and ReplaceCustom, each with a swap (#1088).
+  it("afterHoursCannotBeSwappedBelow100ThroughClearNumberOrReplaceCustom", () => {
+    // Western sits at 60 though its default is 310; After Hours holds 310. Clearing it would give After Hours 60.
+    const cleared = lineupOf(
+      starter("western", 310, 60),
+      starter(AFTER_HOURS_KEY, 504, 310),
+    );
+    expect(refusal(cleared, clearNumberEdit(western, ah))).toEqual(general);
+    // A custom channel at 60 saved at 504, After Hours' number, would send After Hours to 60.
+    const mine = custom("low", 60);
+    const replaced = lineupOf(starter(AFTER_HOURS_KEY, 504), mine);
+    const replace = replaceCustomEdit({
+      id: mine.id,
+      rules: rulesOf(),
+      number: 504,
+      swapWith: ah,
+      band: null,
+    });
+    expect(refusal(replaced, replace)).toEqual(general);
+    // A swap at or above 100 still works.
+    const high = custom("high", 700);
+    const ok = replaceCustomEdit({
+      id: high.id,
+      rules: rulesOf(),
+      number: 504,
+      swapWith: ah,
+      band: null,
+    });
+    expect(
+      numberOf(
+        applied(lineupOf(starter(AFTER_HOURS_KEY, 504), high), ok),
+        starter(AFTER_HOURS_KEY, 504),
+      ),
+    ).toBe(700);
   });
 });
 

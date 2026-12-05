@@ -240,6 +240,23 @@ describe("a custom channel's tier is its number band (#1152)", () => {
     ).toThrow(RangeError);
   });
 
+  // Not in Fire's test: an edit object built by hand (not through the factory) cannot skip the young-band check.
+  it("a hand-built edit with a grown-up band is refused at apply too", () => {
+    const lineup = lineupOf(custom("mine", 40));
+    const bad = { ...add(700, null, null), band: "general" as Band };
+    expect(() => apply(lineup, bad)).toThrow(RangeError);
+    const badReplace = {
+      ...replaceCustomEdit({
+        id: mine,
+        rules: rulesOf("PG"),
+        number: null,
+        band: null,
+      }),
+      band: "drama" as Band,
+    };
+    expect(() => apply(lineup, badReplace)).toThrow(RangeError);
+  });
+
   it("aKidsOrTeensChannelIsNotAKidChannelButTheTotsOneIs", () => {
     const lineup = lineupOf(custom("a", 700));
     expect(

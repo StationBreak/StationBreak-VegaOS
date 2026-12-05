@@ -544,6 +544,8 @@ function addCustom(
   nowMs: bigint,
   catalog: StarterCatalogView,
 ): EditOutcome {
+  // Checked again here, so an edit object built by hand cannot skip the factory's check.
+  requireYoungOrNone(edit.band);
   const number = edit.number ?? firstFreeCustom(lineup, edit.band, catalog);
   if (lineup.channels.some((c) => sameId(c.id, edit.id))) {
     return refused({ kind: "idTaken" });
@@ -612,6 +614,7 @@ function replaceCustom(
   catalog: StarterCatalogView,
 ): EditOutcome {
   if (channel.source.kind !== "custom") return refused({ kind: "notCustom" });
+  requireYoungOrNone(edit.band);
   const stored: ChannelSourceCustom = channel.source;
   const rules = copyRules(edit.rules, { seed: stored.rules.seed });
   const changed = copyChannel(channel, { source: customSource(rules) });
