@@ -1,6 +1,5 @@
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
 import type { ScheduleBlock } from "@stationbreak/core/src/model/schedule";
-import { unusableSource } from "@stationbreak/core/src/engine/lineup/lineup";
 import type { GuideInput, ProgramInfo } from "./guideModel";
 
 // Synthetic fixtures for the guide tests: fake channel days carrying only what the model reads.
@@ -40,18 +39,18 @@ export function dayOf(
   number: number,
   specs: readonly Spec[],
   hidden: ChannelDay["hidden"] = null,
-  // A channel the app cannot read has no mark key; a test that wants another kind passes it.
-  source: {
+  // Absent, the channel has no source (and no mark key); a test that wants one passes it.
+  source?: {
     readonly kind: string;
     readonly recipeKey?: string;
-  } = unusableSource("{}"),
+  },
 ): ChannelDay {
   return {
     channel: {
       id: { idKind: "ChannelId", value: `ch-${number}` },
       defaultNumber: number,
       numberOverride: null,
-      source,
+      ...(source === undefined ? {} : { source }),
     },
     name: `Channel ${number}`,
     hidden,

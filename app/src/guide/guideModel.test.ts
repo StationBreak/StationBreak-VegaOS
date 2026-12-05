@@ -242,4 +242,9 @@ describe("a row's mark key", () => {
     );
     expect(m.rows[0].markKey).toBeNull();
   });
+
+  it("is null, and does not throw, for a channel with no source", () => {
+    const m = buildGuideModel(inputOf([dayOf(7, [[0, 60, "a"]])]));
+    expect(m.rows[0].markKey).toBeNull();
+  });
 });

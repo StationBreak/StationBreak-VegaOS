@@ -70,18 +70,22 @@ export function markFallbackInitialsOf(name: string): string | null {
   return words.length > 1 ? singleWord(words[0]) : null;
 }
 
-/** The tile families: a band per hundred from Kids (1 to 99) to Premium (500 to 599), then 600 and up (the reference's Custom band, named for its place here). */
-export type MarkBand =
-  "kids" | "general" | "drama" | "genre" | "world" | "premium" | "beyond";
-
-const NUMBERED_BANDS: readonly MarkBand[] = [
+/**
+ * The tile families, in number order: a band per hundred from Kids (1 to 99) to Premium (500 to 599), then 600 and up
+ * ("beyond", the reference's Custom band, named for its place here).
+ */
+export const MARK_BANDS = [
   "kids",
   "general",
   "drama",
   "genre",
   "world",
   "premium",
-];
+  "beyond",
+] as const;
+export type MarkBand = (typeof MARK_BANDS)[number];
+
+const NUMBERED_BANDS: readonly MarkBand[] = MARK_BANDS.slice(0, -1);
 const NUMBERS_PER_BAND = 100;
 
 /** The band a channel number falls in. */
@@ -113,7 +117,7 @@ export function assignInitials(
   for (const band of bands.values()) {
     const taken = new Set<string>();
     const ordered = [...band].sort(
-      (a, b) => a.number - b.number || compareCodePoints(a.name, b.name),
+      (a, b) => a.number - b.number || compareCodeUnits(a.name, b.name),
     );
     for (const channel of ordered) {
       let initials = markInitialsOf(channel.name);
@@ -128,7 +132,7 @@ export function assignInitials(
 }
 
 /** Order by code unit, not by locale (Kotlin's String compareTo). */
-function compareCodePoints(a: string, b: string): number {
+function compareCodeUnits(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
 }

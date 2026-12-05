@@ -1,4 +1,9 @@
-import { assignInitials, markBandOf, type MarkChannel } from "./markInitials";
+import {
+  assignInitials,
+  markBandOf,
+  MARK_BANDS,
+  type MarkChannel,
+} from "./markInitials";
 
 // Ported from the reference's feature/guide MarkInitialsTest.kt, same names and expected values. The Kotlin `shuffled`
 // with a seeded java.util.Random has no counterpart here; the roster is shuffled by a fixed reversal and rotation
@@ -207,5 +212,6 @@ describe("markBandOf", () => {
     expect(markBandOf(599)).toBe("premium");
     expect(markBandOf(600)).toBe("beyond");
     expect(markBandOf(1000)).toBe("beyond");
+    expect(MARK_BANDS).toHaveLength(7);
   });
 });
