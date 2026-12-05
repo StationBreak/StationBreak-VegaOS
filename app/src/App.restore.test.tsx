@@ -143,7 +143,9 @@ const mockLive: {
   props: {
     onSignOut?: () => void;
     onLibraries?: () => void;
+    onUpdate?: () => void;
     onChannels?: () => void;
+    run?: { nowMs: bigint; channels: unknown[] };
   } | null;
 } = { props: null };
 jest.mock("./live", () => ({
@@ -770,6 +772,206 @@ describe("App launch", () => {
         await act(async () => answer(CHOSEN));
         expect(mockLibraries.count).toBe(0);
         act(() => tree.unmount());
+      });
+
+      describe("Update library (the sheet's second Library row)", () => {
+        const update = async () => {
+          await act(async () => {
+            mockLive.props?.onUpdate?.();
+            mockLive.props = null;
+          });
+          await startLoads();
+        };
+        const built = (nowMs: bigint) => ({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: false, listedLibraries: 2 },
+            channels: [{ number: 7 }],
+            source: "server",
+            nowMs,
+          },
+        });
+
+        it("rebuilds the lineup from the stored choice, writes nothing, and says when it finished", async () => {
+          const tree = await live();
+          expect(mockLive.props?.onUpdate).toBeDefined();
+          await update();
+          expect(mockLoads).toHaveLength(2);
+          expect(mockLoads[1].chosen).toBe(CHOSEN);
+          await act(async () => {
+            mockLoads[1].settle(built(BigInt(Date.UTC(2026, 11, 5, 20, 42))));
+          });
+          // The new lineup replaced the old one (which had no channels), not the old run back.
+          expect(mockLive.props?.run?.nowMs).toBe(
+            BigInt(Date.UTC(2026, 11, 5, 20, 42)),
+          );
+          expect(mockLive.props?.run?.channels).toHaveLength(1);
+          expect(texts(tree)).toContainEqual(
+            expect.stringMatching(/^Updated at \d{1,2}:\d\d (AM|PM)$/),
+          );
+          expect(mockSelection.save).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("a second press while the choice is read starts one update", async () => {
+          const tree = await live();
+          await act(async () => {
+            mockLive.props?.onUpdate?.();
+            mockLive.props?.onUpdate?.();
+          });
+          await startLoads();
+          expect(mockLoads).toHaveLength(2);
+          act(() => tree.unmount());
+        });
+
+        it("a failed update keeps the lineup that was playing, with the reason and that nothing changed, and writes nothing", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Timeout", causes: [] },
+            });
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).toContain(
+            "Couldn’t reach the server. Nothing changed.",
+          );
+          expect(mockSelection.save).not.toHaveBeenCalled();
+          expect(mockService.signOut).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("libraries gone from the server say to choose them in Libraries, and keep live TV", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "ok",
+              value: {
+                counts: { selectionEmpty: true, listedLibraries: 2 },
+                channels: [],
+                source: "server",
+                nowMs: 1n,
+              },
+            });
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).toContain(
+            "This TV’s libraries are gone from the server. Choose them in Libraries. Nothing changed.",
+          );
+          act(() => tree.unmount());
+        });
+
+        it("a refused session still signs out", async () => {
+          await live();
+          await update();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "SessionExpired", causes: [] },
+            });
+          });
+          expect(mockService.signOut).toHaveBeenCalledTimes(1);
+        });
+
+        it("a refused session (expired, or another server's) signs out with no failure line", async () => {
+          for (const kind of ["SessionExpired", "ServerMismatch"] as const) {
+            mockService.signOut.mockClear();
+            const tree = await live();
+            await update();
+            await act(async () => {
+              mockLoads[mockLoads.length - 1].settle({
+                kind: "failure",
+                error: { kind, causes: [] },
+              });
+            });
+            expect(mockService.signOut).toHaveBeenCalledTimes(1);
+            expect(texts(tree).join("|")).not.toContain("Nothing changed");
+            act(() => tree.unmount());
+            mockLoads.length = 0;
+            mockHolder.current = new SessionHolder();
+          }
+        });
+
+        it("a build that throws says the server had a problem and keeps live TV", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => {
+            mockLoads[1].settle(Promise.reject(new Error("synthetic")));
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).toContain(
+            "The server had a problem. Nothing changed.",
+          );
+          act(() => tree.unmount());
+        });
+
+        it("a refused sign-in that is not a session error (unauthorized) says it expired, keeps live TV, and does not sign out", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "HttpUnauthorized", causes: [] },
+            });
+          });
+          expect(texts(tree)).toContain("Sign-in expired. Nothing changed.");
+          expect(mockService.signOut).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("nothing stored builds nothing and says no libraries are chosen (not that the read failed)", async () => {
+          const tree = await live();
+          mockSelection.load.mockResolvedValueOnce(null);
+          await update();
+          expect(mockLoads).toHaveLength(1);
+          expect(texts(tree)).toContain(
+            "No libraries chosen. Choose them in Libraries.",
+          );
+          act(() => tree.unmount());
+        });
+
+        it("the finished line, and a failure line, go after 8 s, and with live TV when it is left", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => {
+            mockLoads[1].settle(built(BigInt(Date.UTC(2026, 11, 5, 20, 42))));
+          });
+          const done = expect.stringMatching(/^Updated at /);
+          expect(texts(tree)).toContainEqual(done);
+          await act(async () => {
+            jest.advanceTimersByTime(9000);
+          });
+          expect(texts(tree)).not.toContainEqual(done);
+          await update();
+          await act(async () => {
+            mockLoads[2].settle({
+              kind: "failure",
+              error: { kind: "Timeout", causes: [] },
+            });
+          });
+          const failed = "Couldn’t reach the server. Nothing changed.";
+          expect(texts(tree)).toContain(failed);
+          await act(async () => {
+            mockLive.props?.onChannels?.();
+          });
+          expect(texts(tree)).not.toContain(failed);
+          act(() => tree.unmount());
+        });
+
+        it("a stored choice that cannot be read builds nothing: live TV stays with the line", async () => {
+          const tree = await live();
+          mockStore.present = true;
+          mockSelection.load.mockResolvedValueOnce("unreadable");
+          await update();
+          expect(mockLoads).toHaveLength(1);
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).toContain(
+            "Couldn’t read your saved libraries. Try again.",
+          );
+          act(() => tree.unmount());
+        });
       });
 
       describe("a rebuild after a changed choice that cannot be built", () => {
