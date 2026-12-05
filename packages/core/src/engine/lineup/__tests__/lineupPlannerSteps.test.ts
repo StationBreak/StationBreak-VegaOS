@@ -81,7 +81,9 @@ describe("the planner gives what it gave before it was made steppable", () => {
   it.each(PLANNER_CASES.map((c) => [c.name, c] as const))(
     "%s: sync and paced both equal the frozen fixture",
     async (name, planCase) => {
-      expect(frozenHash(await planCase.run(planSync))).toBe(FROZEN[name]);
+      const synced = await planCase.run(planSync);
+      expect(synced.movedNotices).toEqual([]);
+      expect(frozenHash(synced)).toBe(FROZEN[name]);
       expect(frozenHash(await planCase.run(planPaced()))).toBe(FROZEN[name]);
     },
   );

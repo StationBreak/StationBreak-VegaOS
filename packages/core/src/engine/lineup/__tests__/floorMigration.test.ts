@@ -94,6 +94,25 @@ const byId = (list: readonly LineupChannel[], c: LineupChannel) =>
   list.find((x) => x.id.value === c.id.value) as LineupChannel;
 
 describe("FloorMigration", () => {
+  // Opus review of PR 5a: the band edges, one channel at a time. A channel exactly at its floor stays; one below moves.
+  it("the band edges: at the floor stays, one below moves", () => {
+    const table: readonly (readonly [string, number, string | null, number])[] =
+      [
+        ["teen66", 66, "TV-14", 67],
+        ["adult99", 99, null, 600],
+        ["pg33", 33, "PG", 33],
+        ["none34", 34, null, 600],
+        ["pg34", 34, "PG", 34],
+        ["teen67", 67, "TV-14", 67],
+        ["adult101", 101, null, 101],
+      ];
+    for (const [name, number, ceiling, expected] of table) {
+      const c = custom(name, number, ceiling);
+      const out = FloorMigration.apply([c], catalog, DAY).channels;
+      expect({ name, got: numberOf(out, c) }).toEqual({ name, got: expected });
+    }
+  });
+
   it("aStoredCustomBelowItsFloorMovesUpOnceToTheFirstFreeNumberInItsBand", () => {
     const adult = custom("adult", 50);
     const teenCustom = custom("teen", 40, "TV-14");
@@ -551,14 +570,19 @@ describe("a catalog that still waits", () => {
   });
 
   // Not in Fire's test: with the guard removed the floor work would move the mover (floor 67) from 40 while the catalog waits.
-  it("a waiting channel is the only thing spared: another low channel still moves", () => {
-    const low = custom("low", 50);
+  // Another channel below its floor that the catalog does not move (a built-in the viewer numbered below its band) still moves.
+  it("a waiting channel is the only thing spared: another channel below its floor still moves", () => {
+    const base = installed();
     const before = createLineup({
-      ...installed(),
-      channels: [...installed().channels, low],
+      ...base,
+      channels: base.channels.map((c) =>
+        c.id.value === "starter:alpha"
+          ? copyLineupChannel(c, { numberOverride: 98 })
+          : c,
+      ),
     });
     const waiting = replan(before, false);
-    expect(numberOf(waiting.channels, low)).toBe(600);
+    expect(channelNumber(channelOf(waiting, "alpha"))).toBe(110);
     expect(channelNumber(channelOf(waiting, "mover"))).toBe(40);
   });
 });
