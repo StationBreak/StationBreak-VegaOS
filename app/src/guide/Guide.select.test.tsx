@@ -311,3 +311,17 @@ describe("the grid cell and the channel box say the same words as the panel (the
     expect(shown).not.toContain("OFF THE AIR");
   });
 });
+
+describe("the menu row's items", () => {
+  it("say Channels, Settings and Exit (the Fire's menu; Sign out is in the Settings sheet), and with the switch off Channels, Sign out and Exit", () => {
+    const on = mount();
+    const row = lines(on.tree).join("|");
+    expect(row).toContain("Channels");
+    expect(row).toContain("Settings");
+    expect(row).not.toContain("Sign out");
+    const off = mount({ settingsMenu: false });
+    const rowOff = lines(off.tree).join("|");
+    expect(rowOff).toContain("Sign out");
+    expect(rowOff).not.toContain("Settings");
+  });
+});

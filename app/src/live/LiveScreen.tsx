@@ -49,6 +49,7 @@ import {
   type Typed,
 } from "./digitEntry";
 import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
+import { SettingsSheet } from "./SettingsSheet";
 import { SignOutQuestion } from "./SignOutQuestion";
 import {
   BANNER_MS,
@@ -1505,6 +1506,8 @@ export function LiveScreen(props: LiveScreenProps) {
       String(event.eventType).toLowerCase(),
       event.eventKeyAction,
     );
+    // The Settings sheet, while it is up, takes the presses (the guide is disabled under it, and handleKey leaves the guide's keys alone).
+    if (event.eventKeyAction !== 1) settingsKeys.current?.(event.eventType);
     try {
       handleKey(event);
     } catch (e) {
@@ -1599,7 +1602,7 @@ export function LiveScreen(props: LiveScreenProps) {
         const last = guideKeyAt.current;
         guideKeyAt.current = at;
         const fresh = last === null || at - last > DIGIT_REPEAT_WINDOW_MS;
-        if (fresh && !askSignOut && !signingOut.current) {
+        if (fresh && !askSignOut && !settingsOpen && !signingOut.current) {
           // The open state is read and set here, not from the render: two quick presses before a render open and close it.
           if (guideOpenRef.current) {
             guideOpenRef.current = false;
@@ -1847,9 +1850,16 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // The Fire asks "Sign out?" before it signs out (SignOutDestination): Select on the menu's Sign out only opens the question.
   const [askSignOut, setAskSignOut] = useState(false);
-  // A question left up when the guide goes away is gone with it.
+  // The guide's Settings sheet (the menu's Settings; its Account row's Sign out asks the question above, over the sheet).
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The sheet's door for the remote's presses (it sets it while it is up).
+  const settingsKeys = useRef<((eventType: string) => void) | null>(null);
+  // A question or the sheet left up when the guide goes away is gone with it.
   useEffect(() => {
-    if (!guideOpen) setAskSignOut(false);
+    if (!guideOpen) {
+      setAskSignOut(false);
+      setSettingsOpen(false);
+    }
   }, [guideOpen]);
 
   // Whether a sign-out started: false when there is none to run (no handler, or one already running), or the first step
@@ -1893,16 +1903,18 @@ export function LiveScreen(props: LiveScreenProps) {
     return true;
   }, [onSignOut, playback, dropTune]);
 
+  // Sign out asked for, from the menu (`GUIDE_SETTINGS_MENU` off) or the Settings sheet's Account row: the same question either way.
+  const askToSignOut = useCallback(() => {
+    if (onSignOut === undefined || signingOut.current) return;
+    setAskSignOut(true);
+  }, [onSignOut]);
   const onGuideMenu = useCallback(
-    (item: "channels" | "signOut") => {
-      if (item === "signOut") {
-        if (onSignOut === undefined || signingOut.current) return;
-        setAskSignOut(true);
-      } else {
-        onChannels?.();
-      }
+    (item: "channels" | "settings" | "signOut") => {
+      if (item === "signOut") askToSignOut();
+      else if (item === "settings") setSettingsOpen(true);
+      else onChannels?.();
     },
-    [onSignOut, onChannels],
+    [askToSignOut, onChannels],
   );
 
   return (
@@ -2006,8 +2018,16 @@ export function LiveScreen(props: LiveScreenProps) {
             onTune={onGuideTune}
             onClose={onGuideClose}
             onMenu={onGuideMenu}
-            disabled={askSignOut}
+            disabled={askSignOut || settingsOpen}
           />
+          {settingsOpen && (
+            <SettingsSheet
+              onClose={() => setSettingsOpen(false)}
+              onRow={() => askToSignOut()}
+              keys={settingsKeys}
+              covered={askSignOut}
+            />
+          )}
           {askSignOut && (
             <SignOutQuestion
               onStay={() => setAskSignOut(false)}
