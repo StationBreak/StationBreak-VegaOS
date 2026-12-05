@@ -28,7 +28,7 @@ import {
 } from "./blobCodec";
 import { FakeCrypto, FakeFiles } from "./cryptoFileTesting";
 import { KEYSTORE_CONTRACT_VERSION } from "./keystoreContract";
-import { FakeNative, b64, unb64, utf8Bytes, utf8Text } from "./testing";
+import { FakeNative, holdsSecret, unb64, utf8Text } from "./testing";
 
 const KEY = SessionRepository.SESSION_KEY;
 const input = {
@@ -52,12 +52,9 @@ class SpyKv implements KeyValueStore {
   }
 }
 
-/** The password in any form a store might hold it: plain, base64 of its UTF-8, or base64 text that decodes to it. */
+/** The password in any spelling a store might hold it (`holdsSecret`: plain, decimal bytes, hex, base64 at every alignment). */
 const holdsPassword = (value: string): boolean =>
-  value.includes(SYNTHETIC_PASSWORD) ||
-  value.includes(b64(utf8Bytes(SYNTHETIC_PASSWORD))) ||
-  (/^[A-Za-z0-9+/=]+$/.test(value) &&
-    utf8Text(unb64(value)).includes(SYNTHETIC_PASSWORD));
+  holdsSecret(value, SYNTHETIC_PASSWORD);
 
 const unavailable = (): FakeNative => {
   const native = new FakeNative();
@@ -89,7 +86,9 @@ describe("token only, AES-GCM, a fresh IV per write, /data with the key beside t
     const crypto = new FakeCrypto();
     const kv = new SpyKv();
     const printed: string[] = [];
-    const spies = (["log", "info", "warn", "error"] as const).map((m) =>
+    const spies = (
+      ["log", "info", "warn", "error", "debug", "trace"] as const
+    ).map((m) =>
       jest.spyOn(console, m).mockImplementation((...args: unknown[]) => {
         printed.push(args.map(String).join(" "));
       }),
@@ -110,6 +109,8 @@ describe("token only, AES-GCM, a fresh IV per write, /data with the key beside t
     };
   };
 
+  // This one looks at what is WRITTEN and PRINTED. The files hold sealed bytes, so it cannot see inside the blob: the next test opens it and
+  // carries the proof that the sealed record itself is the token and its session fields only.
   it("a sign-in puts the password in no file, no write of the device store and no line the app prints", async () => {
     const { files, kv, printed, services, done } = rig();
     try {
@@ -161,7 +162,7 @@ describe("token only, AES-GCM, a fresh IV per write, /data with the key beside t
     }
   });
 
-  it("every write has a 12-byte IV of its own and a key of its own: three sign-ins, three IVs and keys", async () => {
+  it("every write has a 12-byte IV of its own and a key of its own: three sign-ins with a sign-out between, three IVs and keys", async () => {
     const { files, crypto, services, done } = rig();
     try {
       const ivs = new Set<string>();
@@ -180,13 +181,45 @@ describe("token only, AES-GCM, a fresh IV per write, /data with the key beside t
       }
       expect(ivs.size).toBe(3);
       expect(keys.size).toBe(3);
-      // The IVs the random source handed out are exactly those sealed with (none reused, none invented).
+      // What was sealed with is exactly what the random source and the key generator handed out (none invented, none reused).
       expect(new Set(crypto.nonces).size).toBe(crypto.nonces.length);
       expect(
         crypto.nonces.every((n) => bytesFromBase64(n)?.length === 12),
       ).toBe(true);
+      for (const iv of ivs) expect(crypto.nonces).toContain(iv);
+      for (const key of keys) expect(crypto.keys).toContain(key);
     } finally {
       done();
     }
+  });
+
+  it("a second save with NO sign-out between (another launch signing in over the stored record) writes the other slot with a new IV and key and removes the old slot", async () => {
+    const files = new FakeFiles();
+    const crypto = new FakeCrypto();
+    const launch = () =>
+      createAppServices({
+        kv: new SpyKv(),
+        native: unavailable(),
+        cryptoFile: { crypto, files },
+        transport: new FakeJellyfin(),
+      });
+    const first = launch();
+    expect(await first.service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    const [before] = recordsOf(files);
+    expect(files.files.size).toBe(1);
+    // A fresh launch signs in again while the first record is still stored: no sign-out came between the two writes.
+    const second = launch();
+    expect(await second.service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    const after = recordsOf(files);
+    expect(after).toHaveLength(1);
+    expect(after[0].path).not.toBe(before.path);
+    expect(after[0].iv).toHaveLength(IV_LENGTH);
+    expect(base64FromBytes(after[0].iv)).not.toBe(base64FromBytes(before.iv));
+    expect(base64FromBytes(after[0].key)).not.toBe(base64FromBytes(before.key));
+    expect(files.files.has(before.path)).toBe(false);
+    expect(crypto.nonces).toContain(base64FromBytes(after[0].iv));
+    expect(crypto.keys).toContain(base64FromBytes(after[0].key));
   });
 });

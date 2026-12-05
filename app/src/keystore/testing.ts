@@ -25,10 +25,10 @@ const nodeCrypto = jest.requireActual<{
   createDecipheriv(alg: string, key: Uint8Array, iv: Uint8Array): NodeCipher;
 }>("crypto");
 interface NodeBuffer extends Uint8Array {
-  toString(encoding?: "base64" | "utf8"): string;
+  toString(encoding?: "base64" | "utf8" | "hex"): string;
 }
 declare const Buffer: {
-  from(text: string, encoding: "base64" | "utf8"): NodeBuffer;
+  from(text: string, encoding: "base64" | "utf8" | "hex"): NodeBuffer;
   from(bytes: Uint8Array): NodeBuffer;
   concat(list: Uint8Array[]): NodeBuffer;
 };
@@ -40,6 +40,37 @@ export const utf8Bytes = (text: string): Uint8Array =>
   Buffer.from(text, "utf8");
 export const utf8Text = (bytes: Uint8Array): string =>
   Buffer.from(bytes).toString("utf8");
+
+/**
+ * Whether `value` holds `secret` in any form a store might write it: plain, the decimal byte list ("112,97,..."), hex, base64 of its UTF-8,
+ * or inside a base64 or hex run found in the value (the run decoded at every alignment, so a secret that does not start on a 3-byte
+ * boundary of an encoded blob is found too, and base64url too). Tests only: "no password anywhere" must not mean "not in one spelling".
+ */
+export function holdsSecret(value: string, secret: string): boolean {
+  const bytes = utf8Bytes(secret);
+  const spellings = [
+    secret,
+    b64(bytes),
+    [...bytes].join(","),
+    Buffer.from(bytes).toString("hex"),
+  ];
+  if (spellings.some((form) => value.includes(form))) return true;
+  for (const run of value.match(/[A-Za-z0-9+/_-]{16,}={0,2}/g) ?? []) {
+    const standard = run.replace(/-/g, "+").replace(/_/g, "/");
+    for (let skip = 0; skip < 4; skip++) {
+      const part = standard.slice(skip).replace(/[=]+$/, "");
+      const whole = part.slice(0, part.length - (part.length % 4));
+      if (whole === "") continue;
+      if (utf8Text(unb64(whole)).includes(secret)) return true;
+      const raw = [...unb64(whole)].map((b) => String.fromCharCode(b)).join("");
+      if (raw.includes(secret)) return true;
+    }
+    if (/^[0-9a-fA-F]+$/.test(run) && run.length % 2 === 0) {
+      if (utf8Text(Buffer.from(run, "hex")).includes(secret)) return true;
+    }
+  }
+  return false;
+}
 
 /** A rejection the way the native module makes one: an Error whose message is the code. */
 export const reject = (code: string): Promise<never> =>

@@ -28,10 +28,12 @@ import {
   SYNTHETIC_TOKEN,
   SYNTHETIC_USER,
 } from "./data/testing/fakeJellyfin";
-import { SESSION_STORAGE_KEY } from "./keystore/blobCodec";
+import { SessionRepository } from "@stationbreak/core";
+import { aad, decodeBlob, SESSION_STORAGE_KEY } from "./keystore/blobCodec";
 import {
   b64,
   FakeNative,
+  holdsSecret,
   unb64,
   utf8Bytes,
   utf8Text,
@@ -77,15 +79,9 @@ class SpyKv implements KeyValueStore {
   }
 }
 
-/** Whether `value` holds the sign-in password, plain, as base64 of its UTF-8, or as base64 text that decodes to it. */
-function holdsPassword(value: string): boolean {
-  return (
-    value.includes(SYNTHETIC_PASSWORD) ||
-    value.includes(b64(utf8Bytes(SYNTHETIC_PASSWORD))) ||
-    (/^[A-Za-z0-9+/=]+$/.test(value) &&
-      utf8Text(unb64(value)).includes(SYNTHETIC_PASSWORD))
-  );
-}
+/** Whether `value` holds the sign-in password in any spelling (`holdsSecret`). */
+const holdsPassword = (value: string): boolean =>
+  holdsSecret(value, SYNTHETIC_PASSWORD);
 
 function holdsToken(value: string): boolean {
   return (
@@ -110,9 +106,12 @@ describe("no plaintext storage", () => {
       Object.defineProperty(g, n, { value: webStorage, configurable: true });
     }
     const kv = new SpyKv();
+    const native = new FakeNative();
     // Every line the app prints while it runs (debug traces are on under Jest): none may carry the password.
     const printed: string[] = [];
-    const consoleSpies = (["log", "info", "warn", "error"] as const).map((m) =>
+    const consoleSpies = (
+      ["log", "info", "warn", "error", "debug", "trace"] as const
+    ).map((m) =>
       jest.spyOn(console, m).mockImplementation((...args: unknown[]) => {
         printed.push(args.map(String).join(" "));
       }),
@@ -120,7 +119,7 @@ describe("no plaintext storage", () => {
     try {
       const { service, media, holder } = createAppServices({
         kv,
-        native: new FakeNative(),
+        native,
         transport: new FakeJellyfin(),
       });
       const outcome = await service.signIn({
@@ -144,6 +143,28 @@ describe("no plaintext storage", () => {
       // The save runs after the sign-in returns: let it land, so it is checked too.
       for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
       expect(kv.values.has(SESSION_STORAGE_KEY)).toBe(true);
+      // The sealed value opened with the native key: the token and its session fields only, no password (#262).
+      const sealed = decodeBlob(
+        unb64(kv.values.get(SESSION_STORAGE_KEY) ?? ""),
+      );
+      if (sealed === null) throw new Error("not a blob");
+      const opened = utf8Text(
+        unb64(
+          await native.open(
+            b64(sealed.iv),
+            b64(sealed.ciphertext),
+            b64(aad(SessionRepository.SESSION_KEY)),
+          ),
+        ),
+      );
+      expect(holdsPassword(opened)).toBe(false);
+      expect(Object.keys(JSON.parse(opened) as object).sort()).toEqual([
+        "address",
+        "serverId",
+        "token",
+        "userId",
+        "version",
+      ]);
 
       await service.signOut();
       expect(holder.current()).toBeNull();
