@@ -127,6 +127,9 @@ async function loadFrom(
 // DRAFT copy for Phil: the line when the stored choice cannot be read as the Libraries row is opened (live TV stays).
 const LIBRARIES_UNREADABLE = "Couldn’t read your saved libraries. Try again.";
 // DRAFT copy for Phil: the line when Update library finds no stored choice to build from.
+/** How long Switch user waits for the stored library choice to be cleared before it signs out regardless. */
+const CLEAR_WAIT_MS = 2000;
+
 const LIBRARIES_NONE_CHOSEN = "No libraries chosen. Choose them in Libraries.";
 // Fire's own line for a change of libraries that did not go through (the libraries screen's notice at 94c4c413).
 const LIBRARIES_CHANGE_FAILED = "Couldn’t change your libraries. Try again.";
@@ -329,6 +332,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   }, [screen.kind]);
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
+  // Switch user is under way (a second press does nothing).
+  const switchingUser = useRef(false);
   const mounted = useRef(true);
   const restoreId = useRef(0);
   // The last signed-in server's address, for the sign-in field, and the one line why a stored session was refused.
@@ -813,15 +818,24 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         serverName={held.server.name}
         onContinue={() => setScreen({ kind: "libraries", session: held })}
         onSwitchUser={() => {
+          if (switchingUser.current) return;
+          switchingUser.current = true;
           // The next user chooses their libraries afresh (Fire: `LibrarySetup.clear`), then the existing sign-out and sign-in screen.
-          // A clear that fails is not waited on: the sign-out goes on, and a stored choice is only ever read back for its own user.
-          selection
-            .clear()
-            .catch(() => false)
-            .then(() => {
-              if (mounted.current && screenNow.current === screen)
-                leave("server");
-            });
+          // The sign-out waits for the clear, so a late remove cannot wipe the next user's choice, but only up to CLEAR_WAIT_MS: a store
+          // that never answers must not keep the viewer signed in. A clear that fails or times out leaves the choice, which is only
+          // ever read back for its own server and user.
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          Promise.race([
+            selection.clear().catch(() => false),
+            new Promise<boolean>((resolve) => {
+              timer = setTimeout(() => resolve(false), CLEAR_WAIT_MS);
+            }),
+          ]).then(() => {
+            clearTimeout(timer);
+            switchingUser.current = false;
+            if (mounted.current && screenNow.current === screen)
+              leave("server");
+          });
         }}
       />
     );

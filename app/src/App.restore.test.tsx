@@ -703,7 +703,39 @@ describe("App launch", () => {
         });
         expect(mockSelection.clear).toHaveBeenCalledTimes(1);
         expect(mockService.signOut).toHaveBeenCalledTimes(1);
+        // The choice is cleared before the sign-out starts, so a late remove cannot wipe the next user's.
+        expect(mockSelection.clear.mock.invocationCallOrder[0]).toBeLessThan(
+          mockService.signOut.mock.invocationCallOrder[0],
+        );
         expect(texts(tree)).toContain("sign-in screen");
+        act(() => tree.unmount());
+      });
+
+      it("a clear that never answers does not keep the viewer signed in: after the wait, the sign-out runs and sign-in shows", async () => {
+        mockSelection.clear.mockReturnValue(new Promise(() => undefined));
+        const tree = await picker();
+        await back();
+        await act(async () => {
+          mockSigned.props.onSwitchUser?.();
+        });
+        expect(mockService.signOut).not.toHaveBeenCalled();
+        await act(async () => {
+          jest.advanceTimersByTime(2000);
+        });
+        expect(mockService.signOut).toHaveBeenCalledTimes(1);
+        expect(texts(tree)).toContain("sign-in screen");
+        act(() => tree.unmount());
+      });
+
+      it("a second press of Switch user does not clear or sign out twice", async () => {
+        const tree = await picker();
+        await back();
+        await act(async () => {
+          mockSigned.props.onSwitchUser?.();
+          mockSigned.props.onSwitchUser?.();
+        });
+        expect(mockSelection.clear).toHaveBeenCalledTimes(1);
+        expect(mockService.signOut).toHaveBeenCalledTimes(1);
         act(() => tree.unmount());
       });
 
