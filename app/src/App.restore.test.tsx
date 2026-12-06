@@ -50,6 +50,7 @@ const mockSelection = {
   save: jest.fn<Promise<boolean>, [string, string, ReadonlySet<string>]>(
     async () => true,
   ),
+  clear: jest.fn<Promise<boolean>, []>(async () => true),
 };
 // The viewer's screen fit the App's host reads at launch.
 const mockGuideTheme = {
@@ -140,11 +141,23 @@ const mockLibraries: {
     initial?: ReadonlySet<string> | null;
   };
 } = { count: 0, props: {} };
+// "Signed in as": its props are kept so a test can press its buttons.
+const mockSigned: {
+  props: {
+    serverName?: string | null;
+    onContinue?: () => void;
+    onSwitchUser?: () => void;
+  };
+} = { props: {} };
 jest.mock("./libraries", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
     UNREADABLE: jest.requireActual("./libraries/librarySelection").UNREADABLE,
     sameIds: jest.requireActual("./libraries/librarySelection").sameIds,
+    SignedInScreen: (props: typeof mockSigned.props) => {
+      mockSigned.props = props;
+      return <T>signed-in screen</T>;
+    },
     LibrariesScreen: (props: typeof mockLibraries.props) => {
       mockLibraries.count++;
       mockLibraries.props = props;
@@ -240,6 +253,9 @@ describe("App launch", () => {
     mockSelection.load.mockResolvedValue(CHOSEN);
     mockSelection.save.mockReset();
     mockSelection.save.mockResolvedValue(true);
+    mockSelection.clear.mockReset();
+    mockSelection.clear.mockResolvedValue(true);
+    mockSigned.props = {};
     mockGuideTheme.load.mockReset();
     mockGuideTheme.load.mockResolvedValue("dark");
     mockScreenFit.load.mockReset();
@@ -640,6 +656,68 @@ describe("App launch", () => {
         "The server no longer accepts this sign-in.",
       );
       act(() => tree.unmount());
+    });
+
+    describe("Back from the first-run or sign-in picker (Fire: Signed in as)", () => {
+      const picker = async () => {
+        mockSelection.load.mockResolvedValue(null);
+        const tree = await held();
+        await startLoads();
+        expect(texts(tree)).toContain("libraries screen");
+        return tree;
+      };
+      const back = async () => {
+        await act(async () => {
+          mockLibraries.props.onBack?.();
+        });
+      };
+
+      it("opens Signed in as, naming the server, and signs nothing out", async () => {
+        const tree = await picker();
+        await back();
+        expect(texts(tree)).toContain("signed-in screen");
+        expect(texts(tree)).not.toContain("libraries screen");
+        expect(texts(tree)).not.toContain("sign-in screen");
+        expect(mockSigned.props.serverName).toBe(SESSION.server.name);
+        expect(mockService.signOut).not.toHaveBeenCalled();
+        expect(mockSelection.clear).not.toHaveBeenCalled();
+        act(() => tree.unmount());
+      });
+
+      it("Continue (and so Back) returns to the picker, still signed in", async () => {
+        const tree = await picker();
+        await back();
+        await act(async () => {
+          mockSigned.props.onContinue?.();
+        });
+        expect(texts(tree)).toContain("libraries screen");
+        expect(mockService.signOut).not.toHaveBeenCalled();
+        act(() => tree.unmount());
+      });
+
+      it("Switch user forgets the stored choice, signs out, and opens sign-in", async () => {
+        const tree = await picker();
+        await back();
+        await act(async () => {
+          mockSigned.props.onSwitchUser?.();
+        });
+        expect(mockSelection.clear).toHaveBeenCalledTimes(1);
+        expect(mockService.signOut).toHaveBeenCalledTimes(1);
+        expect(texts(tree)).toContain("sign-in screen");
+        act(() => tree.unmount());
+      });
+
+      it("Switch user signs out even when the stored choice cannot be cleared", async () => {
+        mockSelection.clear.mockRejectedValue(new Error("synthetic"));
+        const tree = await picker();
+        await back();
+        await act(async () => {
+          mockSigned.props.onSwitchUser?.();
+        });
+        expect(mockService.signOut).toHaveBeenCalledTimes(1);
+        expect(texts(tree)).toContain("sign-in screen");
+        act(() => tree.unmount());
+      });
     });
 
     describe("changing libraries from live TV (the Settings sheet's Libraries row)", () => {
@@ -1217,14 +1295,22 @@ describe("App launch", () => {
       });
     });
 
+    /** Switch user on Signed in as, reached by Back from the picker: the sign-out the "not told" answers below belong to. */
+    const switchUser = async () => {
+      await act(async () => {
+        mockLibraries.props.onBack?.();
+      });
+      await act(async () => {
+        mockSigned.props.onSwitchUser?.();
+      });
+    };
+
     it("a sign-out the server could not be told of says so on the sign-in screen", async () => {
       mockSelection.load.mockResolvedValue(null);
       mockSignOutResult.value = "incomplete";
       const tree = await held();
       await startLoads();
-      await act(async () => {
-        mockLibraries.props.onBack?.();
-      });
+      await switchUser();
       expect(texts(tree)).toContain("sign-in screen");
       expect(mockSignInRenders.props.notice).toBe(
         "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.",
@@ -1236,9 +1322,7 @@ describe("App launch", () => {
       mockSelection.load.mockResolvedValue(null);
       const tree = await held();
       await startLoads();
-      await act(async () => {
-        mockLibraries.props.onBack?.();
-      });
+      await switchUser();
       expect(texts(tree)).toContain("sign-in screen");
       expect(mockSignInRenders.props.notice ?? null).toBeNull();
       act(() => tree.unmount());
@@ -1261,9 +1345,7 @@ describe("App launch", () => {
       const answer = slowSignOut();
       const tree = await held();
       await startLoads();
-      await act(async () => {
-        mockLibraries.props.onBack?.();
-      });
+      await switchUser();
       expect(texts(tree)).toContain("sign-in screen");
       await act(async () => {
         mockSignInRenders.props.onDemo?.();
@@ -1290,9 +1372,7 @@ describe("App launch", () => {
       const answer = slowSignOut();
       const tree = await held();
       await startLoads();
-      await act(async () => {
-        mockLibraries.props.onBack?.();
-      });
+      await switchUser();
       // Another sign-in arrives (clears the notice), then its session is cleared, the sign-in screen showing again.
       await act(async () => {
         mockHolder.current.set(SESSION);
@@ -1311,25 +1391,11 @@ describe("App launch", () => {
       const answer = slowSignOut();
       const tree = await held();
       await startLoads();
-      await act(async () => {
-        mockLibraries.props.onBack?.();
-      });
+      await switchUser();
       await act(async () => answer("incomplete"));
       expect(mockSignInRenders.props.notice).toBe(
         "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.",
       );
-      act(() => tree.unmount());
-    });
-
-    it("Back from the picker signs out and returns to sign-in", async () => {
-      mockSelection.load.mockResolvedValue(null);
-      const tree = await held();
-      await startLoads();
-      await act(async () => {
-        mockLibraries.props.onBack?.();
-      });
-      expect(mockService.signOut).toHaveBeenCalledTimes(1);
-      expect(texts(tree)).toContain("sign-in screen");
       act(() => tree.unmount());
     });
 

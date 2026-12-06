@@ -24,7 +24,12 @@ import { useSafeInsets, useScreenPadding } from "./layout/ScreenFitContext";
 import { ViewerPreferencesHost } from "./layout/ViewerPreferencesHost";
 import { useThemedStyles } from "./layout/useThemedStyles";
 import { SignInScreen } from "./signin";
-import { LibrariesScreen, UNREADABLE, sameIds } from "./libraries";
+import {
+  LibrariesScreen,
+  SignedInScreen,
+  UNREADABLE,
+  sameIds,
+} from "./libraries";
 import {
   updatedLine,
   updateFailedLine,
@@ -227,6 +232,9 @@ type Screen =
         readonly stored: ReadonlySet<string> | null;
       };
     }
+  // "Signed in as" (the Fire app's SignedInRoute): Back from the first-run or sign-in picker. Continue and Back return to the picker; only
+  // Switch user signs out. Not reached from the Settings row's picker (`change`), whose Back is live TV, as in Fire.
+  | { readonly kind: "signedIn"; readonly session: Session }
   // A stored selection whose libraries are all gone from the server: nothing was loaded, the choice is kept.
   // `noneListed`: the server lists no library at all (not "the ones you chose are gone").
   | {
@@ -791,7 +799,29 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           // Changing libraries from live TV: Back is back to live TV, still signed in.
           if (change !== undefined) {
             setScreen({ kind: "channels", run: change.run, view: "live" });
-          } else leave("server");
+          } else setScreen({ kind: "signedIn", session: held });
+        }}
+      />
+    );
+  }
+
+  if (screen.kind === "signedIn") {
+    const held = screen.session;
+    return (
+      <SignedInScreen
+        key={`${held.server.id.value}:${held.userId.value}`}
+        serverName={held.server.name}
+        onContinue={() => setScreen({ kind: "libraries", session: held })}
+        onSwitchUser={() => {
+          // The next user chooses their libraries afresh (Fire: `LibrarySetup.clear`), then the existing sign-out and sign-in screen.
+          // A clear that fails is not waited on: the sign-out goes on, and a stored choice is only ever read back for its own user.
+          selection
+            .clear()
+            .catch(() => false)
+            .then(() => {
+              if (mounted.current && screenNow.current === screen)
+                leave("server");
+            });
         }}
       />
     );
