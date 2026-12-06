@@ -1959,27 +1959,86 @@ describe("LiveScreen", () => {
       tree.root.findAllByType(Image).length > 0;
     const tuning = (tree: ReactTestRenderer) =>
       JSON.stringify(tree.toJSON()).includes("Tuning...");
+    let back: () => boolean = () => false;
+    beforeEach(() => {
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_event, handler) => {
+          back = handler as () => boolean;
+          return { remove: jest.fn() } as unknown as ReturnType<
+            typeof BackHandler.addEventListener
+          >;
+        });
+    });
+    // A static chosen, the screen mounted and still asking for its first tune (the loading state).
+    async function chosen(stored: string | null) {
+      const pending = fakePlayback();
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withChannelChange(
+            <LiveScreen
+              run={RUN}
+              playback={pending.source}
+              onExit={jest.fn()}
+            />,
+            stored,
+          ),
+        );
+      });
+      return { tree, ...pending };
+    }
 
     it("the stand-by card (the default) shows the Tuning card, and the static shows noise instead and not the card", async () => {
       for (const [stored, noise] of [
         [null, false],
         ["snow", true],
       ] as const) {
-        const { source } = fakePlayback();
-        let tree!: ReactTestRenderer;
-        await act(async () => {
-          tree = create(
-            withChannelChange(
-              <LiveScreen run={RUN} playback={source} onExit={jest.fn()} />,
-              stored,
-            ),
-          );
-        });
-        // The first tune is still asking: the screen is in its loading state.
+        const { tree } = await chosen(stored);
         expect(hasNoise(tree)).toBe(noise);
         expect(tuning(tree)).toBe(!noise);
         act(() => tree.unmount());
       }
+    });
+
+    it("the static is gone once the picture plays", async () => {
+      const { tree, pending } = await chosen("snow");
+      expect(hasNoise(tree)).toBe(true);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(hasNoise(tree)).toBe(false);
+      expect(tuning(tree)).toBe(false);
+      act(() => tree.unmount());
+    });
+
+    it("the static is absent in the card state (nothing to play), where the card says so", async () => {
+      const { tree, pending } = await chosen("snow");
+      await act(async () =>
+        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+      );
+      expect(hasNoise(tree)).toBe(false);
+      expect(JSON.stringify(tree.toJSON())).toContain("isn't available");
+      act(() => tree.unmount());
+    });
+
+    it("the static is hidden while the guide is up", async () => {
+      const { tree } = await chosen("snow");
+      expect(hasNoise(tree)).toBe(true);
+      act(() => {
+        back();
+      });
+      expect(mockGuideProps).not.toBeNull();
+      expect(hasNoise(tree)).toBe(false);
+      act(() => tree.unmount());
+    });
+
+    it("a tile that cannot be decoded falls back to the stand-by card, and the static does not come back for the run", async () => {
+      const { tree } = await chosen("snow");
+      const first = tree.root.findAllByType(Image)[0];
+      act(() => first.props.onError());
+      expect(hasNoise(tree)).toBe(false);
+      expect(tuning(tree)).toBe(true);
+      act(() => tree.unmount());
     });
   });
 

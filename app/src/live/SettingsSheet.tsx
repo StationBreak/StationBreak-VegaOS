@@ -8,8 +8,11 @@ import {
 } from "react-native";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
-import { useChannelChange } from "./ChannelChangeContext";
-import { CHANNEL_CHANGE_LABELS, nextChannelChange } from "./channelChange";
+import { useChannelChange } from "../layout/ChannelChangeContext";
+import {
+  CHANNEL_CHANGE_LABELS,
+  nextChannelChange,
+} from "../layout/channelChange";
 import { useGuideTheme } from "../layout/GuideThemeContext";
 import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
 import {
@@ -77,6 +80,12 @@ export function SettingsSheet({
   const { theme, setTheme, colors } = useGuideTheme();
   const themeNow = useRef({ theme, setTheme });
   themeNow.current = { theme, setTheme };
+  // The value each choice row shows.
+  const choiceValues: Partial<Record<SettingsRow, string>> = {
+    appearance: GUIDE_THEME_LABELS[theme],
+    screenFit: SCREEN_FIT_LABELS[fit],
+    channelChange: CHANNEL_CHANGE_LABELS[change],
+  };
   const styles = useMemo(
     () => stylesFor(width, insets, colors),
     [width, insets, colors],
@@ -144,13 +153,7 @@ export function SettingsSheet({
                 <Text style={styles.label}>›</Text>
               )}
               {SETTINGS_KINDS[r] === "choice" && (
-                <Text style={styles.value}>
-                  {r === "appearance"
-                    ? GUIDE_THEME_LABELS[theme]
-                    : r === "channelChange"
-                      ? CHANNEL_CHANGE_LABELS[change]
-                      : SCREEN_FIT_LABELS[fit]}
-                </Text>
+                <Text style={styles.value}>{choiceValues[r]}</Text>
               )}
             </View>
           ))}

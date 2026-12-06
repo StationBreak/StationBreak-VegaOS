@@ -2,6 +2,7 @@ import React from "react";
 import { Text } from "react-native";
 import { act, create } from "react-test-renderer";
 import { useGuideTheme } from "./GuideThemeContext";
+import { useChannelChange } from "./ChannelChangeContext";
 import { useScreenFit, useScreenPadding } from "./ScreenFitContext";
 import { withPreferences } from "./testing";
 import { PREFERENCE_READ_LIMIT_MS } from "./useStoredPreference";
@@ -9,6 +10,7 @@ import type { KeyValueStore } from "../storage/deviceStore";
 
 // What the probe saw: every (fit, theme) it was drawn with (none while the host draws nothing), and the latest handles.
 const seen: string[] = [];
+const styles: string[] = [];
 const probe: {
   setFit?: (f: "safe" | "edge") => void;
   setTheme?: (t: "dark" | "light") => void;
@@ -17,7 +19,9 @@ const probe: {
 const Probe = () => {
   const { fit, setFit } = useScreenFit();
   const { theme, setTheme } = useGuideTheme();
+  const { style } = useChannelChange();
   seen.push(`${fit}/${theme}`);
+  styles.push(style);
   probe.setFit = setFit;
   probe.setTheme = setTheme;
   probe.pad = useScreenPadding();
@@ -25,6 +29,7 @@ const Probe = () => {
 };
 beforeEach(() => {
   seen.length = 0;
+  styles.length = 0;
   probe.setFit = undefined;
   probe.setTheme = undefined;
   probe.pad = undefined;
@@ -82,6 +87,29 @@ describe("the viewer preferences host", () => {
     await act(async () => theme.answer("light"));
     expect(new Set(seen)).toEqual(new Set(["edge/light"]));
     expect(probe.pad?.paddingLeft).toBe(Math.round(750 * 0.015));
+    act(() => tree.unmount());
+  });
+
+  it("the channel-change style that was read reaches the screens under the host", async () => {
+    const tree = await mount({
+      change: kvOf(() => Promise.resolve("snow")),
+    });
+    expect(new Set(styles)).toEqual(new Set(["snow"]));
+    act(() => tree.unmount());
+  });
+
+  it("a channel-change store that does not answer also ends at one limit, with the style it falls back to", async () => {
+    const tree = await mount({
+      fit: kvOf(() => new Promise(() => undefined)),
+      theme: kvOf(() => new Promise(() => undefined)),
+      change: kvOf(() => new Promise(() => undefined)),
+    });
+    expect(seen).toEqual([]);
+    await act(async () => {
+      jest.advanceTimersByTime(PREFERENCE_READ_LIMIT_MS + 1);
+    });
+    expect(seen.at(-1)).toBe("safe/dark");
+    expect(styles.at(-1)).toBe("stan");
     act(() => tree.unmount());
   });
 

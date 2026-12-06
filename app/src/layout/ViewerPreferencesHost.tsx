@@ -1,6 +1,6 @@
 import React from "react";
-import { ChannelChangeProvider } from "../live/ChannelChangeContext";
-import type { ChannelChangeSetting } from "../live/channelChange";
+import { ChannelChangeProvider } from "./ChannelChangeContext";
+import type { ChannelChangeSetting } from "./channelChange";
 import { GuideThemeProvider } from "./GuideThemeContext";
 import { ScreenFitProvider } from "./ScreenFitContext";
 import type { GuideThemeSetting } from "./guideTheme";

@@ -1,5 +1,5 @@
 import React from "react";
-import { ChannelChangeSetting } from "../live/channelChange";
+import { ChannelChangeSetting } from "./channelChange";
 import { GuideThemeSetting } from "./guideTheme";
 import { ScreenFitSetting } from "./screenFit";
 import { ViewerPreferencesHost } from "./ViewerPreferencesHost";

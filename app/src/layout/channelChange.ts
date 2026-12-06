@@ -4,7 +4,8 @@ import type { KeyValueStore } from "../storage/deviceStore";
 
 // What live TV shows while the channel changes (the Fire app's `ChannelChangeStyle`, core/ui ChannelChangeStore.kt at 94c4c413): Stan on his
 // stand-by screen (the default) or the static. The stored words are Fire's own ("stan", "snow"), so a choice reads the same on either app. Vega
-// has no Stan art, so its stand-by card is the "Tuning..." card until that art is supplied.
+// has no Stan art, so its stand-by card is the "Tuning..." card until that art is supplied (and the static stands down to it if its tiles cannot
+// be decoded on the device).
 
 export type ChannelChangeStyle = "stan" | "snow";
 

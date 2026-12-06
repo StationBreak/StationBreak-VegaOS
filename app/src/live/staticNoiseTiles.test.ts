@@ -5,12 +5,19 @@ import {
   TILE_HEIGHT,
   TILE_WIDTH,
   tilePixels,
+  STORED_BLOCK_MAX,
   tilePng,
   tileUris,
-} from "./staticNoise";
+  zlibStored,
+} from "./staticNoiseTiles";
 
 // The static is made on the spot (no asset): six seeded 48 x 45 tiles as PNGs. The PNG is checked the way a decoder would: its signature, its
 // chunk CRCs, its zlib stream and its pixels.
+
+// The generator's first four pixels of tile 0 (seeded, so these never change).
+const GOLDEN_FIRST_PIXELS = [
+  138, 134, 124, 200, 194, 180, 164, 159, 148, 94, 92, 85,
+];
 
 const be32 = (b: Uint8Array, at: number) =>
   ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
@@ -89,5 +96,35 @@ describe("the static noise tiles", () => {
     for (const uri of uris) expect(uri).toMatch(/^data:image\/png;base64,/);
     expect(tileUris()).toBe(uris);
     expect(new Set(uris).size).toBe(6);
+  });
+
+  it("is a golden: the first bytes of tile 0 do not change (a new generator or palette is a deliberate change)", () => {
+    // [r, g, b] of the first four pixels of tile 0: red from the seed, green 97% and blue 90% of it.
+    expect([...tilePixels(0).subarray(0, 12)]).toEqual(GOLDEN_FIRST_PIXELS);
+  });
+
+  it("spreads over its range: grey from 40 to 240, near both ends and about the middle on average, in every tile", () => {
+    for (let i = 0; i < TILE_COUNT; i++) {
+      const reds: number[] = [];
+      const pixels = tilePixels(i);
+      for (let p = 0; p < pixels.length; p += 3) reds.push(pixels[p]);
+      expect(Math.min(...reds)).toBeLessThan(60);
+      expect(Math.max(...reds)).toBeGreaterThan(220);
+      const mean = reds.reduce((a, b) => a + b, 0) / reds.length;
+      expect(mean).toBeGreaterThan(125);
+      expect(mean).toBeLessThan(155);
+    }
+  });
+
+  it("refuses data that would not fit one stored zlib block (its length is two bytes), and takes the largest that does", () => {
+    expect(() => zlibStored(new Uint8Array(STORED_BLOCK_MAX + 1))).toThrow(
+      RangeError,
+    );
+    const largest = new Uint8Array(STORED_BLOCK_MAX);
+    expect(inflateSync(zlibStored(largest))).toHaveLength(STORED_BLOCK_MAX);
+    // The tiles are well inside the limit.
+    expect(TILE_HEIGHT * (TILE_WIDTH * 3 + 1)).toBeLessThanOrEqual(
+      STORED_BLOCK_MAX,
+    );
   });
 });

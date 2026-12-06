@@ -1,5 +1,6 @@
-import { base64FromBytes } from "../keystore/blobCodec";
 /* eslint-disable no-bitwise -- a checksum, a seeded generator and a PNG are bitwise by definition. */
+import { base64FromBytes } from "../keystore/blobCodec";
+
 // The static for the channel change, made on the spot: a few small noise tiles as PNG data URIs, no asset (the Fire app's `StanNoise`: 6 tiles
 // of 48 x 45, grey from 40 to 240, a touch warm, seeded so the same pixels come out every time). Pure.
 
@@ -76,15 +77,17 @@ function chunk(type: string, data: Uint8Array): number[] {
   return [...be32(data.length), ...body, ...be32(crc32(body))];
 }
 
-/** Tile `index` as a PNG: 8-bit RGB, the pixels in one stored (uncompressed) zlib block. */
-export function tilePng(index: number): Uint8Array {
-  const pixels = tilePixels(index);
-  const row = TILE_WIDTH * 3;
-  const raw = new Uint8Array(TILE_HEIGHT * (row + 1));
-  for (let y = 0; y < TILE_HEIGHT; y++) {
-    raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
-  }
+/** The largest data one stored (uncompressed) zlib block can hold: its length is two bytes. */
+export const STORED_BLOCK_MAX = 0xffff;
+
+/** `raw` as a zlib stream of ONE stored block (a header, the block, the Adler-32): a decoder inflates it back to `raw`. */
+export function zlibStored(raw: Uint8Array): Uint8Array {
   const length = raw.length;
+  if (length > STORED_BLOCK_MAX) {
+    throw new RangeError(
+      `${length} bytes do not fit one stored zlib block (at most ${STORED_BLOCK_MAX})`,
+    );
+  }
   const zlib = new Uint8Array(2 + 5 + length + 4);
   zlib.set([
     0x78,
@@ -97,6 +100,18 @@ export function tilePng(index: number): Uint8Array {
   ]);
   zlib.set(raw, 7);
   zlib.set(be32(adler32(raw)), 7 + length);
+  return zlib;
+}
+
+/** Tile `index` as a PNG: 8-bit RGB, the pixels in one stored (uncompressed) zlib block. */
+export function tilePng(index: number): Uint8Array {
+  const pixels = tilePixels(index);
+  const row = TILE_WIDTH * 3;
+  const raw = new Uint8Array(TILE_HEIGHT * (row + 1));
+  for (let y = 0; y < TILE_HEIGHT; y++) {
+    raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
+  }
+  const zlib = zlibStored(raw);
   const header = new Uint8Array([
     ...be32(TILE_WIDTH),
     ...be32(TILE_HEIGHT),
@@ -125,9 +140,10 @@ let uris: string[] | null = null;
 /** The six tiles as `data:image/png;base64,...`, built once per process. */
 export function tileUris(): readonly string[] {
   if (uris === null) {
-    uris = Array.from({ length: TILE_COUNT }, (_, i) => {
-      return `data:image/png;base64,${base64FromBytes(tilePng(i))}`;
-    });
+    uris = Array.from(
+      { length: TILE_COUNT },
+      (_, i) => `data:image/png;base64,${base64FromBytes(tilePng(i))}`,
+    );
   }
   return uris;
 }

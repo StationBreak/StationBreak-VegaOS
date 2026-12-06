@@ -2,33 +2,54 @@ import React from "react";
 import { Image } from "react-native";
 import { act, create } from "react-test-renderer";
 import { STATIC_SWAPS_PER_SECOND, StaticNoise } from "./StaticNoise";
-import { TILE_COUNT, tileUris } from "./staticNoise";
+import { TILE_COUNT, tileUris } from "./staticNoiseTiles";
+import { flatStyle } from "../layout/testing";
 
-// The static never flashes faster than the Fire's (14 tile swaps a second), and stops when it goes.
+// The static never flashes faster than the Fire's (14 tile swaps a second), swaps without ever loading an image, and stops when it goes.
 
 const FIRE_SWAPS_PER_SECOND = 14;
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-const shown = (tree: ReturnType<typeof create>) =>
-  (tree.root.findByType(Image).props.source as { uri: string }).uri;
+const mount = (onError = jest.fn()) => {
+  let tree!: ReturnType<typeof create>;
+  act(() => {
+    tree = create(<StaticNoise onError={onError} />);
+  });
+  return { tree, onError };
+};
+/** The tiles in view: those at full opacity. */
+const visible = (tree: ReturnType<typeof create>) =>
+  tree.root
+    .findAllByType(Image)
+    .filter((i) => flatStyle(i.props.style).opacity === 1)
+    .map((i) => (i.props.source as { uri: string }).uri);
 
 describe("the static", () => {
+  it("has all six tiles mounted at once and exactly one in view, so a swap loads nothing", () => {
+    const { tree } = mount();
+    const images = tree.root.findAllByType(Image);
+    expect(images).toHaveLength(TILE_COUNT);
+    expect(images.map((i) => (i.props.source as { uri: string }).uri)).toEqual([
+      ...tileUris(),
+    ]);
+    expect(visible(tree)).toEqual([tileUris()[0]]);
+    act(() => tree.unmount());
+  });
+
   it("swaps its tiles at most as fast as Fire's static, in turn, round the six", () => {
     expect(STATIC_SWAPS_PER_SECOND).toBeLessThanOrEqual(FIRE_SWAPS_PER_SECOND);
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(<StaticNoise />);
-    });
-    const seen = [shown(tree)];
+    const { tree } = mount();
+    const seen = [visible(tree)[0]];
     for (let i = 0; i < STATIC_SWAPS_PER_SECOND; i++) {
       act(() => {
         jest.advanceTimersByTime(Math.round(1000 / STATIC_SWAPS_PER_SECOND));
       });
-      seen.push(shown(tree));
+      expect(visible(tree)).toHaveLength(1);
+      seen.push(visible(tree)[0]);
     }
-    // A second of it: one swap per step and none in between, and the tiles come round in order.
+    // A second of it: one swap per step, and the tiles come round in order.
     const uris = tileUris();
     expect(seen).toEqual(
       Array.from(
@@ -40,28 +61,31 @@ describe("the static", () => {
   });
 
   it("changes nothing between swaps, and its timer is gone when it is", () => {
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(<StaticNoise />);
-    });
-    const first = shown(tree);
+    const { tree } = mount();
+    const first = visible(tree);
     act(() => {
       jest.advanceTimersByTime(40);
     });
-    expect(shown(tree)).toBe(first);
+    expect(visible(tree)).toEqual(first);
     act(() => tree.unmount());
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it("is one stretched image over a black ground that takes no key, with a label for a screen reader", () => {
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(<StaticNoise />);
-    });
-    expect(tree.root.findByType(Image).props.resizeMode).toBe("stretch");
+  it("is stretched images over a black ground that takes no key, with a label for a screen reader", () => {
+    const { tree } = mount();
+    for (const image of tree.root.findAllByType(Image)) {
+      expect(image.props.resizeMode).toBe("stretch");
+    }
     const json = JSON.stringify(tree.toJSON());
     expect(json).toContain('"pointerEvents":"none"');
     expect(json).toContain("Tuning");
+    act(() => tree.unmount());
+  });
+
+  it("tells its caller when a tile cannot be decoded", () => {
+    const { tree, onError } = mount();
+    act(() => tree.root.findAllByType(Image)[3].props.onError());
+    expect(onError).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

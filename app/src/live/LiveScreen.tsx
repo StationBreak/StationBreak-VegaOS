@@ -50,7 +50,7 @@ import {
 } from "./digitEntry";
 import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
 import { useSafeInsets } from "../layout/ScreenFitContext";
-import { useChannelChange } from "./ChannelChangeContext";
+import { useChannelChange } from "../layout/ChannelChangeContext";
 import { SettingsSheet } from "./SettingsSheet";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
@@ -235,6 +235,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // The channel banner keeps to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
   const { style: changeStyle } = useChannelChange();
+  // The static's tiles could not be decoded on this device: the stand-by card stands in for the rest of the run.
+  const [noiseFailed, setNoiseFailed] = useState(false);
   const bannerFit = useMemo(
     () => ({ left: insets.left, right: insets.right, bottom: insets.bottom }),
     [insets],
@@ -2000,11 +2002,12 @@ export function LiveScreen(props: LiveScreenProps) {
           keyAgeMs={() => (keyAt.current > 0 ? Date.now() - keyAt.current : -1)}
         />
       )}
-      {/* While the channel changes: the stand-by card (here the "Tuning..." card, until Stan's art is supplied) or the static (Settings). */}
+      {/* While the channel changes (and the guide is not up): the static if it was chosen and its tiles decode, else the stand-by card (here
+          the "Tuning..." card, until Stan's art is supplied). */}
       {status.kind === "loading" &&
         !guideOpen &&
-        (changeStyle === "snow" ? (
-          <StaticNoise />
+        (changeStyle === "snow" && !noiseFailed ? (
+          <StaticNoise onError={() => setNoiseFailed(true)} />
         ) : (
           <View style={styles.center} pointerEvents="none">
             <Text style={styles.loading}>Tuning...</Text>
