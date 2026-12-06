@@ -124,12 +124,12 @@ async function loadFrom(
   });
 }
 
-// DRAFT copy for Phil: the line when the stored choice cannot be read as the Libraries row is opened (live TV stays).
-const LIBRARIES_UNREADABLE = "Couldn’t read your saved libraries. Try again.";
-// DRAFT copy for Phil: the line when Update library finds no stored choice to build from.
 /** How long Switch user waits for the stored library choice to be cleared before it signs out regardless. */
 const CLEAR_WAIT_MS = 2000;
 
+// DRAFT copy for Phil: the line when the stored choice cannot be read as the Libraries row is opened (live TV stays).
+const LIBRARIES_UNREADABLE = "Couldn’t read your saved libraries. Try again.";
+// DRAFT copy for Phil: the line when Update library finds no stored choice to build from.
 const LIBRARIES_NONE_CHOSEN = "No libraries chosen. Choose them in Libraries.";
 // Fire's own line for a change of libraries that did not go through (the libraries screen's notice at 94c4c413).
 const LIBRARIES_CHANGE_FAILED = "Couldn’t change your libraries. Try again.";
