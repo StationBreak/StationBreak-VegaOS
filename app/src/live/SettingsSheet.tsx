@@ -150,7 +150,7 @@ export function SettingsSheet({
             <View key={r} style={[styles.row, row === r && styles.focused]}>
               <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
               {SETTINGS_KINDS[r] === "link" && (
-                <Text style={styles.label}>›</Text>
+                <Text style={styles.chevron}>›</Text>
               )}
               {SETTINGS_KINDS[r] === "choice" && (
                 <Text style={styles.value}>{choiceValues[r]}</Text>
@@ -188,7 +188,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     row: {
       flexDirection: "row",
-      justifyContent: "space-between",
+      alignItems: "center",
       paddingVertical: s(14),
       paddingHorizontal: s(20),
       marginTop: s(8),
@@ -196,8 +196,28 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       borderColor: "transparent",
       borderRadius: s(8),
     },
-    value: { color: colors.textSecondary, fontSize: s(32), fontWeight: "600" },
-    label: { color: colors.textPrimary, fontSize: s(32), fontWeight: "600" },
+    // The label takes what the value leaves and WRAPS (Fire: the label is the row's weighted part; a long one such as "When changing channel"
+    // beside "Stand-by card" runs onto a second line, never into the value or off the sheet). A gap keeps them apart.
+    label: {
+      flex: 1,
+      marginRight: s(16),
+      color: colors.textPrimary,
+      fontSize: s(32),
+      fontWeight: "600",
+    },
+    // The value and the link's chevron keep their size and sit at the right.
+    value: {
+      flexShrink: 0,
+      color: colors.textSecondary,
+      fontSize: s(32),
+      fontWeight: "600",
+    },
+    chevron: {
+      flexShrink: 0,
+      color: colors.textPrimary,
+      fontSize: s(32),
+      fontWeight: "600",
+    },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     hints: { marginTop: "auto" },

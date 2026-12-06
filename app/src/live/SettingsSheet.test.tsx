@@ -2,11 +2,14 @@ import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
+import { leftPanelStyle } from "../layout/fitLayout";
 import { GUIDE_COLORS } from "../layout/guideTheme";
+import { safeInsets } from "../layout/screenFit";
 import {
   FIT_CASES,
   flatStyle,
   marginsAt,
+  withFit,
   withPreferences,
 } from "../layout/testing";
 
@@ -320,6 +323,65 @@ describe("SettingsSheet", () => {
         "snow",
       );
       act(() => tree.unmount());
+    });
+  });
+
+  describe('a long label beside a value (device check: "When changing channel" ran into "Stand-by card" and was clipped)', () => {
+    it("at both fits, the longest label wraps beside the longest value: the label takes what is left (flex 1) with a gap before the value, the value keeps its size, and nothing is cut to one line", async () => {
+      for (const [stored] of FIT_CASES) {
+        let tree!: ReactTestRenderer;
+        await act(async () => {
+          tree = create(
+            withFit(
+              <SettingsSheet
+                onClose={jest.fn()}
+                onRow={jest.fn()}
+                keys={keys}
+                libraries
+              />,
+              stored,
+            ),
+          );
+        });
+        const label = tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            [n.props.children].flat(Infinity).join("") ===
+              "When changing channel",
+        );
+        const value = tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            [n.props.children].flat(Infinity).join("") === "Stand-by card",
+        );
+        const l = flatStyle(label.props.style);
+        const v = flatStyle(value.props.style);
+        expect(l.flex).toBe(1);
+        expect(l.marginRight as number).toBeGreaterThan(0);
+        expect(v.flexShrink).toBe(0);
+        // Neither is cut to one line: both may wrap or grow.
+        expect(label.props.numberOfLines).toBeUndefined();
+        expect(value.props.numberOfLines).toBeUndefined();
+        // Their row centres them and does not push them apart with space-between (which left no gap when they did not fit).
+        const row = tree.root.find(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).flexDirection === "row" &&
+            n.findAll((c) => c === label).length > 0,
+        );
+        expect(flatStyle(row.props.style).justifyContent).toBeUndefined();
+        expect(flatStyle(row.props.style).alignItems).toBe("center");
+        act(() => tree.unmount());
+      }
+    });
+
+    it("the row's width does not depend on the fit (the panel's inner width is the same), so the same wrap holds at Safe and at Edge", () => {
+      const s = (px: number) => px;
+      const safe = leftPanelStyle(s, safeInsets(1920, 1080, "safe"));
+      const edge = leftPanelStyle(s, safeInsets(1920, 1080, "edge"));
+      expect(safe.width - safe.paddingLeft - safe.paddingRight).toBe(
+        edge.width - edge.paddingLeft - edge.paddingRight,
+      );
     });
   });
 });
