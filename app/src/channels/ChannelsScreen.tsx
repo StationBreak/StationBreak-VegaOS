@@ -234,6 +234,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             box={markBox}
             fontSize={s(24)}
             color={focused ? COLOURS.onFocus : COLOURS.text}
+            tint={null}
           />
         </View>
         <Text
