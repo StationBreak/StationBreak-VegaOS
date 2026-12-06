@@ -16,6 +16,7 @@ import type { PlaybackSource } from "./playbackSource";
 type KeyEvent = { eventType: string; eventKeyAction: number };
 type Listener = { current: (e: KeyEvent) => void };
 const listeners: Listener[] = [];
+let mockStopThrows = false;
 let mockOrder: "first-registered" | "last-registered" = "first-registered";
 jest.mock(
   "@amazon-devices/react-native-kepler",
@@ -57,7 +58,11 @@ jest.mock("./player/w3cPlatform", () => ({
 jest.mock("./player/playerController", () => ({
   PlayerController: class {
     start = jest.fn();
-    stop = jest.fn(() => Promise.resolve());
+    stop = jest.fn(() => {
+      // A real failure of the sign-out's first step (the player cannot be stopped): the question must say so and ask again.
+      if (mockStopThrows) throw new Error("synthetic");
+      return Promise.resolve();
+    });
     dropEngine = jest.fn();
     pause = jest.fn();
     resume = jest.fn();
@@ -110,6 +115,7 @@ beforeEach(() => {
   backHandlers = [];
   mockGuideProps = null;
   onSignOut.mockClear();
+  mockStopThrows = false;
   jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
     backHandlers.push(h as () => boolean);
     return {
@@ -120,6 +126,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  // A failure left on would make the screen's own teardown throw too.
+  mockStopThrows = false;
   act(() => mounted?.unmount());
   mounted = null;
   jest.restoreAllMocks();
@@ -244,3 +252,82 @@ describe.each(["first-registered", "last-registered"] as const)(
     });
   },
 );
+
+// The error screen, reached by a REAL failure (S9): the sign-out's first step throws, through the real Settings sheet, the real question and the
+// real LiveScreen (nothing in between is a stand-in). Fire's wording: "Something went wrong. Try again." (`SignOutViewModel` failed = true); the
+// question stays up and asks again, nothing was signed out, and the next press, once the failure is gone, signs out.
+describe("the sign-out question's error step, from a real failure", () => {
+  async function toSignOutAnswer(): Promise<void> {
+    await openGuide();
+    remote("select");
+    settle();
+    // The sheet opens on Appearance; Sign out is three rows below (Screen fit and the channel-change style between).
+    for (let i = 0; i < 3; i++) {
+      remote("down");
+      settle();
+    }
+    remote("select");
+    settle();
+    expect(shown()).toContain("Sign out?");
+    // The focus starts on Stay signed in; Down moves it to Sign out. The question ignores a press right after it opens (a held key must not
+    // answer it), so the clock moves on first.
+    act(() => {
+      jest.advanceTimersByTime(1500);
+    });
+    remote("down");
+    settle();
+    // And a Select too soon after the last key is not an answer either.
+    act(() => {
+      jest.advanceTimersByTime(1500);
+    });
+  }
+
+  it("a throw in the first step shows 'Something went wrong. Try again.', keeps the question up, and signs nothing out", async () => {
+    await toSignOutAnswer();
+    expect(shown()).not.toContain("Something went wrong");
+    // The failure begins at the sign-out's first step (stopping the player), not before.
+    mockStopThrows = true;
+    remote("select");
+    settle();
+    // The error path was reached: the words are on the screen, the question is still up, and no sign-out ran.
+    expect(shown().includes("Something went wrong. Try again.")).toBe(true);
+    expect(shown().includes("Sign out?")).toBe(true);
+    expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it("the error words go with the next key, and a press once the failure is gone signs out", async () => {
+    await toSignOutAnswer();
+    mockStopThrows = true;
+    remote("select");
+    settle();
+    expect(shown()).toContain("Something went wrong. Try again.");
+    // The next key clears the words; the question asks again.
+    remote("up");
+    settle();
+    expect(shown()).not.toContain("Something went wrong");
+    expect(shown()).toContain("Sign out?");
+    // The failure is gone: Down to Sign out and Select now signs out (the question reopened as a fresh asking).
+    mockStopThrows = false;
+    remote("down");
+    settle();
+    act(() => {
+      jest.advanceTimersByTime(1500);
+    });
+    remote("select");
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a failure there are no error words (the proof is not vacuous)", async () => {
+    await toSignOutAnswer();
+    remote("select");
+    // The sign-out runs after its reporting step (a promise): let it settle.
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(shown()).not.toContain("Something went wrong");
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+});
