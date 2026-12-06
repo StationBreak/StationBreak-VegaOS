@@ -19,9 +19,9 @@ import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices, type AppServices } from "./composition";
-import { GuideThemeHost } from "./layout/GuideThemeContext";
 import type { GuideColors } from "./layout/guideTheme";
-import { ScreenFitHost, useScreenPadding } from "./layout/ScreenFitContext";
+import { useScreenPadding } from "./layout/ScreenFitContext";
+import { ViewerPreferencesHost } from "./layout/ViewerPreferencesHost";
 import { useThemedStyles } from "./layout/useThemedStyles";
 import { SignInScreen } from "./signin";
 import { LibrariesScreen, UNREADABLE, sameIds } from "./libraries";
@@ -297,11 +297,9 @@ export const App = () => {
   // The one composition root (composition.ts): the holder, the client and the service, made once.
   const services = useMemo(() => createAppServices(), []);
   return (
-    <ScreenFitHost setting={services.screenFit}>
-      <GuideThemeHost setting={services.guideTheme}>
-        <AppScreens services={services} />
-      </GuideThemeHost>
-    </ScreenFitHost>
+    <ViewerPreferencesHost settings={services}>
+      <AppScreens services={services} />
+    </ViewerPreferencesHost>
   );
 };
 
@@ -1094,7 +1092,7 @@ const stylesFor = (c: GuideColors) =>
       borderWidth: 3,
       borderColor: "transparent",
     },
-    number: { color: "#ffcc33", fontSize: 28, width: 90 },
+    number: { color: c.highlight, fontSize: 28, width: 90 },
     name: { color: c.textPrimary, fontSize: 28, flex: 1 },
     // A button's label: no `flex` (the row's `name` has it): in a column it stretched the button down the screen.
     actionLabel: { color: c.textPrimary, fontSize: 28 },

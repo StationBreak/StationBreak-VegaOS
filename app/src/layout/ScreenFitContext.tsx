@@ -1,14 +1,8 @@
 import React, { createContext, useContext, useMemo } from "react";
 import { useWindowDimensions } from "react-native";
-import {
-  safeInsets,
-  type Insets,
-  type ScreenFit,
-  type ScreenFitSetting,
-} from "./screenFit";
-import { useStoredPreference } from "./useStoredPreference";
+import { safeInsets, type Insets, type ScreenFit } from "./screenFit";
 
-// The viewer's screen fit for every screen under it (a stored preference, `useStoredPreference`). Where nothing provides it (tests, previews) it is Safe and changing it does nothing.
+// The viewer's screen fit for every screen under it (a stored preference, read with the others by `ViewerPreferencesHost`). Where nothing provides it (tests, previews) it is Safe and changing it does nothing.
 
 interface Value {
   readonly fit: ScreenFit;
@@ -20,17 +14,13 @@ const ScreenFitContext = createContext<Value>({
   setFit: () => undefined,
 });
 
-/** Nothing is drawn until the stored fit has been read, so a viewer who chose Edge never sees Safe margins first. */
-export function ScreenFitHost({
-  setting,
+/** Gives the screens under it the viewer's fit (the host, `ViewerPreferencesHost`, reads it and draws nothing until it has). */
+export function ScreenFitProvider({
+  fit,
+  setFit,
   children,
-}: {
-  readonly setting: ScreenFitSetting;
-  readonly children: React.ReactNode;
-}) {
-  const { value, set, ready } = useStoredPreference<ScreenFit>(setting, "safe");
-  const context = useMemo(() => ({ fit: value, setFit: set }), [value, set]);
-  if (!ready) return null;
+}: Value & { readonly children: React.ReactNode }) {
+  const context = useMemo(() => ({ fit, setFit }), [fit, setFit]);
   return (
     <ScreenFitContext.Provider value={context}>
       {children}

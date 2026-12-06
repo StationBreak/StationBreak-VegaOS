@@ -25,17 +25,22 @@ export function useStoredPreference<T>(
   const [value, setValue] = useState<T>(initial);
   const [ready, setReady] = useState(false);
   const chosen = useRef(false);
+  const fallback = useRef(initial);
   useEffect(() => {
     let current = true;
     const limit = setTimeout(() => {
       if (current) setReady(true);
     }, PREFERENCE_READ_LIMIT_MS);
-    setting.load().then((stored) => {
-      clearTimeout(limit);
-      if (!current) return;
-      if (!chosen.current) setValue(stored);
-      setReady(true);
-    });
+    // `load` never throws, but a store that rejects anyway reads as the default.
+    setting
+      .load()
+      .catch(() => fallback.current)
+      .then((stored) => {
+        clearTimeout(limit);
+        if (!current) return;
+        if (!chosen.current) setValue(stored);
+        setReady(true);
+      });
     return () => {
       current = false;
       clearTimeout(limit);

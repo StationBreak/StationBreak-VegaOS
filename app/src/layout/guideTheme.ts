@@ -37,6 +37,8 @@ export interface GuideColors {
   readonly focusFill: string;
   /** A sheet drawn over a screen. */
   readonly sheet: string;
+  /** A number or a debug line that should stand out (Fire's rating-badge colour: pale gold on Dark, dark amber on Light). */
+  readonly highlight: string;
   /** DRAFT: Fire's error colour is not in the palette file; Dark keeps the colour the screens had, Light is a darker red for the paper. */
   readonly error: string;
 }
@@ -51,6 +53,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sectionFlag: "#CFCBC2",
     focusFill: "#E8642C",
     sheet: "#262320",
+    highlight: "#FFD166",
     error: "#FF8080",
   },
   light: {
@@ -61,6 +64,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sectionFlag: "#5E5850",
     focusFill: "#AE400C",
     sheet: "#FBF8F1",
+    highlight: "#7A4B00",
     error: "#B3261E",
   },
 };

@@ -2,11 +2,13 @@ import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
-import { ScreenFitHost } from "../layout/ScreenFitContext";
-import { ScreenFitSetting } from "../layout/screenFit";
-import { GuideThemeHost } from "../layout/GuideThemeContext";
-import { GUIDE_COLORS, GuideThemeSetting } from "../layout/guideTheme";
-import { FIT_CASES, flatStyle, marginsAt } from "../layout/testing";
+import { GUIDE_COLORS } from "../layout/guideTheme";
+import {
+  FIT_CASES,
+  flatStyle,
+  marginsAt,
+  withPreferences,
+} from "../layout/testing";
 
 let back: () => boolean = () => false;
 const remove = jest.fn();
@@ -137,27 +139,28 @@ describe("SettingsSheet", () => {
   });
 
   describe("the Screen fit choice", () => {
-    const setting = (stored: string | null) => {
+    const stores = (stored: string | null) => {
       const kv = {
         getItem: jest.fn(async () => stored),
         setItem: jest.fn(async () => undefined),
         removeItem: jest.fn(async () => undefined),
       };
-      return { kv, setting: new ScreenFitSetting(kv) };
+      return { kv };
     };
     const mountHosted = async (stored: string | null) => {
-      const s = setting(stored);
+      const s = stores(stored);
       let tree!: ReactTestRenderer;
       await act(async () => {
         tree = create(
-          <ScreenFitHost setting={s.setting}>
+          withPreferences(
             <SettingsSheet
               onClose={jest.fn()}
               onRow={jest.fn()}
               keys={keys}
               libraries
-            />
-          </ScreenFitHost>,
+            />,
+            { fit: s.kv as never },
+          ),
         );
       });
       return { tree, ...s };
@@ -212,14 +215,15 @@ describe("SettingsSheet", () => {
       let tree!: ReactTestRenderer;
       await act(async () => {
         tree = create(
-          <GuideThemeHost setting={new GuideThemeSetting(kv)}>
+          withPreferences(
             <SettingsSheet
               onClose={jest.fn()}
               onRow={jest.fn()}
               keys={keys}
               libraries
-            />
-          </GuideThemeHost>,
+            />,
+            { theme: kv as never },
+          ),
         );
       });
       return { tree, kv };

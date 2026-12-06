@@ -486,7 +486,6 @@ const stylesFor = (c: GuideColors) =>
     },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: c.focusFill, backgroundColor: c.page },
-    debug: { color: "#ffcc33", fontSize: 22, marginBottom: 12, maxWidth: 900 },
     error: { color: c.error, fontSize: 24, marginVertical: 12, maxWidth: 900 },
     // One above the other: Down from Password reaches Sign in first, then Quick Connect, then the demo data (a row let the
     // D-pad's nearest-control rule skip Sign in on a Fire TV stick).

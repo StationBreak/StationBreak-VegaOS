@@ -1,13 +1,7 @@
 import React, { createContext, useContext, useMemo } from "react";
-import {
-  GUIDE_COLORS,
-  type GuideColors,
-  type GuideTheme,
-  type GuideThemeSetting,
-} from "./guideTheme";
-import { useStoredPreference } from "./useStoredPreference";
+import { GUIDE_COLORS, type GuideColors, type GuideTheme } from "./guideTheme";
 
-// The viewer's appearance for every screen under it (a stored preference, `useStoredPreference`). Where nothing provides it (tests,
+// The viewer's appearance for every screen under it (a stored preference, read with the others by `ViewerPreferencesHost`). Where nothing provides it (tests,
 // previews) it is Dark and changing it does nothing.
 
 interface Value {
@@ -22,23 +16,16 @@ const GuideThemeContext = createContext<Value>({
   setTheme: () => undefined,
 });
 
-/** Nothing is drawn until the stored theme has been read, so a viewer who chose Light never sees Dark first. */
-export function GuideThemeHost({
-  setting,
+/** Gives the screens under it the viewer's appearance (the host, `ViewerPreferencesHost`, reads it and draws nothing until it has). */
+export function GuideThemeProvider({
+  theme,
+  setTheme,
   children,
-}: {
-  readonly setting: GuideThemeSetting;
-  readonly children: React.ReactNode;
-}) {
-  const { value, set, ready } = useStoredPreference<GuideTheme>(
-    setting,
-    "dark",
-  );
+}: Pick<Value, "theme" | "setTheme"> & { readonly children: React.ReactNode }) {
   const context = useMemo(
-    () => ({ theme: value, colors: GUIDE_COLORS[value], setTheme: set }),
-    [value, set],
+    () => ({ theme, colors: GUIDE_COLORS[theme], setTheme }),
+    [theme, setTheme],
   );
-  if (!ready) return null;
   return (
     <GuideThemeContext.Provider value={context}>
       {children}
