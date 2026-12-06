@@ -157,7 +157,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
     }
   });
 
-  it("the route's could-not-be-saved warning and its loading line keep to the fit too", async () => {
+  it("the route's loading line and its could-not-be-saved note (under the title) keep to the fit too", async () => {
     for (const [stored] of FIT_CASES) {
       const insets = safeInsets(
         TEST_WINDOW.width,
@@ -179,17 +179,25 @@ describe("the Channels screen's margins follow the screen fit", () => {
       await act(async () => {
         await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
       });
-      const warning = flatStyle(
-        tree.root.find(
-          (n) =>
-            (n.type as unknown) === "Text" &&
-            JSON.stringify(n.props.children).includes("could not be saved"),
-        ).props.style,
+      // The note is under the title, inside the header that keeps to the fit's top and sides (not over the list).
+      const header = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).paddingTop === insets.top,
       );
-      expect([warning.left, warning.bottom]).toEqual([
-        insets.left,
-        insets.bottom,
-      ]);
+      const note = header.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          [n.props.children]
+            .flat(Infinity)
+            .join("")
+            .includes("could not be saved"),
+      );
+      expect(note.length).toBeGreaterThan(0);
+      expect([
+        flatStyle(header.props.style).paddingLeft,
+        flatStyle(header.props.style).paddingRight,
+      ]).toEqual([insets.left, insets.right]);
       act(() => tree.unmount());
     }
   });
