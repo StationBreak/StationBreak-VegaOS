@@ -18,12 +18,14 @@ import {
   DIGIT_REPEAT_WINDOW_MS,
   NO_SUCH_CHANNEL_MS,
 } from "./digitEntry";
+import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import {
   FIT_CASES,
   flatStyle,
   marginsAt,
   withChannelChange,
   withFit,
+  withTheme,
 } from "../layout/testing";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
@@ -2042,6 +2044,88 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("what the live screen draws over the picture is always Dark (S2b: Fire's live banner always uses Dark)", () => {
+    const dark = GUIDE_COLORS.dark;
+    const allowed = new Set<string>([
+      ...(Object.values(dark).filter((v) => typeof v === "string") as string[]),
+      withAlpha(dark.card, 0.85),
+      "#000000",
+      "transparent",
+    ]);
+    const drawn = (tree: ReactTestRenderer) =>
+      [
+        ...JSON.stringify(tree.toJSON()).matchAll(
+          /"(?:color|backgroundColor|borderColor|borderTopColor|tintColor|shadowColor)":"([^"]+)"/g,
+        ),
+      ].map((m) => m[1]);
+    const textColour = (tree: ReactTestRenderer, text: string) =>
+      flatStyle(
+        tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            [n.props.children].flat(Infinity).join("") === text,
+        ).props.style,
+      ).color;
+    async function open(stored: string | null, answer?: unknown) {
+      const { source, pending } = fakePlayback();
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withTheme(
+            <LiveScreen run={RUN} playback={source} onExit={jest.fn()} />,
+            stored,
+          ),
+        );
+      });
+      if (answer !== undefined) {
+        await act(async () => pending[0].answer(answer as never));
+      }
+      return tree;
+    }
+
+    it("the Tuning card and the channel banner are Fire's Dark tokens, in the Dark and in the Light appearance alike", async () => {
+      for (const stored of [null, "light"]) {
+        const tree = await open(stored);
+        expect(textColour(tree, "Tuning...")).toBe(dark.textPrimary);
+        const banner = tree.root.find(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).backgroundColor ===
+              withAlpha(dark.card, 0.85),
+        );
+        expect(banner).toBeDefined();
+        const colours = drawn(tree);
+        expect(colours).toContain(dark.focusFill);
+        expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
+        act(() => tree.unmount());
+      }
+    });
+
+    it("the card of a tune that cannot play is the Dark card with the primary text, in both appearances", async () => {
+      for (const stored of [null, "light"]) {
+        const tree = await open(stored, { kind: "none", reason: "noStream" });
+        const colours = drawn(tree);
+        expect(colours).toContain(dark.card);
+        expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
+        act(() => tree.unmount());
+      }
+    });
+
+    it("the banner's number is the accent, its name the primary text and its title the secondary text", async () => {
+      const tree = await open("light");
+      const style = (needle: RegExp) =>
+        flatStyle(
+          tree.root.find(
+            (n) =>
+              (n.type as unknown) === "Text" &&
+              needle.test([n.props.children].flat(Infinity).join("")),
+          ).props.style,
+        );
+      expect(style(/^\d+$/).color).toBe(dark.focusFill);
+      act(() => tree.unmount());
+    });
+  });
+
   describe("the channel banner keeps to the safe area of the viewer's screen fit (S3b)", () => {
     it("sits the banner at the side and bottom margins of the fit (5% by default, 1.5% on Edge)", async () => {
       for (const [stored, share] of FIT_CASES) {
@@ -2059,7 +2143,7 @@ describe("LiveScreen", () => {
           (n) =>
             (n.type as unknown) === "View" &&
             flatStyle(n.props.style).backgroundColor ===
-              "rgba(8, 10, 18, 0.85)",
+              withAlpha(GUIDE_COLORS.dark.card, 0.85),
         );
         const style = flatStyle(banner.props.style);
         const [side, edge] = marginsAt(share);
