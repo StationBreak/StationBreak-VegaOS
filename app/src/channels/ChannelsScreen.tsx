@@ -33,7 +33,11 @@ import {
   type ChannelsContext,
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
+import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import type { GuideColors } from "../layout/guideTheme";
+import { useThemedStyles } from "../layout/useThemedStyles";
+import { channelsPaletteOf, useChannelsPalette } from "./channelsPalette";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import type { ViewerChoices } from "./viewerChoices";
@@ -59,19 +63,6 @@ export interface ChannelsScreenProps {
 const DESIGN_WIDTH = 1920;
 /** The height of one item of the list, before scaling: a group heading, a row, or the Reset channels row. */
 const ITEM_HEIGHT = 88;
-
-const COLOURS = {
-  scrim: "#0B0E16",
-  panel: "rgba(8, 10, 18, 0.96)",
-  row: "rgba(255, 255, 255, 0.06)",
-  focus: "#FF9F1C",
-  ring: "#FFFFFF",
-  noRing: "transparent",
-  text: "#FFFFFF",
-  dim: "#C9CDD6",
-  /** The ink on the focus colour, as in the guide. */
-  onFocus: "#101010",
-};
 
 /** The design-to-screen scale, the guide's `s()`. */
 function scaleFor(width: number): (px: number) => number {
@@ -172,6 +163,7 @@ const HeadingLine = React.memo(function HeadingLine(props: {
   readonly title: string;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
+  const COLOURS = useChannelsPalette();
   const { title, s } = props;
   return (
     <View
@@ -197,6 +189,9 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   readonly focused: boolean;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
+  const tint = useGuideColors().markTint;
+  const COLOURS = useChannelsPalette();
+  const styles = useThemedStyles(stylesFor);
   const { row, focused, s } = props;
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
   const status = rowStatus(row);
@@ -234,7 +229,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             box={markBox}
             fontSize={s(24)}
             color={focused ? COLOURS.onFocus : COLOURS.text}
-            tint={null}
+            tint={tint}
           />
         </View>
         <Text
@@ -271,6 +266,8 @@ const ResetLine = React.memo(function ResetLine(props: {
   readonly focused: boolean;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
+  const COLOURS = useChannelsPalette();
+  const styles = useThemedStyles(stylesFor);
   const { focused, s } = props;
   return (
     <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
@@ -312,6 +309,8 @@ function PanelView(props: {
   readonly screen: ChannelsScreenState;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
+  const COLOURS = useChannelsPalette();
+  const styles = useThemedStyles(stylesFor);
   const { screen, s } = props;
   const picker = screen.picker;
   const showingPicker =
@@ -408,6 +407,8 @@ function PanelView(props: {
 // --- the screen -------------------------------------------------------------------------------------------------------
 
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
+  const COLOURS = useChannelsPalette();
+  const styles = useThemedStyles(stylesFor);
   const { ctx, onSave, onReset, onWatch, onClose } = props;
   const { width } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
@@ -550,14 +551,17 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
 /** How many rows beyond the visible ones FlashList draws ahead, each way (#124). */
 const LIST_DRAW_ROWS = 4;
 
-const styles = StyleSheet.create({
-  fill: { ...StyleSheet.absoluteFillObject, backgroundColor: COLOURS.scrim },
-  list: { flex: 1 },
-  line: { flexDirection: "row", alignItems: "center" },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  panel: { backgroundColor: COLOURS.panel },
-});
+const stylesFor = (c: GuideColors) => {
+  const COLOURS = channelsPaletteOf(c);
+  return StyleSheet.create({
+    fill: { ...StyleSheet.absoluteFillObject, backgroundColor: COLOURS.scrim },
+    list: { flex: 1 },
+    line: { flexDirection: "row", alignItems: "center" },
+    overlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    panel: { backgroundColor: COLOURS.panel },
+  });
+};

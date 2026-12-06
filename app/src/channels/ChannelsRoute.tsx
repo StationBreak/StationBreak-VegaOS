@@ -11,6 +11,8 @@ import { BackHandler, StyleSheet, Text, View } from "react-native";
 import type { LineupResult } from "../data/lineupSource";
 import { hiddenReasons } from "../data/plan";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import type { GuideColors } from "../layout/guideTheme";
+import { useThemedStyles } from "../layout/useThemedStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
 import type { ChannelsContext } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
@@ -41,6 +43,7 @@ export interface ChannelsRouteProps {
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved warning keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
+  const styles = useThemedStyles(stylesFor);
   const { run, onDone, mustStore } = props;
   const [opened, setOpened] = useState<ViewerChoices | null>(null);
   const latest = useRef<ViewerChoices>([]);
@@ -179,12 +182,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#080A12" },
-  text: { color: "#FFFFFF", fontSize: 32 },
-  warning: {
-    position: "absolute",
-    color: "#FFB4A8",
-    fontSize: 28,
-  },
-});
+// The route's ground and lines are the viewer's palette: the page, the primary text and the error colour for the could-not-be-saved warning.
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: c.page },
+    text: { color: c.textPrimary, fontSize: 32 },
+    warning: {
+      position: "absolute",
+      color: c.error,
+      fontSize: 28,
+    },
+  });
