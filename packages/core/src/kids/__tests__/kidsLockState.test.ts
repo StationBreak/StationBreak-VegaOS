@@ -4,6 +4,7 @@ import {
   KIDS_CAPS,
   kidsCapUpTo,
   kidsLockAllows,
+  NO_FLOOR,
   readKidsCap,
   type KidsCap,
   type KidsLockState,
@@ -21,7 +22,10 @@ describe("the Kids Mode lock's number rule", () => {
   it("withTheLockOffEveryNumberIsAllowed", () => {
     const off: KidsLockState = { enabled: false, cap: "kids", pinSet: true };
     for (const number of [1, 33, 34, 70, 99, 100, 500, 0, null]) {
-      expect({ number, allowed: kidsLockAllows(off, number) }).toEqual({
+      expect({
+        number,
+        allowed: kidsLockAllows(off, number, NO_FLOOR),
+      }).toEqual({
         number,
         allowed: true,
       });
@@ -30,23 +34,23 @@ describe("the Kids Mode lock's number rule", () => {
 
   it("withTheFamilyCapFortyIsAllowedAndSeventyIsNot", () => {
     const family = on("family");
-    expect(kidsLockAllows(family, 40)).toBe(true);
-    expect(kidsLockAllows(family, 66)).toBe(true);
-    expect(kidsLockAllows(family, 67)).toBe(false);
-    expect(kidsLockAllows(family, 70)).toBe(false);
+    expect(kidsLockAllows(family, 40, NO_FLOOR)).toBe(true);
+    expect(kidsLockAllows(family, 66, NO_FLOOR)).toBe(true);
+    expect(kidsLockAllows(family, 67, NO_FLOOR)).toBe(false);
+    expect(kidsLockAllows(family, 70, NO_FLOOR)).toBe(false);
   });
 
   it("eachCapStopsAtItsOwnNumber", () => {
-    expect(kidsLockAllows(on("kids"), 33)).toBe(true);
-    expect(kidsLockAllows(on("kids"), 34)).toBe(false);
-    expect(kidsLockAllows(on("teen"), 99)).toBe(true);
-    expect(kidsLockAllows(on("teen"), 100)).toBe(false);
+    expect(kidsLockAllows(on("kids"), 33, NO_FLOOR)).toBe(true);
+    expect(kidsLockAllows(on("kids"), 34, NO_FLOOR)).toBe(false);
+    expect(kidsLockAllows(on("teen"), 99, NO_FLOOR)).toBe(true);
+    expect(kidsLockAllows(on("teen"), 100, NO_FLOOR)).toBe(false);
   });
 
   it("aNumberOutsideOneToTheCapIsHiddenWhileOn", () => {
-    expect(kidsLockAllows(on("teen"), 0)).toBe(false);
-    expect(kidsLockAllows(on("teen"), -1)).toBe(false);
-    expect(kidsLockAllows(on("teen"), null)).toBe(false);
+    expect(kidsLockAllows(on("teen"), 0, NO_FLOOR)).toBe(false);
+    expect(kidsLockAllows(on("teen"), -1, NO_FLOOR)).toBe(false);
+    expect(kidsLockAllows(on("teen"), null, NO_FLOOR)).toBe(false);
   });
 
   // Not in the reference's test: the caps and the default are the values of its enum (KidsCap: Kids 33, Family 66, Teen 99;
@@ -60,7 +64,10 @@ describe("the Kids Mode lock's number rule", () => {
   // A number that is not a whole one is no channel's: it is hidden while on (the reference's Int cannot be one).
   it("aNumberThatIsNotWholeIsHiddenWhileOn", () => {
     for (const number of [Number.NaN, 1.5, 33.5, Number.POSITIVE_INFINITY]) {
-      expect({ number, allowed: kidsLockAllows(on("teen"), number) }).toEqual({
+      expect({
+        number,
+        allowed: kidsLockAllows(on("teen"), number, NO_FLOOR),
+      }).toEqual({
         number,
         allowed: false,
       });
@@ -70,10 +77,10 @@ describe("the Kids Mode lock's number rule", () => {
   // A damaged state (a cap that is not one of the three) reads as the narrowest: it never opens more than Kids.
   it("aCapThatIsNotOneOfTheThreeFailsClosedToTheNarrowest", () => {
     const damaged = on("bogus" as KidsCap);
-    expect(kidsLockAllows(damaged, 33)).toBe(true);
-    expect(kidsLockAllows(damaged, 34)).toBe(false);
-    expect(kidsLockAllows(damaged, 99)).toBe(false);
-    expect(kidsLockAllows(damaged, null)).toBe(false);
+    expect(kidsLockAllows(damaged, 33, NO_FLOOR)).toBe(true);
+    expect(kidsLockAllows(damaged, 34, NO_FLOOR)).toBe(false);
+    expect(kidsLockAllows(damaged, 99, NO_FLOOR)).toBe(false);
+    expect(kidsLockAllows(damaged, null, NO_FLOOR)).toBe(false);
   });
 
   // Fail closed on a damaged or deserialised state: only a real boolean `false` opens everything.
@@ -84,19 +91,25 @@ describe("the Kids Mode lock's number rule", () => {
         cap: "kids",
         pinSet: true,
       } as unknown as KidsLockState;
-      expect({ enabled, seventy: kidsLockAllows(damaged, 70) }).toEqual({
+      expect({
+        enabled,
+        seventy: kidsLockAllows(damaged, 70, NO_FLOOR),
+      }).toEqual({
         enabled,
         seventy: false,
       });
-      expect({ enabled, twenty: kidsLockAllows(damaged, 20) }).toEqual({
+      expect({
+        enabled,
+        twenty: kidsLockAllows(damaged, 20, NO_FLOOR),
+      }).toEqual({
         enabled,
         twenty: true,
       });
     }
     // A state with no `enabled` at all (a missing field) is on too.
     const missing = { cap: "kids", pinSet: true } as unknown as KidsLockState;
-    expect(kidsLockAllows(missing, 70)).toBe(false);
-    expect(kidsLockAllows(missing, 20)).toBe(true);
+    expect(kidsLockAllows(missing, 70, NO_FLOOR)).toBe(false);
+    expect(kidsLockAllows(missing, 20, NO_FLOOR)).toBe(true);
   });
 
   // One reader of a cap: anything that is not exactly one of the three is the narrowest, never an inherited property.
@@ -121,11 +134,11 @@ describe("the Kids Mode lock's number rule", () => {
         cap,
         pinSet: true,
       } as unknown as KidsLockState;
-      expect({ cap, ok: kidsLockAllows(state, 33) }).toEqual({
+      expect({ cap, ok: kidsLockAllows(state, 33, NO_FLOOR) }).toEqual({
         cap,
         ok: true,
       });
-      expect({ cap, hidden: kidsLockAllows(state, 34) }).toEqual({
+      expect({ cap, hidden: kidsLockAllows(state, 34, NO_FLOOR) }).toEqual({
         cap,
         hidden: false,
       });
@@ -157,8 +170,111 @@ describe("the Kids Mode lock's number rule", () => {
   it("aNumberThatIsMinusZeroABigintOrATextIsHiddenWhileOn", () => {
     for (const number of [-0, 5n, "5", true, {}, []]) {
       expect(
-        kidsLockAllows(on("teen"), number as unknown as number | null),
+        kidsLockAllows(
+          on("teen"),
+          number as unknown as number | null,
+          NO_FLOOR,
+        ),
       ).toBe(false);
+    }
+  });
+});
+
+// Ported from KidsLockStateTest.kt as of reference #1097/#1108 (the floor) and #789 (offAir): the lowest number a channel may
+// have hides a channel numbered below it, and the hours of operation can put the TV off the air.
+describe("the lock's floor and off-air rules", () => {
+  // The reference's whole `NO_FLOOR`: a bare number with no channel to ask decides by the number alone.
+  it("noFloorIsOne", () => {
+    expect(NO_FLOOR).toBe(1);
+  });
+
+  // A stored lineup not yet moved up (an Adult channel at 40) never shows in a young band.
+  it("aChannelBelowItsFloorIsHiddenWhileOn", () => {
+    const teen = on("teen");
+    expect(kidsLockAllows(teen, 40, 100)).toBe(false);
+    expect(kidsLockAllows(teen, 99, 100)).toBe(false);
+    expect(kidsLockAllows(teen, 40, 34)).toBe(true);
+    expect(kidsLockAllows(teen, 33, 34)).toBe(false);
+    expect(kidsLockAllows(teen, 34, 34)).toBe(true);
+  });
+
+  it("aFloorAboveTheCapHidesTheChannelWhateverItsNumber", () => {
+    expect(kidsLockAllows(on("kids"), 33, 34)).toBe(false);
+    expect(kidsLockAllows(on("family"), 66, 67)).toBe(false);
+  });
+
+  it("theFloorDoesNothingWithTheLockOff", () => {
+    const off: KidsLockState = { enabled: false, cap: "kids", pinSet: true };
+    expect(kidsLockAllows(off, 40, 100)).toBe(true);
+    expect(kidsLockAllows(off, null, 100)).toBe(true);
+  });
+
+  // Not in the reference's test: a floor that is not a number reads as no channel is allowed, never as no floor.
+  it("aFloorThatIsNotANumberHidesTheChannel", () => {
+    for (const floor of [Number.NaN, undefined, null, "34"]) {
+      expect({
+        floor,
+        allowed: kidsLockAllows(on("teen"), 40, floor as unknown as number),
+      }).toEqual({ floor, allowed: false });
+    }
+  });
+
+  it("offAirAllowsNoChannelWhateverTheNumberOrTheFloor", () => {
+    const off: KidsLockState = {
+      enabled: true,
+      cap: "teen",
+      pinSet: false,
+      offAir: true,
+    };
+    for (const number of [1, 40, 99, 150]) {
+      expect({
+        number,
+        allowed: kidsLockAllows(off, number, NO_FLOOR),
+      }).toEqual({ number, allowed: false });
+    }
+    expect(kidsLockAllows(off, null, NO_FLOOR)).toBe(false);
+    // Off the air beats a lock that is off: nothing airs.
+    expect(kidsLockAllows({ ...off, enabled: false }, 5, NO_FLOOR)).toBe(false);
+  });
+
+  it("aStateWithNoOffAirIsOnTheAir", () => {
+    expect(kidsLockAllows(on("teen"), 40, NO_FLOOR)).toBe(true);
+    expect(kidsLockAllows({ ...on("teen"), offAir: false }, 40, NO_FLOOR)).toBe(
+      true,
+    );
+  });
+
+  // Not in the reference (its offAir is a Boolean): a damaged or deserialised value is off the air, never on it. Only a missing
+  // field or a real `false` is on the air.
+  it("anOffAirThatIsNotAMissingFieldOrRealFalseReadsAsOffTheAir", () => {
+    for (const offAir of [0, "", null, "false", Number.NaN, "0", {}]) {
+      const damaged = { ...on("teen"), offAir } as unknown as KidsLockState;
+      expect({
+        offAir,
+        allowed: kidsLockAllows(damaged, 40, NO_FLOOR),
+      }).toEqual({
+        offAir,
+        allowed: false,
+      });
+      const open = {
+        enabled: false,
+        cap: "teen",
+        pinSet: true,
+        offAir,
+      } as unknown as KidsLockState;
+      expect({ offAir, open: kidsLockAllows(open, 40, NO_FLOOR) }).toEqual({
+        offAir,
+        open: false,
+      });
+    }
+  });
+
+  // The number rule holds whatever floor a caller passes: a floor of 0 or less never lets number 0 or a negative one through.
+  it("aLowOrNegativeFloorNeverOpensANumberBelowOne", () => {
+    for (const floor of [0, -5, Number.NEGATIVE_INFINITY]) {
+      expect(kidsLockAllows(on("teen"), 0, floor)).toBe(false);
+      expect(kidsLockAllows(on("teen"), -1, floor)).toBe(false);
+      expect(kidsLockAllows(on("teen"), 1, floor)).toBe(true);
     }
   });
 });

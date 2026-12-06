@@ -43,27 +43,44 @@ export function kidsCapUpTo(cap: KidsCap): number {
 }
 
 /**
+ * The floor of a channel that does not exist (`NO_FLOOR`): `kidsLockAllows` with it decides by the number alone. Pass it only
+ * where there is genuinely no channel to ask (a bare number); a channel always gives its own floor (#1097, #1108).
+ */
+export const NO_FLOOR = 1;
+
+/**
  * What the Kids Mode lock is now: whether it is `enabled`, its `cap`, and whether a PIN is set (`pinSet`). It never
- * carries the PIN or anything derived from it.
+ * carries the PIN or anything derived from it. `offAir` is only ever set by the hours of operation (#789, ADR-0033): the TV is
+ * off the air, so the lock is on and allows no channel at all; the stored lock never has it. A missing `offAir` is on the air,
+ * as the reference's default `false` is.
  */
 export interface KidsLockState {
   readonly enabled: boolean;
   readonly cap: KidsCap;
   readonly pinSet: boolean;
+  readonly offAir?: boolean;
 }
 
 /**
  * Whether a channel numbered `number` can be seen and tuned: every channel while the lock is off; while it is on, only
  * one numbered 1 to the cap. A channel with no number is hidden then, and so is a number that is not a whole one (the
- * reference's `Int` cannot be one). Fails closed: only a real boolean `false` for `enabled` opens everything, so a
- * damaged or deserialised state (0, "", null, undefined, a missing field) reads as on; a cap that is not exactly one of
- * `KIDS_CAPS` reads as the narrowest, never as no cap. This is the single place that decides visibility.
+ * reference's `Int` cannot be one), and every channel while `offAir`. `floor` is the lowest number the channel may have
+ * (`ChannelFloors`, #1097): one numbered below it is hidden too, so a stored lineup not yet moved up (an Adult channel at 40)
+ * never shows in a young band. A caller with no channel passes `NO_FLOOR`. Fails closed: only a real boolean `false` for
+ * `enabled` opens everything, so a damaged or deserialised state (0, "", null, undefined, a missing field) reads as on; only a
+ * missing `offAir` or a real `false` is on the air, so any other value reads as off the air; a cap that is not exactly one of
+ * `KIDS_CAPS` reads as the narrowest, never as no cap; a floor that is not a number hides the channel. This is the single
+ * place that decides visibility.
  */
 export function kidsLockAllows(
   state: KidsLockState,
   number: number | null,
+  floor: number,
 ): boolean {
+  if (state.offAir !== undefined && state.offAir !== false) return false;
   if (state.enabled === false) return true;
   if (number === null || !Number.isInteger(number)) return false;
+  // `typeof`: a loose comparison reads null as 0 and "34" as 34, which would open a channel on a damaged floor.
+  if (typeof floor !== "number" || !(number >= floor)) return false;
   return number >= 1 && number <= kidsCapUpTo(readKidsCap(state.cap));
 }
