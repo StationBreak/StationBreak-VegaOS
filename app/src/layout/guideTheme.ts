@@ -41,6 +41,10 @@ export interface GuideColors {
   readonly focusText: string;
   /** The 1 dp rules and the outline of an unfocused cell (Fire `line`). */
   readonly line: string;
+  /** The now line through the grid (Fire `nowLine`: the accent, the same colour as the focus fill in both themes). */
+  readonly nowLine: string;
+  /** How much of `nowLine` the rail through the grid shows (Fire `nowRailAlpha`: 35%, 60% on Light where 35% is lost on the paper). */
+  readonly nowRailAlpha: number;
   /**
    * The ink the channel marks are tinted with: their mono render drawn in this colour (Light), or null to draw the colour render as it is
    * (Dark) (Fire `markTint`).
@@ -64,6 +68,8 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sheet: "#262320",
     focusText: "#1C1B19",
     line: "#3D3832",
+    nowLine: "#E8642C",
+    nowRailAlpha: 0.35,
     markTint: null,
     highlight: "#FFD166",
     error: "#FF8080",
@@ -78,6 +84,8 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sheet: "#FBF8F1",
     focusText: "#F3EEE3",
     line: "#D2CFC6",
+    nowLine: "#AE400C",
+    nowRailAlpha: 0.6,
     markTint: "#1C1B19",
     highlight: "#7A4B00",
     error: "#B3261E",
@@ -86,8 +94,12 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
 
 /** `hex` (`#RRGGBB`) as an `rgba(...)` colour at `alpha`: a scrim or a panel over the picture takes the palette's colour, translucent. */
 export function withAlpha(hex: string, alpha: number): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) {
+    throw new RangeError("withAlpha takes a #RRGGBB colour");
+  }
+  const clamped = Math.min(1, Math.max(0, alpha));
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  return `rgba(${r}, ${g}, ${b}, ${clamped})`;
 }
 
 /** The key the choice is kept under (plain, no secret; pinned in `noCustomChannels.test.ts`). */
