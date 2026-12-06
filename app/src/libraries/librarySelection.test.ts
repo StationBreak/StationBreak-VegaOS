@@ -217,3 +217,22 @@ describe("the defaults and the intersection", () => {
     expect(chosenLibraries(libraries, new Set())).toEqual([]);
   });
 });
+
+describe("clearing the library selection", () => {
+  it("forgets the stored choice, so the picker shows next", async () => {
+    const kv = new Kv();
+    const setting = new LibrarySelectionSetting(kv);
+    await setting.save(SERVER, USER, new Set([A]));
+    expect(await setting.clear()).toBe(true);
+    expect(kv.values.has(LIBRARY_SELECTION_KEY)).toBe(false);
+    expect(await setting.load(SERVER, USER)).toBeNull();
+  });
+
+  it("says false when the store fails, and never throws", async () => {
+    const kv = new Kv();
+    kv.removeItem = async () => {
+      throw new Error("remove");
+    };
+    expect(await new LibrarySelectionSetting(kv).clear()).toBe(false);
+  });
+});

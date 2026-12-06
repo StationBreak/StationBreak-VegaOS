@@ -124,4 +124,14 @@ export class LibrarySelectionSetting {
       return false;
     }
   }
+
+  /** Forgets the stored choice, whoever's it is (Fire's `LibrarySetup.clear`, on Switch user). False when the store failed. */
+  async clear(): Promise<boolean> {
+    try {
+      await this.kv.removeItem(LIBRARY_SELECTION_KEY);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }

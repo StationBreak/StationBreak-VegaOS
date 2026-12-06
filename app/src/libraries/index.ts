@@ -4,6 +4,11 @@ export {
   type LibrariesScreenProps,
 } from "./LibrariesScreen";
 export {
+  SignedInScreen,
+  SIGNED_IN_TEXT,
+  type SignedInScreenProps,
+} from "./SignedInScreen";
+export {
   LIBRARY_SELECTION_KEY,
   UNREADABLE,
   sameIds,
