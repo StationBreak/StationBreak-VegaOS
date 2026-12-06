@@ -18,7 +18,7 @@ export interface ChannelsPalette {
   readonly onFocus: string;
 }
 
-export function channelsPaletteOf(c: GuideColors): ChannelsPalette {
+function build(c: GuideColors): ChannelsPalette {
   return {
     scrim: c.page,
     panel: c.sheet,
@@ -34,13 +34,17 @@ export function channelsPaletteOf(c: GuideColors): ChannelsPalette {
 
 const cache = new WeakMap<GuideColors, ChannelsPalette>();
 
-/** The Channels screen's colours under the viewer's palette: one object per palette, shared by every row. */
-export function useChannelsPalette(): ChannelsPalette {
-  const colors = useGuideColors();
+/** The Channels screen's colours for a palette: ONE object per palette, shared by every row and every style sheet. */
+export function paletteFor(colors: GuideColors): ChannelsPalette {
   let palette = cache.get(colors);
   if (palette === undefined) {
-    palette = channelsPaletteOf(colors);
+    palette = build(colors);
     cache.set(colors, palette);
   }
   return palette;
+}
+
+/** The Channels screen's colours under the viewer's palette. */
+export function useChannelsPalette(): ChannelsPalette {
+  return paletteFor(useGuideColors());
 }

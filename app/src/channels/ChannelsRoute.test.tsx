@@ -10,6 +10,7 @@ import type { ViewerChoices } from "./viewerChoices";
 let mockScreen: {
   choices: ViewerChoices;
   onSave: (choices: ViewerChoices) => void;
+  notice?: string | null;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
@@ -67,7 +68,7 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
     });
     expect(mockScreen?.choices).toEqual([]);
-    expect(JSON.stringify(tree?.toJSON())).toContain("could not be saved");
+    expect(screen()?.notice ?? "").toContain("could not be saved");
     await act(async () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
@@ -91,7 +92,7 @@ describe("ChannelsRoute opening read", () => {
     });
     expect(write).not.toHaveBeenCalled();
     // The refused change is told as not stored, and the banner keeps saying why (it is not replaced by the plain one).
-    expect(JSON.stringify(tree?.toJSON())).toContain("still apply");
+    expect(screen()?.notice ?? "").toContain("still apply");
   });
 
   it("on a device with no store at all the banner says the change is lost when the app closes, once a change is made", async () => {
@@ -109,7 +110,7 @@ describe("ChannelsRoute opening read", () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
     });
-    const shown = JSON.stringify(tree?.toJSON());
+    const shown = screen()?.notice ?? "";
     // A store-less TV keeps the change while the app runs and loses it when it closes (the Fire always saves).
     expect(shown).toContain("will be lost when the app closes");
     expect(shown).not.toContain("could not be saved");
@@ -131,12 +132,12 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(mockScreen?.choices).toEqual([]);
-    expect(JSON.stringify(tree?.toJSON())).not.toContain("could not be saved");
+    expect(screen()?.notice ?? "").not.toContain("could not be saved");
     await act(async () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
     });
-    expect(JSON.stringify(tree?.toJSON())).toContain(
+    expect(screen()?.notice ?? "").toContain(
       "Your channel changes will be lost when the app closes.",
     );
     act(() => tree?.unmount());
@@ -175,7 +176,7 @@ describe("ChannelsRoute opening read", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(0);
     });
-    expect(JSON.stringify(tree?.toJSON())).not.toContain("could not be saved");
+    expect(screen()?.notice ?? "").not.toContain("could not be saved");
     await act(async () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
@@ -194,7 +195,7 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(mockScreen?.choices).toEqual(ON);
-    expect(JSON.stringify(tree?.toJSON())).not.toContain("could not be saved");
+    expect(screen()?.notice ?? "").not.toContain("could not be saved");
     await act(async () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
