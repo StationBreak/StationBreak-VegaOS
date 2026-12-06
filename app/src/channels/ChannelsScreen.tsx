@@ -37,7 +37,7 @@ import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { channelsPaletteOf, useChannelsPalette } from "./channelsPalette";
+import { paletteFor, useChannelsPalette } from "./channelsPalette";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import type { ViewerChoices } from "./viewerChoices";
@@ -58,6 +58,8 @@ export interface ChannelsScreenProps {
   readonly onReset: () => void;
   readonly onWatch: (channelId: string) => void;
   readonly onClose: () => void;
+  /** A line under the title (Fire's note line: the could-not-be-saved warning), in the secondary text colour; none when null. */
+  readonly notice?: string | null;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -163,7 +165,7 @@ const HeadingLine = React.memo(function HeadingLine(props: {
   readonly title: string;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
-  const COLOURS = useChannelsPalette();
+  const palette = useChannelsPalette();
   const { title, s } = props;
   return (
     <View
@@ -175,7 +177,7 @@ const HeadingLine = React.memo(function HeadingLine(props: {
     >
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(30), fontWeight: "700", color: COLOURS.dim }}
+        style={{ fontSize: s(30), fontWeight: "700", color: palette.dim }}
       >
         {title}
       </Text>
@@ -190,7 +192,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   readonly s: (px: number) => number;
 }): React.JSX.Element {
   const tint = useGuideColors().markTint;
-  const COLOURS = useChannelsPalette();
+  const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { row, focused, s } = props;
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
@@ -204,9 +206,9 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             height: s(ITEM_HEIGHT) - s(8),
             borderRadius: s(8),
             paddingHorizontal: s(24),
-            backgroundColor: focused ? COLOURS.focus : COLOURS.row,
+            backgroundColor: focused ? palette.focus : palette.row,
             borderWidth: focused ? s(4) : 0,
-            borderColor: COLOURS.ring,
+            borderColor: palette.ring,
           },
         ]}
       >
@@ -215,7 +217,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             width: s(140),
             fontSize: s(34),
             fontWeight: "700",
-            color: focused ? COLOURS.onFocus : COLOURS.text,
+            color: focused ? palette.onFocus : palette.text,
           }}
         >
           {row.number === null ? "\u2014" : String(row.number)}
@@ -228,7 +230,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             initials={markInitialsOf(row.name)}
             box={markBox}
             fontSize={s(24)}
-            color={focused ? COLOURS.onFocus : COLOURS.text}
+            color={focused ? palette.onFocus : palette.text}
             tint={tint}
           />
         </View>
@@ -238,7 +240,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             flexShrink: 1,
             fontSize: s(36),
             fontWeight: focused ? "800" : "500",
-            color: focused ? COLOURS.onFocus : COLOURS.text,
+            color: focused ? palette.onFocus : palette.text,
           }}
         >
           {row.name}
@@ -250,7 +252,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
               flexShrink: 1,
               marginLeft: s(24),
               fontSize: s(30),
-              color: focused ? COLOURS.onFocus : COLOURS.dim,
+              color: focused ? palette.onFocus : palette.dim,
             }}
           >
             {status}
@@ -266,7 +268,7 @@ const ResetLine = React.memo(function ResetLine(props: {
   readonly focused: boolean;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
-  const COLOURS = useChannelsPalette();
+  const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { focused, s } = props;
   return (
@@ -278,9 +280,9 @@ const ResetLine = React.memo(function ResetLine(props: {
             height: s(ITEM_HEIGHT) - s(8),
             borderRadius: s(8),
             paddingHorizontal: s(24),
-            backgroundColor: focused ? COLOURS.focus : COLOURS.row,
+            backgroundColor: focused ? palette.focus : palette.row,
             borderWidth: focused ? s(4) : 0,
-            borderColor: COLOURS.ring,
+            borderColor: palette.ring,
           },
         ]}
       >
@@ -289,7 +291,7 @@ const ResetLine = React.memo(function ResetLine(props: {
           style={{
             fontSize: s(36),
             fontWeight: focused ? "800" : "500",
-            color: focused ? COLOURS.onFocus : COLOURS.text,
+            color: focused ? palette.onFocus : palette.text,
           }}
         >
           Reset channels
@@ -309,7 +311,7 @@ function PanelView(props: {
   readonly screen: ChannelsScreenState;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
-  const COLOURS = useChannelsPalette();
+  const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { screen, s } = props;
   const picker = screen.picker;
@@ -326,7 +328,7 @@ function PanelView(props: {
             padding: s(48),
             borderRadius: s(16),
             borderWidth: s(6),
-            borderColor: COLOURS.ring,
+            borderColor: palette.ring,
           },
         ]}
       >
@@ -336,7 +338,7 @@ function PanelView(props: {
             style={{
               fontSize: s(40),
               fontWeight: "700",
-              color: COLOURS.text,
+              color: palette.text,
               marginBottom: s(16),
             }}
           >
@@ -362,12 +364,12 @@ function PanelView(props: {
                   paddingVertical: s(4),
                   borderRadius: s(10),
                   backgroundColor:
-                    at === picker.at ? COLOURS.focus : COLOURS.row,
+                    at === picker.at ? palette.focus : palette.row,
                   // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
                   // the digits never shift.
                   borderWidth: s(4),
-                  borderColor: at === picker.at ? COLOURS.ring : COLOURS.noRing,
-                  color: at === picker.at ? COLOURS.onFocus : COLOURS.text,
+                  borderColor: at === picker.at ? palette.ring : palette.noRing,
+                  color: at === picker.at ? palette.onFocus : palette.text,
                 }}
               >
                 {String(digit)}
@@ -387,12 +389,12 @@ function PanelView(props: {
                 paddingVertical: s(16),
                 borderRadius: s(8),
                 backgroundColor:
-                  at === screen.choice ? COLOURS.focus : COLOURS.row,
+                  at === screen.choice ? palette.focus : palette.row,
                 // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
                 borderWidth: s(4),
                 borderColor:
-                  at === screen.choice ? COLOURS.ring : COLOURS.noRing,
-                color: at === screen.choice ? COLOURS.onFocus : COLOURS.text,
+                  at === screen.choice ? palette.ring : palette.noRing,
+                color: at === screen.choice ? palette.onFocus : palette.text,
               }}
             >
               {label}
@@ -407,7 +409,7 @@ function PanelView(props: {
 // --- the screen -------------------------------------------------------------------------------------------------------
 
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
-  const COLOURS = useChannelsPalette();
+  const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { ctx, onSave, onReset, onWatch, onClose } = props;
   const { width } = useWindowDimensions();
@@ -502,10 +504,19 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         }}
       >
         <Text
-          style={{ fontSize: s(56), fontWeight: "800", color: COLOURS.text }}
+          style={{ fontSize: s(56), fontWeight: "800", color: palette.text }}
         >
           Channels
         </Text>
+        {/* Under the title, outside the list, so it never lands on a row (Fire's header note line: secondary text, polite live region). */}
+        {props.notice != null && (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ fontSize: s(30), color: palette.dim }}
+          >
+            {props.notice}
+          </Text>
+        )}
       </View>
       <FlashList
         ref={listRef}
@@ -535,7 +546,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
             paddingRight: insets.right,
             paddingBottom: insets.bottom,
             fontSize: s(30),
-            color: COLOURS.dim,
+            color: palette.dim,
           }}
         >
           {screen.message}
@@ -552,9 +563,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
 const LIST_DRAW_ROWS = 4;
 
 const stylesFor = (c: GuideColors) => {
-  const COLOURS = channelsPaletteOf(c);
+  const palette = paletteFor(c);
   return StyleSheet.create({
-    fill: { ...StyleSheet.absoluteFillObject, backgroundColor: COLOURS.scrim },
+    fill: { ...StyleSheet.absoluteFillObject, backgroundColor: palette.scrim },
     list: { flex: 1 },
     line: { flexDirection: "row", alignItems: "center" },
     overlay: {
@@ -562,6 +573,6 @@ const stylesFor = (c: GuideColors) => {
       alignItems: "center",
       justifyContent: "center",
     },
-    panel: { backgroundColor: COLOURS.panel },
+    panel: { backgroundColor: palette.panel },
   });
 };

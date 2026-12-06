@@ -41,7 +41,7 @@ export interface ChannelsRouteProps {
 }
 
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
-  // The loading line and the could-not-be-saved warning keep to the safe area of the viewer's screen fit (S3b).
+  // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
   const { run, onDone, mustStore } = props;
@@ -164,32 +164,26 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         onReset={onReset}
         onWatch={onWatch}
         onClose={onClose}
+        notice={
+          failed === null
+            ? null
+            : failed === "unread"
+              ? "Your channel changes could not be saved on this TV: the choices saved before could not be read, so they still apply when the app restarts."
+              : failed === "memory"
+                ? // A TV with no store keeps the changes while the app runs and loses them when it closes: a platform-forced
+                  // difference from the Fire (which always saves).
+                  "Your channel changes will be lost when the app closes."
+                : "Your channel changes could not be saved on this TV."
+        }
       />
-      {failed !== null && (
-        <Text
-          style={[styles.warning, { left: insets.left, bottom: insets.bottom }]}
-        >
-          {failed === "unread"
-            ? "Your channel changes could not be saved on this TV: the choices saved before could not be read, so they still apply when the app restarts."
-            : failed === "memory"
-              ? // A TV with no store keeps the changes while the app runs and loses them when it closes: a platform-forced
-                // difference from the Fire (which always saves).
-                "Your channel changes will be lost when the app closes."
-              : "Your channel changes could not be saved on this TV."}
-        </Text>
-      )}
     </View>
   );
 }
 
-// The route's ground and lines are the viewer's palette: the page, the primary text and the error colour for the could-not-be-saved warning.
+// The route's ground and loading line are the viewer's palette: the page and the primary text. (The could-not-be-saved note is drawn by the
+// screen, under its title.)
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.page },
     text: { color: c.textPrimary, fontSize: 32 },
-    warning: {
-      position: "absolute",
-      color: c.error,
-      fontSize: 28,
-    },
   });
