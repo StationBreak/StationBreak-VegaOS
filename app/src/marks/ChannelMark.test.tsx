@@ -2,6 +2,7 @@ import React from "react";
 import { Image, Text } from "react-native";
 import { act, create } from "react-test-renderer";
 import { MARK_ASSETS } from "./markAssets";
+import * as markSource from "./markSource";
 import { ChannelMark } from "./ChannelMark";
 
 const BOX = { width: 100, height: 56 };
@@ -58,5 +59,24 @@ describe("ChannelMark", () => {
         initials,
       );
     }
+  });
+
+  it("a key with no mono render draws its colour render as it is on Light: NOT tinted (a tint would make it a silhouette)", () => {
+    const colour = MARK_ASSETS["little-farm"].colour[64];
+    const spy = jest
+      .spyOn(markSource, "markSourceOf")
+      .mockImplementation((_key, variant) =>
+        variant === "colour" ? colour : null,
+      );
+    const image = mount("little-farm", "Lf", "#1C1B19").root.findByType(Image);
+    expect(image.props.source).toBe(colour);
+    expect(image.props.tintColor).toBeUndefined();
+    spy.mockRestore();
+  });
+
+  it("a key with neither render draws its initials on Light too", () => {
+    const tree = mount("no-such-key", "Lf", "#1C1B19");
+    expect(tree.root.findAllByType(Image)).toHaveLength(0);
+    expect(tree.root.findByType(Text).props.children).toBe("Lf");
   });
 });

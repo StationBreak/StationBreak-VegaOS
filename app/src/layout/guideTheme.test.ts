@@ -51,6 +51,8 @@ describe("the appearance", () => {
       card: "#262320",
       line: "#3D3832",
       focusText: "#1C1B19",
+      nowLine: "#E8642C",
+      nowRailAlpha: 0.35,
       markTint: null,
       textPrimary: "#F3EEE3",
       textSecondary: "#B3AB9D",
@@ -62,6 +64,8 @@ describe("the appearance", () => {
       card: "#E6DFD0",
       line: "#D2CFC6",
       focusText: "#F3EEE3",
+      nowLine: "#AE400C",
+      nowRailAlpha: 0.6,
       markTint: "#1C1B19",
       textPrimary: "#1C1B19",
       textSecondary: "#5E5850",
@@ -141,6 +145,23 @@ describe("the appearance", () => {
         }
       }
     });
+  });
+
+  it("withAlpha takes only #RRGGBB, and keeps the alpha between 0 and 1", () => {
+    for (const bad of [
+      "",
+      "#FFF",
+      "1C1B19",
+      "#1C1B1",
+      "#1C1B19FF",
+      "rgb(1,2,3)",
+      "#GGGGGG",
+    ]) {
+      expect(() => withAlpha(bad, 0.5)).toThrow(RangeError);
+    }
+    expect(withAlpha("#1c1b19", 0.5)).toBe("rgba(28, 27, 25, 0.5)");
+    expect(withAlpha("#1C1B19", 2)).toBe("rgba(28, 27, 25, 1)");
+    expect(withAlpha("#1C1B19", -1)).toBe("rgba(28, 27, 25, 0)");
   });
 
   it("writes a palette colour as a translucent rgba (a scrim or a panel over the picture)", () => {

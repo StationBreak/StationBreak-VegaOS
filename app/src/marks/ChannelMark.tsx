@@ -32,7 +32,12 @@ export const ChannelMark = React.memo(function ChannelMark(
   props: ChannelMarkProps,
 ): React.JSX.Element {
   const { markKey, initials, box, fontSize, color, tint } = props;
-  const source = markSourceOf(markKey, variantForTint(tint));
+  // The render the theme needs (the mono one, tinted, on Light). A key with no mono render draws its colour render as it is, NOT tinted:
+  // a tint on a colour image would flatten it to a silhouette.
+  const mono = markSourceOf(markKey, variantForTint(tint));
+  const source =
+    mono ?? (tint === null ? null : markSourceOf(markKey, "colour"));
+  const tinted = tint !== null && mono !== null;
   return (
     <View
       accessible={false}
@@ -49,7 +54,7 @@ export const ChannelMark = React.memo(function ChannelMark(
           source={source}
           resizeMode="contain"
           style={{ width: box.width, height: box.height }}
-          tintColor={tint ?? undefined}
+          tintColor={tinted ? tint : undefined}
         />
       ) : (
         <Text numberOfLines={1} style={{ fontSize, fontWeight: "700", color }}>

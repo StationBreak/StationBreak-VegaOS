@@ -29,7 +29,7 @@ import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { guidePaletteOf, useGuidePalette } from "./guidePalette";
+import { paletteFor, useGuidePalette } from "./guidePalette";
 import { guideVertical } from "./guideInsets";
 import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
@@ -177,7 +177,7 @@ function ChannelBox(props: {
   words: GuideWords;
   s: (px: number) => number;
 }) {
-  const COLOURS = useGuidePalette();
+  const palette = useGuidePalette();
   const { row, identity, nowMs, words, s } = props;
   const tagLine = identity === null ? null : tagLineOf(identity);
   const tags = identity === null ? [] : channelTagsOf(identity);
@@ -189,12 +189,12 @@ function ChannelBox(props: {
       ON_NOW_ROOM;
   return (
     <>
-      <Text style={{ fontSize: s(30), color: COLOURS.dim, fontWeight: "700" }}>
+      <Text style={{ fontSize: s(30), color: palette.dim, fontWeight: "700" }}>
         CHANNEL {row.channelNumber}
       </Text>
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(56), fontWeight: "800", color: COLOURS.text }}
+        style={{ fontSize: s(56), fontWeight: "800", color: palette.text }}
       >
         {row.channelName}
       </Text>
@@ -203,7 +203,7 @@ function ChannelBox(props: {
           numberOfLines={tagLine.personality ? 2 : 1}
           style={{
             fontSize: s(36),
-            color: tagLine.personality ? COLOURS.text : COLOURS.dim,
+            color: tagLine.personality ? palette.text : palette.dim,
           }}
         >
           {tagLine.text}
@@ -217,9 +217,9 @@ function ChannelBox(props: {
               style={{
                 fontSize: s(26),
                 fontWeight: "700",
-                color: COLOURS.text,
+                color: palette.text,
                 borderWidth: s(2),
-                borderColor: COLOURS.dim,
+                borderColor: palette.dim,
                 borderRadius: s(6),
                 paddingHorizontal: s(10),
                 paddingVertical: s(2),
@@ -235,18 +235,18 @@ function ChannelBox(props: {
         <View style={{ flexDirection: "row", marginTop: s(12) }}>
           <Text
             numberOfLines={1}
-            style={{ flexShrink: 1, fontSize: s(30), color: COLOURS.dim }}
+            style={{ flexShrink: 1, fontSize: s(30), color: palette.dim }}
           >
             {line.onNow}
           </Text>
-          <Text style={{ fontSize: s(30), color: COLOURS.dim }}>
+          <Text style={{ fontSize: s(30), color: palette.dim }}>
             {" \u00B7 "}
             {line.minutesLeft}
             {showNext ? ` \u00B7 ${line.next}` : ""}
           </Text>
         </View>
       )}
-      <Text style={{ fontSize: s(30), color: COLOURS.dim, marginTop: s(16) }}>
+      <Text style={{ fontSize: s(30), color: palette.dim, marginTop: s(16) }}>
         OK Watch · Right Programmes
       </Text>
     </>
@@ -261,7 +261,7 @@ function CellView(props: {
   layout: Layout;
   wording: PanelWording;
 }) {
-  const COLOURS = useGuidePalette();
+  const palette = useGuidePalette();
   const styles = useThemedStyles(stylesFor);
   const { cell, focused, viewportStartMs, spanMs, layout, wording } = props;
   const { s, gridWidth, rowHeight } = layout;
@@ -293,12 +293,12 @@ function CellView(props: {
           height: rowHeight - s(8),
           borderRadius: s(8),
           borderWidth: focused ? s(6) : s(1),
-          borderColor: focused ? COLOURS.ring : COLOURS.line,
+          borderColor: focused ? palette.ring : palette.line,
           backgroundColor: focused
-            ? COLOURS.focus
+            ? palette.focus
             : cell.kind === "programme"
-              ? COLOURS.cell
-              : COLOURS.cellSlate,
+              ? palette.cell
+              : palette.cellSlate,
         },
       ]}
     >
@@ -307,7 +307,7 @@ function CellView(props: {
         style={{
           fontSize: s(34),
           fontWeight: focused ? "800" : "500",
-          color: focused ? COLOURS.focusText : COLOURS.text,
+          color: focused ? palette.focusText : palette.text,
           fontStyle: cell.kind === "programme" ? "normal" : "italic",
         }}
       >
@@ -320,7 +320,7 @@ function CellView(props: {
 }
 
 export function Guide(props: GuideProps) {
-  const COLOURS = useGuidePalette();
+  const palette = useGuidePalette();
   const colors = useGuideColors();
   const styles = useThemedStyles(stylesFor);
   const { days, nextDays, nowMs, describe, onTune, onClose, onMenu } = props;
@@ -574,11 +574,11 @@ export function Guide(props: GuideProps) {
                   paddingHorizontal: s(28),
                   paddingVertical: s(10),
                   borderRadius: s(10),
-                  backgroundColor: focused ? COLOURS.focus : COLOURS.cell,
+                  backgroundColor: focused ? palette.focus : palette.cell,
                   // A ring, not only a colour change, marks the focus (Vega accessibility guidance). It is always
                   // drawn, transparent when unfocused, so moving the focus never shifts the menu.
                   borderWidth: s(4),
-                  borderColor: focused ? COLOURS.ring : COLOURS.noRing,
+                  borderColor: focused ? palette.ring : palette.noRing,
                 },
               ]}
             >
@@ -587,7 +587,7 @@ export function Guide(props: GuideProps) {
                   styles.menuText,
                   {
                     fontSize: s(32),
-                    color: focused ? COLOURS.focusText : COLOURS.text,
+                    color: focused ? palette.focusText : palette.text,
                   },
                 ]}
               >
@@ -619,7 +619,7 @@ export function Guide(props: GuideProps) {
               paddingVertical: s(24),
               borderRadius: s(12),
               borderWidth: state.infoOpen ? s(6) : 0,
-              borderColor: COLOURS.ring,
+              borderColor: palette.ring,
             },
           ]}
           aria-live="polite"
@@ -633,7 +633,7 @@ export function Guide(props: GuideProps) {
               s={s}
             />
           ) : details === null ? (
-            <Text style={{ fontSize: s(44), color: COLOURS.text }}>
+            <Text style={{ fontSize: s(44), color: palette.text }}>
               {/* The Fire's guide_empty text for a guide with no channel at all. */}
               {model.rows.length === 0
                 ? "Nothing on the guide yet"
@@ -649,7 +649,7 @@ export function Guide(props: GuideProps) {
                   style={{
                     fontSize: s(56),
                     fontWeight: "800",
-                    color: COLOURS.text,
+                    color: palette.text,
                   }}
                 >
                   {details.title}
@@ -657,7 +657,7 @@ export function Guide(props: GuideProps) {
                 {details.episode !== null && (
                   <Text
                     numberOfLines={1}
-                    style={{ fontSize: s(36), color: COLOURS.text }}
+                    style={{ fontSize: s(36), color: palette.text }}
                   >
                     {details.episode}
                   </Text>
@@ -666,17 +666,17 @@ export function Guide(props: GuideProps) {
                   numberOfLines={1}
                   style={{
                     fontSize: s(36),
-                    color: COLOURS.dim,
+                    color: palette.dim,
                     marginTop: s(8),
                   }}
                 >
                   {details.channel}
                 </Text>
-                <Text style={{ fontSize: s(36), color: COLOURS.text }}>
+                <Text style={{ fontSize: s(36), color: palette.text }}>
                   {details.line}
                 </Text>
                 {details.meta !== null && (
-                  <Text style={{ fontSize: s(32), color: COLOURS.dim }}>
+                  <Text style={{ fontSize: s(32), color: palette.dim }}>
                     {details.meta}
                   </Text>
                 )}
@@ -685,7 +685,7 @@ export function Guide(props: GuideProps) {
                 numberOfLines={1}
                 style={[
                   styles.detailsHint,
-                  { fontSize: s(30), color: COLOURS.dim, marginTop: s(12) },
+                  { fontSize: s(30), color: palette.dim, marginTop: s(12) },
                 ]}
               >
                 {(backLabels && state.menu !== null) ||
@@ -761,9 +761,9 @@ export function Guide(props: GuideProps) {
                       height: layout.rowHeight - s(8),
                       borderRadius: s(8),
                       borderWidth: channelFocused ? s(6) : 0,
-                      borderColor: COLOURS.ring,
+                      borderColor: palette.ring,
                       backgroundColor: channelFocused
-                        ? COLOURS.focus
+                        ? palette.focus
                         : "transparent",
                     },
                   ]}
@@ -776,7 +776,7 @@ export function Guide(props: GuideProps) {
                       marginRight: s(NUMBER_GAP),
                       fontSize: s(NUMBER_FONT),
                       fontWeight: rowFocused ? "800" : "500",
-                      color: channelFocused ? COLOURS.focusText : COLOURS.text,
+                      color: channelFocused ? palette.focusText : palette.text,
                     }}
                   >
                     {row.channelNumber}
@@ -786,7 +786,7 @@ export function Guide(props: GuideProps) {
                     initials={initials.get(row.channelId) ?? ""}
                     box={markBox}
                     fontSize={s(MARK_FONT)}
-                    color={channelFocused ? COLOURS.focusText : COLOURS.text}
+                    color={channelFocused ? palette.focusText : palette.text}
                     tint={colors.markTint}
                   />
                 </View>
@@ -827,7 +827,7 @@ export function Guide(props: GuideProps) {
                 {
                   left: layout.channelWidth + nowX - s(2),
                   width: s(4),
-                  backgroundColor: COLOURS.now,
+                  backgroundColor: palette.now,
                 },
               ]}
             />
@@ -835,7 +835,7 @@ export function Guide(props: GuideProps) {
         </View>
         {model.rows.length > 0 && (
           <Text
-            style={{ fontSize: s(28), color: COLOURS.dim, marginTop: s(8) }}
+            style={{ fontSize: s(28), color: palette.dim, marginTop: s(8) }}
           >
             {state.firstRow + 1}-{state.firstRow + rows.length} of{" "}
             {model.rows.length} channels
@@ -847,26 +847,26 @@ export function Guide(props: GuideProps) {
 }
 
 const stylesFor = (c: GuideColors) => {
-  const COLOURS = guidePaletteOf(c);
+  const palette = paletteFor(c);
   return StyleSheet.create({
     fill: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between" },
     // The details row may shrink (and clip its last pixels) rather than push the grid off the screen if a long title and a Safe margin leave too little room.
     top: { flexDirection: "row", flexShrink: 1, overflow: "hidden" },
-    details: { backgroundColor: COLOURS.panel },
+    details: { backgroundColor: palette.panel },
     detailsBody: { flexShrink: 1, overflow: "hidden" },
     // The hint under the body never shrinks.
     detailsHint: { flexShrink: 0 },
-    grid: { backgroundColor: COLOURS.scrim },
+    grid: { backgroundColor: palette.scrim },
     header: { flexDirection: "row" },
     menuRow: { flexDirection: "row" },
     menuItem: { alignItems: "center" },
     menuText: { fontWeight: "700" },
     clockBox: { justifyContent: "center" },
-    clock: { color: COLOURS.dim, fontWeight: "600" },
+    clock: { color: palette.dim, fontWeight: "600" },
     tick: {
       position: "absolute",
       top: 0,
-      color: COLOURS.text,
+      color: palette.text,
       fontWeight: "600",
     },
     row: { flexDirection: "row", alignItems: "center" },

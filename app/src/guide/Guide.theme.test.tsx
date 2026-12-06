@@ -1,7 +1,7 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Guide } from "./Guide";
-import { guidePaletteOf } from "./guidePalette";
+import { paletteFor } from "./guidePalette";
 import { GUIDE_COLORS, withAlpha, type GuideTheme } from "../layout/guideTheme";
 import { flatStyle, withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
@@ -28,11 +28,16 @@ jest.mock("../layout/guideTheme", () => {
     "line",
     "highlight",
     "error",
+    "nowLine",
   ];
   const palette = (prefix: string, tint: string | null) => ({
     ...Object.fromEntries(
-      roles.map((role, i) => [role, `#${prefix}0${i + 1}0${i + 1}0${i + 1}`]),
+      roles.map((role, i) => {
+        const d = (i + 1).toString(16);
+        return [role, `#${prefix}${d}${prefix}${d}${prefix}${d}`];
+      }),
     ),
+    nowRailAlpha: 0.5,
     markTint: tint,
   });
   return {
@@ -91,12 +96,12 @@ describe("the guide takes each colour from its role in the palette", () => {
       const tree = await draw(stored);
       const allowed = new Set<string>([
         ...(Object.values(c).filter((v) => v !== null) as string[]),
-        ...(Object.values(guidePaletteOf(c)) as string[]),
+        ...(Object.values(paletteFor(c)) as string[]),
         "transparent",
       ]);
       const drawn = [
         ...JSON.stringify(tree.toJSON()).matchAll(
-          /"(?:color|backgroundColor|borderColor)":"([^"]+)"/g,
+          /"(?:color|backgroundColor|borderColor|borderTopColor|tintColor|shadowColor)":"([^"]+)"/g,
         ),
       ].map((m) => m[1]);
       expect(drawn.length).toBeGreaterThan(20);

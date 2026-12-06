@@ -22,7 +22,7 @@ export interface GuidePalette {
   readonly noRing: string;
   readonly text: string;
   readonly dim: string;
-  /** The line for now. */
+  /** The rail for now through the grid: the now line colour at Fire's rail alpha (it may cross cells). */
   readonly now: string;
   /** The outline of a cell that is not focused. */
   readonly line: string;
@@ -32,7 +32,7 @@ const SCRIM_ALPHA = 0.82;
 const PANEL_ALPHA = 0.9;
 const SLATE_ALPHA = 0.5;
 
-export function guidePaletteOf(c: GuideColors): GuidePalette {
+function build(c: GuideColors): GuidePalette {
   return {
     scrim: withAlpha(c.page, SCRIM_ALPHA),
     panel: withAlpha(c.card, PANEL_ALPHA),
@@ -44,20 +44,24 @@ export function guidePaletteOf(c: GuideColors): GuidePalette {
     noRing: "transparent",
     text: c.textPrimary,
     dim: c.textSecondary,
-    now: c.focusFill,
+    now: withAlpha(c.nowLine, c.nowRailAlpha),
     line: c.line,
   };
 }
 
 const cache = new WeakMap<GuideColors, GuidePalette>();
 
-/** The guide's colours under the viewer's palette: one object per palette, shared by every cell. */
-export function useGuidePalette(): GuidePalette {
-  const colors = useGuideColors();
+/** The guide's colours for a palette: ONE object per palette, shared by every cell and every style sheet. */
+export function paletteFor(colors: GuideColors): GuidePalette {
   let palette = cache.get(colors);
   if (palette === undefined) {
-    palette = guidePaletteOf(colors);
+    palette = build(colors);
     cache.set(colors, palette);
   }
   return palette;
+}
+
+/** The guide's colours under the viewer's palette. */
+export function useGuidePalette(): GuidePalette {
+  return paletteFor(useGuideColors());
 }
