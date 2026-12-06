@@ -67,7 +67,7 @@ describe("no crash reporting (Settings S10)", () => {
         ) {
           const text = fs.readFileSync(full, "utf8");
           if (
-            /(from|require\()\s*["'][^"']*(sentry|crashlytics|bugsnag|acra|firebase|analytics|datadog|appcenter|instabug|raygun)[^"']*["']/i.test(
+            /(from|require\(|import)\s*["'][^"']*(sentry|crashlytics|bugsnag|acra|firebase|analytics|datadog|appcenter|instabug|raygun)[^"']*["']/i.test(
               text,
             )
           ) {
