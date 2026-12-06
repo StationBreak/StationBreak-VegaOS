@@ -48,8 +48,9 @@ export const BandNeeded = {
 export type BandNeededName = keyof typeof BandNeeded;
 
 /**
- * The need the band the engine says a channel needs is (`BandNeeded.of`). The kids band never is one, and a band that is not
- * one of the engine's throws, so a number is never offered on a guess.
+ * The need the band the engine says a channel needs is (`BandNeeded.of`). It throws for "kids" (a channel never needs the kids
+ * band) and for a value that is not one of the engine's bands, so a number is never offered on a guess. A caller must refuse
+ * the number on a throw, never fall back to a band.
  */
 export function bandNeeded(band: Band): BandNeededName {
   switch (band) {

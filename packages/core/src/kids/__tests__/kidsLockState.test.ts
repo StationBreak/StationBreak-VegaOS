@@ -9,6 +9,7 @@ import {
   type KidsCap,
   type KidsLockState,
 } from "../kidsLockState";
+import { BAND_NUMBERS } from "../../engine/lineup/recipe";
 
 // Ported from KidsLockStateTest.kt (reference #789, #993): which channel numbers a Kids Mode lock lets through.
 
@@ -276,5 +277,48 @@ describe("the lock's floor and off-air rules", () => {
       expect(kidsLockAllows(on("teen"), -1, floor)).toBe(false);
       expect(kidsLockAllows(on("teen"), 1, floor)).toBe(true);
     }
+  });
+
+  // A null or non-object state is a damaged or deserialised one: nothing is allowed, with a floor or without.
+  it("aNullOrNonObjectStateAllowsNothing", () => {
+    for (const state of [null, undefined, 0, "", "on", true, 5n]) {
+      expect({
+        state,
+        allowed: kidsLockAllows(
+          state as unknown as KidsLockState,
+          40,
+          NO_FLOOR,
+        ),
+      }).toEqual({ state, allowed: false });
+    }
+  });
+
+  it("aFloorOfPlusInfinityHidesEveryChannel", () => {
+    expect(kidsLockAllows(on("teen"), 99, Number.POSITIVE_INFINITY)).toBe(
+      false,
+    );
+  });
+
+  // The reference's Int floor is whole; a fraction compares as a number does, so 33 is below 33.5 and 34 is not.
+  it("aFloorThatIsNotWholeComparesAsANumber", () => {
+    expect(kidsLockAllows(on("teen"), 33, 33.5)).toBe(false);
+    expect(kidsLockAllows(on("teen"), 34, 33.5)).toBe(true);
+  });
+
+  it("anOffAirOfOneOrTheTextTrueReadsAsOffTheAir", () => {
+    for (const offAir of [1, "true"]) {
+      const state = { ...on("teen"), offAir } as unknown as KidsLockState;
+      expect({ offAir, allowed: kidsLockAllows(state, 40, NO_FLOOR) }).toEqual({
+        offAir,
+        allowed: false,
+      });
+    }
+  });
+
+  // The caps are the young bands' last numbers: one source of truth, so a band that moves moves the cap with it.
+  it("theCapsAreTheYoungBandsLastNumbers", () => {
+    expect(kidsCapUpTo("kids")).toBe(BAND_NUMBERS.kids.last);
+    expect(kidsCapUpTo("family")).toBe(BAND_NUMBERS.family.last);
+    expect(kidsCapUpTo("teen")).toBe(BAND_NUMBERS.teen.last);
   });
 });

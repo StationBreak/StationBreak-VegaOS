@@ -44,7 +44,8 @@ export function kidsCapUpTo(cap: KidsCap): number {
 
 /**
  * The floor of a channel that does not exist (`NO_FLOOR`): `kidsLockAllows` with it decides by the number alone. Pass it only
- * where there is genuinely no channel to ask (a bare number); a channel always gives its own floor (#1097, #1108).
+ * for a bare number with no channel to ask, and never from a choke point that can resolve the channel: a channel always gives
+ * its own floor (`ChannelFloors.of`, #1097, #1108), and a number that maps to no channel is denied, not given `NO_FLOOR`.
  */
 export const NO_FLOOR = 1;
 
@@ -77,6 +78,8 @@ export function kidsLockAllows(
   number: number | null,
   floor: number,
 ): boolean {
+  // Fails closed on a null or non-object state (a damaged or deserialised one): nothing is allowed.
+  if (typeof state !== "object" || state === null) return false;
   if (state.offAir !== undefined && state.offAir !== false) return false;
   if (state.enabled === false) return true;
   if (number === null || !Number.isInteger(number)) return false;
