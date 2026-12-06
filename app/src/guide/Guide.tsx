@@ -617,7 +617,10 @@ export function Guide(props: GuideProps) {
             styles.details,
             {
               width: "58%",
-              padding: s(32),
+              // 24 above and below, not 32: the longest content (a two-line film, or an episode with its extra line) has to fit the
+              // stack's room on a Safe screen, and the device check showed the last meta line cut by about half a line.
+              paddingHorizontal: s(32),
+              paddingVertical: s(24),
               borderRadius: s(12),
               borderWidth: state.infoOpen ? s(6) : 0,
               borderColor: COLOURS.ring,
@@ -668,7 +671,7 @@ export function Guide(props: GuideProps) {
                   style={{
                     fontSize: s(36),
                     color: COLOURS.dim,
-                    marginTop: s(12),
+                    marginTop: s(8),
                   }}
                 >
                   {details.channel}
@@ -686,7 +689,7 @@ export function Guide(props: GuideProps) {
                 numberOfLines={1}
                 style={[
                   styles.detailsHint,
-                  { fontSize: s(30), color: COLOURS.dim, marginTop: s(16) },
+                  { fontSize: s(30), color: COLOURS.dim, marginTop: s(12) },
                 ]}
               >
                 {(backLabels && state.menu !== null) ||

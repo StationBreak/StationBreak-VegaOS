@@ -1149,6 +1149,38 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
+        it("the line sits at the top, in the safe area of the fit (it was at the bottom, over the channel banner)", async () => {
+          const tree = await changed();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Unavailable", causes: [] },
+            });
+          });
+          const line = tree.root.find(
+            (n) =>
+              (n.type as unknown) === "View" &&
+              flatStyle(n.props.style).position === "absolute" &&
+              n
+                .findAllByType(Text)
+                .some((t) =>
+                  [t.props.children]
+                    .flat()
+                    .join("")
+                    .includes("Couldn’t change"),
+                ),
+          );
+          const style = flatStyle(line.props.style);
+          const [side, edge] = marginsAt(0.05);
+          expect([style.left, style.right, style.top]).toEqual([
+            side,
+            side,
+            edge,
+          ]);
+          expect(style.bottom).toBeUndefined();
+          act(() => tree.unmount());
+        });
+
         it("a build that works replaces the lineup and says nothing", async () => {
           const tree = await changed();
           await act(async () => {

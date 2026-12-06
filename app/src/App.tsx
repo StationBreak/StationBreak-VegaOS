@@ -20,7 +20,7 @@ import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices, type AppServices } from "./composition";
 import type { GuideColors } from "./layout/guideTheme";
-import { useScreenPadding } from "./layout/ScreenFitContext";
+import { useSafeInsets, useScreenPadding } from "./layout/ScreenFitContext";
 import { ViewerPreferencesHost } from "./layout/ViewerPreferencesHost";
 import { useThemedStyles } from "./layout/useThemedStyles";
 import { SignInScreen } from "./signin";
@@ -306,6 +306,7 @@ export const App = () => {
 const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const { holder, media, service, selection } = services;
   const pad = useScreenPadding();
+  const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
@@ -844,7 +845,13 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           }
         />
         {liveNotice !== null && (
-          <View style={styles.liveNotice} pointerEvents="none">
+          <View
+            style={[
+              styles.liveNotice,
+              { top: insets.top, left: insets.left, right: insets.right },
+            ]}
+            pointerEvents="none"
+          >
             <Text style={styles.text}>{liveNotice}</Text>
           </View>
         )}
@@ -1067,10 +1074,8 @@ const stylesFor = (c: GuideColors) =>
     text: { color: c.textSecondary, fontSize: 24, marginVertical: 16 },
     error: { color: c.error, fontSize: 24, marginVertical: 16 },
     liveNotice: {
+      // At the top, in the safe area: the channel banner sits at the bottom, and the line was drawn over it (device check).
       position: "absolute",
-      bottom: 48,
-      left: 48,
-      right: 48,
       backgroundColor: c.sheet,
       paddingHorizontal: 24,
     },
