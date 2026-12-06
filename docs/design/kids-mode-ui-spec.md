@@ -17,7 +17,7 @@ Fire code, read only at `f0214bad` (`git -C ../stationbreaktv show f0214bad:<pat
 
 | Need | Core | State |
 | --- | --- | --- |
-| Which numbers show | `kidsLockAllows(state, number)`, `KidsLockState {enabled, cap, pinSet}`, `readKidsCap`, `KIDS_CAPS` (kids 33, family 66, teen 99) | **in core** (#239) |
+| Which numbers show | `kidsLockAllows(state, number, floor)` (the floor comes from `ChannelFloors.of` for the channel the number maps to; a number that maps to no channel is denied; `NO_FLOOR` only for a bare number with no channel to ask; `offAir` allows no channel at all), `KidsLockState {enabled, cap, pinSet, offAir?}`, `readKidsCap`, `KIDS_CAPS` (kids 33, family 66, teen 99) | **in core** (#239) |
 | The lock's state and each change | `KidsLock.state` | not built; an **unknown** state until the stored lock is read (security invariant 4a.1) |
 | PIN calls | `setPin`, `changePin`, `enable`, `disable(pin)`, `verify(pin)`, `setCap(cap, pin?)` and their results `Ok`, `Wrong(triesLeft)`, `LockedOut(remainingMillis)`, `NoPin`, `Invalid`, `AlreadySet`, `Unavailable` | not built; see the storage note |
 

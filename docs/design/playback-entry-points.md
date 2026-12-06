@@ -51,8 +51,9 @@ Entry points 1 to 10 each choose a **channel number** (or keep the current one) 
 
 Two choke points cover every row above, and the rule belongs in **both**, because each guards a different failure:
 
-1. **`tune(number)` / `playAir(air)`** (the screen): the number is known here. `kidsLockAllows(state, number)` is checked
-   before anything is started; a denied channel is not tuned and shows the card the Fire shows (the UI spec's concern). This
+1. **`tune(number)` / `playAir(air)`** (the screen): the number is known here. `kidsLockAllows(state, number, floor)` is checked
+   before anything is started (the floor is `ChannelFloors.of` for the channel the number maps to, a number that maps to no
+   channel is denied, and an `offAir` state allows nothing); a denied channel is not tuned and shows the card the Fire shows (the UI spec's concern). This
    covers rows 1 to 7 and 10. `startAt` of the *current* channel (rows 8 and 9) is the same channel the viewer is already on,
    so it needs the check only for a lock that **came on while playing** (see below).
 2. **`source.describe(item, offset)`** (the playback source, `serverPlayback.ts` and `syntheticPlayback.ts` through

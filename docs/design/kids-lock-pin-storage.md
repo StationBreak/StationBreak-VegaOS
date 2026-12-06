@@ -109,7 +109,7 @@ These come from crew:security on the lock state (PR #239) and bind every later p
 5. A salted, slow hash; a constant-time compare; the wrong-PIN count and the lockout persisted before the check; the
    lockout on a monotonic clock; the PIN never logged (sections 1 and 4).
 6. **`kidsLockAllows` stays the single place that decides visibility.** The wrappers over the guide and the tuner call it and
-   nothing else; no second copy of the rule, and no screen decides from `cap` or `enabled` by itself.
+   nothing else, with the three-argument form `kidsLockAllows(state, number, floor)`: the floor is `ChannelFloors.of` for the channel the number maps to, a number that maps to no channel is denied, and an `offAir` state allows no channel at all; no second copy of the rule, and no screen decides from `cap` or `enabled` by itself.
 
 ## 5. Tests the code will carry (ported from the reference)
 
