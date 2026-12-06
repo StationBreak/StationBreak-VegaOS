@@ -15,6 +15,8 @@ import type {
 } from "@stationbreak/core";
 import { errorText } from "../session/errorText";
 import { useScreenPadding } from "../layout/ScreenFitContext";
+import type { GuideColors } from "../layout/guideTheme";
+import { useThemedStyles } from "../layout/useThemedStyles";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   canFinish,
@@ -87,6 +89,7 @@ export const LibrariesScreen = ({
   initial,
 }: LibrariesScreenProps) => {
   const pad = useScreenPadding();
+  const styles = useThemedStyles(stylesFor);
   const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
   const mounted = useRef(true);
   const stateRef = useRef<PickerState>(state);
@@ -244,6 +247,7 @@ const Row = (props: {
   preferred: boolean;
   onPress: () => void;
 }) => {
+  const styles = useThemedStyles(stylesFor);
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -271,6 +275,7 @@ const Button = (props: {
   onPress: () => void;
   disabled?: boolean;
 }) => {
+  const styles = useThemedStyles(stylesFor);
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -290,31 +295,38 @@ const Button = (props: {
   );
 };
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#101418" },
-  title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
-  heading: { color: "#ffffff", fontSize: 32, marginTop: 8 },
-  text: { color: "#c8d0d8", fontSize: 24, marginVertical: 12, maxWidth: 900 },
-  error: { color: "#ff8080", fontSize: 24, marginVertical: 12, maxWidth: 900 },
-  row: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    marginBottom: 8,
-    maxWidth: 900,
-    backgroundColor: "#1b232c",
-    borderWidth: 3,
-    borderColor: "transparent",
-  },
-  rowText: { color: "#ffffff", fontSize: 26 },
-  buttons: { flexDirection: "column", alignItems: "flex-start" },
-  button: {
-    paddingVertical: 12,
-    paddingHorizontal: 28,
-    marginBottom: 16,
-    backgroundColor: "#1b232c",
-    borderWidth: 3,
-    borderColor: "transparent",
-  },
-  buttonText: { color: "#ffffff", fontSize: 26 },
-  focused: { borderColor: "#ffffff", backgroundColor: "#243040" },
-});
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: c.page },
+    title: { color: c.textPrimary, fontSize: 40, fontWeight: "bold" },
+    heading: { color: c.textPrimary, fontSize: 32, marginTop: 8 },
+    text: {
+      color: c.textSecondary,
+      fontSize: 24,
+      marginVertical: 12,
+      maxWidth: 900,
+    },
+    error: { color: c.error, fontSize: 24, marginVertical: 12, maxWidth: 900 },
+    row: {
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      marginBottom: 8,
+      maxWidth: 900,
+      backgroundColor: c.card,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    rowText: { color: c.textPrimary, fontSize: 26 },
+    buttons: { flexDirection: "column", alignItems: "flex-start" },
+    button: {
+      paddingVertical: 12,
+      paddingHorizontal: 28,
+      marginBottom: 16,
+      backgroundColor: c.card,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    buttonText: { color: c.textPrimary, fontSize: 26 },
+    // A ring marks the focus, not only a colour.
+    focused: { borderColor: c.focusFill, backgroundColor: c.page },
+  });

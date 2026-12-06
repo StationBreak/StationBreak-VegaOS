@@ -8,7 +8,13 @@ import {
 } from "react-native";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
+import { useGuideTheme } from "../layout/GuideThemeContext";
 import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
+import {
+  GUIDE_THEME_LABELS,
+  nextTheme,
+  type GuideColors,
+} from "../layout/guideTheme";
 import { SCREEN_FIT_LABELS, nextFit, type Insets } from "../layout/screenFit";
 import {
   SETTINGS_KINDS,
@@ -63,7 +69,13 @@ export function SettingsSheet({
   const { fit, setFit } = useScreenFit();
   const fitNow = useRef({ fit, setFit });
   fitNow.current = { fit, setFit };
-  const styles = useMemo(() => stylesFor(width, insets), [width, insets]);
+  const { theme, setTheme, colors } = useGuideTheme();
+  const themeNow = useRef({ theme, setTheme });
+  themeNow.current = { theme, setTheme };
+  const styles = useMemo(
+    () => stylesFor(width, insets, colors),
+    [width, insets, colors],
+  );
   const close = useRef(onClose);
   close.current = onClose;
   const choose = useRef(onRow);
@@ -78,10 +90,13 @@ export function SettingsSheet({
     setRow(result.state.row);
     if (result.effect === "close") close.current();
     else if (result.effect !== null) {
-      // Screen fit cycles its own value (a row of the sheet's own); every other row is the screen's to do.
+      // Appearance and Screen fit cycle their own value (rows of the sheet's own); every other row is the screen's to do.
       if (result.effect === "screenFit") {
         const now = fitNow.current;
         now.setFit(nextFit(now.fit));
+      } else if (result.effect === "appearance") {
+        const now = themeNow.current;
+        now.setTheme(nextTheme(now.theme));
       } else choose.current(result.effect);
     }
   };
@@ -121,7 +136,11 @@ export function SettingsSheet({
                 <Text style={styles.label}>›</Text>
               )}
               {SETTINGS_KINDS[r] === "choice" && (
-                <Text style={styles.value}>{SCREEN_FIT_LABELS[fit]}</Text>
+                <Text style={styles.value}>
+                  {r === "appearance"
+                    ? GUIDE_THEME_LABELS[theme]
+                    : SCREEN_FIT_LABELS[fit]}
+                </Text>
               )}
             </View>
           ))}
@@ -136,7 +155,7 @@ export function SettingsSheet({
 }
 
 // Sized like the guide and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number, insets: Insets) {
+function stylesFor(width: number, insets: Insets, colors: GuideColors) {
   const s = scaleFor(width);
   return StyleSheet.create({
     panel: {
@@ -145,11 +164,11 @@ function stylesFor(width: number, insets: Insets) {
       top: 0,
       bottom: 0,
       ...leftPanelStyle(s, insets),
-      backgroundColor: "rgba(8, 10, 18, 0.96)",
+      backgroundColor: colors.sheet,
     },
-    title: { color: "#FFFFFF", fontSize: s(44), fontWeight: "700" },
+    title: { color: colors.textPrimary, fontSize: s(44), fontWeight: "700" },
     flag: {
-      color: "#C9CDD6",
+      color: colors.sectionFlag,
       fontSize: s(22),
       letterSpacing: s(2),
       marginTop: s(32),
@@ -164,13 +183,11 @@ function stylesFor(width: number, insets: Insets) {
       borderColor: "transparent",
       borderRadius: s(8),
     },
-    value: { color: "#C9CDD6", fontSize: s(32), fontWeight: "600" },
-    label: { color: "#FFFFFF", fontSize: s(32), fontWeight: "600" },
-    focused: {
-      borderColor: "#FFFFFF",
-      backgroundColor: "rgba(255,255,255,0.14)",
-    },
+    value: { color: colors.textSecondary, fontSize: s(32), fontWeight: "600" },
+    label: { color: colors.textPrimary, fontSize: s(32), fontWeight: "600" },
+    // A ring marks the focus, not only a colour.
+    focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     hints: { marginTop: "auto" },
-    hint: { color: "#C9CDD6", fontSize: s(24), marginTop: s(6) },
+    hint: { color: colors.textSecondary, fontSize: s(24), marginTop: s(6) },
   });
 }

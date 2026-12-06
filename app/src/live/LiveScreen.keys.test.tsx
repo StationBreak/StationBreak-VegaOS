@@ -193,7 +193,9 @@ describe.each(["first-registered", "last-registered"] as const)(
       await openGuide();
       remote("select");
       settle();
-      // The sheet opens on Screen fit; Sign out is the row below it.
+      // The sheet opens on Appearance; Sign out is two rows below it (Screen fit between).
+      remote("down");
+      settle();
       remote("down");
       settle();
       remote("select");
@@ -210,7 +212,9 @@ describe.each(["first-registered", "last-registered"] as const)(
       await openGuide();
       remote("select");
       settle();
-      // The sheet opens on Screen fit; Sign out is the row below it.
+      // The sheet opens on Appearance; Sign out is two rows below it (Screen fit between).
+      remote("down");
+      settle();
       remote("down");
       settle();
       remote("select");

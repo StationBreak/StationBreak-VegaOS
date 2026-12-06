@@ -3,6 +3,9 @@ import { type DebugPreset, presetRefill } from "./debugPreset";
 import { trace } from "../debugTrace";
 import { isQuiet, monotonicMs, YES_ARM_MS } from "../input/quietGate";
 import { useScreenPadding } from "../layout/ScreenFitContext";
+import { useGuideColors } from "../layout/GuideThemeContext";
+import type { GuideColors } from "../layout/guideTheme";
+import { useThemedStyles } from "../layout/useThemedStyles";
 
 // A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
 const slug = (label: string) =>
@@ -119,6 +122,7 @@ export const SignInScreen = ({
   now = monotonicMs,
 }: SignInScreenProps) => {
   const pad = useScreenPadding();
+  const styles = useThemedStyles(stylesFor);
   const [address, setAddress] = useState(
     preset?.address ?? initialAddress ?? "",
   );
@@ -405,6 +409,8 @@ const Field = (props: {
   keyboardType?: "url" | "default";
   editable: boolean;
 }) => {
+  const styles = useThemedStyles(stylesFor);
+  const colors = useGuideColors();
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
@@ -415,7 +421,7 @@ const Field = (props: {
         value={props.value}
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
-        placeholderTextColor="#7b8794"
+        placeholderTextColor={colors.textSecondary}
         editable={props.editable}
         secureTextEntry={props.secure === true}
         keyboardType={props.keyboardType ?? "default"}
@@ -439,6 +445,7 @@ const Button = (props: {
   hint: string;
   onPress: () => void;
 }) => {
+  const styles = useThemedStyles(stylesFor);
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -461,34 +468,35 @@ const Button = (props: {
   );
 };
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#101418" },
-  title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
-  text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
-  field: { marginBottom: 12, maxWidth: 900 },
-  label: { color: "#c8d0d8", fontSize: 22, marginBottom: 4 },
-  input: {
-    color: "#ffffff",
-    fontSize: 26,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    backgroundColor: "#1b232c",
-    borderWidth: 3,
-    borderColor: "transparent",
-  },
-  focused: { borderColor: "#ffffff", backgroundColor: "#243040" },
-  debug: { color: "#ffcc33", fontSize: 22, marginBottom: 12, maxWidth: 900 },
-  error: { color: "#ff8080", fontSize: 24, marginVertical: 12, maxWidth: 900 },
-  // One above the other: Down from Password reaches Sign in first, then Quick Connect, then the demo data (a row let the
-  // D-pad's nearest-control rule skip Sign in on a Fire TV stick).
-  buttons: { flexDirection: "column", alignItems: "flex-start" },
-  button: {
-    paddingVertical: 12,
-    paddingHorizontal: 28,
-    marginBottom: 16,
-    backgroundColor: "#1b232c",
-    borderWidth: 3,
-    borderColor: "transparent",
-  },
-  buttonText: { color: "#ffffff", fontSize: 26 },
-});
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: c.page },
+    title: { color: c.textPrimary, fontSize: 40, fontWeight: "bold" },
+    text: { color: c.textSecondary, fontSize: 24, marginVertical: 16 },
+    field: { marginBottom: 12, maxWidth: 900 },
+    label: { color: c.textSecondary, fontSize: 22, marginBottom: 4 },
+    input: {
+      color: c.textPrimary,
+      fontSize: 26,
+      paddingVertical: 8,
+      paddingHorizontal: 16,
+      backgroundColor: c.card,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    // A ring marks the focus, not only a colour.
+    focused: { borderColor: c.focusFill, backgroundColor: c.page },
+    error: { color: c.error, fontSize: 24, marginVertical: 12, maxWidth: 900 },
+    // One above the other: Down from Password reaches Sign in first, then Quick Connect, then the demo data (a row let the
+    // D-pad's nearest-control rule skip Sign in on a Fire TV stick).
+    buttons: { flexDirection: "column", alignItems: "flex-start" },
+    button: {
+      paddingVertical: 12,
+      paddingHorizontal: 28,
+      marginBottom: 16,
+      backgroundColor: c.card,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    buttonText: { color: c.textPrimary, fontSize: 26 },
+  });
