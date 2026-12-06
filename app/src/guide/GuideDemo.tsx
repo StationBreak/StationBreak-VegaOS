@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
+import { useGuideColors } from "../layout/GuideThemeContext";
 import { Guide } from "./Guide";
 import { buildDemoGuideData, type DemoGuideData } from "./demoData";
 
@@ -16,6 +17,7 @@ export interface GuideDemoProps {
 const noop = () => undefined;
 
 export function GuideDemo(props: GuideDemoProps) {
+  const colors = useGuideColors();
   const [data, setData] = useState<DemoGuideData | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tuned, setTuned] = useState<number | null>(null);
@@ -45,7 +47,9 @@ export function GuideDemo(props: GuideDemoProps) {
   if (data === null) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <Text style={{ fontSize: 40, color: "#FFFFFF" }}>Planning...</Text>
+        <Text style={{ fontSize: 40, color: colors.textPrimary }}>
+          Planning...
+        </Text>
       </View>
     );
   }

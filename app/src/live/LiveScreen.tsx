@@ -51,6 +51,7 @@ import {
 import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
+import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SettingsSheet } from "./SettingsSheet";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
@@ -2132,7 +2133,13 @@ const SERVER_ERROR_REMEMBERED = 500;
 // and its teardown and settle wait overlap the describe); false keeps it playing until the new stream is ready, as before.
 const RELEASE_AT_TUNE_ASK = true;
 
+// What the live screen draws over the picture is always Dark, whatever the viewer's appearance: Fire's live banner "always uses Dark"
+// (core/ui GuideColors.kt at 94c4c413), and the "Tuning..." card and the card of a tune that cannot play sit over the same dark picture.
+const LIVE = GUIDE_COLORS.dark;
+const BANNER_ALPHA = 0.85;
+
 const styles = StyleSheet.create({
+  // The ground behind the picture: black, in every appearance.
   screen: { flex: 1, backgroundColor: "#000000" },
   video: { ...StyleSheet.absoluteFillObject },
   // As Amazon's captions guide lays it out: the whole screen, transparent, text centred along the bottom.
@@ -2147,38 +2154,38 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  loading: { color: "#ffffff", fontSize: 32 },
+  loading: { color: LIVE.textPrimary, fontSize: 32 },
   card: {
-    backgroundColor: "#1c2128",
+    backgroundColor: LIVE.card,
     borderRadius: 12,
     paddingVertical: 28,
     paddingHorizontal: 40,
     maxWidth: 900,
   },
-  cardText: { color: "#ffffff", fontSize: 32, textAlign: "center" },
+  cardText: { color: LIVE.textPrimary, fontSize: 32, textAlign: "center" },
   banner: {
     position: "absolute",
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(8, 10, 18, 0.85)",
+    backgroundColor: withAlpha(LIVE.card, BANNER_ALPHA),
     borderRadius: 12,
     paddingVertical: 20,
     paddingHorizontal: 28,
   },
   bannerNumber: {
-    color: "#ff9f1c",
+    color: LIVE.focusFill,
     fontSize: 56,
     fontWeight: "bold",
     minWidth: 110,
   },
   bannerText: { flex: 1 },
-  bannerName: { color: "#ffffff", fontSize: 32 },
-  bannerTitle: { color: "#c9cdd6", fontSize: 28, marginTop: 4 },
+  bannerName: { color: LIVE.textPrimary, fontSize: 32 },
+  bannerTitle: { color: LIVE.textSecondary, fontSize: 28, marginTop: 4 },
   testLabel: {
     position: "absolute",
     right: 24,
     top: 16,
-    color: "#c9cdd6",
+    color: LIVE.textSecondary,
     fontSize: 20,
   },
   transportLine: {
