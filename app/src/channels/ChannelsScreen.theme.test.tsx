@@ -63,7 +63,10 @@ jest.mock("../layout/guideTheme", () => {
   ];
   const palette = (prefix: string, tint: string | null) => ({
     ...Object.fromEntries(
-      roles.map((role, i) => [role, `#${prefix}0${i + 1}0${i + 1}0${i + 1}`]),
+      roles.map((role, i) => {
+        const d = (i + 1).toString(16);
+        return [role, `#${prefix}${d}${prefix}${d}${prefix}${d}`];
+      }),
     ),
     markTint: tint,
   });
@@ -129,7 +132,7 @@ const allowed = (theme: GuideTheme) =>
 const drawnColours = (tree: ReactTestRenderer) =>
   [
     ...JSON.stringify(tree.toJSON()).matchAll(
-      /"(?:color|backgroundColor|borderColor)":"([^"]+)"/g,
+      /"(?:color|backgroundColor|borderColor|borderTopColor|tintColor|shadowColor)":"([^"]+)"/g,
     ),
   ].map((m) => m[1]);
 
