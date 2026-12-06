@@ -1225,13 +1225,16 @@ describe("CatalogManifest", () => {
       problems(catalog(shipped, { leftovers: noLeftovers, version: 33 }))
         .length,
     ).toBeGreaterThan(0);
+    // 197 is free (198 is Short Stack's since catalog 26), so the only problem is the move itself.
+    expect(shipped.some((r) => r.number === 197)).toBe(false);
     const movedLeftovers = StarterCatalog.leftovers.map((l) =>
-      l.number === 199 ? { ...l, number: 198 } : l,
+      l.number === 199 ? { ...l, number: 197 } : l,
     );
     expect(
-      problems(catalog(shipped, { leftovers: movedLeftovers, version: 33 }))
-        .length,
-    ).toBeGreaterThan(0);
+      problems(catalog(shipped, { leftovers: movedLeftovers, version: 33 })),
+    ).toEqual([
+      expect.stringContaining("leftovers odds-and-ends moved from 199 to 197"),
+    ]);
   });
 });
 

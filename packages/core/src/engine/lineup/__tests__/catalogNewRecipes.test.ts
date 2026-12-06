@@ -55,8 +55,20 @@ describe("Ink & Paint (Family 54)", () => {
     });
     const disney = l.film({
       genres: ["Animation"],
+      rating: "PG",
+      studios: ["Walt Disney Animation Studios"],
+    });
+    // A G-rated film is at kid level, and with a kid studio (made-for-kids evidence) it is kids tier: the kid channels' title, not a
+    // Family-band (grown-up) recipe's.
+    const disneyG = l.film({
+      genres: ["Animation"],
       rating: "G",
       studios: ["Walt Disney Animation Studios"],
+    });
+    const pixarG = l.film({
+      genres: ["Animation"],
+      rating: "G",
+      studios: ["Pixar"],
     });
     const lookAlike = l.film({
       genres: ["Animation"],
@@ -84,9 +96,11 @@ describe("Ink & Paint (Family 54)", () => {
       ["pixar", pixar, true],
       ["pixarFull", pixarFull, true],
       ["dreamworks", dreamworks, true],
-      // A PG animated film of the Walt Disney Animation studio is on the kid studio list: kids tier, so a Family-band (grown-up) recipe
-      // drops it; the studio still resolves as a source (checked below).
-      ["disney", disney, false],
+      // PG is family level, so a PG Walt Disney Animation film is family tier and airs here (under the PG ceiling); a G one is at kid
+      // level and, with the kid studio, kids tier, which a Family-band (grown-up) recipe drops: it airs on the kid channels.
+      ["disney", disney, true],
+      ["disneyG", disneyG, false],
+      ["pixarG", pixarG, false],
       ["lookAlike", lookAlike, false],
       ["bareDisney", bareDisney, false],
       ["teen", teen, false],
@@ -188,6 +202,13 @@ describe("Fireside (Family 63) and Snowglobe (Kids 20)", () => {
       rating: "PG",
       tags: ["holiday"],
     });
+    // Fireside is plain (no hold of its own beyond the PG ceiling): an unrated or NR title still fails a ceiling.
+    const unrated = l.film({ genres: ["Comedy"], tags: ["Christmas"] });
+    const nr = l.film({
+      genres: ["Comedy"],
+      rating: "NR",
+      tags: ["Christmas"],
+    });
     const got = pool("fireside", l);
     for (const [name, id, expected] of [
       ["pgFamily", pgFamily, true],
@@ -196,6 +217,8 @@ describe("Fireside (Family 63) and Snowglobe (Kids 20)", () => {
       ["teen", teen, false],
       ["adult", adult, false],
       ["holidayOnly", holidayOnly, false],
+      ["unrated", unrated, false],
+      ["nr", nr, false],
     ] as const) {
       expect({ name, in: got.has(id) }).toEqual({ name, in: expected });
     }
