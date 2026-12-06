@@ -14,17 +14,20 @@ describe("the Settings sheet", () => {
   it("has the Fire's Library group (Libraries, a link) above the Account group (Sign out, an action), in the Fire's order", () => {
     expect(groupsFor({ libraries: true })).toEqual([
       { flag: "Picture", rows: ["appearance", "screenFit"] },
+      { flag: "Playback", rows: ["channelChange"] },
       { flag: "Library", rows: ["libraries", "update"] },
       { flag: "Account", rows: ["signOut"] },
     ]);
     expect(SETTINGS_LABELS.appearance).toBe("Appearance");
     expect(SETTINGS_LABELS.screenFit).toBe("Screen fit");
+    expect(SETTINGS_LABELS.channelChange).toBe("When changing channel");
     expect(SETTINGS_LABELS.libraries).toBe("Libraries");
     expect(SETTINGS_LABELS.update).toBe("Update library");
     expect(SETTINGS_LABELS.signOut).toBe("Sign out");
     expect(SETTINGS_KINDS).toEqual({
       appearance: "choice",
       screenFit: "choice",
+      channelChange: "choice",
       libraries: "link",
       update: "action",
       signOut: "action",
@@ -34,11 +37,13 @@ describe("the Settings sheet", () => {
   it("has no Libraries row where there is no server to change (the demo data): the Picture and Account groups", () => {
     expect(groupsFor({ libraries: false })).toEqual([
       { flag: "Picture", rows: ["appearance", "screenFit"] },
+      { flag: "Playback", rows: ["channelChange"] },
       { flag: "Account", rows: ["signOut"] },
     ]);
     expect(rowsOf(groupsFor({ libraries: false }))).toEqual([
       "appearance",
       "screenFit",
+      "channelChange",
       "signOut",
     ]);
   });
@@ -52,7 +57,10 @@ describe("the Settings sheet", () => {
     const fit = pressSheet(top, "down", rows).state;
     expect(fit.row).toBe("screenFit");
     expect(pressSheet(fit, "select", rows).effect).toBe("screenFit");
-    const first = pressSheet(fit, "down", rows).state;
+    const change = pressSheet(fit, "down", rows).state;
+    expect(change.row).toBe("channelChange");
+    expect(pressSheet(change, "select", rows).effect).toBe("channelChange");
+    const first = pressSheet(change, "down", rows).state;
     expect(first.row).toBe("libraries");
     const update = pressSheet(first, "down", rows).state;
     expect(update.row).toBe("update");

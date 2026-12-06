@@ -50,7 +50,9 @@ import {
 } from "./digitEntry";
 import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { useChannelChange } from "./ChannelChangeContext";
 import { SettingsSheet } from "./SettingsSheet";
+import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
   BANNER_MS,
@@ -232,6 +234,7 @@ const realTimers = {
 export function LiveScreen(props: LiveScreenProps) {
   // The channel banner keeps to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
+  const { style: changeStyle } = useChannelChange();
   const bannerFit = useMemo(
     () => ({ left: insets.left, right: insets.right, bottom: insets.bottom }),
     [insets],
@@ -1997,11 +2000,16 @@ export function LiveScreen(props: LiveScreenProps) {
           keyAgeMs={() => (keyAt.current > 0 ? Date.now() - keyAt.current : -1)}
         />
       )}
-      {status.kind === "loading" && !guideOpen && (
-        <View style={styles.center} pointerEvents="none">
-          <Text style={styles.loading}>Tuning...</Text>
-        </View>
-      )}
+      {/* While the channel changes: the stand-by card (here the "Tuning..." card, until Stan's art is supplied) or the static (Settings). */}
+      {status.kind === "loading" &&
+        !guideOpen &&
+        (changeStyle === "snow" ? (
+          <StaticNoise />
+        ) : (
+          <View style={styles.center} pointerEvents="none">
+            <Text style={styles.loading}>Tuning...</Text>
+          </View>
+        ))}
       {status.kind === "card" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
           <View style={styles.card} role="alert">

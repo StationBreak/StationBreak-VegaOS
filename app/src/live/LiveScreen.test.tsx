@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { AppState, BackHandler, Text, type AppStateStatus } from "react-native";
+import {
+  AppState,
+  BackHandler,
+  Image,
+  Text,
+  type AppStateStatus,
+} from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import { formatRange, slotOf } from "../guide/guideDetails";
@@ -12,7 +18,13 @@ import {
   DIGIT_REPEAT_WINDOW_MS,
   NO_SUCH_CHANNEL_MS,
 } from "./digitEntry";
-import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
+import {
+  FIT_CASES,
+  flatStyle,
+  marginsAt,
+  withChannelChange,
+  withFit,
+} from "../layout/testing";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -1939,6 +1951,35 @@ describe("LiveScreen", () => {
       });
       expect(blockEnds()).toEqual([["block:end", "behind", 0]]);
       expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+  });
+
+  describe("what shows while the channel changes follows the viewer's choice (S4)", () => {
+    const hasNoise = (tree: ReactTestRenderer) =>
+      tree.root.findAllByType(Image).length > 0;
+    const tuning = (tree: ReactTestRenderer) =>
+      JSON.stringify(tree.toJSON()).includes("Tuning...");
+
+    it("the stand-by card (the default) shows the Tuning card, and the static shows noise instead and not the card", async () => {
+      for (const [stored, noise] of [
+        [null, false],
+        ["snow", true],
+      ] as const) {
+        const { source } = fakePlayback();
+        let tree!: ReactTestRenderer;
+        await act(async () => {
+          tree = create(
+            withChannelChange(
+              <LiveScreen run={RUN} playback={source} onExit={jest.fn()} />,
+              stored,
+            ),
+          );
+        });
+        // The first tune is still asking: the screen is in its loading state.
+        expect(hasNoise(tree)).toBe(noise);
+        expect(tuning(tree)).toBe(!noise);
+        act(() => tree.unmount());
+      }
     });
   });
 

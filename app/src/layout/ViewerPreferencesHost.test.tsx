@@ -85,6 +85,15 @@ describe("the viewer preferences host", () => {
     act(() => tree.unmount());
   });
 
+  it("the channel-change style is read with the others: nothing is drawn until it has answered too", async () => {
+    const change = later();
+    const tree = await mount({ change: kvOf(() => change.promise) });
+    expect(seen).toEqual([]);
+    await act(async () => change.answer("snow"));
+    expect(seen.at(-1)).toBe("safe/dark");
+    act(() => tree.unmount());
+  });
+
   it("two stores that do not answer cost one limit, not two: the first screen is drawn with Safe and Dark after PREFERENCE_READ_LIMIT_MS", async () => {
     const tree = await mount({
       fit: kvOf(() => new Promise(() => undefined)),

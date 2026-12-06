@@ -67,6 +67,9 @@ describe("SettingsSheet", () => {
     expect(t).toContain("Dark");
     expect(t).toContain("Screen fit");
     expect(t).toContain("Safe");
+    expect(t).toContain("PLAYBACK");
+    expect(t).toContain("When changing channel");
+    expect(t).toContain("Stand-by card");
     expect(t).toContain("LIBRARY");
     expect(t).toContain("Libraries");
     expect(t).toContain("›");
@@ -77,8 +80,10 @@ describe("SettingsSheet", () => {
     expect(t).toContain("Back Close");
   });
 
-  it("Select on the first two rows (Appearance, Screen fit) is the sheet's own and asks nothing of the screen; Down then Select asks for Libraries, then Update library, then Sign out; the sheet stays open every time", () => {
+  it("Select on the first three rows (Appearance, Screen fit, When changing channel) is the sheet's own and asks nothing of the screen; Down then Select asks for Libraries, then Update library, then Sign out; the sheet stays open every time", () => {
     const { onRow, onClose } = mount();
+    press("select");
+    press("down");
     press("select");
     press("down");
     press("select");
@@ -102,6 +107,7 @@ describe("SettingsSheet", () => {
     expect(t).not.toContain("LIBRARY");
     expect(t).not.toContain("Libraries");
     expect(t).not.toContain("›");
+    press("down");
     press("down");
     press("down");
     press("select");
@@ -271,6 +277,49 @@ describe("SettingsSheet", () => {
       expect(colours).toContain(GUIDE_COLORS.light.textPrimary);
       expect(colours).not.toContain(GUIDE_COLORS.dark.textPrimary);
       act(() => light.tree.unmount());
+    });
+  });
+
+  describe("the channel-change choice", () => {
+    it("shows the stored style, and Select cycles it, saves it, and shows the new value on the row", async () => {
+      const kv = {
+        getItem: jest.fn(async () => "snow"),
+        setItem: jest.fn(async () => undefined),
+        removeItem: jest.fn(async () => undefined),
+      };
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withPreferences(
+            <SettingsSheet
+              onClose={jest.fn()}
+              onRow={jest.fn()}
+              keys={keys}
+              libraries
+            />,
+            { change: kv as never },
+          ),
+        );
+      });
+      expect(text(tree)).toContain("Static");
+      // The third row.
+      press("down");
+      press("down");
+      press("select");
+      await act(async () => undefined);
+      expect(text(tree)).toContain("Stand-by card");
+      expect(kv.setItem).toHaveBeenLastCalledWith(
+        "stationbreak.channelchange.v1",
+        "stan",
+      );
+      press("select");
+      await act(async () => undefined);
+      expect(text(tree)).toContain("Static");
+      expect(kv.setItem).toHaveBeenLastCalledWith(
+        "stationbreak.channelchange.v1",
+        "snow",
+      );
+      act(() => tree.unmount());
     });
   });
 });
