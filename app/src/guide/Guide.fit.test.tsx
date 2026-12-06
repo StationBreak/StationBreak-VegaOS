@@ -136,4 +136,32 @@ describe("the guide's margins follow the screen fit", () => {
     expect(inBody.length).toBeGreaterThanOrEqual(3);
     act(() => tree.unmount());
   });
+
+  it("the details panel keeps 24 above and below (not 32) so the longest content fits a Safe screen's room (device check: an episode's last meta line was cut)", async () => {
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(
+        withFit(
+          <Guide
+            days={RUN.days}
+            nowMs={NOW}
+            describe={() => null}
+            onTune={jest.fn()}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    const s = scaleFor(TEST_WINDOW.width);
+    const details = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).width === "58%",
+    );
+    const style = flatStyle(details.props.style);
+    expect(style.paddingVertical).toBe(s(24));
+    expect(style.paddingHorizontal).toBe(s(32));
+    act(() => tree.unmount());
+  });
 });

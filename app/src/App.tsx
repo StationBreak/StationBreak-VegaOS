@@ -19,7 +19,11 @@ import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices, type AppServices } from "./composition";
-import { ScreenFitHost, useScreenPadding } from "./layout/ScreenFitContext";
+import {
+  ScreenFitHost,
+  useSafeInsets,
+  useScreenPadding,
+} from "./layout/ScreenFitContext";
 import { SignInScreen } from "./signin";
 import { LibrariesScreen, UNREADABLE, sameIds } from "./libraries";
 import {
@@ -303,6 +307,7 @@ export const App = () => {
 const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const { holder, media, service, selection } = services;
   const pad = useScreenPadding();
+  const insets = useSafeInsets();
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
   const screenNow = useRef<Screen>(screen);
@@ -840,7 +845,13 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           }
         />
         {liveNotice !== null && (
-          <View style={styles.liveNotice} pointerEvents="none">
+          <View
+            style={[
+              styles.liveNotice,
+              { top: insets.top, left: insets.left, right: insets.right },
+            ]}
+            pointerEvents="none"
+          >
             <Text style={styles.text}>{liveNotice}</Text>
           </View>
         )}
@@ -1060,10 +1071,8 @@ const styles = StyleSheet.create({
   text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
   error: { color: "#ff8080", fontSize: 24, marginVertical: 16 },
   liveNotice: {
+    // At the top, in the safe area: the channel banner sits at the bottom, and the line was drawn over it (device check).
     position: "absolute",
-    bottom: 48,
-    left: 48,
-    right: 48,
     backgroundColor: "rgba(8, 10, 18, 0.9)",
     paddingHorizontal: 24,
   },
