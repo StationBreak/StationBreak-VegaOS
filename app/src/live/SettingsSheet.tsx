@@ -8,6 +8,11 @@ import {
 } from "react-native";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
+import { useChannelChange } from "../layout/ChannelChangeContext";
+import {
+  CHANNEL_CHANGE_LABELS,
+  nextChannelChange,
+} from "../layout/channelChange";
 import { useGuideTheme } from "../layout/GuideThemeContext";
 import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
 import {
@@ -69,9 +74,18 @@ export function SettingsSheet({
   const { fit, setFit } = useScreenFit();
   const fitNow = useRef({ fit, setFit });
   fitNow.current = { fit, setFit };
+  const { style: change, setStyle: setChange } = useChannelChange();
+  const changeNow = useRef({ change, setChange });
+  changeNow.current = { change, setChange };
   const { theme, setTheme, colors } = useGuideTheme();
   const themeNow = useRef({ theme, setTheme });
   themeNow.current = { theme, setTheme };
+  // The value each choice row shows.
+  const choiceValues: Partial<Record<SettingsRow, string>> = {
+    appearance: GUIDE_THEME_LABELS[theme],
+    screenFit: SCREEN_FIT_LABELS[fit],
+    channelChange: CHANNEL_CHANGE_LABELS[change],
+  };
   const styles = useMemo(
     () => stylesFor(width, insets, colors),
     [width, insets, colors],
@@ -90,10 +104,13 @@ export function SettingsSheet({
     setRow(result.state.row);
     if (result.effect === "close") close.current();
     else if (result.effect !== null) {
-      // Appearance and Screen fit cycle their own value (rows of the sheet's own); every other row is the screen's to do.
+      // Appearance, Screen fit and the channel-change style cycle their own value (rows of the sheet's own); every other row is the screen's to do.
       if (result.effect === "screenFit") {
         const now = fitNow.current;
         now.setFit(nextFit(now.fit));
+      } else if (result.effect === "channelChange") {
+        const now = changeNow.current;
+        now.setChange(nextChannelChange(now.change));
       } else if (result.effect === "appearance") {
         const now = themeNow.current;
         now.setTheme(nextTheme(now.theme));
@@ -136,11 +153,7 @@ export function SettingsSheet({
                 <Text style={styles.label}>›</Text>
               )}
               {SETTINGS_KINDS[r] === "choice" && (
-                <Text style={styles.value}>
-                  {r === "appearance"
-                    ? GUIDE_THEME_LABELS[theme]
-                    : SCREEN_FIT_LABELS[fit]}
-                </Text>
+                <Text style={styles.value}>{choiceValues[r]}</Text>
               )}
             </View>
           ))}

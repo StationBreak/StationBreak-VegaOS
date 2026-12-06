@@ -137,6 +137,7 @@ describe("custom channels (issue #222)", () => {
       "channels/choicesStore.ts",
       "keystore/debugProbe.ts",
       "keystore/keystoreSessionStore.ts",
+      "layout/channelChange.ts",
       "layout/guideTheme.ts",
       "layout/screenFit.ts",
       "libraries/librarySelection.ts",
@@ -188,6 +189,7 @@ describe("custom channels (issue #222)", () => {
       keys: [
         "channels/choicesStore.ts stationbreak.channels.v1.",
         "keystore/blobCodec.ts stationbreak.secret.3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175",
+        "layout/channelChange.ts stationbreak.channelchange.v1",
         "layout/guideTheme.ts stationbreak.guidetheme.v1",
         "layout/screenFit.ts stationbreak.screenfit.v1",
         "libraries/librarySelection.ts stationbreak.libraries.v1",

@@ -1,4 +1,5 @@
 import React from "react";
+import { ChannelChangeSetting } from "./channelChange";
 import { GuideThemeSetting } from "./guideTheme";
 import { ScreenFitSetting } from "./screenFit";
 import { ViewerPreferencesHost } from "./ViewerPreferencesHost";
@@ -14,17 +15,22 @@ const reading = (stored: string | null) =>
   ({ getItem: async () => stored }) as unknown as KeyValueStore;
 
 /**
- * `node` under the preferences host, with each preference read from the given store (default: nothing stored, so Safe and Dark). Draws once
+ * `node` under the preferences host, with each preference read from the given store (default: nothing stored, so Safe, Dark and the stand-by card). Draws once
  * both have been read. Only the reads are given by `withFit` and `withTheme`: these tests look at what is drawn, and a save fails quietly.
  */
 export function withPreferences(
   node: React.ReactNode,
-  stores: { fit?: KeyValueStore; theme?: KeyValueStore } = {},
+  stores: {
+    fit?: KeyValueStore;
+    theme?: KeyValueStore;
+    change?: KeyValueStore;
+  } = {},
 ) {
   return React.createElement(ViewerPreferencesHost, {
     settings: {
       screenFit: new ScreenFitSetting(stores.fit ?? NOTHING),
       guideTheme: new GuideThemeSetting(stores.theme ?? NOTHING),
+      channelChange: new ChannelChangeSetting(stores.change ?? NOTHING),
     },
     children: node,
   });
@@ -53,3 +59,9 @@ export const marginsAt = (share: number) => [
   Math.round(TEST_WINDOW.width * share),
   Math.round(TEST_WINDOW.height * share),
 ];
+
+/** `node` with the channel-change style read as `stored` (null: nothing stored, so the stand-by card). */
+export const withChannelChange = (
+  node: React.ReactNode,
+  stored: string | null,
+) => withPreferences(node, { change: reading(stored) });

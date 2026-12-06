@@ -68,6 +68,7 @@ jest.mock("./composition", () => ({
     selection: mockSelection,
     screenFit: mockScreenFit,
     guideTheme: mockGuideTheme,
+    channelChange: { load: async () => "stan", save: async () => true },
   }),
 }));
 

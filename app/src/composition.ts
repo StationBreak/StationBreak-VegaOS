@@ -21,6 +21,7 @@ import {
 import { deviceIdStore } from "./session/deviceIdStore";
 import { LibrarySelectionSetting } from "./libraries/librarySelection";
 import { GuideThemeSetting } from "./layout/guideTheme";
+import { ChannelChangeSetting } from "./layout/channelChange";
 import { ScreenFitSetting } from "./layout/screenFit";
 import { ServerSetting } from "./session/serverSetting";
 import { revokeStoredSession } from "./session/revokeStored";
@@ -41,6 +42,8 @@ export interface AppServices {
   readonly screenFit: ScreenFitSetting;
   /** The viewer's appearance, Dark or Light (plain storage, no secret). */
   readonly guideTheme: GuideThemeSetting;
+  /** What live TV shows while the channel changes (plain storage, no secret). */
+  readonly channelChange: ChannelChangeSetting;
 }
 
 /** What tests may replace: the device store, the native module (null: absent), the transport and the build type. */
@@ -87,6 +90,7 @@ export function createAppServices(
     selection: new LibrarySelectionSetting(kv),
     screenFit: new ScreenFitSetting(kv),
     guideTheme: new GuideThemeSetting(kv),
+    channelChange: new ChannelChangeSetting(kv),
     service: new SessionService(media, holder, repository, {
       serverSetting: new ServerSetting(kv),
       cookieJar: nativeCookieJar(
