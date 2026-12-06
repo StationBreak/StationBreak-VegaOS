@@ -10,6 +10,7 @@ import { StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
+import { GUIDE_COLORS } from "./layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 
@@ -51,6 +52,10 @@ const mockSelection = {
   ),
 };
 // The viewer's screen fit the App's host reads at launch.
+const mockGuideTheme = {
+  load: jest.fn<Promise<"dark" | "light">, []>(async () => "dark"),
+  save: jest.fn(async () => true),
+};
 const mockScreenFit = {
   load: jest.fn<Promise<"safe" | "edge">, []>(async () => "safe"),
   save: jest.fn(async () => true),
@@ -62,6 +67,7 @@ jest.mock("./composition", () => ({
     service: mockService,
     selection: mockSelection,
     screenFit: mockScreenFit,
+    guideTheme: mockGuideTheme,
   }),
 }));
 
@@ -233,6 +239,8 @@ describe("App launch", () => {
     mockSelection.load.mockResolvedValue(CHOSEN);
     mockSelection.save.mockReset();
     mockSelection.save.mockResolvedValue(true);
+    mockGuideTheme.load.mockReset();
+    mockGuideTheme.load.mockResolvedValue("dark");
     mockScreenFit.load.mockReset();
     mockScreenFit.load.mockResolvedValue("safe");
     mockLibraries.count = 0;
@@ -249,6 +257,24 @@ describe("App launch", () => {
     jest.useRealTimers();
   });
 
+  it("draws the launch screen in the palette of the viewer's appearance (Dark by default, Light when chosen)", async () => {
+    for (const theme of ["dark", "light"] as const) {
+      mockGuideTheme.load.mockResolvedValue(theme);
+      mockRestore.mockReturnValue(deferred<RestoreResult>().promise);
+      const tree = await mount(<App />);
+      const screen = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).backgroundColor === GUIDE_COLORS[theme].page,
+      );
+      expect(screen).toBeDefined();
+      expect(JSON.stringify(tree.toJSON())).toContain(
+        GUIDE_COLORS[theme].textPrimary,
+      );
+      act(() => tree.unmount());
+    }
+  });
+
   it("keeps the launch screen's content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
     for (const [stored, share] of FIT_CASES) {
       mockScreenFit.load.mockResolvedValue(stored === null ? "safe" : "edge");
@@ -258,7 +284,7 @@ describe("App launch", () => {
       const screen = tree.root.find(
         (n) =>
           (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).backgroundColor === "#101418",
+          flatStyle(n.props.style).backgroundColor === GUIDE_COLORS.dark.page,
       );
       const style = flatStyle(screen.props.style);
       const [side, edge] = marginsAt(share);
