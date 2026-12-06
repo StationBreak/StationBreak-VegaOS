@@ -19,7 +19,10 @@ import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices, type AppServices } from "./composition";
+import { GuideThemeHost } from "./layout/GuideThemeContext";
+import type { GuideColors } from "./layout/guideTheme";
 import { ScreenFitHost, useScreenPadding } from "./layout/ScreenFitContext";
+import { useThemedStyles } from "./layout/useThemedStyles";
 import { SignInScreen } from "./signin";
 import { LibrariesScreen, UNREADABLE, sameIds } from "./libraries";
 import {
@@ -295,7 +298,9 @@ export const App = () => {
   const services = useMemo(() => createAppServices(), []);
   return (
     <ScreenFitHost setting={services.screenFit}>
-      <AppScreens services={services} />
+      <GuideThemeHost setting={services.guideTheme}>
+        <AppScreens services={services} />
+      </GuideThemeHost>
     </ScreenFitHost>
   );
 };
@@ -303,6 +308,7 @@ export const App = () => {
 const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const { holder, media, service, selection } = services;
   const pad = useScreenPadding();
+  const styles = useThemedStyles(stylesFor);
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
   const screenNow = useRef<Screen>(screen);
@@ -1008,6 +1014,7 @@ const Action = (props: {
   onPress: () => void;
   preferred?: boolean;
 }) => {
+  const styles = useThemedStyles(stylesFor);
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -1030,6 +1037,7 @@ const Row = (props: {
   nowPlaying: string | null;
   first: boolean;
 }) => {
+  const styles = useThemedStyles(stylesFor);
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -1054,41 +1062,43 @@ const Row = (props: {
   );
 };
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#101418" },
-  title: { color: "#ffffff", fontSize: 40, fontWeight: "bold" },
-  text: { color: "#c8d0d8", fontSize: 24, marginVertical: 16 },
-  error: { color: "#ff8080", fontSize: 24, marginVertical: 16 },
-  liveNotice: {
-    position: "absolute",
-    bottom: 48,
-    left: 48,
-    right: 48,
-    backgroundColor: "rgba(8, 10, 18, 0.9)",
-    paddingHorizontal: 24,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderWidth: 3,
-    borderColor: "transparent",
-  },
-  rowFocused: { borderColor: "#ffffff", backgroundColor: "#243040" },
-  action: {
-    alignSelf: "flex-start",
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    marginBottom: 12,
-    borderWidth: 3,
-    borderColor: "transparent",
-  },
-  number: { color: "#ffcc33", fontSize: 28, width: 90 },
-  name: { color: "#ffffff", fontSize: 28, flex: 1 },
-  // A button's label: no `flex` (the row's `name` has it): in a column it stretched the button down the screen.
-  actionLabel: { color: "#ffffff", fontSize: 28 },
-  // The buttons of a screen that offers a choice, side by side as the Fire's are.
-  actions: { flexDirection: "row", columnGap: 24, alignItems: "flex-start" },
-  playing: { color: "#c8d0d8", fontSize: 26, width: 360 },
-});
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: c.page },
+    title: { color: c.textPrimary, fontSize: 40, fontWeight: "bold" },
+    text: { color: c.textSecondary, fontSize: 24, marginVertical: 16 },
+    error: { color: c.error, fontSize: 24, marginVertical: 16 },
+    liveNotice: {
+      position: "absolute",
+      bottom: 48,
+      left: 48,
+      right: 48,
+      backgroundColor: c.sheet,
+      paddingHorizontal: 24,
+    },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingVertical: 10,
+      paddingHorizontal: 20,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    // A ring marks the focus, not only a colour.
+    rowFocused: { borderColor: c.focusFill, backgroundColor: c.card },
+    action: {
+      alignSelf: "flex-start",
+      paddingVertical: 10,
+      paddingHorizontal: 20,
+      marginBottom: 12,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    number: { color: "#ffcc33", fontSize: 28, width: 90 },
+    name: { color: c.textPrimary, fontSize: 28, flex: 1 },
+    // A button's label: no `flex` (the row's `name` has it): in a column it stretched the button down the screen.
+    actionLabel: { color: c.textPrimary, fontSize: 28 },
+    // The buttons of a screen that offers a choice, side by side as the Fire's are.
+    actions: { flexDirection: "row", columnGap: 24, alignItems: "flex-start" },
+    playing: { color: c.textSecondary, fontSize: 26, width: 360 },
+  });

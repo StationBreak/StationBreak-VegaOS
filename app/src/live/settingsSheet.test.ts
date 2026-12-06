@@ -13,15 +13,17 @@ import {
 describe("the Settings sheet", () => {
   it("has the Fire's Library group (Libraries, a link) above the Account group (Sign out, an action), in the Fire's order", () => {
     expect(groupsFor({ libraries: true })).toEqual([
-      { flag: "Picture", rows: ["screenFit"] },
+      { flag: "Picture", rows: ["appearance", "screenFit"] },
       { flag: "Library", rows: ["libraries", "update"] },
       { flag: "Account", rows: ["signOut"] },
     ]);
+    expect(SETTINGS_LABELS.appearance).toBe("Appearance");
     expect(SETTINGS_LABELS.screenFit).toBe("Screen fit");
     expect(SETTINGS_LABELS.libraries).toBe("Libraries");
     expect(SETTINGS_LABELS.update).toBe("Update library");
     expect(SETTINGS_LABELS.signOut).toBe("Sign out");
     expect(SETTINGS_KINDS).toEqual({
+      appearance: "choice",
       screenFit: "choice",
       libraries: "link",
       update: "action",
@@ -31,10 +33,11 @@ describe("the Settings sheet", () => {
 
   it("has no Libraries row where there is no server to change (the demo data): the Picture and Account groups", () => {
     expect(groupsFor({ libraries: false })).toEqual([
-      { flag: "Picture", rows: ["screenFit"] },
+      { flag: "Picture", rows: ["appearance", "screenFit"] },
       { flag: "Account", rows: ["signOut"] },
     ]);
     expect(rowsOf(groupsFor({ libraries: false }))).toEqual([
+      "appearance",
       "screenFit",
       "signOut",
     ]);
@@ -43,10 +46,13 @@ describe("the Settings sheet", () => {
   it("opens on the first row; Up and Down move over the rows and stop at the ends; Select asks for the row; Back closes", () => {
     const rows = rowsOf(groupsFor({ libraries: true }));
     const top = openSheet(rows);
-    expect(top.row).toBe("screenFit");
+    expect(top.row).toBe("appearance");
     expect(pressSheet(top, "up", rows)).toEqual({ state: top, effect: null });
-    expect(pressSheet(top, "select", rows).effect).toBe("screenFit");
-    const first = pressSheet(top, "down", rows).state;
+    expect(pressSheet(top, "select", rows).effect).toBe("appearance");
+    const fit = pressSheet(top, "down", rows).state;
+    expect(fit.row).toBe("screenFit");
+    expect(pressSheet(fit, "select", rows).effect).toBe("screenFit");
+    const first = pressSheet(fit, "down", rows).state;
     expect(first.row).toBe("libraries");
     const update = pressSheet(first, "down", rows).state;
     expect(update.row).toBe("update");

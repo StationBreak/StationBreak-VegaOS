@@ -4,6 +4,8 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
 import { ScreenFitHost } from "../layout/ScreenFitContext";
 import { ScreenFitSetting } from "../layout/screenFit";
+import { GuideThemeHost } from "../layout/GuideThemeContext";
+import { GUIDE_COLORS, GuideThemeSetting } from "../layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt } from "../layout/testing";
 
 let back: () => boolean = () => false;
@@ -59,6 +61,8 @@ describe("SettingsSheet", () => {
     const t = text(tree);
     expect(t).toContain("Settings");
     expect(t).toContain("PICTURE");
+    expect(t).toContain("Appearance");
+    expect(t).toContain("Dark");
     expect(t).toContain("Screen fit");
     expect(t).toContain("Safe");
     expect(t).toContain("LIBRARY");
@@ -71,8 +75,10 @@ describe("SettingsSheet", () => {
     expect(t).toContain("Back Close");
   });
 
-  it("Select on the first row (Screen fit) is the sheet's own and asks nothing of the screen; Down then Select asks for Libraries, then Update library, then Sign out; the sheet stays open every time", () => {
+  it("Select on the first two rows (Appearance, Screen fit) is the sheet's own and asks nothing of the screen; Down then Select asks for Libraries, then Update library, then Sign out; the sheet stays open every time", () => {
     const { onRow, onClose } = mount();
+    press("select");
+    press("down");
     press("select");
     expect(onRow).not.toHaveBeenCalled();
     press("down");
@@ -94,6 +100,7 @@ describe("SettingsSheet", () => {
     expect(t).not.toContain("LIBRARY");
     expect(t).not.toContain("Libraries");
     expect(t).not.toContain("›");
+    press("down");
     press("down");
     press("select");
     expect(onRow).toHaveBeenCalledWith("signOut");
@@ -159,6 +166,8 @@ describe("SettingsSheet", () => {
     it("shows the stored fit, and Select cycles it, saves it, and shows the new value on the row", async () => {
       const { tree, kv } = await mountHosted("edge");
       expect(text(tree)).toContain("Edge");
+      // The second row.
+      press("down");
       press("select");
       await act(async () => undefined);
       expect(text(tree)).toContain("Safe");
@@ -190,6 +199,74 @@ describe("SettingsSheet", () => {
         expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
         act(() => tree.unmount());
       }
+    });
+  });
+
+  describe("the Appearance choice", () => {
+    const mountThemed = async (stored: string | null) => {
+      const kv = {
+        getItem: jest.fn(async () => stored),
+        setItem: jest.fn(async () => undefined),
+        removeItem: jest.fn(async () => undefined),
+      };
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          <GuideThemeHost setting={new GuideThemeSetting(kv)}>
+            <SettingsSheet
+              onClose={jest.fn()}
+              onRow={jest.fn()}
+              keys={keys}
+              libraries
+            />
+          </GuideThemeHost>,
+        );
+      });
+      return { tree, kv };
+    };
+    const panelStyle = (tree: ReactTestRenderer) =>
+      flatStyle(
+        tree.root.findAll(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).position === "absolute",
+        )[0].props.style,
+      );
+
+    it("shows the stored appearance, and Select cycles it, saves it, and shows the new value on the row", async () => {
+      const { tree, kv } = await mountThemed("light");
+      expect(text(tree)).toContain("Light");
+      press("select");
+      await act(async () => undefined);
+      expect(text(tree)).toContain("Dark");
+      expect(kv.setItem).toHaveBeenLastCalledWith(
+        "stationbreak.guidetheme.v1",
+        "dark",
+      );
+      press("select");
+      await act(async () => undefined);
+      expect(text(tree)).toContain("Light");
+      expect(kv.setItem).toHaveBeenLastCalledWith(
+        "stationbreak.guidetheme.v1",
+        "light",
+      );
+      act(() => tree.unmount());
+    });
+
+    it("draws the sheet in the palette of the appearance: Fire's warm ink in Dark and its paper in Light", async () => {
+      const dark = await mountThemed(null);
+      expect(panelStyle(dark.tree).backgroundColor).toBe(
+        GUIDE_COLORS.dark.sheet,
+      );
+      act(() => dark.tree.unmount());
+      const light = await mountThemed("light");
+      expect(panelStyle(light.tree).backgroundColor).toBe(
+        GUIDE_COLORS.light.sheet,
+      );
+      const colours = JSON.stringify(light.tree.toJSON());
+      expect(colours).toContain(GUIDE_COLORS.light.textPrimary);
+      expect(colours).not.toContain(GUIDE_COLORS.dark.textPrimary);
+      act(() => light.tree.unmount());
     });
   });
 });

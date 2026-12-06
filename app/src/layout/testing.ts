@@ -1,5 +1,7 @@
 import React from "react";
+import { GuideThemeHost } from "./GuideThemeContext";
 import { ScreenFitHost } from "./ScreenFitContext";
+import { GuideThemeSetting } from "./guideTheme";
 import { ScreenFitSetting } from "./screenFit";
 import type { KeyValueStore } from "../storage/deviceStore";
 
@@ -33,3 +35,12 @@ export const marginsAt = (share: number) => [
   Math.round(TEST_WINDOW.width * share),
   Math.round(TEST_WINDOW.height * share),
 ];
+
+/** `node` under an appearance host whose store holds `stored` (null: nothing stored, so Dark). Draws once the store has been read. */
+export function withTheme(node: React.ReactNode, stored: string | null) {
+  const kv = { getItem: async () => stored } as unknown as KeyValueStore;
+  return React.createElement(GuideThemeHost, {
+    setting: new GuideThemeSetting(kv),
+    children: node,
+  });
+}

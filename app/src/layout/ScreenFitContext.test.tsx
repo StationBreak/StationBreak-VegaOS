@@ -2,12 +2,12 @@ import React from "react";
 import { Text } from "react-native";
 import { act, create } from "react-test-renderer";
 import {
-  FIT_READ_LIMIT_MS,
   ScreenFitHost,
   useScreenFit,
   useScreenPadding,
 } from "./ScreenFitContext";
 import { ScreenFitSetting } from "./screenFit";
+import { PREFERENCE_READ_LIMIT_MS } from "./useStoredPreference";
 
 // What the probe saw: every fit it was drawn with (none while the host draws nothing), and the latest handles.
 const seen: string[] = [];
@@ -80,7 +80,7 @@ describe("the screen fit host", () => {
       tree = create(host(kvOf(() => slow.promise)));
     });
     await act(async () => {
-      jest.advanceTimersByTime(FIT_READ_LIMIT_MS + 1);
+      jest.advanceTimersByTime(PREFERENCE_READ_LIMIT_MS + 1);
     });
     expect(seen.at(-1)).toBe("safe");
     await act(async () => slow.answer("edge"));
@@ -96,7 +96,7 @@ describe("the screen fit host", () => {
       tree = create(host(kv));
     });
     await act(async () => {
-      jest.advanceTimersByTime(FIT_READ_LIMIT_MS + 1);
+      jest.advanceTimersByTime(PREFERENCE_READ_LIMIT_MS + 1);
     });
     await act(async () => probe.setFit?.("edge"));
     await act(async () => slow.answer("safe"));
