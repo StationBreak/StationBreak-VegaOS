@@ -37,6 +37,15 @@ export interface GuideColors {
   readonly focusFill: string;
   /** A sheet drawn over a screen. */
   readonly sheet: string;
+  /** Text on the focus fill (Fire `focusText`: ink on Dark's orange, cream on Light's deep orange). */
+  readonly focusText: string;
+  /** The 1 dp rules and the outline of an unfocused cell (Fire `line`). */
+  readonly line: string;
+  /**
+   * The ink the channel marks are tinted with: their mono render drawn in this colour (Light), or null to draw the colour render as it is
+   * (Dark) (Fire `markTint`).
+   */
+  readonly markTint: string | null;
   /** A number or a debug line that should stand out (Fire's rating-badge colour: pale gold on Dark, dark amber on Light). */
   readonly highlight: string;
   /** DRAFT: Fire's error colour is not in the palette file; Dark keeps the colour the screens had, Light is a darker red for the paper. */
@@ -53,6 +62,9 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sectionFlag: "#CFCBC2",
     focusFill: "#E8642C",
     sheet: "#262320",
+    focusText: "#1C1B19",
+    line: "#3D3832",
+    markTint: null,
     highlight: "#FFD166",
     error: "#FF8080",
   },
@@ -64,10 +76,19 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sectionFlag: "#5E5850",
     focusFill: "#AE400C",
     sheet: "#FBF8F1",
+    focusText: "#F3EEE3",
+    line: "#D2CFC6",
+    markTint: "#1C1B19",
     highlight: "#7A4B00",
     error: "#B3261E",
   },
 };
+
+/** `hex` (`#RRGGBB`) as an `rgba(...)` colour at `alpha`: a scrim or a panel over the picture takes the palette's colour, translucent. */
+export function withAlpha(hex: string, alpha: number): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 /** The key the choice is kept under (plain, no secret; pinned in `noCustomChannels.test.ts`). */
 export const GUIDE_THEME_KEY = "stationbreak.guidetheme.v1";

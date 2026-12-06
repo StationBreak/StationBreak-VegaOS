@@ -1,5 +1,6 @@
 import {
   decodeTheme,
+  withAlpha,
   GUIDE_COLORS,
   GUIDE_THEME_KEY,
   GUIDE_THEME_LABELS,
@@ -48,6 +49,9 @@ describe("the appearance", () => {
     expect(GUIDE_COLORS.dark).toMatchObject({
       page: "#1C1B19",
       card: "#262320",
+      line: "#3D3832",
+      focusText: "#1C1B19",
+      markTint: null,
       textPrimary: "#F3EEE3",
       textSecondary: "#B3AB9D",
       focusFill: "#E8642C",
@@ -56,6 +60,9 @@ describe("the appearance", () => {
     expect(GUIDE_COLORS.light).toMatchObject({
       page: "#F5F1E7",
       card: "#E6DFD0",
+      line: "#D2CFC6",
+      focusText: "#F3EEE3",
+      markTint: "#1C1B19",
       textPrimary: "#1C1B19",
       textSecondary: "#5E5850",
       focusFill: "#AE400C",
@@ -106,6 +113,16 @@ describe("the appearance", () => {
       }
     });
 
+    it("the text on the focus fill holds 4.5:1, and the focus ring (the primary text colour) holds 3:1 on the page, a card and the sheet, in both themes", () => {
+      for (const theme of ["dark", "light"] as const) {
+        const c = GUIDE_COLORS[theme];
+        expect(ratio(c.focusText, c.focusFill)).toBeGreaterThanOrEqual(4.5);
+        for (const ground of [c.page, c.card, c.sheet]) {
+          expect(ratio(c.textPrimary, ground)).toBeGreaterThanOrEqual(3);
+        }
+      }
+    });
+
     it("every text role holds 4.5:1 on the page, and primary and secondary text on a card or sheet, in both themes", () => {
       for (const theme of ["dark", "light"] as const) {
         const c = GUIDE_COLORS[theme];
@@ -124,5 +141,10 @@ describe("the appearance", () => {
         }
       }
     });
+  });
+
+  it("writes a palette colour as a translucent rgba (a scrim or a panel over the picture)", () => {
+    expect(withAlpha("#1C1B19", 0.82)).toBe("rgba(28, 27, 25, 0.82)");
+    expect(withAlpha("#F5F1E7", 0.5)).toBe("rgba(245, 241, 231, 0.5)");
   });
 });

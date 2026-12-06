@@ -25,7 +25,11 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
+import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import type { GuideColors } from "../layout/guideTheme";
+import { useThemedStyles } from "../layout/useThemedStyles";
+import { guidePaletteOf, useGuidePalette } from "./guidePalette";
 import { guideVertical } from "./guideInsets";
 import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
@@ -145,20 +149,6 @@ const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
   exit: "Exit",
 };
 
-const COLOURS = {
-  scrim: "rgba(8, 10, 18, 0.82)",
-  panel: "rgba(8, 10, 18, 0.9)",
-  cell: "rgba(255, 255, 255, 0.14)",
-  cellSlate: "rgba(255, 255, 255, 0.06)",
-  focus: "#FF9F1C",
-  ring: "#FFFFFF",
-  noRing: "transparent",
-  text: "#FFFFFF",
-  dim: "#C9CDD6",
-  now: "#FF4D4D",
-  line: "rgba(255, 255, 255, 0.25)",
-};
-
 interface Layout {
   readonly s: (px: number) => number;
   readonly channelWidth: number;
@@ -187,6 +177,7 @@ function ChannelBox(props: {
   words: GuideWords;
   s: (px: number) => number;
 }) {
+  const COLOURS = useGuidePalette();
   const { row, identity, nowMs, words, s } = props;
   const tagLine = identity === null ? null : tagLineOf(identity);
   const tags = identity === null ? [] : channelTagsOf(identity);
@@ -270,6 +261,8 @@ function CellView(props: {
   layout: Layout;
   wording: PanelWording;
 }) {
+  const COLOURS = useGuidePalette();
+  const styles = useThemedStyles(stylesFor);
   const { cell, focused, viewportStartMs, spanMs, layout, wording } = props;
   const { s, gridWidth, rowHeight } = layout;
   const from = Math.max(cell.startMs, viewportStartMs);
@@ -314,7 +307,7 @@ function CellView(props: {
         style={{
           fontSize: s(34),
           fontWeight: focused ? "800" : "500",
-          color: focused ? "#101010" : COLOURS.text,
+          color: focused ? COLOURS.focusText : COLOURS.text,
           fontStyle: cell.kind === "programme" ? "normal" : "italic",
         }}
       >
@@ -327,6 +320,9 @@ function CellView(props: {
 }
 
 export function Guide(props: GuideProps) {
+  const COLOURS = useGuidePalette();
+  const colors = useGuideColors();
+  const styles = useThemedStyles(stylesFor);
   const { days, nextDays, nowMs, describe, onTune, onClose, onMenu } = props;
   const likeFire = props.selectLikeFire ?? GUIDE_SELECT_LIKE_FIRE;
   const disabled = useRef(props.disabled === true);
@@ -591,7 +587,7 @@ export function Guide(props: GuideProps) {
                   styles.menuText,
                   {
                     fontSize: s(32),
-                    color: focused ? "#101010" : COLOURS.text,
+                    color: focused ? COLOURS.focusText : COLOURS.text,
                   },
                 ]}
               >
@@ -780,7 +776,7 @@ export function Guide(props: GuideProps) {
                       marginRight: s(NUMBER_GAP),
                       fontSize: s(NUMBER_FONT),
                       fontWeight: rowFocused ? "800" : "500",
-                      color: channelFocused ? "#101010" : COLOURS.text,
+                      color: channelFocused ? COLOURS.focusText : COLOURS.text,
                     }}
                   >
                     {row.channelNumber}
@@ -790,7 +786,8 @@ export function Guide(props: GuideProps) {
                     initials={initials.get(row.channelId) ?? ""}
                     box={markBox}
                     fontSize={s(MARK_FONT)}
-                    color={channelFocused ? "#101010" : COLOURS.text}
+                    color={channelFocused ? COLOURS.focusText : COLOURS.text}
+                    tint={colors.markTint}
                   />
                 </View>
                 <View
@@ -849,34 +846,41 @@ export function Guide(props: GuideProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between" },
-  // The details row may shrink (and clip its last pixels) rather than push the grid off the screen if a long title and a Safe margin leave too little room.
-  top: { flexDirection: "row", flexShrink: 1, overflow: "hidden" },
-  details: { backgroundColor: COLOURS.panel },
-  detailsBody: { flexShrink: 1, overflow: "hidden" },
-  // The hint under the body never shrinks.
-  detailsHint: { flexShrink: 0 },
-  grid: { backgroundColor: COLOURS.scrim },
-  header: { flexDirection: "row" },
-  menuRow: { flexDirection: "row" },
-  menuItem: { alignItems: "center" },
-  menuText: { fontWeight: "700" },
-  clockBox: { justifyContent: "center" },
-  clock: { color: COLOURS.dim, fontWeight: "600" },
-  tick: {
-    position: "absolute",
-    top: 0,
-    color: COLOURS.text,
-    fontWeight: "600",
-  },
-  row: { flexDirection: "row", alignItems: "center" },
-  channel: { justifyContent: "center", paddingHorizontal: 12, marginRight: 12 },
-  cell: {
-    position: "absolute",
-    top: 4,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-  },
-  now: { position: "absolute", top: 0, bottom: 0 },
-});
+const stylesFor = (c: GuideColors) => {
+  const COLOURS = guidePaletteOf(c);
+  return StyleSheet.create({
+    fill: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between" },
+    // The details row may shrink (and clip its last pixels) rather than push the grid off the screen if a long title and a Safe margin leave too little room.
+    top: { flexDirection: "row", flexShrink: 1, overflow: "hidden" },
+    details: { backgroundColor: COLOURS.panel },
+    detailsBody: { flexShrink: 1, overflow: "hidden" },
+    // The hint under the body never shrinks.
+    detailsHint: { flexShrink: 0 },
+    grid: { backgroundColor: COLOURS.scrim },
+    header: { flexDirection: "row" },
+    menuRow: { flexDirection: "row" },
+    menuItem: { alignItems: "center" },
+    menuText: { fontWeight: "700" },
+    clockBox: { justifyContent: "center" },
+    clock: { color: COLOURS.dim, fontWeight: "600" },
+    tick: {
+      position: "absolute",
+      top: 0,
+      color: COLOURS.text,
+      fontWeight: "600",
+    },
+    row: { flexDirection: "row", alignItems: "center" },
+    channel: {
+      justifyContent: "center",
+      paddingHorizontal: 12,
+      marginRight: 12,
+    },
+    cell: {
+      position: "absolute",
+      top: 4,
+      justifyContent: "center",
+      paddingHorizontal: 14,
+    },
+    now: { position: "absolute", top: 0, bottom: 0 },
+  });
+};
