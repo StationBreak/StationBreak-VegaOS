@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { Guide } from "./Guide";
+import { runEngine } from "../runEngine";
+
+// Family Mode switches the menu's Channels item off (Fire `KIDS_LOCKED_ROWS`): Select does nothing and the focused one says why.
+// Settings, where it is turned off, is never locked. Synthetic days.
+
+let mockKeys:
+  ((e: { eventType: string; eventKeyAction: number }) => void) | null = null;
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useTVEventHandler: (
+      h: (e: { eventType: string; eventKeyAction: number }) => void,
+    ) => {
+      mockKeys = h;
+    },
+  }),
+  { virtual: true },
+);
+
+const NOW = Date.UTC(2026, 10, 12, 20, 0, 0);
+const RUN = runEngine({
+  librarySize: 400,
+  nowMs: BigInt(NOW),
+  offsetMinutes: 0,
+  clock: () => 0,
+});
+
+function mount(lockedMenu?: readonly ("channels" | "settings" | "exit")[]) {
+  const onMenu = jest.fn();
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <Guide
+        days={RUN.days}
+        nowMs={NOW}
+        describe={() => null}
+        onTune={jest.fn()}
+        onClose={jest.fn()}
+        onMenu={onMenu}
+        lockedMenu={lockedMenu}
+      />,
+    );
+  });
+  return { tree, onMenu };
+}
+const key = (eventType: string) =>
+  act(() => {
+    mockKeys?.({ eventType, eventKeyAction: 0 });
+  });
+const text = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
+
+describe("Guide with menu items Family Mode has switched off", () => {
+  it("Select on a locked Channels does nothing and the note shows under it", () => {
+    const { tree, onMenu } = mount(["channels"]);
+    key("menu");
+    expect(text(tree)).toContain("Turn off Family Mode first");
+    key("select");
+    expect(onMenu).not.toHaveBeenCalled();
+  });
+
+  it("Settings is never locked, and the note goes when the focus leaves the locked item", () => {
+    const { tree, onMenu } = mount(["channels"]);
+    key("menu");
+    key("right");
+    expect(text(tree)).not.toContain("Turn off Family Mode first");
+    key("select");
+    expect(onMenu).toHaveBeenCalledWith("settings");
+  });
+
+  it("with nothing locked, Channels works and there is no note", () => {
+    const { tree, onMenu } = mount();
+    key("menu");
+    expect(text(tree)).not.toContain("Turn off Family Mode first");
+    key("select");
+    expect(onMenu).toHaveBeenCalledWith("channels");
+  });
+});

@@ -22,3 +22,15 @@ export function kidsAllowsChannel(
     return false;
   }
 }
+
+/**
+ * Whether the lock is doing anything now: the rows and screens that could undo or sidestep it (Libraries, Update library, Sign out, the
+ * Channels screen) are switched off while it is. Fails closed like `kidsLockAllows`: only a real `null` (no lock) or a real boolean `false`
+ * for `enabled` with no `offAir` is inactive; a damaged state counts as active.
+ */
+export function kidsLockActive(state: KidsLockState | null): boolean {
+  if (state === null) return false;
+  if (typeof state !== "object") return true;
+  if (state.offAir !== undefined && state.offAir !== false) return true;
+  return state.enabled !== false;
+}
