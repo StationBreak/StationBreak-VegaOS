@@ -135,6 +135,47 @@ async function loadFrom(
   });
 }
 
+/**
+ * How long a lineup load may run, from its start, before it is given up as hung (#185): longer than the load's own budget (`MAX_LOAD_MS`,
+ * five minutes of server calls) and a slow planning of a big library, so it fires only when a promise or a timer in the load's own chain
+ * never settles, never on a slow load. It ends the load as failed, with Retry. It does NOT help when the JS timers themselves stall (the
+ * suspected cause of the one debug-build hang): a timer cannot end that. The release-build check is the issue's device batch.
+ */
+export const LOAD_WATCHDOG_MS = 600_000;
+const LOAD_HUNG_TEXT = "Loading is taking too long. Choose Retry to try again.";
+
+/**
+ * How long a failed or hung rebuild waits for the previous library choice to be stored again before it goes back to the lineup that was
+ * playing anyway (a store that does not answer must not keep the viewer on "Loading"): the same wait as Switch user's.
+ */
+const RESTORE_SAVE_WAIT_MS = 2000;
+
+/**
+ * What `start` gives, or `fallback` when it throws (also synchronously), rejects or has not settled in `ms` (its timer never outlives the
+ * answer). The call is made inside, so a throw in `start` itself is caught too.
+ */
+function within<T>(
+  start: () => Promise<T>,
+  ms: number,
+  fallback: T,
+): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    Promise.resolve()
+      .then(start)
+      .then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(fallback);
+        },
+      );
+  });
+}
+
 /** How long Switch user waits for the stored library choice to be cleared before it signs out regardless. */
 const CLEAR_WAIT_MS = 2000;
 
@@ -290,6 +331,8 @@ type Screen =
       readonly kind: "failed";
       readonly message: string;
       readonly source: LineupKind;
+      /** Loads the same lineup again; only for a server load whose session is still held (never after a refused or foreign token). */
+      readonly retry?: () => void;
     };
 
 // The debug report: one run of the server path, or the synthetic path's cold, warm and size runs. Counts and timings
@@ -382,6 +425,15 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   }, [lockOn]);
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
+  // The running load's watchdog (`LOAD_WATCHDOG_MS`): one at a time, stopped when the load ends, is superseded, or the viewer leaves (unmount,
+  // sign-out, leaving), so no ten-minute timer outlives what it watches. Belt and braces for `leave`: Back is only offered once the load has ended
+  // (its timer is already cleared), and the demo's leave does not sign out, so it is safe because the demo load has ended; a sign-out reaches
+  // `onCleared`.
+  const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopWatchdog = useCallback(() => {
+    if (watchdog.current !== null) clearTimeout(watchdog.current);
+    watchdog.current = null;
+  }, []);
   // Switch user is under way (a second press does nothing).
   const switchingUser = useRef(false);
   const mounted = useRef(true);
@@ -429,6 +481,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     runRestore();
     return () => {
       mounted.current = false;
+      stopWatchdog();
       // Signs out, and a sign-in that answers after this is revoked, not held. A load still running sees `current()`
       // turn false (it checks `mounted`) and sends nothing more.
       service.close();
@@ -609,24 +662,68 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     },
   ) => {
     const mine = ++loadId.current;
-    const current = () => mounted.current && loadId.current === mine;
+    // This load is still wanted (mounted, not replaced); `current` also says it has not been given up by the watchdog, which takes effect at
+    // once (before any await), so whatever the load settles afterwards is ignored and only the watchdog's own restore goes on.
+    let gaveUp = false;
+    const alive = () => mounted.current && loadId.current === mine;
+    const current = () => alive() && !gaveUp;
     const restoreLive = async (why: UpdateWhy): Promise<boolean> => {
       if (restore === undefined || session === undefined) return false;
-      if (restore.stored !== null) {
-        // A store that fails again leaves the new choice stored: the next launch builds it. Nothing more can be done here.
-        await selection
-          .save(session.server.id.value, session.userId.value, restore.stored)
-          .catch(() => false);
+      const stored = restore.stored;
+      if (stored !== null) {
+        // A store that fails again, throws, or does not answer leaves the new choice stored: the next launch builds it. Nothing more can be done
+        // here. Accepted limit: a save that timed out can still land LATE, and then reverts a choice the viewer has changed since (the store has
+        // no way to cancel it); the window is a store that is slow for two seconds and a viewer who changes libraries again in that time.
+        await within(
+          () =>
+            selection.save(
+              session.server.id.value,
+              session.userId.value,
+              stored,
+            ),
+          RESTORE_SAVE_WAIT_MS,
+          false,
+        );
       }
-      if (!current()) return true;
+      if (!alive()) return true;
       setScreen({ kind: "channels", run: restore.run, view: "live" });
-      setLiveNotice(
-        restore.update ? updateFailedLine(why) : LIBRARIES_CHANGE_FAILED,
-      );
+      // Family Mode switches Libraries off (an unread lock counts as on): a line about changing or updating them would point at what is not there.
+      if (!lockOnRef.current) {
+        setLiveNotice(
+          restore.update ? updateFailedLine(why) : LIBRARIES_CHANGE_FAILED,
+        );
+      }
       return true;
     };
+    // Loads the same source again, for a failed screen: a server load with a session still held.
+    const retryOf = (): (() => void) | undefined =>
+      source.kind === "server" && session !== undefined
+        ? () => load(source, session)
+        : undefined;
     setScreen({ kind: "loading", progress: null });
     trace("load:start", source.kind);
+    // A load that has not ended by `LOAD_WATCHDOG_MS` is given up. A rebuild that has a lineup playing (`restore`) goes back to it with its
+    // line, as a failed one does (`restoreLive`, asked while this load is still the current one); any other load stops being the current one
+    // (whatever it settles later is ignored) and the screen says so, with Retry.
+    stopWatchdog();
+    const timer = setTimeout(async () => {
+      if (!current()) return;
+      gaveUp = true;
+      trace("load:failed", "timeout");
+      try {
+        if (await restoreLive(null)) return;
+      } catch {
+        // No detail; the failed screen below is the way out.
+      }
+      if (!alive()) return;
+      setScreen({
+        kind: "failed",
+        message: LOAD_HUNG_TEXT,
+        source: source.kind,
+        retry: retryOf(),
+      });
+    }, LOAD_WATCHDOG_MS);
+    watchdog.current = timer;
     // Let "Loading..." paint first: the engine blocks the JS thread while it runs.
     setTimeout(async () => {
       try {
@@ -640,6 +737,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           },
           current,
         );
+        // The load has its answer: from here the screen is decided in seconds, so the watchdog is done.
+        clearTimeout(timer);
+        if (watchdog.current === timer) watchdog.current = null;
         if (!current()) return;
         if (result.kind === "failure") {
           trace("load:failed", result.error.kind.toLowerCase());
@@ -655,6 +755,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             kind: "failed",
             message: errorText(result.error),
             source: source.kind,
+            // A refused or foreign token signs out: nothing to retry with.
+            retry:
+              result.error.kind === "SessionExpired" ||
+              result.error.kind === "ServerMismatch"
+                ? undefined
+                : retryOf(),
           });
           return;
         }
@@ -689,8 +795,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             kind: "failed",
             message: errorText({ kind: "Unknown", causes: [] }),
             source: source.kind,
+            retry: retryOf(),
           });
         }
+      } finally {
+        clearTimeout(timer);
+        if (watchdog.current === timer) watchdog.current = null;
       }
     }, 100);
   };
@@ -716,6 +826,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           readSelection(session);
         },
         onCleared: () => {
+          stopWatchdog();
           if (!mounted.current) return;
           // Stops a running load: it asks `current()` before its next request.
           loadId.current++;
@@ -734,6 +845,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   }, [service]);
 
   const leave = (kind: LineupKind) => {
+    stopWatchdog();
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
     if (leavingSignsOut(kind)) {
@@ -1085,11 +1197,19 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       {screen.kind === "failed" && (
         <>
           <Text style={styles.error}>{screen.message}</Text>
+          {screen.retry !== undefined && (
+            <Action
+              label="Retry"
+              hint="Loads your channels again"
+              onPress={screen.retry}
+              preferred
+            />
+          )}
           <Action
             label="Back"
             hint="Returns to sign-in"
             onPress={() => leave(screen.source)}
-            preferred
+            preferred={screen.retry === undefined}
           />
         </>
       )}
