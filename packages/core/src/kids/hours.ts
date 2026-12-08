@@ -143,6 +143,8 @@ export function effectiveLock(
 }
 
 const VERSION = 1;
+// Far more than anyone sets (48 a day): a file with more is damaged, not a schedule, and is not walked period by period.
+const MAX_PERIODS = 7 * 48;
 
 /** The stored form: `{"v":1,"periods":[{"d":1,"s":1320,"e":360,"l":"Kids"}]}`, the reference's `HoursCodec` format. */
 export function encodeHours(schedule: HoursSchedule): string {
@@ -165,6 +167,7 @@ export function decodeHours(text: string | null): HoursSchedule {
     if (typeof file !== "object" || file === null) return [];
     const { v, periods } = file as { v?: unknown; periods?: unknown };
     if (v !== VERSION || !Array.isArray(periods)) return [];
+    if (periods.length > MAX_PERIODS) return [];
     const out: HoursPeriod[] = [];
     for (const raw of periods as unknown[]) {
       const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<

@@ -7,9 +7,10 @@ import {
   encodeHours,
   type AudienceLevel,
   type KeyValuePort,
+  type KidsLockStatus,
 } from "@stationbreak/core";
 import { HOURS_KEY, loadHours } from "./hoursStore";
-import { useHoursPeriod } from "./useHoursPeriod";
+import { useEffectiveLock, useHoursPeriod } from "./useHoursPeriod";
 
 // Hours of operation in the app: the schedule read from the store, the device clock read each minute, Pro off meaning nothing is read.
 
@@ -37,19 +38,22 @@ let clock = 0;
 const removeWatch = jest.fn();
 function mount(entitled: boolean, kv: KeyValuePort) {
   let seen: AudienceLevel | null = null;
+  let readNow = false;
   const Probe = () => {
-    seen = useHoursPeriod(
+    const r = useHoursPeriod(
       entitled,
       () => kv,
       () => clock,
     );
+    seen = r.period;
+    readNow = r.read;
     return null;
   };
   let tree!: ReturnType<typeof create>;
   act(() => {
     tree = create(<Probe />);
   });
-  return { seen: () => seen, tree };
+  return { seen: () => seen, read: () => readNow, tree };
 }
 const flush = () => act(async () => undefined);
 
@@ -118,5 +122,56 @@ describe("useHoursPeriod", () => {
     act(() => m.tree.unmount());
     expect(clear).toHaveBeenCalled();
     expect(removeWatch).toHaveBeenCalled();
+  });
+
+  it("says not read while Pro is on and the schedule is loading, so live TV can wait; with Pro off it is read at once", async () => {
+    let release!: (text: string | null) => void;
+    const slow: KeyValuePort = {
+      getItem: () => new Promise((resolve) => (release = resolve)),
+      setItem: async () => undefined,
+      removeItem: async () => undefined,
+    };
+    const m = mount(true, slow);
+    expect(m.read()).toBe(false);
+    release(SCHEDULE);
+    await flush();
+    expect(m.read()).toBe(true);
+    expect(mount(false, memory(SCHEDULE)).read()).toBe(true);
+  });
+
+  it("a clock that is not a number looks again in a minute, and does not throw", async () => {
+    clock = Number.NaN;
+    const m = mount(true, memory(SCHEDULE));
+    await flush();
+    expect(m.seen()).toBeNull();
+    clock = local(2027, 1, 2, 23, 0);
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(m.seen()).toBe("kids");
+  });
+});
+
+describe("useEffectiveLock", () => {
+  it("gives one object while neither the period nor the lock changes", () => {
+    const status: KidsLockStatus = {
+      kind: "known",
+      state: { enabled: true, cap: "teen", pinSet: true },
+    };
+    const seen: unknown[] = [];
+    const Probe = ({ period }: { period: AudienceLevel | null }) => {
+      seen.push(useEffectiveLock(period, status));
+      return null;
+    };
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Probe period="kids" />);
+    });
+    act(() => tree.update(<Probe period="kids" />));
+    expect(seen[1]).toBe(seen[0]);
+    expect(seen[0]).toMatchObject({ enabled: true, cap: "kids" });
+    act(() => tree.update(<Probe period="offAir" />));
+    expect(seen[2]).not.toBe(seen[0]);
+    expect(seen[2]).toMatchObject({ offAir: true });
   });
 });

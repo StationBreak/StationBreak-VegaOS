@@ -154,6 +154,20 @@ describe("effectiveLock", () => {
     });
   });
 
+  // DOCUMENTS CURRENT BEHAVIOUR, inherited from the reference (ADR-0033 decision 3): the PIN overrides the period. So with the lock off and no PIN a
+  // period applies, but once a PIN is set (the Family Mode row offers "Set a PIN") the lock off + PIN set is grown-up access and the period no longer
+  // applies. The reference closes this only by making EDITING the hours need a PIN first (`NoPin`), which is the editor's rule, not this module's.
+  // MUST BE CLOSED before PRO_ENTITLED can be true: the editor must require a PIN, and a schedule must not outlive its PIN (the PIN reset).
+  it("a period holds with no PIN set, and a PIN set afterwards with the lock off overrides it (as in the reference)", () => {
+    expect(effectiveLock("offAir", lock(false, "kids", false))).toMatchObject({
+      enabled: true,
+      offAir: true,
+    });
+    expect(effectiveLock("offAir", lock(false, "kids", true))).toMatchObject({
+      enabled: false,
+    });
+  });
+
   it("a damaged lock reads as on, and a damaged cap as the narrowest", () => {
     const damaged = {
       enabled: 0,
@@ -207,6 +221,15 @@ describe("the stored form", () => {
       '{"v":1,"periods":[{"d":"x","s":0,"e":60,"l":"Kids"}]}',
       '{"v":1,"periods":[{"d":1,"s":0,"e":60,"l":"Kids"},{"d":1}]}',
       '{"v":1,"periods":[null]}',
+      JSON.stringify({
+        v: 1,
+        periods: Array.from({ length: 7 * 48 + 1 }, () => ({
+          d: 1,
+          s: 0,
+          e: 60,
+          l: "Kids",
+        })),
+      }),
     ]) {
       expect(decodeHours(bad)).toEqual([]);
     }
