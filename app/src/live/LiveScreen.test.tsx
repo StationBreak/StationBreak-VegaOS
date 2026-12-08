@@ -755,12 +755,15 @@ describe("LiveScreen", () => {
       } as unknown as LineupResult;
       const { source } = await open(m.lock, run);
       m.refuse();
+      traced().length = 0;
       const releases = source.release.mock.calls.length;
       act(() => {
         jest.advanceTimersByTime(24 * 60 * 60 * 1000);
       });
       expect(source.release.mock.calls.length).toBeGreaterThan(releases);
       expect(shown()).toContain("Not available in Family Mode.");
+      // It was the block's own guard that held, not playAir's (which traces `tune:skipped kidslock` when it is the one).
+      expect(traced()).not.toContainEqual(["tune:skipped", "kidslock"]);
     });
 
     it("a run that changes from catalog 7 to catalog 8 reads the new catalog's floors: an Adult custom channel at 40 is refused under a Teen cap", async () => {
@@ -786,16 +789,52 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("No channels on the air yet");
     });
 
-    it("a lock that lifts while the app is in the background tunes nothing then, and the return tunes the channel", async () => {
+    it("a lock that lifts while the app is in the background tunes nothing then, the return tunes the channel once, and a later lock change tunes nothing again", async () => {
       const { source } = await openWatched(teen, KRUN, 41);
       rerender({ ...teen, cap: "kids" });
       expect(shown()).toContain("Not available in Family Mode.");
       app.send("background");
-      rerender(teen);
       const asked = source.describe.mock.calls.length;
+      rerender(teen);
       expect(source.describe.mock.calls.length).toBe(asked);
       app.send("active");
       expect(source.describe.mock.calls.length).toBe(asked + 1);
+      // The hold was cleared when the lock lifted in the background: a later change that still allows the channel tunes nothing more.
+      traced().length = 0;
+      rerender({ ...teen });
+      expect(source.describe.mock.calls.length).toBe(asked + 1);
+      // Not even a tune of the block already playing is asked for (a stale hold would retune, and `playAir` would trace `tune:same`).
+      expect(traced().some((c) => c[0] === "tune:same")).toBe(false);
+    });
+
+    // The lock-change effect asks the programme on air by its channel's id. The raw days are changed in place, as a refresh that
+    // renumbers would change them.
+    const swapRun = () => {
+      const teenA = own(70, "PG-13");
+      const familyB = own(41, "PG");
+      const days = [familyB, teenA];
+      const run = runOf(days);
+      return { run, days, teenA, familyB };
+    };
+
+    it("a refused channel renumbered into an allowed channel's old number is still refused when the lock changes", async () => {
+      const { run, teenA, familyB } = swapRun();
+      await openWatched(teen, run, 70);
+      expect(shown()).not.toContain("Not available in Family Mode.");
+      // The playing channel moves under its floor (70 to 50); the other takes 70 (allowed under the cap).
+      (teenA.channel as { numberOverride: number | null }).numberOverride = 50;
+      (familyB.channel as { numberOverride: number | null }).numberOverride =
+        70;
+      rerender({ ...teen }, run);
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("a programme on air whose channel is no longer in the days is refused when the lock changes", async () => {
+      const { run, days } = swapRun();
+      await openWatched(teen, run, 70);
+      days.splice(1, 1);
+      rerender({ ...teen }, run);
+      expect(shown()).toContain("Not available in Family Mode.");
     });
 
     it("a channel whose floor cannot be worked out is denied (a throw refuses it)", async () => {
