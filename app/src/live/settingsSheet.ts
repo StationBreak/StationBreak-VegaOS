@@ -8,6 +8,7 @@
 
 import {
   FAMILY_CAPS,
+  FAMILY_CAP_CHANNELS,
   FAMILY_CAP_WORDS,
 } from "@stationbreak/core/src/kids/familyMode";
 import type { KidsCap } from "@stationbreak/core/src/kids/kidsLockState";
@@ -260,4 +261,61 @@ export function familyArrow(
     return family.enabled ? { kind: "capWithPin", cap } : { kind: "cap", cap };
   }
   return null;
+}
+
+// The help well's words (Fire `settingsHelpOf`, strings `guide_help_family_*`, `guide_help_change_pin`). None names a way round Family Mode.
+const HELP_OFF =
+  "Keeps this TV to the channels of its cap. Turning it off needs your PIN.";
+const HELP_ON =
+  "Only the channels of its cap play. Everything above stays hidden until the PIN turns Family Mode off.";
+const HELP_CAP = "Changing the cap while Family Mode is on needs your PIN.";
+const HELP_CHANGE_PIN =
+  "Change the PIN that guards Family Mode. You need the old one.";
+
+/**
+ * What the help well says under the row (Fire `settingsHelpOf`, for the rows Vega has so far: Family Mode's three). A row Family Mode has
+ * switched off says the locked note and nothing else; Family Mode and its cap say nothing until the stored lock has been read, so the well
+ * never states a cap that is not known. The cap's line leads with the channels of the cap now chosen. Null: the well stays empty.
+ */
+export function helpOf(
+  row: SettingsRow,
+  family: FamilyView | undefined,
+): { readonly text: string; readonly locked: boolean } | null {
+  if (isInert(row, family)) return { text: LOCKED_NOTE, locked: true };
+  if (family === undefined || !family.known) return null;
+  switch (row) {
+    case "familyMode":
+      return { text: family.enabled ? HELP_ON : HELP_OFF, locked: false };
+    case "familyCap":
+      return {
+        text: `${FAMILY_CAP_CHANNELS[family.cap]} ${HELP_CAP}`,
+        locked: false,
+      };
+    case "changePin":
+      return { text: HELP_CHANGE_PIN, locked: false };
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a screen reader hears for the focused row (Fire `spokenOf`, `guide_settings_spoken[_help]`): the label, the value, then the explainer.
+ * A locked row says its note as the value and no explainer. Null when the well has nothing for the row: the sheet says nothing extra.
+ */
+export function spokenHelp(
+  row: SettingsRow,
+  family: FamilyView | undefined,
+): string | null {
+  const help = helpOf(row, family);
+  if (help === null || family === undefined) return null;
+  if (help.locked) return `${SETTINGS_LABELS[row]}, ${help.text}`;
+  const value =
+    row === "familyMode"
+      ? familyValue(family)
+      : row === "familyCap"
+        ? FAMILY_CAP_WORDS[family.cap]
+        : null;
+  return value === null
+    ? `${SETTINGS_LABELS[row]}, ${help.text}`
+    : `${SETTINGS_LABELS[row]}, ${value}. ${help.text}`;
 }

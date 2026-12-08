@@ -584,4 +584,31 @@ describe("SettingsSheet: Family Mode", () => {
     }
     expect(onFamily).not.toHaveBeenCalled();
   });
+
+  it("help well: says the focused Family Mode row's explainer and follows the focus; empty on a row with none", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    expect(text(tree)).not.toContain("Keeps this TV");
+    down(3);
+    expect(text(tree)).toContain("Keeps this TV to the channels of its cap.");
+    down(1);
+    expect(text(tree)).toContain("Channels 1 to 33. Changing the cap");
+    const spoken = tree.root.findAll(
+      (n) =>
+        (n.type as unknown) === "Text" && n.props["aria-live"] === "polite",
+    );
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0].props["aria-label"]).toMatch(/^Channels up to, Tots\./);
+  });
+
+  it("help well: a locked row shows the locked note in the well as well as under the row", () => {
+    const { tree } = mount({
+      family: fam({ enabled: true }),
+      onFamily: jest.fn(),
+    });
+    down(5);
+    const t = text(tree).split("|");
+    expect(
+      t.filter((x) => x === "Turn off Family Mode first").length,
+    ).toBeGreaterThan(2);
+  });
 });
