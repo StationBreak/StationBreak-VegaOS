@@ -13,6 +13,10 @@ import type { RestoreResult } from "./session";
 import { GUIDE_COLORS } from "./layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
+import { LOAD_WATCHDOG_MS } from "./App";
+import { MAX_LOAD_MS } from "./data/serverSource";
+
+const LOAD_HUNG = "Loading is taking too long. Choose Retry to try again.";
 
 const mockHolder = { current: new SessionHolder() };
 // How complete the next sign-out was (the service's answer).
@@ -372,6 +376,157 @@ describe("App launch", () => {
     expect(mockHolder.current.current()).toBeNull();
     expect(texts(tree)).toContain("sign-in screen");
     act(() => tree.unmount());
+  });
+
+  describe("a load that hangs, and Retry on a failed load (#185)", () => {
+    const held = () =>
+      mockRestore.mockImplementation(async () => {
+        await Promise.resolve();
+        mockHolder.current.set(SESSION);
+        return { kind: "held" } as RestoreResult;
+      });
+    const press = async (tree: ReactTestRenderer, label: string) => {
+      const node = tree.root
+        .findAll((n) => typeof n.props.onPress === "function")
+        .find((n) =>
+          n.findAllByType(Text).some((t) => t.props.children === label),
+        );
+      if (node === undefined) throw new Error(`no ${label} action`);
+      await act(async () => {
+        node.props.onPress();
+      });
+    };
+    const has = (tree: ReactTestRenderer, label: string): boolean =>
+      tree.root
+        .findAll((n) => typeof n.props.onPress === "function")
+        .some((n) =>
+          n.findAllByType(Text).some((t) => t.props.children === label),
+        );
+
+    it("a load that has not ended after the watchdog's time is given up: the failed screen says so, with Retry and Back", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      expect(mockLoads).toHaveLength(1);
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS - 200);
+      });
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      await act(async () => {
+        jest.advanceTimersByTime(300);
+      });
+      expect(texts(tree)).toContain(LOAD_HUNG);
+      expect(has(tree, "Retry")).toBe(true);
+      expect(has(tree, "Back")).toBe(true);
+      act(() => tree.unmount());
+    });
+
+    it("what the hung load settles later is ignored", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+      });
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: { kind: "Timeout", causes: [] },
+        });
+      });
+      expect(texts(tree)).toContain(LOAD_HUNG);
+      act(() => tree.unmount());
+    });
+
+    it("a load that ends in time never reaches the watchdog", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: { kind: "Timeout", causes: [] },
+        });
+      });
+      expect(has(tree, "Retry")).toBe(true);
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS * 2);
+      });
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      act(() => tree.unmount());
+    });
+
+    it("Retry loads again, from the same session, and a load that succeeds then replaces the failed screen", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+      });
+      await press(tree, "Retry");
+      await startLoads();
+      expect(mockLoads).toHaveLength(2);
+      expect(mockLoads[1].session).toBe(SESSION);
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      expect(texts(tree)).toContain("Loading...");
+      act(() => tree.unmount());
+    });
+
+    it("a failed server load has Retry, and Retry asks again; the watchdog of the first load does not fire into the second", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: { kind: "Timeout", causes: [] },
+        });
+      });
+      expect(has(tree, "Retry")).toBe(true);
+      await press(tree, "Retry");
+      await startLoads();
+      expect(mockLoads).toHaveLength(2);
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS - 1_000);
+      });
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      act(() => tree.unmount());
+    });
+
+    it("the watchdog is longer than the load's own budget", () => {
+      expect(LOAD_WATCHDOG_MS).toBe(600_000);
+      expect(LOAD_WATCHDOG_MS).toBeGreaterThan(MAX_LOAD_MS);
+    });
+
+    it("the watchdog of a load the viewer left (signed out) does not put a failed screen over the sign-in screen", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        mockHolder.current.clear();
+      });
+      expect(texts(tree)).toContain("sign-in screen");
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+      });
+      expect(texts(tree)).toContain("sign-in screen");
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      act(() => tree.unmount());
+    });
+
+    it("a refused or foreign token offers no Retry (it signs out)", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: { kind: "SessionExpired", causes: [] },
+        });
+      });
+      expect(has(tree, "Retry")).toBe(false);
+      act(() => tree.unmount());
+    });
   });
 
   it("a restore superseded by a remount (StrictMode) sets nothing; the current one decides", async () => {

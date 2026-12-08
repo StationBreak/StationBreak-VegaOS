@@ -231,6 +231,7 @@ const REVIEWED: Record<string, string> = {
   '"load:failed", result.error.kind.toLowerCase()': "an error kind (enum)",
   '"load:done", undefined, result.value.channels.length': "a channel count",
   '"load:failed", "thrown"': "a fixed word",
+  '"load:failed", "timeout"': "a fixed word",
   '"demo:start", undefined, LIBRARY_SIZE': "a constant",
   '"feed:threw", e instanceof Error ? e.name.toLowerCase() : typeof e':
     "an error's class name or a JavaScript type name",

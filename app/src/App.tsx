@@ -124,6 +124,15 @@ async function loadFrom(
   });
 }
 
+/**
+ * How long a lineup load may run, from its start, before it is given up as hung (#185): longer than the load's own budget (`MAX_LOAD_MS`,
+ * five minutes of server calls) and a slow planning of a big library, so it fires only when a promise or a timer in the load's own chain
+ * never settles, never on a slow load. It ends the load as failed, with Retry. It does NOT help when the JS timers themselves stall (the
+ * suspected cause of the one debug-build hang): a timer cannot end that. The release-build check is the issue's device batch.
+ */
+export const LOAD_WATCHDOG_MS = 600_000;
+const LOAD_HUNG_TEXT = "Loading is taking too long. Choose Retry to try again.";
+
 /** How long Switch user waits for the stored library choice to be cleared before it signs out regardless. */
 const CLEAR_WAIT_MS = 2000;
 
@@ -273,6 +282,8 @@ type Screen =
       readonly kind: "failed";
       readonly message: string;
       readonly source: LineupKind;
+      /** Loads the same lineup again; only for a server load whose session is still held (never after a refused or foreign token). */
+      readonly retry?: () => void;
     };
 
 // The debug report: one run of the server path, or the synthetic path's cold, warm and size runs. Counts and timings
@@ -568,8 +579,26 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       );
       return true;
     };
+    // Loads the same source again, for a failed screen: a server load with a session still held.
+    const retryOf = (): (() => void) | undefined =>
+      source.kind === "server" && session !== undefined
+        ? () => load(source, session)
+        : undefined;
     setScreen({ kind: "loading", progress: null });
     trace("load:start", source.kind);
+    // A load that has not ended by `LOAD_WATCHDOG_MS` is given up: it stops being the current one (whatever it settles later is
+    // ignored) and the screen says so, with Retry.
+    const watchdog = setTimeout(() => {
+      if (!current()) return;
+      loadId.current++;
+      trace("load:failed", "timeout");
+      setScreen({
+        kind: "failed",
+        message: LOAD_HUNG_TEXT,
+        source: source.kind,
+        retry: retryOf(),
+      });
+    }, LOAD_WATCHDOG_MS);
     // Let "Loading..." paint first: the engine blocks the JS thread while it runs.
     setTimeout(async () => {
       try {
@@ -598,6 +627,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             kind: "failed",
             message: errorText(result.error),
             source: source.kind,
+            // A refused or foreign token signs out: nothing to retry with.
+            retry:
+              result.error.kind === "SessionExpired" ||
+              result.error.kind === "ServerMismatch"
+                ? undefined
+                : retryOf(),
           });
           return;
         }
@@ -632,8 +667,11 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             kind: "failed",
             message: errorText({ kind: "Unknown", causes: [] }),
             source: source.kind,
+            retry: retryOf(),
           });
         }
+      } finally {
+        clearTimeout(watchdog);
       }
     }, 100);
   };
@@ -958,11 +996,19 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       {screen.kind === "failed" && (
         <>
           <Text style={styles.error}>{screen.message}</Text>
+          {screen.retry !== undefined && (
+            <Action
+              label="Retry"
+              hint="Loads your channels again"
+              onPress={screen.retry}
+              preferred
+            />
+          )}
           <Action
             label="Back"
             hint="Returns to sign-in"
             onPress={() => leave(screen.source)}
-            preferred
+            preferred={screen.retry === undefined}
           />
         </>
       )}
