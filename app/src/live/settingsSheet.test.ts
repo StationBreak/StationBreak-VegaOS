@@ -1,5 +1,13 @@
 import {
+  LOCKED_NOTE,
   SETTINGS_KINDS,
+  capOptions,
+  familyArrow,
+  familyOkHint,
+  familySelect,
+  familyValue,
+  isInert,
+  type FamilyView,
   SETTINGS_LABELS,
   groupsFor,
   openSheet,
@@ -28,6 +36,9 @@ describe("the Settings sheet", () => {
       appearance: "choice",
       screenFit: "choice",
       channelChange: "choice",
+      familyMode: "action",
+      familyCap: "choice",
+      changePin: "action",
       libraries: "link",
       update: "action",
       signOut: "action",
@@ -83,5 +94,133 @@ describe("the Settings sheet", () => {
       state: first,
       effect: "close",
     });
+  });
+});
+
+// Family Mode (Fire: Kids Mode, renamed; feature/guide GuideSettings.kt, SettingsChoiceStep.kt, SettingsKidsParts.kt at 07fbfd66).
+describe("the Family Mode rows", () => {
+  const view = (over: Partial<FamilyView> = {}): FamilyView => ({
+    known: true,
+    enabled: false,
+    pinSet: true,
+    cap: "kids",
+    ...over,
+  });
+
+  it("have no group without a lock; with one, a Family Mode group between Playback and Library", () => {
+    expect(groupsFor({ libraries: true }).map((g) => g.flag)).toEqual([
+      "Picture",
+      "Playback",
+      "Library",
+      "Account",
+    ]);
+    expect(
+      groupsFor({ libraries: true, family: view() }).map((g) => g.flag),
+    ).toEqual(["Picture", "Playback", "Family Mode", "Library", "Account"]);
+  });
+
+  it("show Change PIN only with a PIN set and Family Mode off, and the cap stays while it is off", () => {
+    const rows = (f: FamilyView) =>
+      rowsOf(groupsFor({ libraries: false, family: f })).filter((r) =>
+        ["familyMode", "familyCap", "changePin"].includes(r),
+      );
+    expect(rows(view())).toEqual(["familyMode", "familyCap", "changePin"]);
+    expect(rows(view({ pinSet: false }))).toEqual(["familyMode", "familyCap"]);
+    expect(rows(view({ enabled: true }))).toEqual(["familyMode", "familyCap"]);
+    expect(rows(view({ known: false }))).toEqual(["familyMode", "familyCap"]);
+  });
+
+  it("say Fire's words: On, Off, a dash until read; the caps Tots, Kids, Teens with the chosen one marked", () => {
+    expect(familyValue(view())).toBe("Off");
+    expect(familyValue(view({ enabled: true }))).toBe("On");
+    expect(familyValue(view({ known: false }))).toBe("\u2026");
+    expect(capOptions(view({ cap: "family" }))).toEqual({
+      words: ["Tots", "Kids", "Teens"],
+      selected: 1,
+    });
+    expect(capOptions(view({ known: false })).selected).toBeNull();
+    expect(familyOkHint(view({ pinSet: false }))).toBe("Set a PIN");
+    expect(familyOkHint(view())).toBe("Turn on");
+    expect(familyOkHint(view({ enabled: true }))).toBe("Turn off");
+    expect(familyOkHint(view({ known: false }))).toBeNull();
+  });
+
+  it("OK on Family Mode: no PIN asks for one, a PIN with it off turns it on at once, on asks the PIN to turn it off", () => {
+    expect(familySelect("familyMode", view({ pinSet: false }))).toEqual({
+      kind: "pin",
+      purpose: "set",
+    });
+    expect(familySelect("familyMode", view())).toEqual({ kind: "turnOn" });
+    expect(familySelect("familyMode", view({ enabled: true }))).toEqual({
+      kind: "pin",
+      purpose: "turnOff",
+    });
+    expect(familySelect("changePin", view())).toEqual({
+      kind: "pin",
+      purpose: "change",
+    });
+    expect(familySelect("familyMode", view({ known: false }))).toBeNull();
+  });
+
+  it("OK on Change PIN asks only where the row is offered: a PIN set and the mode off", () => {
+    expect(familySelect("changePin", view({ enabled: true }))).toBeNull();
+    expect(familySelect("changePin", view({ pinSet: false }))).toBeNull();
+    expect(familySelect("changePin", view({ known: false }))).toBeNull();
+  });
+
+  it("OK on the cap goes round (Tots, Kids, Teens, Tots); with Family Mode on it goes through the PIN", () => {
+    expect(familySelect("familyCap", view({ cap: "teen" }))).toEqual({
+      kind: "cap",
+      cap: "kids",
+    });
+    expect(familySelect("familyCap", view({ cap: "kids" }))).toEqual({
+      kind: "cap",
+      cap: "family",
+    });
+    expect(
+      familySelect("familyCap", view({ cap: "kids", enabled: true })),
+    ).toEqual({ kind: "capWithPin", cap: "family" });
+  });
+
+  it("Left and Right on the cap step it with no wrap, nothing at the ends; with it on, through the PIN", () => {
+    expect(familyArrow("familyCap", "left", view({ cap: "kids" }))).toBeNull();
+    expect(familyArrow("familyCap", "right", view({ cap: "teen" }))).toBeNull();
+    expect(familyArrow("familyCap", "right", view({ cap: "kids" }))).toEqual({
+      kind: "cap",
+      cap: "family",
+    });
+    expect(
+      familyArrow("familyCap", "left", view({ cap: "teen", enabled: true })),
+    ).toEqual({ kind: "capWithPin", cap: "family" });
+    expect(
+      familyArrow("familyCap", "right", view({ known: false })),
+    ).toBeNull();
+  });
+
+  it("Left and Right on Family Mode: Right is On, Left is Off; toward the state it is in does nothing", () => {
+    expect(familyArrow("familyMode", "left", view())).toBeNull();
+    expect(familyArrow("familyMode", "right", view())).toEqual({
+      kind: "turnOn",
+    });
+    expect(
+      familyArrow("familyMode", "right", view({ enabled: true })),
+    ).toBeNull();
+    expect(familyArrow("familyMode", "left", view({ enabled: true }))).toEqual({
+      kind: "pin",
+      purpose: "turnOff",
+    });
+  });
+
+  it("switch off Libraries, Update library and Sign out while it is on (and unread), with Fire's note; the look rows stay", () => {
+    for (const r of ["libraries", "update", "signOut"] as const) {
+      expect(isInert(r, view())).toBe(false);
+      expect(isInert(r, undefined)).toBe(false);
+      expect(isInert(r, view({ enabled: true }))).toBe(true);
+      expect(isInert(r, view({ known: false }))).toBe(true);
+    }
+    for (const r of ["appearance", "screenFit", "channelChange"] as const) {
+      expect(isInert(r, view({ enabled: true }))).toBe(false);
+    }
+    expect(LOCKED_NOTE).toBe("Turn off Family Mode first");
   });
 });

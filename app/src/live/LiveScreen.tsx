@@ -53,6 +53,7 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SettingsSheet } from "./SettingsSheet";
+import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
@@ -131,6 +132,12 @@ type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
 
 export interface LiveScreenProps {
   readonly run: LineupResult;
+  /**
+   * Family Mode's state for the Settings sheet's Family Mode group, and what its keys ask of the app (turning it on, a cap, the PIN pad:
+   * the lock's part). Absent (no lock yet): the sheet has no such group.
+   */
+  readonly family?: FamilyView;
+  readonly onFamily?: (intent: FamilyIntent) => void;
   /**
    * Family Mode, the Fire's Kids Mode (#403): required, so every caller chooses. `null` is no lock. A state is asked about the channel
    * actually picked (`kidsAllowsChannel`, its own floor): a channel under its band's floor, above the cap, or any channel while `offAir`,
@@ -259,6 +266,8 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const {
     run,
+    family,
+    onFamily,
     kidsLock,
     playback,
     onExit,
@@ -2255,6 +2264,8 @@ export function LiveScreen(props: LiveScreenProps) {
                       : undefined
               }
               libraries={onLibraries !== undefined}
+              family={family}
+              onFamily={onFamily}
               keys={settingsKeys}
               covered={askSignOut}
             />

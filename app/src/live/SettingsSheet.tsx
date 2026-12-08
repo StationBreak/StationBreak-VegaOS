@@ -22,12 +22,21 @@ import {
 } from "../layout/guideTheme";
 import { SCREEN_FIT_LABELS, nextFit, type Insets } from "../layout/screenFit";
 import {
+  LOCKED_NOTE,
   SETTINGS_KINDS,
   SETTINGS_LABELS,
+  capOptions,
+  familyArrow,
+  familyOkHint,
+  familySelect,
+  familyValue,
   groupsFor,
+  isInert,
   openSheet,
   pressSheet,
   rowsOf,
+  type FamilyIntent,
+  type FamilyView,
   type SettingsRow,
   type SheetKey,
   type SheetState,
@@ -37,10 +46,12 @@ import {
 // holds the keys while it is the top of the stack, and leaves them (and Back) to what is over it (`covered`: the sign-out question). The
 // remote's keys reach it through `keys`, which the live screen (the one place that listens to the remote) calls with each press.
 
-const KEYS: Readonly<Record<string, SheetKey>> = {
+const KEYS: Readonly<Record<string, SheetKey | "left" | "right">> = {
   up: "up",
   down: "down",
   select: "select",
+  left: "left",
+  right: "right",
 };
 
 export interface SettingsSheetProps {
@@ -54,6 +65,17 @@ export interface SettingsSheetProps {
   readonly covered?: boolean;
   /** There is a server whose libraries can be changed: the Library group's Libraries link is there. */
   readonly libraries: boolean;
+  /**
+   * Family Mode (Fire: Kids Mode, renamed): what its rows show, and what a key on them asks (`onFamily`: the PIN pad, turning it on, a
+   * cap). Absent: the app has no lock, and the sheet has no Family Mode group.
+   *
+   * REQUIREMENTS for the app that passes it: (1) once it has a lock it must pass a view for the sheet's whole life, `{ known: false, ... }`
+   * while the stored lock loads or is read again, NEVER `undefined`: absent means no lock, and Libraries, Update library and Sign out are live
+   * then. (2) A cap asked with the mode off arrives as `{ kind: "cap" }` with no PIN (Fire's design, `kidsChanged`), so the handler must read
+   * the lock as it is when it answers and ask for the PIN (`capWithPin`) if the mode has turned on since the key.
+   */
+  readonly family?: FamilyView;
+  readonly onFamily?: (intent: FamilyIntent) => void;
 }
 
 export function SettingsSheet({
@@ -62,8 +84,17 @@ export function SettingsSheet({
   keys,
   covered,
   libraries,
+  family,
+  onFamily,
 }: SettingsSheetProps) {
-  const groups = useMemo(() => groupsFor({ libraries }), [libraries]);
+  const groups = useMemo(
+    () => groupsFor({ libraries, family }),
+    [libraries, family],
+  );
+  const familyNow = useRef(family);
+  familyNow.current = family;
+  const askFamily = useRef(onFamily);
+  askFamily.current = onFamily;
   const rows = useMemo(() => rowsOf(groups), [groups]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -97,8 +128,33 @@ export function SettingsSheet({
   const isCovered = useRef(covered === true);
   isCovered.current = covered === true;
 
-  const press = (key: SheetKey) => {
+  const press = (key: SheetKey | "left" | "right") => {
     if (isCovered.current) return;
+    // The focused row has left the sheet (Change PIN goes when Family Mode turns on): a key does nothing until the focus is back on a row.
+    if (!rowsRef.current.includes(state.current.row)) return;
+    const fam = familyNow.current;
+    // Left and Right only move Family Mode's rows (Fire: a Choice's value); on any other row they do nothing here.
+    if (key === "left" || key === "right") {
+      if (fam !== undefined) {
+        const intent = familyArrow(state.current.row, key, fam);
+        if (intent !== null) askFamily.current?.(intent);
+      }
+      return;
+    }
+    // Family Mode switches the rows that could sidestep it off: Select does nothing on them (Fire `isInert`).
+    if (key === "select" && isInert(state.current.row, fam)) return;
+    // A Family Mode row's Select is the app's to answer, never `onRow`'s, even when the view has gone (it asks nothing then).
+    if (
+      key === "select" &&
+      (state.current.row === "familyMode" ||
+        state.current.row === "familyCap" ||
+        state.current.row === "changePin")
+    ) {
+      const intent =
+        fam === undefined ? null : familySelect(state.current.row, fam);
+      if (intent !== null) askFamily.current?.(intent);
+      return;
+    }
     const result = pressSheet(state.current, key, rowsRef.current);
     state.current = result.state;
     setRow(result.state.row);
@@ -117,6 +173,14 @@ export function SettingsSheet({
       } else choose.current(result.effect);
     }
   };
+
+  // The rows changed under the focus (Change PIN goes when Family Mode turns on): the focus moves to the Cap row, or the first row.
+  useEffect(() => {
+    if (rows.includes(state.current.row)) return;
+    const to = rows.includes("familyCap") ? "familyCap" : rows[0];
+    state.current = { row: to };
+    setRow(to);
+  }, [rows]);
 
   const pressRef = useRef(press);
   pressRef.current = press;
@@ -147,22 +211,62 @@ export function SettingsSheet({
         <View key={group.flag}>
           <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
           {group.rows.map((r) => (
-            <View key={r} style={[styles.row, row === r && styles.focused]}>
-              <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
-              {SETTINGS_KINDS[r] === "link" && (
-                <Text style={styles.chevron}>›</Text>
-              )}
-              {SETTINGS_KINDS[r] === "choice" && (
-                <Text style={styles.value}>{choiceValues[r]}</Text>
+            <View key={r}>
+              <View style={[styles.row, row === r && styles.focused]}>
+                <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
+                {SETTINGS_KINDS[r] === "link" && (
+                  <Text style={styles.chevron}>›</Text>
+                )}
+                {r === "familyMode" && family !== undefined && (
+                  <Text style={styles.value}>{familyValue(family)}</Text>
+                )}
+                {r === "familyCap" && family !== undefined && (
+                  <CapWords family={family} styles={styles} />
+                )}
+                {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
+                  <Text style={styles.value}>{choiceValues[r]}</Text>
+                )}
+              </View>
+              {isInert(r, family) && (
+                <Text style={styles.note}>{LOCKED_NOTE}</Text>
               )}
             </View>
           ))}
         </View>
       ))}
       <View style={styles.hints}>
-        <Text style={styles.hint}>OK Choose</Text>
+        <Text style={styles.hint}>
+          {row === "familyMode" &&
+          family !== undefined &&
+          familyOkHint(family) !== null
+            ? `OK ${familyOkHint(family)}`
+            : "OK Choose"}
+        </Text>
         <Text style={styles.hint}>Back Close</Text>
       </View>
+    </View>
+  );
+}
+
+// The cap row's three words, all showing (Fire's segmented row: Tots | Kids | Teens); the chosen one is bright and bold, none while unknown.
+function CapWords({
+  family,
+  styles,
+}: {
+  family: FamilyView;
+  styles: ReturnType<typeof stylesFor>;
+}) {
+  const { words, selected } = capOptions(family);
+  return (
+    <View style={styles.capWords}>
+      {words.map((word, i) => (
+        <Text
+          key={word}
+          style={[styles.capWord, i === selected && styles.capChosen]}
+        >
+          {word}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -211,6 +315,20 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       color: colors.textSecondary,
       fontSize: s(32),
       fontWeight: "600",
+    },
+    capWords: { flexDirection: "row", flexShrink: 0 },
+    capWord: {
+      color: colors.textSecondary,
+      fontSize: s(32),
+      fontWeight: "400",
+      marginLeft: s(20),
+    },
+    capChosen: { color: colors.textPrimary, fontWeight: "700" },
+    // Fire `LockedNote`: one caption line under a row Family Mode has switched off.
+    note: {
+      color: colors.textSecondary,
+      fontSize: s(24),
+      paddingHorizontal: s(20),
     },
     chevron: {
       flexShrink: 0,
