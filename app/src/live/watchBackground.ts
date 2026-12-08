@@ -13,15 +13,25 @@ export type AppStateSource = Pick<
 /**
  * Feeds the app's background and foreground changes to `gate`; returns the function that stops watching. The source is Vega's own
  * KeplerAppState manager (react-native's `AppState` is deprecated on Vega: https://developer.amazon.com/docs/react-native-vega/0.83/keplerappstate).
- * Its "change" event delivers 'active', 'background', 'inactive' or 'unknown', the same words as before. A screen that opens while the app
- * is already in the background (a load that finished after Home) enters the gate at once, as no change event will say so.
+ * Its "change" event delivers 'active', 'background', 'inactive' or 'unknown', the same words as before.
+ *
+ * The gate is also brought in line with the manager's own current state (`getCurrentState()`): at the start (a screen that opens while the app
+ * is already in the background enters at once, as no change event will say so; one that opens active leaves a gate that was entered), on every
+ * resubscribe (the screen may subscribe again when the manager object changes) and on the "focus" event (a missed "active" is recovered when the
+ * app gains focus). `BackgroundGate.enter` and `leave` are idempotent (each does nothing when the gate is already in that state), so
+ * reconciling as often as this can never drop a tune or retune twice.
  */
 export function watchBackground(
   gate: Pick<BackgroundGate, "enter" | "leave">,
   source: AppStateSource,
 ): () => void {
-  if (source.getCurrentState() === "background") gate.enter();
-  const subscription = source.addAppStateListener("change", (state) => {
+  const reconcile = () => {
+    const state = source.getCurrentState();
+    if (state === "background") gate.enter();
+    else if (state === "active") gate.leave();
+  };
+  reconcile();
+  const change = source.addAppStateListener("change", (state) => {
     // Debug builds only: the platform's state word (a fixed set; anything else prints as "other"), to show when Home reaches the app.
     trace(
       "app:state",
@@ -32,5 +42,9 @@ export function watchBackground(
     if (state === "background") gate.enter();
     else if (state === "active") gate.leave();
   });
-  return () => subscription.remove();
+  const focus = source.addAppStateListener("focus", reconcile);
+  return () => {
+    change.remove();
+    focus.remove();
+  };
 }

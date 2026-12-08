@@ -4,6 +4,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 const mockReport = jest.fn();
+const mockFresh = { on: false };
 // Vega's app-state manager: the hook listens to its "change" event.
 const mockManager = {
   events: [] as string[],
@@ -17,7 +18,11 @@ const mockManager = {
 };
 jest.mock(
   "@amazon-devices/react-native-kepler",
-  () => ({ useKeplerAppStateManager: () => mockManager }),
+  // `mockFreshManager`: a new manager object for every render, as a hook that did not keep its identity would give.
+  () => ({
+    useKeplerAppStateManager: () =>
+      mockFresh.on ? { ...mockManager } : mockManager,
+  }),
   { virtual: true },
 );
 jest.mock("@amazon-devices/kepler-performance-api", () => ({
@@ -33,6 +38,7 @@ beforeEach(() => {
   remove.mockReset();
   mockManager.events.length = 0;
   mockManager.listener = null;
+  mockFresh.on = false;
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -90,6 +96,24 @@ describe("the fully drawn marker (#164, G4)", () => {
     act(() => mockManager.listener?.("background"));
     act(() => mockManager.listener?.("active"));
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("a manager object that changes with every render resubscribes (one in, one out) and still reports the warm start once: the away flag survives", () => {
+    mockFresh.on = true;
+    show(true);
+    mockReport.mockClear();
+    const subscribed = mockManager.events.length;
+    act(() => mockManager.listener?.("background"));
+    // Re-renders while the app is away: each gets a new manager object, so the hook subscribes again to it.
+    show(true);
+    show(true);
+    expect(mockManager.events.length).toBe(subscribed + 2);
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(mockReport).not.toHaveBeenCalled();
+    act(() => mockManager.listener?.("active"));
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    act(() => mockManager.listener?.("active"));
+    expect(mockReport).toHaveBeenCalledTimes(1);
   });
 
   it("stops watching the app state when the screen goes", () => {

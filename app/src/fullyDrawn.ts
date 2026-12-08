@@ -70,13 +70,15 @@ export function useFullyDrawn(ready: boolean): void {
   // Warm start: back from the background or inactive, once a screen is ready. Vega's own app-state manager (react-native's `AppState` is
   // deprecated on Vega); called here, in the app's tree, as the live screen calls it.
   const appState = useKeplerAppStateManager();
+  // Whether the app has been away since it was last drawn: in a ref, so a resubscribe (the manager object changing) cannot lose it.
+  const awayRef = useRef(false);
   useEffect(() => {
-    let away = false;
     const subscription = appState.addAppStateListener("change", (state) => {
-      if (state === "background" || state === "inactive") away = true;
-      else if (state === "active") {
-        if (away && readyRef.current) emit();
-        away = false;
+      if (state === "background" || state === "inactive") {
+        awayRef.current = true;
+      } else if (state === "active") {
+        if (awayRef.current && readyRef.current) emit();
+        awayRef.current = false;
       }
     });
     return () => subscription.remove();
