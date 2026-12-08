@@ -56,29 +56,37 @@ type CodeSearch =
   | { readonly kind: "code"; readonly code: string };
 
 /**
- * The code a thrown value carries: on itself, on its `cause`, or on an error nested in that cause's `errors` list (a
- * connection refused for several addresses arrives as an `AggregateError`). Nothing but a string `code` is read. "none" means there is no
- * code anywhere (the stick's one generic failure); a list whose codes differ, or some of whose errors carry none, is "mixed", so that a mix of
- * "refused" and "timed out" can't read as a plain refusal and allow the http fallback.
+ * The code a thrown value carries: on itself, on its `cause` or that cause's `cause`, or on the errors of an `errors` list (own or the cause's; a
+ * connection refused for several addresses arrives as an `AggregateError`). Nothing but a string `code` is read. A list whose codes differ, or
+ * some of whose errors carry none, is "mixed", so a mix of "refused" and "timed out" can't read as a plain refusal. "none" means the value has
+ * no code, no `errors` and no `cause` carrying anything (the stick's one generic failure); any other shape is "mixed" (final).
  */
 function codeOf(error: unknown): CodeSearch {
-  const direct = stringProperty(error, "code");
-  if (direct !== null) return { kind: "code", code: direct };
   const cause = propertyOf(error, "cause");
-  const ofCause = stringProperty(cause, "code");
-  if (ofCause !== null) return { kind: "code", code: ofCause };
-  const nested = propertyOf(cause, "errors");
-  if (!Array.isArray(nested)) return { kind: "none" };
-  const list: readonly unknown[] = nested;
-  let common: string | null = null;
-  for (const item of list) {
-    const ofItem = stringProperty(item, "code");
-    if (ofItem === null || (common !== null && ofItem !== common)) {
-      return { kind: "mixed" };
-    }
-    common = ofItem;
+  const deeper = propertyOf(cause, "cause");
+  for (const node of [error, cause, deeper]) {
+    const code = stringProperty(node, "code");
+    if (code !== null) return { kind: "code", code };
   }
-  return common === null ? { kind: "mixed" } : { kind: "code", code: common };
+  let common: string | null = null;
+  let listed = false;
+  for (const holder of [error, cause]) {
+    const nested = propertyOf(holder, "errors");
+    if (nested === undefined || nested === null) continue;
+    listed = true;
+    if (!Array.isArray(nested)) return { kind: "mixed" };
+    for (const item of nested as readonly unknown[]) {
+      const ofItem = stringProperty(item, "code");
+      if (ofItem === null || (common !== null && ofItem !== common)) {
+        return { kind: "mixed" };
+      }
+      common = ofItem;
+    }
+  }
+  if (common !== null) return { kind: "code", code: common };
+  // An empty list, or a cause chain that goes deeper without a code: something was reported, so it is not the bare generic failure.
+  const hasCauseDeeper = deeper !== undefined && deeper !== null;
+  return listed || hasCauseDeeper ? { kind: "mixed" } : { kind: "none" };
 }
 
 /**
@@ -367,6 +375,8 @@ export function createFetchTransport(
         controller.abort();
       };
       request.signal?.addEventListener("abort", onCallerAbort);
+      // Once the server has answered, a throw is not "the connection could not be made" whatever it carries (see the catch).
+      let answered = false;
       try {
         const response = await fetchImpl(request.url, {
           method: request.method,
@@ -392,13 +402,20 @@ export function createFetchTransport(
           // seen for a `max-age` 200 or a 301 (docs/spikes/vega-device-checks.md); a stick run is still owed.
           signal: controller.signal,
         });
+        answered = true;
         return await interpret(
           response,
           request,
           options.allowBytesWithoutContentLength === true,
         );
       } catch (error) {
-        return { kind: "failure", why: whyOf(error) };
+        // A body that fails after the server answered (a cut stream, a read error) carries no code on the stick: it must not read as
+        // "unnamed", or a bare address would try http although TLS succeeded. An abort stays a timeout.
+        const why = whyOf(error);
+        return {
+          kind: "failure",
+          why: answered && why === "unnamed" ? "other" : why,
+        };
       } finally {
         clearTimeout(timer);
         request.signal?.removeEventListener("abort", onCallerAbort);

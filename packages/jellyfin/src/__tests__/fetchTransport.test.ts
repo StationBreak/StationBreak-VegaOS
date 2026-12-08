@@ -350,6 +350,58 @@ describe("review hardening (fake fetch)", () => {
     expect((await actual.send(request)).kind).toBe("tooLarge");
   });
 
+  test("a body that fails after the server answered is final ('other'), never the code-less failure that lets a bare address try http", async () => {
+    const codeless = () => new TypeError("Network request failed");
+    const cut = await fake({
+      status: 200,
+      text: () => Promise.reject(codeless()),
+    }).send(request);
+    expect(cut).toEqual({ kind: "failure", why: "other" });
+    const stream = await fake({
+      status: 200,
+      body: {
+        getReader: () => ({
+          read: () => Promise.reject(codeless()),
+          cancel: () => Promise.resolve(),
+          releaseLock: () => undefined,
+        }),
+      } as unknown as Response["body"],
+    }).send(request);
+    expect(stream).toEqual({ kind: "failure", why: "other" });
+    // An abort during the body is still a timeout.
+    const aborted = await fake({
+      status: 200,
+      text: () =>
+        Promise.reject(Object.assign(new Error("x"), { name: "AbortError" })),
+    }).send(request);
+    expect(aborted).toEqual({ kind: "failure", why: "timeout" });
+  });
+
+  test("only a value with no code, no errors and no cause is unnamed; every other shape is final or named", async () => {
+    const failing = (error: unknown) =>
+      createFetchTransport((() => Promise.reject(error)) as typeof fetch);
+    const why = async (error: unknown) => {
+      const r = await failing(error).send(request);
+      return r.kind === "failure" ? r.why : "not-a-failure";
+    };
+    expect(await why(new TypeError("Network request failed"))).toBe("unnamed");
+    expect(await why({ cause: {} })).toBe("unnamed");
+    // a top-level AggregateError whose own errors carry codes
+    expect(await why({ errors: [{ code: "ECONNRESET" }] })).toBe("other");
+    expect(await why({ errors: [{ code: "ECONNREFUSED" }] })).toBe("refused");
+    expect(await why({ errors: [] })).toBe("other");
+    expect(await why({ errors: [{}] })).toBe("other");
+    // a code at cause.cause
+    expect(await why({ cause: { cause: { code: "ECONNRESET" } } })).toBe(
+      "other",
+    );
+    expect(await why({ cause: { cause: { code: "ECONNREFUSED" } } })).toBe(
+      "refused",
+    );
+    // a cause that goes deeper without any code
+    expect(await why({ cause: { cause: new Error("x") } })).toBe("other");
+  });
+
   test("EPROTO and other TLS alerts are a handshake failure, never a fallback; a mixed aggregate is other", async () => {
     const failing = (error: unknown) =>
       createFetchTransport((() => Promise.reject(error)) as typeof fetch);
