@@ -1890,6 +1890,137 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
+        const lateSuccess = {
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: false, listedLibraries: 2 },
+            channels: [],
+            source: "server",
+            nowMs: 7n,
+          },
+        };
+
+        it("a rebuild that hangs goes back to the lineup that was playing, with the line, and stores the previous choice again (#185)", async () => {
+          const tree = await changed();
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          backOnLive(tree);
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          expect(texts(tree)).not.toContain(LOAD_HUNG);
+          act(() => tree.unmount());
+        });
+
+        it("a hung rebuild that answers with a SUCCESS while the previous choice is being stored is ignored: the stored choice and the screen agree", async () => {
+          const tree = await changed();
+          let storeAnswers: () => void = () => undefined;
+          mockSelection.save.mockImplementationOnce(
+            () =>
+              new Promise<boolean>((resolve) => {
+                storeAnswers = () => resolve(true);
+              }),
+          );
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          // The watchdog gave up at once; the save is pending and nothing is on screen yet.
+          expect(mockLive.props).toBeNull();
+          await act(async () => {
+            mockLoads[1].settle(lateSuccess);
+          });
+          expect(mockLive.props).toBeNull();
+          await act(async () => storeAnswers());
+          backOnLive(tree);
+          // The lineup that was playing (built at 0), not the late one (7); the previous choice was stored once, and no new one after it.
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          expect(mockSelection.save).toHaveBeenCalledTimes(1);
+          act(() => tree.unmount());
+        });
+
+        it("a hung rebuild that fails late while the previous choice is being stored restores once, not twice", async () => {
+          const tree = await changed();
+          let storeAnswers: () => void = () => undefined;
+          mockSelection.save.mockImplementationOnce(
+            () =>
+              new Promise<boolean>((resolve) => {
+                storeAnswers = () => resolve(true);
+              }),
+          );
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Timeout", causes: [] },
+            });
+          });
+          await act(async () => storeAnswers());
+          backOnLive(tree);
+          expect(mockSelection.save).toHaveBeenCalledTimes(1);
+          act(() => tree.unmount());
+        });
+
+        it("a store that never answers does not keep the viewer on Loading: after the wait the lineup that was playing is back, with the line", async () => {
+          const tree = await changed();
+          mockSelection.save.mockImplementationOnce(
+            () => new Promise<boolean>(() => undefined),
+          );
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          expect(mockLive.props).toBeNull();
+          await act(async () => {
+            jest.advanceTimersByTime(2500);
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).toContain(CHANGE_FAILED);
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          expect(texts(tree)).not.toContain(LOAD_HUNG);
+          act(() => tree.unmount());
+        });
+
+        it("a rebuild that fails just before the watchdog's time, with the store slow, is not given up again by the watchdog", async () => {
+          const tree = await changed();
+          mockSelection.save.mockImplementationOnce(
+            () => new Promise<boolean>(() => undefined),
+          );
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS - 1000);
+          });
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Unavailable", causes: [] },
+            });
+          });
+          await act(async () => {
+            jest.advanceTimersByTime(3000);
+          });
+          expect(mockSelection.save).toHaveBeenCalledTimes(1);
+          expect(texts(tree)).toContain(CHANGE_FAILED);
+          act(() => tree.unmount());
+        });
+
+        it("a failed (not hung) rebuild whose store never answers also comes back to live TV", async () => {
+          const tree = await changed();
+          mockSelection.save.mockImplementationOnce(
+            () => new Promise<boolean>(() => undefined),
+          );
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Unavailable", causes: [] },
+            });
+          });
+          await act(async () => {
+            jest.advanceTimersByTime(2500);
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).toContain(CHANGE_FAILED);
+          act(() => tree.unmount());
+        });
+
         it("a refused session still signs out (nothing to restore to)", async () => {
           await changed();
           await act(async () => {

@@ -143,6 +143,29 @@ async function loadFrom(
 export const LOAD_WATCHDOG_MS = 600_000;
 const LOAD_HUNG_TEXT = "Loading is taking too long. Choose Retry to try again.";
 
+/**
+ * How long a failed or hung rebuild waits for the previous library choice to be stored again before it goes back to the lineup that was
+ * playing anyway (a store that does not answer must not keep the viewer on "Loading"): the same wait as Switch user's.
+ */
+const RESTORE_SAVE_WAIT_MS = 2000;
+
+/** `promise`'s value, or `fallback` when it rejects or has not settled in `ms` (its timer never outlives the answer). */
+function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
 /** How long Switch user waits for the stored library choice to be cleared before it signs out regardless. */
 const CLEAR_WAIT_MS = 2000;
 
@@ -388,8 +411,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
   // The running load's watchdog (`LOAD_WATCHDOG_MS`): one at a time, stopped when the load ends, is superseded, or the viewer leaves (unmount,
-  // sign-out), so no ten-minute timer outlives what it watches. Back is only offered once the load has ended (its timer is already cleared), and a
-  // sign-out by Back reaches `onCleared`.
+  // sign-out, leaving), so no ten-minute timer outlives what it watches. Belt and braces for `leave`: Back is only offered once the load has ended
+  // (its timer is already cleared), and the demo's leave does not sign out, so it is safe because the demo load has ended; a sign-out reaches
+  // `onCleared`.
   const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopWatchdog = useCallback(() => {
     if (watchdog.current !== null) clearTimeout(watchdog.current);
@@ -617,16 +641,26 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     },
   ) => {
     const mine = ++loadId.current;
-    const current = () => mounted.current && loadId.current === mine;
+    // This load is still wanted (mounted, not replaced); `current` also says it has not been given up by the watchdog, which takes effect at
+    // once (before any await), so whatever the load settles afterwards is ignored and only the watchdog's own restore goes on.
+    let gaveUp = false;
+    const alive = () => mounted.current && loadId.current === mine;
+    const current = () => alive() && !gaveUp;
     const restoreLive = async (why: UpdateWhy): Promise<boolean> => {
       if (restore === undefined || session === undefined) return false;
       if (restore.stored !== null) {
-        // A store that fails again leaves the new choice stored: the next launch builds it. Nothing more can be done here.
-        await selection
-          .save(session.server.id.value, session.userId.value, restore.stored)
-          .catch(() => false);
+        // A store that fails again, or does not answer, leaves the new choice stored: the next launch builds it. Nothing more can be done here.
+        await within(
+          selection.save(
+            session.server.id.value,
+            session.userId.value,
+            restore.stored,
+          ),
+          RESTORE_SAVE_WAIT_MS,
+          false,
+        );
       }
-      if (!current()) return true;
+      if (!alive()) return true;
       setScreen({ kind: "channels", run: restore.run, view: "live" });
       setLiveNotice(
         restore.update ? updateFailedLine(why) : LIBRARIES_CHANGE_FAILED,
@@ -646,12 +680,14 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     stopWatchdog();
     const timer = setTimeout(async () => {
       if (!current()) return;
+      gaveUp = true;
       trace("load:failed", "timeout");
-      const restored = await restoreLive(null);
-      // Left or superseded while the choice was being stored again: nothing more to show.
-      if (loadId.current !== mine || !mounted.current) return;
-      loadId.current++;
-      if (restored) return;
+      try {
+        if (await restoreLive(null)) return;
+      } catch {
+        // No detail; the failed screen below is the way out.
+      }
+      if (!alive()) return;
       setScreen({
         kind: "failed",
         message: LOAD_HUNG_TEXT,
@@ -673,6 +709,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           },
           current,
         );
+        // The load has its answer: from here the screen is decided in seconds, so the watchdog is done.
+        clearTimeout(timer);
+        if (watchdog.current === timer) watchdog.current = null;
         if (!current()) return;
         if (result.kind === "failure") {
           trace("load:failed", result.error.kind.toLowerCase());
@@ -778,6 +817,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   }, [service]);
 
   const leave = (kind: LineupKind) => {
+    stopWatchdog();
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
     if (leavingSignsOut(kind)) {
