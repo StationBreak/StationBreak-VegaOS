@@ -423,6 +423,7 @@ describe("turning on alone fails again", () => {
       { kind: "savedNotOn" },
       { kind: "failed" },
       { kind: "wrong", triesLeft: 2 },
+      { kind: "lockedOut", remainingMs: 30_000 },
     ] as const) {
       const retry = padKey(waiting(), "select").entry as PinEntry;
       const after = answered(retry, answer) as PinEntry;

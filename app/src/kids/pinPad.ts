@@ -286,13 +286,13 @@ function retried(entry: PinEntry, notice: PinNotice): PinEntry {
  */
 export function answered(entry: PinEntry, answer: PadAnswer): PinEntry | null {
   if (!entry.busy) return entry;
-  // Only a first PIN has a "saved but not on" step; for any other job the same answer is a plain failure (never a success).
   // Turning on alone failed again (whatever the word): still the turn-on step, with its own notice, never "could not check the PIN".
   if (entry.stage === "turnOn") {
     return answer.kind === "ok"
       ? null
       : { ...entry, busy: false, notice: { kind: "savedNotOn" } };
   }
+  // Only a first PIN has a "saved but not on" step; for any other job the same answer is a plain failure (never a success).
   if (answer.kind === "savedNotOn" && entry.purpose !== "set") {
     return retried(entry, { kind: "failed" });
   }
