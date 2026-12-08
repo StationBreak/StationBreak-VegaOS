@@ -281,6 +281,28 @@ describe("the cookie jar on sign-out (#52)", () => {
     ]);
   });
 
+  it("empties the jar before a bare address is probed with no session held, and not for a typed scheme or while signed in", async () => {
+    const { holder, jar, service } = withJar(() => Promise.resolve());
+    await service.signIn({ ...good, address: "media.example:8096" });
+    expect(jar.clear).toHaveBeenCalledTimes(1);
+    await service.signOut();
+    jar.clear.mockClear();
+    await service.signIn({ ...good, address: "https://media.example:8096" });
+    expect(jar.clear).not.toHaveBeenCalled();
+    expect(holder.current()).not.toBeNull();
+  });
+
+  it("does not empty the jar for a bare address while a session is held", async () => {
+    const { holder, jar, service } = withJar(() => Promise.resolve());
+    await service.signIn(good);
+    expect(holder.current()).not.toBeNull();
+    jar.clear.mockClear();
+    await service
+      .signIn({ ...good, address: "media.example:8096" })
+      .catch(() => undefined);
+    expect(jar.clear).not.toHaveBeenCalled();
+  });
+
   it("clears the jar once when the user signs out", async () => {
     const { holder, jar, service } = withJar(() => Promise.resolve());
     await service.signIn(good);

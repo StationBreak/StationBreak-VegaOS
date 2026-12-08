@@ -634,15 +634,16 @@ const ALL_FAILURES: readonly TransportFailure[] = [
   "tls-not-yet-valid",
   "tls-handshake",
   "not-tls",
+  "unnamed",
   "other",
 ];
 
 describe("which failures let a bare address try http", () => {
-  test("refused, unreachable, plain-text answer and the stick's generic failure do; every failure the transport can name does not", () => {
+  test("refused, unreachable, plain-text answer and the stick's code-less failure do; every failure with a name or an unrecognised code does not", () => {
     const allowed = ALL_FAILURES.filter((why) =>
       allowsHttpFallback(mapTransportFailure(why)),
     );
-    expect(allowed).toEqual(["refused", "unreachable", "not-tls", "other"]);
+    expect(allowed).toEqual(["refused", "unreachable", "not-tls", "unnamed"]);
   });
 
   test("a status the server answered is final, whatever it was (an Unknown with no generic cause)", () => {
@@ -656,8 +657,11 @@ describe("which failures let a bare address try http", () => {
     expect(allowsHttpFallback({ kind: "Unknown", causes: ["dns"] })).toBe(
       false,
     );
+    expect(allowsHttpFallback({ kind: "Unknown", causes: ["other"] })).toBe(
+      false,
+    );
     expect(
-      allowsHttpFallback({ kind: "Unknown", causes: ["other", "other"] }),
+      allowsHttpFallback({ kind: "Unknown", causes: ["unnamed", "unnamed"] }),
     ).toBe(false);
   });
 });
@@ -669,7 +673,7 @@ describe("a scheme-less address on the stick (every failure is the generic one)"
 
   test("a generic https failure then an http server: http is tried second, marked as the fallback, and the first http answer is the server", async () => {
     const transport = new ScriptedTransport();
-    transport.on(https(), failedBecause("other"));
+    transport.on(https(), failedBecause("unnamed"));
     transport.on(http(), ok200());
     const resolved = successValue(await createProbe(transport).discover(HOST));
     expect(resolved.address.scheme).toBe("Http");
@@ -678,9 +682,9 @@ describe("a scheme-less address on the stick (every failure is the generic one)"
     expect(transport.requests.map((r) => r.url)).toEqual([https(), http()]);
   });
 
-  test("nothing but the credential-free probe is sent to http: GET, only an Accept header, no body", async () => {
+  test("nothing but the probe, with no credential of the app, is sent to http: GET, only an Accept header, no body", async () => {
     const transport = new ScriptedTransport();
-    transport.on(https(), failedBecause("other"));
+    transport.on(https(), failedBecause("unnamed"));
     transport.on(http(), ok200());
     await createProbe(transport).discover(HOST);
     for (const request of transport.requests) {
@@ -701,7 +705,7 @@ describe("a scheme-less address on the stick (every failure is the generic one)"
 
   test("when http fails too, what is shown is the http probe's own error (as the reference's SchemeResolver returns the second probe)", async () => {
     const transport = new ScriptedTransport();
-    transport.on(https(), failedBecause("other"));
+    transport.on(https(), failedBecause("unnamed"));
     transport.on(http(), failedBecause("refused"));
     const result = await createProbe(transport).discover(HOST);
     expect(errorValue(result).kind).toBe("ConnectionRefused");
@@ -717,6 +721,7 @@ describe("a scheme-less address on the stick (every failure is the generic one)"
       "tls-handshake",
       "timeout",
       "dns",
+      "other",
     ] as const) {
       const transport = new ScriptedTransport();
       transport.on(https(), failedBecause(why));
@@ -728,7 +733,12 @@ describe("a scheme-less address on the stick (every failure is the generic one)"
   });
 
   test("an explicit scheme is honoured exactly and never probed the other way, whatever the failure", async () => {
-    for (const why of ["other", "refused", "not-tls", "unreachable"] as const) {
+    for (const why of [
+      "unnamed",
+      "refused",
+      "not-tls",
+      "unreachable",
+    ] as const) {
       const secure = new ScriptedTransport();
       secure.on(https(), failedBecause(why));
       secure.on(http(), ok200());
@@ -753,7 +763,7 @@ describe("a scheme-less address on the stick (every failure is the generic one)"
 
   test("the http fallback landing on another host is refused and never saved", async () => {
     const transport = new ScriptedTransport();
-    transport.on(https(), failedBecause("other"));
+    transport.on(https(), failedBecause("unnamed"));
     transport.on(http(), {
       kind: "response",
       status: 200,
@@ -838,7 +848,7 @@ describe("what typed text probes, in order", () => {
 
   test.each(cases)("%s: https first, then http", async (_name, typed, urls) => {
     const transport = new ScriptedTransport();
-    for (const url of urls) transport.on(url, failedBecause("other"));
+    for (const url of urls) transport.on(url, failedBecause("unnamed"));
     await createProbe(transport).discover(typed);
     expect(transport.requests.map((r) => r.url)).toEqual(urls);
   });
@@ -870,7 +880,7 @@ describe("what typed text probes, in order", () => {
     "%s: one probe, on that scheme only",
     async (_n, typed, url) => {
       const transport = new ScriptedTransport();
-      transport.on(url, failedBecause("other"));
+      transport.on(url, failedBecause("unnamed"));
       await createProbe(transport).discover(typed);
       expect(transport.requests.map((r) => r.url)).toEqual([url]);
     },
@@ -898,12 +908,17 @@ describe("what typed text probes, in order", () => {
     },
   );
 
-  test("a scheme with a typo that drops the colon (https//host) is read as the reference reads it: a host named https with a path, so it fails as a name and never probes the server typed", async () => {
-    const transport = new ScriptedTransport();
-    await createProbe(transport).discover("https//media.example");
-    expect(transport.requests.map((r) => r.url)).toEqual([
-      `https://https/media.example/${PROBE_ENDPOINT}`,
-      `http://https/media.example/${PROBE_ENDPOINT}`,
-    ]);
-  });
+  test.each([
+    "https//media.example",
+    "http//media.example",
+    "HTTPS//media.example",
+  ])(
+    "a scheme typo that drops the colon (%s) is refused, nothing is sent",
+    async (typed) => {
+      const transport = new ScriptedTransport();
+      const result = await createProbe(transport).discover(typed);
+      expect(errorValue(result).kind).toBe("InvalidAddress");
+      expect(transport.requests).toHaveLength(0);
+    },
+  );
 });

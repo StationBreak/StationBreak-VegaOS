@@ -321,6 +321,8 @@ export class SessionService {
         emit(ended(ENTER_ADDRESS));
         return;
       }
+      await this.clearJarBeforeBareProbe(input.address);
+      if (cancelled) return;
       const reached = await this.server.discover(input.address);
       if (cancelled) return;
       if (reached.kind === "failure") {
@@ -437,6 +439,7 @@ export class SessionService {
     // The password is a byte array the client zero-fills when the call ends, whatever the outcome.
     const password = new TextEncoder().encode(input.password);
     try {
+      await this.clearJarBeforeBareProbe(input.address);
       const reached = await this.server.discover(input.address);
       trace(
         "signin:discover",
@@ -704,6 +707,17 @@ export class SessionService {
   }
 
   /** Empties the platform's cookie jar, if one is wired. A synchronous throw becomes a rejection. */
+  /**
+   * A bare address (no scheme typed) is probed over https and then http, and the platform's jar is sent to every port of a host whatever
+   * `credentials` says (#52). So with no session held the jar is emptied first: the probe that may go out in cleartext then carries no stored
+   * cookie (a proxy login). With a session held (or a typed scheme) nothing is cleared: that is not a bare-address probe of a new server.
+   */
+  private async clearJarBeforeBareProbe(address: string): Promise<void> {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(address.trim())) return;
+    if (this.holder.current() !== null) return;
+    await this.clearCookies();
+  }
+
   private clearCookies(): Promise<void> {
     return Promise.resolve().then(() => this.cookieJar?.clear());
   }

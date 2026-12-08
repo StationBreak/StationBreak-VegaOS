@@ -49,41 +49,51 @@ function propertyOf(value: unknown, key: string): unknown {
   return (value as Readonly<Record<string, unknown>>)[key];
 }
 
+/** What a thrown value says about its cause: nothing (no code anywhere), a code, or a nested list whose codes disagree or are missing. */
+type CodeSearch =
+  | { readonly kind: "none" }
+  | { readonly kind: "mixed" }
+  | { readonly kind: "code"; readonly code: string };
+
 /**
  * The code a thrown value carries: on itself, on its `cause`, or on an error nested in that cause's `errors` list (a
- * connection refused for several addresses arrives as an `AggregateError`). Nothing but a string `code` is read.
+ * connection refused for several addresses arrives as an `AggregateError`). Nothing but a string `code` is read. "none" means there is no
+ * code anywhere (the stick's one generic failure); a list whose codes differ, or some of whose errors carry none, is "mixed", so that a mix of
+ * "refused" and "timed out" can't read as a plain refusal and allow the http fallback.
  */
-function codeOf(error: unknown): string | null {
+function codeOf(error: unknown): CodeSearch {
   const direct = stringProperty(error, "code");
-  if (direct !== null) return direct;
+  if (direct !== null) return { kind: "code", code: direct };
   const cause = propertyOf(error, "cause");
   const ofCause = stringProperty(cause, "code");
-  if (ofCause !== null) return ofCause;
+  if (ofCause !== null) return { kind: "code", code: ofCause };
   const nested = propertyOf(cause, "errors");
-  if (!Array.isArray(nested)) return null;
-  // Several addresses failed: the code stands only if every one of them failed the same way, so that a mix of
-  // "refused" and "timed out" can't read as a plain refusal and allow the http fallback.
+  if (!Array.isArray(nested)) return { kind: "none" };
   const list: readonly unknown[] = nested;
   let common: string | null = null;
   for (const item of list) {
     const ofItem = stringProperty(item, "code");
-    if (ofItem === null || (common !== null && ofItem !== common)) return null;
+    if (ofItem === null || (common !== null && ofItem !== common)) {
+      return { kind: "mixed" };
+    }
     common = ofItem;
   }
-  return common;
+  return common === null ? { kind: "mixed" } : { kind: "code", code: common };
 }
 
 /**
- * The failure kind of a thrown value. A React Native style fetch rejects with a `TypeError` that carries no code at
- * all, so those all become "other": nothing about them can be named safely.
+ * The failure kind of a thrown value. A React Native style fetch rejects with a `TypeError` that carries no code at all: that is "unnamed"
+ * (nothing about it can be named, and only a bare address's http fallback acts on it). A code this port does not recognise, and mixed codes,
+ * are "other": final.
  */
 function whyOf(error: unknown): TransportFailure {
   if (stringProperty(error, "name") === "AbortError") return "timeout";
-  const code = codeOf(error);
-  if (code === null) return "other";
-  const named = CODE_FAILURES.get(code);
+  const found = codeOf(error);
+  if (found.kind === "none") return "unnamed";
+  if (found.kind === "mixed") return "other";
+  const named = CODE_FAILURES.get(found.code);
   if (named !== undefined) return named;
-  return code.startsWith("ERR_SSL_") ? "tls-handshake" : "other";
+  return found.code.startsWith("ERR_SSL_") ? "tls-handshake" : "other";
 }
 
 function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
@@ -329,7 +339,9 @@ export interface FetchTransportOptions {
  * that host. Jellyfin itself uses no cookies, but a reverse proxy in front of it may (a proxy session cookie is a
  * credential), so cookie-based proxy auth is not isolated here; no credential of this app may ever live in a cookie. No
  * `cache` option is passed: see the note at the call. Fetch errors on such a platform carry no code, so every failure
- * reads as "other" and `discover` never falls back to http; do not "fix" that by reading an error message.
+ * reads as "unnamed", and a bare address then falls back to http (`allowsHttpFallback`, #270: the reference's rule, widened for exactly that
+ * one failure, with its cost written in docs/known-limitations.md). A failure that DOES carry a code stays named, or "other" and final:
+ * never widen it, and never read an error message to tell causes apart.
  */
 export function createFetchTransport(
   fetchImpl: typeof fetch = globalThis.fetch,

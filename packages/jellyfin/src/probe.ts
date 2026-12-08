@@ -216,15 +216,19 @@ function probeAddress(
 
 /**
  * Whether a failed `https` probe of a scheme-less address lets `http` be tried (the reference's `SchemeResolver.allowsHttpFallback`, R5 and
- * R6): the connection was refused, the network was unreachable, or the server answered the TLS hello in plain text. The reference's
- * HTTP stack names those causes; the fetch of Vega's React Native runtime does not: it rejects with one `TypeError("Network request
- * failed")` and no code, which the transport reports as "other" (an `Unknown` error whose only cause is "other", #270, #98). That is the
- * very failure a plain-http server gives to an `https` request, so it falls back the way the reference does for a refused connection.
- * Everything the transport CAN name stays final, exactly as in the reference: a certificate problem, a failed handshake, a reset, a
- * timeout, a DNS failure. A status the server answered (an `Unknown` with no "other" cause) is final too. The cost of the widening, and the
- * guard that remains: an https server with a bad certificate on the stick reads as "other" and is probed once over http; nothing but the
- * credential-free probe is sent there, the landing must be the same host (`addressOfFinalUrl`), and any later credential waits for the
- * user's yes to cleartext naming the host (`checkCleartext`).
+ * R6): the connection was refused, the network was unreachable, or the server answered the TLS hello in plain text. The reference's HTTP
+ * stack names those causes; the fetch of Vega's React Native runtime does not: it rejects with one `TypeError("Network request failed")` and
+ * no code, which the transport reports as "unnamed" (an `Unknown` error whose only cause is "unnamed", #270, #98). That is the very failure a
+ * plain-http server gives to an `https` request, so it falls back the way the reference does for a refused connection. Everything else stays
+ * final, exactly as in the reference: every failure the transport can name (a certificate problem, a failed handshake, a timeout, a DNS
+ * failure), a failure with a code this port does not recognise (a reset, a revoked certificate: "other"), mixed codes, and any status the
+ * server answered.
+ *
+ * The cost of the widening, written plainly: on the stick an active attacker, or a bad certificate, that makes the https attempt fail with the
+ * generic failure now reaches the http probe and then the cleartext prompt, where before no stick failure could. The guards that remain: the
+ * probe is not sent with any credential this app holds (a request carries only `Accept`; the platform's cookie jar is emptied before a bare
+ * address is probed when no session is held, see `SessionService`), the landing must be the same host (`addressOfFinalUrl`), an http
+ * session is never stored, and any later password or Quick Connect secret waits for the user's yes to cleartext, which names the host.
  */
 export function allowsHttpFallback(error: MediaServerError): boolean {
   return (
@@ -233,7 +237,7 @@ export function allowsHttpFallback(error: MediaServerError): boolean {
     error.kind === "NotTls" ||
     (error.kind === "Unknown" &&
       error.causes.length === 1 &&
-      error.causes[0] === "other")
+      error.causes[0] === "unnamed")
   );
 }
 

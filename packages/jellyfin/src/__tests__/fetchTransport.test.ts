@@ -170,7 +170,7 @@ test("a failure with no code carries nothing of the request", async () => {
     maxBodyBytes: MAX_BODY_BYTES,
   });
 
-  expect(result).toEqual({ kind: "failure", why: "other" });
+  expect(result).toEqual({ kind: "failure", why: "unnamed" });
   expect(JSON.stringify(result)).not.toContain("secret");
 });
 
@@ -370,6 +370,21 @@ describe("review hardening (fake fetch)", () => {
       await why({
         cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ETIMEDOUT" }] },
       }),
+    ).toBe("other");
+    // A code this port does not recognise is final, never the code-less failure that lets a bare address try http.
+    for (const code of [
+      "ECONNRESET",
+      "CERT_REVOKED",
+      "UNABLE_TO_GET_ISSUER_CERT",
+      "ERR_TLS_RENEGOTIATION_DISABLED",
+      "ESOMETHINGNEW",
+    ]) {
+      expect(await why({ code })).toBe("other");
+      expect(await why({ cause: { code } })).toBe("other");
+    }
+    expect(await why(new TypeError("Network request failed"))).toBe("unnamed");
+    expect(
+      await why({ cause: { errors: [{ code: "ECONNREFUSED" }, {}] } }),
     ).toBe("other");
     expect(
       await why({
