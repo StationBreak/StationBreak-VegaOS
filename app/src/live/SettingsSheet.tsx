@@ -68,6 +68,11 @@ export interface SettingsSheetProps {
   /**
    * Family Mode (Fire: Kids Mode, renamed): what its rows show, and what a key on them asks (`onFamily`: the PIN pad, turning it on, a
    * cap). Absent: the app has no lock, and the sheet has no Family Mode group.
+   *
+   * REQUIREMENTS for the app that passes it: (1) once it has a lock it must pass a view for the sheet's whole life, `{ known: false, ... }`
+   * while the stored lock loads or is read again, NEVER `undefined`: absent means no lock, and Libraries, Update library and Sign out are live
+   * then. (2) A cap asked with the mode off arrives as `{ kind: "cap" }` with no PIN (Fire's design, `kidsChanged`), so the handler must read
+   * the lock as it is when it answers and ask for the PIN (`capWithPin`) if the mode has turned on since the key.
    */
   readonly family?: FamilyView;
   readonly onFamily?: (intent: FamilyIntent) => void;
@@ -125,6 +130,8 @@ export function SettingsSheet({
 
   const press = (key: SheetKey | "left" | "right") => {
     if (isCovered.current) return;
+    // The focused row has left the sheet (Change PIN goes when Family Mode turns on): a key does nothing until the focus is back on a row.
+    if (!rowsRef.current.includes(state.current.row)) return;
     const fam = familyNow.current;
     // Left and Right only move Family Mode's rows (Fire: a Choice's value); on any other row they do nothing here.
     if (key === "left" || key === "right") {
@@ -136,14 +143,15 @@ export function SettingsSheet({
     }
     // Family Mode switches the rows that could sidestep it off: Select does nothing on them (Fire `isInert`).
     if (key === "select" && isInert(state.current.row, fam)) return;
+    // A Family Mode row's Select is the app's to answer, never `onRow`'s, even when the view has gone (it asks nothing then).
     if (
       key === "select" &&
-      fam !== undefined &&
       (state.current.row === "familyMode" ||
         state.current.row === "familyCap" ||
         state.current.row === "changePin")
     ) {
-      const intent = familySelect(state.current.row, fam);
+      const intent =
+        fam === undefined ? null : familySelect(state.current.row, fam);
       if (intent !== null) askFamily.current?.(intent);
       return;
     }
@@ -165,6 +173,14 @@ export function SettingsSheet({
       } else choose.current(result.effect);
     }
   };
+
+  // The rows changed under the focus (Change PIN goes when Family Mode turns on): the focus moves to the Cap row, or the first row.
+  useEffect(() => {
+    if (rows.includes(state.current.row)) return;
+    const to = rows.includes("familyCap") ? "familyCap" : rows[0];
+    state.current = { row: to };
+    setRow(to);
+  }, [rows]);
 
   const pressRef = useRef(press);
   pressRef.current = press;
