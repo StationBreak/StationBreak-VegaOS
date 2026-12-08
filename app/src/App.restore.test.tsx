@@ -555,6 +555,45 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    const LOCK_ON: MockLockStatus = {
+      kind: "known",
+      state: { enabled: true, cap: "kids", pinSet: true },
+    };
+
+    it("with the lock on, a hung load shows the gated card with its Retry (which only reads the choice again), not this Retry and no Back", async () => {
+      mockLock.status = LOCK_ON;
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+      });
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      expect(has(tree, "Back")).toBe(false);
+      expect(has(tree, "Retry")).toBe(true);
+      const reads = mockSelection.load.mock.calls.length;
+      await press(tree, "Retry");
+      expect(mockSelection.load.mock.calls.length).toBe(reads + 1);
+      expect(mockService.signOut).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it("a failed load's Retry goes when the lock turns on: the card replaces the screen", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+      });
+      expect(texts(tree)).toContain(LOAD_HUNG);
+      expect(has(tree, "Back")).toBe(true);
+      await act(async () => mockLock.set(LOCK_ON));
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      expect(has(tree, "Back")).toBe(false);
+      expect(mockService.signOut).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
     it("a refused or foreign token offers no Retry (it signs out)", async () => {
       held();
       const tree = await mount(<App />);
