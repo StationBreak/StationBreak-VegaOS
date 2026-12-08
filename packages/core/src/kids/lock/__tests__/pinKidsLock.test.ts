@@ -190,7 +190,7 @@ describe("turning the lock on and off", () => {
 });
 
 describe("checking a PIN", () => {
-  it("with no PIN set says so and counts nothing", async () => {
+  it("with no PIN set (a readable lock) says so and counts nothing", async () => {
     const { lock, kv } = rig();
     expect(await lock.verify("1234")).toEqual({ kind: "noPin" });
     expect(kv.data.size).toBe(0);
@@ -314,7 +314,7 @@ describe("the lockout", () => {
       [30, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600].map((s) => s * 1000),
     );
   });
-  it("the count and the lockout survive a relaunch (the same run's clock, a new lock object)", async () => {
+  it("the count and the lockout are kept by the store, not the lock object (a new lock object, the same run)", async () => {
     const r = rig();
     await r.lock.setPin("1234");
     await wrong(r.lock, 3);
@@ -455,6 +455,56 @@ describe("the lockout", () => {
   });
 });
 
+describe("an ended lockout and a shared count", () => {
+  it("an ended lockout is cleared in the run that sees it end (the count stays), so a later run does not restart it", async () => {
+    const r = rig();
+    await r.lock.setPin("1234");
+    await wrong(r.lock, 5);
+    r.clock.advance(30_000);
+    expect(await r.lock.verify("0000")).toEqual({
+      kind: "wrong",
+      triesLeft: 4,
+    });
+    const kept = storedRecord(r.kv);
+    expect(kept).toMatchObject({
+      failures: 6,
+      lockedAtMs: 0,
+      lockedUntilMs: 0,
+      lockedAtElapsedMs: 0,
+      lockedSession: "",
+    });
+    expect(await r.relaunch(SESSION_B).verify("1234")).toEqual(ok);
+  });
+  it("an unfinished lockout is not cleared, and one a later run finds is still restarted (MUST 7)", async () => {
+    const r = rig();
+    await r.lock.setPin("1234");
+    await wrong(r.lock, 5);
+    r.clock.advance(10_000);
+    await r.lock.verify("1234");
+    expect(storedRecord(r.kv)?.lockedUntilMs).toBeGreaterThan(0);
+    expect(await r.relaunch(SESSION_B).verify("1234")).toEqual({
+      kind: "lockedOut",
+      remainingMs: 30_000,
+    });
+  });
+  it("two lock objects over one store lose no attempt: the count is worked out from the record the write sees", async () => {
+    const kv = new FakeKv();
+    const clock = new FakeClock();
+    const pbkdf = new FakePbkdf();
+    const store = keyValueKidsLockStore(kv);
+    const a = new PinKidsLock(store, clock, new PinHasher(pbkdf));
+    const b = new PinKidsLock(store, clock, new PinHasher(pbkdf));
+    await a.setPin("1234");
+    await Promise.all([
+      a.verify("0000"),
+      b.verify("0000"),
+      a.verify("0000"),
+      b.verify("0000"),
+    ]);
+    expect(storedRecord(kv)?.failures).toBe(4);
+  });
+});
+
 describe("count before check", () => {
   it("an attempt is counted on disk before the PIN is checked, then cleared by a right one", async () => {
     const counted: number[] = [];
@@ -524,12 +574,16 @@ describe("a lock that cannot be read fails closed", () => {
         cap: "kids",
         pinSet: false,
       });
-      expect(await r.lock.disable("1234")).toEqual({ kind: "noPin" });
+      expect(await r.lock.disable("1234")).toEqual({ kind: "unavailable" });
       expect(await r.lock.setPin("1234")).toEqual({ kind: "alreadySet" });
-      expect(await r.lock.disable("1234")).toEqual({ kind: "noPin" });
-      expect(await r.lock.verify("1234")).toEqual({ kind: "noPin" });
-      expect(await r.lock.changePin("1234", "5678")).toEqual({ kind: "noPin" });
-      expect(await r.lock.setCap("teen", "1234")).toEqual({ kind: "noPin" });
+      expect(await r.lock.disable("1234")).toEqual({ kind: "unavailable" });
+      expect(await r.lock.verify("1234")).toEqual({ kind: "unavailable" });
+      expect(await r.lock.changePin("1234", "5678")).toEqual({
+        kind: "unavailable",
+      });
+      expect(await r.lock.setCap("teen", "1234")).toEqual({
+        kind: "unavailable",
+      });
       expect(await r.lock.enable()).toBe(false);
       expect(kidsLockStateOf(r.lock.status())).toEqual({
         enabled: true,

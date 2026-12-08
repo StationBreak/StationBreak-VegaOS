@@ -66,7 +66,7 @@ export function keyValueKidsLockStore(kv: KeyValuePort): KidsLockStore {
     }
   };
 
-  const update = async (
+  const updateNow = async (
     change: (record: KidsLockRecord) => KidsLockRecord,
   ): Promise<KidsLockRecord> => {
     const before = await read();
@@ -90,6 +90,17 @@ export function keyValueKidsLockStore(kv: KeyValuePort): KidsLockStore {
       throw new StoreUnavailable();
     }
     return next;
+  };
+
+  // Updates run one after another on one store, so two callers (two lock objects over it) never read the same record and both write.
+  let tail: Promise<unknown> = Promise.resolve();
+  const update: KidsLockStore["update"] = (change) => {
+    const run = tail.then(
+      () => updateNow(change),
+      () => updateNow(change),
+    );
+    tail = run.catch(() => undefined);
+    return run;
   };
 
   return { read, update };

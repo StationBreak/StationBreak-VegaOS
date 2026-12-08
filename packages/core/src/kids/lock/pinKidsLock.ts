@@ -291,26 +291,32 @@ export class PinKidsLock implements KidsLock {
   private check(pin: string): Promise<PinCheck> {
     return this.saving<PinCheck>({ kind: "unavailable" }, async () => {
       const record = await this.read();
-      const stored = record?.pin ?? null;
-      if (record === null || stored === null) return { kind: "noPin" };
+      // A lock that cannot be read is not "no PIN set": nothing is checked and the answer says the lock is unavailable.
+      if (record === null) return { kind: "unavailable" };
+      const stored = record.pin;
+      if (stored === null) return { kind: "noPin" };
       const { now, elapsed, session } = this.readClocks();
       const remaining = await this.lockedFor(record, now, elapsed, session);
       // Locked out: no hash is run and the count is not touched, right PIN or wrong.
       if (remaining > 0) return { kind: "lockedOut", remainingMs: remaining };
-      const failures = record.failures + 1;
-      const lockout = lockoutAfter(this.policy, failures);
-      await this.write((r) =>
-        lockout === null
+      // The count is worked out from the record the write sees, not from the one read above, so two callers cannot lose an attempt.
+      const started = { lockout: null as number | null };
+      const counted = await this.write((r) => {
+        const failures = r.failures + 1;
+        started.lockout = lockoutAfter(this.policy, failures);
+        return started.lockout === null
           ? { ...r, failures }
           : {
               ...r,
               failures,
               lockedAtMs: now,
-              lockedUntilMs: now + lockout,
+              lockedUntilMs: now + started.lockout,
               lockedAtElapsedMs: elapsed,
               lockedSession: session,
-            },
-      );
+            };
+      });
+      const { failures } = counted;
+      const { lockout } = started;
       const right = isPin(pin) && (await this.hasher.matches(pin, stored));
       if (right) {
         await this.write(withoutLockout);
@@ -365,6 +371,18 @@ export class PinKidsLock implements KidsLock {
       Math.max(length - (elapsed - record.lockedAtElapsedMs), 0),
       length,
     );
-    return Math.max(wall, mono);
+    const left = Math.max(wall, mono);
+    // Both clocks, in this run, say it has ended: the lockout fields go (the count stays), so a later run does not find a finished
+    // lockout and start it again.
+    if (left === 0) {
+      await this.write((r) => ({
+        ...r,
+        lockedAtMs: 0,
+        lockedUntilMs: 0,
+        lockedAtElapsedMs: 0,
+        lockedSession: "",
+      }));
+    }
+    return left;
   }
 }

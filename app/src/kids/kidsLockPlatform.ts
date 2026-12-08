@@ -7,13 +7,15 @@ import {
   PinKidsLock,
   keyValueKidsLockStore,
   type KidsLock,
+  type KeyValuePort,
   type KidsLockEvent,
   type LockClock,
   type PbkdfPort,
   type PinAlg,
 } from "@stationbreak/core";
 import { cryptoPortOf } from "../keystore/keplerCryptoPorts";
-import { DEVICE_STORE } from "../storage/deviceStore";
+import { findFilePort, type FilePort } from "../platform/filePort";
+import { slottedFileKeyValueStore } from "./slottedFileStore";
 
 // The Kids Mode lock on this device (docs/design/kids-lock-pin-storage.md): the core's PIN lock (`@stationbreak/core` kids/lock) over the
 // platform's PBKDF2 and random bytes (`@amazon-devices/keplercrypto`), the app's plain key-value store and the JS clocks. The PIN pad
@@ -25,7 +27,8 @@ import { DEVICE_STORE } from "../storage/deviceStore";
 // makeSymmetricKeyBuilder with KeyPurpose.DERIVE and buildFromRaw, getSupportedDigestAlgorithms, Crypto.getRandom):
 //  - the digest is chosen from `getSupportedDigestAlgorithms()`, by its name, never by a name guessed: `PbkdfPort.supportedAlgs` lists
 //    only what the platform lists, so a platform without SHA-1 gives SHA-256 (MUST 9) and a record says which;
-//  - the PIN reaches the platform as the key of a DERIVE-only, non-exportable symmetric key, and its bytes are cleared after;
+//  - the PIN reaches the platform as the key of a DERIVE-only, non-exportable symmetric key, from one buffer that is zeroed after the call
+//    (the platform may keep its own copy; nothing here does, and the JS string the caller passed is not ours to clear);
 //  - random bytes are `Crypto.getRandom` only (the existing validated `cryptoPortOf(...).randomBytes`), never `Math.random`.
 
 type KeplerCryptoModule = typeof KeplerCrypto;
@@ -57,10 +60,8 @@ export function pbkdfPortOf(
 ): PbkdfPort {
   const random = cryptoPortOf(kc, crypto).randomBytes;
   return {
-    supportedAlgs: () =>
-      Promise.resolve(
-        PIN_ALGS.filter((alg) => digestFor(crypto, alg) !== undefined),
-      ),
+    supportedAlgs: async () =>
+      PIN_ALGS.filter((alg) => digestFor(crypto, alg) !== undefined),
     async derive(alg, pin, salt, iterations, length) {
       const digest = digestFor(crypto, alg);
       if (digest === undefined) throw new Error("digest not supported");
@@ -71,7 +72,7 @@ export function pbkdfPortOf(
         const keyBuilder = crypto.makeSymmetricKeyBuilder();
         keyBuilder.purposes = [kc.KeyPurpose.DERIVE];
         keyBuilder.exportable = false;
-        const secret = await keyBuilder.buildFromRaw(bufferOf(raw));
+        const secret = await keyBuilder.buildFromRaw(raw.buffer as ArrayBuffer);
         const context = crypto.makePbkdf2ContextBuilder();
         context.hashAlgorithm = digest;
         context.salt = bufferOf(salt);
@@ -128,15 +129,35 @@ export function jsLockClock(): LockClock {
   };
 }
 
-/** The Kids Mode lock of this device. One per app run: the PIN pad and the settings share it. */
+const NO_STORE: KeyValuePort = {
+  getItem: () => Promise.reject(new Error("no file system")),
+  setItem: () => Promise.reject(new Error("no file system")),
+  removeItem: () => Promise.reject(new Error("no file system")),
+};
+
+/**
+ * The lock's key-value store: files in two slots, always (see slottedFileStore.ts), never the auto-falling-back the device store. A
+ * device whose file system cannot be loaded gets a store that rejects, so the lock reads UNREADABLE (on, narrowest cap, no PIN),
+ * permanently: the lock-wiring slice must handle that (the kids cap for the whole app).
+ */
+export function kidsLockKeyValueStore(
+  files: FilePort | null = findFilePort(),
+): KeyValuePort {
+  return files === null ? NO_STORE : slottedFileKeyValueStore(files);
+}
+
+let shared: KidsLock | null = null;
+
+/** The Kids Mode lock of this device: ONE per app run, shared by the PIN pad and the settings (the first call's \`report\` is the one kept). */
 export function createKidsLock(
   report?: (event: KidsLockEvent) => void,
 ): KidsLock {
-  return new PinKidsLock(
-    keyValueKidsLockStore(DEVICE_STORE),
+  shared ??= new PinKidsLock(
+    keyValueKidsLockStore(kidsLockKeyValueStore()),
     jsLockClock(),
     new PinHasher(findPbkdfPort() ?? UNAVAILABLE),
     undefined,
     report,
   );
+  return shared;
 }

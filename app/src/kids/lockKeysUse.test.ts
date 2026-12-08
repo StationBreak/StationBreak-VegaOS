@@ -66,7 +66,14 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
     ).toEqual([]);
   });
   it("a file is removed only by the file port, and a key only by the call sites that name their own key", () => {
+    // A file is removed through the file port only (\`fs.removeFile\` in filePort.ts), and the FilePort's \`remove\` is called by these files
+    // and no others: each names its own paths (the session slots, the plain store's \`.kv\` files, the lock's \`.ks0\` / \`.ks1\` slots).
     expect(using(/\.removeFile\(/)).toEqual(["app/src/platform/filePort.ts"]);
+    expect(using(/\bfiles\.remove\(/).sort()).toEqual([
+      "app/src/keystore/cryptoFileStore.ts",
+      "app/src/kids/slottedFileStore.ts",
+      "app/src/storage/fileKeyValueStore.ts",
+    ]);
     const callers = all.flatMap((f) =>
       [...code(f.text).matchAll(/removeItem\(([^)]*)\)/g)].map(
         (m) => `${f.file}: ${(m[1] ?? "").trim()}`,

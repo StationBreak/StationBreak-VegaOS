@@ -57,7 +57,7 @@ function fakeKeplerCrypto(
         log.push("buildFromRaw");
         if (over.failBuild === true)
           return Promise.reject(new Error("invalid key size"));
-        seen.raw = new Uint8Array(raw);
+        seen.raw = Uint8Array.from(new Uint8Array(raw));
         return Promise.resolve({ secret: true });
       },
     }),
