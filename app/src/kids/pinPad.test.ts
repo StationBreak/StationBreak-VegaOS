@@ -352,7 +352,9 @@ describe("what a screen reader hears (Fire's GuideKidsPin: one live region on th
       } as PinEntry,
       { kind: "savedNotOn" },
     ) as PinEntry;
-    expect(spokenOf(waiting, null)).toBe("Your PIN is saved. 5. 0 of 4 digits");
+    expect(spokenOf(waiting, null)).toBe(
+      "Could not turn on Family Mode. Press OK to try again. Your PIN is saved.",
+    );
   });
 
   it("never contains the digits of a PIN typed so far, at any step", () => {
@@ -363,5 +365,42 @@ describe("what a screen reader hears (Fire's GuideKidsPin: one live region on th
       expect(said).toContain(`${digits.length} of 4 digits`);
       for (const d of digits) expect(said).not.toContain(d);
     }
+  });
+
+  it("says the last answer first (it holds no digit): wrong with its tries, a lockout with its time", () => {
+    const wrong = {
+      ...startPin("turnOff", null),
+      notice: { kind: "wrong", triesLeft: 3 },
+    } as PinEntry;
+    expect(spokenOf(wrong, null)).toBe(
+      "Wrong PIN. 3 tries left. Enter your PIN. 5. 0 of 4 digits",
+    );
+    const locked = {
+      ...startPin("turnOff", null),
+      notice: { kind: "lockedOut", remainingMs: 30_000 },
+    } as PinEntry;
+    expect(spokenOf(locked, null)).toBe(
+      "Too many wrong PINs. Try again in 30 seconds. Enter your PIN. 5. 0 of 4 digits",
+    );
+    const mismatch = {
+      ...startPin("set", null),
+      notice: { kind: "mismatch" },
+    } as PinEntry;
+    expect(spokenOf(mismatch, null)).toBe(
+      "The PINs did not match. Try again. Choose a 4-digit PIN. 5. 0 of 4 digits",
+    );
+  });
+
+  it("leaves the key out right after a digit is typed (with the D-pad the key IS that digit), and keeps the count", () => {
+    const entry = {
+      ...startPin("turnOff", null),
+      digits: "7",
+      focus: "7" as const,
+    };
+    expect(spokenOf(entry, null, false)).toBe("1 of 4 digits");
+    expect(spokenOf(entry, null, true)).toBe("7. 1 of 4 digits");
+    expect(spokenOf(startPin("turnOff", null), null, false)).toBe(
+      "Enter your PIN. 0 of 4 digits",
+    );
   });
 });

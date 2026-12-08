@@ -214,9 +214,64 @@ describe("the PIN pad", () => {
     );
     expect(hidden).toHaveLength(2);
     press("left");
+    expect(spoken(tree)).toBe("Enter your PIN. 4. 0 of 4 digits");
     typeAll("12");
-    expect(spoken(tree)).toBe("4. 2 of 4 digits");
-    expect(spoken(tree)).not.toContain("12");
+    // Right after a digit is typed the key under the D-pad is not read out.
+    expect(spoken(tree)).toBe("2 of 4 digits");
+    press("right");
+    expect(spoken(tree)).toBe("5. 2 of 4 digits");
+  });
+
+  it("typing a PIN with the number keys: after each digit the description is only the count, and holds no digit of the PIN", () => {
+    const { tree } = mount();
+    // 7, 9 and 8 are in none of the count words ("1 of 4", "2 of 4", "3 of 4") nor the key under the D-pad (5).
+    const said: string[] = [];
+    for (const d of "798") {
+      press(d);
+      said.push(spoken(tree));
+    }
+    expect(said).toEqual(["1 of 4 digits", "2 of 4 digits", "3 of 4 digits"]);
+    for (const line of said)
+      for (const d of "798") expect(line).not.toContain(d);
+  });
+
+  it("typing a PIN with the D-pad and OK: the key under the D-pad is read on every move and never right after OK", () => {
+    const { tree } = mount();
+    press("left");
+    expect(spoken(tree)).toBe("Enter your PIN. 4. 0 of 4 digits");
+    press("select");
+    expect(spoken(tree)).toBe("1 of 4 digits");
+    press("down");
+    expect(spoken(tree)).toBe("9. 1 of 4 digits");
+    press("select");
+    expect(spoken(tree)).toBe("2 of 4 digits");
+    // Delete is not a digit: its name is read, and Delete itself reads nothing of the PIN.
+    press("down");
+    expect(spoken(tree)).toBe("Delete. 2 of 4 digits");
+    press("select");
+    expect(spoken(tree)).toBe("Delete. 1 of 4 digits");
+  });
+
+  it("the answer to the last digit (a wrong PIN) is said first, with no key and no digit", async () => {
+    const { tree, answers } = mount();
+    typeAll("7981");
+    await answer(answers, { kind: "wrong", triesLeft: 2 });
+    expect(spoken(tree)).toBe(
+      "Wrong PIN. 2 tries left. Enter your PIN. 0 of 4 digits",
+    );
+  });
+
+  it("only the root is a live region: the notice and the rest are inside its one description", async () => {
+    const { tree, answers } = mount();
+    typeAll("7981");
+    await answer(answers, { kind: "lockedOut", remainingMs: 30_000 });
+    const live = tree.root.findAll(
+      (n) => typeof n.type === "string" && n.props["aria-live"] !== undefined,
+    );
+    expect(live).toHaveLength(1);
+    expect(spoken(tree)).toContain(
+      "Too many wrong PINs. Try again in 30 seconds.",
+    );
   });
 
   it("the D-pad moves the ring and OK types the key under it; Delete takes one back", () => {

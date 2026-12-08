@@ -84,6 +84,9 @@ export function KidsPinPad({
   const ask = useRef(submit);
   ask.current = submit;
 
+  // The last key was a digit typed: the key under the D-pad is then not read out (with the D-pad it IS the digit just typed). Stays until the
+  // next move or Delete, so the answer to the last digit does not say it either.
+  const [justTyped, setJustTyped] = useState(false);
   const apply = (step: PinStep) => {
     const next = step.entry;
     if (next === null) return;
@@ -109,12 +112,20 @@ export function KidsPinPad({
   pressRef.current = (eventType: string) => {
     const key = KEYS[eventType];
     if (key !== undefined) {
+      setJustTyped(
+        key === "select" &&
+          now.current.focus !== "delete" &&
+          now.current.stage !== "turnOn",
+      );
       apply(padKey(now.current, key));
       return;
     }
     const digit = digitOf(eventType);
-    if (digit !== null) apply(typeDigit(now.current, digit));
-    else if (/^(delete|backspace|del)$/i.test(eventType)) {
+    if (digit !== null) {
+      setJustTyped(true);
+      apply(typeDigit(now.current, digit));
+    } else if (/^(delete|backspace|del)$/i.test(eventType)) {
+      setJustTyped(false);
       apply(deleteDigit(now.current));
     }
   };
@@ -157,7 +168,7 @@ export function KidsPinPad({
     <View
       style={styles.panel}
       accessible
-      aria-label={spokenOf(entry, capLine)}
+      aria-label={spokenOf(entry, capLine, !justTyped)}
       aria-live="polite"
     >
       <Text style={styles.title} aria-level={1}>
@@ -181,9 +192,7 @@ export function KidsPinPad({
       </View>
       <View style={styles.noticeRoom}>
         {entry.notice !== null && (
-          <Text style={styles.notice} aria-live="polite">
-            {noticeText(entry.notice)}
-          </Text>
+          <Text style={styles.notice}>{noticeText(entry.notice)}</Text>
         )}
       </View>
       <View style={styles.pad}>

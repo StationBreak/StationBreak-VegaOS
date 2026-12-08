@@ -374,22 +374,36 @@ export const keyName = (key: PadKey): string =>
   key === "delete" ? "Delete" : key;
 
 /**
- * What a screen reader hears for the whole pad (the Fire's `GuideKidsPin`: one polite live region on the sheet's root): what is asked for
- * (the cap line, then the prompt) only while no digit is typed, the key under the D-pad, and how many digits are typed. NEVER which digits:
- * the dots and the prompt are hidden from the reader, so a digit is heard only as the name of a pad key, never as part of the PIN.
+ * What a screen reader hears for the whole pad (the Fire's `GuideKidsPin`: one polite live region on the sheet's root), in this order:
+ * the last answer's notice (it has no digits), what is asked for (the cap line, then the prompt) only while no digit is typed, the key under
+ * the D-pad, and how many digits are typed. NEVER which digits: the dots and the prompt are hidden from the reader, and the key is left out
+ * (`withKey` false) right after a digit was typed, because with the D-pad OK leaves the focus on the key it just typed and saying that key
+ * would read the PIN out into the room. (The Fire's description does say the key then; this is the safer reading, a reversible default.)
+ * After a first PIN was saved but did not turn on, it is only the notice (which already says to press OK to try again) and the prompt: no key, no count.
  */
-export function spokenOf(entry: PinEntry, capLine: string | null): string {
-  const asked =
-    entry.digits.length === 0
-      ? [capLine, PIN_PROMPTS[entry.stage]].filter((p) => p !== null).join(" ")
-      : null;
-  const parts = [
-    asked,
-    keyName(entry.focus),
-    `${entry.digits.length} of ${PIN_LENGTH} digits`,
-  ].filter((p): p is string => p !== null && p !== "");
+export function spokenOf(
+  entry: PinEntry,
+  capLine: string | null,
+  withKey = true,
+): string {
+  const notice = entry.notice === null ? null : noticeText(entry.notice);
+  const parts =
+    entry.stage === "turnOn"
+      ? [notice, PIN_PROMPTS.turnOn]
+      : [
+          notice,
+          entry.digits.length === 0
+            ? [capLine, PIN_PROMPTS[entry.stage]]
+                .filter((p) => p !== null)
+                .join(" ")
+            : null,
+          withKey ? keyName(entry.focus) : null,
+          `${entry.digits.length} of ${PIN_LENGTH} digits`,
+        ];
   // Joined with a full stop, unless a part already ends in one.
-  return parts.reduce((said, part) =>
-    said.endsWith(".") ? `${said} ${part}` : `${said}. ${part}`,
-  );
+  return parts
+    .filter((p): p is string => p !== null && p !== "")
+    .reduce((said, part) =>
+      said.endsWith(".") ? `${said} ${part}` : `${said}. ${part}`,
+    );
 }
