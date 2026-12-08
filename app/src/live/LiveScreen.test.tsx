@@ -63,12 +63,19 @@ import type {
 const mockFreshManager = { on: false };
 const mockAppStateManager = {
   state: "active" as string,
-  listeners: {} as Record<string, ((state: string) => void) | undefined>,
+  // Every live subscription, in order: a subscription that is removed leaves it, so a test can see the OLD one is gone after a resubscribe.
+  subs: [] as { event: string; callback: (state: string) => void }[],
   getComponentInstance: () => ({}),
   getCurrentState: () => mockAppStateManager.state,
   addAppStateListener: (event: string, callback: (state: string) => void) => {
-    mockAppStateManager.listeners[event] = callback;
-    return { remove: jest.fn() };
+    const sub = { event, callback };
+    mockAppStateManager.subs.push(sub);
+    return {
+      remove: () => {
+        const at = mockAppStateManager.subs.indexOf(sub);
+        if (at >= 0) mockAppStateManager.subs.splice(at, 1);
+      },
+    };
   },
 };
 // The screen's remote-key handler, as the (mocked) `useTVEventHandler` was given it last.
@@ -299,13 +306,15 @@ function fakePlayback() {
 type AppStateStatus = "active" | "background" | "inactive" | "unknown";
 function fakeAppState(current: AppStateStatus = "active") {
   mockAppStateManager.state = current;
-  mockAppStateManager.listeners = {};
+  mockAppStateManager.subs = [];
   return {
     send: (state: AppStateStatus) =>
       act(() => {
         // The manager's own state moves with the event it sends.
         mockAppStateManager.state = state;
-        mockAppStateManager.listeners.change?.(state);
+        for (const sub of [...mockAppStateManager.subs]) {
+          if (sub.event === "change") sub.callback(state);
+        }
       }),
   };
 }
@@ -2396,10 +2405,14 @@ describe("LiveScreen", () => {
           />,
         );
       });
+    const live = () => mockAppStateManager.subs.map((sub) => sub.event).sort();
+    expect(live()).toEqual(["change", "focus"]);
     app.send("background");
-    // Re-renders while away: the screen subscribes again to each new manager object (which still says background).
+    // Re-renders while away: the screen subscribes again to each new manager object (which still says background); the old
+    // subscriptions are removed, so there is one of each at any time and a "change" reaches the gate once.
     again();
     again();
+    expect(live()).toEqual(["change", "focus"]);
     expect(controller().stop).toHaveBeenCalledTimes(1);
     expect(source.release).toHaveBeenCalledTimes(1);
     app.send("active");

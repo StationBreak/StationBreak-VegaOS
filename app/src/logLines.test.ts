@@ -39,6 +39,8 @@ const REVIEWED: Record<string, string> = {
   '"warm:abort", "limit", entry.flying': "a fixed word and a whole number",
   '"app:state", state === "active" || state === "background" || state === "inactive" ? state : "other"':
     "a fixed word (active, background, inactive or other)",
+  '"app:focus", state === "active" || state === "background" || state === "inactive" ? state : "other"':
+    "a fixed word (active, background, inactive or other)",
   '"warm:piece", piece': "a fixed word (master, media, init or segment)",
   '"warm:settled", "threw", Math.round(this.now() - sentAt)':
     "a fixed word and whole milliseconds",

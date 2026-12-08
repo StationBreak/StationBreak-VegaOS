@@ -44,13 +44,30 @@ export function code(text: string): string {
   return out;
 }
 
-const RN = /['"]react-native(?:\/[^'"]*)?['"]/;
+const RN = /['"`]react-native(?:\/[^'"`]*)?['"`]/;
 
-/** Whether `text` reaches react-native's AppState in any way: it names `AppState` in a file that loads `react-native`, or loads a deep AppState file. */
+/**
+ * `text` with only the comments taken out, found the plain way: a block comment, or a `//` that starts a line or follows whitespace (so the
+ * `//` of a URL in a string stays). It does not read strings, regexes, JSX text or templates at all, so nothing in them can blank code.
+ */
+export function withoutComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+}
+
+/**
+ * Whether `text` reaches react-native's AppState in any way. Two looks, either is enough:
+ * 1. the careful one (`code`): a file that loads `react-native` and names `AppState`, or loads a deep `react-native/Libraries/AppState` path;
+ * 2. the blunt one: ANY `AppState` word outside a comment in a file that mentions `react-native` at all. It may flag a string or a type that
+ *    only says the word (visible, and fixed by naming it otherwise), and it cannot be blinded by an apostrophe in JSX text or a quote in
+ *    a regex that the careful look's stripper would misread.
+ */
 export function usesRnAppState(text: string): boolean {
   const c = code(text);
-  if (/['"]react-native\/Libraries\/AppState[^'"]*['"]/.test(c)) return true;
-  return RN.test(c) && /\bAppState\b/.test(c);
+  if (/['"`]react-native\/Libraries\/AppState[^'"`]*['"`]/.test(c)) return true;
+  if (RN.test(c) && /\bAppState\b/.test(c)) return true;
+  return (
+    /react-native/.test(text) && /\bAppState\b/.test(withoutComments(text))
+  );
 }
 
 const SKIP = new Set(["node_modules", "vendor"]);
@@ -77,7 +94,7 @@ describe("the app's source", () => {
       path.join(__dirname, "..", "index.js"),
     ];
     // The scan must have looked at the app: a wrong path would pass an empty scan.
-    expect(files.length).toBeGreaterThan(80);
+    expect(files.length).toBeGreaterThan(160);
     expect(files.some((f) => f.endsWith("index.js"))).toBe(true);
     const offenders = files.filter((f) =>
       usesRnAppState(fs.readFileSync(f, "utf8")),
@@ -88,6 +105,22 @@ describe("the app's source", () => {
 
 describe("what the scan catches (each form, and what it must leave alone)", () => {
   const caught: [string, string][] = [
+    [
+      "a template-literal require",
+      "const s = require(`react-native`).AppState;",
+    ],
+    [
+      "an apostrophe in JSX text before it (the careful look misreads it)",
+      'const a = <p>don\'t</p>;\nconst s = require("react-native").AppState;',
+    ],
+    [
+      "a quote inside a regex before it",
+      'const r = /"/;\nconst s = require("react-native").AppState;',
+    ],
+    [
+      "a string that only says the word (blunt look: a visible false positive)",
+      'import { View } from "react-native";\nconst t = "AppState";',
+    ],
     ["a named import", 'import { AppState } from "react-native";'],
     [
       "a named import among others, single quotes",
@@ -137,10 +170,6 @@ describe("what the scan catches (each form, and what it must leave alone)", () =
       '// AppState is deprecated\nimport { View } from "react-native";',
     ],
     ["a block comment", '/* AppState */ import { View } from "react-native";'],
-    [
-      "a string that says AppState",
-      'import { View } from "react-native";\nconst t = "AppState";',
-    ],
     [
       "the Kepler manager",
       'import { useKeplerAppStateManager } from "@amazon-devices/react-native-kepler";',

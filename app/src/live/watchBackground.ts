@@ -42,7 +42,17 @@ export function watchBackground(
     if (state === "background") gate.enter();
     else if (state === "active") gate.leave();
   });
-  const focus = source.addAppStateListener("focus", reconcile);
+  const focus = source.addAppStateListener("focus", () => {
+    const state = source.getCurrentState();
+    // Debug builds only: the manager's state as read when focus arrives (a fixed word), so a stick run shows whether it is current at that moment.
+    trace(
+      "app:focus",
+      state === "active" || state === "background" || state === "inactive"
+        ? state
+        : "other",
+    );
+    reconcile();
+  });
   return () => {
     change.remove();
     focus.remove();

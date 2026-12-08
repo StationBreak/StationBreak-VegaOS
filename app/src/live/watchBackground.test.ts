@@ -169,6 +169,56 @@ describe("the gate is reconciled with the manager's own state", () => {
     expect(calls).toEqual(["drop", "release", "retune"]);
   });
 
+  it("a focus while the manager reads background (and the gate is entered) does not leave", () => {
+    const m = fakeManager("active");
+    const { gate, calls } = real();
+    watchBackground(gate, m.source);
+    m.change("background");
+    m.setState("background");
+    m.send("focus", "background");
+    m.send("focus", "background");
+    expect(calls).toEqual(["drop", "release"]);
+  });
+
+  it("a focus while the manager reads active and the gate is not entered does nothing", () => {
+    const m = fakeManager("active");
+    const { gate, calls } = real();
+    watchBackground(gate, m.source);
+    m.send("focus", "active");
+    m.send("focus", "active");
+    expect(calls).toEqual([]);
+  });
+
+  it("a focus while the manager reads inactive or unknown changes nothing; a blur is not listened to and enters nothing", () => {
+    const m = fakeManager("active");
+    const { gate, calls } = real();
+    watchBackground(gate, m.source);
+    m.setState("inactive");
+    m.send("focus", "inactive");
+    m.setState("unknown");
+    m.send("focus", "unknown");
+    m.send("blur", "background");
+    expect(m.subscribed).not.toContain("blur");
+    expect(calls).toEqual([]);
+  });
+
+  it("says the state it read when focus arrives, as a fixed word", () => {
+    const m = fakeManager("active");
+    watchBackground(real().gate, m.source);
+    (trace as jest.Mock).mockClear();
+    m.setState("background");
+    m.send("focus", "background");
+    m.setState("active");
+    m.send("focus", "active");
+    m.setState("unknown");
+    m.send("focus", "unknown");
+    expect((trace as jest.Mock).mock.calls).toEqual([
+      ["app:focus", "background"],
+      ["app:focus", "active"],
+      ["app:focus", "other"],
+    ]);
+  });
+
   it("enter and leave are idempotent on their own", () => {
     const { gate, calls } = real();
     gate.leave();
