@@ -31,10 +31,12 @@ import {
   familySelect,
   familyValue,
   groupsFor,
+  helpOf,
   isInert,
   openSheet,
   pressSheet,
   rowsOf,
+  spokenHelp,
   type FamilyIntent,
   type FamilyView,
   type SettingsRow,
@@ -234,16 +236,47 @@ export function SettingsSheet({
           ))}
         </View>
       ))}
-      <View style={styles.hints}>
-        <Text style={styles.hint}>
-          {row === "familyMode" &&
-          family !== undefined &&
-          familyOkHint(family) !== null
-            ? `OK ${familyOkHint(family)}`
-            : "OK Choose"}
-        </Text>
-        <Text style={styles.hint}>Back Close</Text>
+      <View style={styles.bottom}>
+        <HelpWell row={row} family={family} styles={styles} />
+        <View>
+          <Text style={styles.hint}>
+            {row === "familyMode" &&
+            family !== undefined &&
+            familyOkHint(family) !== null
+              ? `OK ${familyOkHint(family)}`
+              : "OK Choose"}
+          </Text>
+          <Text style={styles.hint}>Back Close</Text>
+        </View>
       </View>
+    </View>
+  );
+}
+
+// The help well (Fire `HelpWell`): what the row under the D-pad does, in secondary text above the hint row. It keeps two lines of room whatever
+// it says (even empty) so the rows above never jump. A screen reader hears the row's label, value and explainer, polite, as focus moves.
+function HelpWell({
+  row,
+  family,
+  styles,
+}: {
+  row: SettingsRow;
+  family: FamilyView | undefined;
+  styles: ReturnType<typeof stylesFor>;
+}) {
+  const help = helpOf(row, family);
+  const spoken = spokenHelp(row, family);
+  return (
+    <View style={styles.well}>
+      {help !== null && (
+        <Text
+          style={styles.wellText}
+          aria-label={spoken ?? undefined}
+          aria-live="polite"
+        >
+          {help.text}
+        </Text>
+      )}
     </View>
   );
 }
@@ -338,7 +371,14 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
-    hints: { marginTop: "auto" },
+    // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
+    bottom: { marginTop: "auto" },
+    well: { minHeight: s(80), paddingHorizontal: s(20) },
+    wellText: {
+      color: colors.textSecondary,
+      fontSize: s(32),
+      lineHeight: s(40),
+    },
     hint: { color: colors.textSecondary, fontSize: s(24), marginTop: s(6) },
   });
 }

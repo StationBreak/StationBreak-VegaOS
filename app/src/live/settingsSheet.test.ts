@@ -10,6 +10,8 @@ import {
   type FamilyView,
   SETTINGS_LABELS,
   groupsFor,
+  helpOf,
+  spokenHelp,
   openSheet,
   pressSheet,
   rowsOf,
@@ -225,5 +227,46 @@ describe("the Family Mode rows", () => {
     expect(isInert("signOut", view({ offAir: true }))).toBe(true);
     expect(isInert("signOut", view({ offAir: false }))).toBe(false);
     expect(LOCKED_NOTE).toBe("Turn off Family Mode first");
+  });
+
+  it("help well: Fire's words for Family Mode's rows, silent until the lock is read, the locked note on a locked row", () => {
+    expect(helpOf("familyMode", view())?.text).toBe(
+      "Keeps this TV to the channels of its cap. Turning it off needs your PIN.",
+    );
+    expect(helpOf("familyMode", view({ enabled: true }))?.text).toBe(
+      "Only the channels of its cap play. Everything above stays hidden until the PIN turns Family Mode off.",
+    );
+    // The cap's line leads with the channels of the cap now chosen.
+    expect(helpOf("familyCap", view({ cap: "family" }))?.text).toBe(
+      "Channels 1 to 66: Tots and Kids. Changing the cap while Family Mode is on needs your PIN.",
+    );
+    expect(helpOf("changePin", view())?.text).toBe(
+      "Change the PIN that guards Family Mode. You need the old one.",
+    );
+    expect(helpOf("familyMode", view({ known: false }))).toBeNull();
+    expect(helpOf("familyCap", view({ known: false }))).toBeNull();
+    expect(helpOf("familyMode", undefined)).toBeNull();
+    expect(helpOf("appearance", view())).toBeNull();
+    expect(helpOf("signOut", view())).toBeNull();
+    expect(helpOf("signOut", view({ enabled: true }))).toEqual({
+      text: LOCKED_NOTE,
+      locked: true,
+    });
+  });
+
+  it("spoken help: label, value, explainer; a locked row says its note and no explainer", () => {
+    expect(spokenHelp("familyMode", view())).toBe(
+      "Family Mode, Off. Keeps this TV to the channels of its cap. Turning it off needs your PIN.",
+    );
+    expect(spokenHelp("familyCap", view())).toMatch(
+      /^Channels up to, Tots\. Channels 1 to 33\. /,
+    );
+    expect(spokenHelp("changePin", view())).toMatch(
+      /^Change PIN, Change the PIN/,
+    );
+    expect(spokenHelp("signOut", view({ enabled: true }))).toBe(
+      "Sign out, Turn off Family Mode first",
+    );
+    expect(spokenHelp("appearance", view())).toBeNull();
   });
 });
