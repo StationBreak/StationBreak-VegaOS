@@ -154,9 +154,12 @@ describe("one runtime writes the lock files (design section 4.3 and 8)", () => {
       )
       .map((f) => f.file);
     expect(importers).toContain("app/src/kids/kidsLockPlatform.ts");
-    // Today nothing outside app/src/kids wires it: the UI slice that does is added to this list when it lands, and a headless
-    // runtime is never on it (it only reads the stored record).
-    expect(importers.filter((f) => !f.startsWith("app/src/kids/"))).toEqual([]);
+    // Outside app/src/kids only the app's root wires it (`App.tsx`: the one shared lock, read once for the live screen and the screens the lock
+    // switches off); the PIN pad's UI slice is added to this list when it lands, and a headless runtime is never on it (it only reads the stored
+    // record).
+    expect(importers.filter((f) => !f.startsWith("app/src/kids/"))).toEqual([
+      "app/src/App.tsx",
+    ]);
     for (const f of importers)
       expect(f).not.toMatch(/headless|background|service/i);
   });

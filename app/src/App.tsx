@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,7 +15,16 @@ import {
   View,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import type { MediaServerError, Session } from "@stationbreak/core";
+import {
+  kidsLockStateOf,
+  type KidsLockState,
+  type MediaServerError,
+  type Session,
+} from "@stationbreak/core";
+import { kidsLockActive } from "@stationbreak/core/src/kids/kidsAccess";
+import { createKidsLock } from "./kids/kidsLockPlatform";
+import { LOCKED_NOTE } from "./live/settingsSheet";
+import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
@@ -151,6 +161,8 @@ const LiveRoute = (props: {
   /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). */
   onSignOut: () => void;
   onDebugResults?: () => void;
+  /** Family Mode's lock for the live screen: always a state (`kidsLockStateOf`), `null` is no lock and is never passed. */
+  kidsLock: KidsLockState;
 }) => {
   const { run, media, holder, onSessionExpired } = props;
   const playback = useMemo(
@@ -177,9 +189,8 @@ const LiveRoute = (props: {
   return (
     <LiveScreen
       run={run}
-      // No lock is kept or read yet (Family Mode's PIN and store are a later part): `null` is no lock. The part that reads the stored lock
-      // passes an enabled state until it has been read, never `null` (`LiveScreenProps.kidsLock`).
-      kidsLock={null}
+      // The lock as the stored one reads (`kidsLockStateOf`): while it has not been read, or cannot be, the narrowest lock. Never `null`.
+      kidsLock={props.kidsLock}
       playback={playback}
       reporter={reporter}
       testStream={run.source === "synthetic" && DEBUG_BUILD}
@@ -303,6 +314,12 @@ const CHOICES_STORE = new ChoicesStore();
 /** Where the viewer's audio, subtitle and version choices are kept on this device (#88); read when a stream is described. */
 const TRACK_CHOICES = new DeviceTrackChoiceStore();
 
+// DRAFT copy for Phil (no Fire equivalent): the card where Family Mode is on and there is nothing yet to go back to (no live TV, no chosen libraries).
+// Nothing on it can turn Family Mode off, so it says how to start over: a lock whose record cannot be read has no other way out (the design's
+// cabinet-lock recovery).
+const LOCKED_AT_LAUNCH =
+  "Family Mode is on, so libraries can't be chosen yet. To start over, clear this app's data in the TV's settings.";
+
 // The Fire's `settings_signed_out_not_revoked`, without its "Press Select to go on" (this notice sits on the sign-in screen).
 const SIGN_OUT_NOT_TOLD =
   "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.";
@@ -333,6 +350,30 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   useEffect(() => {
     trace("screen", screen.kind);
   }, [screen.kind]);
+  // Family Mode's lock: the one lock of this device, read once. The state it gives is never `null`: unread (or unreadable, or no store at all) is
+  // the narrowest lock, so nothing the lock guards opens until the stored lock says so.
+  const kidsLockStore = useMemo(() => createKidsLock(), []);
+  const kidsLockStatus = useKidsLockStatus(kidsLockStore);
+  const kidsLockState = kidsLockStateOf(kidsLockStatus);
+  const lockOn = kidsLockActive(kidsLockState);
+  // What the callbacks read: the committed lock, set after the render (not while rendering).
+  const lockOnRef = useRef(lockOn);
+  useLayoutEffect(() => {
+    lockOnRef.current = lockOn;
+  }, [lockOn]);
+  // A screen that Family Mode switches off, up when the lock turns on, goes back to the live TV it came from.
+  useEffect(() => {
+    if (!lockOn) return;
+    const now = screenNow.current;
+    if (
+      now.kind === "channels" &&
+      (now.view === "manage" || now.view === "results")
+    ) {
+      setScreen({ kind: "channels", run: now.run, view: "live" });
+    } else if (now.kind === "libraries" && now.change !== undefined) {
+      setScreen({ kind: "channels", run: now.change.run, view: "live" });
+    }
+  }, [lockOn]);
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
   // Switch user is under way (a second press does nothing).
@@ -476,6 +517,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     ) => void,
   ) => {
     const session = holder.current();
+    // Family Mode switches Libraries and Update library off (Fire `KIDS_LOCKED_ROWS`).
+    if (lockOnRef.current) return;
     if (session === null || opening.current) return;
     opening.current = true;
     selection
@@ -491,7 +534,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           holder.current() !== session ||
           now.kind !== "channels" ||
           now.view !== "live" ||
-          now.run !== run
+          now.run !== run ||
+          // The lock may have turned on while the choice was read.
+          lockOnRef.current
         ) {
           return;
         }
@@ -708,6 +753,65 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     setScreen({ kind: "signin" });
   };
 
+  // Family Mode switches off what could undo or sidestep it: the library picker, the saved-libraries screens and channel management (they
+  // list every channel and library). One that is up when the lock turns on goes back to live TV; at launch (no live screen to go back to) a
+  // plain card holds until the lock says otherwise. Unread, the lock counts as on.
+  // The live screen waits for the lock to be read too: opened on the narrowest lock it would open on the wrong channel (the saved one is
+  // outside the kids cap) and not go back to it when the lock is read. It still gets the narrowest state if it were ever mounted unread.
+  const unreadLive =
+    kidsLockStatus.kind === "unknown" &&
+    screen.kind === "channels" &&
+    screen.view === "live";
+  // Screens that could undo or sidestep the lock; each is a card while it is on, and Retry (which only reads again, never signs out)
+  // stays where a viewer would otherwise be stranded.
+  const gatedScreen =
+    lockOn &&
+    (screen.kind === "libraries" ||
+      screen.kind === "selectionGone" ||
+      screen.kind === "selectionUnreadable" ||
+      screen.kind === "signedIn" ||
+      screen.kind === "failed" ||
+      (screen.kind === "channels" &&
+        (screen.view === "manage" || screen.view === "results")));
+  if (gatedScreen || unreadLive) {
+    // Retry that only reloads: reads the stored choice again for a held session (anything but a readable choice lands on the gated picker,
+    // which opens nothing), else restores. It never signs out and never touches the lock.
+    const retry = () => {
+      const session = holder.current();
+      if (session !== null) readSelection(session);
+      else {
+        setScreen(RESTORING);
+        runRestore();
+      }
+    };
+    return (
+      <View style={[styles.screen, pad]}>
+        <Text style={styles.title}>StationBreak</Text>
+        <Text style={styles.text}>
+          {kidsLockStatus.kind === "unknown"
+            ? "Checking Family Mode…"
+            : screen.kind === "libraries" ||
+                screen.kind === "selectionGone" ||
+                screen.kind === "selectionUnreadable" ||
+                screen.kind === "signedIn"
+              ? LOCKED_AT_LAUNCH
+              : LOCKED_NOTE}
+        </Text>
+        {(screen.kind === "selectionUnreadable" || screen.kind === "failed") &&
+          kidsLockStatus.kind !== "unknown" && (
+            <View style={styles.actions}>
+              <Action
+                label="Retry"
+                hint="Reads your saved libraries again"
+                onPress={retry}
+                preferred
+              />
+            </View>
+          )}
+      </View>
+    );
+  }
+
   if (screen.kind === "unavailable") {
     return (
       <View style={[styles.screen, pad]}>
@@ -726,22 +830,25 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             }}
             preferred
           />
-          <Action
-            label="Change server"
-            hint="Goes to sign-in with the server address filled in"
-            onPress={() => {
-              // The address is read first, so sign-in opens with it already in the field.
-              service.storedAddress().then(
-                (stored) => {
-                  if (!mounted.current) return;
-                  setRememberedAddress(stored);
-                  showNotice(null);
-                  setScreen({ kind: "signin" });
-                },
-                () => undefined,
-              );
-            }}
-          />
+          {/* Family Mode keeps the sign-in out of reach: a new session has no stored choice and lands on the gated picker for good. */}
+          {!lockOn && (
+            <Action
+              label="Change server"
+              hint="Goes to sign-in with the server address filled in"
+              onPress={() => {
+                // The address is read first, so sign-in opens with it already in the field.
+                service.storedAddress().then(
+                  (stored) => {
+                    if (!mounted.current) return;
+                    setRememberedAddress(stored);
+                    showNotice(null);
+                    setScreen({ kind: "signin" });
+                  },
+                  () => undefined,
+                );
+              }}
+            />
+          )}
         </View>
       </View>
     );
@@ -869,9 +976,11 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       <>
         <LiveRoute
           key={`${String(run.nowMs)}:${screen.startChannel ?? ""}`}
-          onChannels={() =>
-            setScreen({ kind: "channels", run, view: "manage" })
-          }
+          onChannels={() => {
+            // The Channels screen lists every channel: switched off while Family Mode is on.
+            if (lockOnRef.current) return;
+            setScreen({ kind: "channels", run, view: "manage" });
+          }}
           onLibraries={
             run.source === "server" ? () => changeLibraries(run) : undefined
           }
@@ -884,7 +993,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           holder={holder}
           onSessionExpired={onSessionExpired}
           onExit={() => BackHandler.exitApp()}
-          onSignOut={() => leave(run.source)}
+          onSignOut={() => {
+            // Defence in depth: the guide and the sheet already switch Sign out off while the lock is on.
+            if (lockOnRef.current) return;
+            leave(run.source);
+          }}
+          kidsLock={kidsLockState}
           onDebugResults={
             DEBUG_BUILD
               ? () => setScreen({ kind: "channels", run, view: "results" })
