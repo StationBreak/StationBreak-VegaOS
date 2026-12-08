@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BackHandler,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { FAMILY_CAP_CHANNELS } from "@stationbreak/core/src/kids/familyMode";
+import { scaleFor } from "../layout/designScale";
+import { leftPanelStyle } from "../layout/fitLayout";
+import { useGuideColors } from "../layout/GuideThemeContext";
+import type { GuideColors } from "../layout/guideTheme";
+import { useSafeInsets } from "../layout/ScreenFitContext";
+import type { Insets } from "../layout/screenFit";
+import { digitOf } from "../live/liveKeys";
+import {
+  PAD_ROWS,
+  PIN_LENGTH,
+  PIN_PROMPTS,
+  PIN_TITLES,
+  answered,
+  deleteDigit,
+  noticeText,
+  padKey,
+  startPin,
+  typeDigit,
+  unlocked,
+  type PadAnswer,
+  type PinEntry,
+  type PinPurpose,
+  type PinStep,
+  type PinSubmit,
+} from "./pinPad";
+import type { KidsCap } from "@stationbreak/core";
+
+// The Family Mode PIN pad, drawn over the Settings sheet in its place as the sign-out question is (Fire: `GuideKidsPin.kt`, `KidsPin.kt` at
+// 07fbfd66): a left sheet with its title, what it asks for now, a dot for each digit (filled once typed, never the digit), what the last answer
+// said, the pad (two rows of five digits, Delete across the foot) and the hint row. The key under the D-pad has a ring; the focus is the
+// pad's state, not the platform's. Keys reach it through `keys` (the live screen is the one listener for the remote); Back cancels at any
+// time, also while an answer is awaited. Nothing here logs, and no PIN is kept beyond the entry: the pad is gone when it is done or cancelled.
+
+const KEYS: Readonly<
+  Record<string, "up" | "down" | "left" | "right" | "select">
+> = { up: "up", down: "down", left: "left", right: "right", select: "select" };
+
+export interface KidsPinPadProps {
+  readonly purpose: PinPurpose;
+  /** The cap a `cap` pad asks for. */
+  readonly cap: KidsCap | null;
+  /** Asks the lock for what the pad asked; never rejects. */
+  readonly submit: (request: PinSubmit) => Promise<PadAnswer>;
+  /** The pad is done (the lock said ok) or cancelled (Back): it goes. */
+  readonly onClose: () => void;
+  /** The live screen's door for the remote's presses: set while the pad is up, cleared when it goes. */
+  readonly keys: React.MutableRefObject<((eventType: string) => void) | null>;
+}
+
+export function KidsPinPad({
+  purpose,
+  cap,
+  submit,
+  onClose,
+  keys,
+}: KidsPinPadProps) {
+  const { width } = useWindowDimensions();
+  const insets = useSafeInsets();
+  const colors = useGuideColors();
+  const styles = useMemo(
+    () => stylesFor(width, insets, colors),
+    [width, insets, colors],
+  );
+  const [entry, setEntry] = useState<PinEntry>(() => startPin(purpose, cap));
+  const now = useRef(entry);
+  now.current = entry;
+  // Each ask is one turn: an answer that comes after the pad has gone, or after another ask, is dropped.
+  const turn = useRef(0);
+  const closed = useRef(false);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const ask = useRef(submit);
+  ask.current = submit;
+
+  const apply = (step: PinStep) => {
+    const next = step.entry;
+    if (next === null) return;
+    now.current = next;
+    setEntry(next);
+    if (step.submit !== undefined) {
+      const mine = ++turn.current;
+      void ask.current(step.submit).then((answer) => {
+        if (closed.current || turn.current !== mine) return;
+        const after = answered(now.current, answer);
+        if (after === null) {
+          closed.current = true;
+          close.current();
+          return;
+        }
+        now.current = after;
+        setEntry(after);
+      });
+    }
+  };
+
+  const pressRef = useRef<(eventType: string) => void>(() => undefined);
+  pressRef.current = (eventType: string) => {
+    const key = KEYS[eventType];
+    if (key !== undefined) {
+      apply(padKey(now.current, key));
+      return;
+    }
+    const digit = digitOf(eventType);
+    if (digit !== null) apply(typeDigit(now.current, digit));
+    else if (/^(delete|backspace|del)$/i.test(eventType)) {
+      apply(deleteDigit(now.current));
+    }
+  };
+  useEffect(() => {
+    keys.current = (eventType) => pressRef.current(eventType);
+    return () => {
+      keys.current = null;
+    };
+  }, [keys]);
+  // Back cancels, at any time (also while an answer is awaited), and is always consumed.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      closed.current = true;
+      close.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
+  // The lockout passes: the pad takes PINs again.
+  const lockedFor =
+    entry.notice?.kind === "lockedOut" ? entry.notice.remainingMs : null;
+  useEffect(() => {
+    if (lockedFor === null) return undefined;
+    const timer = setTimeout(
+      () => {
+        const next = unlocked(now.current);
+        now.current = next;
+        setEntry(next);
+      },
+      Math.max(0, lockedFor),
+    );
+    return () => clearTimeout(timer);
+  }, [lockedFor]);
+
+  const capLine =
+    entry.purpose === "cap" && entry.cap !== null
+      ? FAMILY_CAP_CHANNELS[entry.cap]
+      : null;
+  return (
+    <View style={styles.panel}>
+      <Text style={styles.title} aria-level={1}>
+        {PIN_TITLES[entry.purpose]}
+      </Text>
+      {capLine !== null && <Text style={styles.cap}>{capLine}</Text>}
+      <Text style={styles.prompt}>{PIN_PROMPTS[entry.stage]}</Text>
+      <View
+        style={styles.dots}
+        aria-label={`${entry.digits.length} of ${PIN_LENGTH} digits`}
+      >
+        {Array.from({ length: PIN_LENGTH }, (_, i) => (
+          <View
+            key={i}
+            style={[styles.dot, i < entry.digits.length && styles.dotFilled]}
+          />
+        ))}
+      </View>
+      <View style={styles.noticeRoom}>
+        {entry.notice !== null && (
+          <Text style={styles.notice} aria-live="polite">
+            {noticeText(entry.notice)}
+          </Text>
+        )}
+      </View>
+      <View style={styles.pad}>
+        {PAD_ROWS.map((row, r) => (
+          <View key={r} style={styles.padRow}>
+            {row.map((key) => (
+              <View
+                key={key}
+                style={[
+                  styles.key,
+                  key === "delete" && styles.keyWide,
+                  key === entry.focus && styles.focused,
+                ]}
+                role="button"
+                aria-label={key === "delete" ? "Delete" : key}
+                aria-selected={key === entry.focus}
+              >
+                <Text style={styles.keyText}>
+                  {key === "delete" ? "Delete" : key}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+      <View style={styles.hints}>
+        <Text style={styles.hint}>OK Type</Text>
+        <Text style={styles.hint}>Back Cancel</Text>
+      </View>
+    </View>
+  );
+}
+
+// Sized like the sheet and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
+function stylesFor(width: number, insets: Insets, colors: GuideColors) {
+  const s = scaleFor(width);
+  return StyleSheet.create({
+    panel: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      bottom: 0,
+      ...leftPanelStyle(s, insets),
+      backgroundColor: colors.sheet,
+    },
+    title: { color: colors.textPrimary, fontSize: s(44), fontWeight: "700" },
+    cap: { color: colors.textSecondary, fontSize: s(24), marginTop: s(12) },
+    prompt: {
+      color: colors.textPrimary,
+      fontSize: s(28),
+      fontWeight: "500",
+      marginTop: s(24),
+      textAlign: "center",
+    },
+    dots: {
+      flexDirection: "row",
+      justifyContent: "center",
+      marginTop: s(24),
+    },
+    dot: {
+      width: s(24),
+      height: s(24),
+      borderRadius: s(12),
+      borderWidth: s(3),
+      borderColor: colors.textSecondary,
+      marginHorizontal: s(12),
+    },
+    dotFilled: {
+      backgroundColor: colors.textPrimary,
+      borderColor: colors.textPrimary,
+    },
+    // A room of its own, so the pad does not move when the notice comes and goes.
+    noticeRoom: {
+      minHeight: s(72),
+      justifyContent: "center",
+      marginVertical: s(8),
+    },
+    notice: {
+      color: colors.textPrimary,
+      fontSize: s(24),
+      textAlign: "center",
+    },
+    pad: { alignItems: "center" },
+    padRow: { flexDirection: "row", marginTop: s(8) },
+    key: {
+      width: s(88),
+      alignItems: "center",
+      paddingVertical: s(14),
+      marginHorizontal: s(4),
+      borderWidth: s(3),
+      borderColor: "transparent",
+      borderRadius: s(8),
+    },
+    keyWide: { width: s(88) * 5 + s(8) * 4 },
+    keyText: { color: colors.textPrimary, fontSize: s(32), fontWeight: "600" },
+    // A ring marks the focus, not only a colour.
+    focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
+    hints: { marginTop: "auto" },
+    hint: { color: colors.textSecondary, fontSize: s(24), marginTop: s(6) },
+  });
+}

@@ -60,6 +60,10 @@ const mockLock = {
   status: OFF as MockLockStatus,
   listeners: new Set<(s: MockLockStatus) => void>(),
   load: jest.fn(),
+  enable: jest.fn(async () => true),
+  setCap: jest.fn(async (_cap: string, _pin: string | null) => ({
+    kind: "ok",
+  })),
   set(next: MockLockStatus) {
     mockLock.status = next;
     for (const l of mockLock.listeners) l(next);
@@ -69,6 +73,8 @@ jest.mock("./kids/kidsLockPlatform", () => ({
   createKidsLock: () => ({
     status: () => mockLock.status,
     load: () => mockLock.load(),
+    enable: () => mockLock.enable(),
+    setCap: (cap: string, pin: string | null) => mockLock.setCap(cap, pin),
     subscribe: (l: (s: MockLockStatus) => void) => {
       mockLock.listeners.add(l);
       return () => mockLock.listeners.delete(l);
@@ -205,6 +211,9 @@ jest.mock("./libraries", () => {
 const mockLive: {
   props: {
     kidsLock?: unknown;
+    family?: { known: boolean; enabled: boolean; pinSet: boolean; cap: string };
+    onFamily?: (intent: unknown) => void;
+    pinPad?: { request: unknown; submit: unknown; onClose: () => void };
     onSignOut?: () => void;
     onLibraries?: () => void;
     onUpdate?: () => void;
@@ -296,6 +305,8 @@ describe("App launch", () => {
     mockLock.listeners.clear();
     mockLock.load.mockReset();
     mockLock.load.mockImplementation(async () => mockLock.status);
+    mockLock.enable.mockClear();
+    mockLock.setCap.mockClear();
     mockSigned.props = {};
     mockGuideTheme.load.mockReset();
     mockGuideTheme.load.mockResolvedValue("dark");
@@ -889,6 +900,53 @@ describe("App launch", () => {
             enabled: false,
             cap: "kids",
             pinSet: false,
+          });
+          act(() => tree.unmount());
+        });
+
+        it("the sheet gets a Family Mode view and the pad's host, the view always present: the stored state once read", async () => {
+          const tree = await live();
+          expect(mockLive.props?.family).toEqual({
+            known: true,
+            enabled: false,
+            pinSet: false,
+            cap: "kids",
+          });
+          expect(mockLive.props?.pinPad?.request).toBeNull();
+          await act(async () => mockLock.set(ON_TEEN));
+          expect(mockLive.props?.family).toMatchObject({
+            known: true,
+            enabled: true,
+            pinSet: true,
+            cap: "teen",
+          });
+          act(() => tree.unmount());
+        });
+
+        it("the sheet's keys reach the lock: turn on enables it, a PIN job opens the pad, a cap with the mode on goes through the pad", async () => {
+          mockLock.status = {
+            kind: "known",
+            state: { enabled: false, cap: "kids", pinSet: true },
+          };
+          const tree = await live();
+          await act(async () => {
+            mockLive.props?.onFamily?.({ kind: "turnOn" });
+          });
+          expect(mockLock.enable).toHaveBeenCalledTimes(1);
+          await act(async () => {
+            mockLive.props?.onFamily?.({ kind: "cap", cap: "family" });
+          });
+          expect(mockLock.setCap).toHaveBeenCalledWith("family", null);
+          // The mode turns on; the same key's intent, asked again, now goes through the pad.
+          await act(async () => mockLock.set(ON_TEEN));
+          mockLock.setCap.mockClear();
+          await act(async () => {
+            mockLive.props?.onFamily?.({ kind: "cap", cap: "kids" });
+          });
+          expect(mockLock.setCap).not.toHaveBeenCalled();
+          expect(mockLive.props?.pinPad?.request).toEqual({
+            purpose: "cap",
+            cap: "kids",
           });
           act(() => tree.unmount());
         });

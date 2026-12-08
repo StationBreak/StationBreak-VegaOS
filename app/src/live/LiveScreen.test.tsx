@@ -37,6 +37,8 @@ import {
 } from "@stationbreak/core/src/engine/lineup/lineup";
 import { Src, rules } from "@stationbreak/core/src/testing/snapshots";
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
+import type { PinPadHost } from "../kids/useFamilyMode";
+import type { PadAnswer } from "../kids/pinPad";
 import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -1067,6 +1069,95 @@ describe("LiveScreen", () => {
         rerender({ ...teen, cap: "family" }, run);
         expect(idsOf(mockGuideProps?.nextDays)).toEqual(["custom:k41"]);
         expect(daysAt.mock.calls.length).toBe(built);
+      });
+
+      describe("the Family Mode PIN pad over the sheet", () => {
+        const host = (over: Partial<PinPadHost> = {}): PinPadHost => ({
+          request: { purpose: "turnOff", cap: null },
+          submit: jest.fn(() => new Promise<PadAnswer>(() => undefined)),
+          onClose: jest.fn(),
+          ...over,
+        });
+        const withPad = async (pinPad: PinPadHost) => {
+          const { source, pending } = fakePlayback();
+          mount(source, {
+            run: KRUN,
+            startChannel: 41,
+            kidsLock: { enabled: false, cap: "teen", pinSet: true },
+            pinPad,
+          });
+          await act(async () => pending[0].answer(TARGET));
+          openGuideNow();
+          act(() => {
+            mockGuideProps?.onMenu("settings");
+          });
+          // The doors open a turn after the thing they belong to.
+          act(() => {
+            jest.advanceTimersByTime(1);
+          });
+          mockSheetKeys.length = 0;
+        };
+        const raw = (eventType: string) => {
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+        };
+
+        it("takes the remote's keys instead of the sheet: the digits reach the pad, and the pad asks the lock after four", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          for (const d of "1234") raw(d);
+          expect(pinPad.submit).toHaveBeenCalledTimes(1);
+          expect((pinPad.submit as jest.Mock).mock.calls[0][0].kind).toBe(
+            "turnOff",
+          );
+          expect(mockSheetKeys).toEqual([]);
+        });
+
+        it("covers the sheet (its keys and Back are the pad's), and Back cancels the pad", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          expect(mockSheetProps?.covered).toBe(true);
+          act(() => {
+            pressBack();
+          });
+          expect(pinPad.onClose).toHaveBeenCalled();
+        });
+
+        it("a PIN's digits never reach a trace while the pad is up (the key names are traced otherwise)", async () => {
+          await withPad(host());
+          (trace as jest.Mock).mock.calls.length = 0;
+          for (const d of "1357") raw(d);
+          const names = (trace as jest.Mock).mock.calls.map((c) => c[1]);
+          for (const d of "1357") expect(names).not.toContain(d);
+          expect(JSON.stringify((trace as jest.Mock).mock.calls)).not.toContain(
+            "1357",
+          );
+        });
+
+        it("the pad goes with the sheet", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          act(() => {
+            mockSheetProps?.onClose();
+          });
+          expect(pinPad.onClose).toHaveBeenCalled();
+        });
+
+        it("with no request there is no pad: the sheet has the keys", async () => {
+          await withPad(host({ request: null }));
+          expect(mockSheetProps?.covered).toBe(false);
+          raw("down");
+          expect(mockSheetKeys).toContain("down");
+        });
+
+        it("digits typed on the pad never tune a channel", async () => {
+          const { pending } = (async () => ({ pending: [] }))() as never;
+          void pending;
+          const pinPad = host();
+          await withPad(pinPad);
+          for (const d of "4140") raw(d);
+          expect(shown()).not.toContain("No such channel");
+        });
       });
 
       it("a lock that is off lets those rows work", async () => {

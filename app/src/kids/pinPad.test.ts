@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import {
+  PAD_ROWS,
+  PIN_LENGTH,
+  SecretPin,
+  answered,
+  deleteDigit,
+  isLocked,
+  movedFocus,
+  noticeText,
+  padKey,
+  startPin,
+  typeDigit,
+  unlocked,
+  type PinEntry,
+  type PinStep,
+} from "./pinPad";
+
+// The pad's state and keys, as the Fire's KidsPin.kt and KidsPinAnswer.kt have them. Synthetic PINs only.
+
+const type = (entry: PinEntry, digits: string): PinStep => {
+  let step: PinStep = { entry };
+  for (const d of digits) step = typeDigit(step.entry as PinEntry, Number(d));
+  return step;
+};
+const reveal = (p: SecretPin | undefined) => p?.forLock();
+
+describe("the pad's start", () => {
+  it("a first PIN starts at the new step; the others at the PIN as it is; the focus is on 5", () => {
+    expect(startPin("set", null).stage).toBe("new");
+    for (const purpose of ["turnOff", "change", "cap"] as const) {
+      expect(startPin(purpose, "teen").stage).toBe("current");
+    }
+    expect(startPin("set", null).focus).toBe("5");
+  });
+  it("only a cap pad holds a cap", () => {
+    expect(startPin("cap", "family").cap).toBe("family");
+    expect(startPin("turnOff", "family").cap).toBeNull();
+  });
+});
+
+describe("the pad's keys", () => {
+  it("is two rows of five digits and Delete across the foot, and the D-pad moves with no wrap", () => {
+    expect(PAD_ROWS.map((r) => r.length)).toEqual([5, 5, 1]);
+    expect(movedFocus("5", "left")).toBe("4");
+    expect(movedFocus("1", "left")).toBe("1");
+    expect(movedFocus("0", "right")).toBe("0");
+    expect(movedFocus("3", "up")).toBe("3");
+    expect(movedFocus("3", "down")).toBe("8");
+    expect(movedFocus("8", "down")).toBe("delete");
+    expect(movedFocus("delete", "down")).toBe("delete");
+    // Up from Delete goes to the middle of the row above.
+    expect(movedFocus("delete", "up")).toBe("8");
+  });
+
+  it("OK types the key under the D-pad, or deletes", () => {
+    let entry = startPin("turnOff", null);
+    entry = padKey(entry, "left").entry as PinEntry;
+    expect(entry.focus).toBe("4");
+    entry = padKey(entry, "select").entry as PinEntry;
+    expect(entry.digits).toBe("4");
+    entry = padKey(entry, "down").entry as PinEntry;
+    expect(entry.focus).toBe("9");
+    entry = padKey(entry, "select").entry as PinEntry;
+    expect(entry.digits).toBe("49");
+    entry = { ...entry, focus: "delete" };
+    expect(padKey(entry, "select").entry?.digits).toBe("4");
+  });
+
+  it("takes no digit while an answer is awaited or the lock refuses PINs, and no more than four", () => {
+    const busy = { ...startPin("turnOff", null), busy: true };
+    expect(typeDigit(busy, 1).entry).toBe(busy);
+    expect(deleteDigit(busy).entry).toBe(busy);
+    const locked = {
+      ...startPin("turnOff", null),
+      notice: { kind: "lockedOut", remainingMs: 5000 } as const,
+    };
+    expect(isLocked(locked)).toBe(true);
+    expect(typeDigit(locked, 1).entry).toBe(locked);
+    expect(deleteDigit(locked).entry).toBe(locked);
+    const full = { ...startPin("set", null), digits: "1234" };
+    expect(typeDigit(full, 5).entry).toBe(full);
+    expect(typeDigit(startPin("set", null), 10).entry?.digits).toBe("");
+    expect(typeDigit(startPin("set", null), -1).entry?.digits).toBe("");
+  });
+
+  it("a digit clears the last notice", () => {
+    const wrong = {
+      ...startPin("turnOff", null),
+      notice: { kind: "wrong", triesLeft: 2 } as const,
+    };
+    expect(typeDigit(wrong, 1).entry?.notice).toBeNull();
+  });
+});
+
+describe("what the last digit asks of the lock", () => {
+  it("turn off: the PIN as it is, after four digits", () => {
+    const step = type(startPin("turnOff", null), "1234");
+    expect(step.submit?.kind).toBe("turnOff");
+    expect(step.entry?.busy).toBe(true);
+    if (step.submit?.kind === "turnOff") {
+      expect(reveal(step.submit.pin)).toBe("1234");
+    }
+  });
+
+  it("a cap pad asks for the cap with the PIN; a change pad checks the old PIN first", () => {
+    const cap = type(startPin("cap", "teen"), "4321");
+    expect(cap.submit?.kind).toBe("setCap");
+    if (cap.submit?.kind === "setCap") {
+      expect(cap.submit.cap).toBe("teen");
+      expect(reveal(cap.submit.pin)).toBe("4321");
+    }
+    expect(type(startPin("change", null), "1111").submit?.kind).toBe(
+      "checkOld",
+    );
+  });
+
+  it("a first PIN is typed twice: the second entry asks for it; a mismatch starts it over", () => {
+    const first = type(startPin("set", null), "1357");
+    expect(first.entry?.stage).toBe("confirm");
+    expect(first.entry?.candidate).toBe("1357");
+    expect(first.submit).toBeUndefined();
+    const ok = type(first.entry as PinEntry, "1357");
+    expect(ok.submit?.kind).toBe("setFirst");
+    const bad = type(first.entry as PinEntry, "1358");
+    expect(bad.submit).toBeUndefined();
+    expect(bad.entry).toMatchObject({
+      stage: "new",
+      digits: "",
+      candidate: "",
+      notice: { kind: "mismatch" },
+    });
+  });
+
+  it("a change goes on to a new PIN once the old one is right, then asks to change", () => {
+    const checked = type(startPin("change", null), "2468");
+    const next = answered(checked.entry as PinEntry, { kind: "ok" });
+    expect(next).toMatchObject({ stage: "new", old: "2468", digits: "" });
+    const confirm = type(next as PinEntry, "1357");
+    const done = type(confirm.entry as PinEntry, "1357");
+    expect(done.submit?.kind).toBe("changeTo");
+    if (done.submit?.kind === "changeTo") {
+      expect(reveal(done.submit.old)).toBe("2468");
+      expect(reveal(done.submit.next)).toBe("1357");
+    }
+  });
+});
+
+describe("the answers", () => {
+  const busy = (purpose: "turnOff" | "set" | "change" | "cap") =>
+    ({
+      ...startPin(purpose, purpose === "cap" ? "teen" : null),
+      busy: true,
+      digits: "1234",
+    }) as PinEntry;
+
+  it("ok closes the pad (the lock's own state shows the rest)", () => {
+    expect(answered(busy("turnOff"), { kind: "ok" })).toBeNull();
+    expect(answered(busy("cap"), { kind: "ok" })).toBeNull();
+  });
+
+  it("wrong, locked out and failed keep the pad with the digits cleared and say so; none is read as success", () => {
+    for (const answer of [
+      { kind: "wrong", triesLeft: 3 },
+      { kind: "lockedOut", remainingMs: 30_000 },
+      { kind: "failed" },
+    ] as const) {
+      const entry = answered(busy("turnOff"), answer);
+      expect(entry).not.toBeNull();
+      expect(entry?.digits).toBe("");
+      expect(entry?.busy).toBe(false);
+      expect(entry?.notice?.kind).toBe(answer.kind);
+    }
+  });
+
+  it("a failed new PIN starts over: a first PIN at the new step, a change at the PIN as it is", () => {
+    const set = {
+      ...busy("set"),
+      stage: "confirm" as const,
+      candidate: "1234",
+    };
+    expect(answered(set, { kind: "failed" })).toMatchObject({
+      stage: "new",
+      candidate: "",
+      old: "",
+    });
+    const change = {
+      ...busy("change"),
+      stage: "confirm" as const,
+      old: "9999",
+      candidate: "1234",
+    };
+    expect(answered(change, { kind: "wrong", triesLeft: 1 })).toMatchObject({
+      stage: "current",
+      old: "",
+      candidate: "",
+    });
+  });
+
+  it("an answer when none is awaited is ignored", () => {
+    const idle = startPin("turnOff", null);
+    expect(answered(idle, { kind: "ok" })).toBe(idle);
+    expect(answered(idle, { kind: "failed" })).toBe(idle);
+  });
+
+  it("a lockout that has passed lets the pad take PINs again", () => {
+    const locked = answered(busy("turnOff"), {
+      kind: "lockedOut",
+      remainingMs: 1000,
+    }) as PinEntry;
+    expect(isLocked(locked)).toBe(true);
+    expect(isLocked(unlocked(locked))).toBe(false);
+    expect(unlocked(startPin("set", null)).notice).toBeNull();
+  });
+});
+
+describe("the words (Fire's)", () => {
+  it("says tries left, a lockout in seconds under a minute and minutes above", () => {
+    expect(noticeText({ kind: "wrong", triesLeft: 1 })).toBe(
+      "Wrong PIN. 1 try left.",
+    );
+    expect(noticeText({ kind: "wrong", triesLeft: 3 })).toBe(
+      "Wrong PIN. 3 tries left.",
+    );
+    expect(noticeText({ kind: "lockedOut", remainingMs: 30_000 })).toBe(
+      "Too many wrong PINs. Try again in 30 seconds.",
+    );
+    expect(noticeText({ kind: "lockedOut", remainingMs: 500 })).toBe(
+      "Too many wrong PINs. Try again in 1 second.",
+    );
+    expect(noticeText({ kind: "lockedOut", remainingMs: 60_000 })).toBe(
+      "Too many wrong PINs. Try again in 1 minute.",
+    );
+    expect(noticeText({ kind: "lockedOut", remainingMs: 61_000 })).toBe(
+      "Too many wrong PINs. Try again in 2 minutes.",
+    );
+    expect(noticeText({ kind: "mismatch" })).toBe(
+      "The PINs did not match. Try again.",
+    );
+    expect(noticeText({ kind: "failed" })).toBe(
+      "Could not check the PIN. Try again.",
+    );
+  });
+  it("a PIN is four digits", () => {
+    expect(PIN_LENGTH).toBe(4);
+  });
+});
+
+describe("a PIN never prints", () => {
+  it("a secret PIN prints and serialises as a word", () => {
+    const pin = new SecretPin("1234");
+    expect(String(pin)).toBe("PIN");
+    expect(`${pin}`).toBe("PIN");
+    expect(JSON.stringify({ pin })).toBe('{"pin":"PIN"}');
+    const step = type(startPin("turnOff", null), "1234");
+    expect(JSON.stringify(step.submit)).not.toContain("1234");
+    expect(JSON.stringify(step.submit)).toContain("PIN");
+  });
+});

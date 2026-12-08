@@ -54,6 +54,8 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SettingsSheet } from "./SettingsSheet";
+import { KidsPinPad } from "../kids/KidsPinPad";
+import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
@@ -142,6 +144,8 @@ export interface LiveScreenProps {
    */
   readonly family?: FamilyView;
   readonly onFamily?: (intent: FamilyIntent) => void;
+  /** The Family Mode PIN pad the sheet's keys open: drawn over the sheet while `request` is set. */
+  readonly pinPad?: PinPadHost;
   /**
    * Family Mode, the Fire's Kids Mode (#403): required, so every caller chooses. `null` is no lock. A state is asked about the channel
    * actually picked (`kidsAllowsChannel`, its own floor): a channel under its band's floor, above the cap, or any channel while `offAir`,
@@ -272,6 +276,7 @@ export function LiveScreen(props: LiveScreenProps) {
     run,
     family,
     onFamily,
+    pinPad,
     kidsLock,
     playback,
     onExit,
@@ -372,10 +377,12 @@ export function LiveScreen(props: LiveScreenProps) {
   // the other listeners of the same event) never answers it.
   const questionKeys = useRef<((eventType: string) => void) | null>(null);
   const settingsKeys = useRef<((eventType: string) => void) | null>(null);
-  const doorArmed = useRef({ question: true, sheet: true });
+  // The PIN pad's door for the remote's presses: set while the pad is up.
+  const padKeys = useRef<((eventType: string) => void) | null>(null);
+  const doorArmed = useRef({ question: true, sheet: true, pad: true });
   const overlayUp = useRef(false);
   const armTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const armDoor = useCallback((which: "question" | "sheet") => {
+  const armDoor = useCallback((which: "question" | "sheet" | "pad") => {
     doorArmed.current[which] = false;
     const timer = setTimeout(() => {
       armTimers.current.delete(timer);
@@ -1733,11 +1740,14 @@ export function LiveScreen(props: LiveScreenProps) {
     );
     // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
     // run can show which names the stick's remote and inputd-cli really deliver.
-    trace(
-      "tv:raw",
-      String(event.eventType).toLowerCase(),
-      event.eventKeyAction,
-    );
+    // Not while the PIN pad is up: the key's name is then a digit of the viewer's PIN, and no PIN ever reaches a trace.
+    if (padKeys.current === null) {
+      trace(
+        "tv:raw",
+        String(event.eventType).toLowerCase(),
+        event.eventKeyAction,
+      );
+    }
     // The sign-out question, else the Settings sheet, takes the presses while it is up (the guide is disabled under them, and handleKey
     // leaves the guide's keys alone). THIS is the one listener for them, and one door is chosen per event: which listener the platform calls
     // first can never send one press to both. A door that opened during this same event (its opening press) takes nothing until a later turn.
@@ -1745,6 +1755,8 @@ export function LiveScreen(props: LiveScreenProps) {
       if (event.eventKeyAction !== 1) {
         if (questionKeys.current !== null) {
           if (doorArmed.current.question) questionKeys.current(event.eventType);
+        } else if (padKeys.current !== null) {
+          if (doorArmed.current.pad) padKeys.current(event.eventType);
         } else if (settingsKeys.current !== null) {
           if (doorArmed.current.sheet) settingsKeys.current(event.eventType);
         }
@@ -2109,6 +2121,15 @@ export function LiveScreen(props: LiveScreenProps) {
   const [askSignOut, setAskSignOut] = useState(false);
   // The guide's Settings sheet (the menu's Settings; its Account row's Sign out asks the question above, over the sheet).
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The pad over the sheet: asked for by the sheet's keys, gone with the sheet.
+  const padRequest = pinPad?.request ?? null;
+  const closePad = pinPad?.onClose;
+  useEffect(() => {
+    if (padRequest !== null) armDoor("pad");
+  }, [padRequest, armDoor]);
+  useEffect(() => {
+    if (!settingsOpen && padRequest !== null) closePad?.();
+  }, [settingsOpen, padRequest, closePad]);
   overlayUp.current = askSignOut || settingsOpen;
   // A question or the sheet left up when the guide goes away is gone with it.
   useEffect(() => {
@@ -2312,7 +2333,16 @@ export function LiveScreen(props: LiveScreenProps) {
               family={family}
               onFamily={onFamily}
               keys={settingsKeys}
-              covered={askSignOut}
+              covered={askSignOut || padRequest !== null}
+            />
+          )}
+          {settingsOpen && pinPad !== undefined && padRequest !== null && (
+            <KidsPinPad
+              purpose={padRequest.purpose}
+              cap={padRequest.cap}
+              submit={pinPad.submit}
+              onClose={pinPad.onClose}
+              keys={padKeys}
             />
           )}
           {askSignOut && (
