@@ -115,7 +115,8 @@ describe("the debug trigger for the next day", () => {
     traced().splice(0);
     mount(at(20, 0), { disabled: true });
     key("info");
-    expect(traced()).toContainEqual(["guide:nextday", "ignored-disabled"]);
+    // Under an overlay it says nothing at all (the keys there may be a PIN's).
+    expect(traced().filter((c) => c[0] === "guide:nextday")).toEqual([]);
     traced().splice(0);
     mount(at(20, 0), { onNeedNextDay: undefined });
     key("info");
@@ -217,4 +218,15 @@ describe("the guide's ask for the next day across midnight (the day ends at 06:0
     key("info");
     expect(ask).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["info", "page_down", "num_5", "num_0", "up", "down", "select"])(
+    "leaves no trace and asks for nothing while disabled under an overlay (%s)",
+    (name) => {
+      const ask = mount(at(20, 0), { disabled: true });
+      traced().splice(0);
+      key(name);
+      expect(ask).not.toHaveBeenCalled();
+      expect(traced()).toEqual([]);
+    },
+  );
 });

@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React from "react";
+import { BackHandler } from "react-native";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
+import { KidsPinPad, type KidsPinPadProps } from "./KidsPinPad";
+import type { PadAnswer, PinSubmit } from "./pinPad";
+
+// The PIN pad as drawn: Fire's words, dots never digits, keys through the live screen's door, Back always cancels. Synthetic PINs.
+
+let back: () => boolean = () => false;
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
+    back = h as () => boolean;
+    return { remove: jest.fn() } as unknown as ReturnType<
+      typeof BackHandler.addEventListener
+    >;
+  });
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const keys: { current: ((eventType: string) => void) | null } = {
+  current: null,
+};
+const press = (name: string) =>
+  act(() => {
+    keys.current?.(name);
+  });
+const typeAll = (digits: string) => {
+  for (const d of digits) press(d);
+};
+const text = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
+
+function mount(
+  over: Partial<KidsPinPadProps> = {},
+  submit?: (r: PinSubmit) => Promise<PadAnswer>,
+) {
+  const onClose = jest.fn();
+  const asked: PinSubmit[] = [];
+  const answers: ((a: PadAnswer) => void)[] = [];
+  const submitFn =
+    submit ??
+    ((r: PinSubmit) => {
+      asked.push(r);
+      return new Promise<PadAnswer>((resolve) => answers.push(resolve));
+    });
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <KidsPinPad
+        purpose="turnOff"
+        cap={null}
+        submit={submitFn}
+        onClose={onClose}
+        keys={keys}
+        {...over}
+      />,
+    );
+  });
+  return { tree, onClose, asked, answers };
+}
+const answer = (answers: ((a: PadAnswer) => void)[], a: PadAnswer) =>
+  act(async () => {
+    answers[answers.length - 1](a);
+  });
+
+describe("the PIN pad", () => {
+  it("says the title and what it asks for, in Fire's words, with the hint row", () => {
+    const t = text(mount().tree);
+    expect(t).toContain("Turn off Family Mode");
+    expect(t).toContain("Enter your PIN");
+    expect(t).toContain("OK Type");
+    expect(t).toContain("Back Cancel");
+    const set = text(mount({ purpose: "set" }).tree);
+    expect(set).toContain("Set a PIN");
+    expect(set).toContain("Choose a 4-digit PIN");
+  });
+
+  it("a cap pad says which channels the cap reaches", () => {
+    const t = text(mount({ purpose: "cap", cap: "family" }).tree);
+    expect(t).toContain("Change the Family Mode cap");
+    expect(t).toContain("Channels 1 to 66: Tots and Kids.");
+  });
+
+  it("shows a dot for each digit typed, never the digit, and says how many in words", () => {
+    const { tree } = mount();
+    typeAll("12");
+    const dots = tree.root.find(
+      (n) => n.props["aria-label"] === "2 of 4 digits",
+    );
+    expect(dots).toBeDefined();
+    // The digits are only on the pad's keys (one each), never in a dot, a notice or the prompt.
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => n.children.join(""));
+    expect(texts.filter((t) => t === "1")).toHaveLength(1);
+    expect(texts.join("|")).not.toContain("12");
+  });
+
+  it("four digits ask the lock; the pad takes no more while it waits, and Back still cancels", async () => {
+    const { onClose, asked, answers } = mount();
+    typeAll("1234");
+    expect(asked).toHaveLength(1);
+    expect(asked[0].kind).toBe("turnOff");
+    typeAll("5");
+    expect(asked).toHaveLength(1);
+    expect(answers).toHaveLength(1);
+    let consumed = false;
+    act(() => {
+      consumed = back();
+    });
+    expect(consumed).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("an ok closes the pad", async () => {
+    const { onClose, answers } = mount();
+    typeAll("1234");
+    await answer(answers, { kind: "ok" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("wrong, locked out and failed keep the pad open with Fire's words and the digits cleared", async () => {
+    const { tree, onClose, answers } = mount();
+    typeAll("1234");
+    await answer(answers, { kind: "wrong", triesLeft: 2 });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(text(tree)).toContain("Wrong PIN. 2 tries left.");
+    expect(
+      tree.root.find((n) => n.props["aria-label"] === "0 of 4 digits"),
+    ).toBeDefined();
+    typeAll("1234");
+    await answer(answers, { kind: "failed" });
+    expect(text(tree)).toContain("Could not check the PIN. Try again.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a lockout takes no digits, says how long, and the pad takes PINs again when it has passed", async () => {
+    const { tree, asked, answers } = mount();
+    typeAll("1234");
+    await answer(answers, { kind: "lockedOut", remainingMs: 30_000 });
+    expect(text(tree)).toContain(
+      "Too many wrong PINs. Try again in 30 seconds.",
+    );
+    typeAll("1234");
+    expect(asked).toHaveLength(1);
+    act(() => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(text(tree)).not.toContain("Too many wrong PINs");
+    typeAll("1234");
+    expect(asked).toHaveLength(2);
+  });
+
+  it("an answer that comes after Back is dropped (the pad is gone)", async () => {
+    const { onClose, answers } = mount();
+    typeAll("1234");
+    act(() => {
+      back();
+    });
+    await answer(answers, { kind: "ok" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a first PIN is typed twice, a mismatch starts over, and the second entry asks the lock to set it", async () => {
+    const { tree, asked } = mount({ purpose: "set" });
+    typeAll("1357");
+    expect(text(tree)).toContain("Enter it again to confirm");
+    typeAll("1358");
+    expect(text(tree)).toContain("The PINs did not match. Try again.");
+    expect(text(tree)).toContain("Choose a 4-digit PIN");
+    typeAll("1357");
+    typeAll("1357");
+    expect(asked.map((a) => a.kind)).toEqual(["setFirst"]);
+  });
+
+  it("a first PIN that was saved but would not turn on: the pad says so, never asks for another PIN, and OK tries to turn it on", async () => {
+    const { tree, onClose, asked, answers } = mount({ purpose: "set" });
+    typeAll("1357");
+    typeAll("1357");
+    expect(asked.map((a) => a.kind)).toEqual(["setFirst"]);
+    await answer(answers, { kind: "savedNotOn" });
+    const t = text(tree);
+    expect(t).toContain("Your PIN is saved.");
+    expect(t).toContain(
+      "Could not turn on Family Mode. Press OK to try again.",
+    );
+    expect(t).toContain("OK Try again");
+    expect(t).not.toContain("Choose a 4-digit PIN");
+    typeAll("1234");
+    expect(asked).toHaveLength(1);
+    press("select");
+    expect(asked.map((a) => a.kind)).toEqual(["setFirst", "enableOnly"]);
+    await answer(answers, { kind: "ok" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("the D-pad moves the ring and OK types the key under it; Delete takes one back", () => {
+    const { tree, asked } = mount();
+    press("left");
+    press("select");
+    press("select");
+    press("down");
+    press("down");
+    press("select");
+    expect(asked).toHaveLength(0);
+    expect(
+      tree.root.find((n) => n.props["aria-label"] === "1 of 4 digits"),
+    ).toBeDefined();
+  });
+
+  it("number keys under the platform's other names and Backspace work", () => {
+    const { tree } = mount();
+    press("numpad7");
+    press("digit_9");
+    press("Backspace");
+    expect(
+      tree.root.find((n) => n.props["aria-label"] === "1 of 4 digits"),
+    ).toBeDefined();
+  });
+
+  it("leaves the door when it goes", () => {
+    const { tree } = mount();
+    expect(keys.current).not.toBeNull();
+    act(() => tree.unmount());
+    expect(keys.current).toBeNull();
+  });
+
+  it("keeps its content to the safe area of the viewer's screen fit", async () => {
+    for (const [stored, share] of FIT_CASES) {
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withFit(
+            <KidsPinPad
+              purpose="turnOff"
+              cap={null}
+              submit={() => Promise.resolve({ kind: "ok" })}
+              onClose={() => undefined}
+              keys={keys}
+            />,
+            stored,
+          ),
+        );
+      });
+      const panel = tree.root.find(
+        (n) =>
+          typeof n.type === "string" &&
+          n.props.style !== undefined &&
+          flatStyle(n.props.style).position === "absolute",
+      );
+      const style = flatStyle(panel.props.style);
+      const [side, edge] = marginsAt(share);
+      expect(style.paddingLeft).toBe(side);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      act(() => tree.unmount());
+    }
+  });
+});

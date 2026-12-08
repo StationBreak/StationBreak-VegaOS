@@ -54,6 +54,8 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SettingsSheet } from "./SettingsSheet";
+import { KidsPinPad } from "../kids/KidsPinPad";
+import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
@@ -142,6 +144,8 @@ export interface LiveScreenProps {
    */
   readonly family?: FamilyView;
   readonly onFamily?: (intent: FamilyIntent) => void;
+  /** The Family Mode PIN pad the sheet's keys open: drawn over the sheet while `request` is set. */
+  readonly pinPad?: PinPadHost;
   /**
    * Family Mode, the Fire's Kids Mode (#403): required, so every caller chooses. `null` is no lock. A state is asked about the channel
    * actually picked (`kidsAllowsChannel`, its own floor): a channel under its band's floor, above the cap, or any channel while `offAir`,
@@ -272,6 +276,7 @@ export function LiveScreen(props: LiveScreenProps) {
     run,
     family,
     onFamily,
+    pinPad,
     kidsLock,
     playback,
     onExit,
@@ -372,10 +377,16 @@ export function LiveScreen(props: LiveScreenProps) {
   // the other listeners of the same event) never answers it.
   const questionKeys = useRef<((eventType: string) => void) | null>(null);
   const settingsKeys = useRef<((eventType: string) => void) | null>(null);
-  const doorArmed = useRef({ question: true, sheet: true });
+  // The PIN pad's door for the remote's presses: set while the pad is up.
+  const padKeys = useRef<((eventType: string) => void) | null>(null);
+  // Key traces stay off from the pad's first key to the key-up after it closes.
+  const padTraceHold = useRef(false);
+  // Whether the key in hand is a PIN's (set for each event): everything that traces a key reads it, `handleKey`'s traces included.
+  const keyQuiet = useRef(false);
+  const doorArmed = useRef({ question: true, sheet: true, pad: true });
   const overlayUp = useRef(false);
   const armTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const armDoor = useCallback((which: "question" | "sheet") => {
+  const armDoor = useCallback((which: "question" | "sheet" | "pad") => {
     doorArmed.current[which] = false;
     const timer = setTimeout(() => {
       armTimers.current.delete(timer);
@@ -1726,18 +1737,29 @@ export function LiveScreen(props: LiveScreenProps) {
       debugBuild,
       props.oneWayPlayPause,
     );
-    trace(
-      "tv:key",
-      seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
-      event.eventKeyAction,
-    );
-    // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
-    // run can show which names the stick's remote and inputd-cli really deliver.
-    trace(
-      "tv:raw",
-      String(event.eventType).toLowerCase(),
-      event.eventKeyAction,
-    );
+    // Not while the PIN pad is up, nor until the next key-up after it closes: the key names (the D-pad's, the digits, how many "other" presses) are
+    // then a PIN, and no PIN ever reaches a trace, however it was typed. The key-up after the last digit is held too (the pad may close at once).
+    const padUp = padKeys.current !== null;
+    if (padUp) padTraceHold.current = true;
+    const quiet = padUp || padTraceHold.current;
+    keyQuiet.current = quiet;
+    if (!padUp && padTraceHold.current && event.eventKeyAction === 1) {
+      padTraceHold.current = false;
+    }
+    if (!quiet) {
+      trace(
+        "tv:key",
+        seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
+        event.eventKeyAction,
+      );
+      // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
+      // run can show which names the stick's remote and inputd-cli really deliver.
+      trace(
+        "tv:raw",
+        String(event.eventType).toLowerCase(),
+        event.eventKeyAction,
+      );
+    }
     // The sign-out question, else the Settings sheet, takes the presses while it is up (the guide is disabled under them, and handleKey
     // leaves the guide's keys alone). THIS is the one listener for them, and one door is chosen per event: which listener the platform calls
     // first can never send one press to both. A door that opened during this same event (its opening press) takes nothing until a later turn.
@@ -1745,6 +1767,8 @@ export function LiveScreen(props: LiveScreenProps) {
       if (event.eventKeyAction !== 1) {
         if (questionKeys.current !== null) {
           if (doorArmed.current.question) questionKeys.current(event.eventType);
+        } else if (padKeys.current !== null) {
+          if (doorArmed.current.pad) padKeys.current(event.eventType);
         } else if (settingsKeys.current !== null) {
           if (doorArmed.current.sheet) settingsKeys.current(event.eventType);
         }
@@ -1859,7 +1883,9 @@ export function LiveScreen(props: LiveScreenProps) {
         keyDown.current = null;
       }
       // Debug builds only: a flip key the open guide took.
-      if (key === "flipUp" || key === "flipDown") trace("flip:guide");
+      if (!keyQuiet.current && (key === "flipUp" || key === "flipDown")) {
+        trace("flip:guide");
+      }
       return;
     }
     // A digit key (a Vega addition): a press types it; a press of a key that is down, soon after its last press, is the remote repeating it
@@ -1895,10 +1921,11 @@ export function LiveScreen(props: LiveScreenProps) {
       key === "pause"
     ) {
       // Debug builds only: each transport key's press and release, so a missing release shows (#125).
-      trace(
-        event.eventKeyAction === 1 ? "key:up" : "key:down",
-        key.toLowerCase(),
-      );
+      if (!keyQuiet.current)
+        trace(
+          event.eventKeyAction === 1 ? "key:up" : "key:down",
+          key.toLowerCase(),
+        );
     }
     if (event.eventKeyAction === 1) {
       // The release of a step key settles its steps, and the release of a flip key tunes the channel it reached; every other
@@ -1910,10 +1937,11 @@ export function LiveScreen(props: LiveScreenProps) {
       if (key === "flipUp" || key === "flipDown") {
         // Debug builds only: whether the flip key's release reaches the screen (the held flip tunes by it), and what the hold
         // was: key-down events, steps taken, and releases of other keys in between (whole numbers).
-        trace("key:up", key.toLowerCase());
-        trace("key:hold", "downs", hold.current.downs);
-        trace("key:hold", "steps", hold.current.steps);
-        trace("key:hold", "others", hold.current.otherReleases);
+        if (!keyQuiet.current) trace("key:up", key.toLowerCase());
+        if (!keyQuiet.current) trace("key:hold", "downs", hold.current.downs);
+        if (!keyQuiet.current) trace("key:hold", "steps", hold.current.steps);
+        if (!keyQuiet.current)
+          trace("key:hold", "others", hold.current.otherReleases);
         settler.current?.release(now);
       }
       if (
@@ -1965,7 +1993,7 @@ export function LiveScreen(props: LiveScreenProps) {
             earlyFlips.current.length < MAX_HELD_FLIPS;
           if (keep) earlyFlips.current.push(key === "flipUp" ? "up" : "down");
           // Debug builds only: a flip with no channel tuned yet, kept for it or not.
-          trace("flip:press", keep ? "held" : "notuned");
+          if (!keyQuiet.current) trace("flip:press", keep ? "held" : "notuned");
           return;
         }
         keyAt.current = now;
@@ -1991,11 +2019,12 @@ export function LiveScreen(props: LiveScreenProps) {
           now,
         );
         // Debug builds only: what a flip press did, and the channel it shows (the app's own number).
-        trace(
-          "flip:press",
-          shown === null || shown === undefined ? "none" : "shown",
-          shown ?? undefined,
-        );
+        if (!keyQuiet.current)
+          trace(
+            "flip:press",
+            shown === null || shown === undefined ? "none" : "shown",
+            shown ?? undefined,
+          );
         if (shown !== null && shown !== undefined) {
           const air = onAirAt(current, shown, now);
           if (air !== null) showBanner(air);
@@ -2003,11 +2032,12 @@ export function LiveScreen(props: LiveScreenProps) {
       } else if (key === "recall" && tuned !== null) {
         const wanted = recallTarget(history.current, refreshDays(now));
         // Debug builds only: whether Menu had a channel to go back to (the app's own number).
-        trace(
-          "recall:press",
-          wanted === null ? "none" : "tune",
-          wanted ?? undefined,
-        );
+        if (!keyQuiet.current)
+          trace(
+            "recall:press",
+            wanted === null ? "none" : "tune",
+            wanted ?? undefined,
+          );
         if (wanted !== null) {
           // The newest intent: a flip still settling is dropped, and the channel is tuned now, with no settle.
           settler.current?.cancel();
@@ -2109,6 +2139,15 @@ export function LiveScreen(props: LiveScreenProps) {
   const [askSignOut, setAskSignOut] = useState(false);
   // The guide's Settings sheet (the menu's Settings; its Account row's Sign out asks the question above, over the sheet).
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The pad over the sheet: asked for by the sheet's keys, gone with the sheet.
+  const padRequest = pinPad?.request ?? null;
+  const closePad = pinPad?.onClose;
+  useEffect(() => {
+    if (padRequest !== null) armDoor("pad");
+  }, [padRequest, armDoor]);
+  useEffect(() => {
+    if (!settingsOpen && padRequest !== null) closePad?.();
+  }, [settingsOpen, padRequest, closePad]);
   overlayUp.current = askSignOut || settingsOpen;
   // A question or the sheet left up when the guide goes away is gone with it.
   useEffect(() => {
@@ -2312,7 +2351,16 @@ export function LiveScreen(props: LiveScreenProps) {
               family={family}
               onFamily={onFamily}
               keys={settingsKeys}
-              covered={askSignOut}
+              covered={askSignOut || padRequest !== null}
+            />
+          )}
+          {settingsOpen && pinPad !== undefined && padRequest !== null && (
+            <KidsPinPad
+              purpose={padRequest.purpose}
+              cap={padRequest.cap}
+              submit={pinPad.submit}
+              onClose={pinPad.onClose}
+              keys={padKeys}
             />
           )}
           {askSignOut && (

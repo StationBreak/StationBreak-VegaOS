@@ -197,7 +197,6 @@ const REVIEWED: Record<string, string> = {
     "fixed words (a step label) and a whole number of ms",
   '"guide:nextday", "start"': "fixed words",
   '"guide:nextday", "forced"': "fixed words",
-  '"guide:nextday", "ignored-disabled"': "fixed words",
   '"guide:nextday", "ignored-asked"': "fixed words",
   '"guide:nextday", "ignored-unwired"': "fixed words",
   '"guide:dayend", undefined, Math.round((dayEndMs - nowMs) / 60000)':

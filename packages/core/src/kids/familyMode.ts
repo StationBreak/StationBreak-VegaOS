@@ -16,3 +16,11 @@ export const FAMILY_CAP_WORDS: Readonly<Record<KidsCap, string>> =
 
 /** The caps, narrowest first, as the cap row shows them. */
 export const FAMILY_CAPS: readonly KidsCap[] = KIDS_CAPS;
+
+/** Which channels each cap reaches, as the PIN pad's cap line says it (Fire `guide_kids_cap_*_channels`; the caps are cumulative). */
+export const FAMILY_CAP_CHANNELS: Readonly<Record<KidsCap, string>> =
+  Object.freeze({
+    kids: "Channels 1 to 33.",
+    family: "Channels 1 to 66: Tots and Kids.",
+    teen: "Channels 1 to 99: Tots, Kids and Teens.",
+  });

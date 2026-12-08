@@ -48,6 +48,12 @@ export type PinCheck =
   | { readonly kind: "noPin" }
   | { readonly kind: "unavailable" };
 export type PinChange = PinCheck | { readonly kind: "invalid" };
+/**
+ * What `setCap` came to: a `PinCheck`, or `needsPin`: the lock is on (or unreadable, which is on) and no PIN was given. That is the screen asking
+ * for a cap with the mode off when the mode has since turned on (a key pressed while an enable was still queued): it is NOT a wrong PIN, nothing
+ * is hashed, counted or written, and the screen asks for the PIN.
+ */
+export type CapResult = PinCheck | { readonly kind: "needsPin" };
 export type PinSetup =
   | { readonly kind: "ok" }
   | { readonly kind: "invalid" }
@@ -105,8 +111,8 @@ export interface KidsLock {
   disable(pin: string): Promise<PinCheck>;
   /** Checks `pin` (for a screen gated by the PIN), counting a wrong one. */
   verify(pin: string): Promise<PinCheck>;
-  /** Stores `cap`. While the lock is on this needs the right `pin` (null then counts as a wrong PIN); while it is off `pin` is not looked at. */
-  setCap(cap: KidsCap, pin: string | null): Promise<PinCheck>;
+  /** Stores `cap`. While the lock is on this needs the right `pin` (null is `needsPin`: not counted); while it is off `pin` is not looked at. */
+  setCap(cap: KidsCap, pin: string | null): Promise<CapResult>;
 }
 
 const SESSION = /^[0-9a-f]{32}$/;
@@ -216,8 +222,8 @@ export class PinKidsLock implements KidsLock {
     return this.turn(() => this.check(pin));
   }
 
-  setCap(cap: KidsCap, pin: string | null): Promise<PinCheck> {
-    return this.turn<PinCheck>(async () => {
+  setCap(cap: KidsCap, pin: string | null): Promise<CapResult> {
+    return this.turn<CapResult>(async () => {
       // A cap that is none of the three changes nothing.
       if (!(KIDS_CAPS as readonly string[]).includes(cap))
         return { kind: "unavailable" };
@@ -232,8 +238,10 @@ export class PinKidsLock implements KidsLock {
           return { kind: "ok" };
         });
       }
-      // No PIN while the lock is on is a wrong one: the screen asked for none, and it counts.
-      return this.whenRight(pin ?? "", change);
+      // No PIN while the lock is on (or cannot be read, which is on) is not a wrong one: the screen asked before the mode turned on. Nothing is
+      // hashed, counted or written; the screen asks for the PIN.
+      if (pin === null) return { kind: "needsPin" };
+      return this.whenRight(pin, change);
     });
   }
 

@@ -37,6 +37,8 @@ import {
 } from "@stationbreak/core/src/engine/lineup/lineup";
 import { Src, rules } from "@stationbreak/core/src/testing/snapshots";
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
+import type { PinPadHost } from "../kids/useFamilyMode";
+import type { PadAnswer } from "../kids/pinPad";
 import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -1067,6 +1069,168 @@ describe("LiveScreen", () => {
         rerender({ ...teen, cap: "family" }, run);
         expect(idsOf(mockGuideProps?.nextDays)).toEqual(["custom:k41"]);
         expect(daysAt.mock.calls.length).toBe(built);
+      });
+
+      describe("the Family Mode PIN pad over the sheet", () => {
+        const host = (over: Partial<PinPadHost> = {}): PinPadHost => ({
+          request: { purpose: "turnOff", cap: null },
+          submit: jest.fn(() => new Promise<PadAnswer>(() => undefined)),
+          onClose: jest.fn(),
+          ...over,
+        });
+        const withPad = async (pinPad: PinPadHost) => {
+          const { source, pending } = fakePlayback();
+          mount(source, {
+            run: KRUN,
+            startChannel: 41,
+            kidsLock: { enabled: false, cap: "teen", pinSet: true },
+            pinPad,
+          });
+          await act(async () => pending[0].answer(TARGET));
+          openGuideNow();
+          act(() => {
+            mockGuideProps?.onMenu("settings");
+          });
+          // The doors open a turn after the thing they belong to.
+          act(() => {
+            jest.advanceTimersByTime(1);
+          });
+          mockSheetKeys.length = 0;
+        };
+        const raw = (eventType: string) => {
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+        };
+
+        it("takes the remote's keys instead of the sheet: the digits reach the pad, and the pad asks the lock after four", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          for (const d of "1234") raw(d);
+          expect(pinPad.submit).toHaveBeenCalledTimes(1);
+          expect((pinPad.submit as jest.Mock).mock.calls[0][0].kind).toBe(
+            "turnOff",
+          );
+          expect(mockSheetKeys).toEqual([]);
+        });
+
+        it("covers the sheet (its keys and Back are the pad's), and Back cancels the pad", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          expect(mockSheetProps?.covered).toBe(true);
+          act(() => {
+            pressBack();
+          });
+          expect(pinPad.onClose).toHaveBeenCalled();
+        });
+
+        it("a PIN's digits (and every spelling of a number key) leave no trace at all while the pad is up", async () => {
+          await withPad(host());
+          (trace as jest.Mock).mock.calls.length = 0;
+          for (const d of "1357") raw(d);
+          for (const name of [
+            "num_5",
+            "numpad7",
+            "digit_9",
+            "info",
+            "page_down",
+          ]) {
+            raw(name);
+          }
+          expect((trace as jest.Mock).mock.calls).toEqual([]);
+        });
+
+        it("a PIN typed with the D-pad (up, down, OK on a pad that starts on 5) leaves no key trace at all while the pad is up", async () => {
+          await withPad(host());
+          (trace as jest.Mock).mock.calls.length = 0;
+          for (const k of [
+            "left",
+            "select",
+            "down",
+            "select",
+            "right",
+            "up",
+            "select",
+          ]) {
+            raw(k);
+          }
+          // NO trace at all, whatever its name: a key-derived line (the flip key the open guide took, a count of presses) narrows a PIN too.
+          expect((trace as jest.Mock).mock.calls).toEqual([]);
+        });
+
+        it("the key-up after the pad closes is not traced either, and tracing comes back after it", async () => {
+          let request: PinPadHost["request"] = {
+            purpose: "turnOff",
+            cap: null,
+          };
+          const pinPad = host({
+            get request() {
+              return request;
+            },
+          } as never);
+          const { source, pending } = fakePlayback();
+          mount(source, {
+            run: KRUN,
+            startChannel: 41,
+            kidsLock: { enabled: false, cap: "teen", pinSet: true },
+            pinPad,
+          });
+          await act(async () => pending[0].answer(TARGET));
+          openGuideNow();
+          act(() => {
+            mockGuideProps?.onMenu("settings");
+          });
+          act(() => {
+            jest.advanceTimersByTime(1);
+          });
+          // The last key goes down with the pad up; the pad then closes (an ok answer); its key-up arrives with the pad gone.
+          for (const d of "123") raw(d);
+          act(() => mockKeyHandler?.({ eventType: "4", eventKeyAction: 0 }));
+          request = null;
+          act(() => {
+            mounted?.update(
+              <LiveScreen
+                run={KRUN}
+                playback={mockPlayback ?? source}
+                onExit={jest.fn()}
+                kidsLock={{ enabled: false, cap: "teen", pinSet: true }}
+                pinPad={{ ...pinPad, request: null }}
+              />,
+            );
+          });
+          (trace as jest.Mock).mock.calls.length = 0;
+          act(() => mockKeyHandler?.({ eventType: "4", eventKeyAction: 1 }));
+          expect((trace as jest.Mock).mock.calls).toEqual([]);
+          // The next key is traced again.
+          act(() => mockKeyHandler?.({ eventType: "info", eventKeyAction: 0 }));
+          expect(
+            (trace as jest.Mock).mock.calls.some((c) => c[0] === "tv:raw"),
+          ).toBe(true);
+        });
+
+        it("the pad goes with the sheet", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          act(() => {
+            mockSheetProps?.onClose();
+          });
+          expect(pinPad.onClose).toHaveBeenCalled();
+        });
+
+        it("with no request there is no pad: the sheet has the keys", async () => {
+          await withPad(host({ request: null }));
+          expect(mockSheetProps?.covered).toBe(false);
+          raw("down");
+          expect(mockSheetKeys).toContain("down");
+        });
+
+        it("digits typed on the pad never tune a channel", async () => {
+          const { pending } = (async () => ({ pending: [] }))() as never;
+          void pending;
+          const pinPad = host();
+          await withPad(pinPad);
+          for (const d of "4140") raw(d);
+          expect(shown()).not.toContain("No such channel");
+        });
       });
 
       it("a lock that is off lets those rows work", async () => {

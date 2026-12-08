@@ -25,6 +25,7 @@ import { kidsLockActive } from "@stationbreak/core/src/kids/kidsAccess";
 import { createKidsLock } from "./kids/kidsLockPlatform";
 import { LOCKED_NOTE } from "./live/settingsSheet";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
+import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
 import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
@@ -163,6 +164,8 @@ const LiveRoute = (props: {
   onDebugResults?: () => void;
   /** Family Mode's lock for the live screen: always a state (`kidsLockStateOf`), `null` is no lock and is never passed. */
   kidsLock: KidsLockState;
+  /** Family Mode's rows and PIN pad for the Settings sheet: the view is always present once there is a lock (never `undefined`). */
+  familyMode: FamilyMode;
 }) => {
   const { run, media, holder, onSessionExpired } = props;
   const playback = useMemo(
@@ -191,6 +194,9 @@ const LiveRoute = (props: {
       run={run}
       // The lock as the stored one reads (`kidsLockStateOf`): while it has not been read, or cannot be, the narrowest lock. Never `null`.
       kidsLock={props.kidsLock}
+      family={props.familyMode.family}
+      onFamily={props.familyMode.onFamily}
+      pinPad={props.familyMode.pinPad}
       playback={playback}
       reporter={reporter}
       testStream={run.source === "synthetic" && DEBUG_BUILD}
@@ -390,6 +396,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const noticeId = useRef(0);
   // A line over live TV: a library change that could not be built (the lineup that was playing is back). Cleared after a few seconds.
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  // Family Mode's Settings rows and PIN pad over the same lock.
+  const familyMode = useFamilyMode(
+    kidsLockStore,
+    kidsLockStatus,
+    setLiveNotice,
+  );
   useEffect(() => {
     if (liveNotice === null) return;
     const id = setTimeout(() => setLiveNotice(null), 8000);
@@ -999,6 +1011,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             leave(run.source);
           }}
           kidsLock={kidsLockState}
+          familyMode={familyMode}
           onDebugResults={
             DEBUG_BUILD
               ? () => setScreen({ kind: "channels", run, view: "results" })
