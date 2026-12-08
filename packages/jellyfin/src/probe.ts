@@ -223,7 +223,7 @@ function probeAddress(
  * exposes codes everything else stays final, as in the reference: every failure the transport can name (a certificate problem, a failed
  * handshake, a timeout, a DNS failure), a code this port does not recognise ("other": a reset, a revoked certificate), mixed codes, a failure
  * after the server answered, and any status the server answered. That list does NOT hold on the stick, where none of those carries a code and
- * all but an abort (named `AbortError`) and an answered status fall back.
+ * all but an abort (named `AbortError`), an answered status and a failure after the server answered fall back.
  *
  * The cost of the widening, written plainly: on the stick an active attacker, or a bad certificate, that makes the https attempt fail with the
  * generic failure now reaches the http probe and then the cleartext prompt, where before no stick failure could. The guards that remain: the

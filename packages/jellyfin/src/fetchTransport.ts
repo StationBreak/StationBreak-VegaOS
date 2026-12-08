@@ -59,7 +59,7 @@ type CodeSearch =
  * The code a thrown value carries: on itself, on its `cause` or that cause's `cause`, or on the errors of an `errors` list (own or the cause's; a
  * connection refused for several addresses arrives as an `AggregateError`). Nothing but a string `code` is read. A list whose codes differ, or
  * some of whose errors carry none, is "mixed", so a mix of "refused" and "timed out" can't read as a plain refusal. "none" means the value has
- * no code, no `errors` and no `cause` carrying anything (the stick's one generic failure); any other shape is "mixed" (final).
+ * no code, no `errors` and no `cause` at all (the stick's one generic failure: a TypeError with none); any other shape is "mixed" (final).
  */
 function codeOf(error: unknown): CodeSearch {
   const cause = propertyOf(error, "cause");
@@ -84,9 +84,9 @@ function codeOf(error: unknown): CodeSearch {
     }
   }
   if (common !== null) return { kind: "code", code: common };
-  // An empty list, or a cause chain that goes deeper without a code: something was reported, so it is not the bare generic failure.
-  const hasCauseDeeper = deeper !== undefined && deeper !== null;
-  return listed || hasCauseDeeper ? { kind: "mixed" } : { kind: "none" };
+  // An empty list or any cause at all (an Error, a string, a nested chain): something was reported, so it is not the bare generic failure.
+  const hasCause = cause !== undefined && cause !== null;
+  return listed || hasCause ? { kind: "mixed" } : { kind: "none" };
 }
 
 /**
@@ -95,6 +95,15 @@ function codeOf(error: unknown): CodeSearch {
  * are "other": final.
  */
 function whyOf(error: unknown): TransportFailure {
+  // A throwing accessor or proxy on the thrown value must not escape the catch (the contract is a RawResponse): fail closed, no fallback.
+  try {
+    return classify(error);
+  } catch {
+    return "other";
+  }
+}
+
+function classify(error: unknown): TransportFailure {
   if (stringProperty(error, "name") === "AbortError") return "timeout";
   const found = codeOf(error);
   if (found.kind === "none") return "unnamed";
@@ -409,12 +418,13 @@ export function createFetchTransport(
           options.allowBytesWithoutContentLength === true,
         );
       } catch (error) {
-        // A body that fails after the server answered (a cut stream, a read error) carries no code on the stick: it must not read as
-        // "unnamed", or a bare address would try http although TLS succeeded. An abort stays a timeout.
+        // A body that fails after the server answered (a cut stream, a read error) must not read as "unnamed" or as refused / unreachable /
+        // not-tls, or a bare address would try http although the https server answered. An abort stays a timeout.
         const why = whyOf(error);
         return {
           kind: "failure",
-          why: answered && why === "unnamed" ? "other" : why,
+          // Whatever it carries, a throw after the answer is never a "could not connect" kind that lets a bare address try http.
+          why: answered ? (why === "timeout" ? "timeout" : "other") : why,
         };
       } finally {
         clearTimeout(timer);

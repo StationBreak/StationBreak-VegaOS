@@ -312,7 +312,7 @@ describe("the cookie jar on sign-out (#52)", () => {
       { cookieJar: jar },
     );
     const pending = service.signIn({ ...good, address: "media.example:8096" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(jar.clear).toHaveBeenCalledTimes(1);
     expect(fake.requests).toHaveLength(0);
     release();
@@ -359,10 +359,10 @@ describe("the cookie jar on sign-out (#52)", () => {
     const run = service.quickConnect({ address: "media.example:8096" }, () => {
       // views are not the point here
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(fake.requests).toHaveLength(0);
     release();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(fake.requests.length).toBeGreaterThan(0);
     run.cancel();
   });
@@ -419,7 +419,7 @@ describe("the cookie jar on sign-out (#52)", () => {
     });
     await service.signIn(good);
     const out = service.signOut();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(events).toEqual(["revoke:start"]);
     finishRevoke();
     await out;
