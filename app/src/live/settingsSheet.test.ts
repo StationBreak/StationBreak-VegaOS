@@ -162,6 +162,12 @@ describe("the Family Mode rows", () => {
     expect(familySelect("familyMode", view({ known: false }))).toBeNull();
   });
 
+  it("OK on Change PIN asks only where the row is offered: a PIN set and the mode off", () => {
+    expect(familySelect("changePin", view({ enabled: true }))).toBeNull();
+    expect(familySelect("changePin", view({ pinSet: false }))).toBeNull();
+    expect(familySelect("changePin", view({ known: false }))).toBeNull();
+  });
+
   it("OK on the cap goes round (Tots, Kids, Teens, Tots); with Family Mode on it goes through the PIN", () => {
     expect(familySelect("familyCap", view({ cap: "teen" }))).toEqual({
       kind: "cap",

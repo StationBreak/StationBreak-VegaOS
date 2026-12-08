@@ -219,7 +219,12 @@ export function familySelect(
 ): FamilyIntent | null {
   if (!family.known) return null;
   if (row === "familyMode") return modeStep(family);
-  if (row === "changePin") return { kind: "pin", purpose: "change" };
+  // Change PIN is only on the sheet with a PIN set and the mode off (`groupsFor`); a key for it with the sheet changed under it asks nothing.
+  if (row === "changePin") {
+    return family.pinSet && !family.enabled
+      ? { kind: "pin", purpose: "change" }
+      : null;
+  }
   if (row === "familyCap") {
     const next =
       FAMILY_CAPS[(FAMILY_CAPS.indexOf(family.cap) + 1) % FAMILY_CAPS.length];

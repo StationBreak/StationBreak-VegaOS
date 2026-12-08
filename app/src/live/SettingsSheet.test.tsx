@@ -465,4 +465,123 @@ describe("SettingsSheet: Family Mode", () => {
     press("select");
     expect(onRow).toHaveBeenCalledWith("libraries");
   });
+
+  // The sheet as the app changes its view while it is open: the same sheet, new props.
+  const remount = (
+    tree: ReactTestRenderer,
+    over: Partial<React.ComponentProps<typeof SettingsSheet>>,
+    handlers: { onClose: jest.Mock; onRow: jest.Mock },
+  ) =>
+    act(() => {
+      tree.update(
+        <SettingsSheet
+          onClose={handlers.onClose}
+          onRow={handlers.onRow}
+          keys={keys}
+          libraries
+          {...over}
+        />,
+      );
+    });
+
+  it("with focus on Change PIN, Family Mode turning on takes the row away: OK asks nothing (never the PIN pad), and the focus moves to the cap", () => {
+    const onFamily = jest.fn();
+    const { tree, onClose, onRow } = mount({ family: fam(), onFamily });
+    down(5);
+    remount(
+      tree,
+      { family: fam({ enabled: true }), onFamily },
+      { onClose, onRow },
+    );
+    expect(text(tree)).not.toContain("Change PIN");
+    press("select");
+    expect(onFamily).not.toHaveBeenCalledWith({
+      kind: "pin",
+      purpose: "change",
+    });
+    expect(onRow).not.toHaveBeenCalled();
+    // The focus is on the cap now: Right steps it through the PIN (the mode is on), and Up and Down move from there.
+    press("right");
+    expect(onFamily).toHaveBeenLastCalledWith({
+      kind: "capWithPin",
+      cap: "family",
+    });
+    press("up");
+    press("select");
+    expect(onFamily).toHaveBeenLastCalledWith({
+      kind: "pin",
+      purpose: "turnOff",
+    });
+  });
+
+  it("OK on the cap with the mode on goes through the PIN, from the sheet", () => {
+    const onFamily = jest.fn();
+    mount({ family: fam({ enabled: true }), onFamily });
+    down(4);
+    press("select");
+    expect(onFamily).toHaveBeenCalledWith({
+      kind: "capWithPin",
+      cap: "family",
+    });
+  });
+
+  it("with the view not read (known false) nothing is asked and the rows that could sidestep stay off", () => {
+    const onFamily = jest.fn();
+    const { onRow, tree } = mount({ family: fam({ known: false }), onFamily });
+    expect(text(tree).split("Turn off Family Mode first")).toHaveLength(4);
+    down(3);
+    press("select");
+    press("right");
+    press("left");
+    down(1);
+    press("select");
+    press("right");
+    expect(onFamily).not.toHaveBeenCalled();
+    down(1);
+    press("select");
+    down(1);
+    press("select");
+    expect(onRow).not.toHaveBeenCalled();
+  });
+
+  it("a Family Mode row's OK never reaches onRow when the view goes while the sheet is open", () => {
+    const onFamily = jest.fn();
+    const { tree, onClose, onRow } = mount({ family: fam(), onFamily });
+    down(3);
+    remount(tree, { family: undefined, onFamily }, { onClose, onRow });
+    press("select");
+    expect(onRow).not.toHaveBeenCalledWith("familyMode");
+    expect(onRow).not.toHaveBeenCalledWith("familyCap");
+    expect(onRow).not.toHaveBeenCalledWith("changePin");
+    expect(onFamily).not.toHaveBeenCalled();
+  });
+
+  it("takes no key while something is over it", () => {
+    const onFamily = jest.fn();
+    const { onRow, onClose } = mount({
+      family: fam(),
+      onFamily,
+      covered: true,
+    });
+    down(3);
+    press("select");
+    press("right");
+    press("up");
+    expect(onFamily).not.toHaveBeenCalled();
+    expect(onRow).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("Left and Right do nothing on the rows Family Mode has switched off", () => {
+    const onFamily = jest.fn();
+    mount({ family: fam({ enabled: true }), onFamily });
+    // Libraries, Update library and Sign out.
+    down(5);
+    for (let i = 0; i < 3; i++) {
+      press("left");
+      press("right");
+      down(1);
+    }
+    expect(onFamily).not.toHaveBeenCalled();
+  });
 });
