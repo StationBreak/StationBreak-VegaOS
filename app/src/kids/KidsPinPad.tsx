@@ -112,12 +112,16 @@ export function KidsPinPad({
   pressRef.current = (eventType: string) => {
     const key = KEYS[eventType];
     if (key !== undefined) {
-      setJustTyped(
-        key === "select" &&
-          now.current.focus !== "delete" &&
-          now.current.stage !== "turnOn",
-      );
-      apply(padKey(now.current, key));
+      const step = padKey(now.current, key);
+      if (key === "select") {
+        setJustTyped(
+          now.current.focus !== "delete" && now.current.stage !== "turnOn",
+        );
+      } else if (step.entry?.focus !== now.current.focus) {
+        // A move that really moved the focus: the key under it is read again. At an edge nothing moved, and the flag stays.
+        setJustTyped(false);
+      }
+      apply(step);
       return;
     }
     const digit = digitOf(eventType);
@@ -125,7 +129,7 @@ export function KidsPinPad({
       setJustTyped(true);
       apply(typeDigit(now.current, digit));
     } else if (/^(delete|backspace|del)$/i.test(eventType)) {
-      setJustTyped(false);
+      // The remote's Delete key leaves the focus where it was (on the digit just typed, with the D-pad), so it leaves the flag alone too.
       apply(deleteDigit(now.current));
     }
   };
@@ -176,13 +180,10 @@ export function KidsPinPad({
       </Text>
       {capLine !== null && <Text style={styles.cap}>{capLine}</Text>}
       {/* The prompt and the dots are said once, by the root's description above (what is asked while no digit is typed, and how many digits). */}
-      <Text
-        style={styles.prompt}
-        importantForAccessibility="no-hide-descendants"
-      >
+      <Text style={styles.prompt} aria-hidden={true}>
         {PIN_PROMPTS[entry.stage]}
       </Text>
-      <View style={styles.dots} importantForAccessibility="no-hide-descendants">
+      <View style={styles.dots} aria-hidden={true}>
         {Array.from({ length: PIN_LENGTH }, (_, i) => (
           <View
             key={i}

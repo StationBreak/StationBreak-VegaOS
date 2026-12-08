@@ -404,3 +404,41 @@ describe("what a screen reader hears (Fire's GuideKidsPin: one live region on th
     );
   });
 });
+
+describe("turning on alone fails again", () => {
+  const waiting = () =>
+    answered(
+      {
+        ...startPin("set", null),
+        stage: "confirm",
+        candidate: "1357",
+        digits: "1357",
+        busy: true,
+      } as PinEntry,
+      { kind: "savedNotOn" },
+    ) as PinEntry;
+
+  it("stays on the turn-on step with its own notice, whatever word the failure came in, never 'could not check the PIN'", () => {
+    for (const answer of [
+      { kind: "savedNotOn" },
+      { kind: "failed" },
+      { kind: "wrong", triesLeft: 2 },
+    ] as const) {
+      const retry = padKey(waiting(), "select").entry as PinEntry;
+      const after = answered(retry, answer) as PinEntry;
+      expect(after).toMatchObject({
+        stage: "turnOn",
+        busy: false,
+        notice: { kind: "savedNotOn" },
+      });
+      expect(spokenOf(after, null)).toBe(
+        "Could not turn on Family Mode. Press OK to try again. Your PIN is saved.",
+      );
+    }
+  });
+
+  it("an ok closes the pad", () => {
+    const retry = padKey(waiting(), "select").entry as PinEntry;
+    expect(answered(retry, { kind: "ok" })).toBeNull();
+  });
+});

@@ -208,9 +208,7 @@ describe("the PIN pad", () => {
     );
     expect(root.props["aria-label"]).toBe("Enter your PIN. 5. 0 of 4 digits");
     const hidden = tree.root.findAll(
-      (n) =>
-        typeof n.type === "string" &&
-        n.props.importantForAccessibility === "no-hide-descendants",
+      (n) => typeof n.type === "string" && n.props["aria-hidden"] === true,
     );
     expect(hidden).toHaveLength(2);
     press("left");
@@ -250,6 +248,30 @@ describe("the PIN pad", () => {
     expect(spoken(tree)).toBe("Delete. 2 of 4 digits");
     press("select");
     expect(spoken(tree)).toBe("Delete. 1 of 4 digits");
+  });
+
+  it("a D-pad press that does not move the focus (an edge) leaves the key out: OK on 5, then Up, is still only the count", () => {
+    const { tree } = mount();
+    press("select");
+    expect(spoken(tree)).toBe("1 of 4 digits");
+    // 5 is on the top row: Up goes nowhere.
+    press("up");
+    expect(spoken(tree)).toBe("1 of 4 digits");
+    // The same at the other edges: Right on 5 (the end of its row).
+    press("right");
+    expect(spoken(tree)).toBe("1 of 4 digits");
+    // A press that moves reads the key again.
+    press("left");
+    expect(spoken(tree)).toBe("4. 1 of 4 digits");
+  });
+
+  it("the remote's own Delete key leaves the focus where it was, so it leaves the key out too: OK on 4, then Delete", () => {
+    const { tree } = mount();
+    press("left");
+    press("select");
+    expect(spoken(tree)).toBe("1 of 4 digits");
+    press("Backspace");
+    expect(spoken(tree)).toBe("Enter your PIN. 0 of 4 digits");
   });
 
   it("the answer to the last digit (a wrong PIN) is said first, with no key and no digit", async () => {
