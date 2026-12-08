@@ -6,6 +6,11 @@
 // RECORDED AS ABSENT here, so that a future one fails this test until it gets its own lock check (and its own line in the design note).
 // The app's own entry points (the guide, the flip keys, the last-channel key, digit entry, the media-control keys) are tested where they
 // live (live/LiveScreen.test.tsx, "Kids Mode"). When one of these is added, change the pin below in the same PR as its check.
+//
+// THIS IS A TRIPWIRE, NOT A PROOF. It reads the manifest as parsed TOML and the source as text. It does not catch a string built at run
+// time, a `require(variable)`, or a native module the OS routes to the app. It scans every file Metro bundles: the app AND the two
+// packages it consumes from source (metro.config.js: watchFolders and extraNodeModules for ../packages/core and ../packages/jellyfin).
+// The raw text is scanned (comments included): a word in a comment is a false positive to be fixed by rewording the comment.
 
 export {};
 declare const __dirname: string;
@@ -16,114 +21,164 @@ interface Dirent {
 const fs = jest.requireActual<{
   readdirSync(dir: string, o: { withFileTypes: true }): Dirent[];
   readFileSync(file: string, encoding: "utf8"): string;
+  existsSync(file: string): boolean;
 }>("fs");
 const path = jest.requireActual<{
   join(...parts: string[]): string;
   relative(from: string, to: string): string;
 }>("path");
+const toml = jest.requireActual<{
+  parse(text: string): Record<string, unknown>;
+}>("toml");
 
-const appRoot = path.join(__dirname, "..");
-const read = (file: string): string =>
-  fs.readFileSync(path.join(appRoot, file), "utf8");
+const repo = path.join(__dirname, "..", "..");
+const appRoot = path.join(repo, "app");
+const readText = (file: string): string =>
+  fs.readFileSync(path.join(repo, file), "utf8");
+const readJson = (file: string): Record<string, unknown> =>
+  JSON.parse(readText(file)) as Record<string, unknown>;
 
-function sources(dir: string): string[] {
+// Source Metro can bundle: JS and TS in the app, and in the packages the app reads from source. Tests are skipped (by name only);
+// the vendored player and node_modules are not ours.
+const SOURCE = /\.[cm]?[jt]sx?$/;
+const TEST = /\.test\.[tj]sx?$/;
+function walk(dir: string, skip: (rel: string) => boolean): string[] {
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
+    const rel = path.relative(repo, file);
     if (entry.isDirectory()) {
-      if (entry.name !== "node_modules" && entry.name !== "vendor") {
-        out.push(...sources(file));
-      }
-    } else if (
-      /\.(ts|tsx|js)$/.test(entry.name) &&
-      !/\.test\./.test(entry.name)
-    ) {
-      out.push(file);
+      if (entry.name !== "node_modules" && !skip(rel))
+        out.push(...walk(file, skip));
+    } else if (SOURCE.test(entry.name) && !TEST.test(entry.name)) {
+      out.push(rel);
     }
   }
   return out;
 }
-
-const code = (text: string): string =>
-  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-const app = [
-  ...sources(path.join(appRoot, "src")),
-  path.join(appRoot, "index.js"),
-].map((file) => ({
-  file: path.relative(appRoot, file),
-  text: code(fs.readFileSync(file, "utf8")),
-}));
+const rootFiles = fs
+  .readdirSync(appRoot, { withFileTypes: true })
+  .filter((e) => !e.isDirectory() && SOURCE.test(e.name) && !TEST.test(e.name))
+  .map((e) => `app/${e.name}`);
+const scanned = [
+  ...rootFiles,
+  ...walk(path.join(appRoot, "src"), (rel) => rel === "app/src/vendor/shaka"),
+  ...walk(path.join(repo, "packages", "core", "src"), () => false),
+  ...walk(path.join(repo, "packages", "jellyfin", "src"), () => false),
+]
+  .sort()
+  .map((file) => ({ file, text: readText(file) }));
 const using = (pattern: RegExp): string[] =>
-  app.filter((f) => pattern.test(f.text)).map((f) => f.file);
+  scanned.filter((f) => pattern.test(f.text)).map((f) => f.file);
+
+describe("the scan covers what Metro bundles (non-vacuity)", () => {
+  it("reads the app's entry, its sources and both packages, and finds known files in each", () => {
+    expect(scanned.length).toBeGreaterThan(300);
+    const files = scanned.map((f) => f.file);
+    for (const known of [
+      "app/index.js",
+      "app/metro.config.js",
+      "app/src/App.tsx",
+      "app/src/live/player/liveMediaControls.ts",
+      "packages/core/src/index.ts",
+      "packages/jellyfin/src/index.ts",
+    ]) {
+      expect(files).toContain(known);
+    }
+    expect(
+      files.filter((f) => f.startsWith("packages/core/src/")).length,
+    ).toBeGreaterThan(50);
+    expect(
+      files.filter((f) => f.startsWith("packages/jellyfin/src/")).length,
+    ).toBeGreaterThan(5);
+    expect(files.some((f) => f.startsWith("app/src/vendor/shaka"))).toBe(false);
+    expect(files.some((f) => TEST.test(f))).toBe(false);
+  });
+
+  it("the bundler config still pulls in exactly those two packages (so no third source tree is bundled unscanned)", () => {
+    const metro = readText("app/metro.config.js");
+    expect(metro).toContain("watchFolders: [core, jellyfin]");
+    expect(metro).toContain('"@stationbreak/core": core');
+    expect(metro).toContain('"@stationbreak/jellyfin": jellyfin');
+    expect(metro).toContain('path.resolve(__dirname, "../packages/core")');
+    expect(metro).toContain('path.resolve(__dirname, "../packages/jellyfin")');
+  });
+
+  it("the app's entry is index.js, registered as the main component named in app.json", () => {
+    expect(fs.existsSync(path.join(appRoot, "index.js"))).toBe(true);
+    expect("main" in readJson("app/package.json")).toBe(false);
+    expect(readJson("app/app.json").name).toBe("tv.stationbreak.app.main");
+  });
+});
 
 describe("MUST 6: the entry points that do not exist, recorded as absent", () => {
-  const manifest = read("manifest.toml").replace(/^\s*#.*$/gm, "");
-  const headers = [...manifest.matchAll(/^\s*(\[\[?[^\]\n]+\]\]?)\s*$/gm)].map(
-    (m) => m[1] ?? "",
-  );
+  const manifest = toml.parse(readText("app/manifest.toml")) as Record<
+    string,
+    unknown
+  > & {
+    wants: Record<string, unknown>;
+  };
 
-  it("the manifest declares exactly one component, the interactive main one: no service, headless, provider or launcher component", () => {
-    expect(headers.filter((h) => h.includes("components"))).toEqual([
-      "[components]",
-      "[[components.interactive]]",
+  it("the manifest declares exactly one component, the interactive main one, and offers only the gipc uuid service", () => {
+    expect(Object.keys(manifest).sort()).toEqual([
+      "components",
+      "extras",
+      "needs",
+      "offers",
+      "os",
+      "package",
+      "schema-version",
+      "wants",
     ]);
-    expect(
-      manifest.match(/^id = "tv\.stationbreak\.app\.main"/gm),
-    ).toHaveLength(1);
-    expect(manifest).toContain('launch-type = "singleton"');
-    expect(manifest).toMatch(
-      /categories = \["com\.amazon\.category\.main", "com\.amazon\.category\.kepler\.media"\]/,
-    );
+    expect(manifest.components).toEqual({
+      interactive: [
+        {
+          id: "tv.stationbreak.app.main",
+          "runtime-module":
+            "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0",
+          "launch-type": "singleton",
+          categories: [
+            "com.amazon.category.main",
+            "com.amazon.category.kepler.media",
+          ],
+        },
+      ],
+    });
+    expect(manifest.offers).toEqual({
+      service: [{ id: "com.amazon.gipc.uuid.*" }],
+    });
+    expect(manifest.needs).toEqual({});
+    // What the app asks of the OS: modules, services and one privilege; never a provider or a launcher.
+    expect(Object.keys(manifest.wants).sort()).toEqual([
+      "module",
+      "privilege",
+      "service",
+    ]);
+    expect((manifest as { provides?: unknown }).provides).toBeUndefined();
   });
 
-  it("the manifest offers only the gipc uuid service, and names no provider or launcher interface but the media-playback server", () => {
-    expect(headers.filter((h) => h.includes("offers"))).toEqual([
-      "[offers]",
-      "[[offers.service]]",
-    ]);
-    const offered = manifest.slice(
-      manifest.indexOf("[offers]"),
-      manifest.indexOf("[components]"),
-    );
-    expect([...offered.matchAll(/^id = "([^"]+)"/gm)].map((m) => m[1])).toEqual(
-      ["com.amazon.gipc.uuid.*"],
-    );
-    // The one interface the app provides: the media controls' playback server (skip and speed only, no launch or play-this).
-    expect(
-      [...manifest.matchAll(/interface_name = "([^"]+)"/g)].map((m) => m[1]),
-    ).toEqual(["com.amazon.kepler.media.IMediaPlaybackServer"]);
-    expect(manifest).toContain(
-      'command_options = ["SkipForward", "SkipBackward"]',
-    );
-    expect(manifest).not.toMatch(
-      /launcher|ProgramLineup|ChannelServer|Matter|casting|voice|search|recommend/i,
-    );
-  });
-
-  it("the extras name one interface provider only: this app's main component", () => {
-    expect(
-      [...manifest.matchAll(/^key = "([^"]+)"/gm)].map((m) => m[1]),
-    ).toEqual(["interface.provider"]);
-    expect(
-      headers.filter(
-        (h) => h.startsWith("[[extras") || h.startsWith("[extras"),
-      ),
-    ).toEqual([
-      "[[extras]]",
-      "[extras.value.application]",
-      "[[extras.value.application.interface]]",
+  it("the only interface the app provides is the media-playback server (skip and speed), through one interface.provider extra", () => {
+    expect(manifest.extras).toEqual([
+      {
+        key: "interface.provider",
+        "component-id": "tv.stationbreak.app.main",
+        value: {
+          application: {
+            interface: [
+              {
+                interface_name: "com.amazon.kepler.media.IMediaPlaybackServer",
+                command_options: ["SkipForward", "SkipBackward"],
+                features: ["VariableSpeed"],
+              },
+            ],
+          },
+        },
+      },
     ]);
   });
 
-  it("the Amazon packages the app depends on are pinned: none is a launcher, Live TV, channel, Matter, voice or search package", () => {
-    const pkg = JSON.parse(read("package.json")) as {
-      dependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })
-      .filter((n) => n.startsWith("@amazon-devices/"))
-      .sort();
-    expect(names).toEqual([
+  it("no package (the app's or either source package's) depends on a platform package outside the reviewed list, by name OR by value (an npm: alias)", () => {
+    const reviewed = [
       "@amazon-devices/eslint-plugin-kepler",
       "@amazon-devices/kepler-cli-platform",
       "@amazon-devices/kepler-file-system",
@@ -134,15 +189,58 @@ describe("MUST 6: the entry points that do not exist, recorded as absent", () =>
       "@amazon-devices/keplerscript-turbomodule-api",
       "@amazon-devices/react-native-kepler",
       "@amazon-devices/react-native-w3cmedia",
-    ]);
+    ];
+    // The async-storage package reaches the app as an alias to an Amazon build, as a dependency and as an override.
+    const aliased = ["@react-native-async-storage/async-storage"];
+    const found: string[] = [];
+    const visit = (where: string, table: unknown): void => {
+      if (typeof table !== "object" || table === null) return;
+      for (const [key, value] of Object.entries(
+        table as Record<string, unknown>,
+      )) {
+        if (typeof value === "string") {
+          if (
+            key.startsWith("@amazon-devices/") ||
+            value.includes("@amazon-devices/")
+          )
+            found.push(`${where} ${key}`);
+        } else {
+          visit(`${where} ${key}`, value);
+        }
+      }
+    };
+    for (const file of [
+      "app/package.json",
+      "packages/core/package.json",
+      "packages/jellyfin/package.json",
+    ]) {
+      const pkg = readJson(file);
+      for (const field of [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+        "overrides",
+        "resolutions",
+      ]) {
+        visit(`${file} ${field}`, pkg[field]);
+      }
+    }
+    const names = found.map((f) => f.split(" ").pop() ?? "");
+    for (const name of names) expect([...reviewed, ...aliased]).toContain(name);
+    // Every reviewed name is still there (the list is exact, not a ceiling): a removal is a change to review too.
+    expect(
+      new Set(names.filter((n) => n.startsWith("@amazon-devices/"))),
+    ).toEqual(new Set(reviewed));
+    expect(
+      found.filter((f) => f.includes("async-storage")).length,
+    ).toBeGreaterThan(0);
+    // The two source packages declare no platform package at all.
+    expect(found.filter((f) => f.startsWith("packages/"))).toEqual([]);
   });
 
   it("deep links and the content launcher: no Linking use, no initial-URL read, no launcher import", () => {
-    expect(
-      using(
-        /\bLinking\b|getInitialURL|Linking\.addEventListener|openURL|\buseURL\b/,
-      ),
-    ).toEqual([]);
+    expect(using(/\bLinking\b|getInitialURL|\buseURL\b|openURL/)).toEqual([]);
     expect(
       using(
         /ContentLauncher|content-launcher|ILauncher|launchContent|handleLaunchContent/i,
@@ -161,15 +259,13 @@ describe("MUST 6: the entry points that do not exist, recorded as absent", () =>
   it("a headless JS runtime: the one registration is the main component; no headless task or runnable is registered", () => {
     expect(
       using(
-        /registerHeadlessTask|registerRunnable|HeadlessJsTask|headlessTask|AppRegistry\.registerCancellableHeadlessTask/,
+        /registerHeadlessTask|registerRunnable|HeadlessJsTask|headlessTask|registerCancellableHeadlessTask/,
       ),
     ).toEqual([]);
+    expect(using(/AppRegistry\.register\w+\(/)).toEqual(["app/index.js"]);
     expect(
-      app
-        .find((f) => f.file === "index.js")
-        ?.text.match(/AppRegistry\.register\w+\(/g),
+      readText("app/index.js").match(/AppRegistry\.register\w+\(/g),
     ).toEqual(["AppRegistry.registerComponent("]);
-    expect(using(/AppRegistry\.register\w+\(/)).toEqual(["index.js"]);
   });
 
   it("voice and Matter launches: no Matter, casting, voice or Alexa package or cluster handler", () => {
@@ -188,7 +284,7 @@ describe("MUST 6: the entry points that do not exist, recorded as absent", () =>
       using(
         /KeplerMediaControlHandler|handlePlay|handlePause|handleSkipForward|handleSkipBackward/,
       ),
-    ).toEqual(["src/live/player/liveMediaControls.ts"]);
+    ).toEqual(["app/src/live/player/liveMediaControls.ts"]);
   });
 
   it('recents, search and "continue watching" rows: no search, recommendation, watchlist or catalog-integration package', () => {
