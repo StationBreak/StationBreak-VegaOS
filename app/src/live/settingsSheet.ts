@@ -66,6 +66,8 @@ export interface FamilyView {
   readonly enabled: boolean;
   readonly pinSet: boolean;
   readonly cap: KidsCap;
+  /** The hours of operation have put the TV off the air: the lock is on for every channel, whatever `enabled` says. */
+  readonly offAir?: boolean;
 }
 
 /** The groups, top to bottom (the Fire's order: Library, then Account). */
@@ -169,7 +171,9 @@ export const LOCKED_NOTE = "Turn off Family Mode first";
 export function isInert(row: SettingsRow, family: FamilyView | undefined) {
   return (
     family !== undefined &&
-    (!family.known || family.enabled) &&
+    (!family.known ||
+      family.enabled ||
+      (family.offAir !== undefined && family.offAir !== false)) &&
     LOCKED_ROWS.includes(row)
   );
 }

@@ -1559,6 +1559,8 @@ export function LiveScreen(props: LiveScreenProps) {
         ? !airAllowed(on)
         : number !== null &&
           !channelAllowed(dayOfChannel(rawDaysRef.current, number)?.channel));
+    // A question to sign out that is up when the lock turns on is closed: Family Mode switches Sign out off.
+    if (kidsLockActive(kidsLock) && !signingOut.current) setAskSignOut(false);
     if (refused) {
       holdForLock();
     } else if (heldByLock.current) {
@@ -2031,13 +2033,22 @@ export function LiveScreen(props: LiveScreenProps) {
   // runs on the JS thread, where no key is handled until it is done: built at open (#284) or just after (#285) it froze the
   // stick's guide for seconds (#287). So it is built only when the guide says the viewer's viewport has reached the end of today,
   // and after the frame that showed it. The guide keeps the viewer's place when it arrives.
-  const [nextDays, setNextDays] = useState<ReturnType<
+  // The day after as built (every channel); `nextDays` is what the guide gets, derived under the lock as it is now, so a lock that tightens
+  // while the guide is open shrinks the list in the same render and never waits for a rebuild.
+  const [rawNextDays, setRawNextDays] = useState<ReturnType<
     typeof followingDays
   > | null>(null);
+  const nextDays = useMemo(
+    () =>
+      rawNextDays === null || kidsLock === null
+        ? rawNextDays
+        : rawNextDays.filter((d) => channelAllowed(d.channel)),
+    [rawNextDays, kidsLock, channelAllowed],
+  );
   const [nextDayWanted, setNextDayWanted] = useState(false);
   useEffect(() => {
     if (!guideOpen) {
-      setNextDays(null);
+      setRawNextDays(null);
       setNextDayWanted(false);
       return undefined;
     }
@@ -2046,12 +2057,13 @@ export function LiveScreen(props: LiveScreenProps) {
       // Debug builds only: how long the build holds the JS thread (whole milliseconds).
       trace("guide:nextday", "start");
       const started = Date.now();
-      // The day after is built from the whole lineup: the lock's refused channels leave it too, as they leave today's.
-      setNextDays(visibleOf(followingDays(days, run.daysAt)));
+      // The day after is built from the whole lineup and kept whole; the lock filters what is shown (`nextDays`), so a change of the lock
+      // never rebuilds it.
+      setRawNextDays(followingDays(rawDays, run.daysAt));
       trace("guide:nextday", "built", Date.now() - started);
     }, 0);
     return () => clearTimeout(timer);
-  }, [guideOpen, nextDayWanted, days, run, visibleOf]);
+  }, [guideOpen, nextDayWanted, rawDays, run]);
   // The menu items Family Mode switches off (the Channels screen lists every channel; Sign out ends the session the lock protects).
   const guideLocked = useMemo(
     () =>
@@ -2096,6 +2108,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // How a Select on Sign out went (`SignOutStart`): "started" (the sign-out runs), "none" (no handler, or one already running: the question falls
   // back to Stay), "threw" (the first step threw, nothing was signed out and the guard is released: the question asks again and says so).
   const startSignOut = useCallback((): SignOutStart => {
+    // The question may have been up when the lock turned on: Select on Sign out then ends nothing.
+    if (kidsLockActive(kidsLockRef.current)) return "none";
     if (onSignOut === undefined || signingOut.current) return "none";
     signingOut.current = true;
     let reports: LiveReporting | null = null;
@@ -2137,6 +2151,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // Sign out asked for, from the menu (`GUIDE_SETTINGS_MENU` off) or the Settings sheet's Account row: the same question either way.
   const askToSignOut = useCallback(() => {
+    if (kidsLockActive(kidsLockRef.current)) return;
     if (onSignOut === undefined || signingOut.current) return;
     armDoor("question");
     setAskSignOut(true);

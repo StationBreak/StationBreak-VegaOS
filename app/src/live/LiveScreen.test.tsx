@@ -494,7 +494,11 @@ describe("LiveScreen", () => {
       if (pending.length > 0) await act(async () => pending[0].answer(TARGET));
       return { source, pending };
     };
-    const rerender = (kidsLock: KidsLockState | null, run = KRUN) =>
+    const rerender = (
+      kidsLock: KidsLockState | null,
+      run = KRUN,
+      extra: Partial<LiveScreenProps> = {},
+    ) =>
       act(() => {
         mounted?.update(
           <LiveScreen
@@ -502,6 +506,7 @@ describe("LiveScreen", () => {
             playback={mockPlayback!}
             onExit={jest.fn()}
             kidsLock={kidsLock}
+            {...extra}
           />,
         );
       });
@@ -962,7 +967,108 @@ describe("LiveScreen", () => {
         expect(mockQuestionProps).toBeNull();
       });
 
-      it("a lock that is off lets those rows work; offAir counts as on", async () => {
+      it("a lock that is off but has put the TV off the air does nothing on those rows and locks the menu", async () => {
+        const onLibraries = jest.fn();
+        const onChannels = jest.fn();
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: { enabled: false, cap: "teen", pinSet: true, offAir: true },
+          onLibraries,
+          onChannels,
+        });
+        expect(pending).toHaveLength(0);
+        openGuideNow();
+        expect(mockGuideProps?.lockedMenu).toEqual(["channels", "signOut"]);
+        act(() => {
+          mockGuideProps?.onMenu("channels");
+        });
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockSheetProps?.onRow("libraries");
+        });
+        expect(onChannels).not.toHaveBeenCalled();
+        expect(onLibraries).not.toHaveBeenCalled();
+      });
+
+      it("a sign-out question that is up when the lock turns on is closed, and its Sign out signs nothing out", async () => {
+        const onSignOut = jest.fn();
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: null,
+          onSignOut,
+        });
+        mockPlayback = source;
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        act(() => {
+          mockGuideProps?.onMenu("signOut");
+        });
+        expect(mockQuestionProps).not.toBeNull();
+        rerender(
+          { enabled: false, cap: "teen", pinSet: true, offAir: true },
+          KRUN,
+          { onSignOut },
+        );
+        expect(mockQuestionProps).toBeNull();
+        expect(onSignOut).not.toHaveBeenCalled();
+      });
+
+      it("startSignOut's own check: Select on Sign out with the lock turned on in place signs nothing out", async () => {
+        const onSignOut = jest.fn();
+        const lock = { enabled: false, cap: "teen", pinSet: true } as {
+          -readonly [K in keyof KidsLockState]: KidsLockState[K];
+        };
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: lock as KidsLockState,
+          onSignOut,
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        act(() => {
+          mockGuideProps?.onMenu("signOut");
+        });
+        expect(mockQuestionProps).not.toBeNull();
+        // The same object, changed in place: nothing re-renders, so only the call's own check can stop it.
+        lock.enabled = true;
+        let started = "";
+        act(() => {
+          started = mockQuestionProps?.onSignOut() as unknown as string;
+        });
+        expect(started).toBe("none");
+        expect(onSignOut).not.toHaveBeenCalled();
+      });
+
+      it("a lock that tightens with the guide open shrinks the next day's list in the same render, with no rebuild", async () => {
+        const daysAt = jest.fn(() => [...KDAYS]);
+        const run = { ...KRUN, daysAt } as unknown as LineupResult;
+        await openWatched(teen, run);
+        openGuideNow();
+        act(() => {
+          mockGuideProps?.onNeedNextDay?.();
+        });
+        act(() => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(idsOf(mockGuideProps?.nextDays)).toEqual([
+          "custom:k41",
+          "custom:k70",
+        ]);
+        const built = daysAt.mock.calls.length;
+        rerender({ ...teen, cap: "family" }, run);
+        expect(idsOf(mockGuideProps?.nextDays)).toEqual(["custom:k41"]);
+        expect(daysAt.mock.calls.length).toBe(built);
+      });
+
+      it("a lock that is off lets those rows work", async () => {
         const onLibraries = jest.fn();
         const offLock: KidsLockState = {
           enabled: false,

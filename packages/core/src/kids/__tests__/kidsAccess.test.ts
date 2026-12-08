@@ -119,4 +119,16 @@ describe("kidsLockActive", () => {
       true,
     );
   });
+
+  it("is true for every odd input: a string, a number, an array, offAir null or a word, enabled true with no cap", () => {
+    const odd = (v: unknown) => kidsLockActive(v as KidsLockState);
+    expect(odd("off")).toBe(true);
+    expect(odd(0)).toBe(true);
+    expect(odd(1)).toBe(true);
+    expect(odd([])).toBe(true);
+    expect(odd({ enabled: false, offAir: null })).toBe(true);
+    expect(odd({ enabled: false, offAir: "yes" })).toBe(true);
+    expect(odd({ enabled: true })).toBe(true);
+    expect(odd({ enabled: "false" })).toBe(true);
+  });
 });
