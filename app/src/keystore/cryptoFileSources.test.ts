@@ -78,6 +78,8 @@ describe("the crypto-file backend's sources", () => {
     walk(root);
     expect(found.sort()).toEqual([
       "keystore/keplerCryptoPorts.ts",
+      // The Kids Mode lock's PBKDF2 port (docs/design/kids-lock-pin-storage.md): reviewed, and it reads no keystore module.
+      "kids/kidsLockPlatform.ts",
       "platform/filePort.ts",
     ]);
   });
