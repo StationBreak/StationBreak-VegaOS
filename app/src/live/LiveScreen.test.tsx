@@ -1259,6 +1259,35 @@ describe("LiveScreen", () => {
           expect(traced().some((c) => c[0] === "tv:raw")).toBe(true);
         });
 
+        it("a digit that repeats or lands in the window as the pad closes types nothing and says nothing", async () => {
+          const pad = await closable();
+          down("4");
+          pad.close();
+          traced().length = 0;
+          // The key held down repeats after the pad has gone.
+          down("4");
+          down("4");
+          expect(traced()).toEqual([]);
+          expect(shown()).not.toContain("No such channel");
+          up("4");
+          expect(traced()).toEqual([]);
+        });
+
+        it("backgrounding with the pad open keeps the held keys: the release after the pad closes is quiet", async () => {
+          const pad = await closable();
+          down("4");
+          act(() => {
+            app.send("background");
+          });
+          act(() => {
+            app.send("active");
+          });
+          pad.close();
+          traced().length = 0;
+          up("4");
+          expect(traced()).toEqual([]);
+        });
+
         it("the hold ends when the app goes to the background with a key down", async () => {
           const pad = await closable();
           down("4");

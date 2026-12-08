@@ -379,16 +379,20 @@ export function LiveScreen(props: LiveScreenProps) {
   const settingsKeys = useRef<((eventType: string) => void) | null>(null);
   // The PIN pad's door for the remote's presses: set while the pad is up.
   const padKeys = useRef<((eventType: string) => void) | null>(null);
-  // Key traces stay off from the pad's first key to the key-up after it closes.
+  // Whether any key from the pad's time is held: with `padKeysDown`, the key traces of exactly those keys stay off after the pad closes, each until it comes up.
   const padTraceHold = useRef(false);
   // The keys that went down while the pad was up and have not come up: their releases (and repeats) are the PIN's too, even after the pad closes.
   const padKeysDown = useRef(new Set<string>());
   // Ends the hold: nothing from the pad's time is still down (the guide closed, or the app went away, with a key down: its release may never come).
   const clearPadHold = () => {
+    // The pad still up (the app went to the background with it open): its keys are still the PIN's, so the held set stays.
+    if (padKeys.current !== null) return;
     padTraceHold.current = false;
     padKeysDown.current.clear();
   };
   // Whether the key in hand is a PIN's (set for each event): everything that traces a key reads it, `handleKey`'s traces included.
+  // Known limit (debug builds only): `applyTyped`'s and `tune`'s traces are not behind it. A repeat of a still-held PIN digit that lands after the Guide
+  // key closed the guide and before the effect that ends the hold runs would type a channel number and trace that (a fixed word, never the digit).
   const keyQuiet = useRef(false);
   const doorArmed = useRef({ question: true, sheet: true, pad: true });
   const overlayUp = useRef(false);
