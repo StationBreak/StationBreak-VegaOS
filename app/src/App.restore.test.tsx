@@ -2021,6 +2021,101 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
+        const LOCK_ON: MockLockStatus = {
+          kind: "known",
+          state: { enabled: true, cap: "kids", pinSet: true },
+        };
+
+        it("the lock turning on during a failed rebuild: the lineup comes back, with no libraries line (Libraries is switched off)", async () => {
+          const tree = await changed();
+          await act(async () => mockLock.set(LOCK_ON));
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Unavailable", causes: [] },
+            });
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).not.toContain(CHANGE_FAILED);
+          expect(mockService.signOut).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("the lock turning on during a hung rebuild: the same, from the watchdog", async () => {
+          const tree = await changed();
+          await act(async () => mockLock.set(LOCK_ON));
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          expect(texts(tree)).not.toContain(CHANGE_FAILED);
+          act(() => tree.unmount());
+        });
+
+        describe.each(["failed", "hung"] as const)(
+          "a store whose save throws at once (not a rejected promise), the rebuild %s",
+          (how) => {
+            it("does not strand the viewer or leave an unhandled rejection", async () => {
+              const unhandled: unknown[] = [];
+              const onUnhandled = (reason: unknown) => unhandled.push(reason);
+              const proc = jest.requireActual<{
+                on(e: string, f: (r: unknown) => void): void;
+                off(e: string, f: (r: unknown) => void): void;
+              }>("process");
+              proc.on("unhandledRejection", onUnhandled);
+              try {
+                const tree = await changed();
+                mockSelection.save.mockImplementationOnce(() => {
+                  throw new Error("synthetic");
+                });
+                await act(async () => {
+                  if (how === "failed") {
+                    mockLoads[1].settle({
+                      kind: "failure",
+                      error: { kind: "Unavailable", causes: [] },
+                    });
+                  } else {
+                    jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+                  }
+                });
+                expect(mockLive.props).not.toBeNull();
+                expect(texts(tree)).toContain(CHANGE_FAILED);
+                expect(texts(tree)).not.toContain(LOAD_HUNG);
+                act(() => tree.unmount());
+                for (let i = 0; i < 5; i++) await Promise.resolve();
+                expect(unhandled).toEqual([]);
+              } finally {
+                proc.off("unhandledRejection", onUnhandled);
+              }
+            });
+          },
+        );
+
+        it("signing out while the hung rebuild's previous choice is being stored paints nothing and shows no failed screen", async () => {
+          const tree = await changed();
+          let storeAnswers: () => void = () => undefined;
+          mockSelection.save.mockImplementationOnce(
+            () =>
+              new Promise<boolean>((resolve) => {
+                storeAnswers = () => resolve(true);
+              }),
+          );
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          await act(async () => {
+            mockHolder.current.clear();
+          });
+          expect(texts(tree)).toContain("sign-in screen");
+          mockLive.props = null;
+          await act(async () => storeAnswers());
+          expect(mockLive.props).toBeNull();
+          expect(texts(tree)).toContain("sign-in screen");
+          expect(texts(tree)).not.toContain(LOAD_HUNG);
+          act(() => tree.unmount());
+        });
+
         it("a refused session still signs out (nothing to restore to)", async () => {
           await changed();
           await act(async () => {

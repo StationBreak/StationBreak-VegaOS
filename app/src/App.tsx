@@ -149,20 +149,29 @@ const LOAD_HUNG_TEXT = "Loading is taking too long. Choose Retry to try again.";
  */
 const RESTORE_SAVE_WAIT_MS = 2000;
 
-/** `promise`'s value, or `fallback` when it rejects or has not settled in `ms` (its timer never outlives the answer). */
-function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+/**
+ * What `start` gives, or `fallback` when it throws (also synchronously), rejects or has not settled in `ms` (its timer never outlives the
+ * answer). The call is made inside, so a throw in `start` itself is caught too.
+ */
+function within<T>(
+  start: () => Promise<T>,
+  ms: number,
+  fallback: T,
+): Promise<T> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(fallback), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(fallback);
-      },
-    );
+    Promise.resolve()
+      .then(start)
+      .then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(fallback);
+        },
+      );
   });
 }
 
@@ -648,23 +657,30 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     const current = () => alive() && !gaveUp;
     const restoreLive = async (why: UpdateWhy): Promise<boolean> => {
       if (restore === undefined || session === undefined) return false;
-      if (restore.stored !== null) {
-        // A store that fails again, or does not answer, leaves the new choice stored: the next launch builds it. Nothing more can be done here.
+      const stored = restore.stored;
+      if (stored !== null) {
+        // A store that fails again, throws, or does not answer leaves the new choice stored: the next launch builds it. Nothing more can be done
+        // here. Accepted limit: a save that timed out can still land LATE, and then reverts a choice the viewer has changed since (the store has
+        // no way to cancel it); the window is a store that is slow for two seconds and a viewer who changes libraries again in that time.
         await within(
-          selection.save(
-            session.server.id.value,
-            session.userId.value,
-            restore.stored,
-          ),
+          () =>
+            selection.save(
+              session.server.id.value,
+              session.userId.value,
+              stored,
+            ),
           RESTORE_SAVE_WAIT_MS,
           false,
         );
       }
       if (!alive()) return true;
       setScreen({ kind: "channels", run: restore.run, view: "live" });
-      setLiveNotice(
-        restore.update ? updateFailedLine(why) : LIBRARIES_CHANGE_FAILED,
-      );
+      // Family Mode switches Libraries off (an unread lock counts as on): a line about changing or updating them would point at what is not there.
+      if (!lockOnRef.current) {
+        setLiveNotice(
+          restore.update ? updateFailedLine(why) : LIBRARIES_CHANGE_FAILED,
+        );
+      }
       return true;
     };
     // Loads the same source again, for a failed screen: a server load with a session still held.
