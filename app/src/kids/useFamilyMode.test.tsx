@@ -2,8 +2,25 @@
 
 import React from "react";
 import { act, create } from "react-test-renderer";
-import type { KidsLock, KidsLockStatus } from "@stationbreak/core";
-import { familyViewOf, useFamilyMode, type FamilyMode } from "./useFamilyMode";
+import {
+  PinHasher,
+  PinKidsLock,
+  keyValueKidsLockStore,
+  type KidsLock,
+  type KidsLockStatus,
+} from "@stationbreak/core";
+import {
+  FakeClock,
+  FakeKv,
+  FakePbkdf,
+} from "@stationbreak/core/src/testing/kidsLockFakes";
+import {
+  CAP_FAILED,
+  TURN_ON_FAILED,
+  familyViewOf,
+  useFamilyMode,
+  type FamilyMode,
+} from "./useFamilyMode";
 
 // Family Mode's rows and pad wired to the lock: the view is never absent, and the handler reads the lock again when it answers.
 
@@ -124,5 +141,92 @@ describe("what the sheet's keys ask", () => {
     act(() => s.mode().onFamily({ kind: "capWithPin", cap: "family" }));
     expect(s.mode().pinPad.request).toEqual({ purpose: "cap", cap: "family" });
     expect(s.lock.setCap).not.toHaveBeenCalled();
+  });
+});
+
+// The real lock over the core's fakes, so `enable` really is a queued turn that lands LATER than the key press that asked for it.
+describe("the sequence turn on, then a cap key before it lands", () => {
+  const realLock = () => {
+    const kv = new FakeKv();
+    const pbkdf = new FakePbkdf();
+    const lock = new PinKidsLock(
+      keyValueKidsLockStore(kv),
+      new FakeClock(),
+      new PinHasher(pbkdf),
+    );
+    return { lock, kv, pbkdf };
+  };
+  const probe = (lock: KidsLock, notify: (t: string) => void) => {
+    let mode!: FamilyMode;
+    const Probe = ({ status }: { status: KidsLockStatus }) => {
+      mode = useFamilyMode(lock, status, notify);
+      return null;
+    };
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<Probe status={lock.status()} />);
+    });
+    return {
+      mode: () => mode,
+      refresh: () => act(() => tree.update(<Probe status={lock.status()} />)),
+    };
+  };
+
+  it("the cap key is not counted as a wrong PIN, opens the cap pad, and the first wrong PIN still has all its tries but one", async () => {
+    const { lock, pbkdf } = realLock();
+    await lock.load();
+    await lock.setPin("1234");
+    const notify = jest.fn();
+    const p = probe(lock, notify);
+    // Still off as far as the published status goes: the enable below has not landed.
+    expect(lock.status()).toMatchObject({
+      kind: "known",
+      state: { enabled: false },
+    });
+    const hashes = pbkdf.derives.length;
+    await act(async () => {
+      p.mode().onFamily({ kind: "turnOn" });
+      p.mode().onFamily({ kind: "cap", cap: "teen" });
+      // Let the queued turns run.
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    p.refresh();
+    expect(lock.status()).toMatchObject({
+      kind: "known",
+      state: { enabled: true, cap: "kids" },
+    });
+    expect(p.mode().pinPad.request).toEqual({ purpose: "cap", cap: "teen" });
+    // Nothing was hashed for the cap key, and nothing was counted.
+    expect(pbkdf.derives.length).toBe(hashes);
+    expect(await lock.verify("0000")).toEqual({ kind: "wrong", triesLeft: 4 });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("a turn on that does not take is said, not taken for success", async () => {
+    const { lock } = realLock();
+    await lock.load();
+    // No PIN set: enable answers false.
+    const notify = jest.fn();
+    const p = probe(lock, notify);
+    await act(async () => {
+      p.mode().onFamily({ kind: "turnOn" });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(notify).toHaveBeenCalledWith(TURN_ON_FAILED);
+  });
+
+  it("a cap key that fails (a lock that cannot save) is said", async () => {
+    const { lock, kv } = realLock();
+    await lock.load();
+    kv.failing.add("set *");
+    const notify = jest.fn();
+    const p = probe(lock, notify);
+    await act(async () => {
+      p.mode().onFamily({ kind: "cap", cap: "teen" });
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(notify).toHaveBeenCalledWith(CAP_FAILED);
   });
 });

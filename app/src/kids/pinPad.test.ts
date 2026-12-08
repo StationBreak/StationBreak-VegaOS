@@ -257,3 +257,48 @@ describe("a PIN never prints", () => {
     expect(JSON.stringify(step.submit)).toContain("PIN");
   });
 });
+
+describe("a first PIN that was saved but would not turn the mode on", () => {
+  const busySet = () =>
+    ({
+      ...startPin("set", null),
+      stage: "confirm",
+      candidate: "1357",
+      digits: "1357",
+      busy: true,
+    }) as PinEntry;
+
+  it("never goes back to asking for a PIN: the pad waits for OK to try turning it on", () => {
+    const after = answered(busySet(), { kind: "savedNotOn" }) as PinEntry;
+    expect(after).toMatchObject({
+      stage: "turnOn",
+      digits: "",
+      candidate: "",
+      busy: false,
+      notice: { kind: "savedNotOn" },
+    });
+    expect(noticeText(after.notice!)).toBe(
+      "Could not turn on Family Mode. Press OK to try again.",
+    );
+  });
+
+  it("takes no digit and no delete, and OK asks to turn on alone, once", () => {
+    const waiting = answered(busySet(), { kind: "savedNotOn" }) as PinEntry;
+    expect(typeDigit(waiting, 1).entry).toBe(waiting);
+    expect(deleteDigit(waiting).entry).toBe(waiting);
+    const step = padKey(waiting, "select");
+    expect(step.submit).toEqual({ kind: "enableOnly" });
+    expect(step.entry?.busy).toBe(true);
+    expect(padKey(step.entry as PinEntry, "select").submit).toBeUndefined();
+  });
+
+  it("another saved-not-on stays on the turn-on step; ok closes the pad", () => {
+    const waiting = answered(busySet(), { kind: "savedNotOn" }) as PinEntry;
+    const retry = padKey(waiting, "select").entry as PinEntry;
+    expect(answered(retry, { kind: "savedNotOn" })).toMatchObject({
+      stage: "turnOn",
+      busy: false,
+    });
+    expect(answered(retry, { kind: "ok" })).toBeNull();
+  });
+});

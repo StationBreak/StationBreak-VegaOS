@@ -362,8 +362,6 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const kidsLockStatus = useKidsLockStatus(kidsLockStore);
   const kidsLockState = kidsLockStateOf(kidsLockStatus);
   const lockOn = kidsLockActive(kidsLockState);
-  // Family Mode's Settings rows and PIN pad over the same lock.
-  const familyMode = useFamilyMode(kidsLockStore, kidsLockStatus);
   // What the callbacks read: the committed lock, set after the render (not while rendering).
   const lockOnRef = useRef(lockOn);
   useLayoutEffect(() => {
@@ -398,6 +396,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const noticeId = useRef(0);
   // A line over live TV: a library change that could not be built (the lineup that was playing is back). Cleared after a few seconds.
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  // Family Mode's Settings rows and PIN pad over the same lock.
+  const familyMode = useFamilyMode(
+    kidsLockStore,
+    kidsLockStatus,
+    setLiveNotice,
+  );
   useEffect(() => {
     if (liveNotice === null) return;
     const id = setTimeout(() => setLiveNotice(null), 8000);

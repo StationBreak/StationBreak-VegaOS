@@ -179,6 +179,27 @@ describe("the PIN pad", () => {
     expect(asked.map((a) => a.kind)).toEqual(["setFirst"]);
   });
 
+  it("a first PIN that was saved but would not turn on: the pad says so, never asks for another PIN, and OK tries to turn it on", async () => {
+    const { tree, onClose, asked, answers } = mount({ purpose: "set" });
+    typeAll("1357");
+    typeAll("1357");
+    expect(asked.map((a) => a.kind)).toEqual(["setFirst"]);
+    await answer(answers, { kind: "savedNotOn" });
+    const t = text(tree);
+    expect(t).toContain("Your PIN is saved.");
+    expect(t).toContain(
+      "Could not turn on Family Mode. Press OK to try again.",
+    );
+    expect(t).toContain("OK Try again");
+    expect(t).not.toContain("Choose a 4-digit PIN");
+    typeAll("1234");
+    expect(asked).toHaveLength(1);
+    press("select");
+    expect(asked.map((a) => a.kind)).toEqual(["setFirst", "enableOnly"]);
+    await answer(answers, { kind: "ok" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("the D-pad moves the ring and OK types the key under it; Delete takes one back", () => {
     const { tree, asked } = mount();
     press("left");

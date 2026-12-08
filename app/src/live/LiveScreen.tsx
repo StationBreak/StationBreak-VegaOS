@@ -379,6 +379,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const settingsKeys = useRef<((eventType: string) => void) | null>(null);
   // The PIN pad's door for the remote's presses: set while the pad is up.
   const padKeys = useRef<((eventType: string) => void) | null>(null);
+  // Key traces stay off from the pad's first key to the key-up after it closes.
+  const padTraceHold = useRef(false);
   const doorArmed = useRef({ question: true, sheet: true, pad: true });
   const overlayUp = useRef(false);
   const armTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -1733,15 +1735,22 @@ export function LiveScreen(props: LiveScreenProps) {
       debugBuild,
       props.oneWayPlayPause,
     );
-    trace(
-      "tv:key",
-      seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
-      event.eventKeyAction,
-    );
-    // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
-    // run can show which names the stick's remote and inputd-cli really deliver.
-    // Not while the PIN pad is up: the key's name is then a digit of the viewer's PIN, and no PIN ever reaches a trace.
-    if (padKeys.current === null) {
+    // Not while the PIN pad is up, nor until the next key-up after it closes: the key names (the D-pad's, the digits, how many "other" presses) are
+    // then a PIN, and no PIN ever reaches a trace, however it was typed. The key-up after the last digit is held too (the pad may close at once).
+    const padUp = padKeys.current !== null;
+    if (padUp) padTraceHold.current = true;
+    const quiet = padUp || padTraceHold.current;
+    if (!padUp && padTraceHold.current && event.eventKeyAction === 1) {
+      padTraceHold.current = false;
+    }
+    if (!quiet) {
+      trace(
+        "tv:key",
+        seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
+        event.eventKeyAction,
+      );
+      // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
+      // run can show which names the stick's remote and inputd-cli really deliver.
       trace(
         "tv:raw",
         String(event.eventType).toLowerCase(),

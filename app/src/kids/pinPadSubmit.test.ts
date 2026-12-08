@@ -60,7 +60,7 @@ describe("what the pad's requests come to", () => {
     expect(f.calls).toEqual([["setPin", "1357"], ["enable"]]);
   });
 
-  it("a first PIN that was not set does not turn the lock on; one that would not turn on is a failure, not a success", async () => {
+  it("a first PIN that was not set does not turn the lock on and is a failure", async () => {
     for (const kind of ["invalid", "alreadySet", "unavailable"] as const) {
       const f = fakeLock({ setPin: { kind } });
       expect(
@@ -68,9 +68,49 @@ describe("what the pad's requests come to", () => {
       ).toEqual({ kind: "failed" });
       expect(f.calls.map((c) => c[0])).toEqual(["setPin"]);
     }
-    const f = fakeLock({ enable: false });
+  });
+
+  it("a first PIN that was SAVED but would not turn on (false or a throw) is saved-not-on, never a success and never a plain failure", async () => {
+    for (const enable of [
+      false,
+      () => {
+        throw new Error("synthetic");
+      },
+      () => Promise.reject(new Error("synthetic")),
+    ]) {
+      const f = fakeLock({ enable });
+      expect(
+        await submitPin(f.lock, { kind: "setFirst", pin: pin("1357") }),
+      ).toEqual({ kind: "savedNotOn" });
+      // The PIN is never set a second time.
+      expect(f.calls.map((c) => c[0])).toEqual(["setPin", "enable"]);
+    }
+  });
+
+  it("turning on alone calls enable and nothing else; false or a throw is saved-not-on, true is ok", async () => {
+    const f = fakeLock();
+    expect(await submitPin(f.lock, { kind: "enableOnly" })).toEqual({
+      kind: "ok",
+    });
+    expect(f.calls).toEqual([["enable"]]);
     expect(
-      await submitPin(f.lock, { kind: "setFirst", pin: pin("1357") }),
+      await submitPin(fakeLock({ enable: false }).lock, { kind: "enableOnly" }),
+    ).toEqual({ kind: "savedNotOn" });
+    expect(
+      await submitPin(
+        fakeLock({ enable: () => Promise.reject(new Error("x")) }).lock,
+        { kind: "enableOnly" },
+      ),
+    ).toEqual({ kind: "savedNotOn" });
+  });
+
+  it("a cap request that comes back needsPin is a failure here, never a success", async () => {
+    expect(
+      await submitPin(fakeLock({ setCap: { kind: "needsPin" } }).lock, {
+        kind: "setCap",
+        cap: "teen",
+        pin: pin("1234"),
+      }),
     ).toEqual({ kind: "failed" });
   });
 

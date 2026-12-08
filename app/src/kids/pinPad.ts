@@ -13,8 +13,11 @@ export const PIN_LENGTH = 4;
 /** What the pad is for: the first PIN (which turns Family Mode on), turning it off, changing the PIN, or changing the cap while it is on. */
 export type PinPurpose = "set" | "turnOff" | "change" | "cap";
 
-/** What the pad asks for now: the PIN as it is, a new one, or the new one again. */
-export type PinStage = "current" | "new" | "confirm";
+/**
+ * What the pad asks for now: the PIN as it is, a new one, or the new one again. `turnOn` is after a first PIN was SAVED but Family Mode would
+ * not turn on: the pad never goes back to asking for a PIN (the PIN is the stored one); OK tries to turn it on alone.
+ */
+export type PinStage = "current" | "new" | "confirm" | "turnOn";
 
 /** A key of the pad: a digit or Delete. (The Fire's "Forgot PIN?" row is the PIN reset by a server administrator: not in this version.) */
 export type PadKey =
@@ -61,7 +64,9 @@ export type PinNotice =
   | { readonly kind: "mismatch" }
   | { readonly kind: "wrong"; readonly triesLeft: number }
   | { readonly kind: "lockedOut"; readonly remainingMs: number }
-  | { readonly kind: "failed" };
+  | { readonly kind: "failed" }
+  /** The first PIN is saved, but Family Mode did not turn on. */
+  | { readonly kind: "savedNotOn" };
 
 /** A PIN on its way to the lock: it prints and serialises as a word, never its digits. */
 export class SecretPin {
@@ -88,7 +93,9 @@ export type PinSubmit =
       readonly old: SecretPin;
       readonly next: SecretPin;
     }
-  | { readonly kind: "setCap"; readonly cap: KidsCap; readonly pin: SecretPin };
+  | { readonly kind: "setCap"; readonly cap: KidsCap; readonly pin: SecretPin }
+  /** Turn Family Mode on with the PIN already saved (after a first PIN that was saved but did not turn it on). */
+  | { readonly kind: "enableOnly" };
 
 /**
  * The pad as it stands: its purpose and stage, the digits typed so far for this step, the key under the D-pad, the last answer's notice and
@@ -147,6 +154,9 @@ function currentAsk(entry: PinEntry, digits: string): PinSubmit {
 function finished(entry: PinEntry): PinStep {
   const digits = entry.digits;
   switch (entry.stage) {
+    case "turnOn":
+      // Takes no digits (`typeDigit` stops them); here for the exhaustive switch.
+      return { entry };
     case "current":
       return {
         entry: { ...entry, busy: true },
@@ -183,6 +193,7 @@ function finished(entry: PinEntry): PinStep {
 /** A digit typed (0 to 9). The last digit of a step finishes it. Nothing while an answer is awaited or the lock refuses PINs. */
 export function typeDigit(entry: PinEntry, digit: number): PinStep {
   if (
+    entry.stage === "turnOn" ||
     !Number.isInteger(digit) ||
     digit < 0 ||
     digit > 9 ||
@@ -202,7 +213,9 @@ export function typeDigit(entry: PinEntry, digit: number): PinStep {
 
 /** Delete: one digit back. Nothing while an answer is awaited or the lock refuses PINs. */
 export function deleteDigit(entry: PinEntry): PinStep {
-  if (entry.busy || isLocked(entry)) return { entry };
+  if (entry.busy || isLocked(entry) || entry.stage === "turnOn") {
+    return { entry };
+  }
   return { entry: { ...entry, digits: entry.digits.slice(0, -1) } };
 }
 
@@ -210,6 +223,12 @@ export function deleteDigit(entry: PinEntry): PinStep {
 export function padKey(entry: PinEntry, key: Direction | "select"): PinStep {
   if (key !== "select") {
     return { entry: { ...entry, focus: movedFocus(entry.focus, key) } };
+  }
+  // After a first PIN was saved and Family Mode would not turn on, OK tries to turn it on (nothing else is asked).
+  if (entry.stage === "turnOn") {
+    return entry.busy
+      ? { entry }
+      : { entry: { ...entry, busy: true }, submit: { kind: "enableOnly" } };
   }
   return entry.focus === "delete"
     ? deleteDigit(entry)
@@ -221,10 +240,14 @@ export type PadAnswer =
   | { readonly kind: "ok" }
   | { readonly kind: "wrong"; readonly triesLeft: number }
   | { readonly kind: "lockedOut"; readonly remainingMs: number }
-  | { readonly kind: "failed" };
+  | { readonly kind: "failed" }
+  /** A first PIN was set, but Family Mode would not turn on with it: the PIN is saved, so no other is asked for. */
+  | { readonly kind: "savedNotOn" };
 
 function noticeOf(answer: Exclude<PadAnswer, { kind: "ok" }>): PinNotice {
   switch (answer.kind) {
+    case "savedNotOn":
+      return { kind: "savedNotOn" };
     case "wrong":
       return { kind: "wrong", triesLeft: answer.triesLeft };
     case "lockedOut":
@@ -263,6 +286,18 @@ function retried(entry: PinEntry, notice: PinNotice): PinEntry {
  */
 export function answered(entry: PinEntry, answer: PadAnswer): PinEntry | null {
   if (!entry.busy) return entry;
+  if (answer.kind === "savedNotOn") {
+    // The PIN is the stored one now: never back to asking for a new PIN (a retry would find it `alreadySet`).
+    return {
+      ...entry,
+      stage: "turnOn",
+      digits: "",
+      candidate: "",
+      old: "",
+      busy: false,
+      notice: { kind: "savedNotOn" },
+    };
+  }
   if (answer.kind !== "ok") return retried(entry, noticeOf(answer));
   if (entry.purpose === "change" && entry.stage === "current") {
     return {
@@ -295,6 +330,8 @@ export const PIN_PROMPTS: Readonly<Record<PinStage, string>> = {
   current: "Enter your PIN",
   new: "Choose a 4-digit PIN",
   confirm: "Enter it again to confirm",
+  // DRAFT copy for Phil (no Fire equivalent): after the first PIN was saved and Family Mode would not turn on.
+  turnOn: "Your PIN is saved.",
 };
 
 const plural = (n: number, one: string, other: string) =>
@@ -318,6 +355,9 @@ export function noticeText(notice: PinNotice): string {
     }
     case "failed":
       return "Could not check the PIN. Try again.";
+    // DRAFT copy for Phil (no Fire equivalent).
+    case "savedNotOn":
+      return "Could not turn on Family Mode. Press OK to try again.";
     default: {
       const never: never = notice;
       return never;

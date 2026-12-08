@@ -201,7 +201,9 @@ export function KidsPinPad({
         ))}
       </View>
       <View style={styles.hints}>
-        <Text style={styles.hint}>OK Type</Text>
+        <Text style={styles.hint}>
+          {entry.stage === "turnOn" ? "OK Try again" : "OK Type"}
+        </Text>
         <Text style={styles.hint}>Back Cancel</Text>
       </View>
     </View>

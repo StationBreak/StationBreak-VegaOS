@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type {
+  CapResult,
   KidsLock,
   PinChange,
   PinCheck,
@@ -13,6 +14,16 @@ import type { PadAnswer, PinSubmit } from "./pinPad";
 // compile error and none is ever read as success: only `ok` is. Nothing is logged; a PIN is revealed only to the lock call.
 
 const FAILED: PadAnswer = { kind: "failed" };
+const SAVED_NOT_ON: PadAnswer = { kind: "savedNotOn" };
+
+// Turns the lock on with the PIN that is saved. `ok` only for a real true; false or a throw is "saved but not on" (never a success).
+async function turnOn(lock: KidsLock): Promise<PadAnswer> {
+  try {
+    return (await lock.enable()) ? { kind: "ok" } : SAVED_NOT_ON;
+  } catch {
+    return SAVED_NOT_ON;
+  }
+}
 
 function ofCheck(result: PinCheck): PadAnswer {
   switch (result.kind) {
@@ -31,6 +42,11 @@ function ofCheck(result: PinCheck): PadAnswer {
       return FAILED;
     }
   }
+}
+
+function ofCap(result: CapResult): PadAnswer {
+  // Every cap asked from the pad carries a PIN, so `needsPin` cannot come back; if it ever does it is a failure, never a success.
+  return result.kind === "needsPin" ? FAILED : ofCheck(result);
 }
 
 function ofChange(result: PinChange): PadAnswer {
@@ -77,8 +93,11 @@ export async function submitPin(
       case "setFirst": {
         const set = ofSetup(await lock.setPin(submit.pin.forLock()));
         if (set.kind !== "ok") return set;
-        return (await lock.enable()) ? set : FAILED;
+        // The PIN is saved now: whatever happens to turning the lock on, the pad never asks for another PIN.
+        return turnOn(lock);
       }
+      case "enableOnly":
+        return turnOn(lock);
       case "turnOff":
         return ofCheck(await lock.disable(submit.pin.forLock()));
       case "checkOld":
@@ -88,7 +107,7 @@ export async function submitPin(
           await lock.changePin(submit.old.forLock(), submit.next.forLock()),
         );
       case "setCap":
-        return ofCheck(await lock.setCap(submit.cap, submit.pin.forLock()));
+        return ofCap(await lock.setCap(submit.cap, submit.pin.forLock()));
       default: {
         const exhaustive: never = submit;
         void exhaustive;

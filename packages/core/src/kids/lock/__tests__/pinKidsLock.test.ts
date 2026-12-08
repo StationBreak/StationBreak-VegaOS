@@ -243,13 +243,10 @@ describe("the cap", () => {
     expect((await known(lock)).cap).toBe("teen");
     await lock.setPin("1234");
     await lock.enable();
-    expect(await lock.setCap("family", null)).toEqual({
-      kind: "wrong",
-      triesLeft: 4,
-    });
+    expect(await lock.setCap("family", null)).toEqual({ kind: "needsPin" });
     expect(await lock.setCap("family", "9999")).toEqual({
       kind: "wrong",
-      triesLeft: 3,
+      triesLeft: 4,
     });
     expect((await known(lock)).cap).toBe("teen");
     expect(await lock.setCap("family", "1234")).toEqual(ok);
@@ -812,5 +809,53 @@ describe("kidsLockStateOf", () => {
   it("is the known state itself", () => {
     const state = { enabled: false, cap: "teen", pinSet: true } as const;
     expect(kidsLockStateOf({ kind: "known", state })).toBe(state);
+  });
+});
+
+describe("a cap asked with no PIN while the lock is on", () => {
+  it("is needsPin: not counted, no hash, no write, and no lockout however many times", async () => {
+    const r = rig();
+    await r.lock.setPin("1234");
+    await r.lock.enable();
+    const hashes = r.pbkdf.derives.length;
+    const kvCalls = r.kv.calls.length;
+    for (let i = 0; i < 20; i++) {
+      expect(await r.lock.setCap("teen", null)).toEqual({ kind: "needsPin" });
+    }
+    expect(r.pbkdf.derives.length).toBe(hashes);
+    expect(r.kv.calls.slice(kvCalls).every((c) => c.startsWith("get"))).toBe(
+      true,
+    );
+    // No count was made: the first wrong PIN has all its tries but one.
+    expect(await r.lock.verify("0000")).toEqual({
+      kind: "wrong",
+      triesLeft: 4,
+    });
+    expect((await known(r.lock)).cap).toBe("kids");
+  });
+
+  it("is needsPin for a lock that cannot be read too (it is on), and still changes nothing", async () => {
+    const r = rig();
+    await r.lock.setPin("1234");
+    r.kv.failing.add("get *");
+    expect(await r.lock.setCap("teen", null)).toEqual({ kind: "needsPin" });
+  });
+
+  it("a PIN-less cap while the mode is off still changes at once", async () => {
+    const r = rig();
+    expect(await r.lock.setCap("teen", null)).toEqual(ok);
+  });
+
+  it("the sequence from the bug: enable queued, then a cap key with no PIN, runs in order and the cap key is not counted", async () => {
+    const r = rig();
+    await r.lock.setPin("1234");
+    const enabling = r.lock.enable();
+    const cap = r.lock.setCap("teen", null);
+    expect(await enabling).toBe(true);
+    expect(await cap).toEqual({ kind: "needsPin" });
+    expect(await r.lock.verify("0000")).toEqual({
+      kind: "wrong",
+      triesLeft: 4,
+    });
   });
 });

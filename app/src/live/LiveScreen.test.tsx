@@ -1134,6 +1134,79 @@ describe("LiveScreen", () => {
           );
         });
 
+        it("a PIN typed with the D-pad (up, down, OK on a pad that starts on 5) leaves no key trace at all while the pad is up", async () => {
+          await withPad(host());
+          (trace as jest.Mock).mock.calls.length = 0;
+          for (const k of [
+            "left",
+            "select",
+            "down",
+            "select",
+            "right",
+            "up",
+            "select",
+          ]) {
+            raw(k);
+          }
+          const keyTraces = (trace as jest.Mock).mock.calls.filter(
+            (c) => c[0] === "tv:key" || c[0] === "tv:raw",
+          );
+          expect(keyTraces).toEqual([]);
+        });
+
+        it("the key-up after the pad closes is not traced either, and tracing comes back after it", async () => {
+          let request: PinPadHost["request"] = {
+            purpose: "turnOff",
+            cap: null,
+          };
+          const pinPad = host({
+            get request() {
+              return request;
+            },
+          } as never);
+          const { source, pending } = fakePlayback();
+          mount(source, {
+            run: KRUN,
+            startChannel: 41,
+            kidsLock: { enabled: false, cap: "teen", pinSet: true },
+            pinPad,
+          });
+          await act(async () => pending[0].answer(TARGET));
+          openGuideNow();
+          act(() => {
+            mockGuideProps?.onMenu("settings");
+          });
+          act(() => {
+            jest.advanceTimersByTime(1);
+          });
+          // The last key goes down with the pad up; the pad then closes (an ok answer); its key-up arrives with the pad gone.
+          for (const d of "123") raw(d);
+          act(() => mockKeyHandler?.({ eventType: "4", eventKeyAction: 0 }));
+          request = null;
+          act(() => {
+            mounted?.update(
+              <LiveScreen
+                run={KRUN}
+                playback={mockPlayback ?? source}
+                onExit={jest.fn()}
+                kidsLock={{ enabled: false, cap: "teen", pinSet: true }}
+                pinPad={{ ...pinPad, request: null }}
+              />,
+            );
+          });
+          (trace as jest.Mock).mock.calls.length = 0;
+          act(() => mockKeyHandler?.({ eventType: "4", eventKeyAction: 1 }));
+          const quiet = (trace as jest.Mock).mock.calls.filter(
+            (c) => c[0] === "tv:key" || c[0] === "tv:raw",
+          );
+          expect(quiet).toEqual([]);
+          // The next key is traced again.
+          act(() => mockKeyHandler?.({ eventType: "info", eventKeyAction: 0 }));
+          expect(
+            (trace as jest.Mock).mock.calls.some((c) => c[0] === "tv:raw"),
+          ).toBe(true);
+        });
+
         it("the pad goes with the sheet", async () => {
           const pinPad = host();
           await withPad(pinPad);
