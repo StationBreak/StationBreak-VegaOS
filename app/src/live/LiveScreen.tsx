@@ -391,8 +391,9 @@ export function LiveScreen(props: LiveScreenProps) {
     padKeysDown.current.clear();
   };
   // Whether the key in hand is a PIN's (set for each event): everything that traces a key reads it, `handleKey`'s traces included.
-  // Known limit (debug builds only): `applyTyped`'s and `tune`'s traces are not behind it. A repeat of a still-held PIN digit that lands after the Guide
-  // key closed the guide and before the effect that ends the hold runs would type a channel number and trace that (a fixed word, never the digit).
+  // Known limit (debug builds only): `applyTyped`'s and `tune`'s traces are not behind it. A repeat of a still-held PIN digit that lands after the
+  // Guide key closed the guide and before the effect that ends the hold runs would type a channel number and trace it (`digit:entry`, and
+  // `tune:same` with the channel number, so at most one digit of it). The Guide key cannot do this while the sheet is open.
   const keyQuiet = useRef(false);
   const doorArmed = useRef({ question: true, sheet: true, pad: true });
   const overlayUp = useRef(false);
