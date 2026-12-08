@@ -278,19 +278,20 @@ export function LiveScreen(props: LiveScreenProps) {
   const rawDaysRef = useRef(rawDays);
   const kidsLockRef = useRef(kidsLock);
   kidsLockRef.current = kidsLock;
+  // Asks the lock about the programme on air and holds if it is refused; true when it held. Set once `holdForLock` exists.
+  const checkLockRef = useRef<() => boolean>(() => false);
   // The channel's floor (`ChannelFloors.of`), read as the lineup's own ceilings do (`Ceilings.of`, with its `catalogVersion`: an old
   // lineup's custom channels in the young bands are held to PG), never from the built-in catalog alone. Made when first asked.
-  const ceilingsRef = useRef<Ceilings | null>(null);
+  // Keyed on the run, so another lineup (another `catalogVersion`) never reads the last one's ceilings.
+  const ceilingsOf = useMemo(() => {
+    let made: Ceilings | null = null;
+    return () =>
+      (made ??= new Ceilings(StarterCatalog, run.lineup.catalogVersion));
+  }, [run]);
   const floorOf = useCallback(
-    (channel: LineupChannel) => {
-      ceilingsRef.current ??= new Ceilings(
-        StarterCatalog,
-        run.lineup.catalogVersion,
-      );
-      const ceilings = ceilingsRef.current;
-      return ChannelFloors.of(channel, StarterCatalog, (c) => ceilings.of(c));
-    },
-    [run],
+    (channel: LineupChannel) =>
+      ChannelFloors.of(channel, StarterCatalog, (c) => ceilingsOf().of(c)),
+    [ceilingsOf],
   );
   // Whether the lock lets `channel` (the one actually picked) be shown; `undefined` is a channel that is not there.
   const channelAllowed = useCallback(
@@ -573,6 +574,8 @@ export function LiveScreen(props: LiveScreenProps) {
           // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
           lookAheadRef.current();
         }
+        // A picture that came up for a channel the lock now refuses is stopped (a describe that answered before the lock's effect ran).
+        checkLockRef.current();
       },
       watchdogMs: debugBuild ? 10000 : undefined,
       // Debug builds only: the alive trace (position, ready state, frames) every 5 s while a tune is loaded.
@@ -733,6 +736,15 @@ export function LiveScreen(props: LiveScreenProps) {
     setStatus({ kind: "card", text: CARD_TEXT.locked });
   }, [dropTune]);
 
+  checkLockRef.current = () => {
+    const on = onAirNow.current;
+    if (on === null || airAllowed(on)) return false;
+    // Debug builds only: why a picture was stopped.
+    trace("play:stopped", "kidslock");
+    holdForLock();
+    return true;
+  };
+
   // Tunes again once the app is back; set below, where `tune` exists.
   const retuneRef = useRef<() => void>(() => undefined);
 
@@ -872,6 +884,8 @@ export function LiveScreen(props: LiveScreenProps) {
     ) => {
       // Kids Mode: every describe, a seek's, a track choice's and the fallback's included, goes through here.
       if (!airAllowed(air)) {
+        // Debug builds only: why a describe was not made.
+        trace("start:skipped", "kidslock");
         holdForLock();
         return;
       }
@@ -909,6 +923,14 @@ export function LiveScreen(props: LiveScreenProps) {
           clearTimeout(deadline);
           if (settled || tuneToken.current !== token) return;
           settled = true;
+          // The lock may have changed while the describe was in flight (the screen committed, its effect not yet run): a refused
+          // channel never starts.
+          if (!airAllowed(air)) {
+            // Debug builds only: why a stream was not started.
+            trace("start:skipped", "kidslock-late");
+            holdForLock();
+            return;
+          }
           if (target.kind === "none") {
             // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
             // tell a "not available" card from a dead tune's slate by.
@@ -1340,7 +1362,8 @@ export function LiveScreen(props: LiveScreenProps) {
       } else {
         // None to open on: the lock refuses every channel there is (then it opening again opens one), or there are none.
         const locked =
-          kidsLockRef.current !== null && rawDaysRef.current.length > 0;
+          kidsLockRef.current !== null &&
+          firstChannel(rawDaysRef.current) !== null;
         heldByLock.current = locked;
         setStatus({
           kind: "card",
@@ -1410,12 +1433,10 @@ export function LiveScreen(props: LiveScreenProps) {
     if (gate.current?.inBackground || signingOut.current) return;
     const now = Date.now();
     const dayList = refreshDays(now);
-    // The neighbours come from the days the lock lets through; a tuned channel it refuses has none.
-    if (
-      kidsLockRef.current !== null &&
-      dayOfChannel(dayList, tuned) === undefined
-    )
-      return;
+    // The neighbours come from the days the lock lets through. A tuned channel it refuses has none, and each neighbour is asked again: the
+    // days may be a moment older than the lock.
+    const on = onAirNow.current;
+    if (on !== null && !airAllowed(on)) return;
     // The neighbour in the direction of the last flip (down before any, as in the Fire) has its bytes kept too; the other is only
     // described. With one neighbour for both directions, that one.
     const neighbours = new Map<number, boolean>();
@@ -1429,7 +1450,7 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     for (const [next, warm] of neighbours) {
       const air = onAirAt(dayList, next, now);
-      if (air === null || air.kind !== "program") continue;
+      if (air === null || air.kind !== "program" || !airAllowed(air)) continue;
       prepare.call(
         latest.current.playback,
         air.itemId,
@@ -1517,19 +1538,26 @@ export function LiveScreen(props: LiveScreenProps) {
   // and its source released; a lock that lets it back tunes it again (or opens a channel, when none was open).
   useEffect(() => {
     const number = latest.current.channel;
-    const lock = kidsLockRef.current;
-    if (
-      lock !== null &&
-      number !== null &&
-      !channelAllowed(dayOfChannel(rawDaysRef.current, number)?.channel)
-    ) {
+    const on = onAirNow.current;
+    // A programme on air is asked by its channel's id (a renumbering since cannot make this approve another channel); a slate or an
+    // off-air channel has no programme, so it is asked by its number.
+    const refused =
+      kidsLockRef.current !== null &&
+      (on !== null
+        ? !airAllowed(on)
+        : number !== null &&
+          !channelAllowed(dayOfChannel(rawDaysRef.current, number)?.channel));
+    if (refused) {
       holdForLock();
-    } else if (heldByLock.current && !gate.current?.inBackground) {
+    } else if (heldByLock.current) {
       heldByLock.current = false;
-      if (number === null) openChannel();
-      else retuneRef.current();
+      // In the background nothing is tuned: the return from it tunes the channel (or opens one).
+      if (!gate.current?.inBackground) {
+        if (number === null) openChannel();
+        else retuneRef.current();
+      }
     }
-  }, [kidsLock, channelAllowed, holdForLock, openChannel]);
+  }, [kidsLock, channelAllowed, airAllowed, holdForLock, openChannel]);
 
   // Everything is released when the screen goes: timers, a flip that has not settled, the player and its feed.
   useEffect(
