@@ -24,6 +24,7 @@ import {
   answered,
   deleteDigit,
   noticeText,
+  spokenOf,
   padKey,
   startPin,
   typeDigit,
@@ -153,16 +154,24 @@ export function KidsPinPad({
       ? FAMILY_CAP_CHANNELS[entry.cap]
       : null;
   return (
-    <View style={styles.panel}>
+    <View
+      style={styles.panel}
+      accessible
+      aria-label={spokenOf(entry, capLine)}
+      aria-live="polite"
+    >
       <Text style={styles.title} aria-level={1}>
         {PIN_TITLES[entry.purpose]}
       </Text>
       {capLine !== null && <Text style={styles.cap}>{capLine}</Text>}
-      <Text style={styles.prompt}>{PIN_PROMPTS[entry.stage]}</Text>
-      <View
-        style={styles.dots}
-        aria-label={`${entry.digits.length} of ${PIN_LENGTH} digits`}
+      {/* The prompt and the dots are said once, by the root's description above (what is asked while no digit is typed, and how many digits). */}
+      <Text
+        style={styles.prompt}
+        importantForAccessibility="no-hide-descendants"
       >
+        {PIN_PROMPTS[entry.stage]}
+      </Text>
+      <View style={styles.dots} importantForAccessibility="no-hide-descendants">
         {Array.from({ length: PIN_LENGTH }, (_, i) => (
           <View
             key={i}

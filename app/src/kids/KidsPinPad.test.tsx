@@ -35,6 +35,12 @@ const typeAll = (digits: string) => {
   for (const d of digits) press(d);
 };
 const text = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
+/** What a screen reader hears for the whole pad: the root's description. */
+const spoken = (tree: ReactTestRenderer): string =>
+  tree.root.find(
+    (n) =>
+      n.props.accessible === true && typeof n.props["aria-label"] === "string",
+  ).props["aria-label"];
 
 function mount(
   over: Partial<KidsPinPadProps> = {},
@@ -90,10 +96,7 @@ describe("the PIN pad", () => {
   it("shows a dot for each digit typed, never the digit, and says how many in words", () => {
     const { tree } = mount();
     typeAll("12");
-    const dots = tree.root.find(
-      (n) => n.props["aria-label"] === "2 of 4 digits",
-    );
-    expect(dots).toBeDefined();
+    expect(spoken(tree)).toContain("2 of 4 digits");
     // The digits are only on the pad's keys (one each), never in a dot, a notice or the prompt.
     const texts = tree.root
       .findAll((n) => (n.type as unknown) === "Text")
@@ -131,9 +134,7 @@ describe("the PIN pad", () => {
     await answer(answers, { kind: "wrong", triesLeft: 2 });
     expect(onClose).not.toHaveBeenCalled();
     expect(text(tree)).toContain("Wrong PIN. 2 tries left.");
-    expect(
-      tree.root.find((n) => n.props["aria-label"] === "0 of 4 digits"),
-    ).toBeDefined();
+    expect(spoken(tree)).toContain("0 of 4 digits");
     typeAll("1234");
     await answer(answers, { kind: "failed" });
     expect(text(tree)).toContain("Could not check the PIN. Try again.");
@@ -200,6 +201,24 @@ describe("the PIN pad", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("is one polite live region on the root that says what is asked, the key under the D-pad and how many digits; the prompt and the dots are hidden from the reader", () => {
+    const { tree } = mount();
+    const root = tree.root.find(
+      (n) => n.props.accessible === true && n.props["aria-live"] === "polite",
+    );
+    expect(root.props["aria-label"]).toBe("Enter your PIN. 5. 0 of 4 digits");
+    const hidden = tree.root.findAll(
+      (n) =>
+        typeof n.type === "string" &&
+        n.props.importantForAccessibility === "no-hide-descendants",
+    );
+    expect(hidden).toHaveLength(2);
+    press("left");
+    typeAll("12");
+    expect(spoken(tree)).toBe("4. 2 of 4 digits");
+    expect(spoken(tree)).not.toContain("12");
+  });
+
   it("the D-pad moves the ring and OK types the key under it; Delete takes one back", () => {
     const { tree, asked } = mount();
     press("left");
@@ -209,9 +228,7 @@ describe("the PIN pad", () => {
     press("down");
     press("select");
     expect(asked).toHaveLength(0);
-    expect(
-      tree.root.find((n) => n.props["aria-label"] === "1 of 4 digits"),
-    ).toBeDefined();
+    expect(spoken(tree)).toContain("1 of 4 digits");
   });
 
   it("number keys under the platform's other names and Backspace work", () => {
@@ -219,9 +236,7 @@ describe("the PIN pad", () => {
     press("numpad7");
     press("digit_9");
     press("Backspace");
-    expect(
-      tree.root.find((n) => n.props["aria-label"] === "1 of 4 digits"),
-    ).toBeDefined();
+    expect(spoken(tree)).toContain("1 of 4 digits");
   });
 
   it("leaves the door when it goes", () => {

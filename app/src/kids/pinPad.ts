@@ -368,3 +368,28 @@ export function noticeText(notice: PinNotice): string {
     }
   }
 }
+
+/** The key under the D-pad as it is read out: a digit, or Delete. */
+export const keyName = (key: PadKey): string =>
+  key === "delete" ? "Delete" : key;
+
+/**
+ * What a screen reader hears for the whole pad (the Fire's `GuideKidsPin`: one polite live region on the sheet's root): what is asked for
+ * (the cap line, then the prompt) only while no digit is typed, the key under the D-pad, and how many digits are typed. NEVER which digits:
+ * the dots and the prompt are hidden from the reader, so a digit is heard only as the name of a pad key, never as part of the PIN.
+ */
+export function spokenOf(entry: PinEntry, capLine: string | null): string {
+  const asked =
+    entry.digits.length === 0
+      ? [capLine, PIN_PROMPTS[entry.stage]].filter((p) => p !== null).join(" ")
+      : null;
+  const parts = [
+    asked,
+    keyName(entry.focus),
+    `${entry.digits.length} of ${PIN_LENGTH} digits`,
+  ].filter((p): p is string => p !== null && p !== "");
+  // Joined with a full stop, unless a part already ends in one.
+  return parts.reduce((said, part) =>
+    said.endsWith(".") ? `${said} ${part}` : `${said}. ${part}`,
+  );
+}

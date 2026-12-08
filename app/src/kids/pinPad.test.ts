@@ -9,6 +9,7 @@ import {
   movedFocus,
   noticeText,
   padKey,
+  spokenOf,
   startPin,
   typeDigit,
   unlocked,
@@ -314,6 +315,53 @@ describe("a first PIN that was saved but would not turn the mode on", () => {
         busy: false,
         notice: { kind: "failed" },
       });
+    }
+  });
+});
+
+describe("what a screen reader hears (Fire's GuideKidsPin: one live region on the root)", () => {
+  it("says what is asked while no digit is typed, then the key under the D-pad, then how many digits", () => {
+    expect(spokenOf(startPin("turnOff", null), null)).toBe(
+      "Enter your PIN. 5. 0 of 4 digits",
+    );
+    expect(spokenOf(startPin("set", null), null)).toBe(
+      "Choose a 4-digit PIN. 5. 0 of 4 digits",
+    );
+    expect(
+      spokenOf(startPin("cap", "family"), "Channels 1 to 66: Tots and Kids."),
+    ).toBe("Channels 1 to 66: Tots and Kids. Enter your PIN. 5. 0 of 4 digits");
+  });
+
+  it("once a digit is typed the question is not asked again, and never which digits", () => {
+    let step: PinStep = { entry: startPin("turnOff", null) };
+    for (const d of [4, 2]) step = typeDigit(step.entry as PinEntry, d);
+    const entry = { ...(step.entry as PinEntry), focus: "delete" as const };
+    expect(spokenOf(entry, null)).toBe("Delete. 2 of 4 digits");
+    expect(spokenOf(entry, null)).not.toContain("42");
+    expect(spokenOf(entry, null)).not.toContain("Enter your PIN");
+  });
+
+  it("the turn-on step asks nothing of a PIN: it says the PIN is saved", () => {
+    const waiting = answered(
+      {
+        ...startPin("set", null),
+        stage: "confirm",
+        candidate: "1357",
+        digits: "1357",
+        busy: true,
+      } as PinEntry,
+      { kind: "savedNotOn" },
+    ) as PinEntry;
+    expect(spokenOf(waiting, null)).toBe("Your PIN is saved. 5. 0 of 4 digits");
+  });
+
+  it("never contains the digits of a PIN typed so far, at any step", () => {
+    // Digits chosen not to be in the count words ("1 of 4", "2 of 4", "3 of 4") or the key under the D-pad (5).
+    for (const digits of ["7", "79", "798"]) {
+      const entry = { ...startPin("set", null), digits };
+      const said = spokenOf(entry, null);
+      expect(said).toContain(`${digits.length} of 4 digits`);
+      for (const d of digits) expect(said).not.toContain(d);
     }
   });
 });
