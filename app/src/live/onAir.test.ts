@@ -17,6 +17,7 @@ describe("onAirAt", () => {
     expect(onAirAt(days, 5, at(10))).toEqual({
       kind: "program",
       channel: 5,
+      channelId: "ch-5",
       name: "Channel 5",
       itemId: "a",
       blockStartMs: at(0),
@@ -56,6 +57,7 @@ describe("onAirAt", () => {
     expect(onAirAt(days, 5, DAY_START + DAY_LENGTH)).toEqual({
       kind: "offAir",
       channel: 5,
+      channelId: "ch-5",
       name: "Channel 5",
       reason: "dayOver",
     });

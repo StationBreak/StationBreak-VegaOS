@@ -177,6 +177,9 @@ const LiveRoute = (props: {
   return (
     <LiveScreen
       run={run}
+      // No lock is kept or read yet (Family Mode's PIN and store are a later part): `null` is no lock. The part that reads the stored lock
+      // passes an enabled state until it has been read, never `null` (`LiveScreenProps.kidsLock`).
+      kidsLock={null}
       playback={playback}
       reporter={reporter}
       testStream={run.source === "synthetic" && DEBUG_BUILD}

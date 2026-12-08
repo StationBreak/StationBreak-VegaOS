@@ -108,7 +108,9 @@ import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import { watchBackground } from "./watchBackground";
 import { ChannelFloors } from "@stationbreak/core/src/engine/lineup/channelFloors";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
-import { kidsAllowsNumber } from "@stationbreak/core/src/kids/kidsAccess";
+import { Ceilings } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { LineupChannel } from "@stationbreak/core/src/engine/lineup/lineup";
+import { kidsAllowsChannel } from "@stationbreak/core/src/kids/kidsAccess";
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import { displayTitle } from "../guide/guideModel";
 import { bannerMeta } from "./bannerText";
@@ -130,10 +132,12 @@ type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
 export interface LiveScreenProps {
   readonly run: LineupResult;
   /**
-   * Kids Mode (#403): while set, every tune and describe goes through `kidsAllowsNumber` with the channel's own floor; a number that
-   * maps to no channel, a channel under its band's floor, or any number while `offAir`, plays nothing. Absent: no lock.
+   * Family Mode, the Fire's Kids Mode (#403): required, so every caller chooses. `null` is no lock. A state is asked about the channel
+   * actually picked (`kidsAllowsChannel`, its own floor): a channel under its band's floor, above the cap, or any channel while `offAir`,
+   * is not in the days the screen reads, so it is not flipped to, tuned, looked ahead or shown; one that is playing when the lock
+   * changes is stopped and its source released. While the stored lock is unread the caller passes an enabled state, never `null`.
    */
-  readonly kidsLock?: KidsLockState;
+  readonly kidsLock: KidsLockState | null;
   readonly playback: PlaybackSource;
   /** Leaves live TV: exits the app. It must not sign out; the session is only ended by an explicit sign-out or an expiry. */
   readonly onExit: () => void;
@@ -207,6 +211,8 @@ const CARD_TEXT = {
     "No channels on the air yet. Press Back for the guide, then Menu, then Channels.",
   slate: "Station break. Back soon.",
   audioLost: "Another app took the sound. Pick a channel to tune again.",
+  // DRAFT copy for Phil: no Fire equivalent (in Fire a channel the lock refuses is not in the lineup at all).
+  locked: "Not available in Family Mode.",
 } as const;
 
 // A tune that is dead (a failed play with no retry left, a timeout, a stream that could not be described): the Fire's
@@ -266,8 +272,49 @@ export function LiveScreen(props: LiveScreenProps) {
     trackChooser,
   } = props;
   const { describe } = run;
-  // Today's days, replaced by the days for the moment once the planned day is over (`refreshDays`).
-  const [days, setDays] = useState(run.days);
+  // Today's days as built, replaced by the days for the moment once the planned day is over (`refreshDays`). `days` is what the screen
+  // reads: these without the channels the Kids Mode lock refuses.
+  const [rawDays, setRawDays] = useState(run.days);
+  const rawDaysRef = useRef(rawDays);
+  const kidsLockRef = useRef(kidsLock);
+  kidsLockRef.current = kidsLock;
+  // Asks the lock about the programme on air and holds if it is refused; true when it held. Set once `holdForLock` exists.
+  const checkLockRef = useRef<() => boolean>(() => false);
+  // The channel's floor (`ChannelFloors.of`), read as the lineup's own ceilings do (`Ceilings.of`, with its `catalogVersion`: an old
+  // lineup's custom channels in the young bands are held to PG), never from the built-in catalog alone. Made when first asked.
+  // Keyed on the run, so another lineup (another `catalogVersion`) never reads the last one's ceilings.
+  const ceilingsOf = useMemo(() => {
+    let made: Ceilings | null = null;
+    return () =>
+      (made ??= new Ceilings(StarterCatalog, run.lineup.catalogVersion));
+  }, [run]);
+  const floorOf = useCallback(
+    (channel: LineupChannel) =>
+      ChannelFloors.of(channel, StarterCatalog, (c) => ceilingsOf().of(c)),
+    [ceilingsOf],
+  );
+  // Whether the lock lets `channel` (the one actually picked) be shown; `undefined` is a channel that is not there.
+  const channelAllowed = useCallback(
+    (channel: LineupChannel | undefined) => {
+      const lock = kidsLockRef.current;
+      return lock === null || kidsAllowsChannel(lock, channel, floorOf);
+    },
+    [floorOf],
+  );
+  const visibleOf = useCallback(
+    (all: LineupResult["days"]) =>
+      kidsLockRef.current === null
+        ? all
+        : all.filter((d) => channelAllowed(d.channel)),
+    [channelAllowed],
+  );
+  const days = useMemo(
+    () =>
+      kidsLock === null
+        ? rawDays
+        : rawDays.filter((d) => channelAllowed(d.channel)),
+    [rawDays, kidsLock, channelAllowed],
+  );
   // Whether a first picture has played: the next days are not built before there is one.
   const [hasPlayed, setHasPlayed] = useState(false);
   const debugBuild = onDebugResults !== undefined;
@@ -328,7 +375,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // What the callbacks below read, so they stay the same functions across renders.
   const latest = useRef({ days, playback, describe, channel });
-  latest.current = { ...latest.current, playback, describe, channel };
+  latest.current = { ...latest.current, days, playback, describe, channel };
   const tuneToken = useRef(0);
   // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when the new picture
   // plays (#87).
@@ -527,6 +574,8 @@ export function LiveScreen(props: LiveScreenProps) {
           // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
           lookAheadRef.current();
         }
+        // A picture that came up for a channel the lock now refuses is stopped (a describe that answered before the lock's effect ran).
+        checkLockRef.current();
       },
       watchdogMs: debugBuild ? 10000 : undefined,
       // Debug builds only: the alive trace (position, ready state, frames) every 5 s while a tune is loaded.
@@ -662,6 +711,40 @@ export function LiveScreen(props: LiveScreenProps) {
     endAir();
   }, [endAir, clearEntry]);
 
+  // Whether the lock allows the channel `air` is on, asked of the channel with that id (not of a number).
+  const airAllowed = useCallback(
+    (air: { readonly channelId: string }) =>
+      kidsLockRef.current === null ||
+      channelAllowed(
+        rawDaysRef.current.find((d) => d.channel.id.value === air.channelId)
+          ?.channel,
+      ),
+    [channelAllowed],
+  );
+
+  // Kids Mode refuses what is on: nothing is tuned or fed from it, the player is stopped and the source released, no banner stays, and a
+  // card says so. The one copy of that, for a refused tune, a refused (re)start, a lock that changed under the picture and a block that
+  // ends into a channel the lock refuses. `heldByLock` lets a lock that opens again tune the channel back.
+  const heldByLock = useRef(false);
+  const holdForLock = useCallback(() => {
+    heldByLock.current = true;
+    dropTune();
+    latest.current.playback.release?.();
+    setBanner(null);
+    if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+    setTransportLine("");
+    setStatus({ kind: "card", text: CARD_TEXT.locked });
+  }, [dropTune]);
+
+  checkLockRef.current = () => {
+    const on = onAirNow.current;
+    if (on === null || airAllowed(on)) return false;
+    // Debug builds only: why a picture was stopped.
+    trace("play:stopped", "kidslock");
+    holdForLock();
+    return true;
+  };
+
   // Tunes again once the app is back; set below, where `tune` exists.
   const retuneRef = useRef<() => void>(() => undefined);
 
@@ -753,15 +836,16 @@ export function LiveScreen(props: LiveScreenProps) {
   // on "Off air" for a lineup that has content. Read through `latest`, so a caller sees the new days at once.
   const refreshDays = useCallback(
     (now: number) => {
-      const held = latest.current.days;
+      const held = rawDaysRef.current;
       const fresh = currentDays(held, run.daysAt, now);
       if (fresh !== held) {
-        latest.current.days = fresh;
-        setDays(fresh);
+        rawDaysRef.current = fresh;
+        latest.current.days = visibleOf(fresh);
+        setRawDays(fresh);
       }
-      return fresh;
+      return latest.current.days;
     },
-    [run],
+    [run, visibleOf],
   );
 
   const seriesTitle = props.bannerSeriesTitle ?? BANNER_SERIES_TITLE;
@@ -769,6 +853,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
   const showBanner = useCallback(
     (air: OnAir) => {
+      // A channel the lock refuses never shows its name or title.
+      if (!airAllowed(air)) return;
       const info =
         air.kind === "program" ? latest.current.describe(air.itemId) : null;
       const title =
@@ -784,7 +870,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
     },
-    [seriesTitle, timeLine, fireSlot],
+    [seriesTitle, timeLine, fireSlot, airAllowed],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
@@ -796,6 +882,13 @@ export function LiveScreen(props: LiveScreenProps) {
       token: number,
       options?: DescribeOptions,
     ) => {
+      // Kids Mode: every describe, a seek's, a track choice's and the fallback's included, goes through here.
+      if (!airAllowed(air)) {
+        // Debug builds only: why a describe was not made.
+        trace("start:skipped", "kidslock");
+        holdForLock();
+        return;
+      }
       const { playback: source } = latest.current;
       setStatus({ kind: "loading" });
       // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
@@ -830,6 +923,14 @@ export function LiveScreen(props: LiveScreenProps) {
           clearTimeout(deadline);
           if (settled || tuneToken.current !== token) return;
           settled = true;
+          // The lock may have changed while the describe was in flight (the screen committed, its effect not yet run): a refused
+          // channel never starts.
+          if (!airAllowed(air)) {
+            // Debug builds only: why a stream was not started.
+            trace("start:skipped", "kidslock-late");
+            holdForLock();
+            return;
+          }
           if (target.kind === "none") {
             // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
             // tell a "not available" card from a dead tune's slate by.
@@ -871,7 +972,7 @@ export function LiveScreen(props: LiveScreenProps) {
         },
       );
     },
-    [],
+    [airAllowed, holdForLock],
   );
 
   // The last-channel record, as of the latest render (the callbacks below are made once).
@@ -896,8 +997,6 @@ export function LiveScreen(props: LiveScreenProps) {
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (the block timer, a retry, a catch-up: none a viewer's
   // tune) skips the banner at the tune and leaves the picture alone when that block is already on; `atBlockStart` (the block timer
   // only) has the banner shown instead when the block's first picture plays (`NOW_BANNER_AT_BLOCK_START`).
-  const kidsLockRef = useRef(kidsLock);
-  kidsLockRef.current = kidsLock;
   const playAirRef = useRef<
     (air: OnAir, quiet: boolean, atBlockStart?: boolean) => void
   >(() => undefined);
@@ -916,20 +1015,11 @@ export function LiveScreen(props: LiveScreenProps) {
         trace("tune:skipped", signingOut.current ? "signingout" : "unmounted");
         return;
       }
-      // Kids Mode (#403): the one place every tune and describe goes through (a typed number, a flip, the guide, a block's end). The
-      // channel's own floor decides, never `NO_FLOOR`; a number with no channel, or a floor that cannot be worked out, is denied.
-      const lock = kidsLockRef.current;
-      if (
-        lock !== undefined &&
-        !kidsAllowsNumber(
-          lock,
-          latest.current.days.map((d) => d.channel),
-          air.channel,
-          (channel) => ChannelFloors.of(channel, StarterCatalog),
-        )
-      ) {
+      // Kids Mode (#403): the channel actually picked is asked, whatever number reached here (a tune from a stale air, a block's end).
+      if (!airAllowed(air)) {
         // Debug builds only: why a tune was not made.
         trace("tune:skipped", "kidslock");
+        holdForLock();
         return;
       }
       const nowTune = Date.now();
@@ -1042,6 +1132,8 @@ export function LiveScreen(props: LiveScreenProps) {
           if (behind) return;
           const next = afterBlock(refreshDays(now), air, now);
           if (next !== null) playAirRef.current(next, true, true);
+          // The lock refuses the channel this block was on (it turned on or changed): the old player must not run on.
+          else if (!airAllowed(air)) holdForLock();
         }, wait);
       }
     },
@@ -1052,6 +1144,8 @@ export function LiveScreen(props: LiveScreenProps) {
       endAir,
       remember,
       clearEntry,
+      airAllowed,
+      holdForLock,
       props.nowBannerAtBlockStart,
     ],
   );
@@ -1266,7 +1360,15 @@ export function LiveScreen(props: LiveScreenProps) {
           }
         }
       } else {
-        setStatus({ kind: "card", text: CARD_TEXT.noChannels });
+        // None to open on: the lock refuses every channel there is (then it opening again opens one), or there are none.
+        const locked =
+          kidsLockRef.current !== null &&
+          firstChannel(rawDaysRef.current) !== null;
+        heldByLock.current = locked;
+        setStatus({
+          kind: "card",
+          text: locked ? CARD_TEXT.locked : CARD_TEXT.noChannels,
+        });
       }
     };
     const openFrom = (saved: SavedChannel | null, readOk: boolean) => {
@@ -1331,6 +1433,10 @@ export function LiveScreen(props: LiveScreenProps) {
     if (gate.current?.inBackground || signingOut.current) return;
     const now = Date.now();
     const dayList = refreshDays(now);
+    // The neighbours come from the days the lock lets through. A tuned channel it refuses has none, and each neighbour is asked again: the
+    // days may be a moment older than the lock.
+    const on = onAirNow.current;
+    if (on !== null && !airAllowed(on)) return;
     // The neighbour in the direction of the last flip (down before any, as in the Fire) has its bytes kept too; the other is only
     // described. With one neighbour for both directions, that one.
     const neighbours = new Map<number, boolean>();
@@ -1344,7 +1450,7 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     for (const [next, warm] of neighbours) {
       const air = onAirAt(dayList, next, now);
-      if (air === null || air.kind !== "program") continue;
+      if (air === null || air.kind !== "program" || !airAllowed(air)) continue;
       prepare.call(
         latest.current.playback,
         air.itemId,
@@ -1427,6 +1533,31 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     openChannel();
   }, [openChannel]);
+
+  // The lock changed (turned on, its cap moved, the hours put the TV off the air): the channel on is asked again. Refused, it is stopped
+  // and its source released; a lock that lets it back tunes it again (or opens a channel, when none was open).
+  useEffect(() => {
+    const number = latest.current.channel;
+    const on = onAirNow.current;
+    // A programme on air is asked by its channel's id (a renumbering since cannot make this approve another channel); a slate or an
+    // off-air channel has no programme, so it is asked by its number.
+    const refused =
+      kidsLockRef.current !== null &&
+      (on !== null
+        ? !airAllowed(on)
+        : number !== null &&
+          !channelAllowed(dayOfChannel(rawDaysRef.current, number)?.channel));
+    if (refused) {
+      holdForLock();
+    } else if (heldByLock.current) {
+      heldByLock.current = false;
+      // In the background nothing is tuned: the return from it tunes the channel (or opens one).
+      if (!gate.current?.inBackground) {
+        if (number === null) openChannel();
+        else retuneRef.current();
+      }
+    }
+  }, [kidsLock, channelAllowed, airAllowed, holdForLock, openChannel]);
 
   // Everything is released when the screen goes: timers, a flip that has not settled, the player and its feed.
   useEffect(

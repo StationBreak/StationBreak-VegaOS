@@ -27,7 +27,11 @@ import {
  */
 export const ChannelFloors = {
   /** The lowest band whose numbers `channel` may use in `catalog`: Kids, Family, Teen or General. */
-  needs(channel: LineupChannel, catalog: StarterCatalogView): Band {
+  needs(
+    channel: LineupChannel,
+    catalog: StarterCatalogView,
+    ceilingOf?: (channel: LineupChannel) => string | null,
+  ): Band {
     // Adult stays adult wherever it is numbered, a kid-band number included.
     if (isAfterHoursStarter(channel) || isAdultCopy(channel)) return "general";
     if (isKidChannel(channel)) return "kids";
@@ -35,14 +39,26 @@ export const ChannelFloors = {
       return builtInNeeds(channel, catalog);
     if (channel.source.kind === "custom") {
       // A viewer's own channel by its own ceiling, none included (that is Adult).
-      return bandOfTier(tierLimit(ChannelCeilings.of(channel, catalog)));
+      // `ceilingOf`: the ceiling the channel is really scheduled under (`Ceilings.of`, which holds an old lineup's custom channels in the
+      // young bands to PG); absent, the catalog's own.
+      return bandOfTier(
+        tierLimit(
+          ceilingOf !== undefined
+            ? ceilingOf(channel)
+            : ChannelCeilings.of(channel, catalog),
+        ),
+      );
     }
     return "general";
   },
 
   /** The lowest number `channel` may have in `catalog`. */
-  of(channel: LineupChannel, catalog: StarterCatalogView): number {
-    return BAND_NUMBERS[ChannelFloors.needs(channel, catalog)].first;
+  of(
+    channel: LineupChannel,
+    catalog: StarterCatalogView,
+    ceilingOf?: (channel: LineupChannel) => string | null,
+  ): number {
+    return BAND_NUMBERS[ChannelFloors.needs(channel, catalog, ceilingOf)].first;
   },
 
   /** The band of the catalog recipe of a starter channel, null for any other or a retired one. */
