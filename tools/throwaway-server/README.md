@@ -61,6 +61,27 @@ SB_LONG=1 SB_CLUSTER=1 ./seed-media.sh   # add SB_SILENT=1 for the virtual devic
 `seed-media.sh` prints the seed's total runtime and says so when it is under 12 hours. `app/src/data/throwawaySeed.test.ts` plans these shapes
 headlessly (default: the four Odds & Ends only; `SB_LONG=1`: two themed channels; `SB_LONG=1 SB_CLUSTER=1`: three) and reads the script, so the two cannot drift apart.
 
+## A large library (scale checks)
+
+`seed-bulk.sh` makes a library of thousands of metadata-only items for the scale checks (#100: first sync time and memory, the lineup build and the guide
+with a big library; #185: cold launches on one). Run it after `up.sh` and before `configure.sh`, instead of or together with `seed-media.sh`:
+
+```sh
+./up.sh
+SB_BULK_ITEMS=10000 ./seed-bulk.sh   # default 10000, from 1 to 50000
+./configure.sh
+```
+
+It writes 4 films in 10 and the rest episodes (40 to a series, 4 seasons of 10), each an `.nfo` (synthetic names `Bulk Film 00001`, `Bulk Show 0001 S01E01`; ratings across the US
+ladder, genres, studios, years from 1975, a tag per series, `<dateadded>2020-01-01`) plus an `.mp4` that is a hard link to one of three small base clips of about 22, 44 and 95 minutes
+(160x90, encoded once and looped without re-encoding), chosen by the item's name and `SB_SEED`. Ten thousand items take about 90 MB and under a minute on a laptop; the server probes each
+file, so the runtimes are the base clips'. Every item shows the same test picture: it is for counting, syncing and planning, not for judging playback. `SB_SILENT=1` leaves the clips
+without an audio track (as for `seed-media.sh`, and the same refusal to mix). `configure.sh` expects the server to count as many films and episodes as there are media files, so the scan waits for all of them; a
+10,000-item first scan takes the server a while. One bulk seeding per run (`down.sh` starts over). `app/src/data/throwawayBulkSeed.test.ts` runs the script with a stub library and a stub
+`ffmpeg`.
+
+Not verified here: how a real Jellyfin 12 counts hard-linked clips at this scale (the check is `./configure.sh` finishing with the item count it expects).
+
 ## Virtual device: silent media
 
 The Vega Virtual Device has no audio server and fails on any stream that has an audio track, and Jellyfin will not
