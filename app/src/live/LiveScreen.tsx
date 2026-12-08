@@ -379,9 +379,21 @@ export function LiveScreen(props: LiveScreenProps) {
   const settingsKeys = useRef<((eventType: string) => void) | null>(null);
   // The PIN pad's door for the remote's presses: set while the pad is up.
   const padKeys = useRef<((eventType: string) => void) | null>(null);
-  // Key traces stay off from the pad's first key to the key-up after it closes.
+  // Whether any key from the pad's time is held: with `padKeysDown`, the key traces of exactly those keys stay off after the pad closes, each until it comes up.
   const padTraceHold = useRef(false);
+  // The keys that went down while the pad was up and have not come up: their releases (and repeats) are the PIN's too, even after the pad closes.
+  const padKeysDown = useRef(new Set<string>());
+  // Ends the hold: nothing from the pad's time is still down (the guide closed, or the app went away, with a key down: its release may never come).
+  const clearPadHold = () => {
+    // The pad still up (the app went to the background with it open): its keys are still the PIN's, so the held set stays.
+    if (padKeys.current !== null) return;
+    padTraceHold.current = false;
+    padKeysDown.current.clear();
+  };
   // Whether the key in hand is a PIN's (set for each event): everything that traces a key reads it, `handleKey`'s traces included.
+  // Known limit (debug builds only): `applyTyped`'s and `tune`'s traces are not behind it. A repeat of a still-held PIN digit that lands after the
+  // Guide key closed the guide and before the effect that ends the hold runs would type a channel number and trace it (`digit:entry`, and
+  // `tune:same` with the channel number, so at most one digit of it). The Guide key cannot do this while the sheet is open.
   const keyQuiet = useRef(false);
   const doorArmed = useRef({ question: true, sheet: true, pad: true });
   const overlayUp = useRef(false);
@@ -672,6 +684,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   useEffect(() => {
     if (guideOpen) clearEntry();
+    else clearPadHold();
   }, [guideOpen, clearEntry]);
   // A card (a failure, nothing to play, a slate) ends it: the timer must not tune over the card.
   useEffect(() => {
@@ -791,7 +804,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const gate = useRef<BackgroundGate | null>(null);
   if (gate.current === null) {
     gate.current = new BackgroundGate({
-      dropTune,
+      dropTune: () => {
+        clearPadHold();
+        dropTune();
+      },
       releaseSource: () => latest.current.playback.release?.(),
       retune: () => {
         retuneRef.current();
@@ -1737,14 +1753,24 @@ export function LiveScreen(props: LiveScreenProps) {
       debugBuild,
       props.oneWayPlayPause,
     );
-    // Not while the PIN pad is up, nor until the next key-up after it closes: the key names (the D-pad's, the digits, how many "other" presses) are
-    // then a PIN, and no PIN ever reaches a trace, however it was typed. The key-up after the last digit is held too (the pad may close at once).
+    // Not while the PIN pad is up, nor for the keys that went down while it was up until each of them comes up: the key names (the D-pad's, the
+    // digits, how many "other" presses) are then a PIN, and no PIN ever reaches a trace, however it was typed. The release of the last digit is held
+    // too (the pad may close at once), and so is the release of an earlier key still down when it did (a rollover); a key pressed after the pad
+    // closed is traced as ever.
     const padUp = padKeys.current !== null;
-    if (padUp) padTraceHold.current = true;
-    const quiet = padUp || padTraceHold.current;
+    if (padUp) {
+      padTraceHold.current = true;
+      if (event.eventKeyAction !== 1) padKeysDown.current.add(event.eventType);
+      else padKeysDown.current.delete(event.eventType);
+    }
+    const quiet =
+      padUp ||
+      (padTraceHold.current && padKeysDown.current.has(event.eventType));
     keyQuiet.current = quiet;
     if (!padUp && padTraceHold.current && event.eventKeyAction === 1) {
-      padTraceHold.current = false;
+      padKeysDown.current.delete(event.eventType);
+      // Nothing is down from the pad's time (or nothing was recorded, a release the pad's opening press left): the hold is over.
+      if (padKeysDown.current.size === 0) padTraceHold.current = false;
     }
     if (!quiet) {
       trace(
@@ -1839,6 +1865,14 @@ export function LiveScreen(props: LiveScreenProps) {
   applyTypedRef.current = applyTyped;
 
   function handleKey(event: RemoteKeyEvent): void {
+    // While the pad is up every key is a PIN's and the picture's keys are moot (the guide is open under it); its release still lets go of what it held.
+    if (padKeys.current !== null) {
+      if (event.eventKeyAction === 1) {
+        if (keyDown.current === event.eventType) keyDown.current = null;
+        digitsDown.current.delete(event.eventType);
+      }
+      return;
+    }
     const now = Date.now();
     const key = pictureKeyOf(
       event.eventType,
@@ -1883,8 +1917,8 @@ export function LiveScreen(props: LiveScreenProps) {
         keyDown.current = null;
       }
       // Debug builds only: a flip key the open guide took.
-      if (!keyQuiet.current && (key === "flipUp" || key === "flipDown")) {
-        trace("flip:guide");
+      if (key === "flipUp" || key === "flipDown") {
+        if (!keyQuiet.current) trace("flip:guide");
       }
       return;
     }
