@@ -6,6 +6,8 @@ version = "0.1.0"
 # Floor so local builds pass vpt validate; pass an increasing --build-number for every Appstore upload.
 build-number = 1
 id = "tv.stationbreak.app"
+# The store icon (Vega requires one: 512x512 PNG, at most 1 MB, a file under assets/image): the Fire app's own listing icon.
+icon = "@image/icon_512.png"
 
 [os.version]
 min = "2.0"

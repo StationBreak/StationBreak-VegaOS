@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -288,8 +289,12 @@ export function LiveScreen(props: LiveScreenProps) {
   // reads: these without the channels the Kids Mode lock refuses.
   const [rawDays, setRawDays] = useState(run.days);
   const rawDaysRef = useRef(rawDays);
+  // The lock the callbacks and effects read: the COMMITTED one, set in a layout effect and not while rendering (a render React throws away
+  // must not leave a looser lock in it). What a render derives (`days`, `nextDays`) reads the prop itself.
   const kidsLockRef = useRef(kidsLock);
-  kidsLockRef.current = kidsLock;
+  useLayoutEffect(() => {
+    kidsLockRef.current = kidsLock;
+  }, [kidsLock]);
   // Asks the lock about the programme on air and holds if it is refused; true when it held. Set once `holdForLock` exists.
   const checkLockRef = useRef<() => boolean>(() => false);
   // The channel's floor (`ChannelFloors.of`), read as the lineup's own ceilings do (`Ceilings.of`, with its `catalogVersion`: an old
@@ -305,13 +310,17 @@ export function LiveScreen(props: LiveScreenProps) {
       ChannelFloors.of(channel, StarterCatalog, (c) => ceilingsOf().of(c)),
     [ceilingsOf],
   );
-  // Whether the lock lets `channel` (the one actually picked) be shown; `undefined` is a channel that is not there.
-  const channelAllowed = useCallback(
-    (channel: LineupChannel | undefined) => {
-      const lock = kidsLockRef.current;
-      return lock === null || kidsAllowsChannel(lock, channel, floorOf);
-    },
+  // Whether `lock` lets `channel` (the one actually picked) be shown; `undefined` is a channel that is not there.
+  const allowedUnder = useCallback(
+    (lock: KidsLockState | null, channel: LineupChannel | undefined) =>
+      lock === null || kidsAllowsChannel(lock, channel, floorOf),
     [floorOf],
+  );
+  // The same under the committed lock, for callbacks and effects.
+  const channelAllowed = useCallback(
+    (channel: LineupChannel | undefined) =>
+      allowedUnder(kidsLockRef.current, channel),
+    [allowedUnder],
   );
   const visibleOf = useCallback(
     (all: LineupResult["days"]) =>
@@ -324,8 +333,8 @@ export function LiveScreen(props: LiveScreenProps) {
     () =>
       kidsLock === null
         ? rawDays
-        : rawDays.filter((d) => channelAllowed(d.channel)),
-    [rawDays, kidsLock, channelAllowed],
+        : rawDays.filter((d) => allowedUnder(kidsLock, d.channel)),
+    [rawDays, kidsLock, allowedUnder],
   );
   // Whether a first picture has played: the next days are not built before there is one.
   const [hasPlayed, setHasPlayed] = useState(false);
@@ -387,7 +396,11 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // What the callbacks below read, so they stay the same functions across renders.
   const latest = useRef({ days, playback, describe, channel });
-  latest.current = { ...latest.current, days, playback, describe, channel };
+  latest.current = { ...latest.current, playback, describe, channel };
+  // The days (derived from the lock) are committed like the lock is, not written while rendering.
+  useLayoutEffect(() => {
+    latest.current.days = days;
+  }, [days]);
   const tuneToken = useRef(0);
   // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when the new picture
   // plays (#87).
@@ -2042,8 +2055,8 @@ export function LiveScreen(props: LiveScreenProps) {
     () =>
       rawNextDays === null || kidsLock === null
         ? rawNextDays
-        : rawNextDays.filter((d) => channelAllowed(d.channel)),
-    [rawNextDays, kidsLock, channelAllowed],
+        : rawNextDays.filter((d) => allowedUnder(kidsLock, d.channel)),
+    [rawNextDays, kidsLock, allowedUnder],
   );
   const [nextDayWanted, setNextDayWanted] = useState(false);
   useEffect(() => {

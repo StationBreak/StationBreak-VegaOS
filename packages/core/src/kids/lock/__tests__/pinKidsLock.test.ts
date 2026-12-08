@@ -790,3 +790,27 @@ describe("every result is handled by an exhaustive switch", () => {
     expect(setup({ kind: "unavailable" })).toBe(false);
   });
 });
+
+describe("kidsLockStateOf", () => {
+  it("is the narrowest lock for anything but a known status holding a state: unknown, a known with no state, a damaged status", () => {
+    const narrowest = { enabled: true, cap: "kids", pinSet: false };
+    expect(kidsLockStateOf({ kind: "unknown" })).toEqual(narrowest);
+    for (const damaged of [
+      { kind: "known", state: null },
+      { kind: "known" },
+      { kind: "known", state: "on" },
+      null,
+      undefined,
+      "known",
+    ]) {
+      const state = kidsLockStateOf(damaged as never);
+      expect(state).not.toBeNull();
+      expect(state).toEqual(narrowest);
+    }
+  });
+
+  it("is the known state itself", () => {
+    const state = { enabled: false, cap: "teen", pinSet: true } as const;
+    expect(kidsLockStateOf({ kind: "known", state })).toBe(state);
+  });
+});
