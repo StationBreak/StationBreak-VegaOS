@@ -214,12 +214,31 @@ function probeAddress(
   return follow(transport, timeoutMs, address, address, MAX_REDIRECTS);
 }
 
-/** `http` fell back from `https` only for these three findings: everything else is final (R5, R6). */
-function allowsHttpFallback(error: MediaServerError): boolean {
+/**
+ * Whether a failed `https` probe of a scheme-less address lets `http` be tried (the reference's `SchemeResolver.allowsHttpFallback`, R5 and
+ * R6): the connection was refused, the network was unreachable, or the server answered the TLS hello in plain text. The reference's HTTP
+ * stack names those causes; the fetch of Vega's React Native runtime does not: it rejects with one `TypeError("Network request failed")` and
+ * no code, which the transport reports as "unnamed" (an `Unknown` error whose only cause is "unnamed", #270, #98). That is the very failure a
+ * plain-http server gives to an `https` request, so it falls back the way the reference does for a refused connection. On a runtime that
+ * exposes codes everything else stays final, as in the reference: every failure the transport can name (a certificate problem, a failed
+ * handshake, a timeout, a DNS failure), a code this port does not recognise ("other": a reset, a revoked certificate), mixed codes, a failure
+ * after the server answered, and any status the server answered. That list does NOT hold on the stick, where none of those carries a code and
+ * all but an abort (named `AbortError`) and an answered status fall back.
+ *
+ * The cost of the widening, written plainly: on the stick an active attacker, or a bad certificate, that makes the https attempt fail with the
+ * generic failure now reaches the http probe and then the cleartext prompt, where before no stick failure could. The guards that remain: the
+ * probe is not sent with any credential this app holds (a request carries only `Accept`; the platform's cookie jar is emptied before a bare
+ * address is probed when no session is held, see `SessionService`), the landing must be the same host (`addressOfFinalUrl`), an http
+ * session is never stored, and any later password or Quick Connect secret waits for the user's yes to cleartext, which names the host.
+ */
+export function allowsHttpFallback(error: MediaServerError): boolean {
   return (
     error.kind === "ConnectionRefused" ||
     error.kind === "NetworkUnreachable" ||
-    error.kind === "NotTls"
+    error.kind === "NotTls" ||
+    (error.kind === "Unknown" &&
+      error.causes.length === 1 &&
+      error.causes[0] === "unnamed")
   );
 }
 

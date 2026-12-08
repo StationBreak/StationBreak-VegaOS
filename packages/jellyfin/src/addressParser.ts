@@ -77,7 +77,10 @@ export function parseAddress(input: string): ServerResult<AddressCandidate> {
   if (typeof input !== "string" || input.length > MAX_INPUT_CHARS) {
     return invalidAddress();
   }
-  const candidate = candidateOf(input.trim());
+  const text = input.trim();
+  // `https//host` (a dropped colon) would read as a host named "https"; the reference does that, a typo is not worth keeping its parity.
+  if (/^https?\/\//i.test(text)) return invalidAddress();
+  const candidate = candidateOf(text);
   return candidate === null ? invalidAddress() : ok(candidate);
 }
 
