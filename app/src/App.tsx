@@ -254,8 +254,8 @@ const LiveRoute = (props: {
   );
 };
 
-// What plays for a lineup. The signed-in server's lineup plays from the server, through the Jellyfin client (a release
-// build's client refuses token calls until the stick measurements exist, so there it shows the "can't be played" card).
+// What plays for a lineup. The signed-in server's lineup plays from the server, through the Jellyfin client, in every build (token calls are
+// allowed on the strength of the stick measurements of #46: session/client.ts).
 // The demo library plays the local test stream in a debug build (the same clip for every item, said on screen), else nothing.
 function playbackFor(
   run: LineupResult,
