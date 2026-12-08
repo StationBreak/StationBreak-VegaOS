@@ -140,6 +140,10 @@ const REVIEWED: Record<string, string> = {
   '"tune:skipped", signingOut.current ? "signingout" : "unmounted"':
     "fixed words",
   '"tune:skipped", "background"': "fixed words",
+  '"tune:skipped", "kidslock"': "fixed words",
+  '"start:skipped", "kidslock"': "fixed words",
+  '"start:skipped", "kidslock-late"': "fixed words",
+  '"play:stopped", "kidslock"': "fixed words",
   '"tune:same", undefined, number': "a channel number the app assigns",
   '"tune:block", "start", Math.floor(air.blockStartMs / 1000) % 60':
     "a fixed word and a second of the minute (0 to 59)",

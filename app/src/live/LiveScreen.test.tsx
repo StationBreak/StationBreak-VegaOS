@@ -28,6 +28,15 @@ import {
   withTheme,
 } from "../layout/testing";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
+import { channelId } from "@stationbreak/core/src/model/channelId";
+import {
+  createLineupChannel,
+  customSource,
+  leftoversSource,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import { Src, rules } from "@stationbreak/core/src/testing/snapshots";
+import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { ChooseVerdict } from "./playbackSource";
@@ -235,6 +244,7 @@ const RUN = {
   days: DAYS,
   daysAt: () => DAYS,
   describe: () => null,
+  lineup: { catalogVersion: 12 },
 } as unknown as LineupResult;
 
 // The controller is mocked, so only that a stream was described (not "none") matters; the tag tells two apart.
@@ -301,7 +311,13 @@ let app: ReturnType<typeof fakeAppState>;
 function mount(source: PlaybackSource, over: Partial<LiveScreenProps> = {}) {
   act(() => {
     mounted = create(
-      <LiveScreen run={RUN} playback={source} onExit={jest.fn()} {...over} />,
+      <LiveScreen
+        kidsLock={null}
+        run={RUN}
+        playback={source}
+        onExit={jest.fn()}
+        {...over}
+      />,
     );
   });
 }
@@ -419,6 +435,424 @@ describe("LiveScreen", () => {
       });
       expect(source.release).not.toHaveBeenCalled();
       expect(controller().start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Kids Mode: the channel actually picked is asked, with its own floor (#403)", () => {
+    // Synthetic channels. 40 is an Adult channel stored in the Family band (floor 100), 41 a PG one (floor 34), 50 a PG-13 one stored under
+    // its own floor of 67 (inside a Teen cap), 70 a PG-13 one in the Teen band.
+    const dayFor = (
+      number: number,
+      source: ChannelSource,
+      id = `k${number}`,
+    ): ReturnType<typeof dayOf> => ({
+      ...dayOf(number, [[0, 24 * 60, `i${number}`, 0]]),
+      channel: createLineupChannel({
+        id: channelId(`custom:${id}`),
+        defaultNumber: null,
+        numberOverride: number,
+        nameOverride: null,
+        state: "on",
+        source,
+        onSinceMs: 5n,
+      }),
+    });
+    const own = (number: number, ceiling: string | null) =>
+      dayFor(
+        number,
+        customSource(rules([Src.genre("drama")], { maxRating: ceiling })),
+      );
+    const runOf = (kdays: ReturnType<typeof dayOf>[], catalogVersion = 12) =>
+      ({
+        days: kdays,
+        daysAt: () => kdays,
+        describe: () => null,
+        lineup: { catalogVersion },
+      }) as unknown as LineupResult;
+    const KDAYS = [
+      own(40, null),
+      own(41, "PG"),
+      own(50, "PG-13"),
+      own(70, "PG-13"),
+    ];
+    const KRUN = runOf(KDAYS);
+    const teen: KidsLockState = { enabled: true, cap: "teen", pinSet: true };
+    const press = (name: string) => {
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 1 }));
+    };
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const open = async (
+      kidsLock: KidsLockState | null,
+      run: LineupResult = KRUN,
+      startChannel = 41,
+    ) => {
+      const { source, pending } = fakePlayback();
+      mount(source, { run, startChannel, kidsLock });
+      if (pending.length > 0) await act(async () => pending[0].answer(TARGET));
+      return { source, pending };
+    };
+    const rerender = (kidsLock: KidsLockState | null, run = KRUN) =>
+      act(() => {
+        mounted?.update(
+          <LiveScreen
+            run={run}
+            playback={mockPlayback!}
+            onExit={jest.fn()}
+            kidsLock={kidsLock}
+          />,
+        );
+      });
+    // The picture plays: the look-ahead runs then.
+    const controllerPlays = () => controller().deps.onPlaying();
+    let mockPlayback: PlaybackSource | null = null;
+    const openWatched = async (
+      kidsLock: KidsLockState | null,
+      run: LineupResult = KRUN,
+      startChannel = 41,
+    ) => {
+      const r = await open(kidsLock, run, startChannel);
+      mockPlayback = r.source;
+      return r;
+    };
+
+    it("an Adult channel stored at 40 under a Teen cap is not tuned or described", async () => {
+      const { pending } = await open(teen);
+      press("4");
+      press("0");
+      expect(pending.map((p) => p.id)).toEqual(["i41"]);
+      expect(shown()).not.toContain("Channel 40");
+    });
+
+    it("a Teen channel stored at 50, inside the cap but under its own floor, is not tuned", async () => {
+      const { pending } = await open(teen);
+      press("5");
+      press("0");
+      expect(pending.map((p) => p.id)).toEqual(["i41"]);
+    });
+
+    it("with no lock the same numbers tune (the control); a Teen channel at 70 tunes under a Teen cap", async () => {
+      const free = await open(null);
+      press("4");
+      press("0");
+      expect(free.pending.map((p) => p.id)).toEqual(["i41", "i40"]);
+      act(() => mounted?.unmount());
+      mockControllers.length = 0;
+      const locked = await open(teen);
+      press("7");
+      press("0");
+      expect(locked.pending.map((p) => p.id)).toEqual(["i41", "i70"]);
+    });
+
+    it("a starter's floor comes through the app's catalog path: a Teen leftovers channel stored at 40 is refused, at 70 it plays", async () => {
+      const teenOdds = (number: number) =>
+        dayFor(
+          number,
+          leftoversSource({
+            recipeKey: "teen-odds-and-ends",
+            maxRating: "PG-13",
+          }),
+          "teen-odds",
+        );
+      const kidsOdds = dayFor(
+        5,
+        leftoversSource({ recipeKey: "kids-odds-and-ends", maxRating: "PG" }),
+        "kids-odds",
+      );
+      const low = await open(teen, runOf([kidsOdds, teenOdds(40)]), 5);
+      press("4");
+      press("0");
+      expect(low.pending.map((p) => p.id)).toEqual(["i5"]);
+      act(() => mounted?.unmount());
+      mockControllers.length = 0;
+      const high = await open(teen, runOf([kidsOdds, teenOdds(70)]), 5);
+      press("7");
+      press("0");
+      expect(high.pending.map((p) => p.id)).toEqual(["i5", "i70"]);
+    });
+
+    it("a flip skips the channels the lock refuses", async () => {
+      const { pending } = await open(teen);
+      // Down from 41 would be 40 (refused), then wraps to the top: 70.
+      press("down");
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i41", "i70"]);
+      expect(shown()).not.toContain("Channel 40");
+    });
+
+    it("the look-ahead describes only a neighbour the lock lets through", async () => {
+      const free = await openWatched(null);
+      act(() => controllerPlays());
+      const freeAsked = free.source.prepare.mock.calls.map((c) => c[0]);
+      expect(freeAsked).toEqual(expect.arrayContaining(["i40", "i50"]));
+      act(() => mounted?.unmount());
+      mockControllers.length = 0;
+      const locked = await openWatched(teen);
+      act(() => controllerPlays());
+      const asked = locked.source.prepare.mock.calls.map((c) => c[0]);
+      expect(asked).toContain("i70");
+      expect(asked).not.toContain("i40");
+      expect(asked).not.toContain("i50");
+    });
+
+    it("the banner key shows the channel on; the guide's pick of a refused channel shows and tunes nothing", async () => {
+      const { pending } = await open(teen);
+      press("info");
+      expect(shown()).toContain("Channel 41");
+      mockGuideProps?.onTune?.(40);
+      expect(shown()).not.toContain("Channel 40");
+      expect(pending.map((p) => p.id)).toEqual(["i41"]);
+    });
+
+    it("a lock that turns on while a channel plays refuses it: the player stops, the source is released, a card says so, no banner", async () => {
+      const { source } = await openWatched(null, KRUN, 40);
+      const stops = controller().stop.mock.calls.length;
+      const releases = source.release.mock.calls.length;
+      rerender(teen);
+      expect(controller().stop.mock.calls.length).toBeGreaterThan(stops);
+      expect(source.release.mock.calls.length).toBeGreaterThan(releases);
+      expect(shown()).toContain("Not available in Family Mode.");
+      expect(shown()).not.toContain("Channel 40");
+    });
+
+    it("a lock that moves its cap under the channel on refuses it, and one that lets it back tunes it again", async () => {
+      const kids: KidsLockState = { enabled: true, cap: "kids", pinSet: true };
+      const { source, pending } = await openWatched(teen, KRUN, 41);
+      rerender(kids);
+      expect(shown()).toContain("Not available in Family Mode.");
+      const asked = source.describe.mock.calls.length;
+      rerender(teen);
+      expect(source.describe.mock.calls.length).toBe(asked + 1);
+      expect(pending[pending.length - 1].id).toBe("i41");
+      expect(shown()).not.toContain("Not available in Family Mode.");
+    });
+
+    it("offAir turning on while a channel plays stops it, the lock being on or off", async () => {
+      const { source } = await openWatched(null, KRUN, 41);
+      const releases = source.release.mock.calls.length;
+      rerender({ enabled: false, cap: "teen", pinSet: true, offAir: true });
+      expect(source.release.mock.calls.length).toBeGreaterThan(releases);
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("offAir at the start describes nothing and says so, and the lock opening again opens a channel", async () => {
+      const { source } = await openWatched({ ...teen, offAir: true });
+      expect(source.describe).not.toHaveBeenCalled();
+      expect(shown()).toContain("Not available in Family Mode.");
+      rerender(teen);
+      expect(source.describe).toHaveBeenCalledTimes(1);
+    });
+
+    // The guards below are the second layer: the days the screen reads and the lock effect get there first, so each is driven with the lock
+    // changed IN PLACE (the same object, so nothing re-renders or re-runs the effect and the filtered days are stale) and shown by a trace
+    // line of its own, or by what it alone prevents.
+    const mutable = (cap: KidsLockState["cap"] = "teen") => {
+      const lock = { enabled: true, cap, pinSet: true } as {
+        -readonly [K in keyof KidsLockState]: KidsLockState[K];
+      };
+      return {
+        lock: lock as KidsLockState,
+        refuse: (to: KidsLockState["cap"] = "kids") => {
+          lock.cap = to;
+        },
+      };
+    };
+    const traced = () => (trace as jest.Mock).mock.calls;
+
+    it("playAir's own check refuses a tune the stale days let through (traced, nothing described)", async () => {
+      const m = mutable();
+      const { pending } = await open(m.lock);
+      m.refuse();
+      traced().length = 0;
+      press("7");
+      press("0");
+      expect(traced()).toContainEqual(["tune:skipped", "kidslock"]);
+      expect(pending.map((p) => p.id)).toEqual(["i41"]);
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("startAt's check refuses a seek, a restart and the like for a channel the lock now refuses", async () => {
+      const m = mutable();
+      const { source } = await open(m.lock);
+      m.refuse();
+      traced().length = 0;
+      const asked = source.describe.mock.calls.length;
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(traced()).toContainEqual(["start:skipped", "kidslock"]);
+      expect(source.describe.mock.calls.length).toBe(asked);
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("a describe that answers after the lock refuses its channel starts nothing", async () => {
+      const m = mutable();
+      const { source, pending } = fakePlayback();
+      mount(source, { run: KRUN, startChannel: 41, kidsLock: m.lock });
+      expect(pending).toHaveLength(1);
+      m.refuse();
+      traced().length = 0;
+      await act(async () => pending[0].answer(TARGET));
+      expect(traced()).toContainEqual(["start:skipped", "kidslock-late"]);
+      expect(controller().start).not.toHaveBeenCalled();
+      expect(source.release).toHaveBeenCalled();
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("a picture that comes up for a refused channel is stopped", async () => {
+      const m = mutable();
+      await open(m.lock);
+      m.refuse();
+      traced().length = 0;
+      act(() => controllerPlays());
+      expect(traced()).toContainEqual(["play:stopped", "kidslock"]);
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("the look-ahead asks again about each neighbour: one the lock now refuses is not described", async () => {
+      const m = mutable();
+      const { source } = await open(m.lock);
+      source.prepare.mockClear();
+      // The Family cap reaches 66: 41 plays on, the stale days' neighbour 70 is refused.
+      m.refuse("family");
+      act(() => controllerPlays());
+      expect(source.prepare).not.toHaveBeenCalled();
+    });
+
+    it("the look-ahead asks about nothing for a tuned channel the lock now refuses, though a neighbour is allowed", async () => {
+      const m = mutable();
+      const { source } = await open(m.lock, KRUN, 70);
+      source.prepare.mockClear();
+      // Tuned 70 is refused by the Family cap; its neighbour 41 is not.
+      m.refuse("family");
+      act(() => controllerPlays());
+      expect(source.prepare).not.toHaveBeenCalled();
+    });
+
+    it("the banner's own check shows nothing for a channel the lock refuses", async () => {
+      const m = mutable();
+      await open(m.lock);
+      press("info");
+      expect(shown()).toContain("Channel 41");
+      act(() => {
+        jest.advanceTimersByTime(BANNER_MS + 1);
+      });
+      expect(shown()).not.toContain("Channel 41");
+      m.refuse();
+      press("info");
+      expect(shown()).not.toContain("Channel 41");
+    });
+
+    it("a block that ends into a refused channel does not leave the old player running", async () => {
+      const m = mutable();
+      // The next day is built fresh (a new array), so the days the block's end reads are filtered by the lock as it is now.
+      const run = {
+        ...KRUN,
+        daysAt: () => [...KDAYS],
+      } as unknown as LineupResult;
+      const { source } = await open(m.lock, run);
+      m.refuse();
+      traced().length = 0;
+      const releases = source.release.mock.calls.length;
+      act(() => {
+        jest.advanceTimersByTime(24 * 60 * 60 * 1000);
+      });
+      expect(source.release.mock.calls.length).toBeGreaterThan(releases);
+      expect(shown()).toContain("Not available in Family Mode.");
+      // It was the block's own guard that held, not playAir's (which traces `tune:skipped kidslock` when it is the one).
+      expect(traced()).not.toContainEqual(["tune:skipped", "kidslock"]);
+    });
+
+    it("a run that changes from catalog 7 to catalog 8 reads the new catalog's floors: an Adult custom channel at 40 is refused under a Teen cap", async () => {
+      const adult = [own(40, null)];
+      const { source } = await openWatched(teen, runOf(adult, 7), 40);
+      // Catalog 7 holds a custom channel numbered 34 to 99 to PG: a Family channel, floor 34, so it plays.
+      expect(source.describe).toHaveBeenCalledTimes(1);
+      expect(shown()).not.toContain("Not available in Family Mode.");
+      rerender(teen, runOf(adult, 8));
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("a lineup with every channel refused and none to open says Not available; an empty one says No channels", async () => {
+      const refused = fakePlayback();
+      mount(refused.source, {
+        run: runOf([own(40, null)]),
+        kidsLock: teen,
+      });
+      expect(shown()).toContain("Not available in Family Mode.");
+      act(() => mounted?.unmount());
+      const empty = fakePlayback();
+      mount(empty.source, { run: runOf([]), kidsLock: teen });
+      expect(shown()).toContain("No channels on the air yet");
+    });
+
+    it("a lock that lifts while the app is in the background tunes nothing then, the return tunes the channel once, and a later lock change tunes nothing again", async () => {
+      const { source } = await openWatched(teen, KRUN, 41);
+      rerender({ ...teen, cap: "kids" });
+      expect(shown()).toContain("Not available in Family Mode.");
+      app.send("background");
+      const asked = source.describe.mock.calls.length;
+      rerender(teen);
+      expect(source.describe.mock.calls.length).toBe(asked);
+      app.send("active");
+      expect(source.describe.mock.calls.length).toBe(asked + 1);
+      // The hold was cleared when the lock lifted in the background: a later change that still allows the channel tunes nothing more.
+      traced().length = 0;
+      rerender({ ...teen });
+      expect(source.describe.mock.calls.length).toBe(asked + 1);
+      // Not even a tune of the block already playing is asked for (a stale hold would retune, and `playAir` would trace `tune:same`).
+      expect(traced().some((c) => c[0] === "tune:same")).toBe(false);
+    });
+
+    // The lock-change effect asks the programme on air by its channel's id. The raw days are changed in place, as a refresh that
+    // renumbers would change them.
+    const swapRun = () => {
+      const teenA = own(70, "PG-13");
+      const familyB = own(41, "PG");
+      const days = [familyB, teenA];
+      const run = runOf(days);
+      return { run, days, teenA, familyB };
+    };
+
+    it("a refused channel renumbered into an allowed channel's old number is still refused when the lock changes", async () => {
+      const { run, teenA, familyB } = swapRun();
+      await openWatched(teen, run, 70);
+      expect(shown()).not.toContain("Not available in Family Mode.");
+      // The playing channel moves under its floor (70 to 50); the other takes 70 (allowed under the cap).
+      (teenA.channel as { numberOverride: number | null }).numberOverride = 50;
+      (familyB.channel as { numberOverride: number | null }).numberOverride =
+        70;
+      rerender({ ...teen }, run);
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("a programme on air whose channel is no longer in the days is refused when the lock changes", async () => {
+      const { run, days } = swapRun();
+      await openWatched(teen, run, 70);
+      days.splice(1, 1);
+      rerender({ ...teen }, run);
+      expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    it("a channel whose floor cannot be worked out is denied (a throw refuses it)", async () => {
+      const { source, pending } = fakePlayback();
+      // The plain fixture channel has no source, so its floor throws.
+      mount(source, { startChannel: 1, kidsLock: teen });
+      expect(source.describe).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(0);
+    });
+
+    it("an undefined lock (a caller that passes none) fails closed", async () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: KRUN,
+        startChannel: 41,
+        kidsLock: undefined as unknown as null,
+      });
+      expect(source.describe).not.toHaveBeenCalled();
     });
   });
 
@@ -777,6 +1211,7 @@ describe("LiveScreen", () => {
       act(() => {
         mounted?.update(
           <LiveScreen
+            kidsLock={null}
             run={runOf(newDaysAt)}
             playback={source}
             onExit={jest.fn()}
@@ -1980,6 +2415,7 @@ describe("LiveScreen", () => {
         tree = create(
           withChannelChange(
             <LiveScreen
+              kidsLock={null}
               run={RUN}
               playback={pending.source}
               onExit={jest.fn()}
@@ -2072,7 +2508,12 @@ describe("LiveScreen", () => {
       await act(async () => {
         tree = create(
           withTheme(
-            <LiveScreen run={RUN} playback={source} onExit={jest.fn()} />,
+            <LiveScreen
+              kidsLock={null}
+              run={RUN}
+              playback={source}
+              onExit={jest.fn()}
+            />,
             stored,
           ),
         );
@@ -2134,7 +2575,12 @@ describe("LiveScreen", () => {
         await act(async () => {
           tree = create(
             withFit(
-              <LiveScreen run={RUN} playback={source} onExit={jest.fn()} />,
+              <LiveScreen
+                kidsLock={null}
+                run={RUN}
+                playback={source}
+                onExit={jest.fn()}
+              />,
               stored,
             ),
           );
@@ -4327,7 +4773,12 @@ describe("LiveScreen", () => {
     function replaceWith(next: PlaybackSource) {
       act(() => {
         mounted?.update(
-          <LiveScreen run={RUN} playback={next} onExit={jest.fn()} />,
+          <LiveScreen
+            kidsLock={null}
+            run={RUN}
+            playback={next}
+            onExit={jest.fn()}
+          />,
         );
       });
     }
@@ -4778,6 +5229,7 @@ describe("LiveScreen", () => {
       onSignOut: () => void,
     ): LiveScreenProps => ({
       run: RUN,
+      kidsLock: null,
       playback: source,
       onExit: jest.fn(),
       onSignOut,
@@ -4919,6 +5371,7 @@ describe("LiveScreen", () => {
         const { source, pending } = fakePlayback();
         mountedProps = {
           run: RUN,
+          kidsLock: null,
           playback: source,
           onExit: jest.fn(),
         } as unknown as LiveScreenProps;
@@ -5434,6 +5887,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mountedProps = {
         run: RUN,
+        kidsLock: null,
         playback: source,
         onExit: jest.fn(),
       };

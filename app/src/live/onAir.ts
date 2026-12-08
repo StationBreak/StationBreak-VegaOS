@@ -17,6 +17,8 @@ export type OnAir =
   | {
       readonly kind: "program";
       readonly channel: number;
+      /** The id of the channel actually picked (`LineupChannel.id.value`), so the Kids Mode lock asks about that channel and not about a number. */
+      readonly channelId: string;
       readonly name: string;
       readonly itemId: string;
       readonly blockStartMs: number;
@@ -27,6 +29,8 @@ export type OnAir =
   | {
       readonly kind: "slate";
       readonly channel: number;
+      /** The id of the channel actually picked (`LineupChannel.id.value`), so the Kids Mode lock asks about that channel and not about a number. */
+      readonly channelId: string;
       readonly name: string;
       readonly blockStartMs: number;
       readonly blockEndMs: number;
@@ -34,6 +38,8 @@ export type OnAir =
   | {
       readonly kind: "offAir";
       readonly channel: number;
+      /** The id of the channel actually picked (`LineupChannel.id.value`), so the Kids Mode lock asks about that channel and not about a number. */
+      readonly channelId: string;
       readonly name: string;
       readonly reason: OffAirReason;
     };
@@ -54,9 +60,11 @@ export function onAirAt(
   const channelDay = dayOfChannel(days, channel);
   if (channelDay === undefined) return null;
   const { name, day } = channelDay;
+  const channelId = channelDay.channel.id.value;
   const offAir = (reason: OffAirReason): OnAir => ({
     kind: "offAir",
     channel,
+    channelId,
     name,
     reason,
   });
@@ -71,6 +79,7 @@ export function onAirAt(
     return {
       kind: "program",
       channel,
+      channelId,
       name,
       itemId: block.content.itemId,
       blockStartMs,
@@ -78,7 +87,7 @@ export function onAirAt(
       offsetMs: Number(offsetMs),
     };
   }
-  return { kind: "slate", channel, name, blockStartMs, blockEndMs };
+  return { kind: "slate", channel, channelId, name, blockStartMs, blockEndMs };
 }
 
 /** Milliseconds until the block ends (never negative), or null when nothing is on air. */
