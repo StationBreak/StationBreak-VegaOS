@@ -38,6 +38,8 @@ export class KidsIdleFallback {
   private lastWall: number;
   private timer: unknown = null;
   private enabling = false;
+  // Set by the stop function: nothing armed, and no retry, after it (an enable still in flight must not leave a timer behind).
+  private stopped = false;
 
   constructor(
     private readonly lock: KidsLock,
@@ -62,6 +64,7 @@ export class KidsIdleFallback {
 
   /** Starts watching the lock; returns the way to stop. Waits whenever the mode is off with a PIN set. */
   start(): () => void {
+    this.stopped = false;
     let waiting = this.waits();
     if (waiting) this.touch();
     this.arm();
@@ -73,6 +76,7 @@ export class KidsIdleFallback {
       this.arm();
     });
     return () => {
+      this.stopped = true;
       stop();
       this.disarm();
     };
@@ -108,6 +112,7 @@ export class KidsIdleFallback {
 
   private arm(): void {
     this.disarm();
+    if (this.stopped) return;
     if (!this.waits()) return;
     const left = this.timeoutMs - this.idleMs();
     if (left > 0) {

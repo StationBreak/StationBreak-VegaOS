@@ -6,6 +6,20 @@ import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { KidsIdleFallback, type KidsLock } from "@stationbreak/core";
 import { jsLockClock } from "./kidsLockPlatform";
 
+/** Whether `event` is a remote key being pressed down: not a release (eventKeyAction 1), and not a focus or blur. */
+export function isKeyPress(event: {
+  eventType: string;
+  eventKeyAction?: number;
+}): boolean {
+  return (
+    event.eventKeyAction !== 1 &&
+    typeof event.eventType === "string" &&
+    event.eventType !== "" &&
+    event.eventType !== "focus" &&
+    event.eventType !== "blur"
+  );
+}
+
 /**
  * The idle fallback of Family Mode (Fire `KidsIdleFallback`, wired in `MainActivity.onUserInteraction` and `StationBreakApp`): with the mode off
  * and a PIN set, two hours without a key turns it on again, no PIN. This feeds it every remote key and each return to the foreground. It reads
@@ -24,5 +38,14 @@ export function useKidsIdleFallback(lock: KidsLock): void {
     });
     return () => sub.remove();
   }, [fallback]);
-  useTVEventHandler(useCallback(() => fallback.touch(), [fallback]));
+  // A key PRESS counts (not its release, and not a focus or blur event the platform may send when focus moves with nobody there), as in
+  // ChannelsScreen. Only the event's type word and action are read, never kept: no PIN typed on the pad can reach anything here.
+  useTVEventHandler(
+    useCallback(
+      (event) => {
+        if (isKeyPress(event)) fallback.touch();
+      },
+      [fallback],
+    ),
+  );
 }

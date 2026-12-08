@@ -48,6 +48,9 @@ class Rig {
       this.pending = this.pending.filter((p) => p.id !== id);
     },
   };
+  pendingTimers() {
+    return this.pending.length;
+  }
   state() {
     return this.status.kind === "known"
       ? this.status.state
@@ -210,5 +213,21 @@ describe("KidsIdleFallback", () => {
     await rig.pass(2 * HOUR + MIN);
     expect(rig.enable).toHaveBeenCalledTimes(2);
     stop();
+  });
+
+  it("stopping while an enable is in flight leaves no timer, even when that enable fails", async () => {
+    const rig = new Rig();
+    let fail!: (e: Error) => void;
+    rig.enable.mockImplementationOnce(
+      () => new Promise<boolean>((_, reject) => (fail = reject)),
+    );
+    const stop = rig.fallback().start();
+    await rig.pass(2 * HOUR + MIN);
+    expect(rig.enable).toHaveBeenCalledTimes(1);
+    stop();
+    fail(new Error("store"));
+    await rig.pass(4 * HOUR);
+    expect(rig.enable).toHaveBeenCalledTimes(1);
+    expect(rig.pendingTimers()).toBe(0);
   });
 });

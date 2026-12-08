@@ -8,11 +8,13 @@ import { useKidsIdleFallback } from "./useKidsIdleFallback";
 
 // The app's wiring of the idle fallback: it hears every remote key and each return to the foreground, and turns the mode on after two hours.
 
-let mockKey: (() => void) | null = null;
+let mockKey:
+  ((event?: { eventType: string; eventKeyAction?: number }) => void) | null =
+  null;
 jest.mock(
   "@amazon-devices/react-native-kepler",
   () => ({
-    useTVEventHandler: (h: () => void) => {
+    useTVEventHandler: (h: typeof mockKey) => {
       mockKey = h;
     },
   }),
@@ -87,7 +89,7 @@ describe("useKidsIdleFallback", () => {
   it("turns the mode on after two hours with no key, and a key starts the wait over", () => {
     const m = mount();
     m.pass(1.5 * HOUR);
-    act(() => mockKey?.());
+    act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
     m.pass(1.5 * HOUR);
     expect(m.enable).not.toHaveBeenCalled();
     m.pass(0.6 * HOUR);
@@ -112,5 +114,20 @@ describe("useKidsIdleFallback", () => {
     expect(m.remove).toHaveBeenCalled();
     m.pass(3 * HOUR);
     expect(m.enable).not.toHaveBeenCalled();
+  });
+
+  it("counts a key press, not a release, a focus or a blur", () => {
+    const m = mount();
+    m.pass(1.5 * HOUR);
+    for (const event of [
+      { eventType: "select", eventKeyAction: 1 },
+      { eventType: "focus" },
+      { eventType: "blur", eventKeyAction: 0 },
+      { eventType: "" },
+    ]) {
+      act(() => mockKey?.(event));
+    }
+    m.pass(0.6 * HOUR);
+    expect(m.enable).toHaveBeenCalledTimes(1);
   });
 });

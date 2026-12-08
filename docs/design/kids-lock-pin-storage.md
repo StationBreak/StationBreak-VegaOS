@@ -228,7 +228,7 @@ exist is recorded as absent:
    lock itself and shares its clock decision.
    **Built** (`packages/core/src/kids/lock/idleFallback.ts`, `app/src/kids/useKidsIdleFallback.ts`), matching the above, with one
    difference: idle time is the larger of the monotonic and the wall-clock time since the last key, because `performance.now()` is not
-   known to count sleep (a wall clock set forward only narrows; one set back is ignored). Still not checked on a device: that
+   known to count sleep (a wall clock set forward only narrows; one set back is ignored; a stick that wakes with a stale clock before it syncs could turn the mode on at once, which only narrows, and with no monotonic clock and the wall clock set back the fallback never fires). Still not checked on a device: that
    `useTVEventHandler` is called for every key, and the clocks across sleep.
 6. **The PIN reset by a server administrator (Fire `1cc976b8`, #1061): decide whether Vega has it.** What the Fire does
    (`core/domain/.../kids/KidsPinRecovery.kt`, `KidsPinReset`, UI `feature/guide/.../GuideKidsPinReset.kt`, text in
