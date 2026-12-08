@@ -111,7 +111,10 @@ import { ChannelFloors } from "@stationbreak/core/src/engine/lineup/channelFloor
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import { Ceilings } from "@stationbreak/core/src/engine/lineup/channelDays";
 import type { LineupChannel } from "@stationbreak/core/src/engine/lineup/lineup";
-import { kidsAllowsChannel } from "@stationbreak/core/src/kids/kidsAccess";
+import {
+  kidsAllowsChannel,
+  kidsLockActive,
+} from "@stationbreak/core/src/kids/kidsAccess";
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import { displayTitle } from "../guide/guideModel";
 import { bannerMeta } from "./bannerText";
@@ -2043,11 +2046,18 @@ export function LiveScreen(props: LiveScreenProps) {
       // Debug builds only: how long the build holds the JS thread (whole milliseconds).
       trace("guide:nextday", "start");
       const started = Date.now();
-      setNextDays(followingDays(days, run.daysAt));
+      // The day after is built from the whole lineup: the lock's refused channels leave it too, as they leave today's.
+      setNextDays(visibleOf(followingDays(days, run.daysAt)));
       trace("guide:nextday", "built", Date.now() - started);
     }, 0);
     return () => clearTimeout(timer);
-  }, [guideOpen, nextDayWanted, days, run]);
+  }, [guideOpen, nextDayWanted, days, run, visibleOf]);
+  // The menu items Family Mode switches off (the Channels screen lists every channel; Sign out ends the session the lock protects).
+  const guideLocked = useMemo(
+    () =>
+      kidsLockActive(kidsLock) ? (["channels", "signOut"] as const) : undefined,
+    [kidsLock],
+  );
   const guideDayEnd = useMemo(() => dayEndMs(days), [days]);
   const onNeedNextDay = useCallback(() => setNextDayWanted(true), []);
 
@@ -2133,6 +2143,9 @@ export function LiveScreen(props: LiveScreenProps) {
   }, [onSignOut, armDoor]);
   const onGuideMenu = useCallback(
     (item: "channels" | "settings" | "signOut") => {
+      // Family Mode switches off what could undo or sidestep it (Fire `KIDS_LOCKED_ROWS`): the Channels screen lists every channel, and
+      // Sign out ends the session the lock protects. Settings stays: it is where Family Mode is turned off.
+      if (item !== "settings" && kidsLockActive(kidsLockRef.current)) return;
       if (item === "signOut") askToSignOut();
       else if (item === "settings") {
         armDoor("sheet");
@@ -2239,6 +2252,7 @@ export function LiveScreen(props: LiveScreenProps) {
       {guideOpen && (
         <View style={StyleSheet.absoluteFill}>
           <Guide
+            lockedMenu={guideLocked}
             days={days}
             nextDays={nextDays ?? undefined}
             dayEndMs={guideDayEnd}
@@ -2255,13 +2269,16 @@ export function LiveScreen(props: LiveScreenProps) {
             <SettingsSheet
               onClose={() => setSettingsOpen(false)}
               onRow={(row) =>
-                row === "libraries"
-                  ? onLibraries?.()
-                  : row === "update"
-                    ? onUpdate?.()
-                    : row === "signOut"
-                      ? askToSignOut()
-                      : undefined
+                // The rows Family Mode switches off do nothing while it is on, whatever the sheet shows (Fire `isInert`).
+                kidsLockActive(kidsLockRef.current)
+                  ? undefined
+                  : row === "libraries"
+                    ? onLibraries?.()
+                    : row === "update"
+                      ? onUpdate?.()
+                      : row === "signOut"
+                        ? askToSignOut()
+                        : undefined
               }
               libraries={onLibraries !== undefined}
               family={family}

@@ -108,7 +108,9 @@ let mockGuideProps: {
   onClose: () => void;
   disabled?: boolean;
   nowMs?: number;
+  days?: readonly unknown[];
   nextDays?: readonly unknown[];
+  lockedMenu?: readonly string[];
   dayEndMs?: number;
   onNeedNextDay?: () => void;
 } | null = null;
@@ -835,6 +837,155 @@ describe("LiveScreen", () => {
       days.splice(1, 1);
       rerender({ ...teen }, run);
       expect(shown()).toContain("Not available in Family Mode.");
+    });
+
+    describe("the guide and the screens beside it (Fire: Family Mode hides what it refuses, and switches off what could sidestep it)", () => {
+      let pressBack: () => boolean = () => false;
+      beforeEach(() => {
+        jest
+          .spyOn(BackHandler, "addEventListener")
+          .mockImplementation((_event, handler) => {
+            pressBack = handler as () => boolean;
+            return { remove: jest.fn() } as unknown as ReturnType<
+              typeof BackHandler.addEventListener
+            >;
+          });
+      });
+      const openGuideNow = () =>
+        act(() => {
+          pressBack();
+        });
+      const idsOf = (days: readonly unknown[] | undefined) =>
+        (days ?? []).map(
+          (d) => (d as { channel: { id: { value: string } } }).channel.id.value,
+        );
+
+      it("the guide's channels are the ones the lock lets through, today and the day after", async () => {
+        // The day after is built fresh from the whole lineup, so the lock must filter it too.
+        const run = {
+          ...KRUN,
+          daysAt: () => [...KDAYS],
+        } as unknown as LineupResult;
+        await open(teen, run);
+        openGuideNow();
+        expect(idsOf(mockGuideProps?.days)).toEqual([
+          "custom:k41",
+          "custom:k70",
+        ]);
+        act(() => {
+          mockGuideProps?.onNeedNextDay?.();
+        });
+        act(() => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(idsOf(mockGuideProps?.nextDays)).toEqual([
+          "custom:k41",
+          "custom:k70",
+        ]);
+      });
+
+      it("with no lock the guide lists every channel, and the Channels and Sign out menu items work", async () => {
+        const onChannels = jest.fn();
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: null,
+          onChannels,
+          onSignOut: jest.fn(),
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        expect(idsOf(mockGuideProps?.days)).toHaveLength(4);
+        expect(mockGuideProps?.lockedMenu).toBeUndefined();
+        act(() => {
+          mockGuideProps?.onMenu("channels");
+        });
+        expect(onChannels).toHaveBeenCalledTimes(1);
+        act(() => {
+          mockGuideProps?.onMenu("signOut");
+        });
+        expect(mockQuestionProps).not.toBeNull();
+      });
+
+      it("while the lock is on the menu's Channels and Sign out do nothing and are marked locked; Settings still opens", async () => {
+        const onChannels = jest.fn();
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: teen,
+          onChannels,
+          onSignOut: jest.fn(),
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        expect(mockGuideProps?.lockedMenu).toEqual(["channels", "signOut"]);
+        act(() => {
+          mockGuideProps?.onMenu("channels");
+        });
+        act(() => {
+          mockGuideProps?.onMenu("signOut");
+        });
+        expect(onChannels).not.toHaveBeenCalled();
+        expect(mockQuestionProps).toBeNull();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        expect(mockSheetProps).not.toBeNull();
+      });
+
+      it("while the lock is on the sheet's Libraries, Update library and Sign out rows do nothing, whatever the sheet shows", async () => {
+        const onLibraries = jest.fn();
+        const onUpdate = jest.fn();
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: teen,
+          onLibraries,
+          onUpdate,
+          onSignOut: jest.fn(),
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockSheetProps?.onRow("libraries");
+          mockSheetProps?.onRow("update");
+          mockSheetProps?.onRow("signOut");
+        });
+        expect(onLibraries).not.toHaveBeenCalled();
+        expect(onUpdate).not.toHaveBeenCalled();
+        expect(mockQuestionProps).toBeNull();
+      });
+
+      it("a lock that is off lets those rows work; offAir counts as on", async () => {
+        const onLibraries = jest.fn();
+        const offLock: KidsLockState = {
+          enabled: false,
+          cap: "teen",
+          pinSet: true,
+        };
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: offLock,
+          onLibraries,
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        act(() => {
+          mockSheetProps?.onRow("libraries");
+        });
+        expect(onLibraries).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("a channel whose floor cannot be worked out is denied (a throw refuses it)", async () => {
