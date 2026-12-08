@@ -1157,7 +1157,8 @@ describe("LiveScreen", () => {
           expect((trace as jest.Mock).mock.calls).toEqual([]);
         });
 
-        it("the key-up after the pad closes is not traced either, and tracing comes back after it", async () => {
+        // A pad that a test closes itself (as an ok answer does), with the sheet still open under it.
+        const closable = async () => {
           let request: PinPadHost["request"] = {
             purpose: "turnOff",
             cap: null,
@@ -1168,10 +1169,11 @@ describe("LiveScreen", () => {
             },
           } as never);
           const { source, pending } = fakePlayback();
+          const lock = { enabled: false, cap: "teen", pinSet: true } as const;
           mount(source, {
             run: KRUN,
             startChannel: 41,
-            kidsLock: { enabled: false, cap: "teen", pinSet: true },
+            kidsLock: lock,
             pinPad,
           });
           await act(async () => pending[0].answer(TARGET));
@@ -1182,29 +1184,77 @@ describe("LiveScreen", () => {
           act(() => {
             jest.advanceTimersByTime(1);
           });
+          return {
+            close: () => {
+              request = null;
+              act(() => {
+                mounted?.update(
+                  <LiveScreen
+                    run={KRUN}
+                    playback={source}
+                    onExit={jest.fn()}
+                    kidsLock={lock}
+                    pinPad={{ ...pinPad, request: null }}
+                  />,
+                );
+              });
+            },
+          };
+        };
+        const down = (eventType: string) =>
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+        const up = (eventType: string) =>
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+        const traced = () => (trace as jest.Mock).mock.calls;
+
+        it("the key-up after the pad closes is not traced either, and tracing comes back after it", async () => {
+          const pad = await closable();
           // The last key goes down with the pad up; the pad then closes (an ok answer); its key-up arrives with the pad gone.
           for (const d of "123") raw(d);
-          act(() => mockKeyHandler?.({ eventType: "4", eventKeyAction: 0 }));
-          request = null;
-          act(() => {
-            mounted?.update(
-              <LiveScreen
-                run={KRUN}
-                playback={mockPlayback ?? source}
-                onExit={jest.fn()}
-                kidsLock={{ enabled: false, cap: "teen", pinSet: true }}
-                pinPad={{ ...pinPad, request: null }}
-              />,
-            );
-          });
-          (trace as jest.Mock).mock.calls.length = 0;
-          act(() => mockKeyHandler?.({ eventType: "4", eventKeyAction: 1 }));
-          expect((trace as jest.Mock).mock.calls).toEqual([]);
+          down("4");
+          pad.close();
+          traced().length = 0;
+          up("4");
+          expect(traced()).toEqual([]);
           // The next key is traced again.
-          act(() => mockKeyHandler?.({ eventType: "info", eventKeyAction: 0 }));
-          expect(
-            (trace as jest.Mock).mock.calls.some((c) => c[0] === "tv:raw"),
-          ).toBe(true);
+          down("info");
+          expect(traced().some((c) => c[0] === "tv:raw")).toBe(true);
+        });
+
+        it("an overlapping key-up (a rollover: 3 down, 4 down and the pad closes, then 3 up, then 4 up) is quiet for both, and a key pressed in between is traced", async () => {
+          const pad = await closable();
+          down("3");
+          down("4");
+          pad.close();
+          traced().length = 0;
+          // 3's release is the PIN's even though it is not the last key.
+          up("3");
+          expect(traced()).toEqual([]);
+          // A key pressed after the pad closed, in the middle of it, is not a PIN's.
+          down("info");
+          expect(traced().some((c) => c[0] === "tv:raw")).toBe(true);
+          up("info");
+          traced().length = 0;
+          // 4's release still is.
+          up("4");
+          expect(traced()).toEqual([]);
+          // And that ends it.
+          down("info");
+          expect(traced().some((c) => c[0] === "tv:raw")).toBe(true);
+        });
+
+        it("a digit that repeats or lands in the window as the pad closes types nothing and says nothing (no entry, no digit trace)", async () => {
+          const pad = await closable();
+          down("4");
+          pad.close();
+          traced().length = 0;
+          // The key held down repeats after the pad has gone.
+          down("4");
+          down("4");
+          expect(traced()).toEqual([]);
+          expect(shown()).not.toContain("No such channel");
+          up("4");
+          expect(traced()).toEqual([]);
         });
 
         it("the pad goes with the sheet", async () => {
