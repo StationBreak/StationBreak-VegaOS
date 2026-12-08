@@ -27,6 +27,10 @@ const PROBE_STRINGS = [
   "probe:getrandom",
   "probe-iv",
   "debugProbe",
+  // The Kids Mode lock's PBKDF2 probe (kids/debugPbkdfProbe.ts).
+  "probe:pbkdf",
+  "probe:digest",
+  "debugPbkdfProbe",
 ];
 
 function bundle(dev: boolean, out: string): Promise<string> {
@@ -64,6 +68,8 @@ describe("the debug probe and the release bundle", () => {
       // The debug bundle has it, so a release bundle without it means something.
       expect(dev).toContain("probe:iv-flip");
       expect(dev).toContain("probe-iv");
+      expect(dev).toContain("probe:pbkdf-module");
+      expect(dev).toContain("probe:digest-count");
       expect(PROBE_STRINGS.filter((s) => release.includes(s))).toEqual([]);
       // The guide's debug trigger for the next day (the colour key, Guide.tsx): in the debug bundle, folded away in release.
       expect(dev).toMatch(FORCED_TRACE);

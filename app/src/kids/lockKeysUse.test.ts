@@ -171,7 +171,17 @@ describe("MUST 11: no debug dump, export or diagnostic lists the stored keys", (
       "app/src/storage/fileKeyValueStore.ts",
     ]);
     for (const f of all.filter((x) => /debug|trace/i.test(x.file))) {
+      // No lock API in a debug or trace file (createKidsLock, kidsLockKeyValueStore, PinKidsLock, keyValueKidsLockStore, the kidsLockPlatform import),
+      // and none of the keys, slot names or stores behind it (the debug PBKDF2 probe takes its derive path from pbkdfPort.ts, which has no such word).
       expect(code(f.text)).not.toMatch(/kidslock/i);
+      expect(code(f.text)).not.toMatch(
+        /\bRECORD_KEY\b|\bARMED_KEY\b|slottedFile|\.ks[01]\b/i,
+      );
+      // The file port is out of reach of a debug file too, except the session store's own probe (keystore/debugProbe.ts), which reads and writes
+      // only its probe-only file `probe-iv` (its own test pins that it never names the session's keys or slots).
+      if (f.file !== "app/src/keystore/debugProbe.ts") {
+        expect(code(f.text)).not.toMatch(/filePort/i);
+      }
     }
   });
 });

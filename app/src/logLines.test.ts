@@ -108,6 +108,8 @@ const REVIEWED: Record<string, string> = {
   '"play:audiofocus", event':
     "one of three fixed words (paused, granted, lost), from a typed union",
   '"fullydrawn"': "a fixed word",
+  "probeStage, probeWord, probeMs":
+    'the lock\'s PBKDF2 probe (kids/debugPbkdfProbe.ts): literal stages, a digest name as a lower-case word or "other", a result word from a closed table, and a whole number of milliseconds or a count; never a byte, the test input or a message',
   "probeStage, probeWord":
     "the debug probe's stage and result word (keystore/debugProbe.ts): stages are literals there, result words come from closed lists (fixed words, an explicit table for native error codes), never a byte, a message or an id",
   '"kv", "native"': "a fixed word",
