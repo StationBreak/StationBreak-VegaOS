@@ -146,18 +146,28 @@ export function kidsLockKeyValueStore(
   return files === null ? NO_STORE : slottedFileKeyValueStore(files);
 }
 
-let shared: KidsLock | null = null;
+let shared: { lock: KidsLock; report: unknown } | null = null;
 
-/** The Kids Mode lock of this device: ONE per app run, shared by the PIN pad and the settings (the first call's \`report\` is the one kept). */
+/**
+ * The Kids Mode lock of this device: ONE per app run, shared by the PIN pad and the settings. A later call may leave `report` out or pass
+ * the same one; a different one throws (two owners of one lock's events is a wiring mistake, not something to drop silently).
+ */
 export function createKidsLock(
   report?: (event: KidsLockEvent) => void,
 ): KidsLock {
-  shared ??= new PinKidsLock(
+  if (shared !== null) {
+    if (report !== undefined && report !== shared.report) {
+      throw new Error("The Kids Mode lock already has a different report");
+    }
+    return shared.lock;
+  }
+  const lock = new PinKidsLock(
     keyValueKidsLockStore(kidsLockKeyValueStore()),
     jsLockClock(),
     new PinHasher(findPbkdfPort() ?? UNAVAILABLE),
     undefined,
     report,
   );
-  return shared;
+  shared = { lock, report };
+  return lock;
 }

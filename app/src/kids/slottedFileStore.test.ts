@@ -118,6 +118,14 @@ describe("the two-slot store", () => {
       await expect(kv.getItem(bad)).rejects.toThrow();
   });
 
+  it("refuses a write whose sequence no longer fits the slot pattern, and keeps the old value", async () => {
+    const files = new FakeFiles();
+    files.files.set(slotPaths(K)[0]!, "999999999999999:3:old");
+    const kv = slottedFileKeyValueStore(files);
+    await expect(kv.setItem(K, "new")).rejects.toThrow("sequence exhausted");
+    expect(await kv.getItem(K)).toBe("old");
+  });
+
   it("takes calls on one key in turn", async () => {
     const files = new FakeFiles();
     const kv = slottedFileKeyValueStore(files);
@@ -197,6 +205,17 @@ describe("no other wipe touches the lock's files (MUST 2, run for real)", () => 
 });
 
 describe("one lock per run", () => {
+  it("a second call with a different report throws; the same one, or none, gives the same lock", () => {
+    jest.isolateModules(() => {
+      const { createKidsLock } =
+        require("./kidsLockPlatform") as typeof import("./kidsLockPlatform");
+      const report = (): void => undefined;
+      const lock = createKidsLock(report);
+      expect(createKidsLock(report)).toBe(lock);
+      expect(createKidsLock()).toBe(lock);
+      expect(() => createKidsLock(() => undefined)).toThrow("different report");
+    });
+  });
   it("createKidsLock gives the same lock every time", () => {
     jest.isolateModules(() => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires

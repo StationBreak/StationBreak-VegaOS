@@ -42,7 +42,7 @@ Already ported: the number rule (`packages/core/src/kids/kidsLockState.ts`). Not
 
 | Need | Vega | Note |
 | --- | --- | --- |
-| Persist a small record | `@react-native-async-storage/async-storage` (system-deployed, already behind `app/src/storage/deviceStore.ts`) | Unencrypted, app-private. One key per write; **no multi-key atomicity**. |
+| Persist a small record | **Files in `/data` through the file port** (`kepler-file-system`, `app/src/platform/filePort.ts`), two slots per key (`app/src/kids/slottedFileStore.ts`). Not AsyncStorage, and not `deviceStore` (it picks AsyncStorage or files once per run and falls back to files when the native module will not load, so a lock armed in one backend read as never used in the other). | Unencrypted, app-private. One file write at a time; **no multi-key atomicity**, no replace-over-existing on the stick (remove then write), no fsync call. |
 | Seal at rest | the keystore module we built (`docs/native-keystore.md`), AES-256-GCM, non-exportable key | **Unverified on a device**: the virtual device has no private keystore, and it is not wired in. |
 | PBKDF2, random bytes | `@amazon-devices/keplercrypto`: `Crypto.makePbkdf2ContextBuilder()` (hash algorithm, iterations, salt), `getDigestAlgorithmByName`. `new Crypto().getRandom(length)` (the **instance** method, `Promise<number[]>`, in the 2.1.4 typings and the Vega 2.0 docs: an earlier version of this note said there is none; that check looked for a module export, which does not exist, and not the method) | **A new dependency** (not in `app/package.json`). Whether SHA-1 / SHA-256 are in `getSupportedDigestAlgorithms()` is to be read on a device. |
 | Secure random bytes (the salt) | **Measured on the Fire TV stick** (Vega OS 2.0, debug build of main 86c5ee4, 2026-11-22): `crypto.getRandomValues` is undefined in Hermes (only `Math.random` exists), the private keystore fails with `NotSupportedError`, and `keplercrypto` 2.1.4 imports fine and exports no module-level `getRandom` (`typeof` is undefined: **that was a check of the module, not of the `Crypto` instance method `getRandom(length)`, which the typings and docs document and which the session-store backend, #60, now uses**; **to be re-measured on the stick**). The salt source is therefore `new Crypto().getRandom(16)`, checked byte by byte (see `docs/design/secret-store.md` §4b); the generated-key path (`makeSymmetricKeyBuilder` + `buildGenerated` + `exportRaw`) is the second choice | **The device check is whether `new Crypto().getRandom(16)` works on the stick and differs across launches.** `Math.random` is never a source. |
@@ -58,21 +58,34 @@ lock reports event **names** only: `KidsLockEvent` in the Fire: `PinSet`, `Wrong
 
 ## 4. Proposal
 
-1. **Store: the app's key-value store (AsyncStorage through `deviceStore`), as the Fire uses its own plain, no-backup
-   file.** One JSON text under one key (`stationbreak.kidslock.v1`), the armed marker under a second key. Reasons: the
-   record is not a secret the Fire protects either (the hash is of a four-digit PIN and says so), the key-value store is
-   already the one place the app persists to, and sealing it needs a native path that no device has run. Sealing the
-   record with the keystore is an **option for later** (tamper evidence, not a boundary) and does not change the store
-   port; it is not part of the first version.
+1. **Store: a plain key-value record in files, always, in two slots (AsyncStorage and `deviceStore` are not used for the lock), as
+   the Fire uses its own plain, no-backup file.** One JSON text under one key (`stationbreak.kidslock.v1`), the armed
+   marker under a second key (`stationbreak.kidslock.armed`). Each key is two files, `/data/<key>.ks0` and `.ks1`, holding
+   `<sequence>:<length>:<text>`; a write goes to the slot that does NOT hold the newest value, so the newest is never
+   touched until the new one is whole, and a torn slot (its length does not match) is ignored. So a crash of the app never
+   leaves no record, and the backend can never change under the lock. A device whose file system cannot be loaded gets a
+   store whose every call rejects, so the lock reads `UNREADABLE` (on, narrowest, no PIN) for the whole run.
+   **`/data` persistence is now the key assumption:** if the files do not persist (an update, a reboot, a platform wipe),
+   the lock reads empty (never used), which is lock off with no PIN. Reasons for plain files: the record is not a secret
+   the Fire protects either (the hash is of a four-digit PIN and says so), and sealing it needs a native path that no device
+   has run. Sealing the record with the keystore is an **option for later** (tamper evidence, not a boundary; MUST 8
+   unchanged) and does not change the store port; it is not part of the first version. MUST 1 holds in substance: the
+   store's own reads reject on any failure, and no fallback path exists.
 2. **Fail closed, as the Fire:** a read that fails, or text that does not decode, is `UNREADABLE` (on, narrowest, no PIN);
    a PIN-less record next to the armed marker is `UNREADABLE`; a write that fails is `Unavailable` and changes nothing.
    Order of writes: the marker first (and read back), then the record; a record write that fails takes the marker back.
-   AsyncStorage has no transaction, so a crash between the two leaves a marker and no record: that is `UNREADABLE`, the
-   safe side. A *lost marker with a record present* is the normal state and is fine.
+   The file store has no transaction across keys, so a crash between the two leaves a marker and no record: that is
+   `UNREADABLE`, the safe side. A *lost marker with a record present* is the normal state and is fine.
    **Consequence to accept:** on Vega, "clear the app's data" is the only way out of an unreadable lock, as on the Fire.
 3. **Counting before checking** (as the Fire): write `failures + 1` (and the lockout it starts) first, then derive and
-   compare, then clear on success. Because AsyncStorage writes are not atomic with the app's death, the same
-   guarantee holds only if each step awaits the write.
+   compare, then clear on success. Because file writes are not atomic with the app's death, the same
+   guarantee holds only if each step awaits the write. **This holds against a crash of the app, not against a power cut:**
+   there is no fsync call, so a power cut right after a wrong PIN can roll the newest write back and a child could regain
+   an attempt at the cost of one reboot. If the device shows such rollbacks it is recorded here as an accepted cabinet-lock
+   limit (the Fire's `DataStore` has the same shape after a hard power loss).
+   **One runtime writes:** only the UI runtime may write the lock files (it owns the lock's turns and the count); a headless
+   runtime (section 8, entry point 5) only reads the stored record, through the same decoder, and never calls `createKidsLock`'s
+   write operations. `app/src/kids/lockKeysUse.test.ts` pins who may import the lock's platform wiring.
 4. **Hash: the platform's PBKDF2** (`keplercrypto`), never our own implementation (the repo rule: the platform library
    first; a hand-roll needs a measurement or a written non-fit). HMAC-SHA1, 10,000 rounds, to **match the Fire's format**
    so a future import is possible; SHA-256 with more rounds would be stronger, but the Fire is the spec, and the
@@ -128,7 +141,7 @@ Owner decisions (any difference from the Fire is the owner's):
 4. Accepting the restart weakness of `performance.now()` until a boot clock exists.
 
 Device checks (the testing session, after the owner's go): the digest algorithms `keplercrypto` supports and the time
-10,000 rounds of PBKDF2 take on the stick (a PIN answer must not feel slower than the Fire's; the owner sets the budget); whether the AsyncStorage file survives a force-stop and an app update; whether a boot-time clock is reachable; **which `keplercrypto` call yields secure random bytes, and that they are not constant across launches** (two launches, two salts that differ).
+10,000 rounds of PBKDF2 take on the stick (a PIN answer must not feel slower than the Fire's; the owner sets the budget); whether the lock's `/data` files survive a force-stop, an app update and a reboot; whether a boot-time clock is reachable; **which `keplercrypto` call yields secure random bytes, and that they are not constant across launches** (two launches, two salts that differ).
 
 ## 7. What the code parts will be (each its own small PR, crew:security on every one)
 
@@ -147,7 +160,7 @@ They bind every code part in section 7.
 
 | # | MUST | Proved by |
 | --- | --- | --- |
-| 1 | The kids store passes storage errors through. It does not use a `deviceStore` path that turns an error into `null`; a read error on **either** key (record, armed marker), on its own, is `UNREADABLE`. | A test with a store that throws on each key separately, and a test that the store does not call the swallowing path. |
+| 1 | The kids store passes storage errors through. It does not use `deviceStore` or any path that turns an error into `null` or falls back to another backend; a read error on **either** key (record, armed marker), on its own, is `UNREADABLE`. | A test with a store that throws on each key separately, and a test that the store does not call the swallowing path. |
 | 2 | **No code other than the lock deletes the record or the armed marker**: not sign-out, reset, cache clear, a migration, a prefix delete. The marker has a permanent, unversioned key outside any wiped prefix. | A test that runs every existing clear, sign-out and wipe path (and any prefix delete) over a store holding both keys and finds both still there. |
 | 3 | **Strict decode, no coercion.** `typeof` checks; a fixed key set; counts and times are finite, non-negative integers; base64 is strict; the salt is exactly 16 bytes, the hash exactly 20; iterations are on an allowlist (exactly 10,000); the version is known; the cap is one of the three, read through an explicit rank map. Anything else is `UNREADABLE`. | Fuzz tests: wrong types, `NaN`, `Infinity`, negatives, floats, extra and missing fields, truncated JSON, wrong lengths. |
 | 4 | **Any inconsistent record is `UNREADABLE`, even with the marker present** (`enabled: true` with no PIN, a lockout with no count, and so on). A marker read error with no record is `UNREADABLE`. The marker is removed **only** in the first-PIN failure path. | Tests per inconsistency; a test that no other path removes the marker. |
@@ -176,13 +189,18 @@ exist is recorded as absent:
 
 - `keplercrypto`: the supported digests and the time 10,000 rounds of PBKDF2 take.
 - **The salt source:** `new Crypto().getRandom(16)` gives 16 secure random bytes (integers 0..255) and two launches give different bytes (the same check as the session store's nonce). Without a working source the lock returns `Unavailable`.
-- A wrong-PIN count survives a **force-stop immediately** after the wrong-PIN result (AsyncStorage durability), repeated
-  around the 5th wrong PIN.
-- AsyncStorage survives a force-stop and an app update.
+- A wrong-PIN count survives a **force-stop immediately** after the wrong-PIN result, measured on the lock's own two-slot
+  files, repeated around the 5th wrong PIN; and a force-stop in the middle of a write leaves a valid record (the older one at
+  worst), never `UNREADABLE` and never off.
+- **Pull the power right after a wrong PIN**, around the 5th (no fsync: a power cut can roll the newest write back, so a child
+  could regain an attempt at the cost of one reboot). If the device shows rollbacks, record it here as an accepted
+  cabinet-lock limit.
+- `/data` survives an app update and a reboot (it is now the key assumption: if it does not persist, the lock reads empty).
+- `kepler-file-system` loads on every target (a device without it reads `UNREADABLE` for the whole run).
 - Whether clearing the app's data also clears the server credentials (they must be wiped together with the lock).
 - Whether the clock can be set by hand in Vega Settings.
 - `performance.now()` across an app restart and across device sleep, and whether a boot id is reachable.
-- Whether AsyncStorage is excluded from backup.
+- Whether `/data` (the lock's `.ks0` / `.ks1` files) is excluded from backup (MUST 11); the Fire writes to `noBackupFilesDir`.
 - Which headless and Live TV components run in a separate JS runtime.
 
 ## 10. Owner decisions, with the guardian's safe defaults

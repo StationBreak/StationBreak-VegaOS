@@ -106,6 +106,15 @@ const SESSION = /^[0-9a-f]{32}$/;
 /** A clock reading, a store or a hasher that fails: the call checks nothing and answers `unavailable`. */
 class Unusable extends Error {}
 
+// Whether `now` still holds the lockout `then` held when the decision was made (the write sees the record as it is, not as it was read).
+function sameLockout(now: KidsLockRecord, then: KidsLockRecord): boolean {
+  return (
+    now.lockedAtMs === then.lockedAtMs &&
+    now.lockedUntilMs === then.lockedUntilMs &&
+    now.lockedSession === then.lockedSession
+  );
+}
+
 export class PinKidsLock implements KidsLock {
   private chain: Promise<unknown> = Promise.resolve();
   private current: KidsLockStatus = { kind: "unknown" };
@@ -357,13 +366,18 @@ export class PinKidsLock implements KidsLock {
     const sameRun =
       record.lockedSession === session && elapsed >= record.lockedAtElapsedMs;
     if (now < record.lockedAtMs || !sameRun) {
-      await this.write((r) => ({
-        ...r,
-        lockedAtMs: now,
-        lockedUntilMs: now + length,
-        lockedAtElapsedMs: elapsed,
-        lockedSession: session,
-      }));
+      // Only the lockout that was decided on: a record that changed since (another writer) is left as it is, and the answer stays "locked".
+      await this.write((r) =>
+        sameLockout(r, record)
+          ? {
+              ...r,
+              lockedAtMs: now,
+              lockedUntilMs: now + length,
+              lockedAtElapsedMs: elapsed,
+              lockedSession: session,
+            }
+          : r,
+      );
       return length;
     }
     const wall = Math.max(record.lockedUntilMs - now, 0);
@@ -375,13 +389,17 @@ export class PinKidsLock implements KidsLock {
     // Both clocks, in this run, say it has ended: the lockout fields go (the count stays), so a later run does not find a finished
     // lockout and start it again.
     if (left === 0) {
-      await this.write((r) => ({
-        ...r,
-        lockedAtMs: 0,
-        lockedUntilMs: 0,
-        lockedAtElapsedMs: 0,
-        lockedSession: "",
-      }));
+      await this.write((r) =>
+        sameLockout(r, record)
+          ? {
+              ...r,
+              lockedAtMs: 0,
+              lockedUntilMs: 0,
+              lockedAtElapsedMs: 0,
+              lockedSession: "",
+            }
+          : r,
+      );
     }
     return left;
   }

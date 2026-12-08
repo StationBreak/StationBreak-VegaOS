@@ -505,6 +505,61 @@ describe("an ended lockout and a shared count", () => {
   });
 });
 
+describe("a decision is applied only to the lockout it was made about", () => {
+  // A store that lets another writer change the lockout between the lock's read and its write.
+  const racing = (): { r: Rig; arm: () => void } => {
+    let inject = false;
+    const r = rig((store) => ({
+      read: () => store.read(),
+      update: async (change) => {
+        if (inject) {
+          inject = false;
+          await store.update((x) => ({
+            ...x,
+            lockedUntilMs: x.lockedUntilMs + 1_000,
+          }));
+        }
+        return store.update(change);
+      },
+    }));
+    return { r, arm: () => (inject = true) };
+  };
+  it("an ended lockout is not zeroed when the record changed under the decision", async () => {
+    const { r, arm } = racing();
+    await r.lock.setPin("1234");
+    await wrong(r.lock, 5);
+    r.clock.advance(30_000);
+    arm();
+    expect(await r.lock.verify("0000")).toEqual({
+      kind: "wrong",
+      triesLeft: 4,
+    });
+    expect(storedRecord(r.kv)).toMatchObject({
+      failures: 6,
+      lockedSession: SESSION_A,
+    });
+    expect(storedRecord(r.kv)?.lockedUntilMs).toBeGreaterThan(
+      r.clock.wall - 30_000,
+    );
+  });
+  it("a restart from now is not written over a record that changed under the decision", async () => {
+    const { r, arm } = racing();
+    await r.lock.setPin("1234");
+    await wrong(r.lock, 5);
+    const until = storedRecord(r.kv)?.lockedUntilMs ?? 0;
+    const next = r.relaunch(SESSION_B);
+    arm();
+    expect(await next.verify("1234")).toEqual({
+      kind: "lockedOut",
+      remainingMs: 30_000,
+    });
+    expect(storedRecord(r.kv)).toMatchObject({
+      lockedSession: SESSION_A,
+      lockedUntilMs: until + 1_000,
+    });
+  });
+});
+
 describe("count before check", () => {
   it("an attempt is counted on disk before the PIN is checked, then cleared by a right one", async () => {
     const counted: number[] = [];

@@ -66,10 +66,24 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
     ).toEqual([]);
   });
   it("a file is removed only by the file port, and a key only by the call sites that name their own key", () => {
-    // A file is removed through the file port only (\`fs.removeFile\` in filePort.ts), and the FilePort's \`remove\` is called by these files
-    // and no others: each names its own paths (the session slots, the plain store's \`.kv\` files, the lock's \`.ks0\` / \`.ks1\` slots).
+    // A file is removed through the file port only (`fs.removeFile` in filePort.ts), and the FilePort's `remove` is called by these files
+    // and no others: each names its own paths (the session slots, the plain store's `.kv` files, the lock's `.ks0` / `.ks1` slots).
     expect(using(/\.removeFile\(/)).toEqual(["app/src/platform/filePort.ts"]);
-    expect(using(/\bfiles\.remove\(/).sort()).toEqual([
+    // The FilePort is imported (so its `remove` can be reached) by these files and no others; a new importer is a new place a file could
+    // be removed, and fails here until it is reviewed.
+    expect(using(/platform\/filePort"/).sort()).toEqual([
+      "app/src/keystore/cryptoFileStore.ts",
+      "app/src/keystore/cryptoFileTesting.ts",
+      "app/src/keystore/debugProbe.ts",
+      "app/src/keystore/index.ts",
+      "app/src/keystore/keplerCryptoPorts.ts",
+      "app/src/kids/kidsLockPlatform.ts",
+      "app/src/kids/slottedFileStore.ts",
+      "app/src/storage/deviceStore.ts",
+      "app/src/storage/fileKeyValueStore.ts",
+    ]);
+    // ... and a `.remove(` on any receiver that is a FilePort (named `files`, `file`, `fs`, `port` or a `this.` field of those).
+    expect(using(/\b(?:files?|fs|port|filePort)\.remove\(/).sort()).toEqual([
       "app/src/keystore/cryptoFileStore.ts",
       "app/src/kids/slottedFileStore.ts",
       "app/src/storage/fileKeyValueStore.ts",
@@ -127,6 +141,24 @@ describe("MUST 8: no keystore sealing in v1", () => {
           expect(i).toBe("../keystore/keplerCryptoPorts");
       }
     }
+  });
+});
+
+describe("one runtime writes the lock files (design section 4.3 and 8)", () => {
+  it("only the lock's own files import the platform wiring that can write them, and no headless or background entry does", () => {
+    const importers = all
+      .filter((f) =>
+        /from "(?:\.\.?\/)+(?:kids\/)?kidsLockPlatform"|kids\/slottedFileStore"|\.\/slottedFileStore"/.test(
+          code(f.text),
+        ),
+      )
+      .map((f) => f.file);
+    expect(importers).toContain("app/src/kids/kidsLockPlatform.ts");
+    // Today nothing outside app/src/kids wires it: the UI slice that does is added to this list when it lands, and a headless
+    // runtime is never on it (it only reads the stored record).
+    expect(importers.filter((f) => !f.startsWith("app/src/kids/"))).toEqual([]);
+    for (const f of importers)
+      expect(f).not.toMatch(/headless|background|service/i);
   });
 });
 

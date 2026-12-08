@@ -10,7 +10,9 @@ import type { KeyValuePort } from "@stationbreak/core";
 //  - `fileKeyValueStore` removes the old file and then writes (the stick's write rejects over an existing file), so a force-stop between
 //    the two leaves no value. Here a key has two slots; a write goes to the slot that does NOT hold the newest value and the newest
 //    stays untouched until the new one is whole. A slot holds "<sequence>:<length>:<text>", so a torn slot (a crash mid-write) does not
-//    parse and the other slot is read: a crash costs the last change (a free look at nothing, never a lost lock), not the record.
+//    parse and the other slot is read: an APP crash costs the last change, never the record. A POWER CUT is weaker: there is no fsync call,
+//    so it can roll the newest write back (a wrong-PIN count undone, one reboot's worth of attempts); the design doc lists it as a device check
+//    and an accepted cabinet-lock limit if the device shows it.
 // A read that fails REJECTS (MUST 1). Calls on one key run one after another.
 
 const SLOT_SUFFIXES = [".ks0", ".ks1"] as const;
@@ -72,13 +74,13 @@ export function slottedFileKeyValueStore(files: FilePort): KeyValuePort {
       inOrder(key, async () => {
         const paths = pathsOf(key);
         const { best } = await newest(paths);
+        const next = `${(best?.sequence ?? 0) + 1}:${value.length}:${value}`;
+        // A sequence that no longer fits the slot pattern (15 digits) could not be read back: refuse it, the old value stays.
+        if (!SLOT.test(next)) throw new Error("sequence exhausted");
         // The slot that does not hold the newest value: cleared, then written. The newest is never touched.
         const target = best?.path === paths[0] ? paths[1]! : paths[0]!;
         if (await files.exists(target)) await files.remove(target);
-        await files.write(
-          target,
-          `${(best?.sequence ?? 0) + 1}:${value.length}:${value}`,
-        );
+        await files.write(target, next);
       }),
     removeItem: (key) =>
       inOrder(key, async () => {
