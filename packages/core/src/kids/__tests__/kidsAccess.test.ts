@@ -8,7 +8,7 @@ import {
 } from "../../engine/lineup/lineup";
 import { recipeOf, testCatalog } from "../../testing/catalogFixtures";
 import { Src, rules } from "../../testing/snapshots";
-import { kidsAllowsChannel } from "../kidsAccess";
+import { kidsAllowsChannel, kidsLockActive } from "../kidsAccess";
 import type { KidsCap, KidsLockState } from "../kidsLockState";
 
 // #403: the tune and describe choke points ask with the channel's own floor, never NO_FLOOR. Synthetic channels only.
@@ -84,5 +84,51 @@ describe("kidsAllowsChannel", () => {
     const held = (c: LineupChannel) => ChannelFloors.of(c, catalog, () => "PG");
     expect(kidsAllowsChannel(on("teen"), adultAt40, floorOf)).toBe(false);
     expect(kidsAllowsChannel(on("teen"), adultAt40, held)).toBe(true);
+  });
+});
+
+describe("kidsLockActive", () => {
+  it("is false only for no lock, or a lock that is off and on the air", () => {
+    expect(kidsLockActive(null)).toBe(false);
+    expect(kidsLockActive({ enabled: false, cap: "kids", pinSet: true })).toBe(
+      false,
+    );
+    expect(
+      kidsLockActive({
+        enabled: false,
+        cap: "kids",
+        pinSet: true,
+        offAir: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("is true while it is on, while off the air, and for a damaged state", () => {
+    expect(kidsLockActive(on("kids"))).toBe(true);
+    expect(
+      kidsLockActive({
+        enabled: false,
+        cap: "kids",
+        pinSet: true,
+        offAir: true,
+      }),
+    ).toBe(true);
+    expect(kidsLockActive(undefined as unknown as null)).toBe(true);
+    expect(kidsLockActive({} as unknown as KidsLockState)).toBe(true);
+    expect(kidsLockActive({ enabled: 0 } as unknown as KidsLockState)).toBe(
+      true,
+    );
+  });
+
+  it("is true for every odd input: a string, a number, an array, offAir null or a word, enabled true with no cap", () => {
+    const odd = (v: unknown) => kidsLockActive(v as KidsLockState);
+    expect(odd("off")).toBe(true);
+    expect(odd(0)).toBe(true);
+    expect(odd(1)).toBe(true);
+    expect(odd([])).toBe(true);
+    expect(odd({ enabled: false, offAir: null })).toBe(true);
+    expect(odd({ enabled: false, offAir: "yes" })).toBe(true);
+    expect(odd({ enabled: true })).toBe(true);
+    expect(odd({ enabled: "false" })).toBe(true);
   });
 });

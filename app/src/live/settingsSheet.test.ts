@@ -221,6 +221,9 @@ describe("the Family Mode rows", () => {
     for (const r of ["appearance", "screenFit", "channelChange"] as const) {
       expect(isInert(r, view({ enabled: true }))).toBe(false);
     }
+    // Off the air with the mode off is the lock on too: the rows are inert and say so.
+    expect(isInert("signOut", view({ offAir: true }))).toBe(true);
+    expect(isInert("signOut", view({ offAir: false }))).toBe(false);
     expect(LOCKED_NOTE).toBe("Turn off Family Mode first");
   });
 });

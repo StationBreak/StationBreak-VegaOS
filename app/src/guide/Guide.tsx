@@ -73,6 +73,7 @@ import {
   menuItemsOf,
   type MenuItem,
 } from "./guideNav";
+import { LOCKED_NOTE } from "../live/settingsSheet";
 
 // The programme guide drawn over live TV (issue #10; reference feature/guide, spec 17). Focus is model-driven
 // (guideNav.ts), not native focus search: one key handler, one focused cell, so focus cannot jump to a cell that is
@@ -117,6 +118,11 @@ export interface GuideProps {
   readonly onClose: () => void;
   /** Select on the menu row's Channels, Settings or (the switch off) Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
   readonly onMenu?: (item: Exclude<MenuItem, "exit">) => void;
+  /**
+   * Menu items Family Mode has switched off (Fire `KIDS_LOCKED_ROWS`, the menu's Channels row): Select does nothing, and the focused one has
+   * a line under it, "Turn off Family Mode first". Settings, where it is turned off, is never in it.
+   */
+  readonly lockedMenu?: readonly MenuItem[];
   /** A question is over the guide (the sign-out question): the guide takes no key, and leaves Back to the question. */
   readonly disabled?: boolean;
   /** Where today's broadcast day ends (ms). With `onNeedNextDay`: asked once when the viewport reaches past it. */
@@ -324,6 +330,7 @@ export function Guide(props: GuideProps) {
   const colors = useGuideColors();
   const styles = useThemedStyles(stylesFor);
   const { days, nextDays, nowMs, describe, onTune, onClose, onMenu } = props;
+  const lockedMenu = props.lockedMenu;
   const likeFire = props.selectLikeFire ?? GUIDE_SELECT_LIKE_FIRE;
   const disabled = useRef(props.disabled === true);
   disabled.current = props.disabled === true;
@@ -432,10 +439,11 @@ export function Guide(props: GuideProps) {
         onClose();
       } else if (result.effect?.type === "menu") {
         if (result.effect.item === "exit") onClose();
-        else onMenu?.(result.effect.item);
+        else if (lockedMenu?.includes(result.effect.item) !== true)
+          onMenu?.(result.effect.item);
       }
     },
-    [onTune, onClose, onMenu],
+    [onTune, onClose, onMenu, lockedMenu],
   );
 
   // The next day is wanted once the viewport reaches past the end of today's day, and asked for once.
@@ -582,6 +590,22 @@ export function Guide(props: GuideProps) {
                 },
               ]}
             >
+              {focused && lockedMenu?.includes(item) === true && (
+                // Over the gap under the menu row, so the row's height and the stack's fit do not change.
+                <Text
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    width: s(520),
+                    zIndex: 1,
+                    fontSize: s(22),
+                    color: palette.text,
+                  }}
+                >
+                  {LOCKED_NOTE}
+                </Text>
+              )}
               <Text
                 style={[
                   styles.menuText,
