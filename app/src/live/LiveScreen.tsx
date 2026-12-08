@@ -383,6 +383,11 @@ export function LiveScreen(props: LiveScreenProps) {
   const padTraceHold = useRef(false);
   // The keys that went down while the pad was up and have not come up: their releases (and repeats) are the PIN's too, even after the pad closes.
   const padKeysDown = useRef(new Set<string>());
+  // Ends the hold: nothing from the pad's time is still down (the guide closed, or the app went away, with a key down: its release may never come).
+  const clearPadHold = () => {
+    padTraceHold.current = false;
+    padKeysDown.current.clear();
+  };
   // Whether the key in hand is a PIN's (set for each event): everything that traces a key reads it, `handleKey`'s traces included.
   const keyQuiet = useRef(false);
   const doorArmed = useRef({ question: true, sheet: true, pad: true });
@@ -674,6 +679,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   useEffect(() => {
     if (guideOpen) clearEntry();
+    else clearPadHold();
   }, [guideOpen, clearEntry]);
   // A card (a failure, nothing to play, a slate) ends it: the timer must not tune over the card.
   useEffect(() => {
@@ -793,7 +799,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const gate = useRef<BackgroundGate | null>(null);
   if (gate.current === null) {
     gate.current = new BackgroundGate({
-      dropTune,
+      dropTune: () => {
+        clearPadHold();
+        dropTune();
+      },
       releaseSource: () => latest.current.playback.release?.(),
       retune: () => {
         retuneRef.current();
@@ -1851,9 +1860,8 @@ export function LiveScreen(props: LiveScreenProps) {
   applyTypedRef.current = applyTyped;
 
   function handleKey(event: RemoteKeyEvent): void {
-    // A key that is a PIN's (the pad is up, or it went down while it was): nothing of the picture's keys applies to it. Its release still lets go
-    // of what it held, so a stale "down" cannot make a later press look like a repeat.
-    if (keyQuiet.current) {
+    // While the pad is up every key is a PIN's and the picture's keys are moot (the guide is open under it); its release still lets go of what it held.
+    if (padKeys.current !== null) {
       if (event.eventKeyAction === 1) {
         if (keyDown.current === event.eventType) keyDown.current = null;
         digitsDown.current.delete(event.eventType);
@@ -1905,7 +1913,7 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       // Debug builds only: a flip key the open guide took.
       if (key === "flipUp" || key === "flipDown") {
-        trace("flip:guide");
+        if (!keyQuiet.current) trace("flip:guide");
       }
       return;
     }
@@ -1942,10 +1950,11 @@ export function LiveScreen(props: LiveScreenProps) {
       key === "pause"
     ) {
       // Debug builds only: each transport key's press and release, so a missing release shows (#125).
-      trace(
-        event.eventKeyAction === 1 ? "key:up" : "key:down",
-        key.toLowerCase(),
-      );
+      if (!keyQuiet.current)
+        trace(
+          event.eventKeyAction === 1 ? "key:up" : "key:down",
+          key.toLowerCase(),
+        );
     }
     if (event.eventKeyAction === 1) {
       // The release of a step key settles its steps, and the release of a flip key tunes the channel it reached; every other
@@ -1957,10 +1966,11 @@ export function LiveScreen(props: LiveScreenProps) {
       if (key === "flipUp" || key === "flipDown") {
         // Debug builds only: whether the flip key's release reaches the screen (the held flip tunes by it), and what the hold
         // was: key-down events, steps taken, and releases of other keys in between (whole numbers).
-        trace("key:up", key.toLowerCase());
-        trace("key:hold", "downs", hold.current.downs);
-        trace("key:hold", "steps", hold.current.steps);
-        trace("key:hold", "others", hold.current.otherReleases);
+        if (!keyQuiet.current) trace("key:up", key.toLowerCase());
+        if (!keyQuiet.current) trace("key:hold", "downs", hold.current.downs);
+        if (!keyQuiet.current) trace("key:hold", "steps", hold.current.steps);
+        if (!keyQuiet.current)
+          trace("key:hold", "others", hold.current.otherReleases);
         settler.current?.release(now);
       }
       if (
@@ -2012,7 +2022,7 @@ export function LiveScreen(props: LiveScreenProps) {
             earlyFlips.current.length < MAX_HELD_FLIPS;
           if (keep) earlyFlips.current.push(key === "flipUp" ? "up" : "down");
           // Debug builds only: a flip with no channel tuned yet, kept for it or not.
-          trace("flip:press", keep ? "held" : "notuned");
+          if (!keyQuiet.current) trace("flip:press", keep ? "held" : "notuned");
           return;
         }
         keyAt.current = now;
@@ -2038,11 +2048,12 @@ export function LiveScreen(props: LiveScreenProps) {
           now,
         );
         // Debug builds only: what a flip press did, and the channel it shows (the app's own number).
-        trace(
-          "flip:press",
-          shown === null || shown === undefined ? "none" : "shown",
-          shown ?? undefined,
-        );
+        if (!keyQuiet.current)
+          trace(
+            "flip:press",
+            shown === null || shown === undefined ? "none" : "shown",
+            shown ?? undefined,
+          );
         if (shown !== null && shown !== undefined) {
           const air = onAirAt(current, shown, now);
           if (air !== null) showBanner(air);
@@ -2050,11 +2061,12 @@ export function LiveScreen(props: LiveScreenProps) {
       } else if (key === "recall" && tuned !== null) {
         const wanted = recallTarget(history.current, refreshDays(now));
         // Debug builds only: whether Menu had a channel to go back to (the app's own number).
-        trace(
-          "recall:press",
-          wanted === null ? "none" : "tune",
-          wanted ?? undefined,
-        );
+        if (!keyQuiet.current)
+          trace(
+            "recall:press",
+            wanted === null ? "none" : "tune",
+            wanted ?? undefined,
+          );
         if (wanted !== null) {
           // The newest intent: a flip still settling is dropped, and the channel is tuned now, with no settle.
           settler.current?.cancel();

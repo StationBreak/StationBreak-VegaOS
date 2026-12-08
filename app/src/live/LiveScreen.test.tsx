@@ -1243,18 +1243,35 @@ describe("LiveScreen", () => {
           expect(traced().some((c) => c[0] === "tv:raw")).toBe(true);
         });
 
-        it("a digit that repeats or lands in the window as the pad closes types nothing and says nothing (no entry, no digit trace)", async () => {
+        it("a key whose release was dropped (down with the pad up, never up) does not stop its next press from working once the guide is closed, and that press is traced as any other", async () => {
+          const pad = await closable();
+          down("4");
+          // The pad closes, then the guide (a pick of the channel on): the release of 4 never came.
+          pad.close();
+          act(() => {
+            mockGuideProps?.onTune(41);
+          });
+          traced().length = 0;
+          down("4");
+          // The digit is typed (a real effect of the press) ...
+          expect(shown()).toContain('"4"');
+          // ... and traced: nothing from the pad's time is held any more.
+          expect(traced().some((c) => c[0] === "tv:raw")).toBe(true);
+        });
+
+        it("the hold ends when the app goes to the background with a key down", async () => {
           const pad = await closable();
           down("4");
           pad.close();
+          act(() => {
+            app.send("background");
+          });
+          act(() => {
+            app.send("active");
+          });
           traced().length = 0;
-          // The key held down repeats after the pad has gone.
           down("4");
-          down("4");
-          expect(traced()).toEqual([]);
-          expect(shown()).not.toContain("No such channel");
-          up("4");
-          expect(traced()).toEqual([]);
+          expect(traced().some((c) => c[0] === "tv:raw")).toBe(true);
         });
 
         it("the pad goes with the sheet", async () => {
