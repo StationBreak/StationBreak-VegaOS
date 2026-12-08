@@ -65,7 +65,15 @@ export type KidsLockStatus =
 
 /** The state to decide visibility by: the known one, or the narrowest lock while it is unknown. */
 export function kidsLockStateOf(status: KidsLockStatus): KidsLockState {
-  return status.kind === "known" ? status.state : UNREADABLE_STATE;
+  // Anything that is not a known status holding a real state object (an unknown one, a damaged one, a `known` with no state) is the narrowest
+  // lock: a null state would be read by the screens as "no lock".
+  return typeof status === "object" &&
+    status !== null &&
+    status.kind === "known" &&
+    typeof status.state === "object" &&
+    status.state !== null
+    ? status.state
+    : UNREADABLE_STATE;
 }
 
 /** What the lock tells its host, for the log: names only, never a PIN or anything made from one. */
