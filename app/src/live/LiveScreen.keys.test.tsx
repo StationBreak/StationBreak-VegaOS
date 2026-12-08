@@ -21,7 +21,11 @@ let mockOrder: "first-registered" | "last-registered" = "first-registered";
 jest.mock(
   "@amazon-devices/react-native-kepler",
   () => ({
-    useKeplerAppStateManager: () => ({ getComponentInstance: () => ({}) }),
+    useKeplerAppStateManager: () => ({
+      getComponentInstance: () => ({}),
+      getCurrentState: () => "active",
+      addAppStateListener: () => ({ remove: () => undefined }),
+    }),
     useTVEventHandler: (handler: (e: KeyEvent) => void) => {
       const react = jest.requireActual<typeof import("react")>("react");
       const ref = react.useRef(handler);

@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import {
-  AppState,
-  BackHandler,
-  Image,
-  Text,
-  type AppStateStatus,
-} from "react-native";
+import { BackHandler, Image, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import { formatRange, slotOf } from "../guide/guideDetails";
@@ -65,7 +59,17 @@ import type {
 // guide) and a fake playback source, so the screen's own wiring is what runs: the tune, the background gate, the
 // unmount. All data is synthetic.
 
-const mockAppStateManager = { getComponentInstance: () => ({}) };
+// Vega's app-state manager as the screen was given it: `fakeAppState` below sets its state and sends its "change" events.
+const mockAppStateManager = {
+  state: "active" as string,
+  listener: null as ((state: string) => void) | null,
+  getComponentInstance: () => ({}),
+  getCurrentState: () => mockAppStateManager.state,
+  addAppStateListener: (_event: string, callback: (state: string) => void) => {
+    mockAppStateManager.listener = callback;
+    return { remove: jest.fn() };
+  },
+};
 // The screen's remote-key handler, as the (mocked) `useTVEventHandler` was given it last.
 let mockKeyHandler:
   ((event: { eventType: string; eventKeyAction: number }) => void) | null =
@@ -288,24 +292,14 @@ function fakePlayback() {
   return { source: source as PlaybackSource & typeof source, pending };
 }
 
-const ORIGINAL_APP_STATE = AppState.currentState;
-
-/** The app's lifecycle: starts as `current`, and the test sends the changes. */
+/** The app's lifecycle: starts as `current`, and the test sends the changes (the manager's "change" event words). */
+type AppStateStatus = "active" | "background" | "inactive" | "unknown";
 function fakeAppState(current: AppStateStatus = "active") {
-  let listener: ((state: AppStateStatus) => void) | null = null;
-  Object.defineProperty(AppState, "currentState", {
-    value: current,
-    configurable: true,
-    writable: true,
-  });
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((_type, callback) => {
-      listener = callback as (state: AppStateStatus) => void;
-      return { remove: jest.fn() };
-    });
+  mockAppStateManager.state = current;
+  mockAppStateManager.listener = null;
   return {
-    send: (state: AppStateStatus) => act(() => listener?.(state)),
+    send: (state: AppStateStatus) =>
+      act(() => mockAppStateManager.listener?.(state)),
   };
 }
 
@@ -349,11 +343,6 @@ afterEach(() => {
   mounted = null;
   jest.useRealTimers();
   jest.restoreAllMocks();
-  Object.defineProperty(AppState, "currentState", {
-    value: ORIGINAL_APP_STATE,
-    configurable: true,
-    writable: true,
-  });
 });
 
 describe("LiveScreen", () => {
