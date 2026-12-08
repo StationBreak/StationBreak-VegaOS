@@ -16,13 +16,16 @@ import {
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import {
+  effectiveLock,
   kidsLockStateOf,
   type KidsLockState,
   type MediaServerError,
   type Session,
 } from "@stationbreak/core";
 import { kidsLockActive } from "@stationbreak/core/src/kids/kidsAccess";
-import { createKidsLock } from "./kids/kidsLockPlatform";
+import { createKidsLock, kidsLockKeyValueStore } from "./kids/kidsLockPlatform";
+import { PRO_ENTITLED } from "./kids/proGate";
+import { useHoursPeriod } from "./kids/useHoursPeriod";
 import { LOCKED_NOTE } from "./live/settingsSheet";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
@@ -403,7 +406,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   // the narrowest lock, so nothing the lock guards opens until the stored lock says so.
   const kidsLockStore = useMemo(() => createKidsLock(), []);
   const kidsLockStatus = useKidsLockStatus(kidsLockStore);
-  const kidsLockState = kidsLockStateOf(kidsLockStatus);
+  // Hours of operation (Pro): the period now and the lock, the more restrictive, the PIN overriding the period. With Pro off, the lock itself.
+  const hoursPeriod = useHoursPeriod(PRO_ENTITLED, kidsLockKeyValueStore);
+  const kidsLockState = effectiveLock(
+    hoursPeriod,
+    kidsLockStateOf(kidsLockStatus),
+  );
   const lockOn = kidsLockActive(kidsLockState);
   // What the callbacks read: the committed lock, set after the render (not while rendering).
   const lockOnRef = useRef(lockOn);
