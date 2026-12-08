@@ -2,6 +2,7 @@ import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
+import type { FamilyView } from "./settingsSheet";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { safeInsets } from "../layout/screenFit";
@@ -383,5 +384,85 @@ describe("SettingsSheet", () => {
         edge.width - edge.paddingLeft - edge.paddingRight,
       );
     });
+  });
+});
+
+describe("SettingsSheet: Family Mode", () => {
+  const fam = (over: Partial<FamilyView> = {}): FamilyView => ({
+    known: true,
+    enabled: false,
+    pinSet: true,
+    cap: "kids",
+    ...over,
+  });
+  const down = (n: number) => {
+    for (let i = 0; i < n; i++) press("down");
+  };
+  // Rows with Library: appearance, screenFit, channelChange, familyMode, familyCap, changePin, libraries, update, signOut.
+
+  it("has no Family Mode group without a lock", () => {
+    const { tree } = mount();
+    expect(text(tree)).not.toContain("FAMILY MODE");
+  });
+
+  it("shows the group, On or Off, the three cap words, and the OK hint of the row under the D-pad", () => {
+    const { tree } = mount({
+      family: fam({ pinSet: false }),
+      onFamily: jest.fn(),
+    });
+    const t = text(tree);
+    expect(t).toContain("FAMILY MODE");
+    expect(t).toContain("Channels up to");
+    expect(t).toContain("Tots|Kids|Teens");
+    expect(t).toContain("Off");
+    expect(t).not.toContain("Change PIN");
+    down(3);
+    expect(text(tree)).toContain("OK Set a PIN");
+  });
+
+  it("OK on Family Mode and a cap step with Left and Right ask the app, and nothing else changes", () => {
+    const onFamily = jest.fn();
+    const { tree, onRow } = mount({ family: fam(), onFamily });
+    down(3);
+    press("select");
+    expect(onFamily).toHaveBeenLastCalledWith({ kind: "turnOn" });
+    down(1);
+    press("right");
+    expect(onFamily).toHaveBeenLastCalledWith({ kind: "cap", cap: "family" });
+    press("left");
+    expect(onFamily).toHaveBeenCalledTimes(2);
+    expect(onRow).not.toHaveBeenCalled();
+    expect(text(tree)).toContain("Change PIN");
+  });
+
+  it("Left and Right do nothing on a row that is not Family Mode's", () => {
+    const onFamily = jest.fn();
+    mount({ family: fam(), onFamily });
+    press("right");
+    press("left");
+    expect(onFamily).not.toHaveBeenCalled();
+  });
+
+  it("while it is on, Libraries, Update library and Sign out say Turn off Family Mode first and do nothing on OK", () => {
+    const onFamily = jest.fn();
+    const { tree, onRow } = mount({ family: fam({ enabled: true }), onFamily });
+    expect(text(tree).split("Turn off Family Mode first")).toHaveLength(4);
+    down(5);
+    press("select");
+    down(1);
+    press("select");
+    down(1);
+    press("select");
+    expect(onRow).not.toHaveBeenCalled();
+    // The look rows still work.
+    expect(onFamily).not.toHaveBeenCalled();
+  });
+
+  it("with it off those rows are live", () => {
+    const { tree, onRow } = mount({ family: fam(), onFamily: jest.fn() });
+    expect(text(tree)).not.toContain("Turn off Family Mode first");
+    down(6);
+    press("select");
+    expect(onRow).toHaveBeenCalledWith("libraries");
   });
 });

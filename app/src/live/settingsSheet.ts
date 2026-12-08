@@ -4,13 +4,22 @@
 // move between rows, Select on an Action row does it (or asks first), Back closes. Vega has the Picture group's Appearance and Screen fit, the Playback group's channel-change style, where there is a server
 // the Library group (the Fire's [Libraries, SyncNow]; SyncNow is Update library, a rebuild of the lineup here) and the Account group's Sign
 // out; the other rows and groups come with their own changes.
-// TODO(#91): Fire locks the Libraries row under Kids Mode (`KIDS_LOCKED_ROWS`); Vega has no Kids Mode state yet, so nothing locks it.
+// Family Mode (Fire: Kids Mode, renamed) switches the rows that could sidestep it off (`KIDS_LOCKED_ROWS`): see `isInert`.
+
+import {
+  FAMILY_CAPS,
+  FAMILY_CAP_WORDS,
+} from "@stationbreak/core/src/kids/familyMode";
+import type { KidsCap } from "@stationbreak/core/src/kids/kidsLockState";
 
 /** A row of the sheet. */
 export type SettingsRow =
   | "appearance"
   | "screenFit"
   | "channelChange"
+  | "familyMode"
+  | "familyCap"
+  | "changePin"
   | "libraries"
   | "update"
   | "signOut";
@@ -25,6 +34,10 @@ export const SETTINGS_KINDS: Readonly<
   appearance: "choice",
   screenFit: "choice",
   channelChange: "choice",
+  // Fire `RowKind`: Family Mode is an Action (its value is On or Off), the cap a segmented Choice, Change PIN an Action.
+  familyMode: "action",
+  familyCap: "choice",
+  changePin: "action",
   libraries: "link",
   update: "action",
   signOut: "action",
@@ -40,6 +53,19 @@ export interface SettingsGroup {
 export interface SheetOptions {
   /** There is a server whose libraries can be changed (not the demo data). */
   readonly libraries: boolean;
+  /** Family Mode's state, when the app has a lock to show: its group is there. Absent: no lock, no group. */
+  readonly family?: FamilyView;
+}
+
+/**
+ * What the Family Mode rows show (Fire `SettingsValues.kidsOn`, `kidsPinSet`, `kidsCap`, `kidsKnown`). `known` is false until the
+ * stored lock has been read: the value shows a dash, nothing steps, and the lock counts as on (closed).
+ */
+export interface FamilyView {
+  readonly known: boolean;
+  readonly enabled: boolean;
+  readonly pinSet: boolean;
+  readonly cap: KidsCap;
 }
 
 /** The groups, top to bottom (the Fire's order: Library, then Account). */
@@ -53,14 +79,30 @@ export function groupsFor(options: SheetOptions): readonly SettingsGroup[] {
   };
   // Fire `guide_settings_group_playback`; its other row, volume levelling, is not ported.
   const playback: SettingsGroup = { flag: "Playback", rows: ["channelChange"] };
+  // Fire `guide_settings_group_kids`, now "Family Mode": the mode, its cap, and Change PIN only with a PIN set and the mode off. Fire's
+  // hours of operation row (Pro) is not here.
+  const family = options.family;
+  const familyGroup: readonly SettingsGroup[] =
+    family === undefined
+      ? []
+      : [
+          {
+            flag: "Family Mode",
+            rows:
+              family.known && family.pinSet && !family.enabled
+                ? ["familyMode", "familyCap", "changePin"]
+                : ["familyMode", "familyCap"],
+          },
+        ];
   return options.libraries
     ? [
         picture,
         playback,
+        ...familyGroup,
         { flag: "Library", rows: ["libraries", "update"] },
         account,
       ]
-    : [picture, playback, account];
+    : [picture, playback, ...familyGroup, account];
 }
 
 export function rowsOf(groups: readonly SettingsGroup[]): SettingsRow[] {
@@ -74,6 +116,10 @@ export const SETTINGS_LABELS: Readonly<Record<SettingsRow, string>> = {
   screenFit: "Screen fit",
   // Fire `guide_settings_channel_change`.
   channelChange: "When changing channel",
+  // Fire `guide_settings_kids_mode`, `guide_settings_kids_cap`, `guide_settings_change_pin`.
+  familyMode: "Family Mode",
+  familyCap: "Channels up to",
+  changePin: "Change PIN",
   libraries: "Libraries",
   // Fire `guide_settings_sync_now`.
   update: "Update library",
@@ -111,4 +157,98 @@ export function pressSheet(
         effect: null,
       };
   }
+}
+
+/** The rows Family Mode switches off while it is on (Fire `KIDS_LOCKED_ROWS`, the ones Vega has: Libraries, Update library, Sign out). */
+const LOCKED_ROWS: readonly SettingsRow[] = ["libraries", "update", "signOut"];
+
+/** Fire `guide_kids_locked`: the line under a row Family Mode has switched off. */
+export const LOCKED_NOTE = "Turn off Family Mode first";
+
+/** Whether Family Mode has switched `row` off: it does nothing and shows the note. Unknown counts as on (closed), as in Fire. */
+export function isInert(row: SettingsRow, family: FamilyView | undefined) {
+  return (
+    family !== undefined &&
+    (!family.known || family.enabled) &&
+    LOCKED_ROWS.includes(row)
+  );
+}
+
+/** Fire `guide_kids_on` / `guide_kids_off` / `guide_kids_unknown`: Family Mode's value. */
+export function familyValue(family: FamilyView): string {
+  if (!family.known) return "\u2026";
+  return family.enabled ? "On" : "Off";
+}
+
+/** The cap row's three words, narrowest first (Fire `guide_kids_cap_*`: Tots, Kids, Teens), and the chosen one (null: unknown). */
+export function capOptions(family: FamilyView) {
+  return {
+    words: FAMILY_CAPS.map((c) => FAMILY_CAP_WORDS[c]),
+    selected: family.known ? FAMILY_CAPS.indexOf(family.cap) : null,
+  };
+}
+
+/** What OK does on the Family Mode row, in the hint row (Fire `guide_hint_kids_*`). */
+export function familyOkHint(family: FamilyView): string | null {
+  if (!family.known) return null;
+  if (family.enabled) return "Turn off";
+  return family.pinSet ? "Turn on" : "Set a PIN";
+}
+
+/**
+ * What a Family Mode key asks of the app (Fire `kidsModeStep`, `kidsChanged`): the screen does it. The PIN pad is the lock's part and comes
+ * with it: until then nothing offers these (no `family` view, no rows).
+ */
+export type FamilyIntent =
+  | { readonly kind: "turnOn" }
+  | { readonly kind: "pin"; readonly purpose: "set" | "turnOff" | "change" }
+  | { readonly kind: "cap"; readonly cap: KidsCap }
+  | { readonly kind: "capWithPin"; readonly cap: KidsCap };
+
+const modeStep = (family: FamilyView): FamilyIntent =>
+  !family.pinSet
+    ? { kind: "pin", purpose: "set" }
+    : family.enabled
+      ? { kind: "pin", purpose: "turnOff" }
+      : { kind: "turnOn" };
+
+/** OK on a Family Mode row (Fire: the sheet's own step): Family Mode does what the hint says, the cap goes round, Change PIN asks for the PIN. */
+export function familySelect(
+  row: SettingsRow,
+  family: FamilyView,
+): FamilyIntent | null {
+  if (!family.known) return null;
+  if (row === "familyMode") return modeStep(family);
+  if (row === "changePin") return { kind: "pin", purpose: "change" };
+  if (row === "familyCap") {
+    const next =
+      FAMILY_CAPS[(FAMILY_CAPS.indexOf(family.cap) + 1) % FAMILY_CAPS.length];
+    return family.enabled
+      ? { kind: "capWithPin", cap: next }
+      : { kind: "cap", cap: next };
+  }
+  return null;
+}
+
+/**
+ * Left and Right (Fire `kidsModeChanged`, `kidsChanged`). On Family Mode, Right is On and Left is Off: toward the state it is in does nothing, and
+ * toward the other asks for what OK would. On the cap, no wrap and nothing at the ends; with Family Mode on the PIN is asked first.
+ */
+export function familyArrow(
+  row: SettingsRow,
+  key: "left" | "right",
+  family: FamilyView,
+): FamilyIntent | null {
+  if (!family.known) return null;
+  if (row === "familyMode") {
+    return (key === "right") === family.enabled ? null : modeStep(family);
+  }
+  if (row === "familyCap") {
+    const at = FAMILY_CAPS.indexOf(family.cap);
+    const to = key === "left" ? at - 1 : at + 1;
+    if (to < 0 || to >= FAMILY_CAPS.length) return null;
+    const cap = FAMILY_CAPS[to];
+    return family.enabled ? { kind: "capWithPin", cap } : { kind: "cap", cap };
+  }
+  return null;
 }

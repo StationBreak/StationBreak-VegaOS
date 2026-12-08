@@ -53,6 +53,7 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SettingsSheet } from "./SettingsSheet";
+import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
@@ -125,6 +126,12 @@ type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
 
 export interface LiveScreenProps {
   readonly run: LineupResult;
+  /**
+   * Family Mode's state for the Settings sheet's Family Mode group, and what its keys ask of the app (turning it on, a cap, the PIN pad:
+   * the lock's part). Absent (no lock yet): the sheet has no such group.
+   */
+  readonly family?: FamilyView;
+  readonly onFamily?: (intent: FamilyIntent) => void;
   readonly playback: PlaybackSource;
   /** Leaves live TV: exits the app. It must not sign out; the session is only ended by an explicit sign-out or an expiry. */
   readonly onExit: () => void;
@@ -244,6 +251,8 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const {
     run,
+    family,
+    onFamily,
     playback,
     onExit,
     onSignOut,
@@ -2096,6 +2105,8 @@ export function LiveScreen(props: LiveScreenProps) {
                       : undefined
               }
               libraries={onLibraries !== undefined}
+              family={family}
+              onFamily={onFamily}
               keys={settingsKeys}
               covered={askSignOut}
             />

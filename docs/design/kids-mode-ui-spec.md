@@ -1,5 +1,12 @@
 # UI spec: the Kids Mode row, its cap and the PIN pad (for the UI session)
 
+> **Names (2026-12):** the Fire app now calls Kids Mode **Family Mode**, and the caps **Tots** (channels 1 to 33), **Kids** (1 to 66) and
+> **Teens** (1 to 99), where this note says Kids Mode and the caps Kids, Family and Teen (Fire at `07fbfd66`, `feature/guide` strings
+> `guide_settings_kids_mode`, `guide_kids_cap_*`; `core/domain/.../lineup/NumberBand.kt`). A rename only: the numbers, the code names
+> (`KidsCap` and its stored values "kids", "family", "teen") and the behaviour below are unchanged, and the screens use the new words
+> (`packages/core/src/kids/familyMode.ts`). The Fire's newer rows (hours of operation, the PIN reset, the "Channels up to" row as a
+> segmented line) are described in the Fire source, not here.
+
 Docs only; no UI code. The Fire (reference) app is the design source of truth: every item here **must match the Fire
 screen**, and any difference is the owner's decision, not a platform guess. Read with
 [`kids-lock-pin-storage.md`](kids-lock-pin-storage.md) (where the PIN lives, the security invariants) and
