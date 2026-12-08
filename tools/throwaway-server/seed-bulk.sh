@@ -45,14 +45,25 @@ fi
 mkdir -p "${media}"
 need_inodes=$((SB_BULK_ITEMS * 3 + 2000))
 need_bytes=$((100 * 1024 * 1024 + SB_BULK_ITEMS * 12 * 1024))
-free_bytes="$(df --output=avail -B1 "${media}" 2>/dev/null | tail -n 1 | tr -d ' ')"
-free_inodes="$(df --output=iavail "${media}" 2>/dev/null | tail -n 1 | tr -d ' ')"
-fstype="$(df --output=fstype "${media}" 2>/dev/null | tail -n 1 | tr -d ' ')"
-if [[ "${free_bytes}" =~ ^[0-9]+$ && "${free_bytes}" -lt "${need_bytes}" ]]; then
-  die "not enough free space in ${SB_THROWAWAY_DIR}: about $((need_bytes / 1048576)) MB needed, $((free_bytes / 1048576)) MB free"
+# A df that cannot answer (no --output, as on BusyBox) leaves a value empty: the checks then say so and are skipped, never kill the script.
+free_bytes="$(df --output=avail -B1 "${media}" 2>/dev/null | tail -n 1 | tr -d ' ')" || true
+free_inodes="$(df --output=iavail "${media}" 2>/dev/null | tail -n 1 | tr -d ' ')" || true
+total_inodes="$(df --output=itotal "${media}" 2>/dev/null | tail -n 1 | tr -d ' ')" || true
+fstype="$(df --output=fstype "${media}" 2>/dev/null | tail -n 1 | tr -d ' ')" || true
+if [[ "${free_bytes}" =~ ^[0-9]+$ ]]; then
+  if [[ "${free_bytes}" -lt "${need_bytes}" ]]; then
+    die "not enough free space in ${SB_THROWAWAY_DIR}: about $((need_bytes / 1048576)) MB needed, $((free_bytes / 1048576)) MB free"
+  fi
+else
+  echo "note: cannot read the free space of ${SB_THROWAWAY_DIR}; not checked" >&2
 fi
-if [[ "${free_inodes}" =~ ^[0-9]+$ && "${free_inodes}" -lt "${need_inodes}" ]]; then
-  die "not enough free inodes in ${SB_THROWAWAY_DIR}: about ${need_inodes} needed, ${free_inodes} free"
+# Some file systems (btrfs) report 0 inodes in total and 0 free: that is "unknown", not "none left".
+if [[ "${total_inodes}" =~ ^[0-9]+$ && "${total_inodes}" -gt 0 && "${free_inodes}" =~ ^[0-9]+$ ]]; then
+  if [[ "${free_inodes}" -lt "${need_inodes}" ]]; then
+    die "not enough free inodes in ${SB_THROWAWAY_DIR}: about ${need_inodes} needed, ${free_inodes} free"
+  fi
+else
+  echo "note: the inodes of ${SB_THROWAWAY_DIR} are not reported; not checked" >&2
 fi
 if [[ "${fstype}" == tmpfs || "${fstype}" == ramfs ]]; then
   echo "warning: ${SB_THROWAWAY_DIR} is on ${fstype} (RAM): about $((need_bytes / 1048576)) MB of memory; set SB_THROWAWAY_DIR for disk" >&2
@@ -65,8 +76,6 @@ shows="${media}/shows"
 movies="${media}/movies"
 bases="${media}/.bulk-bases"
 mkdir -p "${shows}" "${movies}" "${bases}"
-# The marker goes down BEFORE anything is generated: a run that stops half way (ffmpeg, a full disk, Ctrl-C) leaves it, and the next run says so.
-: >"${media}/.bulk-seeding"
 complete=0
 on_exit() {
   local status=$?
@@ -74,8 +83,11 @@ on_exit() {
     echo "error: bulk seeding stopped part way; the run is partially seeded: run down.sh and start over" >&2
   fi
 }
+# The trap is in place before the marker goes down, and the marker goes down BEFORE anything is generated: a run that stops half way (ffmpeg, a full
+# disk, Ctrl-C) leaves it, and the next run says so. (The trap says nothing unless the marker is there, so a refusal before it stays a plain error.)
 trap on_exit EXIT
 trap 'exit 130' INT TERM
+: >"${media}/.bulk-seeding"
 
 # A base clip: out minutes. 160x90, 2 fps, H.264 (video only with SB_SILENT=1, else a quiet AAC track), encoded 30 s, then looped to length.
 make_base() {

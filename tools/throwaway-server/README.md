@@ -81,7 +81,7 @@ and the markers `media/.bulk-seeding` (while it runs) and `media/.bulk-seeded` (
 leaves `.bulk-seeding`: run `./down.sh` and start over; a rerun is refused, and a link whose file is already there is an error, never a replacement.
 
 **Disk, inodes, memory.** About 3 inodes and 12 KB per item plus about 50 MB of base clips: 10000 items are about 30000 inodes and 90 MB, 20000 about 60000 inodes and 180 MB. The script
-checks the free space and inodes first and refuses when they are short. On a RAM-backed `/tmp` (tmpfs) this is memory, and it warns; set `SB_THROWAWAY_DIR` for disk. Hard links need one file
+checks the free space and inodes first and refuses when they are short (a file system that does not report inodes, such as btrfs, or a `df` that cannot answer, skips that check with a note). `configure.sh` refuses a library whose bulk seeding stopped part way (the `media/.bulk-seeding` marker). On a RAM-backed `/tmp` (tmpfs) this is memory, and it warns; set `SB_THROWAWAY_DIR` for disk. Hard links need one file
 system and a link-count limit (ext4 allows about 65000 links per file; 20000 items make about 7000 per clip, so it is not reached).
 
 **Not verified.** The script has been run on 10000 items (about 25 to 50 s) but never against a running Jellyfin: whether the server counts that many hard-linked clips, and whether its first scan

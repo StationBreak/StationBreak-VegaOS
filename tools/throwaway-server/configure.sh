@@ -13,6 +13,8 @@ need docker
 resolve_dir
 dir="${SB_THROWAWAY_DIR}"
 load_server_env "${dir}"
+# A bulk seeding that stopped part way (seed-bulk.sh) leaves this marker: the library is half populated.
+[[ ! -e "${dir}/media/.bulk-seeding" ]] || die "bulk seeding stopped part way; the run is partially seeded: run down.sh and start over"
 [[ -f "${dir}/credentials.env" ]] || die "no credentials.env: up.sh did not complete the wizard"
 [[ ! -e "${dir}/${SB_SENTINEL}" ]] || die "already configured"
 url="$(sb_url)"

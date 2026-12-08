@@ -48,6 +48,7 @@ const TOOLS = path.join(
 );
 const SEED_BULK = path.join(TOOLS, "seed-bulk.sh");
 const DOWN = path.join(TOOLS, "down.sh");
+const CONFIGURE = path.join(TOOLS, "configure.sh");
 const NONCE = "0123456789abcdef0123456789abcdef";
 
 const STUB_FFMPEG = `#!/usr/bin/env bash
@@ -59,7 +60,9 @@ const STUB_DOCKER = `#!/usr/bin/env bash
 exit 1
 `;
 const STUB_DF = `#!/usr/bin/env bash
+[[ "\${DF_FAIL:-0}" == 1 ]] && exit 1
 case "$*" in
+  *itotal*) echo ITotal; echo "$DF_ITOTAL" ;;
   *iavail*) echo IAvail; echo "$DF_IAVAIL" ;;
   *avail*) echo Avail; echo "$DF_AVAIL" ;;
   *fstype*) echo Type; echo "$DF_FSTYPE" ;;
@@ -109,7 +112,8 @@ function rig(
   );
   const log = path.join(parent, "ffmpeg.log");
   fs.writeFileSync(path.join(bin, "ffmpeg"), STUB_FFMPEG, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, "docker"), STUB_DOCKER, { mode: 0o755 });
+  for (const tool of ["docker", "curl", "jq", "openssl"])
+    fs.writeFileSync(path.join(bin, tool), STUB_DOCKER, { mode: 0o755 });
   if (opts.stubs?.includes("df"))
     fs.writeFileSync(path.join(bin, "df"), STUB_DF, { mode: 0o755 });
   if (opts.stubs?.includes("ln"))
@@ -125,6 +129,7 @@ function rig(
     SB_BULK_ITEMS: "100",
     DF_AVAIL: "1000000000000",
     DF_IAVAIL: "1000000000",
+    DF_ITOTAL: "2000000000",
     DF_FSTYPE: "ext4",
   };
   return { parent, run: real, env, log };
@@ -414,6 +419,7 @@ describe("seed-bulk.sh, with the tool's real library", () => {
       const res = bash(SEED_BULK, inodes, { DF_IAVAIL: "10" });
       expect(res.status).not.toBe(0);
       expect(res.stderr).toContain("not enough free inodes");
+      expect(fs.readdirSync(path.join(inodes.run, "media"))).toEqual([]);
     } finally {
       cleanup(inodes);
     }
@@ -449,7 +455,7 @@ describe("seed-bulk.sh, with the tool's real library", () => {
     }
   });
 
-  it("a partial run says so and is never repaired over: a file already there stops the script, is left as it was, and a rerun names the partial seeding", () => {
+  it("a directory already there (an earlier partial run) stops the script at once, leaves its file as it was, keeps the partial marker, and a rerun names the partial seeding", () => {
     const r = rig();
     try {
       const dir = path.join(r.run, "media", "movies", "Bulk Film 00001 (1982)");
@@ -494,6 +500,58 @@ describe("seed-bulk.sh, with the tool's real library", () => {
         "Bulk Film 00001 (1982).mp4",
       );
       expect(fs.readFileSync(file, "utf8")).toBe("keep");
+    } finally {
+      cleanup(r);
+    }
+  });
+
+  it("a file system that reports no inodes at all (btrfs) is not refused for them: the inode check is skipped with a note", () => {
+    const r = rig({ stubs: ["df"] });
+    try {
+      const res = bash(SEED_BULK, r, {
+        DF_ITOTAL: "0",
+        DF_IAVAIL: "0",
+        SB_BULK_ITEMS: "10",
+      });
+      expect(res.status).toBe(0);
+      expect(res.stderr).toContain("inodes of");
+      expect(res.stderr).toContain("not checked");
+      expect(res.stderr).not.toContain("not enough free inodes");
+    } finally {
+      cleanup(r);
+    }
+  });
+
+  it("a df that cannot answer (no --output, as on BusyBox) does not kill the script: the checks are skipped with notes", () => {
+    const r = rig({ stubs: ["df"] });
+    try {
+      const res = bash(SEED_BULK, r, { DF_FAIL: "1", SB_BULK_ITEMS: "10" });
+      expect(res.status).toBe(0);
+      expect(res.stderr).toContain("cannot read the free space");
+      expect(res.stderr).toContain("not checked");
+      expect(mp4s(path.join(r.run, "media"))).toHaveLength(10);
+    } finally {
+      cleanup(r);
+    }
+  });
+
+  it("configure.sh refuses a half-seeded library: with media/.bulk-seeding it stops with the partial message, and without it it goes on to the next check", () => {
+    const r = rig();
+    try {
+      fs.writeFileSync(path.join(r.run, "media", ".bulk-seeding"), "");
+      const half = bash(CONFIGURE, r);
+      expect(half.status).not.toBe(0);
+      expect(half.stderr).toContain(
+        "partially seeded: run down.sh and start over",
+      );
+      fs.rmSync(path.join(r.run, "media", ".bulk-seeding"), {
+        recursive: true,
+        force: true,
+      });
+      const whole = bash(CONFIGURE, r);
+      expect(whole.status).not.toBe(0);
+      expect(whole.stderr).toContain("no credentials.env");
+      expect(whole.stderr).not.toContain("partially seeded");
     } finally {
       cleanup(r);
     }
