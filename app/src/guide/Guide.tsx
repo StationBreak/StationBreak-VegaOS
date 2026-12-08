@@ -489,7 +489,9 @@ export function Guide(props: GuideProps) {
       event.eventKeyAction !== 1
     ) {
       if (disabled.current) {
-        trace("guide:nextday", "ignored-disabled");
+        // Under an overlay (the sign-out question, the Settings sheet and the PIN pad over it) this key is not the guide's, and says nothing: a
+        // `num_5` here may be a digit of a PIN, and no PIN ever reaches a trace.
+        return;
       } else if (askedNextDay.current) {
         trace("guide:nextday", "ignored-asked");
       } else if (onNeedNextDay === undefined) {

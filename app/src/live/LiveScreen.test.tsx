@@ -1123,15 +1123,20 @@ describe("LiveScreen", () => {
           expect(pinPad.onClose).toHaveBeenCalled();
         });
 
-        it("a PIN's digits never reach a trace while the pad is up (the key names are traced otherwise)", async () => {
+        it("a PIN's digits (and every spelling of a number key) leave no trace at all while the pad is up", async () => {
           await withPad(host());
           (trace as jest.Mock).mock.calls.length = 0;
           for (const d of "1357") raw(d);
-          const names = (trace as jest.Mock).mock.calls.map((c) => c[1]);
-          for (const d of "1357") expect(names).not.toContain(d);
-          expect(JSON.stringify((trace as jest.Mock).mock.calls)).not.toContain(
-            "1357",
-          );
+          for (const name of [
+            "num_5",
+            "numpad7",
+            "digit_9",
+            "info",
+            "page_down",
+          ]) {
+            raw(name);
+          }
+          expect((trace as jest.Mock).mock.calls).toEqual([]);
         });
 
         it("a PIN typed with the D-pad (up, down, OK on a pad that starts on 5) leaves no key trace at all while the pad is up", async () => {
@@ -1148,10 +1153,8 @@ describe("LiveScreen", () => {
           ]) {
             raw(k);
           }
-          const keyTraces = (trace as jest.Mock).mock.calls.filter(
-            (c) => c[0] === "tv:key" || c[0] === "tv:raw",
-          );
-          expect(keyTraces).toEqual([]);
+          // NO trace at all, whatever its name: a key-derived line (the flip key the open guide took, a count of presses) narrows a PIN too.
+          expect((trace as jest.Mock).mock.calls).toEqual([]);
         });
 
         it("the key-up after the pad closes is not traced either, and tracing comes back after it", async () => {
@@ -1196,10 +1199,7 @@ describe("LiveScreen", () => {
           });
           (trace as jest.Mock).mock.calls.length = 0;
           act(() => mockKeyHandler?.({ eventType: "4", eventKeyAction: 1 }));
-          const quiet = (trace as jest.Mock).mock.calls.filter(
-            (c) => c[0] === "tv:key" || c[0] === "tv:raw",
-          );
-          expect(quiet).toEqual([]);
+          expect((trace as jest.Mock).mock.calls).toEqual([]);
           // The next key is traced again.
           act(() => mockKeyHandler?.({ eventType: "info", eventKeyAction: 0 }));
           expect(

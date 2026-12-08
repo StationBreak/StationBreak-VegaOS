@@ -301,4 +301,19 @@ describe("a first PIN that was saved but would not turn the mode on", () => {
     });
     expect(answered(retry, { kind: "ok" })).toBeNull();
   });
+
+  it("for any job but a first PIN the same answer is a plain failure, never the turn-on step", () => {
+    for (const purpose of ["turnOff", "change", "cap"] as const) {
+      const entry = {
+        ...startPin(purpose, purpose === "cap" ? "teen" : null),
+        busy: true,
+        digits: "1234",
+      } as PinEntry;
+      expect(answered(entry, { kind: "savedNotOn" })).toMatchObject({
+        stage: "current",
+        busy: false,
+        notice: { kind: "failed" },
+      });
+    }
+  });
 });

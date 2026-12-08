@@ -286,6 +286,10 @@ function retried(entry: PinEntry, notice: PinNotice): PinEntry {
  */
 export function answered(entry: PinEntry, answer: PadAnswer): PinEntry | null {
   if (!entry.busy) return entry;
+  // Only a first PIN has a "saved but not on" step; for any other job the same answer is a plain failure (never a success).
+  if (answer.kind === "savedNotOn" && entry.purpose !== "set") {
+    return retried(entry, { kind: "failed" });
+  }
   if (answer.kind === "savedNotOn") {
     // The PIN is the stored one now: never back to asking for a new PIN (a retry would find it `alreadySet`).
     return {

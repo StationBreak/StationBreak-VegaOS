@@ -837,8 +837,13 @@ describe("a cap asked with no PIN while the lock is on", () => {
   it("is needsPin for a lock that cannot be read too (it is on), and still changes nothing", async () => {
     const r = rig();
     await r.lock.setPin("1234");
+    const hashes = r.pbkdf.derives.length;
+    const sets = () => r.kv.calls.filter((c) => c.startsWith("set ")).length;
+    const written = sets();
     r.kv.failing.add("get *");
     expect(await r.lock.setCap("teen", null)).toEqual({ kind: "needsPin" });
+    expect(r.pbkdf.derives.length).toBe(hashes);
+    expect(sets()).toBe(written);
   });
 
   it("a PIN-less cap while the mode is off still changes at once", async () => {

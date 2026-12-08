@@ -47,10 +47,12 @@ export interface FamilyMode {
 export const TURN_ON_FAILED = "Couldn't turn on Family Mode. Try again.";
 export const CAP_FAILED = "Couldn't change the cap. Try again.";
 
+const NO_NOTICE = (): void => undefined;
+
 export function useFamilyMode(
   lock: KidsLock,
   status: KidsLockStatus,
-  notify: (text: string) => void = () => undefined,
+  notify: (text: string) => void = NO_NOTICE,
 ): FamilyMode {
   const [request, setRequest] = useState<PinRequest | null>(null);
   const family = useMemo(() => familyViewOf(status), [status]);
