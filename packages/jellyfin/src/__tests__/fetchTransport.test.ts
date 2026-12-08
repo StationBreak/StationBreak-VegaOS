@@ -368,6 +368,19 @@ describe("review hardening (fake fetch)", () => {
       } as unknown as Response["body"],
     }).send(request);
     expect(stream).toEqual({ kind: "failure", why: "other" });
+    // Whatever code it carries, a failure after the answer never reads as a kind that lets a bare address try http.
+    for (const code of [
+      "ECONNREFUSED",
+      "ENETUNREACH",
+      "EHOSTUNREACH",
+      "ERR_SSL_WRONG_VERSION_NUMBER",
+    ]) {
+      const late = await fake({
+        status: 200,
+        text: () => Promise.reject({ code }),
+      }).send(request);
+      expect(late).toEqual({ kind: "failure", why: "other" });
+    }
     // An abort during the body is still a timeout.
     const aborted = await fake({
       status: 200,
@@ -375,6 +388,20 @@ describe("review hardening (fake fetch)", () => {
         Promise.reject(Object.assign(new Error("x"), { name: "AbortError" })),
     }).send(request);
     expect(aborted).toEqual({ kind: "failure", why: "timeout" });
+  });
+
+  test("a thrown value whose accessors throw reads other and never escapes the transport", async () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error("boom");
+        },
+      },
+    );
+    const result = await createFetchTransport((() =>
+      Promise.reject(hostile)) as typeof fetch).send(request);
+    expect(result).toEqual({ kind: "failure", why: "other" });
   });
 
   test("only a value with no code, no errors and no cause is unnamed; every other shape is final or named", async () => {
@@ -385,7 +412,9 @@ describe("review hardening (fake fetch)", () => {
       return r.kind === "failure" ? r.why : "not-a-failure";
     };
     expect(await why(new TypeError("Network request failed"))).toBe("unnamed");
-    expect(await why({ cause: {} })).toBe("unnamed");
+    for (const cause of [{}, new Error("certificate expired"), "text"]) {
+      expect(await why({ cause })).toBe("other");
+    }
     // a top-level AggregateError whose own errors carry codes
     expect(await why({ errors: [{ code: "ECONNRESET" }] })).toBe("other");
     expect(await why({ errors: [{ code: "ECONNREFUSED" }] })).toBe("refused");
