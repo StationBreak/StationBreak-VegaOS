@@ -25,6 +25,7 @@ import { kidsLockActive } from "@stationbreak/core/src/kids/kidsAccess";
 import { createKidsLock } from "./kids/kidsLockPlatform";
 import { LOCKED_NOTE } from "./live/settingsSheet";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
+import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
 import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
@@ -403,6 +404,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   // the narrowest lock, so nothing the lock guards opens until the stored lock says so.
   const kidsLockStore = useMemo(() => createKidsLock(), []);
   const kidsLockStatus = useKidsLockStatus(kidsLockStore);
+  // Two hours with no key and the mode off with a PIN set: it comes back on (Fire's free idle fallback).
+  useKidsIdleFallback(kidsLockStore);
   const kidsLockState = kidsLockStateOf(kidsLockStatus);
   const lockOn = kidsLockActive(kidsLockState);
   // What the callbacks read: the committed lock, set after the render (not while rendering).

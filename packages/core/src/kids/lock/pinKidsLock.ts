@@ -6,8 +6,8 @@
 // changing the cap while it is on, and changing the PIN need the PIN. Wrong PINs are counted, and enough of them lock PIN entry out
 // for a while; the count and the lockout survive a restart.
 //
-// It is a cabinet lock, not a security boundary. A forgotten PIN is cleared only by clearing the app's data (the reset and the idle
-// fallback are not in this version). THE PIN NEVER APPEARS in a record, a state, a result, an event or a log: the lock keeps none of
+// It is a cabinet lock, not a security boundary. A forgotten PIN is cleared only by clearing the app's data (the reset is not in this version; the idle
+// fallback is `idleFallback.ts`). THE PIN NEVER APPEARS in a record, a state, a result, an event or a log: the lock keeps none of
 // it past a call, and reports event NAMES only.
 //
 // How it holds (each is a test):
