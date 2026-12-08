@@ -168,6 +168,7 @@ async function openGuide(): Promise<void> {
   } as unknown as PlaybackSource;
   const props: LiveScreenProps = {
     run: RUN,
+    kidsLock: null,
     playback: source,
     onExit: jest.fn(),
     onSignOut,
