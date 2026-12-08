@@ -137,6 +137,9 @@ describe("custom channels (issue #222)", () => {
       "channels/choicesStore.ts",
       "keystore/debugProbe.ts",
       "keystore/keystoreSessionStore.ts",
+      // The Kids Mode lock's own two-slot file store and its no-file-system stand-in: reviewed, they keep the lock record only.
+      "kids/kidsLockPlatform.ts",
+      "kids/slottedFileStore.ts",
       "layout/channelChange.ts",
       "layout/guideTheme.ts",
       "layout/screenFit.ts",
