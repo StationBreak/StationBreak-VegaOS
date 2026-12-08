@@ -8,6 +8,11 @@ if (__DEV__) {
   require("./src/keystore/debugProbe").startProbe();
 }
 
+// Debug builds only (the probe under src/kids): the Kids Mode lock's PBKDF2 digests and timing, reported as fixed words and numbers.
+if (__DEV__) {
+  require("./src/kids/debugPbkdfProbe").startPbkdfProbe();
+}
+
 // Debug builds only: says when the JS thread did not answer for more than two seconds (src/debugStallWatch.ts).
 if (__DEV__) {
   require("./src/debugStallWatch").startStallWatch();

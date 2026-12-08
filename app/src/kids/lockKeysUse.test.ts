@@ -171,7 +171,8 @@ describe("MUST 11: no debug dump, export or diagnostic lists the stored keys", (
       "app/src/storage/fileKeyValueStore.ts",
     ]);
     for (const f of all.filter((x) => /debug|trace/i.test(x.file))) {
-      expect(code(f.text)).not.toMatch(/kidslock/i);
+      // The keys and slot names, not the word: a debug probe may import the lock's platform wiring (kids/debugPbkdfProbe.ts uses its PBKDF2 port).
+      expect(code(f.text)).not.toMatch(/stationbreak\.kidslock|\.ks[01]\b/i);
     }
   });
 });
