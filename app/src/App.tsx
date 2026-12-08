@@ -387,6 +387,14 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   }, [lockOn]);
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
+  // The running load's watchdog (`LOAD_WATCHDOG_MS`): one at a time, stopped when the load ends, is superseded, or the viewer leaves (unmount,
+  // sign-out), so no ten-minute timer outlives what it watches. Back is only offered once the load has ended (its timer is already cleared), and a
+  // sign-out by Back reaches `onCleared`.
+  const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopWatchdog = useCallback(() => {
+    if (watchdog.current !== null) clearTimeout(watchdog.current);
+    watchdog.current = null;
+  }, []);
   // Switch user is under way (a second press does nothing).
   const switchingUser = useRef(false);
   const mounted = useRef(true);
@@ -428,6 +436,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     runRestore();
     return () => {
       mounted.current = false;
+      stopWatchdog();
       // Signs out, and a sign-in that answers after this is revoked, not held. A load still running sees `current()`
       // turn false (it checks `mounted`) and sends nothing more.
       service.close();
@@ -631,12 +640,18 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         : undefined;
     setScreen({ kind: "loading", progress: null });
     trace("load:start", source.kind);
-    // A load that has not ended by `LOAD_WATCHDOG_MS` is given up: it stops being the current one (whatever it settles later is
-    // ignored) and the screen says so, with Retry.
-    const watchdog = setTimeout(() => {
+    // A load that has not ended by `LOAD_WATCHDOG_MS` is given up. A rebuild that has a lineup playing (`restore`) goes back to it with its
+    // line, as a failed one does (`restoreLive`, asked while this load is still the current one); any other load stops being the current one
+    // (whatever it settles later is ignored) and the screen says so, with Retry.
+    stopWatchdog();
+    const timer = setTimeout(async () => {
       if (!current()) return;
-      loadId.current++;
       trace("load:failed", "timeout");
+      const restored = await restoreLive(null);
+      // Left or superseded while the choice was being stored again: nothing more to show.
+      if (loadId.current !== mine || !mounted.current) return;
+      loadId.current++;
+      if (restored) return;
       setScreen({
         kind: "failed",
         message: LOAD_HUNG_TEXT,
@@ -644,6 +659,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         retry: retryOf(),
       });
     }, LOAD_WATCHDOG_MS);
+    watchdog.current = timer;
     // Let "Loading..." paint first: the engine blocks the JS thread while it runs.
     setTimeout(async () => {
       try {
@@ -716,7 +732,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           });
         }
       } finally {
-        clearTimeout(watchdog);
+        clearTimeout(timer);
+        if (watchdog.current === timer) watchdog.current = null;
       }
     }, 100);
   };
@@ -742,6 +759,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           readSelection(session);
         },
         onCleared: () => {
+          stopWatchdog();
           if (!mounted.current) return;
           // Stops a running load: it asks `current()` before its next request.
           loadId.current++;

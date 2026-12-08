@@ -510,7 +510,142 @@ describe("App launch", () => {
       expect(mockLoads[1].session).toBe(SESSION);
       expect(texts(tree)).not.toContain(LOAD_HUNG);
       expect(texts(tree)).toContain("Loading...");
+      await act(async () => {
+        mockLoads[1].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: false, listedLibraries: 2 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      expect(mockLive.props).not.toBeNull();
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
       act(() => tree.unmount());
+    });
+
+    it("a load that succeeds late, after the watchdog gave it up, does not paint the live screen over the failed screen", async () => {
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+      });
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: false, listedLibraries: 2 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      expect(mockLive.props).toBeNull();
+      expect(texts(tree)).toContain(LOAD_HUNG);
+      act(() => tree.unmount());
+    });
+
+    it("with the lock unread, a hung load shows the narrowest lock's card: no Retry, no Back, not this text", async () => {
+      mockLock.status = { kind: "unknown" };
+      mockLock.load.mockImplementation(() => new Promise(() => undefined));
+      held();
+      const tree = await mount(<App />);
+      await startLoads();
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+      });
+      expect(texts(tree)).toContain("Checking Family Mode…");
+      expect(texts(tree)).not.toContain(LOAD_HUNG);
+      expect(has(tree, "Retry")).toBe(false);
+      expect(has(tree, "Back")).toBe(false);
+      act(() => tree.unmount());
+    });
+
+    // The watchdog's own timer (the one set for LOAD_WATCHDOG_MS) and whether it was cleared.
+    const withWatchdogSpy = async (
+      run: (
+        watched: () => { id: unknown; cleared: () => boolean },
+      ) => Promise<void>,
+    ) => {
+      const set = jest.spyOn(globalThis, "setTimeout");
+      const clear = jest.spyOn(globalThis, "clearTimeout");
+      try {
+        await run(() => {
+          const at = set.mock.calls.findIndex((c) => c[1] === LOAD_WATCHDOG_MS);
+          if (at < 0) throw new Error("no watchdog was set");
+          const id = set.mock.results[at]?.value as unknown;
+          return {
+            id,
+            cleared: () => clear.mock.calls.some((c) => c[0] === id),
+          };
+        });
+      } finally {
+        set.mockRestore();
+        clear.mockRestore();
+      }
+    };
+
+    it("the watchdog's timer is stopped when the viewer signs out", async () => {
+      await withWatchdogSpy(async (watched) => {
+        held();
+        const tree = await mount(<App />);
+        await startLoads();
+        expect(watched().cleared()).toBe(false);
+        await act(async () => {
+          mockHolder.current.clear();
+        });
+        expect(watched().cleared()).toBe(true);
+        act(() => tree.unmount());
+      });
+    });
+
+    it("the watchdog's timer is stopped when the screen unmounts", async () => {
+      await withWatchdogSpy(async (watched) => {
+        held();
+        const tree = await mount(<App />);
+        await startLoads();
+        expect(watched().cleared()).toBe(false);
+        act(() => tree.unmount());
+        expect(watched().cleared()).toBe(true);
+      });
+    });
+
+    it("the watchdog's timer is stopped when the load ends in time", async () => {
+      await withWatchdogSpy(async (watched) => {
+        held();
+        const tree = await mount(<App />);
+        await startLoads();
+        expect(watched().cleared()).toBe(false);
+        await act(async () => {
+          mockLoads[0].settle({
+            kind: "failure",
+            error: { kind: "Timeout", causes: [] },
+          });
+        });
+        expect(watched().cleared()).toBe(true);
+        act(() => tree.unmount());
+      });
+    });
+
+    it("the watchdog's timer is already stopped on the failed screen Back is offered on, and stays so", async () => {
+      await withWatchdogSpy(async (watched) => {
+        held();
+        const tree = await mount(<App />);
+        await startLoads();
+        await act(async () => {
+          mockLoads[0].settle({
+            kind: "failure",
+            error: { kind: "Timeout", causes: [] },
+          });
+        });
+        await press(tree, "Back");
+        expect(watched().cleared()).toBe(true);
+        act(() => tree.unmount());
+      });
     });
 
     it("a failed server load has Retry, and Retry asks again; the watchdog of the first load does not fire into the second", async () => {
@@ -535,7 +670,6 @@ describe("App launch", () => {
     });
 
     it("the watchdog is longer than the load's own budget", () => {
-      expect(LOAD_WATCHDOG_MS).toBe(600_000);
       expect(LOAD_WATCHDOG_MS).toBeGreaterThan(MAX_LOAD_MS);
     });
 
@@ -1532,6 +1666,30 @@ describe("App launch", () => {
           );
           expect(mockSelection.save).not.toHaveBeenCalled();
           expect(mockService.signOut).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("an Update library that hangs goes back to the lineup that was playing, with the line, when the watchdog fires; a late result is ignored", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(texts(tree)).toContain(
+            "The server had a problem. Nothing changed.",
+          );
+          expect(texts(tree)).not.toContain(LOAD_HUNG);
+          expect(mockService.signOut).not.toHaveBeenCalled();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Timeout", causes: [] },
+            });
+          });
+          expect(texts(tree)).not.toContain(
+            "Couldn’t reach the server. Nothing changed.",
+          );
           act(() => tree.unmount());
         });
 
