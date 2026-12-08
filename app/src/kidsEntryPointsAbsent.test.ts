@@ -11,6 +11,16 @@
 // time, a `require(variable)`, or a native module the OS routes to the app. It scans every file Metro bundles: the app AND the two
 // packages it consumes from source (metro.config.js: watchFolders and extraNodeModules for ../packages/core and ../packages/jellyfin).
 // The raw text is scanned (comments included): a word in a comment is a false positive to be fixed by rewording the comment.
+//
+// ACCEPTED GAPS (so nobody reads more into it than it is):
+//  - app/src/vendor/shaka (the vendored player) and the @stationbreak/keystore package (installed from the checked-in binary tarball
+//    app/vendor/stationbreak-keystore.tgz and bundled from node_modules) are bundled but NOT scanned. The keystore dependency spec is
+//    pinned below, and the tarball is held to its checked-in sums by keystore/nativePackaging.test.ts (the .sha256 file there lists the
+//    files INSIDE the tarball, so that is where it is verified).
+//  - Packages in node_modules that are not @amazon-devices ones are covered only by the dependency-value pin (a name, an npm: alias, a
+//    file: or git spec for a package that is not on the reviewed list is NOT looked inside).
+//  - An entry point reached through a REVIEWED platform package (an export of @amazon-devices/react-native-kepler, say) is caught only
+//    if its identifier is on the lists below.
 
 export {};
 declare const __dirname: string;
@@ -256,16 +266,44 @@ describe("MUST 6: the entry points that do not exist, recorded as absent", () =>
     ).toEqual([]);
   });
 
+  it("the keystore package is the one reviewed tarball, held to its sums by the packaging test", () => {
+    const deps = readJson("app/package.json").dependencies as Record<
+      string,
+      string
+    >;
+    expect(deps["@stationbreak/keystore"]).toBe(
+      "file:vendor/stationbreak-keystore.tgz",
+    );
+    expect(
+      fs.existsSync(path.join(appRoot, "vendor", "stationbreak-keystore.tgz")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(appRoot, "vendor", "stationbreak-keystore.sha256"),
+      ),
+    ).toBe(true);
+    expect(readText("app/src/keystore/nativePackaging.test.ts")).toContain(
+      "vendor.vendorSums(TARBALL)",
+    );
+  });
+
   it("a headless JS runtime: the one registration is the main component; no headless task or runnable is registered", () => {
     expect(
       using(
         /registerHeadlessTask|registerRunnable|HeadlessJsTask|headlessTask|registerCancellableHeadlessTask/,
       ),
     ).toEqual([]);
-    expect(using(/AppRegistry\.register\w+\(/)).toEqual(["app/index.js"]);
+    // Any spelling of a registration (a call, a line break before the dot, bracket access, a destructured binding): the bare name.
+    const register =
+      /\bregister(Component|Runnable|HeadlessTask|CancellableHeadlessTask)\b/g;
     expect(
-      readText("app/index.js").match(/AppRegistry\.register\w+\(/g),
-    ).toEqual(["AppRegistry.registerComponent("]);
+      using(
+        /\bregister(Component|Runnable|HeadlessTask|CancellableHeadlessTask)\b/,
+      ),
+    ).toEqual(["app/index.js"]);
+    expect(readText("app/index.js").match(register)).toEqual([
+      "registerComponent",
+    ]);
   });
 
   it("voice and Matter launches: no Matter, casting, voice or Alexa package or cluster handler", () => {
