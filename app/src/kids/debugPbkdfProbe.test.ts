@@ -202,6 +202,43 @@ describe("the probe is debug-only", () => {
     }
   });
 
+  it("in a debug build it waits for the launch to settle: nothing is loaded or printed until START_DELAY_MS has passed", async () => {
+    jest.useFakeTimers();
+    const spy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const loaded = jest.fn();
+    try {
+      await jest.isolateModulesAsync(async () => {
+        jest.doMock("@amazon-devices/keplercrypto", () => {
+          loaded();
+          return {
+            Crypto: class {
+              getSupportedDigestAlgorithms() {
+                return [{ name: "Sha256" }];
+              }
+            },
+          };
+        });
+        const probe =
+          require("./debugPbkdfProbe") as typeof import("./debugPbkdfProbe");
+        probe.startPbkdfProbe();
+        jest.advanceTimersByTime(probe.START_DELAY_MS - 1);
+        expect(loaded).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(loaded).toHaveBeenCalledTimes(1);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        expect(
+          spy.mock.calls.some((c) =>
+            String(c[0]).includes("probe:pbkdf-module"),
+          ),
+        ).toBe(true);
+      });
+    } finally {
+      jest.useRealTimers();
+      spy.mockRestore();
+      jest.dontMock("@amazon-devices/keplercrypto");
+    }
+  });
+
   it("index.js requires it only under the literal __DEV__, and no other source names it", () => {
     const root = path.join(__dirname, "..", "..");
     const entry = fs.readFileSync(path.join(root, "index.js"), "utf8");

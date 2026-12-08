@@ -3,7 +3,7 @@
 import type * as KeplerCrypto from "@amazon-devices/keplercrypto";
 import { PIN_ALGS } from "@stationbreak/core";
 import { trace } from "../debugTrace";
-import { pbkdfPortOf } from "./kidsLockPlatform";
+import { pbkdfPortOf } from "./pbkdfPort";
 
 // DEBUG BUILDS ONLY: the device checks of the Kids Mode lock's PBKDF2 (docs/design/kids-lock-pin-storage.md section 9, checks 1.1b of the
 // device runbook), run once at launch and reported as fixed words and whole numbers. `index.js` requires this file only under the literal
@@ -119,6 +119,14 @@ export async function runPbkdfProbe(
 /** The debug launch hook (index.js): finds the real module and runs the probe once. Never throws. */
 export function startPbkdfProbe(): void {
   if (!__DEV__) return;
+  // A few seconds after launch, so the timing is not skewed by the launch's own work (the lock's first derive is a viewer's key press, later).
+  setTimeout(runLater, START_DELAY_MS);
+}
+
+/** How long after launch the probe runs. */
+export const START_DELAY_MS = 3000;
+
+function runLater(): void {
   let deps: PbkdfProbeDeps = { digestNames: null, port: null, now: Date.now };
   try {
     const kc = require("@amazon-devices/keplercrypto") as typeof KeplerCrypto;

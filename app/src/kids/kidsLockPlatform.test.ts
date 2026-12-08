@@ -9,7 +9,8 @@ import {
   keyValueKidsLockStore,
   type KeyValuePort,
 } from "@stationbreak/core";
-import { findPbkdfPort, jsLockClock, pbkdfPortOf } from "./kidsLockPlatform";
+import { jsLockClock } from "./kidsLockPlatform";
+import { findPbkdfPort, pbkdfPortOf } from "./pbkdfPort";
 
 type Any = Record<string, unknown>;
 
