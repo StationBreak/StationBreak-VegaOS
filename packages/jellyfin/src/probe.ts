@@ -214,12 +214,26 @@ function probeAddress(
   return follow(transport, timeoutMs, address, address, MAX_REDIRECTS);
 }
 
-/** `http` fell back from `https` only for these three findings: everything else is final (R5, R6). */
-function allowsHttpFallback(error: MediaServerError): boolean {
+/**
+ * Whether a failed `https` probe of a scheme-less address lets `http` be tried (the reference's `SchemeResolver.allowsHttpFallback`, R5 and
+ * R6): the connection was refused, the network was unreachable, or the server answered the TLS hello in plain text. The reference's
+ * HTTP stack names those causes; the fetch of Vega's React Native runtime does not: it rejects with one `TypeError("Network request
+ * failed")` and no code, which the transport reports as "other" (an `Unknown` error whose only cause is "other", #270, #98). That is the
+ * very failure a plain-http server gives to an `https` request, so it falls back the way the reference does for a refused connection.
+ * Everything the transport CAN name stays final, exactly as in the reference: a certificate problem, a failed handshake, a reset, a
+ * timeout, a DNS failure. A status the server answered (an `Unknown` with no "other" cause) is final too. The cost of the widening, and the
+ * guard that remains: an https server with a bad certificate on the stick reads as "other" and is probed once over http; nothing but the
+ * credential-free probe is sent there, the landing must be the same host (`addressOfFinalUrl`), and any later credential waits for the
+ * user's yes to cleartext naming the host (`checkCleartext`).
+ */
+export function allowsHttpFallback(error: MediaServerError): boolean {
   return (
     error.kind === "ConnectionRefused" ||
     error.kind === "NetworkUnreachable" ||
-    error.kind === "NotTls"
+    error.kind === "NotTls" ||
+    (error.kind === "Unknown" &&
+      error.causes.length === 1 &&
+      error.causes[0] === "other")
   );
 }
 

@@ -47,6 +47,23 @@ refused because another server now answers at that address (`ServerMismatch`) is
 The app does not tell the two apart here: it chose not leaving a proxy credential behind over that availability cost.
 This is a decision for the owner to confirm; revisit it when the device check has been run.
 
+## A bare address falls back to http on the stick's generic failure (issues #270 and #98)
+
+An address typed without a scheme is probed over `https` first, then over `http` (the reference's `SchemeResolver`), and the reference lets `http`
+be tried only when `https` was refused, the network was unreachable, or the server answered the TLS hello in plain text. The reference's HTTP stack
+names those causes. The fetch of Vega's runtime does not: on the Fire TV stick it rejects with one `TypeError("Network request failed")` and no
+code (stick run of main ba005b90, issue #270), which the transport reports as "other". A plain-http server gives exactly that to an `https`
+request, so, to behave as the reference does for a refused connection, that one generic failure now lets `http` be tried
+(`allowsHttpFallback`). Every failure the transport can name stays final: a certificate problem, a failed handshake, a timeout, a DNS failure;
+so does any status the server answered, and an explicit scheme is never probed the other way.
+
+What the widening costs: an https server with a bad certificate reads as "other" on the stick too, so it is probed once over http. That probe is
+credential-free (GET, an Accept header, no body); its answer must land on the same host (`addressOfFinalUrl`); an http session is never stored;
+and any password or Quick Connect secret waits for the user's yes to an unencrypted connection, which names the host (the one-time cleartext
+warning, unchanged). A network attacker who can fail the https connection could already do the same by resetting port 443. The measured wording of
+the failure is "a TypeError with no code": nothing distinguishes the causes from JavaScript, so no marker table can recognise a plain-http answer
+(the part of #98 that asked for one).
+
 ## Sign-in follows redirects, and the origin is checked afterwards (issue #46)
 
 On Vega the app's `fetch` follows every redirect itself, ignores `redirect: "manual"`, and tells the app only the final

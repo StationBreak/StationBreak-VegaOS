@@ -10,7 +10,8 @@ import {
 } from "@stationbreak/core";
 
 import type { TransportFailure } from "../errorMapper";
-import { PROBE_ENDPOINT, createProbe } from "../probe";
+import { PROBE_ENDPOINT, allowsHttpFallback, createProbe } from "../probe";
+import { fromStatus, mapTransportFailure } from "../errorMapper";
 import { PROBE_MAX_BODY_BYTES } from "../probeChecks";
 import type { RawRequest, RawResponse, RawTransport } from "../rawTransport";
 
@@ -617,5 +618,292 @@ describe("the final address a following transport reports", () => {
       const result = await createProbe(transport).probe(address("Https", 443));
       expect(errorValue(result).kind).toBe("Redirected");
     }
+  });
+});
+
+// ---- Bare addresses and the http fallback (#270, #98): the reference's order (https first, then http), with the one widening the stick needs ----
+
+const ALL_FAILURES: readonly TransportFailure[] = [
+  "dns",
+  "refused",
+  "unreachable",
+  "timeout",
+  "tls-untrusted",
+  "tls-hostname",
+  "tls-expired",
+  "tls-not-yet-valid",
+  "tls-handshake",
+  "not-tls",
+  "other",
+];
+
+describe("which failures let a bare address try http", () => {
+  test("refused, unreachable, plain-text answer and the stick's generic failure do; every failure the transport can name does not", () => {
+    const allowed = ALL_FAILURES.filter((why) =>
+      allowsHttpFallback(mapTransportFailure(why)),
+    );
+    expect(allowed).toEqual(["refused", "unreachable", "not-tls", "other"]);
+  });
+
+  test("a status the server answered is final, whatever it was (an Unknown with no generic cause)", () => {
+    for (const status of [400, 401, 403, 404, 418, 500, 503]) {
+      expect(allowsHttpFallback(fromStatus(status))).toBe(false);
+    }
+  });
+
+  test("an Unknown that names anything but the one generic cause is final", () => {
+    expect(allowsHttpFallback({ kind: "Unknown", causes: [] })).toBe(false);
+    expect(allowsHttpFallback({ kind: "Unknown", causes: ["dns"] })).toBe(
+      false,
+    );
+    expect(
+      allowsHttpFallback({ kind: "Unknown", causes: ["other", "other"] }),
+    ).toBe(false);
+  });
+});
+
+describe("a scheme-less address on the stick (every failure is the generic one)", () => {
+  const HOST = "media.example";
+  const https = (path = "") => `https://${HOST}${path}/${PROBE_ENDPOINT}`;
+  const http = (path = "") => `http://${HOST}${path}/${PROBE_ENDPOINT}`;
+
+  test("a generic https failure then an http server: http is tried second, marked as the fallback, and the first http answer is the server", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(https(), failedBecause("other"));
+    transport.on(http(), ok200());
+    const resolved = successValue(await createProbe(transport).discover(HOST));
+    expect(resolved.address.scheme).toBe("Http");
+    expect(resolved.address.viaFallback).toBe(true);
+    expect(resolved.resolvedByFallback).toBe(true);
+    expect(transport.requests.map((r) => r.url)).toEqual([https(), http()]);
+  });
+
+  test("nothing but the credential-free probe is sent to http: GET, only an Accept header, no body", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(https(), failedBecause("other"));
+    transport.on(http(), ok200());
+    await createProbe(transport).discover(HOST);
+    for (const request of transport.requests) {
+      expect(request.method).toBe("GET");
+      expect(Object.keys(request.headers)).toEqual(["Accept"]);
+      expect(request.body).toBeNull();
+    }
+  });
+
+  test("an https server that answers is never probed over http", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(https(), ok200());
+    const resolved = successValue(await createProbe(transport).discover(HOST));
+    expect(resolved.address.scheme).toBe("Https");
+    expect(resolved.resolvedByFallback).toBe(false);
+    expect(transport.requests).toHaveLength(1);
+  });
+
+  test("when http fails too, what is shown is the http probe's own error (as the reference's SchemeResolver returns the second probe)", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(https(), failedBecause("other"));
+    transport.on(http(), failedBecause("refused"));
+    const result = await createProbe(transport).discover(HOST);
+    expect(errorValue(result).kind).toBe("ConnectionRefused");
+    expect(transport.requests).toHaveLength(2);
+  });
+
+  test("a certificate problem the transport names is never downgraded: no http request at all", async () => {
+    for (const why of [
+      "tls-untrusted",
+      "tls-hostname",
+      "tls-expired",
+      "tls-not-yet-valid",
+      "tls-handshake",
+      "timeout",
+      "dns",
+    ] as const) {
+      const transport = new ScriptedTransport();
+      transport.on(https(), failedBecause(why));
+      transport.on(http(), ok200());
+      const result = await createProbe(transport).discover(HOST);
+      expect(result.kind).toBe("failure");
+      expect(transport.requests.map((r) => r.url)).toEqual([https()]);
+    }
+  });
+
+  test("an explicit scheme is honoured exactly and never probed the other way, whatever the failure", async () => {
+    for (const why of ["other", "refused", "not-tls", "unreachable"] as const) {
+      const secure = new ScriptedTransport();
+      secure.on(https(), failedBecause(why));
+      secure.on(http(), ok200());
+      await createProbe(secure).discover(`https://${HOST}`);
+      expect(secure.requests.map((r) => r.url)).toEqual([https()]);
+      const plain = new ScriptedTransport();
+      plain.on(http(), failedBecause(why));
+      plain.on(https(), ok200());
+      await createProbe(plain).discover(`http://${HOST}`);
+      expect(plain.requests.map((r) => r.url)).toEqual([http()]);
+    }
+  });
+
+  test("an https server that answers with something that is not Jellyfin is final, not a reason to try http", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(https(), ok200("<html>not jellyfin</html>"));
+    transport.on(http(), ok200());
+    const result = await createProbe(transport).discover(HOST);
+    expect(result.kind).toBe("failure");
+    expect(transport.requests).toHaveLength(1);
+  });
+
+  test("the http fallback landing on another host is refused and never saved", async () => {
+    const transport = new ScriptedTransport();
+    transport.on(https(), failedBecause("other"));
+    transport.on(http(), {
+      kind: "response",
+      status: 200,
+      location: null,
+      body: PUBLIC_INFO,
+      finalUrl: `http://elsewhere.example/${PROBE_ENDPOINT}`,
+    });
+    const result = await createProbe(transport).discover(HOST);
+    expect(errorValue(result).kind).toBe("Redirected");
+  });
+});
+
+// Typed text, in the order the requests are made: the table the reference's address handling and its resolver give, on reserved example names and
+// documentation addresses only (192.0.2.0/24 and 2001:db8::/32).
+describe("what typed text probes, in order", () => {
+  const cases: readonly (readonly [string, string, readonly string[]])[] = [
+    [
+      "a bare host",
+      "media.example",
+      [
+        `https://media.example/${PROBE_ENDPOINT}`,
+        `http://media.example/${PROBE_ENDPOINT}`,
+      ],
+    ],
+    [
+      "host and port (the port goes to both, and none is guessed)",
+      "media.example:8096",
+      [
+        `https://media.example:8096/${PROBE_ENDPOINT}`,
+        `http://media.example:8096/${PROBE_ENDPOINT}`,
+      ],
+    ],
+    [
+      "a host with a path",
+      "media.example/jelly",
+      [
+        `https://media.example/jelly/${PROBE_ENDPOINT}`,
+        `http://media.example/jelly/${PROBE_ENDPOINT}`,
+      ],
+    ],
+    [
+      "a trailing slash",
+      "media.example/",
+      [
+        `https://media.example/${PROBE_ENDPOINT}`,
+        `http://media.example/${PROBE_ENDPOINT}`,
+      ],
+    ],
+    [
+      "whitespace around it, and capitals",
+      "  Media.Example:8096  ",
+      [
+        `https://media.example:8096/${PROBE_ENDPOINT}`,
+        `http://media.example:8096/${PROBE_ENDPOINT}`,
+      ],
+    ],
+    [
+      "an IPv4 address (a documentation one) and a port",
+      "192.0.2.10:8096",
+      [
+        `https://192.0.2.10:8096/${PROBE_ENDPOINT}`,
+        `http://192.0.2.10:8096/${PROBE_ENDPOINT}`,
+      ],
+    ],
+    [
+      "an IPv6 literal in brackets (a documentation one) and a port",
+      "[2001:db8::1]:8096",
+      [
+        `https://[2001:db8::1]:8096/${PROBE_ENDPOINT}`,
+        `http://[2001:db8::1]:8096/${PROBE_ENDPOINT}`,
+      ],
+    ],
+    [
+      "a name with no dot",
+      "mediabox",
+      [
+        `https://mediabox/${PROBE_ENDPOINT}`,
+        `http://mediabox/${PROBE_ENDPOINT}`,
+      ],
+    ],
+  ];
+
+  test.each(cases)("%s: https first, then http", async (_name, typed, urls) => {
+    const transport = new ScriptedTransport();
+    for (const url of urls) transport.on(url, failedBecause("other"));
+    await createProbe(transport).discover(typed);
+    expect(transport.requests.map((r) => r.url)).toEqual(urls);
+  });
+
+  const explicit: readonly (readonly [string, string, string])[] = [
+    [
+      "https explicit",
+      "https://media.example:8920",
+      `https://media.example:8920/${PROBE_ENDPOINT}`,
+    ],
+    [
+      "http explicit",
+      "http://media.example:8096",
+      `http://media.example:8096/${PROBE_ENDPOINT}`,
+    ],
+    [
+      "a capitalised scheme",
+      "HTTPS://media.example",
+      `https://media.example/${PROBE_ENDPOINT}`,
+    ],
+    [
+      "an explicit scheme with a trailing slash",
+      "http://media.example/",
+      `http://media.example/${PROBE_ENDPOINT}`,
+    ],
+  ];
+
+  test.each(explicit)(
+    "%s: one probe, on that scheme only",
+    async (_n, typed, url) => {
+      const transport = new ScriptedTransport();
+      transport.on(url, failedBecause("other"));
+      await createProbe(transport).discover(typed);
+      expect(transport.requests.map((r) => r.url)).toEqual([url]);
+    },
+  );
+
+  const refused: readonly (readonly [string, string])[] = [
+    ["empty", ""],
+    ["only spaces", "   "],
+    ["garbage", "!!!???"],
+    ["a scheme with a typo (htp)", "htp://media.example"],
+    ["a scheme with a typo (http:/)", "http:/media.example"],
+    ["another scheme", "ftp://media.example"],
+    ["user-info", "https://user:secret@media.example"],
+    ["a bad port", "media.example:99999"],
+    ["a space inside the host", "media example"],
+  ];
+
+  test.each(refused)(
+    "%s is an invalid address and sends nothing",
+    async (_n, typed) => {
+      const transport = new ScriptedTransport();
+      const result = await createProbe(transport).discover(typed);
+      expect(errorValue(result).kind).toBe("InvalidAddress");
+      expect(transport.requests).toHaveLength(0);
+    },
+  );
+
+  test("a scheme with a typo that drops the colon (https//host) is read as the reference reads it: a host named https with a path, so it fails as a name and never probes the server typed", async () => {
+    const transport = new ScriptedTransport();
+    await createProbe(transport).discover("https//media.example");
+    expect(transport.requests.map((r) => r.url)).toEqual([
+      `https://https/media.example/${PROBE_ENDPOINT}`,
+      `http://https/media.example/${PROBE_ENDPOINT}`,
+    ]);
   });
 });
