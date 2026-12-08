@@ -14,7 +14,11 @@ export function useKidsLockStatus(lock: KidsLock): KidsLockStatus {
     const stop = lock.subscribe(setStatus);
     // A change between the first render and now.
     setStatus(lock.status());
-    lock.load().then(setStatus, () => undefined);
+    // After the read, the lock's own latest status (a later published change is never overwritten by the older value `load` resolved with).
+    lock.load().then(
+      () => setStatus(lock.status()),
+      () => undefined,
+    );
     return stop;
   }, [lock]);
   return status;
