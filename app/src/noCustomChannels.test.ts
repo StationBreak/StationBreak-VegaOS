@@ -165,6 +165,7 @@ describe("custom channels (issue #222)", () => {
       callers: [
         "channels/choicesStore.ts",
         "composition.ts",
+        "kids/kidsLockPlatform.ts",
         "live/lastChannel.ts",
         "storage/deviceStore.ts",
         "tracks/deviceTrackChoiceStore.ts",

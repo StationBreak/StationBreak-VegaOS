@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// MUSTs 2, 8 and 11 of docs/design/kids-lock-pin-storage.md, as source scans (the repo's way of pinning a "nothing else does this"):
+// nobody but the lock's store names the lock's keys; no wipe, prefix delete or key listing exists that could take them; the lock reads
+// no keystore module; no debug or export path lists the stored keys. A new call site that matches fails here until someone looks.
+
+export {};
+declare const __dirname: string;
+interface Dirent {
+  name: string;
+  isDirectory(): boolean;
+}
+const fs = jest.requireActual<{
+  readdirSync(dir: string, o: { withFileTypes: true }): Dirent[];
+  readFileSync(file: string, encoding: "utf8"): string;
+}>("fs");
+const path = jest.requireActual<{
+  join(...parts: string[]): string;
+  relative(from: string, to: string): string;
+}>("path");
+
+const root = path.join(__dirname, "..", "..", "..");
+
+function sources(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (
+        entry.name !== "node_modules" &&
+        entry.name !== "__tests__" &&
+        entry.name !== "testing"
+      )
+        out.push(...sources(file));
+    } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
+      out.push(file);
+    }
+  }
+  return out;
+}
+
+const all = [
+  ...sources(path.join(root, "app", "src")),
+  ...sources(path.join(root, "packages", "core", "src")),
+  ...sources(path.join(root, "packages", "jellyfin", "src")),
+].map((file) => ({
+  file: path.relative(root, file),
+  text: fs.readFileSync(file, "utf8"),
+}));
+const code = (text: string): string =>
+  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const using = (pattern: RegExp): string[] =>
+  all.filter((f) => pattern.test(code(f.text))).map((f) => f.file);
+
+describe("MUST 2: only the lock's store names its keys, and nothing can wipe them", () => {
+  it("the record's and the marker's keys appear in one file", () => {
+    expect(using(/stationbreak\.kidslock/)).toEqual([
+      "packages/core/src/kids/lock/kidsLockStore.ts",
+    ]);
+  });
+  it("no key listing, prefix delete, multi-remove or clear-all exists on a key-value store", () => {
+    expect(
+      using(
+        /getAllKeys|multiRemove|multiGet|multiSet|AsyncStorage\.clear|clearStorage|removeDir|rmdir|readDir|listDir|readdir/,
+      ),
+    ).toEqual([]);
+  });
+  it("a file is removed only by the file port, and a key only by the call sites that name their own key", () => {
+    expect(using(/\.removeFile\(/)).toEqual(["app/src/platform/filePort.ts"]);
+    const callers = all.flatMap((f) =>
+      [...code(f.text).matchAll(/removeItem\(([^)]*)\)/g)].map(
+        (m) => `${f.file}: ${(m[1] ?? "").trim()}`,
+      ),
+    );
+    const others = callers.filter(
+      (c) =>
+        !c.startsWith("app/src/storage/") &&
+        !c.startsWith("packages/core/src/kids/lock/"),
+    );
+    expect(others.sort()).toEqual([
+      "app/src/channels/choicesStore.ts: key",
+      "app/src/keystore/cryptoFileStore.ts: storageKey",
+      "app/src/keystore/debugProbe.ts: PROBE_KEY",
+      "app/src/keystore/index.ts: storageKey",
+      "app/src/keystore/keystoreSessionStore.ts: storageKey",
+      "app/src/keystore/keystoreSessionStore.ts: storageKey",
+      "app/src/keystore/keystoreSessionStore.ts: storageKey",
+      "app/src/keystore/keystoreSessionStore.ts: storageKey",
+      "app/src/libraries/librarySelection.ts: LIBRARY_SELECTION_KEY",
+    ]);
+  });
+  it("the lock's store is the only code that removes the marker, and it never removes the record", () => {
+    const store = all.find(
+      (f) => f.file === "packages/core/src/kids/lock/kidsLockStore.ts",
+    );
+    const removals = [
+      ...code(store?.text ?? "").matchAll(/removeItem\(([^)]*)\)/g),
+    ].map((m) => m[1]);
+    expect(removals).toEqual(["ARMED_KEY"]);
+  });
+});
+
+describe("MUST 8: no keystore sealing in v1", () => {
+  it("the lock's code reads no keystore module and seals nothing", () => {
+    const lock = all.filter(
+      (f) =>
+        f.file.startsWith("packages/core/src/kids/lock/") ||
+        f.file.startsWith("app/src/kids/"),
+    );
+    expect(lock.length).toBeGreaterThan(5);
+    for (const f of lock) {
+      expect(code(f.text)).not.toMatch(
+        /NativeKeystore|keystoreSessionStore|keystore\/index|TurboModuleRegistry|cryptoFileStore|encrypt\(|decrypt\(|seal\(/,
+      );
+      const imports = [...code(f.text).matchAll(/from "([^"]+)"/g)].map(
+        (m) => m[1],
+      );
+      for (const i of imports) {
+        if (i?.includes("keystore"))
+          expect(i).toBe("../keystore/keplerCryptoPorts");
+      }
+    }
+  });
+});
+
+describe("MUST 11: no debug dump, export or diagnostic lists the stored keys", () => {
+  it("nothing in the app reads the kv directory, and the debug traces name no lock key", () => {
+    expect(using(/\.kv["'`]/)).toEqual([
+      "app/src/storage/fileKeyValueStore.ts",
+    ]);
+    for (const f of all.filter((x) => /debug|trace/i.test(x.file))) {
+      expect(code(f.text)).not.toMatch(/kidslock/i);
+    }
+  });
+});
