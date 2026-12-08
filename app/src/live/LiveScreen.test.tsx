@@ -28,6 +28,13 @@ import {
   withTheme,
 } from "../layout/testing";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import { channelId } from "@stationbreak/core/src/model/channelId";
+import {
+  createLineupChannel,
+  customSource,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import { Src, rules } from "@stationbreak/core/src/testing/snapshots";
+import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { ChooseVerdict } from "./playbackSource";
@@ -419,6 +426,82 @@ describe("LiveScreen", () => {
       });
       expect(source.release).not.toHaveBeenCalled();
       expect(controller().start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Kids Mode: every tune and describe goes through the channel's own floor (#403)", () => {
+    // Synthetic channels: 40 is an Adult channel stored in the Family band (floor 100), 41 a PG one (floor 34), 70 a PG-13 one in Teen.
+    const withChannel = (
+      number: number,
+      ceiling: string | null,
+    ): ReturnType<typeof dayOf> => ({
+      ...dayOf(number, [[0, 24 * 60, `i${number}`, 0]]),
+      channel: createLineupChannel({
+        id: channelId(`custom:k${number}`),
+        defaultNumber: null,
+        numberOverride: number,
+        nameOverride: null,
+        state: "on",
+        source: customSource(
+          rules([Src.genre("drama")], { maxRating: ceiling }),
+        ),
+        onSinceMs: 5n,
+      }),
+    });
+    const KDAYS = [
+      withChannel(40, null),
+      withChannel(41, "PG"),
+      withChannel(70, "PG-13"),
+    ];
+    const KRUN = {
+      days: KDAYS,
+      daysAt: () => KDAYS,
+      describe: () => null,
+    } as unknown as LineupResult;
+    const teen: KidsLockState = { enabled: true, cap: "teen", pinSet: true };
+    const press = (name: string) => {
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 1 }));
+    };
+    const open = async (kidsLock: KidsLockState | undefined) => {
+      const { source, pending } = fakePlayback();
+      mount(source, { run: KRUN, startChannel: 41, kidsLock });
+      if (pending.length > 0) await act(async () => pending[0].answer(TARGET));
+      return { source, pending };
+    };
+
+    it("an Adult channel stored at 40 under a Teen cap is not tuned or described", async () => {
+      const { pending } = await open(teen);
+      press("4");
+      press("0");
+      expect(pending.map((p) => p.id)).toEqual(["i41"]);
+    });
+
+    it("with no lock the same number tunes (the control)", async () => {
+      const { pending } = await open(undefined);
+      press("4");
+      press("0");
+      expect(pending.map((p) => p.id)).toEqual(["i41", "i40"]);
+    });
+
+    it("a Teen channel at 70 is allowed under a Teen cap", async () => {
+      const { pending } = await open(teen);
+      press("7");
+      press("0");
+      expect(pending.map((p) => p.id)).toEqual(["i41", "i70"]);
+    });
+
+    it("offAir gives no channel at all: nothing is described, not even the opening channel", async () => {
+      const { source } = await open({ ...teen, offAir: true });
+      expect(source.describe).not.toHaveBeenCalled();
+    });
+
+    it("a channel whose floor cannot be worked out is denied (a throw refuses the number)", async () => {
+      const { source, pending } = fakePlayback();
+      // The plain fixture channel has no source, so its floor throws.
+      mount(source, { startChannel: 1, kidsLock: teen });
+      expect(source.describe).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(0);
     });
   });
 

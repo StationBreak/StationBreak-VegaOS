@@ -106,6 +106,10 @@ import { AudioFocusPolicy } from "./audioFocus";
 import { BackgroundGate } from "./backgroundGate";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import { watchBackground } from "./watchBackground";
+import { ChannelFloors } from "@stationbreak/core/src/engine/lineup/channelFloors";
+import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import { kidsAllowsNumber } from "@stationbreak/core/src/kids/kidsAccess";
+import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import { displayTitle } from "../guide/guideModel";
 import { bannerMeta } from "./bannerText";
 import { episodeLine } from "../guide/guideDetails";
@@ -125,6 +129,11 @@ type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
 
 export interface LiveScreenProps {
   readonly run: LineupResult;
+  /**
+   * Kids Mode (#403): while set, every tune and describe goes through `kidsAllowsNumber` with the channel's own floor; a number that
+   * maps to no channel, a channel under its band's floor, or any number while `offAir`, plays nothing. Absent: no lock.
+   */
+  readonly kidsLock?: KidsLockState;
   readonly playback: PlaybackSource;
   /** Leaves live TV: exits the app. It must not sign out; the session is only ended by an explicit sign-out or an expiry. */
   readonly onExit: () => void;
@@ -244,6 +253,7 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const {
     run,
+    kidsLock,
     playback,
     onExit,
     onSignOut,
@@ -886,6 +896,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // Plays `air`, and arranges to move to the next block when it ends. `quiet` (the block timer, a retry, a catch-up: none a viewer's
   // tune) skips the banner at the tune and leaves the picture alone when that block is already on; `atBlockStart` (the block timer
   // only) has the banner shown instead when the block's first picture plays (`NOW_BANNER_AT_BLOCK_START`).
+  const kidsLockRef = useRef(kidsLock);
+  kidsLockRef.current = kidsLock;
   const playAirRef = useRef<
     (air: OnAir, quiet: boolean, atBlockStart?: boolean) => void
   >(() => undefined);
@@ -902,6 +914,22 @@ export function LiveScreen(props: LiveScreenProps) {
       if (signingOut.current || !mountedRef.current) {
         // Debug builds only: why a tune was not made.
         trace("tune:skipped", signingOut.current ? "signingout" : "unmounted");
+        return;
+      }
+      // Kids Mode (#403): the one place every tune and describe goes through (a typed number, a flip, the guide, a block's end). The
+      // channel's own floor decides, never `NO_FLOOR`; a number with no channel, or a floor that cannot be worked out, is denied.
+      const lock = kidsLockRef.current;
+      if (
+        lock !== undefined &&
+        !kidsAllowsNumber(
+          lock,
+          latest.current.days.map((d) => d.channel),
+          air.channel,
+          (channel) => ChannelFloors.of(channel, StarterCatalog),
+        )
+      ) {
+        // Debug builds only: why a tune was not made.
+        trace("tune:skipped", "kidslock");
         return;
       }
       const nowTune = Date.now();
