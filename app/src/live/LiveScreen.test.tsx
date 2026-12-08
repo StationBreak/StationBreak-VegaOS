@@ -37,6 +37,7 @@ import {
 } from "@stationbreak/core/src/engine/lineup/lineup";
 import { Src, rules } from "@stationbreak/core/src/testing/snapshots";
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
+import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
 import { LiveReporting } from "./report/liveReporting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { ChooseVerdict } from "./playbackSource";
@@ -1091,6 +1092,106 @@ describe("LiveScreen", () => {
           mockSheetProps?.onRow("libraries");
         });
         expect(onLibraries).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe("the entry points, one by one (MUST 6)", () => {
+      const savedChannel = (id: string, number: number) => ({
+        read: jest.fn(() => Promise.resolve({ id, number } as never)),
+        write: jest.fn(() => Promise.resolve(true)),
+      });
+      const mediaControls = () => {
+        const { setMediaControlTarget } = jest.requireMock(
+          "./player/w3cPlatform",
+        ) as { setMediaControlTarget: jest.Mock };
+        const calls = setMediaControlTarget.mock.calls;
+        return calls[calls.length - 1][0].handler as {
+          handlePlay: () => Promise<void>;
+          handleTogglePlayPause: () => Promise<void>;
+        };
+      };
+
+      it("an unknown lock status denies a channel above the Kids cap at the choke point, and lets a kids channel through", async () => {
+        const kidsOdds = dayFor(
+          5,
+          leftoversSource({ recipeKey: "kids-odds-and-ends", maxRating: "PG" }),
+          "kids-odds",
+        );
+        const unknown = kidsLockStateOf({ kind: "unknown" });
+        const { pending } = await open(
+          unknown,
+          runOf([kidsOdds, own(41, "PG")]),
+          5,
+        );
+        press("4");
+        press("1");
+        expect(pending.map((p) => p.id)).toEqual(["i5"]);
+        expect(shown()).toContain("No such channel");
+      });
+
+      it("digit entry under the lock: a refused number says No such channel and tunes nothing", async () => {
+        const { pending } = await open(teen);
+        press("4");
+        press("0");
+        expect(pending.map((p) => p.id)).toEqual(["i41"]);
+        expect(shown()).toContain("No such channel");
+      });
+
+      it("the last-channel key (Menu) does not go back to a channel the lock now refuses", async () => {
+        const free = await openWatched(null, KRUN, 40);
+        press("4");
+        press("1");
+        expect(free.pending.map((p) => p.id)).toEqual(["i40", "i41"]);
+        rerender(teen);
+        press("menu");
+        // Not even a describe of 40 (the lock refuses it); 41, still allowed, plays on.
+        expect(free.pending.map((p) => p.id)).toEqual(["i40", "i41"]);
+        expect(shown()).not.toContain("Channel 40");
+      });
+
+      it("with no lock the last-channel key goes back (the control)", async () => {
+        const free = await openWatched(null, KRUN, 40);
+        press("4");
+        press("1");
+        press("menu");
+        expect(free.pending.map((p) => p.id)).toEqual(["i40", "i41", "i40"]);
+      });
+
+      it("launch with a stored last channel the lock refuses opens on the first channel the days let through", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          kidsLock: teen,
+          lastChannel: savedChannel("custom:k40", 40),
+        });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(pending.map((p) => p.id)).toEqual(["i41"]);
+      });
+
+      it("play, pause and the toggle (keys, and the platform's media controls) start nothing while the lock holds the channel", async () => {
+        const { source } = await openWatched(null, KRUN, 41);
+        rerender(teen);
+        rerender({ ...teen, cap: "kids" });
+        expect(shown()).toContain("Not available in Family Mode.");
+        const describes = source.describe.mock.calls.length;
+        const starts = controller().start.mock.calls.length;
+        const resumes = controller().resume.mock.calls.length;
+        press("play");
+        press("pause");
+        press("playPause");
+        await act(async () => {
+          await mediaControls().handlePlay();
+          await mediaControls().handleTogglePlayPause();
+        });
+        act(() => {
+          jest.advanceTimersByTime(60_000);
+        });
+        expect(source.describe.mock.calls.length).toBe(describes);
+        expect(controller().start.mock.calls.length).toBe(starts);
+        expect(controller().resume.mock.calls.length).toBe(resumes);
+        expect(shown()).toContain("Not available in Family Mode.");
       });
     });
 

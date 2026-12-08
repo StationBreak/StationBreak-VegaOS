@@ -40,6 +40,42 @@ jest.mock("./storage/deviceStore", () => ({
   hasDeviceStore: () => mockStore.present,
 }));
 
+// Family Mode's lock: one fake the test drives (`mockLock.set`), starting known and off. The App reads it through `createKidsLock`.
+type MockLockStatus =
+  | { readonly kind: "unknown" }
+  | {
+      readonly kind: "known";
+      readonly state: {
+        readonly enabled: boolean;
+        readonly cap: "kids" | "family" | "teen";
+        readonly pinSet: boolean;
+        readonly offAir?: boolean;
+      };
+    };
+const OFF: MockLockStatus = {
+  kind: "known",
+  state: { enabled: false, cap: "kids", pinSet: false },
+};
+const mockLock = {
+  status: OFF as MockLockStatus,
+  listeners: new Set<(s: MockLockStatus) => void>(),
+  load: jest.fn(),
+  set(next: MockLockStatus) {
+    mockLock.status = next;
+    for (const l of mockLock.listeners) l(next);
+  },
+};
+jest.mock("./kids/kidsLockPlatform", () => ({
+  createKidsLock: () => ({
+    status: () => mockLock.status,
+    load: () => mockLock.load(),
+    subscribe: (l: (s: MockLockStatus) => void) => {
+      mockLock.listeners.add(l);
+      return () => mockLock.listeners.delete(l);
+    },
+  }),
+}));
+
 // The libraries the viewer chose: null shows the picker, a set loads from it.
 const CHOSEN = new Set(["a".repeat(32)]);
 const mockSelection = {
@@ -168,6 +204,7 @@ jest.mock("./libraries", () => {
 // The live screen's props, so a test can leave through its sign-out (demo data: just back to sign-in).
 const mockLive: {
   props: {
+    kidsLock?: unknown;
     onSignOut?: () => void;
     onLibraries?: () => void;
     onUpdate?: () => void;
@@ -255,6 +292,10 @@ describe("App launch", () => {
     mockSelection.save.mockResolvedValue(true);
     mockSelection.clear.mockReset();
     mockSelection.clear.mockResolvedValue(true);
+    mockLock.status = OFF;
+    mockLock.listeners.clear();
+    mockLock.load.mockReset();
+    mockLock.load.mockImplementation(async () => mockLock.status);
     mockSigned.props = {};
     mockGuideTheme.load.mockReset();
     mockGuideTheme.load.mockResolvedValue("dark");
@@ -612,6 +653,47 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    describe("at launch, with Family Mode's lock", () => {
+      it("the picker is not shown while the lock is unread: it checks first, and the picker comes once the lock is known and off", async () => {
+        mockSelection.load.mockResolvedValue(null);
+        mockLock.status = { kind: "unknown" };
+        mockLock.load.mockImplementation(() => new Promise(() => undefined));
+        const tree = await held();
+        await startLoads();
+        expect(texts(tree)).toContain("Checking Family Mode…");
+        expect(texts(tree)).not.toContain("libraries screen");
+        await act(async () => mockLock.set(OFF));
+        expect(texts(tree)).toContain("libraries screen");
+        act(() => tree.unmount());
+      });
+
+      const ON: MockLockStatus = {
+        kind: "known",
+        state: { enabled: true, cap: "teen", pinSet: true },
+      };
+      it("with the lock on, a missing stored choice shows the card, not the picker", async () => {
+        mockLock.status = ON;
+        mockSelection.load.mockResolvedValue(null);
+        const tree = await held();
+        await startLoads();
+        expect(texts(tree)).toContain("Turn off Family Mode first");
+        expect(texts(tree)).not.toContain("libraries screen");
+        act(() => tree.unmount());
+      });
+
+      it("with the lock on, an unreadable stored choice shows the card, with no Retry and no Back to sign out", async () => {
+        mockLock.status = ON;
+        mockStore.present = true;
+        mockSelection.load.mockResolvedValue("unreadable");
+        const tree = await held();
+        await startLoads();
+        expect(texts(tree)).toContain("Turn off Family Mode first");
+        expect(texts(tree)).not.toContain("Retry");
+        expect(texts(tree)).not.toContain("Back");
+        act(() => tree.unmount());
+      });
+    });
+
     it("Continue loads the lineup from exactly the ids that were stored", async () => {
       mockSelection.load.mockResolvedValue(null);
       const tree = await held();
@@ -776,6 +858,120 @@ describe("App launch", () => {
           mockLive.props?.onLibraries?.();
         });
       };
+
+      describe("Family Mode's lock (the stored one, read once)", () => {
+        const ON_TEEN: MockLockStatus = {
+          kind: "known",
+          state: { enabled: true, cap: "teen", pinSet: true },
+        };
+        it("the live screen waits for the lock to be read, then gets the stored state, never null", async () => {
+          mockLock.status = { kind: "unknown" };
+          mockLock.load.mockImplementation(() => new Promise(() => undefined));
+          const tree = await held();
+          await startLoads();
+          await act(async () => {
+            mockLoads[0].settle({
+              kind: "ok",
+              value: {
+                counts: { selectionEmpty: false, listedLibraries: 2 },
+                channels: [],
+                source: "server",
+                nowMs: 0n,
+              },
+            });
+          });
+          expect(mockLive.props).toBeNull();
+          expect(texts(tree)).toContain("Checking Family Mode…");
+          await act(async () => mockLock.set(ON_TEEN));
+          expect(mockLive.props?.kidsLock).toEqual(ON_TEEN.state);
+          await act(async () => mockLock.set(OFF));
+          expect(mockLive.props?.kidsLock).toEqual({
+            enabled: false,
+            cap: "kids",
+            pinSet: false,
+          });
+          act(() => tree.unmount());
+        });
+
+        it("a read that never finishes keeps live TV from opening (fail closed), never opens it on no lock", async () => {
+          mockLock.status = { kind: "unknown" };
+          mockLock.load.mockImplementation(async () => {
+            throw new Error("no file system");
+          });
+          const tree = await held();
+          await startLoads();
+          await act(async () => {
+            mockLoads[0].settle({
+              kind: "ok",
+              value: {
+                counts: { selectionEmpty: false, listedLibraries: 2 },
+                channels: [],
+                source: "server",
+                nowMs: 0n,
+              },
+            });
+          });
+          expect(mockLive.props).toBeNull();
+          act(() => tree.unmount());
+        });
+
+        it("the Libraries and Update library rows do nothing while it is on, and with it unread", async () => {
+          mockLock.status = ON_TEEN;
+          const tree = await live();
+          const reads = mockSelection.load.mock.calls.length;
+          await open();
+          await act(async () => {
+            mockLive.props?.onUpdate?.();
+          });
+          expect(mockSelection.load.mock.calls.length).toBe(reads);
+          expect(texts(tree)).not.toContain("libraries screen");
+          act(() => tree.unmount());
+        });
+
+        it("a lock that turns on while the stored choice is being read does not open the picker", async () => {
+          const tree = await live();
+          let answer: (c: ReadonlySet<string>) => void = () => undefined;
+          mockSelection.load.mockImplementationOnce(
+            () => new Promise((resolve) => (answer = resolve)),
+          );
+          await open();
+          await act(async () => mockLock.set(ON_TEEN));
+          mockLibraries.count = 0;
+          await act(async () => answer(CHOSEN));
+          expect(mockLibraries.count).toBe(0);
+          expect(texts(tree)).not.toContain("libraries screen");
+          act(() => tree.unmount());
+        });
+
+        it("the Channels screen does not open while it is on, and one that is up when it turns on goes back to live TV", async () => {
+          const tree = await live();
+          await act(async () => mockLock.set(ON_TEEN));
+          await act(async () => {
+            mockLive.props?.onChannels?.();
+          });
+          expect(mockChannels.props).toBeNull();
+          await act(async () => mockLock.set(OFF));
+          await act(async () => {
+            mockLive.props?.onChannels?.();
+          });
+          expect(mockChannels.props).not.toBeNull();
+          mockLive.props = null;
+          await act(async () => mockLock.set(ON_TEEN));
+          expect(mockLive.props).not.toBeNull();
+          act(() => tree.unmount());
+        });
+
+        it("the picker opened from Settings goes back to live TV when the lock turns on", async () => {
+          const tree = await live();
+          await open();
+          expect(texts(tree)).toContain("libraries screen");
+          mockLive.props = null;
+          await act(async () => mockLock.set(ON_TEEN));
+          expect(texts(tree)).not.toContain("libraries screen");
+          expect(mockLive.props).not.toBeNull();
+          act(() => tree.unmount());
+        });
+      });
 
       it("the live screen of a server lineup has the change, and the picker opens pre-ticked with the stored choice", async () => {
         const tree = await live();
