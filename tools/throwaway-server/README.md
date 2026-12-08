@@ -68,19 +68,26 @@ with a big library; #185: cold launches on one). Run it after `up.sh` and before
 
 ```sh
 ./up.sh
-SB_BULK_ITEMS=10000 ./seed-bulk.sh   # default 10000, from 1 to 50000
+SB_BULK_ITEMS=10000 ./seed-bulk.sh   # default 10000, from 1 to 20000
 ./configure.sh
 ```
 
 It writes 4 films in 10 and the rest episodes (40 to a series, 4 seasons of 10), each an `.nfo` (synthetic names `Bulk Film 00001`, `Bulk Show 0001 S01E01`; ratings across the US
 ladder, genres, studios, years from 1975, a tag per series, `<dateadded>2020-01-01`) plus an `.mp4` that is a hard link to one of three small base clips of about 22, 44 and 95 minutes
-(160x90, encoded once and looped without re-encoding), chosen by the item's name and `SB_SEED`. Ten thousand items take about 90 MB and under a minute on a laptop; the server probes each
-file, so the runtimes are the base clips'. Every item shows the same test picture: it is for counting, syncing and planning, not for judging playback. `SB_SILENT=1` leaves the clips
-without an audio track (as for `seed-media.sh`, and the same refusal to mix). `configure.sh` expects the server to count as many films and episodes as there are media files, so the scan waits for all of them; a
-10,000-item first scan takes the server a while. One bulk seeding per run (`down.sh` starts over). `app/src/data/throwawayBulkSeed.test.ts` runs the script with a stub library and a stub
-`ffmpeg`.
+(160x90, encoded once and looped without re-encoding), chosen from the item's index and `SB_SEED`. The server probes each file, so the runtimes are the base clips'. Every item shows
+the same test picture: it is for counting, syncing and planning, not for judging playback. `SB_SILENT=1` leaves the clips without an audio track (as for `seed-media.sh`, and the same
+refusal to mix). Everything is under `media/`, which `down.sh` accepts: the base clips in `media/.bulk-bases` (named `*.base`, so the `*.mp4` count `configure.sh` waits for is the item count)
+and the markers `media/.bulk-seeding` (while it runs) and `media/.bulk-seeded` (when it is done). One bulk seeding per run. A run that stops part way (ffmpeg, a full disk, Ctrl-C) says so and
+leaves `.bulk-seeding`: run `./down.sh` and start over; a rerun is refused, and a link whose file is already there is an error, never a replacement.
 
-Not verified here: how a real Jellyfin 12 counts hard-linked clips at this scale (the check is `./configure.sh` finishing with the item count it expects).
+**Disk, inodes, memory.** About 3 inodes and 12 KB per item plus about 50 MB of base clips: 10000 items are about 30000 inodes and 90 MB, 20000 about 60000 inodes and 180 MB. The script
+checks the free space and inodes first and refuses when they are short. On a RAM-backed `/tmp` (tmpfs) this is memory, and it warns; set `SB_THROWAWAY_DIR` for disk. Hard links need one file
+system and a link-count limit (ext4 allows about 65000 links per file; 20000 items make about 7000 per clip, so it is not reached).
+
+**Not verified.** The script has been run on 10000 items (about 25 to 50 s) but never against a running Jellyfin: whether the server counts that many hard-linked clips, and whether its first scan
+finishes inside `configure.sh`'s 10-minute wait (the container has 3 GB of memory and 4 CPUs), is the first check for whoever runs it (`SB_BULK_ITEMS=300` first, then 10000). 20000 is the most the
+script accepts and is untested against a server.
+`app/src/data/throwawayBulkSeed.test.ts` runs the script, `down.sh` and the tool's real library in a scratch directory with stubs for `ffmpeg`, `docker`, `df` and `ln`.
 
 ## Virtual device: silent media
 
