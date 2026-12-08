@@ -2,6 +2,7 @@
 import {
   PAD_ROWS,
   PIN_LENGTH,
+  PIN_TITLES,
   SecretPin,
   answered,
   deleteDigit,
@@ -322,14 +323,16 @@ describe("a first PIN that was saved but would not turn the mode on", () => {
 describe("what a screen reader hears (Fire's GuideKidsPin: one live region on the root)", () => {
   it("says what is asked while no digit is typed, then the key under the D-pad, then how many digits", () => {
     expect(spokenOf(startPin("turnOff", null), null)).toBe(
-      "Enter your PIN. 5. 0 of 4 digits",
+      "Turn off Family Mode. Enter your PIN. 5. 0 of 4 digits",
     );
     expect(spokenOf(startPin("set", null), null)).toBe(
-      "Choose a 4-digit PIN. 5. 0 of 4 digits",
+      "Set a PIN. Choose a 4-digit PIN. 5. 0 of 4 digits",
     );
     expect(
       spokenOf(startPin("cap", "family"), "Channels 1 to 66: Tots and Kids."),
-    ).toBe("Channels 1 to 66: Tots and Kids. Enter your PIN. 5. 0 of 4 digits");
+    ).toBe(
+      "Change the Family Mode cap. Channels 1 to 66: Tots and Kids. Enter your PIN. 5. 0 of 4 digits",
+    );
   });
 
   it("once a digit is typed the question is not asked again, and never which digits", () => {
@@ -400,7 +403,7 @@ describe("what a screen reader hears (Fire's GuideKidsPin: one live region on th
     expect(spokenOf(entry, null, false)).toBe("1 of 4 digits");
     expect(spokenOf(entry, null, true)).toBe("7. 1 of 4 digits");
     expect(spokenOf(startPin("turnOff", null), null, false)).toBe(
-      "Enter your PIN. 0 of 4 digits",
+      "Turn off Family Mode. Enter your PIN. 0 of 4 digits",
     );
   });
 });
@@ -441,5 +444,65 @@ describe("turning on alone fails again", () => {
   it("an ok closes the pad", () => {
     const retry = padKey(waiting(), "select").entry as PinEntry;
     expect(answered(retry, { kind: "ok" })).toBeNull();
+  });
+});
+
+describe("saying what the pad is for (a Vega improvement: the Fire's description has no title)", () => {
+  it("each job's title (the visible one, no new words) comes first while no digit is typed and no notice is up", () => {
+    expect(spokenOf(startPin("set", null), null)).toBe(
+      "Set a PIN. Choose a 4-digit PIN. 5. 0 of 4 digits",
+    );
+    expect(spokenOf(startPin("turnOff", null), null)).toBe(
+      "Turn off Family Mode. Enter your PIN. 5. 0 of 4 digits",
+    );
+    expect(spokenOf(startPin("change", null), null)).toBe(
+      "Change PIN. Enter your PIN. 5. 0 of 4 digits",
+    );
+    expect(
+      spokenOf(startPin("cap", "family"), "Channels 1 to 66: Tots and Kids."),
+    ).toBe(
+      "Change the Family Mode cap. Channels 1 to 66: Tots and Kids. Enter your PIN. 5. 0 of 4 digits",
+    );
+  });
+
+  it("the title is the pad's own: it is the one the screen shows", () => {
+    for (const purpose of ["set", "turnOff", "change", "cap"] as const) {
+      expect(spokenOf(startPin(purpose, "kids"), null)).toContain(
+        PIN_TITLES[purpose],
+      );
+    }
+  });
+
+  it("is left out once a digit is typed, while a notice is up, and on the turn-on step", () => {
+    for (const purpose of ["set", "turnOff", "change", "cap"] as const) {
+      const typed = { ...startPin(purpose, "kids"), digits: "7" };
+      expect(spokenOf(typed, null)).not.toContain(PIN_TITLES[purpose]);
+      for (const notice of [
+        { kind: "wrong", triesLeft: 2 },
+        { kind: "lockedOut", remainingMs: 30_000 },
+        { kind: "mismatch" },
+        { kind: "failed" },
+      ] as const) {
+        const withNotice = { ...startPin(purpose, "kids"), notice };
+        expect(spokenOf(withNotice, null)).not.toContain(PIN_TITLES[purpose]);
+      }
+    }
+    const waiting = answered(
+      {
+        ...startPin("set", null),
+        stage: "confirm",
+        candidate: "1357",
+        digits: "1357",
+        busy: true,
+      } as PinEntry,
+      { kind: "savedNotOn" },
+    ) as PinEntry;
+    expect(spokenOf(waiting, null)).not.toContain("Set a PIN");
+  });
+
+  it("holds no digit of a PIN (a title is words)", () => {
+    for (const purpose of ["set", "turnOff", "change", "cap"] as const) {
+      expect(PIN_TITLES[purpose]).not.toMatch(/\d/);
+    }
   });
 });

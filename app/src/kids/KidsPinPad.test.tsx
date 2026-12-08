@@ -206,13 +206,17 @@ describe("the PIN pad", () => {
     const root = tree.root.find(
       (n) => n.props.accessible === true && n.props["aria-live"] === "polite",
     );
-    expect(root.props["aria-label"]).toBe("Enter your PIN. 5. 0 of 4 digits");
+    expect(root.props["aria-label"]).toBe(
+      "Turn off Family Mode. Enter your PIN. 5. 0 of 4 digits",
+    );
     const hidden = tree.root.findAll(
       (n) => typeof n.type === "string" && n.props["aria-hidden"] === true,
     );
     expect(hidden).toHaveLength(2);
     press("left");
-    expect(spoken(tree)).toBe("Enter your PIN. 4. 0 of 4 digits");
+    expect(spoken(tree)).toBe(
+      "Turn off Family Mode. Enter your PIN. 4. 0 of 4 digits",
+    );
     typeAll("12");
     // Right after a digit is typed the key under the D-pad is not read out.
     expect(spoken(tree)).toBe("2 of 4 digits");
@@ -236,7 +240,9 @@ describe("the PIN pad", () => {
   it("typing a PIN with the D-pad and OK: the key under the D-pad is read on every move and never right after OK", () => {
     const { tree } = mount();
     press("left");
-    expect(spoken(tree)).toBe("Enter your PIN. 4. 0 of 4 digits");
+    expect(spoken(tree)).toBe(
+      "Turn off Family Mode. Enter your PIN. 4. 0 of 4 digits",
+    );
     press("select");
     expect(spoken(tree)).toBe("1 of 4 digits");
     press("down");
@@ -271,7 +277,9 @@ describe("the PIN pad", () => {
     press("select");
     expect(spoken(tree)).toBe("1 of 4 digits");
     press("Backspace");
-    expect(spoken(tree)).toBe("Enter your PIN. 0 of 4 digits");
+    expect(spoken(tree)).toBe(
+      "Turn off Family Mode. Enter your PIN. 0 of 4 digits",
+    );
   });
 
   it("the answer to the last digit (a wrong PIN) is said first, with no key and no digit", async () => {
@@ -293,6 +301,25 @@ describe("the PIN pad", () => {
     expect(live).toHaveLength(1);
     expect(spoken(tree)).toContain(
       "Too many wrong PINs. Try again in 30 seconds.",
+    );
+  });
+
+  it("says what the pad is for when it opens (the title, first), not once a digit is typed or an answer is up", async () => {
+    const set = mount({ purpose: "set" });
+    expect(spoken(set.tree)).toBe(
+      "Set a PIN. Choose a 4-digit PIN. 5. 0 of 4 digits",
+    );
+    press("7");
+    expect(spoken(set.tree)).toBe("1 of 4 digits");
+    act(() => set.tree.unmount());
+    const { tree, answers } = mount();
+    expect(spoken(tree)).toBe(
+      "Turn off Family Mode. Enter your PIN. 5. 0 of 4 digits",
+    );
+    typeAll("7981");
+    await answer(answers, { kind: "wrong", triesLeft: 2 });
+    expect(spoken(tree)).toBe(
+      "Wrong PIN. 2 tries left. Enter your PIN. 0 of 4 digits",
     );
   });
 

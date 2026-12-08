@@ -381,7 +381,8 @@ export const keyName = (key: PadKey): string =>
 
 /**
  * What a screen reader hears for the whole pad (the Fire's `GuideKidsPin`: one polite live region on the sheet's root), in this order:
- * the last answer's notice (it has no digits), what is asked for (the cap line, then the prompt) only while no digit is typed, the key under
+ * the last answer's notice (it has no digits), then what the pad is for (the visible title, only while no digit is typed and no notice is up; the
+ * Fire's description has no title, so this is a Vega improvement), what is asked for (the cap line, then the prompt) only while no digit is typed, the key under
  * the D-pad, and how many digits are typed. NEVER which digits: the dots and the prompt are hidden from the reader, and the key is left out
  * (`withKey` false) right after a digit was typed, because with the D-pad OK leaves the focus on the key it just typed and saying that key
  * would read the PIN out into the room. (The Fire's description does say the key then; this is the safer reading, a reversible default.)
@@ -398,6 +399,10 @@ export function spokenOf(
       ? [notice, PIN_PROMPTS.turnOn]
       : [
           notice,
+          // What the pad is for, said first: only while no digit is typed and no answer is up (the same moment the prompt is said).
+          entry.digits.length === 0 && notice === null
+            ? PIN_TITLES[entry.purpose]
+            : null,
           entry.digits.length === 0
             ? [capLine, PIN_PROMPTS[entry.stage]]
                 .filter((p) => p !== null)
