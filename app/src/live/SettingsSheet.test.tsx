@@ -632,4 +632,25 @@ describe("SettingsSheet: Family Mode", () => {
     ).toBe(0);
     expect(text(tree)).toContain("Keeps this TV");
   });
+
+  it("the rows get the height the title and the foot leave, so a well that grows past two lines never overlaps them", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const byId = (id: string) =>
+      tree.root.find((n) => n.props.testID === id && n.props.onLayout);
+    const lay = (id: string, height: number) =>
+      act(() => {
+        byId(id).props.onLayout({ nativeEvent: { layout: { height } } });
+      });
+    const rowsStyle = () =>
+      flatStyle(
+        tree.root.find((n) => n.props.testID === "settings-rows").props.style,
+      );
+    lay("settings-inner", 1000);
+    lay("settings-title", 100);
+    lay("settings-foot", 160);
+    expect(rowsStyle()).toMatchObject({ height: 740 });
+    // The well grows to four lines: the rows give up the room.
+    lay("settings-foot", 300);
+    expect(rowsStyle()).toMatchObject({ height: 600 });
+  });
 });
