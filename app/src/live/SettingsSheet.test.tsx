@@ -14,6 +14,9 @@ import {
   withPreferences,
 } from "../layout/testing";
 
+jest.mock("../debugTrace", () => ({ traceFields: jest.fn() }));
+import { traceFields } from "../debugTrace";
+
 let back: () => boolean = () => false;
 const remove = jest.fn();
 beforeEach(() => {
@@ -652,5 +655,32 @@ describe("SettingsSheet: Family Mode", () => {
     // The well grows to four lines: the rows give up the room.
     lay("settings-foot", 300);
     expect(rowsStyle()).toMatchObject({ height: 600 });
+  });
+
+  it("traces the measured heights at each focus (debug builds print it; the fields are whole numbers or -1)", () => {
+    (traceFields as jest.Mock).mockClear();
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const lay = (id: string, height: number) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === id && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: { height } } });
+      });
+    lay("settings-inner", 972);
+    lay("settings-title", 53);
+    lay("settings-foot", 190);
+    down(3);
+    const last = (traceFields as jest.Mock).mock.calls.at(-1);
+    expect(last?.[0]).toBe("settings:lay");
+    expect(last?.[1]).toMatchObject({
+      row: 3,
+      inner: 972,
+      title: 53,
+      foot: 190,
+      rows: 729,
+    });
+    for (const v of Object.values(last?.[1] as Record<string, number>)) {
+      expect(Number.isInteger(v)).toBe(true);
+    }
   });
 });

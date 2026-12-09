@@ -22,6 +22,8 @@ const path = jest.requireActual<{
 
 // Every `trace(...)` argument list in the app, whitespace collapsed, with why it is safe.
 const REVIEWED: Record<string, string> = {
+  '"settings:lay", { row: rows.indexOf(row), inner: n(measured.inner), title: n(measured.title), foot: n(measured.foot), rows: n(rowsHeight), off: n(scrolled.current.offset), view: n(scrolled.current.view), ch: n(scrolled.current.content), gy: n(g?.y), ry: n(r?.y), rh: n(r?.h)}':
+    "fixed field names; every value is a whole number of layout pixels the sheet measured (-1 when not measured) or the focused row's index",
   '"play:create"': "a fixed word",
   '"play:reuse"': "a fixed word",
   '"tune:release"': "a fixed word",
