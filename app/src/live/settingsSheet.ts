@@ -319,3 +319,24 @@ export function spokenHelp(
     ? `${SETTINGS_LABELS[row]}, ${help.text}`
     : `${SETTINGS_LABELS[row]}, ${value}. ${help.text}`;
 }
+
+/**
+ * Where the rows' scroll should be so the focused row is on screen (Fire: the rows are a scrolling column between the title and the well, and
+ * the focus keeps the row in it). `top` and `height` are the focused row's place in the scrolled content (with its group's flag, for the first
+ * row of a group), `offset` and `view` the scroll now and the height of the window onto it. Returns the new offset, or null when the row is
+ * already whole in view. A row taller than the window shows its top.
+ */
+export function scrollTargetFor(
+  offset: number,
+  view: number,
+  top: number,
+  height: number,
+): number | null {
+  if (![offset, view, top, height].every(Number.isFinite) || view <= 0) {
+    return null;
+  }
+  if (top < offset) return Math.max(0, top);
+  if (top + height > offset + view)
+    return Math.max(0, Math.min(top, top + height - view));
+  return null;
+}
