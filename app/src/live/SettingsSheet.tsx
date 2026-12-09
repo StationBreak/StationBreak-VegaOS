@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -36,6 +37,7 @@ import {
   openSheet,
   pressSheet,
   rowsOf,
+  scrollTargetFor,
   spokenHelp,
   type FamilyIntent,
   type FamilyView,
@@ -100,6 +102,10 @@ export function SettingsSheet({
   const rows = useMemo(() => rowsOf(groups), [groups]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const scroller = useRef<ScrollView>(null);
+  const scrolled = useRef({ offset: 0, view: 0 });
+  // Each group's and row's place in the scrolled content, from layout: where the focused row is when the scroll follows it.
+  const places = useRef(new Map<string, { y: number; h: number }>());
   const state = useRef<SheetState>(openSheet(rows));
   const [row, setRow] = useState(state.current.row);
   const { width } = useWindowDimensions();
@@ -184,6 +190,24 @@ export function SettingsSheet({
     setRow(to);
   }, [rows]);
 
+  // The rows scroll between the title and the well: the focused row, with its group's flag when it is the group's first, is kept in view.
+  useEffect(() => {
+    const group = groups.find((g) => g.rows.includes(row));
+    if (group === undefined) return;
+    const g = places.current.get(`g:${group.flag}`);
+    const r = places.current.get(`r:${row}`);
+    if (g === undefined || r === undefined) return;
+    // A row's place is within its group's. The group's first row takes the flag above it too.
+    const first = group.rows[0] === row;
+    const to = scrollTargetFor(
+      scrolled.current.offset,
+      scrolled.current.view,
+      first ? g.y : g.y + r.y,
+      first ? r.y + r.h : r.h,
+    );
+    if (to !== null) scroller.current?.scrollTo({ y: to, animated: false });
+  }, [row, groups]);
+
   const pressRef = useRef(press);
   pressRef.current = press;
   // The screen passes presses only (not releases).
@@ -209,33 +233,61 @@ export function SettingsSheet({
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>Settings</Text>
-      {groups.map((group) => (
-        <View key={group.flag}>
-          <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
-          {group.rows.map((r) => (
-            <View key={r}>
-              <View style={[styles.row, row === r && styles.focused]}>
-                <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
-                {SETTINGS_KINDS[r] === "link" && (
-                  <Text style={styles.chevron}>›</Text>
-                )}
-                {r === "familyMode" && family !== undefined && (
-                  <Text style={styles.value}>{familyValue(family)}</Text>
-                )}
-                {r === "familyCap" && family !== undefined && (
-                  <CapWords family={family} styles={styles} />
-                )}
-                {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
-                  <Text style={styles.value}>{choiceValues[r]}</Text>
+      <ScrollView
+        ref={scroller}
+        style={styles.rows}
+        onLayout={(e) => {
+          scrolled.current.view = e.nativeEvent.layout.height;
+        }}
+        onScroll={(e) => {
+          scrolled.current.offset = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+      >
+        {groups.map((group) => (
+          <View
+            key={group.flag}
+            onLayout={(e) =>
+              places.current.set(`g:${group.flag}`, {
+                y: e.nativeEvent.layout.y,
+                h: e.nativeEvent.layout.height,
+              })
+            }
+          >
+            <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
+            {group.rows.map((r) => (
+              <View
+                key={r}
+                onLayout={(e) =>
+                  places.current.set(`r:${r}`, {
+                    y: e.nativeEvent.layout.y,
+                    h: e.nativeEvent.layout.height,
+                  })
+                }
+              >
+                <View style={[styles.row, row === r && styles.focused]}>
+                  <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
+                  {SETTINGS_KINDS[r] === "link" && (
+                    <Text style={styles.chevron}>›</Text>
+                  )}
+                  {r === "familyMode" && family !== undefined && (
+                    <Text style={styles.value}>{familyValue(family)}</Text>
+                  )}
+                  {r === "familyCap" && family !== undefined && (
+                    <CapWords family={family} styles={styles} />
+                  )}
+                  {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
+                    <Text style={styles.value}>{choiceValues[r]}</Text>
+                  )}
+                </View>
+                {isInert(r, family) && (
+                  <Text style={styles.note}>{LOCKED_NOTE}</Text>
                 )}
               </View>
-              {isInert(r, family) && (
-                <Text style={styles.note}>{LOCKED_NOTE}</Text>
-              )}
-            </View>
-          ))}
-        </View>
-      ))}
+            ))}
+          </View>
+        ))}
+      </ScrollView>
       <View style={styles.bottom}>
         <HelpWell row={row} family={family} styles={styles} />
         <View>
@@ -371,8 +423,10 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
+    // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
+    rows: { flex: 1 },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
-    bottom: { marginTop: "auto" },
+    bottom: { flexShrink: 0 },
     well: { minHeight: s(80), paddingHorizontal: s(20) },
     wellText: {
       color: colors.textSecondary,

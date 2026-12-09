@@ -1,5 +1,5 @@
 import React from "react";
-import { BackHandler } from "react-native";
+import { BackHandler, ScrollView } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
 import type { FamilyView } from "./settingsSheet";
@@ -610,5 +610,26 @@ describe("SettingsSheet: Family Mode", () => {
     expect(
       t.filter((x) => x === "Turn off Family Mode first").length,
     ).toBeGreaterThan(2);
+  });
+
+  it("the rows scroll between the title and the foot: the help well and the hints are outside the scroll, so they are always on screen", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const scrolls = tree.root.findAll(
+      (n) => (n.type as unknown) === "RCTScrollView" || n.type === ScrollView,
+    );
+    expect(scrolls.length).toBeGreaterThan(0);
+    const inside = (label: string) =>
+      scrolls[0].findAll(
+        (n) => (n.type as unknown) === "Text" && n.children.join("") === label,
+      ).length;
+    expect(inside("Sign out")).toBe(1);
+    expect(inside("Back Close")).toBe(0);
+    down(3);
+    expect(
+      inside(
+        "Keeps this TV to the channels of its cap. Turning it off needs your PIN.",
+      ),
+    ).toBe(0);
+    expect(text(tree)).toContain("Keeps this TV");
   });
 });

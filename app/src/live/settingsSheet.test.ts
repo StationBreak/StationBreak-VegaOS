@@ -11,6 +11,7 @@ import {
   SETTINGS_LABELS,
   groupsFor,
   helpOf,
+  scrollTargetFor,
   spokenHelp,
   openSheet,
   pressSheet,
@@ -268,5 +269,17 @@ describe("the Family Mode rows", () => {
       "Sign out, Turn off Family Mode first",
     );
     expect(spokenHelp("appearance", view())).toBeNull();
+  });
+
+  it("scroll target: nothing while the row is whole in view; up to its top, down to its bottom, a tall row at its top; never on bad numbers", () => {
+    expect(scrollTargetFor(0, 500, 100, 60)).toBeNull();
+    expect(scrollTargetFor(100, 500, 100, 60)).toBeNull();
+    expect(scrollTargetFor(100, 500, 540, 60)).toBeNull();
+    expect(scrollTargetFor(300, 500, 100, 60)).toBe(100);
+    expect(scrollTargetFor(0, 500, 480, 60)).toBe(40);
+    expect(scrollTargetFor(0, 100, 480, 300)).toBe(480);
+    expect(scrollTargetFor(0, 500, -20, 60)).toBe(0);
+    expect(scrollTargetFor(Number.NaN, 500, 100, 60)).toBeNull();
+    expect(scrollTargetFor(0, 0, 100, 60)).toBeNull();
   });
 });
