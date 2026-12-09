@@ -7,6 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { traceFields } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { useChannelChange } from "../layout/ChannelChangeContext";
@@ -117,7 +118,7 @@ export function SettingsSheet({
     measured.foot,
   );
   const scroller = useRef<ScrollView>(null);
-  const scrolled = useRef({ offset: 0, view: 0 });
+  const scrolled = useRef({ offset: 0, view: 0, content: 0 });
   // Each group's and row's place in the scrolled content, from layout: where the focused row is when the scroll follows it.
   const places = useRef(new Map<string, { y: number; h: number }>());
   const state = useRef<SheetState>(openSheet(rows));
@@ -222,6 +223,30 @@ export function SettingsSheet({
     if (to !== null) scroller.current?.scrollTo({ y: to, animated: false });
   }, [row, groups]);
 
+  // Debug builds only (a release build prints nothing): where everything is at each focus, so a stick run can show why a row is not on screen.
+  // inner, title, foot and rows are the measured heights (-1 unmeasured), off and view the scroll and its window, ch the content height, gy and ry
+  // the focused group's and row's place in the content, rh its height.
+  useEffect(() => {
+    const group = groups.find((g) => g.rows.includes(row));
+    const g = group && places.current.get(`g:${group.flag}`);
+    const r = places.current.get(`r:${row}`);
+    const n = (v: number | null | undefined) =>
+      v === null || v === undefined || !Number.isFinite(v) ? -1 : Math.round(v);
+    traceFields("settings:lay", {
+      row: rows.indexOf(row),
+      inner: n(measured.inner),
+      title: n(measured.title),
+      foot: n(measured.foot),
+      rows: n(rowsHeight),
+      off: n(scrolled.current.offset),
+      view: n(scrolled.current.view),
+      ch: n(scrolled.current.content),
+      gy: n(g?.y),
+      ry: n(r?.y),
+      rh: n(r?.h),
+    });
+  }, [row, rows, groups, measured, rowsHeight]);
+
   const pressRef = useRef(press);
   pressRef.current = press;
   // The screen passes presses only (not releases).
@@ -270,6 +295,9 @@ export function SettingsSheet({
           }}
           onScroll={(e) => {
             scrolled.current.offset = e.nativeEvent.contentOffset.y;
+          }}
+          onContentSizeChange={(_w, h) => {
+            scrolled.current.content = h;
           }}
           scrollEventThrottle={16}
         >
