@@ -36,6 +36,7 @@ import {
   isInert,
   openSheet,
   pressSheet,
+  rowsHeightFor,
   rowsOf,
   scrollTargetFor,
   spokenHelp,
@@ -102,6 +103,19 @@ export function SettingsSheet({
   const rows = useMemo(() => rowsOf(groups), [groups]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  // The sheet's inner, title and foot heights as laid out: the rows get exactly what is left (`rowsHeightFor`), however tall the well grows.
+  const [measured, setMeasured] = useState<{
+    inner: number | null;
+    title: number | null;
+    foot: number | null;
+  }>({ inner: null, title: null, foot: null });
+  const measure = (part: "inner" | "title" | "foot", h: number) =>
+    setMeasured((m) => (m[part] === h ? m : { ...m, [part]: h }));
+  const rowsHeight = rowsHeightFor(
+    measured.inner,
+    measured.title,
+    measured.foot,
+  );
   const scroller = useRef<ScrollView>(null);
   const scrolled = useRef({ offset: 0, view: 0 });
   // Each group's and row's place in the scrolled content, from layout: where the focused row is when the scroll follows it.
@@ -232,73 +246,93 @@ export function SettingsSheet({
 
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>Settings</Text>
-      <ScrollView
-        ref={scroller}
-        style={styles.rows}
-        onLayout={(e) => {
-          scrolled.current.view = e.nativeEvent.layout.height;
-        }}
-        onScroll={(e) => {
-          scrolled.current.offset = e.nativeEvent.contentOffset.y;
-        }}
-        scrollEventThrottle={16}
+      <View
+        testID="settings-inner"
+        style={styles.inner}
+        onLayout={(e) => measure("inner", e.nativeEvent.layout.height)}
       >
-        {groups.map((group) => (
-          <View
-            key={group.flag}
-            onLayout={(e) =>
-              places.current.set(`g:${group.flag}`, {
-                y: e.nativeEvent.layout.y,
-                h: e.nativeEvent.layout.height,
-              })
-            }
-          >
-            <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
-            {group.rows.map((r) => (
-              <View
-                key={r}
-                onLayout={(e) =>
-                  places.current.set(`r:${r}`, {
-                    y: e.nativeEvent.layout.y,
-                    h: e.nativeEvent.layout.height,
-                  })
-                }
-              >
-                <View style={[styles.row, row === r && styles.focused]}>
-                  <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
-                  {SETTINGS_KINDS[r] === "link" && (
-                    <Text style={styles.chevron}>›</Text>
-                  )}
-                  {r === "familyMode" && family !== undefined && (
-                    <Text style={styles.value}>{familyValue(family)}</Text>
-                  )}
-                  {r === "familyCap" && family !== undefined && (
-                    <CapWords family={family} styles={styles} />
-                  )}
-                  {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
-                    <Text style={styles.value}>{choiceValues[r]}</Text>
+        <Text
+          testID="settings-title"
+          style={styles.title}
+          onLayout={(e) => measure("title", e.nativeEvent.layout.height)}
+        >
+          Settings
+        </Text>
+        <ScrollView
+          ref={scroller}
+          testID="settings-rows"
+          style={[
+            styles.rows,
+            rowsHeight !== null && { height: rowsHeight, flex: 0 },
+          ]}
+          onLayout={(e) => {
+            scrolled.current.view = e.nativeEvent.layout.height;
+          }}
+          onScroll={(e) => {
+            scrolled.current.offset = e.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={16}
+        >
+          {groups.map((group) => (
+            <View
+              key={group.flag}
+              onLayout={(e) =>
+                places.current.set(`g:${group.flag}`, {
+                  y: e.nativeEvent.layout.y,
+                  h: e.nativeEvent.layout.height,
+                })
+              }
+            >
+              <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
+              {group.rows.map((r) => (
+                <View
+                  key={r}
+                  onLayout={(e) =>
+                    places.current.set(`r:${r}`, {
+                      y: e.nativeEvent.layout.y,
+                      h: e.nativeEvent.layout.height,
+                    })
+                  }
+                >
+                  <View style={[styles.row, row === r && styles.focused]}>
+                    <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
+                    {SETTINGS_KINDS[r] === "link" && (
+                      <Text style={styles.chevron}>›</Text>
+                    )}
+                    {r === "familyMode" && family !== undefined && (
+                      <Text style={styles.value}>{familyValue(family)}</Text>
+                    )}
+                    {r === "familyCap" && family !== undefined && (
+                      <CapWords family={family} styles={styles} />
+                    )}
+                    {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
+                      <Text style={styles.value}>{choiceValues[r]}</Text>
+                    )}
+                  </View>
+                  {isInert(r, family) && (
+                    <Text style={styles.note}>{LOCKED_NOTE}</Text>
                   )}
                 </View>
-                {isInert(r, family) && (
-                  <Text style={styles.note}>{LOCKED_NOTE}</Text>
-                )}
-              </View>
-            ))}
+              ))}
+            </View>
+          ))}
+        </ScrollView>
+        <View
+          testID="settings-foot"
+          style={styles.bottom}
+          onLayout={(e) => measure("foot", e.nativeEvent.layout.height)}
+        >
+          <HelpWell row={row} family={family} styles={styles} />
+          <View>
+            <Text style={styles.hint}>
+              {row === "familyMode" &&
+              family !== undefined &&
+              familyOkHint(family) !== null
+                ? `OK ${familyOkHint(family)}`
+                : "OK Choose"}
+            </Text>
+            <Text style={styles.hint}>Back Close</Text>
           </View>
-        ))}
-      </ScrollView>
-      <View style={styles.bottom}>
-        <HelpWell row={row} family={family} styles={styles} />
-        <View>
-          <Text style={styles.hint}>
-            {row === "familyMode" &&
-            family !== undefined &&
-            familyOkHint(family) !== null
-              ? `OK ${familyOkHint(family)}`
-              : "OK Choose"}
-          </Text>
-          <Text style={styles.hint}>Back Close</Text>
         </View>
       </View>
     </View>
@@ -424,7 +458,8 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
-    rows: { flex: 1 },
+    inner: { flex: 1 },
+    rows: { flex: 1, overflow: "hidden" },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
     bottom: { flexShrink: 0 },
     well: { minHeight: s(80), paddingHorizontal: s(20) },

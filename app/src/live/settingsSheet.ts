@@ -340,3 +340,18 @@ export function scrollTargetFor(
     return Math.max(0, Math.min(top, top + height - view));
   return null;
 }
+
+/**
+ * The height the scrolling rows get: what is left of the sheet's `inner` height after its `title` and its `foot` (the help well, which may grow past
+ * its two reserved lines, and the hints), so the foot never overlaps a row (Fire: the rows are the weighted part and give up room to the well).
+ * Null until all three are measured (the rows then flex to fit); never negative.
+ */
+export function rowsHeightFor(
+  inner: number | null,
+  title: number | null,
+  foot: number | null,
+): number | null {
+  if (inner === null || title === null || foot === null) return null;
+  if (![inner, title, foot].every(Number.isFinite)) return null;
+  return Math.max(0, inner - title - foot);
+}

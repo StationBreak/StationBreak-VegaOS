@@ -11,6 +11,7 @@ import {
   SETTINGS_LABELS,
   groupsFor,
   helpOf,
+  rowsHeightFor,
   scrollTargetFor,
   spokenHelp,
   openSheet,
@@ -281,5 +282,15 @@ describe("the Family Mode rows", () => {
     expect(scrollTargetFor(0, 500, -20, 60)).toBe(0);
     expect(scrollTargetFor(Number.NaN, 500, 100, 60)).toBeNull();
     expect(scrollTargetFor(0, 0, 100, 60)).toBeNull();
+  });
+
+  it("rows height: what the title and a foot of any height leave; unmeasured or bad numbers flex; never negative", () => {
+    expect(rowsHeightFor(1000, 100, 160)).toBe(740);
+    expect(rowsHeightFor(1000, 100, 320)).toBe(580);
+    expect(rowsHeightFor(100, 100, 160)).toBe(0);
+    expect(rowsHeightFor(null, 100, 160)).toBeNull();
+    expect(rowsHeightFor(1000, null, 160)).toBeNull();
+    expect(rowsHeightFor(1000, 100, null)).toBeNull();
+    expect(rowsHeightFor(Number.NaN, 100, 160)).toBeNull();
   });
 });
