@@ -173,4 +173,34 @@ describe("useKidsIdleFallback", () => {
     m.pass(2.1 * HOUR);
     expect(m.enable).toHaveBeenCalledTimes(1);
   });
+
+  it("a return to the foreground before the timeout does not turn the mode on", () => {
+    const m = mount();
+    mockClock.mono += 1 * HOUR;
+    mockClock.wall += 1 * HOUR;
+    act(() => mockListeners.focus?.());
+    act(() => mockListeners.change?.("active"));
+    expect(m.enable).not.toHaveBeenCalled();
+  });
+
+  it("React Native's AppState change to active rechecks too", () => {
+    const m = mount();
+    mockClock.mono += 3 * HOUR;
+    mockClock.wall += 3 * HOUR;
+    act(() => m.foreground("background"));
+    expect(m.enable).not.toHaveBeenCalled();
+    act(() => m.foreground("active"));
+    expect(m.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it("a listener that throws on remove does not stop the others being removed or the unmount", () => {
+    const m = mount();
+    mockRemoved.mockImplementationOnce(() => {
+      throw new Error("gone");
+    });
+    expect(() => act(() => m.tree.unmount())).not.toThrow();
+    expect(
+      mockRemoved.mock.calls.length + m.remove.mock.calls.length,
+    ).toBeGreaterThanOrEqual(3);
+  });
 });

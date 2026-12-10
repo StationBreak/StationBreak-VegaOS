@@ -65,7 +65,14 @@ export function useKidsIdleFallback(lock: KidsLock): void {
         if (state === "active") back("rn");
       }),
     );
-    return () => subs.forEach((s) => s.remove());
+    return () =>
+      subs.forEach((s) => {
+        try {
+          s.remove();
+        } catch {
+          // One that will not go must not keep the others (or the unmount) from going.
+        }
+      });
   }, [fallback, appState]);
   // A key PRESS counts (not its release, and not a focus or blur event the platform may send when focus moves with nobody there), as in
   // ChannelsScreen. Only the event's type word and action are read, never kept: no PIN typed on the pad can reach anything here.
