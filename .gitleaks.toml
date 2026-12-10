@@ -1,0 +1,17 @@
+# gitleaks configuration. Run it with `gitleaks git .` (the history) or `gitleaks dir .` (the files).
+title = "StationBreak Vega gitleaks config"
+
+[extend]
+useDefault = true
+
+# A synthetic test password in the debug sign-in preset's unit test (app/src/signin/debugPreset.test.ts). It names no
+# real account: test data here is synthetic only (CONVENTIONS.md, Privacy). The rule looks like a generic API key
+# because the field is called "password". Exact path, one rule, and only a value that starts with "synthetic-"; any
+# other secret in the same file is still reported.
+[[allowlists]]
+description = "Synthetic test password in the debug preset's unit test"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^app/src/signin/debugPreset\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-[a-z0-9-]+$''']
