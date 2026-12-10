@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { checkCleartext } from "../model/cleartextGate";
-import { serverAddressesEqual } from "../model/serverAddress";
+import {
+  serverAddressesEqual,
+  type ServerAddress,
+} from "../model/serverAddress";
 import type { Session, StoredSession } from "../model/session";
 import {
   decodeStoredSession,
@@ -226,10 +229,15 @@ export class SessionRepository {
   }
 }
 
+/**
+ * Whether a session at `address` can be stored at all: only if the address needs no cleartext yes (design §3: the yes is
+ * never persisted). The sign-in screen uses this to say so before the user gives the yes.
+ */
+export function isStorableAddress(address: ServerAddress): boolean {
+  return checkCleartext(address, null) === null;
+}
+
 /** Only a session that needs no cleartext yes is stored (design §3): the yes is never persisted. */
 function storable(session: Session): boolean {
-  return (
-    session.acknowledgement === null &&
-    checkCleartext(session.address, null) === null
-  );
+  return session.acknowledgement === null && isStorableAddress(session.address);
 }

@@ -32,6 +32,7 @@ import type {
 } from "../session";
 import {
   confirmationToSend,
+  notKeptLine,
   needsPasswordAgain,
   PASSWORD_AGAIN,
   passwordFormShown,
@@ -177,6 +178,7 @@ export const SignInScreen = ({
     quickConnectDisabled: quickDisabled,
   });
   const yes = confirmationToSend(address, pending);
+  const notKept = notKeptLine(yes);
 
   const stopQuickConnect = () => {
     quickRun.current?.cancel();
@@ -343,6 +345,7 @@ export const SignInScreen = ({
           your password or a Quick Connect approval included. To go on, choose
           Quick Connect without encryption, or type your password again and
           choose Sign in without encryption.
+          {notKept !== null && ` ${notKept}`}
         </Text>
       )}
       <Text style={styles.error} aria-live="polite">

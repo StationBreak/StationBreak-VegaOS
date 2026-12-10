@@ -17,7 +17,7 @@ import { session, type Session, type StoredSession } from "../../model/session";
 import type { MediaServerError } from "../mediaServerError";
 import { InMemorySecretStore } from "../secretStore";
 import { failure, ok, type ServerResult } from "../serverResult";
-import { SessionRepository } from "../sessionRepository";
+import { isStorableAddress, SessionRepository } from "../sessionRepository";
 
 // Synthetic values only.
 const ADDRESS = serverAddress("Https", "media.example", 443);
@@ -226,6 +226,23 @@ describe("SessionRepository", () => {
         (await repository.save(makeSession(TOKEN, http), yes)).outcome,
       ).toBe("skipped");
       expect(store.snapshot().size).toBe(0);
+    });
+
+    test("isStorableAddress is the rule the store uses: https and a typed private http address, not a public host or a fallback", () => {
+      expect(
+        isStorableAddress(serverAddress("Https", "media.example", 443)),
+      ).toBe(true);
+      expect(
+        isStorableAddress(serverAddress("Http", "192.168.1.20", 8096)),
+      ).toBe(true);
+      expect(
+        isStorableAddress(serverAddress("Http", "media.example", 8096)),
+      ).toBe(false);
+      expect(
+        isStorableAddress(
+          serverAddress("Http", "192.168.1.20", 8096, "", true),
+        ),
+      ).toBe(false);
     });
 
     test("a wanted session that may not be stored removes the stored one and returns it", async () => {

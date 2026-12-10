@@ -15,6 +15,7 @@ import type {
 } from "../session";
 import type { DebugPreset } from "./debugPreset";
 import { serverAddress } from "@stationbreak/core";
+import { NOT_KEPT } from "./attempt";
 import { monotonicMs, SignInScreen, yesGate, YES_ARM_MS } from "./SignInScreen";
 import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 
@@ -280,6 +281,59 @@ describe("the sign-in screen on Vega", () => {
       address: serverAddress("Http", "media.example", 8096),
       label: "http://media.example:8096",
     };
+
+    it("the question says the sign-in is not kept, and the buttons stay after it", () => {
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      const tree = mount({
+        onQuickConnect: (_input, onView) => {
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      press(tree, "Quick Connect");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: PENDING,
+        }),
+      );
+      const text = JSON.stringify(tree.toJSON());
+      expect(text).toContain(NOT_KEPT);
+      // The line is part of the question, before the buttons, and the buttons are all still there.
+      expect(text.indexOf(NOT_KEPT)).toBeLessThan(
+        text.indexOf('"role":"button"'),
+      );
+      expect(labels(tree, "button")).toEqual([
+        "Quick Connect without encryption",
+        "Use username and password",
+        "Use demo data",
+      ]);
+    });
+
+    it("no line when the address is one that is kept", () => {
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      const tree = mount({
+        onQuickConnect: (_input, onView) => {
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      });
+      press(tree, "Quick Connect");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: {
+            address: serverAddress("Http", "192.168.1.20", 8096),
+            label: "http://192.168.1.20:8096",
+          },
+        }),
+      );
+      expect(JSON.stringify(tree.toJSON())).not.toContain(NOT_KEPT);
+    });
 
     it("Quick Connect: only a press after 750 ms of QUIET counts: every ignored press (a held key) restarts the window", () => {
       const inputs: { cleartextConfirmation?: CleartextPending }[] = [];
