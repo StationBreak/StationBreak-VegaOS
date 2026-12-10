@@ -723,4 +723,35 @@ describe("SettingsSheet: Family Mode", () => {
     lay("settings-foot", 134);
     expect(moved()).toEqual([{ translateY: -156 }]);
   });
+
+  it("the edge fades show only on the edges with more beyond them, and are decorative", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const lay = (id: string, props: object) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === id && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: props } });
+      });
+    const fade = (edge: string) =>
+      tree.root.findAll((n) => n.props.testID === `settings-fade-${edge}`);
+    // Not measured yet: nothing to fade.
+    expect(fade("top")).toHaveLength(0);
+    expect(fade("bottom")).toHaveLength(0);
+    lay("settings-inner", { height: 486 });
+    lay("settings-title", { height: 26 });
+    lay("settings-foot", { height: 94 });
+    lay("settings-content", { height: 553 });
+    // Window 366, content 553, offset 0: more below only.
+    expect(fade("top")).toHaveLength(0);
+    expect(fade("bottom").length).toBeGreaterThan(0);
+    expect(fade("bottom")[0].props.pointerEvents).toBe("none");
+    expect(fade("bottom")[0].props["aria-hidden"]).toBe(true);
+    expect(fade("bottom")[0].props.importantForAccessibility).toBe(
+      "no-hide-descendants",
+    );
+    // A short content: none.
+    lay("settings-content", { height: 300 });
+    expect(fade("bottom")).toHaveLength(0);
+    expect(fade("top")).toHaveLength(0);
+  });
 });

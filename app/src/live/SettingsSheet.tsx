@@ -31,6 +31,9 @@ import {
   familyOkHint,
   familySelect,
   familyValue,
+  FADE_OPACITIES,
+  FADE_STRIP,
+  edgeFadesFor,
   groupsFor,
   helpOf,
   isInert,
@@ -120,6 +123,11 @@ export function SettingsSheet({
   // what it does with D-pad keys cannot move the focused row out of the window. `contentHeight` is the content's laid-out height.
   const [offset, setOffset] = useState(0);
   const [contentHeight, setContentHeight] = useState<number | null>(null);
+  // Which edges of the window have more beyond them, from the sheet's own state: the edge fades (Fire `scrollEdgeFade`).
+  const fades =
+    rowsHeight === null || contentHeight === null
+      ? { top: false, bottom: false }
+      : edgeFadesFor(offset, rowsHeight, contentHeight);
   // Each group's and row's place in the content, from layout: where the focused row is when the window follows it.
   const places = useRef(new Map<string, { y: number; h: number }>());
   const state = useRef<SheetState>(openSheet(rows));
@@ -347,6 +355,8 @@ export function SettingsSheet({
               </View>
             ))}
           </View>
+          {fades.top && <EdgeFade edge="top" styles={styles} />}
+          {fades.bottom && <EdgeFade edge="bottom" styles={styles} />}
         </View>
         <View
           testID="settings-foot"
@@ -393,6 +403,32 @@ function HelpWell({
         >
           {help.text}
         </Text>
+      )}
+    </View>
+  );
+}
+
+// One edge's fade: thin strips of the sheet's own colour at stepped opacity over the rows, strongest at the edge, so a cut-off row reads as "more
+// beyond" (Fire `scrollEdgeFade`). Decorative: it takes no touch or focus and is hidden from a screen reader.
+function EdgeFade({
+  edge,
+  styles,
+}: {
+  edge: "top" | "bottom";
+  styles: ReturnType<typeof stylesFor>;
+}) {
+  return (
+    <View
+      testID={`settings-fade-${edge}`}
+      pointerEvents="none"
+      aria-hidden={true}
+      importantForAccessibility="no-hide-descendants"
+      style={edge === "top" ? styles.fadeTop : styles.fadeBottom}
+    >
+      {(edge === "top" ? FADE_OPACITIES : [...FADE_OPACITIES].reverse()).map(
+        (opacity) => (
+          <View key={opacity} style={[styles.fadeStrip, { opacity }]} />
+        ),
       )}
     </View>
   );
@@ -491,6 +527,10 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
     inner: { flex: 1 },
     rows: { flex: 1, overflow: "hidden" },
+    // The edge fades: the strips are the sheet's colour (`colors.sheet`, the panel's own), pinned to the window's top and bottom.
+    fadeTop: { position: "absolute", left: 0, right: 0, top: 0 },
+    fadeBottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
+    fadeStrip: { height: s(FADE_STRIP), backgroundColor: colors.sheet },
     // The content takes its own height (not the window's) and is moved by `translateY`.
     content: { position: "absolute", left: 0, right: 0, top: 0 },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
