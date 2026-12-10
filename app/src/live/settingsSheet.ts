@@ -8,6 +8,7 @@
 
 import {
   FAMILY_CAPS,
+  FAMILY_CAP_CHANNELS,
   FAMILY_CAP_WORDS,
 } from "@stationbreak/core/src/kids/familyMode";
 import type { KidsCap } from "@stationbreak/core/src/kids/kidsLockState";
@@ -261,3 +262,140 @@ export function familyArrow(
   }
   return null;
 }
+
+// The help well's words (Fire `settingsHelpOf`, strings `guide_help_family_*`, `guide_help_change_pin`). None names a way round Family Mode.
+const HELP_OFF =
+  "Keeps this TV to the channels of its cap. Turning it off needs your PIN.";
+const HELP_ON =
+  "Only the channels of its cap play. Everything above stays hidden until the PIN turns Family Mode off.";
+const HELP_CAP = "Changing the cap while Family Mode is on needs your PIN.";
+const HELP_CHANGE_PIN =
+  "Change the PIN that guards Family Mode. You need the old one.";
+
+/**
+ * What the help well says under the row (Fire `settingsHelpOf`, for the rows Vega has so far: Family Mode's three). A row Family Mode has
+ * switched off says the locked note and nothing else; Family Mode and its cap say nothing until the stored lock has been read, so the well
+ * never states a cap that is not known. The cap's line leads with the channels of the cap now chosen. Null: the well stays empty.
+ */
+export function helpOf(
+  row: SettingsRow,
+  family: FamilyView | undefined,
+): { readonly text: string; readonly locked: boolean } | null {
+  if (isInert(row, family)) return { text: LOCKED_NOTE, locked: true };
+  if (family === undefined || !family.known) return null;
+  switch (row) {
+    case "familyMode":
+      return { text: family.enabled ? HELP_ON : HELP_OFF, locked: false };
+    case "familyCap":
+      return {
+        text: `${FAMILY_CAP_CHANNELS[family.cap]} ${HELP_CAP}`,
+        locked: false,
+      };
+    case "changePin":
+      return { text: HELP_CHANGE_PIN, locked: false };
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a screen reader hears for the focused row (Fire `spokenOf`, `guide_settings_spoken[_help]`): the label, the value, then the explainer.
+ * A locked row says its note as the value and no explainer. Null when the well has nothing for the row: the sheet says nothing extra.
+ */
+export function spokenHelp(
+  row: SettingsRow,
+  family: FamilyView | undefined,
+): string | null {
+  const help = helpOf(row, family);
+  if (help === null || family === undefined) return null;
+  if (help.locked) return `${SETTINGS_LABELS[row]}, ${help.text}`;
+  const value =
+    row === "familyMode"
+      ? familyValue(family)
+      : row === "familyCap"
+        ? FAMILY_CAP_WORDS[family.cap]
+        : null;
+  return value === null
+    ? `${SETTINGS_LABELS[row]}, ${help.text}`
+    : `${SETTINGS_LABELS[row]}, ${value}. ${help.text}`;
+}
+
+/**
+ * Where the rows' scroll should be so the focused row is on screen (Fire: the rows are a scrolling column between the title and the well, and
+ * the focus keeps the row in it). `top` and `height` are the focused row's place in the scrolled content (with its group's flag, for the first
+ * row of a group), `offset` and `view` the scroll now and the height of the window onto it. Returns the new offset, or null when the row is
+ * already whole in view. A row taller than the window shows its top.
+ */
+export function scrollTargetFor(
+  offset: number,
+  view: number,
+  top: number,
+  height: number,
+): number | null {
+  if (![offset, view, top, height].every(Number.isFinite) || view <= 0) {
+    return null;
+  }
+  if (top < offset) return Math.max(0, top);
+  if (top + height > offset + view)
+    return Math.max(0, Math.min(top, top + height - view));
+  return null;
+}
+
+/**
+ * The height the scrolling rows get: what is left of the sheet's `inner` height after its `title` and its `foot` (the help well, which may grow past
+ * its two reserved lines, and the hints), so the foot never overlaps a row (Fire: the rows are the weighted part and give up room to the well).
+ * Null until all three are measured (the rows then flex to fit); never negative.
+ */
+export function rowsHeightFor(
+  inner: number | null,
+  title: number | null,
+  foot: number | null,
+): number | null {
+  if (inner === null || title === null || foot === null) return null;
+  if (![inner, title, foot].every(Number.isFinite)) return null;
+  return Math.max(0, inner - title - foot);
+}
+
+/**
+ * The offset of the rows' window (the sheet moves its content itself, never the platform) that keeps the focused row inside it: `offset` now, the
+ * window's `view` height, the content's height, and the row's `top` and `height` in the content. The result is always within 0 and the end of the
+ * content, so a window that shrank (the well grew) or a content that changed size is brought back to a legal place with the row in it.
+ */
+export function windowOffsetFor(
+  offset: number,
+  view: number,
+  content: number,
+  top: number,
+  height: number,
+): number {
+  if (![offset, view, content, top, height].every(Number.isFinite)) return 0;
+  const end = Math.max(0, content - view);
+  const now = Math.min(Math.max(0, offset), end);
+  const to = scrollTargetFor(now, view, top, height);
+  return Math.min(Math.max(0, to ?? now), end);
+}
+
+/**
+ * Which edges of the rows' window have more beyond them (Fire `scrollEdgeFade`: a fade at the top once scrolled down, at the bottom while more
+ * remains, none at an edge with nothing beyond it): `offset` into the content, the window's `view` height and the `content` height. A pixel of
+ * slack either way, so layout rounding never shows a fade over nothing. Anything not a number fades nothing.
+ */
+export function edgeFadesFor(
+  offset: number,
+  view: number,
+  content: number,
+): { readonly top: boolean; readonly bottom: boolean } {
+  if (![offset, view, content].every(Number.isFinite)) {
+    return { top: false, bottom: false };
+  }
+  return { top: offset > 1, bottom: content - view - offset > 1 };
+}
+
+/**
+ * The fade as stacked strips (Vega has no gradient primitive in this app): `FADE_STEPS` strips each `FADE_STRIP` design px tall (together Fire's 24 dp,
+ * 48 px at the design scale), the strip at the window's edge the most opaque. Each is the sheet's own colour at this opacity.
+ */
+export const FADE_OPACITIES: readonly number[] = Object.freeze([
+  0.92, 0.75, 0.57, 0.4, 0.24, 0.1,
+]);
+export const FADE_STRIP = 8;

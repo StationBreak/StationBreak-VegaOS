@@ -53,6 +53,12 @@ export type TransportFailure =
   | "tls-not-yet-valid"
   | "tls-handshake"
   | "not-tls"
+  /**
+   * The platform's fetch rejected with NO code at all (Vega's runtime: one `TypeError("Network request failed")` for every cause, #270). Not
+   * a named failure: only a bare address's http fallback treats it as "the connection could not be made".
+   */
+  | "unnamed"
+  /** A failure that carries a code this port does not recognise (a reset, a revoked certificate, mixed codes): final, never a fallback. */
   | "other";
 
 /**
@@ -70,6 +76,7 @@ const KNOWN_FAILURES: ReadonlySet<string> = new Set([
   "tls-not-yet-valid",
   "tls-handshake",
   "not-tls",
+  "unnamed",
   "other",
 ]);
 
@@ -98,6 +105,7 @@ export function mapTransportFailure(why: TransportFailure): MediaServerError {
       return { kind: "TlsHandshakeFailed", causes };
     case "not-tls":
       return { kind: "NotTls", causes };
+    // Both are an `Unknown`; the one cause tells them apart (only "unnamed" lets a bare address try http).
     default:
       return { kind: "Unknown", causes };
   }

@@ -63,6 +63,7 @@ test("all cases", () => {
     { failure: "tls-not-yet-valid", kind: "TlsCertificateNotYetValid" },
     { failure: "tls-handshake", kind: "TlsHandshakeFailed" },
     { failure: "not-tls", kind: "NotTls" },
+    { failure: "unnamed", kind: "Unknown" },
     { failure: "other", kind: "Unknown" },
   ];
 

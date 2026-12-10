@@ -16,15 +16,17 @@ import {
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import {
-  kidsLockStateOf,
   type KidsLockState,
   type MediaServerError,
   type Session,
 } from "@stationbreak/core";
 import { kidsLockActive } from "@stationbreak/core/src/kids/kidsAccess";
-import { createKidsLock } from "./kids/kidsLockPlatform";
+import { createKidsLock, kidsLockKeyValueStore } from "./kids/kidsLockPlatform";
+import { PRO_ENTITLED } from "./kids/proGate";
+import { useEffectiveLock, useHoursPeriod } from "./kids/useHoursPeriod";
 import { LOCKED_NOTE } from "./live/settingsSheet";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
+import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
 import { errorText, refusalText } from "./session/errorText";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
@@ -403,7 +405,11 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   // the narrowest lock, so nothing the lock guards opens until the stored lock says so.
   const kidsLockStore = useMemo(() => createKidsLock(), []);
   const kidsLockStatus = useKidsLockStatus(kidsLockStore);
-  const kidsLockState = kidsLockStateOf(kidsLockStatus);
+  // Two hours with no key and the mode off with a PIN set: it comes back on (Fire's free idle fallback).
+  useKidsIdleFallback(kidsLockStore);
+  // Hours of operation (Pro): the period now and the lock, the more restrictive, the PIN overriding the period. With Pro off, the lock itself.
+  const hours = useHoursPeriod(PRO_ENTITLED, kidsLockKeyValueStore);
+  const kidsLockState = useEffectiveLock(hours.period, kidsLockStatus);
   const lockOn = kidsLockActive(kidsLockState);
   // What the callbacks read: the committed lock, set after the render (not while rendering).
   const lockOnRef = useRef(lockOn);
@@ -882,8 +888,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   // plain card holds until the lock says otherwise. Unread, the lock counts as on.
   // The live screen waits for the lock to be read too: opened on the narrowest lock it would open on the wrong channel (the saved one is
   // outside the kids cap) and not go back to it when the lock is read. It still gets the narrowest state if it were ever mounted unread.
+  // The hours schedule too, with Pro on: live TV opened before it is read would tune at the raw lock level.
   const unreadLive =
-    kidsLockStatus.kind === "unknown" &&
+    (kidsLockStatus.kind === "unknown" || !hours.read) &&
     screen.kind === "channels" &&
     screen.view === "live";
   // Screens that could undo or sidestep the lock; each is a card while it is on, and Retry (which only reads again, never signs out)

@@ -7,3 +7,4 @@ export * from "./ports";
 export * from "./kidsLockStore";
 export * from "./pinHasher";
 export * from "./pinKidsLock";
+export * from "./idleFallback";

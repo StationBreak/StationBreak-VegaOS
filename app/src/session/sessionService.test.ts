@@ -281,6 +281,103 @@ describe("the cookie jar on sign-out (#52)", () => {
     ]);
   });
 
+  it("empties the jar before a bare address is probed with no session held, and not for a typed scheme or while signed in", async () => {
+    const { holder, jar, service } = withJar(() => Promise.resolve());
+    await service.signIn({ ...good, address: "media.example:8096" });
+    expect(jar.clear).toHaveBeenCalledTimes(1);
+    await service.signOut();
+    jar.clear.mockClear();
+    await service.signIn({ ...good, address: "https://media.example:8096" });
+    expect(jar.clear).not.toHaveBeenCalled();
+    expect(holder.current()).not.toBeNull();
+  });
+
+  it("waits for the jar to be empty before any request is sent for a bare address", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = new FakeJellyfin();
+    const server = new JellyfinMediaServer(
+      fake,
+      { deviceId: () => Promise.resolve("synthetic-device") },
+      CLIENT_IDENTITY,
+      { timeoutMs: 1000 },
+    );
+    const jar = { clear: jest.fn(() => gate) };
+    const service = new SessionService(
+      server,
+      new SessionHolder(),
+      inMemoryRepo(server),
+      { cookieJar: jar },
+    );
+    const pending = service.signIn({ ...good, address: "media.example:8096" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(jar.clear).toHaveBeenCalledTimes(1);
+    expect(fake.requests).toHaveLength(0);
+    release();
+    await pending;
+    expect(fake.requests.length).toBeGreaterThan(0);
+  });
+
+  it("empties the jar before a Quick Connect for a bare address too, and not for one with a scheme", async () => {
+    const { jar, service } = withJar(() => Promise.resolve());
+    const run = (address: string) =>
+      new Promise<void>((resolve) => {
+        const started = service.quickConnect({ address }, (view) => {
+          if (view.kind === "Ended") resolve();
+        });
+        started.finished.then(
+          () => resolve(),
+          () => resolve(),
+        );
+      });
+    await run("https://media.example:8096");
+    expect(jar.clear).not.toHaveBeenCalled();
+    await run("media.example:8096");
+    expect(jar.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("a Quick Connect waits for the jar to be empty before any request is sent for a bare address", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = new FakeJellyfin();
+    const server = new JellyfinMediaServer(
+      fake,
+      { deviceId: () => Promise.resolve("synthetic-device") },
+      CLIENT_IDENTITY,
+      { timeoutMs: 1000 },
+    );
+    const service = new SessionService(
+      server,
+      new SessionHolder(),
+      inMemoryRepo(server),
+      { cookieJar: { clear: () => gate } },
+    );
+    const run = service.quickConnect({ address: "media.example:8096" }, () => {
+      // views are not the point here
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fake.requests).toHaveLength(0);
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fake.requests.length).toBeGreaterThan(0);
+    run.cancel();
+  });
+
+  it("does not empty the jar for a bare address while a session is held", async () => {
+    const { holder, jar, service } = withJar(() => Promise.resolve());
+    await service.signIn(good);
+    expect(holder.current()).not.toBeNull();
+    jar.clear.mockClear();
+    await service
+      .signIn({ ...good, address: "media.example:8096" })
+      .catch(() => undefined);
+    expect(jar.clear).not.toHaveBeenCalled();
+  });
+
   it("clears the jar once when the user signs out", async () => {
     const { holder, jar, service } = withJar(() => Promise.resolve());
     await service.signIn(good);
@@ -322,7 +419,7 @@ describe("the cookie jar on sign-out (#52)", () => {
     });
     await service.signIn(good);
     const out = service.signOut();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(events).toEqual(["revoke:start"]);
     finishRevoke();
     await out;
@@ -348,7 +445,7 @@ describe("the cookie jar on sign-out (#52)", () => {
     expect(jar.clear).toHaveBeenCalledTimes(2);
   });
 
-  it("a sign-in does not touch the jar: a proxy login may be needed to reach the server", async () => {
+  it("a sign-in to an address with a scheme does not touch the jar: a proxy login may be needed to reach the server", async () => {
     const { jar, service } = withJar(() => Promise.resolve());
     await service.signIn(good);
     await service.signIn({ ...good, password: "wrong" }).catch(() => undefined);

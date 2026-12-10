@@ -47,6 +47,38 @@ refused because another server now answers at that address (`ServerMismatch`) is
 The app does not tell the two apart here: it chose not leaving a proxy credential behind over that availability cost.
 This is a decision for the owner to confirm; revisit it when the device check has been run.
 
+## A bare address falls back to http on the stick's code-less failure (issues #270 and #98)
+
+An address typed without a scheme is probed over `https` first, then over `http` (the reference's `SchemeResolver`), and the reference lets `http`
+be tried only when `https` was refused, the network was unreachable, or the server answered the TLS hello in plain text. The reference's HTTP stack
+names those causes. The fetch of Vega's runtime does not: on the Fire TV stick it rejects with one `TypeError("Network request failed")` and no
+code (stick run of main ba005b90, issue #270). The transport reports a failure with no code at all as "unnamed", and only that lets `http` be
+tried (`allowsHttpFallback`). The rest of this paragraph applies only to runtimes that expose codes: there, a failure with a code this port does
+not recognise ("other"), every failure the transport can name (a certificate problem, a failed handshake, a timeout, a DNS failure) and any
+status the server answered stay final. On the stick none of those carries a code, so a reset, a revoked or untrusted certificate, a DNS failure
+and a refused connection all fall back alike; only an abort (a named `AbortError`: the app's own timeout or the caller's cancel), a status the
+server answered, and a failure after the server answered (a body that breaks mid-read: "other") stay final there. How the stick reports its own
+network timeout is unmeasured. An explicit scheme is never probed the other way, and `https//host` (a dropped colon) is refused as an invalid
+address.
+
+What the widening costs, plainly: on the stick, an active attacker (or a bad certificate) who makes the https attempt fail can now send a
+bare-host user to the cleartext prompt. Before this change no failure on the stick could reach http. The guards that remain:
+
+- The user's yes to an unencrypted connection, which names the host, comes before any password, token or Quick Connect secret is sent. That yes is
+  the guard; everything below only limits what the probe can do.
+- Re-sign-in: a server that answered over https is remembered as `https://host`, so a re-sign-in types an explicit scheme and is never probed the
+  other way. A server first reached through the fallback is remembered as a bare host: it goes through the fallback again and needs its yes again.
+- The http probe carries no credential this app holds (GET, an Accept header, no body); its answer must land on the same host
+  (`addressOfFinalUrl`); an http session is never stored.
+- Cookies: Vega's platform cookie jar sends stored cookies despite `credentials: "omit"`, to every port of the host (see the redirect section and
+  issue #52). `SessionService` empties the jar before a bare address is probed (sign-in and Quick Connect) when no session is held, so a proxy
+  login cookie is not sent to the http probe. Residual: emptying is best effort (the platform's `clearCookies` is unmeasured,
+  `docs/spikes/vega-device-checks.md`). A second sign-in while a session is held is refused at the hold, so the jar of a held session is left
+  alone; whether the UI can reach sign-in while one is held was not established. Do not call the probe credential-free without that qualification.
+
+The measured failure is "a TypeError with no code": nothing distinguishes the causes from JavaScript, so no marker table can recognise a plain-http
+answer (the part of #98 that asked for one).
+
 ## Sign-in follows redirects, and the origin is checked afterwards (issue #46)
 
 On Vega the app's `fetch` follows every redirect itself, ignores `redirect: "manual"`, and tells the app only the final

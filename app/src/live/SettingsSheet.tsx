@@ -6,6 +6,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { traceFields } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { useChannelChange } from "../layout/ChannelChangeContext";
@@ -30,11 +31,18 @@ import {
   familyOkHint,
   familySelect,
   familyValue,
+  FADE_OPACITIES,
+  FADE_STRIP,
+  edgeFadesFor,
   groupsFor,
+  helpOf,
   isInert,
   openSheet,
   pressSheet,
+  rowsHeightFor,
   rowsOf,
+  windowOffsetFor,
+  spokenHelp,
   type FamilyIntent,
   type FamilyView,
   type SettingsRow,
@@ -98,6 +106,30 @@ export function SettingsSheet({
   const rows = useMemo(() => rowsOf(groups), [groups]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  // The sheet's inner, title and foot heights as laid out: the rows get exactly what is left (`rowsHeightFor`), however tall the well grows.
+  const [measured, setMeasured] = useState<{
+    inner: number | null;
+    title: number | null;
+    foot: number | null;
+  }>({ inner: null, title: null, foot: null });
+  const measure = (part: "inner" | "title" | "foot", h: number) =>
+    setMeasured((m) => (m[part] === h ? m : { ...m, [part]: h }));
+  const rowsHeight = rowsHeightFor(
+    measured.inner,
+    measured.title,
+    measured.foot,
+  );
+  // The rows are a clipped window over a content View the sheet moves itself (`offset`, from its own state): the platform never scrolls them, so
+  // what it does with D-pad keys cannot move the focused row out of the window. `contentHeight` is the content's laid-out height.
+  const [offset, setOffset] = useState(0);
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
+  // Which edges of the window have more beyond them, from the sheet's own state: the edge fades (Fire `scrollEdgeFade`).
+  const fades =
+    rowsHeight === null || contentHeight === null
+      ? { top: false, bottom: false }
+      : edgeFadesFor(offset, rowsHeight, contentHeight);
+  // Each group's and row's place in the content, from layout: where the focused row is when the window follows it.
+  const places = useRef(new Map<string, { y: number; h: number }>());
   const state = useRef<SheetState>(openSheet(rows));
   const [row, setRow] = useState(state.current.row);
   const { width } = useWindowDimensions();
@@ -182,6 +214,53 @@ export function SettingsSheet({
     setRow(to);
   }, [rows]);
 
+  // The window follows the focus: the focused row, with its group's flag when it is the group's first, is kept inside it. Runs again when the window
+  // or the content changes size (a well that grows shortens the window), so the row is never left under the foot.
+  useEffect(() => {
+    const group = groups.find((g) => g.rows.includes(row));
+    if (group === undefined || rowsHeight === null || contentHeight === null) {
+      return;
+    }
+    const g = places.current.get(`g:${group.flag}`);
+    const r = places.current.get(`r:${row}`);
+    if (g === undefined || r === undefined) return;
+    // A row's place is within its group's. The group's first row takes the flag above it too.
+    const first = group.rows[0] === row;
+    setOffset((now) =>
+      windowOffsetFor(
+        now,
+        rowsHeight,
+        contentHeight,
+        first ? g.y : g.y + r.y,
+        first ? r.y + r.h : r.h,
+      ),
+    );
+  }, [row, groups, rowsHeight, contentHeight]);
+
+  // Debug builds only (a release build prints nothing): where everything is at each focus, so a stick run can show why a row is not on screen.
+  // inner, title, foot and rows are the measured heights (-1 unmeasured), off and view the window's offset and height, ch the content height, gy and ry
+  // the focused group's and row's place in the content, rh its height.
+  useEffect(() => {
+    const group = groups.find((g) => g.rows.includes(row));
+    const g = group && places.current.get(`g:${group.flag}`);
+    const r = places.current.get(`r:${row}`);
+    const n = (v: number | null | undefined) =>
+      v === null || v === undefined || !Number.isFinite(v) ? -1 : Math.round(v);
+    traceFields("settings:lay", {
+      row: rows.indexOf(row),
+      inner: n(measured.inner),
+      title: n(measured.title),
+      foot: n(measured.foot),
+      rows: n(rowsHeight),
+      off: n(offset),
+      view: n(rowsHeight),
+      ch: n(contentHeight),
+      gy: n(g?.y),
+      ry: n(r?.y),
+      rh: n(r?.h),
+    });
+  }, [row, rows, groups, measured, rowsHeight, offset, contentHeight]);
+
   const pressRef = useRef(press);
   pressRef.current = press;
   // The screen passes presses only (not releases).
@@ -206,44 +285,151 @@ export function SettingsSheet({
 
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>Settings</Text>
-      {groups.map((group) => (
-        <View key={group.flag}>
-          <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
-          {group.rows.map((r) => (
-            <View key={r}>
-              <View style={[styles.row, row === r && styles.focused]}>
-                <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
-                {SETTINGS_KINDS[r] === "link" && (
-                  <Text style={styles.chevron}>›</Text>
-                )}
-                {r === "familyMode" && family !== undefined && (
-                  <Text style={styles.value}>{familyValue(family)}</Text>
-                )}
-                {r === "familyCap" && family !== undefined && (
-                  <CapWords family={family} styles={styles} />
-                )}
-                {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
-                  <Text style={styles.value}>{choiceValues[r]}</Text>
-                )}
-              </View>
-              {isInert(r, family) && (
-                <Text style={styles.note}>{LOCKED_NOTE}</Text>
-              )}
-            </View>
-          ))}
-        </View>
-      ))}
-      <View style={styles.hints}>
-        <Text style={styles.hint}>
-          {row === "familyMode" &&
-          family !== undefined &&
-          familyOkHint(family) !== null
-            ? `OK ${familyOkHint(family)}`
-            : "OK Choose"}
+      <View
+        testID="settings-inner"
+        style={styles.inner}
+        onLayout={(e) => measure("inner", e.nativeEvent.layout.height)}
+      >
+        <Text
+          testID="settings-title"
+          style={styles.title}
+          onLayout={(e) => measure("title", e.nativeEvent.layout.height)}
+        >
+          Settings
         </Text>
-        <Text style={styles.hint}>Back Close</Text>
+        <View
+          testID="settings-rows"
+          style={[
+            styles.rows,
+            rowsHeight !== null && { height: rowsHeight, flex: 0 },
+          ]}
+        >
+          <View
+            testID="settings-content"
+            style={[styles.content, { transform: [{ translateY: -offset }] }]}
+            onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}
+          >
+            {groups.map((group) => (
+              <View
+                key={group.flag}
+                testID={`settings-group-${group.flag}`}
+                onLayout={(e) =>
+                  places.current.set(`g:${group.flag}`, {
+                    y: e.nativeEvent.layout.y,
+                    h: e.nativeEvent.layout.height,
+                  })
+                }
+              >
+                <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
+                {group.rows.map((r) => (
+                  <View
+                    key={r}
+                    testID={`settings-row-${r}`}
+                    onLayout={(e) =>
+                      places.current.set(`r:${r}`, {
+                        y: e.nativeEvent.layout.y,
+                        h: e.nativeEvent.layout.height,
+                      })
+                    }
+                  >
+                    <View style={[styles.row, row === r && styles.focused]}>
+                      <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
+                      {SETTINGS_KINDS[r] === "link" && (
+                        <Text style={styles.chevron}>›</Text>
+                      )}
+                      {r === "familyMode" && family !== undefined && (
+                        <Text style={styles.value}>{familyValue(family)}</Text>
+                      )}
+                      {r === "familyCap" && family !== undefined && (
+                        <CapWords family={family} styles={styles} />
+                      )}
+                      {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
+                        <Text style={styles.value}>{choiceValues[r]}</Text>
+                      )}
+                    </View>
+                    {isInert(r, family) && (
+                      <Text style={styles.note}>{LOCKED_NOTE}</Text>
+                    )}
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+          {fades.top && <EdgeFade edge="top" styles={styles} />}
+          {fades.bottom && <EdgeFade edge="bottom" styles={styles} />}
+        </View>
+        <View
+          testID="settings-foot"
+          style={styles.bottom}
+          onLayout={(e) => measure("foot", e.nativeEvent.layout.height)}
+        >
+          <HelpWell row={row} family={family} styles={styles} />
+          <View>
+            <Text style={styles.hint}>
+              {row === "familyMode" &&
+              family !== undefined &&
+              familyOkHint(family) !== null
+                ? `OK ${familyOkHint(family)}`
+                : "OK Choose"}
+            </Text>
+            <Text style={styles.hint}>Back Close</Text>
+          </View>
+        </View>
       </View>
+    </View>
+  );
+}
+
+// The help well (Fire `HelpWell`): what the row under the D-pad does, in secondary text above the hint row. It keeps two lines of room whatever
+// it says (even empty) so the rows above never jump. A screen reader hears the row's label, value and explainer, polite, as focus moves.
+function HelpWell({
+  row,
+  family,
+  styles,
+}: {
+  row: SettingsRow;
+  family: FamilyView | undefined;
+  styles: ReturnType<typeof stylesFor>;
+}) {
+  const help = helpOf(row, family);
+  const spoken = spokenHelp(row, family);
+  return (
+    <View style={styles.well}>
+      {help !== null && (
+        <Text
+          style={styles.wellText}
+          aria-label={spoken ?? undefined}
+          aria-live="polite"
+        >
+          {help.text}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+// One edge's fade: thin strips of the sheet's own colour at stepped opacity over the rows, strongest at the edge, so a cut-off row reads as "more
+// beyond" (Fire `scrollEdgeFade`). Decorative: it takes no touch or focus and is hidden from a screen reader.
+function EdgeFade({
+  edge,
+  styles,
+}: {
+  edge: "top" | "bottom";
+  styles: ReturnType<typeof stylesFor>;
+}) {
+  return (
+    <View
+      testID={`settings-fade-${edge}`}
+      pointerEvents="none"
+      aria-hidden={true}
+      importantForAccessibility="no-hide-descendants"
+      style={edge === "top" ? styles.fadeTop : styles.fadeBottom}
+    >
+      {(edge === "top" ? FADE_OPACITIES : [...FADE_OPACITIES].reverse()).map(
+        (opacity) => (
+          <View key={opacity} style={[styles.fadeStrip, { opacity }]} />
+        ),
+      )}
     </View>
   );
 }
@@ -338,7 +524,23 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
-    hints: { marginTop: "auto" },
+    // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
+    inner: { flex: 1 },
+    rows: { flex: 1, overflow: "hidden" },
+    // The edge fades: the strips are the sheet's colour (`colors.sheet`, the panel's own), pinned to the window's top and bottom.
+    fadeTop: { position: "absolute", left: 0, right: 0, top: 0 },
+    fadeBottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
+    fadeStrip: { height: s(FADE_STRIP), backgroundColor: colors.sheet },
+    // The content takes its own height (not the window's) and is moved by `translateY`.
+    content: { position: "absolute", left: 0, right: 0, top: 0 },
+    // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
+    bottom: { flexShrink: 0 },
+    well: { minHeight: s(80), paddingHorizontal: s(20) },
+    wellText: {
+      color: colors.textSecondary,
+      fontSize: s(32),
+      lineHeight: s(40),
+    },
     hint: { color: colors.textSecondary, fontSize: s(24), marginTop: s(6) },
   });
 }

@@ -2,6 +2,7 @@
 import {
   PAD_ROWS,
   PIN_LENGTH,
+  PIN_TITLES,
   SecretPin,
   answered,
   deleteDigit,
@@ -9,6 +10,7 @@ import {
   movedFocus,
   noticeText,
   padKey,
+  spokenOf,
   startPin,
   typeDigit,
   unlocked,
@@ -314,6 +316,193 @@ describe("a first PIN that was saved but would not turn the mode on", () => {
         busy: false,
         notice: { kind: "failed" },
       });
+    }
+  });
+});
+
+describe("what a screen reader hears (Fire's GuideKidsPin: one live region on the root)", () => {
+  it("says what is asked while no digit is typed, then the key under the D-pad, then how many digits", () => {
+    expect(spokenOf(startPin("turnOff", null), null)).toBe(
+      "Turn off Family Mode. Enter your PIN. 5. 0 of 4 digits",
+    );
+    expect(spokenOf(startPin("set", null), null)).toBe(
+      "Set a PIN. Choose a 4-digit PIN. 5. 0 of 4 digits",
+    );
+    expect(
+      spokenOf(startPin("cap", "family"), "Channels 1 to 66: Tots and Kids."),
+    ).toBe(
+      "Change the Family Mode cap. Channels 1 to 66: Tots and Kids. Enter your PIN. 5. 0 of 4 digits",
+    );
+  });
+
+  it("once a digit is typed the question is not asked again, and never which digits", () => {
+    let step: PinStep = { entry: startPin("turnOff", null) };
+    for (const d of [4, 2]) step = typeDigit(step.entry as PinEntry, d);
+    const entry = { ...(step.entry as PinEntry), focus: "delete" as const };
+    expect(spokenOf(entry, null)).toBe("Delete. 2 of 4 digits");
+    expect(spokenOf(entry, null)).not.toContain("42");
+    expect(spokenOf(entry, null)).not.toContain("Enter your PIN");
+  });
+
+  it("the turn-on step asks nothing of a PIN: it says the PIN is saved", () => {
+    const waiting = answered(
+      {
+        ...startPin("set", null),
+        stage: "confirm",
+        candidate: "1357",
+        digits: "1357",
+        busy: true,
+      } as PinEntry,
+      { kind: "savedNotOn" },
+    ) as PinEntry;
+    expect(spokenOf(waiting, null)).toBe(
+      "Could not turn on Family Mode. Press OK to try again. Your PIN is saved.",
+    );
+  });
+
+  it("never contains the digits of a PIN typed so far, at any step", () => {
+    // Digits chosen not to be in the count words ("1 of 4", "2 of 4", "3 of 4") or the key under the D-pad (5).
+    for (const digits of ["7", "79", "798"]) {
+      const entry = { ...startPin("set", null), digits };
+      const said = spokenOf(entry, null);
+      expect(said).toContain(`${digits.length} of 4 digits`);
+      for (const d of digits) expect(said).not.toContain(d);
+    }
+  });
+
+  it("says the last answer first (it holds no digit): wrong with its tries, a lockout with its time", () => {
+    const wrong = {
+      ...startPin("turnOff", null),
+      notice: { kind: "wrong", triesLeft: 3 },
+    } as PinEntry;
+    expect(spokenOf(wrong, null)).toBe(
+      "Wrong PIN. 3 tries left. Enter your PIN. 5. 0 of 4 digits",
+    );
+    const locked = {
+      ...startPin("turnOff", null),
+      notice: { kind: "lockedOut", remainingMs: 30_000 },
+    } as PinEntry;
+    expect(spokenOf(locked, null)).toBe(
+      "Too many wrong PINs. Try again in 30 seconds. Enter your PIN. 5. 0 of 4 digits",
+    );
+    const mismatch = {
+      ...startPin("set", null),
+      notice: { kind: "mismatch" },
+    } as PinEntry;
+    expect(spokenOf(mismatch, null)).toBe(
+      "The PINs did not match. Try again. Choose a 4-digit PIN. 5. 0 of 4 digits",
+    );
+  });
+
+  it("leaves the key out right after a digit is typed (with the D-pad the key IS that digit), and keeps the count", () => {
+    const entry = {
+      ...startPin("turnOff", null),
+      digits: "7",
+      focus: "7" as const,
+    };
+    expect(spokenOf(entry, null, false)).toBe("1 of 4 digits");
+    expect(spokenOf(entry, null, true)).toBe("7. 1 of 4 digits");
+    expect(spokenOf(startPin("turnOff", null), null, false)).toBe(
+      "Turn off Family Mode. Enter your PIN. 0 of 4 digits",
+    );
+  });
+});
+
+describe("turning on alone fails again", () => {
+  const waiting = () =>
+    answered(
+      {
+        ...startPin("set", null),
+        stage: "confirm",
+        candidate: "1357",
+        digits: "1357",
+        busy: true,
+      } as PinEntry,
+      { kind: "savedNotOn" },
+    ) as PinEntry;
+
+  it("stays on the turn-on step with its own notice, whatever word the failure came in, never 'could not check the PIN'", () => {
+    for (const answer of [
+      { kind: "savedNotOn" },
+      { kind: "failed" },
+      { kind: "wrong", triesLeft: 2 },
+      { kind: "lockedOut", remainingMs: 30_000 },
+    ] as const) {
+      const retry = padKey(waiting(), "select").entry as PinEntry;
+      const after = answered(retry, answer) as PinEntry;
+      expect(after).toMatchObject({
+        stage: "turnOn",
+        busy: false,
+        notice: { kind: "savedNotOn" },
+      });
+      expect(spokenOf(after, null)).toBe(
+        "Could not turn on Family Mode. Press OK to try again. Your PIN is saved.",
+      );
+    }
+  });
+
+  it("an ok closes the pad", () => {
+    const retry = padKey(waiting(), "select").entry as PinEntry;
+    expect(answered(retry, { kind: "ok" })).toBeNull();
+  });
+});
+
+describe("saying what the pad is for (a Vega improvement: the Fire's description has no title)", () => {
+  it("each job's title (the visible one, no new words) comes first while no digit is typed and no notice is up", () => {
+    expect(spokenOf(startPin("set", null), null)).toBe(
+      "Set a PIN. Choose a 4-digit PIN. 5. 0 of 4 digits",
+    );
+    expect(spokenOf(startPin("turnOff", null), null)).toBe(
+      "Turn off Family Mode. Enter your PIN. 5. 0 of 4 digits",
+    );
+    expect(spokenOf(startPin("change", null), null)).toBe(
+      "Change PIN. Enter your PIN. 5. 0 of 4 digits",
+    );
+    expect(
+      spokenOf(startPin("cap", "family"), "Channels 1 to 66: Tots and Kids."),
+    ).toBe(
+      "Change the Family Mode cap. Channels 1 to 66: Tots and Kids. Enter your PIN. 5. 0 of 4 digits",
+    );
+  });
+
+  it("the title is the pad's own: it is the one the screen shows", () => {
+    for (const purpose of ["set", "turnOff", "change", "cap"] as const) {
+      expect(spokenOf(startPin(purpose, "kids"), null)).toContain(
+        PIN_TITLES[purpose],
+      );
+    }
+  });
+
+  it("is left out once a digit is typed, while a notice is up, and on the turn-on step", () => {
+    for (const purpose of ["set", "turnOff", "change", "cap"] as const) {
+      const typed = { ...startPin(purpose, "kids"), digits: "7" };
+      expect(spokenOf(typed, null)).not.toContain(PIN_TITLES[purpose]);
+      for (const notice of [
+        { kind: "wrong", triesLeft: 2 },
+        { kind: "lockedOut", remainingMs: 30_000 },
+        { kind: "mismatch" },
+        { kind: "failed" },
+      ] as const) {
+        const withNotice = { ...startPin(purpose, "kids"), notice };
+        expect(spokenOf(withNotice, null)).not.toContain(PIN_TITLES[purpose]);
+      }
+    }
+    const waiting = answered(
+      {
+        ...startPin("set", null),
+        stage: "confirm",
+        candidate: "1357",
+        digits: "1357",
+        busy: true,
+      } as PinEntry,
+      { kind: "savedNotOn" },
+    ) as PinEntry;
+    expect(spokenOf(waiting, null)).not.toContain("Set a PIN");
+  });
+
+  it("holds no digit of a PIN (a title is words)", () => {
+    for (const purpose of ["set", "turnOff", "change", "cap"] as const) {
+      expect(PIN_TITLES[purpose]).not.toMatch(/\d/);
     }
   });
 });

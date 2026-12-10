@@ -152,3 +152,95 @@ describe("sign-in through the app's client (issue #46)", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("a bare address typed on the stick (issues #270 and #98)", () => {
+  // A plain-http server as the stick sees it: an https request fails with the runtime's one generic failure, an http request is answered.
+  class HttpOnly extends FakeJellyfin {
+    readonly attempted: string[] = [];
+    send(request: Parameters<FakeJellyfin["send"]>[0]) {
+      this.attempted.push(request.url.split("/")[0]);
+      return request.url.startsWith("https://")
+        ? Promise.resolve({ kind: "failure" as const, why: "unnamed" as const })
+        : super.send(request);
+    }
+  }
+  const input = (address: string) => ({
+    address,
+    username: SYNTHETIC_USER,
+    password: SYNTHETIC_PASSWORD,
+  });
+  const make = () => {
+    const fake = new HttpOnly({
+      refusesRedirects: false,
+      stripsAuthorization: true,
+    });
+    const server = createMediaServer(fake, memoryDeviceIds());
+    const holder = new SessionHolder();
+    return {
+      fake,
+      holder,
+      service: new SessionService(server, holder, inMemoryRepo(server)),
+    };
+  };
+  const passwordSent = (fake: FakeJellyfin) =>
+    fake.requests.some((r) => (r.body ?? "").includes(SYNTHETIC_PASSWORD));
+
+  // Before the yes, an http request may only be the probe: no auth header, no sign-in, token or Quick Connect route.
+  const secretReachedHttp = (fake: FakeJellyfin) =>
+    fake.requests.filter(
+      (r) =>
+        r.url.startsWith("http://") &&
+        (Object.keys(r.headers).some((h) =>
+          /^(x-emby-)?authorization$/i.test(h),
+        ) ||
+          /authenticate|quickconnect|\/sessions\//i.test(r.url)),
+    );
+
+  it("a host and port reaches the cleartext yes (naming the host) after one https try and one http probe, and no password is sent before the yes", async () => {
+    const { fake, holder, service } = make();
+    const first = await service.signIn(input("media.example:8096"));
+    expect(first.ok).toBe(false);
+    if (first.ok || first.cleartext === undefined)
+      throw new Error("no yes asked");
+    expect(first.needsCleartextConfirmation).toBe(true);
+    expect(JSON.stringify(first.cleartext)).toContain("media.example");
+    expect(passwordSent(fake)).toBe(false);
+    expect(secretReachedHttp(fake)).toEqual([]);
+    expect(holder.current()).toBeNull();
+    expect(fake.attempted[0]).toBe("https:");
+    expect(fake.attempted).toContain("http:");
+  });
+
+  it("with the user's yes the sign-in goes through, and it is the http address that was confirmed", async () => {
+    const { holder, service } = make();
+    const first = await service.signIn(input("media.example:8096"));
+    if (first.ok || first.cleartext === undefined)
+      throw new Error("no yes asked");
+    const second = await service.signIn({
+      ...input("media.example:8096"),
+      cleartextConfirmation: first.cleartext,
+    });
+    expect(second).toEqual({ ok: true });
+    expect(holder.current()).not.toBeNull();
+  });
+
+  it("typed as https it does not fall back at all, and nothing but https is attempted", async () => {
+    const { fake, service } = make();
+    const secure = await service.signIn(input("https://media.example:8096"));
+    expect(secure.ok).toBe(false);
+    expect(fake.attempted.every((a) => a === "https:")).toBe(true);
+    expect(passwordSent(fake)).toBe(false);
+  });
+
+  it("typed as http it asks the same yes, and before it only the probe reaches http", async () => {
+    const { fake, holder, service } = make();
+    const plain = await service.signIn(input("http://media.example:8096"));
+    expect(plain.ok).toBe(false);
+    if (plain.ok || plain.cleartext === undefined)
+      throw new Error("no yes asked");
+    expect(JSON.stringify(plain.cleartext)).toContain("media.example");
+    expect(passwordSent(fake)).toBe(false);
+    expect(secretReachedHttp(fake)).toEqual([]);
+    expect(holder.current()).toBeNull();
+  });
+});

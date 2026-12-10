@@ -10,6 +10,13 @@ import {
   type FamilyView,
   SETTINGS_LABELS,
   groupsFor,
+  helpOf,
+  FADE_OPACITIES,
+  edgeFadesFor,
+  rowsHeightFor,
+  windowOffsetFor,
+  scrollTargetFor,
+  spokenHelp,
   openSheet,
   pressSheet,
   rowsOf,
@@ -225,5 +232,125 @@ describe("the Family Mode rows", () => {
     expect(isInert("signOut", view({ offAir: true }))).toBe(true);
     expect(isInert("signOut", view({ offAir: false }))).toBe(false);
     expect(LOCKED_NOTE).toBe("Turn off Family Mode first");
+  });
+
+  it("help well: Fire's words for Family Mode's rows, silent until the lock is read, the locked note on a locked row", () => {
+    expect(helpOf("familyMode", view())?.text).toBe(
+      "Keeps this TV to the channels of its cap. Turning it off needs your PIN.",
+    );
+    expect(helpOf("familyMode", view({ enabled: true }))?.text).toBe(
+      "Only the channels of its cap play. Everything above stays hidden until the PIN turns Family Mode off.",
+    );
+    // The cap's line leads with the channels of the cap now chosen.
+    expect(helpOf("familyCap", view({ cap: "family" }))?.text).toBe(
+      "Channels 1 to 66: Tots and Kids. Changing the cap while Family Mode is on needs your PIN.",
+    );
+    expect(helpOf("changePin", view())?.text).toBe(
+      "Change the PIN that guards Family Mode. You need the old one.",
+    );
+    expect(helpOf("familyMode", view({ known: false }))).toBeNull();
+    expect(helpOf("familyCap", view({ known: false }))).toBeNull();
+    expect(helpOf("familyMode", undefined)).toBeNull();
+    expect(helpOf("appearance", view())).toBeNull();
+    expect(helpOf("signOut", view())).toBeNull();
+    expect(helpOf("signOut", view({ enabled: true }))).toEqual({
+      text: LOCKED_NOTE,
+      locked: true,
+    });
+  });
+
+  it("spoken help: label, value, explainer; a locked row says its note and no explainer", () => {
+    expect(spokenHelp("familyMode", view())).toBe(
+      "Family Mode, Off. Keeps this TV to the channels of its cap. Turning it off needs your PIN.",
+    );
+    expect(spokenHelp("familyCap", view())).toMatch(
+      /^Channels up to, Tots\. Channels 1 to 33\. /,
+    );
+    expect(spokenHelp("changePin", view())).toMatch(
+      /^Change PIN, Change the PIN/,
+    );
+    expect(spokenHelp("signOut", view({ enabled: true }))).toBe(
+      "Sign out, Turn off Family Mode first",
+    );
+    expect(spokenHelp("appearance", view())).toBeNull();
+  });
+
+  it("scroll target: nothing while the row is whole in view; up to its top, down to its bottom, a tall row at its top; never on bad numbers", () => {
+    expect(scrollTargetFor(0, 500, 100, 60)).toBeNull();
+    expect(scrollTargetFor(100, 500, 100, 60)).toBeNull();
+    expect(scrollTargetFor(100, 500, 540, 60)).toBeNull();
+    expect(scrollTargetFor(300, 500, 100, 60)).toBe(100);
+    expect(scrollTargetFor(0, 500, 480, 60)).toBe(40);
+    expect(scrollTargetFor(0, 100, 480, 300)).toBe(480);
+    expect(scrollTargetFor(0, 500, -20, 60)).toBe(0);
+    expect(scrollTargetFor(Number.NaN, 500, 100, 60)).toBeNull();
+    expect(scrollTargetFor(0, 0, 100, 60)).toBeNull();
+  });
+
+  it("rows height: what the title and a foot of any height leave; unmeasured or bad numbers flex; never negative", () => {
+    expect(rowsHeightFor(1000, 100, 160)).toBe(740);
+    expect(rowsHeightFor(1000, 100, 320)).toBe(580);
+    expect(rowsHeightFor(100, 100, 160)).toBe(0);
+    expect(rowsHeightFor(null, 100, 160)).toBeNull();
+    expect(rowsHeightFor(1000, null, 160)).toBeNull();
+    expect(rowsHeightFor(1000, 100, null)).toBeNull();
+    expect(rowsHeightFor(Number.NaN, 100, 160)).toBeNull();
+  });
+
+  it("window offset, with the stick's measured numbers (inner 486, title 26, foot 74 / 94 / 114 gives windows of 386 / 366 / 346; content 511 or 553)", () => {
+    // Rows inside the window: the offset stays at 0 (the trace showed 3, 68, 167 from the platform).
+    expect(windowOffsetFor(0, 386, 511, 200, 82)).toBe(0);
+    expect(windowOffsetFor(0, 346, 553, 200, 82)).toBe(0);
+    // Sign out, the Account group's first row with its flag (top 400, to 482): a 346 window must reach 136, a 366 one 116, a 386 one 96.
+    expect(windowOffsetFor(0, 346, 553, 400, 82)).toBe(136);
+    expect(windowOffsetFor(0, 366, 553, 400, 82)).toBe(116);
+    expect(windowOffsetFor(0, 386, 511, 400, 82)).toBe(96);
+    // Back up to Family Mode (top 200 to 282) from there: only as far as needed.
+    expect(windowOffsetFor(136, 346, 553, 200, 82)).toBe(136);
+    expect(windowOffsetFor(136, 346, 553, 100, 82)).toBe(100);
+    // The well grows at the focus (window 386 to 346) with the row at the bottom edge: the offset follows, so the row is not under the foot.
+    expect(windowOffsetFor(96, 346, 511, 400, 82)).toBe(136);
+    // A stale offset past the end, or a window larger than the content, is brought back; bad numbers give 0.
+    expect(windowOffsetFor(300, 386, 511, 100, 82)).toBe(100);
+    expect(windowOffsetFor(50, 600, 511, 100, 82)).toBe(0);
+    expect(windowOffsetFor(Number.NaN, 386, 511, 100, 82)).toBe(0);
+  });
+
+  it("edge fades, with the stick's numbers: only the bottom at the start, only the top at the end, both between, none when the content fits", () => {
+    for (const [view, content] of [
+      [346, 553],
+      [366, 553],
+      [386, 511],
+    ]) {
+      const end = content - view;
+      expect(edgeFadesFor(0, view, content)).toEqual({
+        top: false,
+        bottom: true,
+      });
+      expect(edgeFadesFor(end, view, content)).toEqual({
+        top: true,
+        bottom: false,
+      });
+    }
+    expect(edgeFadesFor(125, 346, 553)).toEqual({ top: true, bottom: true });
+    expect(edgeFadesFor(100, 386, 511)).toEqual({ top: true, bottom: true });
+    // The platform's stale 167 past a 125 end: still only the top.
+    expect(edgeFadesFor(167, 386, 511)).toEqual({ top: true, bottom: false });
+    // Content shorter than (or the same as) the window; a pixel of rounding; bad numbers.
+    expect(edgeFadesFor(0, 600, 511)).toEqual({ top: false, bottom: false });
+    expect(edgeFadesFor(0, 511, 511)).toEqual({ top: false, bottom: false });
+    expect(edgeFadesFor(0, 386, 386.6)).toEqual({ top: false, bottom: false });
+    expect(edgeFadesFor(Number.NaN, 386, 511)).toEqual({
+      top: false,
+      bottom: false,
+    });
+  });
+
+  it("the fade steps get fainter inward, all between 0 and 1", () => {
+    for (let i = 1; i < FADE_OPACITIES.length; i++) {
+      expect(FADE_OPACITIES[i]).toBeLessThan(FADE_OPACITIES[i - 1]);
+    }
+    expect(Math.min(...FADE_OPACITIES)).toBeGreaterThan(0);
+    expect(Math.max(...FADE_OPACITIES)).toBeLessThan(1);
   });
 });

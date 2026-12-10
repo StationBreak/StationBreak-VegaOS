@@ -49,41 +49,68 @@ function propertyOf(value: unknown, key: string): unknown {
   return (value as Readonly<Record<string, unknown>>)[key];
 }
 
+/** What a thrown value says about its cause: nothing (no code anywhere), a code, or a nested list whose codes disagree or are missing. */
+type CodeSearch =
+  | { readonly kind: "none" }
+  | { readonly kind: "mixed" }
+  | { readonly kind: "code"; readonly code: string };
+
 /**
- * The code a thrown value carries: on itself, on its `cause`, or on an error nested in that cause's `errors` list (a
- * connection refused for several addresses arrives as an `AggregateError`). Nothing but a string `code` is read.
+ * The code a thrown value carries: on itself, on its `cause` or that cause's `cause`, or on the errors of an `errors` list (own or the cause's; a
+ * connection refused for several addresses arrives as an `AggregateError`). Nothing but a string `code` is read. A list whose codes differ, or
+ * some of whose errors carry none, is "mixed", so a mix of "refused" and "timed out" can't read as a plain refusal. "none" means the value has
+ * no code, no `errors` and no `cause` at all (the stick's one generic failure: a TypeError with none); any other shape is "mixed" (final).
  */
-function codeOf(error: unknown): string | null {
-  const direct = stringProperty(error, "code");
-  if (direct !== null) return direct;
+function codeOf(error: unknown): CodeSearch {
   const cause = propertyOf(error, "cause");
-  const ofCause = stringProperty(cause, "code");
-  if (ofCause !== null) return ofCause;
-  const nested = propertyOf(cause, "errors");
-  if (!Array.isArray(nested)) return null;
-  // Several addresses failed: the code stands only if every one of them failed the same way, so that a mix of
-  // "refused" and "timed out" can't read as a plain refusal and allow the http fallback.
-  const list: readonly unknown[] = nested;
-  let common: string | null = null;
-  for (const item of list) {
-    const ofItem = stringProperty(item, "code");
-    if (ofItem === null || (common !== null && ofItem !== common)) return null;
-    common = ofItem;
+  const deeper = propertyOf(cause, "cause");
+  for (const node of [error, cause, deeper]) {
+    const code = stringProperty(node, "code");
+    if (code !== null) return { kind: "code", code };
   }
-  return common;
+  let common: string | null = null;
+  let listed = false;
+  for (const holder of [error, cause]) {
+    const nested = propertyOf(holder, "errors");
+    if (nested === undefined || nested === null) continue;
+    listed = true;
+    if (!Array.isArray(nested)) return { kind: "mixed" };
+    for (const item of nested as readonly unknown[]) {
+      const ofItem = stringProperty(item, "code");
+      if (ofItem === null || (common !== null && ofItem !== common)) {
+        return { kind: "mixed" };
+      }
+      common = ofItem;
+    }
+  }
+  if (common !== null) return { kind: "code", code: common };
+  // An empty list or any cause at all (an Error, a string, a nested chain): something was reported, so it is not the bare generic failure.
+  const hasCause = cause !== undefined && cause !== null;
+  return listed || hasCause ? { kind: "mixed" } : { kind: "none" };
 }
 
 /**
- * The failure kind of a thrown value. A React Native style fetch rejects with a `TypeError` that carries no code at
- * all, so those all become "other": nothing about them can be named safely.
+ * The failure kind of a thrown value. A React Native style fetch rejects with a `TypeError` that carries no code at all: that is "unnamed"
+ * (nothing about it can be named, and only a bare address's http fallback acts on it). A code this port does not recognise, and mixed codes,
+ * are "other": final.
  */
 function whyOf(error: unknown): TransportFailure {
+  // A throwing accessor or proxy on the thrown value must not escape the catch (the contract is a RawResponse): fail closed, no fallback.
+  try {
+    return classify(error);
+  } catch {
+    return "other";
+  }
+}
+
+function classify(error: unknown): TransportFailure {
   if (stringProperty(error, "name") === "AbortError") return "timeout";
-  const code = codeOf(error);
-  if (code === null) return "other";
-  const named = CODE_FAILURES.get(code);
+  const found = codeOf(error);
+  if (found.kind === "none") return "unnamed";
+  if (found.kind === "mixed") return "other";
+  const named = CODE_FAILURES.get(found.code);
   if (named !== undefined) return named;
-  return code.startsWith("ERR_SSL_") ? "tls-handshake" : "other";
+  return found.code.startsWith("ERR_SSL_") ? "tls-handshake" : "other";
 }
 
 function joinChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
@@ -329,7 +356,9 @@ export interface FetchTransportOptions {
  * that host. Jellyfin itself uses no cookies, but a reverse proxy in front of it may (a proxy session cookie is a
  * credential), so cookie-based proxy auth is not isolated here; no credential of this app may ever live in a cookie. No
  * `cache` option is passed: see the note at the call. Fetch errors on such a platform carry no code, so every failure
- * reads as "other" and `discover` never falls back to http; do not "fix" that by reading an error message.
+ * reads as "unnamed", and a bare address then falls back to http (`allowsHttpFallback`, #270: the reference's rule, widened for exactly that
+ * one failure, with its cost written in docs/known-limitations.md). A failure that DOES carry a code stays named, or "other" and final:
+ * never widen it, and never read an error message to tell causes apart.
  */
 export function createFetchTransport(
   fetchImpl: typeof fetch = globalThis.fetch,
@@ -355,6 +384,8 @@ export function createFetchTransport(
         controller.abort();
       };
       request.signal?.addEventListener("abort", onCallerAbort);
+      // Once the server has answered, a throw is not "the connection could not be made" whatever it carries (see the catch).
+      let answered = false;
       try {
         const response = await fetchImpl(request.url, {
           method: request.method,
@@ -380,13 +411,21 @@ export function createFetchTransport(
           // seen for a `max-age` 200 or a 301 (docs/spikes/vega-device-checks.md); a stick run is still owed.
           signal: controller.signal,
         });
+        answered = true;
         return await interpret(
           response,
           request,
           options.allowBytesWithoutContentLength === true,
         );
       } catch (error) {
-        return { kind: "failure", why: whyOf(error) };
+        // A body that fails after the server answered (a cut stream, a read error) must not read as "unnamed" or as refused / unreachable /
+        // not-tls, or a bare address would try http although the https server answered. An abort stays a timeout.
+        const why = whyOf(error);
+        return {
+          kind: "failure",
+          // Whatever it carries, a throw after the answer is never a "could not connect" kind that lets a bare address try http.
+          why: answered ? (why === "timeout" ? "timeout" : "other") : why,
+        };
       } finally {
         clearTimeout(timer);
         request.signal?.removeEventListener("abort", onCallerAbort);

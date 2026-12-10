@@ -14,6 +14,9 @@ import {
   withPreferences,
 } from "../layout/testing";
 
+jest.mock("../debugTrace", () => ({ traceFields: jest.fn() }));
+import { traceFields } from "../debugTrace";
+
 let back: () => boolean = () => false;
 const remove = jest.fn();
 beforeEach(() => {
@@ -583,5 +586,172 @@ describe("SettingsSheet: Family Mode", () => {
       down(1);
     }
     expect(onFamily).not.toHaveBeenCalled();
+  });
+
+  it("help well: says the focused Family Mode row's explainer and follows the focus; empty on a row with none", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    expect(text(tree)).not.toContain("Keeps this TV");
+    down(3);
+    expect(text(tree)).toContain("Keeps this TV to the channels of its cap.");
+    down(1);
+    expect(text(tree)).toContain("Channels 1 to 33. Changing the cap");
+    const spoken = tree.root.findAll(
+      (n) =>
+        (n.type as unknown) === "Text" && n.props["aria-live"] === "polite",
+    );
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0].props["aria-label"]).toMatch(/^Channels up to, Tots\./);
+  });
+
+  it("help well: a locked row shows the locked note in the well as well as under the row", () => {
+    const { tree } = mount({
+      family: fam({ enabled: true }),
+      onFamily: jest.fn(),
+    });
+    down(5);
+    const t = text(tree).split("|");
+    expect(
+      t.filter((x) => x === "Turn off Family Mode first").length,
+    ).toBeGreaterThan(2);
+  });
+
+  it("the rows are a clipped window the sheet moves itself: the help well and the hints are outside it, so they are always on screen", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const inside = (id: string, label: string) =>
+      tree.root
+        .find((n) => n.props.testID === id)
+        .findAll(
+          (n) =>
+            (n.type as unknown) === "Text" && n.children.join("") === label,
+        ).length;
+    expect(inside("settings-rows", "Sign out")).toBe(1);
+    expect(inside("settings-rows", "Back Close")).toBe(0);
+    expect(
+      flatStyle(
+        tree.root.find((n) => n.props.testID === "settings-rows").props.style,
+      ),
+    ).toMatchObject({ overflow: "hidden" });
+    down(3);
+    expect(
+      inside(
+        "settings-rows",
+        "Keeps this TV to the channels of its cap. Turning it off needs your PIN.",
+      ),
+    ).toBe(0);
+    expect(text(tree)).toContain("Keeps this TV");
+  });
+
+  it("the rows get the height the title and the foot leave, so a well that grows past two lines never overlaps them", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const byId = (id: string) =>
+      tree.root.find((n) => n.props.testID === id && n.props.onLayout);
+    const lay = (id: string, height: number) =>
+      act(() => {
+        byId(id).props.onLayout({ nativeEvent: { layout: { height } } });
+      });
+    const rowsStyle = () =>
+      flatStyle(
+        tree.root.find((n) => n.props.testID === "settings-rows").props.style,
+      );
+    lay("settings-inner", 1000);
+    lay("settings-title", 100);
+    lay("settings-foot", 160);
+    expect(rowsStyle()).toMatchObject({ height: 740 });
+    // The well grows to four lines: the rows give up the room.
+    lay("settings-foot", 300);
+    expect(rowsStyle()).toMatchObject({ height: 600 });
+  });
+
+  it("traces the measured heights at each focus (debug builds print it; the fields are whole numbers or -1)", () => {
+    (traceFields as jest.Mock).mockClear();
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const lay = (id: string, height: number) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === id && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: { height } } });
+      });
+    lay("settings-inner", 972);
+    lay("settings-title", 53);
+    lay("settings-foot", 190);
+    down(3);
+    const last = (traceFields as jest.Mock).mock.calls.at(-1);
+    expect(last?.[0]).toBe("settings:lay");
+    expect(last?.[1]).toMatchObject({
+      row: 3,
+      inner: 972,
+      title: 53,
+      foot: 190,
+      rows: 729,
+    });
+    for (const v of Object.values(last?.[1] as Record<string, number>)) {
+      expect(Number.isInteger(v)).toBe(true);
+    }
+  });
+
+  it("the sheet moves its own content to keep the focused row in the window, whatever the platform does", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const lay = (id: string, height: number) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === id && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: { height } } });
+      });
+    const place = (testID: string, y: number, height: number) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === testID && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: { y, height } } });
+      });
+    lay("settings-inner", 486);
+    lay("settings-title", 26);
+    lay("settings-foot", 114);
+    lay("settings-content", 553);
+    // The Account group is the content's last 82 px: its flag, then Sign out.
+    place("settings-group-Account", 400, 82);
+    place("settings-row-signOut", 41, 41);
+    const moved = () =>
+      flatStyle(
+        tree.root.find((n) => n.props.testID === "settings-content").props
+          .style,
+      ).transform;
+    expect(moved()).toEqual([{ translateY: -0 }]);
+    // Down to Sign out: the window (486 - 26 - 114 = 346) moves so the group's flag and the row are inside it: 482 - 346 = 136.
+    down(8);
+    expect(moved()).toEqual([{ translateY: -136 }]);
+    // The well grows to four lines (foot 114 to 134): the window shrinks and the offset follows, the row never under the foot.
+    lay("settings-foot", 134);
+    expect(moved()).toEqual([{ translateY: -156 }]);
+  });
+
+  it("the edge fades show only on the edges with more beyond them, and are decorative", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const lay = (id: string, props: object) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === id && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: props } });
+      });
+    const fade = (edge: string) =>
+      tree.root.findAll((n) => n.props.testID === `settings-fade-${edge}`);
+    // Not measured yet: nothing to fade.
+    expect(fade("top")).toHaveLength(0);
+    expect(fade("bottom")).toHaveLength(0);
+    lay("settings-inner", { height: 486 });
+    lay("settings-title", { height: 26 });
+    lay("settings-foot", { height: 94 });
+    lay("settings-content", { height: 553 });
+    // Window 366, content 553, offset 0: more below only.
+    expect(fade("top")).toHaveLength(0);
+    expect(fade("bottom").length).toBeGreaterThan(0);
+    expect(fade("bottom")[0].props.pointerEvents).toBe("none");
+    expect(fade("bottom")[0].props["aria-hidden"]).toBe(true);
+    expect(fade("bottom")[0].props.importantForAccessibility).toBe(
+      "no-hide-descendants",
+    );
+    // A short content: none.
+    lay("settings-content", { height: 300 });
+    expect(fade("bottom")).toHaveLength(0);
+    expect(fade("top")).toHaveLength(0);
   });
 });

@@ -73,6 +73,10 @@ const mockLock = {
     for (const l of mockLock.listeners) l(next);
   },
 };
+// The idle fallback listens to the remote and the app state; its own test covers it (kids/useKidsIdleFallback.test.tsx).
+jest.mock("./kids/useKidsIdleFallback", () => ({
+  useKidsIdleFallback: jest.fn(),
+}));
 jest.mock("./kids/kidsLockPlatform", () => ({
   createKidsLock: () => ({
     status: () => mockLock.status,

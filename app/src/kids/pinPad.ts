@@ -286,6 +286,12 @@ function retried(entry: PinEntry, notice: PinNotice): PinEntry {
  */
 export function answered(entry: PinEntry, answer: PadAnswer): PinEntry | null {
   if (!entry.busy) return entry;
+  // Turning on alone failed again (whatever the word): still the turn-on step, with its own notice, never "could not check the PIN".
+  if (entry.stage === "turnOn") {
+    return answer.kind === "ok"
+      ? null
+      : { ...entry, busy: false, notice: { kind: "savedNotOn" } };
+  }
   // Only a first PIN has a "saved but not on" step; for any other job the same answer is a plain failure (never a success).
   if (answer.kind === "savedNotOn" && entry.purpose !== "set") {
     return retried(entry, { kind: "failed" });
@@ -367,4 +373,48 @@ export function noticeText(notice: PinNotice): string {
       return never;
     }
   }
+}
+
+/** The key under the D-pad as it is read out: a digit, or Delete. */
+export const keyName = (key: PadKey): string =>
+  key === "delete" ? "Delete" : key;
+
+/**
+ * What a screen reader hears for the whole pad (the Fire's `GuideKidsPin`: one polite live region on the sheet's root), in this order:
+ * the last answer's notice (it has no digits), then what the pad is for (the visible title, only while no digit is typed and no notice is up; the
+ * Fire's description has no title, so this is a Vega improvement), what is asked for (the cap line, then the prompt) only while no digit is typed, the key under
+ * the D-pad, and how many digits are typed. NEVER which digits: the dots and the prompt are hidden from the reader, and the key is left out
+ * (`withKey` false) right after a digit was typed, because with the D-pad OK leaves the focus on the key it just typed and saying that key
+ * would read the PIN out into the room. (The Fire's description does say the key then; this is the safer reading, a reversible default.)
+ * After a first PIN was saved but did not turn on, it is only the notice (which already says to press OK to try again) and the prompt: no key, no count.
+ */
+export function spokenOf(
+  entry: PinEntry,
+  capLine: string | null,
+  withKey = true,
+): string {
+  const notice = entry.notice === null ? null : noticeText(entry.notice);
+  const parts =
+    entry.stage === "turnOn"
+      ? [notice, PIN_PROMPTS.turnOn]
+      : [
+          notice,
+          // What the pad is for, said first: only while no digit is typed and no answer is up (the same moment the prompt is said).
+          entry.digits.length === 0 && notice === null
+            ? PIN_TITLES[entry.purpose]
+            : null,
+          entry.digits.length === 0
+            ? [capLine, PIN_PROMPTS[entry.stage]]
+                .filter((p) => p !== null)
+                .join(" ")
+            : null,
+          withKey ? keyName(entry.focus) : null,
+          `${entry.digits.length} of ${PIN_LENGTH} digits`,
+        ];
+  // Joined with a full stop, unless a part already ends in one.
+  return parts
+    .filter((p): p is string => p !== null && p !== "")
+    .reduce((said, part) =>
+      said.endsWith(".") ? `${said} ${part}` : `${said}. ${part}`,
+    );
 }
