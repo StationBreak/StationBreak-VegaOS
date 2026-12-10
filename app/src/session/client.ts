@@ -8,7 +8,8 @@ import {
 
 // The wiring of the Jellyfin client for this app: the transport, who the app says it is, and the device id.
 
-export const APP_VERSION = "0.0.1";
+// The one app version the Jellyfin client reports. It must equal the manifest's `version` and `package.json`'s (versions.test.ts pins it).
+export const APP_VERSION = "0.1.0";
 
 export const CLIENT_IDENTITY = clientIdentity(
   "StationBreak",
