@@ -26,7 +26,7 @@ const REVIEWED: Record<string, string> = {
     "a fixed word: which of three fixed app-state sources (change, focus, rn) could not be listened to",
   '"idle:recheck", source':
     "a fixed word: which of three fixed app-state sources (change, focus, rn) brought the app back",
-  '"settings:lay", { row: rows.indexOf(row), inner: n(measured.inner), title: n(measured.title), foot: n(measured.foot), rows: n(rowsHeight), off: n(scrolled.current.offset), view: n(scrolled.current.view), ch: n(scrolled.current.content), gy: n(g?.y), ry: n(r?.y), rh: n(r?.h)}':
+  '"settings:lay", { row: rows.indexOf(row), inner: n(measured.inner), title: n(measured.title), foot: n(measured.foot), rows: n(rowsHeight), off: n(offset), view: n(rowsHeight), ch: n(contentHeight), gy: n(g?.y), ry: n(r?.y), rh: n(r?.h)}':
     "fixed field names; every value is a whole number of layout pixels the sheet measured (-1 when not measured) or the focused row's index",
   '"play:create"': "a fixed word",
   '"play:reuse"': "a fixed word",

@@ -12,6 +12,7 @@ import {
   groupsFor,
   helpOf,
   rowsHeightFor,
+  windowOffsetFor,
   scrollTargetFor,
   spokenHelp,
   openSheet,
@@ -292,5 +293,24 @@ describe("the Family Mode rows", () => {
     expect(rowsHeightFor(1000, null, 160)).toBeNull();
     expect(rowsHeightFor(1000, 100, null)).toBeNull();
     expect(rowsHeightFor(Number.NaN, 100, 160)).toBeNull();
+  });
+
+  it("window offset, with the stick's measured numbers (inner 486, title 26, foot 74 / 94 / 114 gives windows of 386 / 366 / 346; content 511 or 553)", () => {
+    // Rows inside the window: the offset stays at 0 (the trace showed 3, 68, 167 from the platform).
+    expect(windowOffsetFor(0, 386, 511, 200, 82)).toBe(0);
+    expect(windowOffsetFor(0, 346, 553, 200, 82)).toBe(0);
+    // Sign out, the Account group's first row with its flag (top 400, to 482): a 346 window must reach 136, a 366 one 116, a 386 one 96.
+    expect(windowOffsetFor(0, 346, 553, 400, 82)).toBe(136);
+    expect(windowOffsetFor(0, 366, 553, 400, 82)).toBe(116);
+    expect(windowOffsetFor(0, 386, 511, 400, 82)).toBe(96);
+    // Back up to Family Mode (top 200 to 282) from there: only as far as needed.
+    expect(windowOffsetFor(136, 346, 553, 200, 82)).toBe(136);
+    expect(windowOffsetFor(136, 346, 553, 100, 82)).toBe(100);
+    // The well grows at the focus (window 386 to 346) with the row at the bottom edge: the offset follows, so the row is not under the foot.
+    expect(windowOffsetFor(96, 346, 511, 400, 82)).toBe(136);
+    // A stale offset past the end, or a window larger than the content, is brought back; bad numbers give 0.
+    expect(windowOffsetFor(300, 386, 511, 100, 82)).toBe(100);
+    expect(windowOffsetFor(50, 600, 511, 100, 82)).toBe(0);
+    expect(windowOffsetFor(Number.NaN, 386, 511, 100, 82)).toBe(0);
   });
 });

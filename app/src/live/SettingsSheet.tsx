@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -39,7 +38,7 @@ import {
   pressSheet,
   rowsHeightFor,
   rowsOf,
-  scrollTargetFor,
+  windowOffsetFor,
   spokenHelp,
   type FamilyIntent,
   type FamilyView,
@@ -117,9 +116,11 @@ export function SettingsSheet({
     measured.title,
     measured.foot,
   );
-  const scroller = useRef<ScrollView>(null);
-  const scrolled = useRef({ offset: 0, view: 0, content: 0 });
-  // Each group's and row's place in the scrolled content, from layout: where the focused row is when the scroll follows it.
+  // The rows are a clipped window over a content View the sheet moves itself (`offset`, from its own state): the platform never scrolls them, so
+  // what it does with D-pad keys cannot move the focused row out of the window. `contentHeight` is the content's laid-out height.
+  const [offset, setOffset] = useState(0);
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
+  // Each group's and row's place in the content, from layout: where the focused row is when the window follows it.
   const places = useRef(new Map<string, { y: number; h: number }>());
   const state = useRef<SheetState>(openSheet(rows));
   const [row, setRow] = useState(state.current.row);
@@ -205,26 +206,31 @@ export function SettingsSheet({
     setRow(to);
   }, [rows]);
 
-  // The rows scroll between the title and the well: the focused row, with its group's flag when it is the group's first, is kept in view.
+  // The window follows the focus: the focused row, with its group's flag when it is the group's first, is kept inside it. Runs again when the window
+  // or the content changes size (a well that grows shortens the window), so the row is never left under the foot.
   useEffect(() => {
     const group = groups.find((g) => g.rows.includes(row));
-    if (group === undefined) return;
+    if (group === undefined || rowsHeight === null || contentHeight === null) {
+      return;
+    }
     const g = places.current.get(`g:${group.flag}`);
     const r = places.current.get(`r:${row}`);
     if (g === undefined || r === undefined) return;
     // A row's place is within its group's. The group's first row takes the flag above it too.
     const first = group.rows[0] === row;
-    const to = scrollTargetFor(
-      scrolled.current.offset,
-      scrolled.current.view,
-      first ? g.y : g.y + r.y,
-      first ? r.y + r.h : r.h,
+    setOffset((now) =>
+      windowOffsetFor(
+        now,
+        rowsHeight,
+        contentHeight,
+        first ? g.y : g.y + r.y,
+        first ? r.y + r.h : r.h,
+      ),
     );
-    if (to !== null) scroller.current?.scrollTo({ y: to, animated: false });
-  }, [row, groups]);
+  }, [row, groups, rowsHeight, contentHeight]);
 
   // Debug builds only (a release build prints nothing): where everything is at each focus, so a stick run can show why a row is not on screen.
-  // inner, title, foot and rows are the measured heights (-1 unmeasured), off and view the scroll and its window, ch the content height, gy and ry
+  // inner, title, foot and rows are the measured heights (-1 unmeasured), off and view the window's offset and height, ch the content height, gy and ry
   // the focused group's and row's place in the content, rh its height.
   useEffect(() => {
     const group = groups.find((g) => g.rows.includes(row));
@@ -238,14 +244,14 @@ export function SettingsSheet({
       title: n(measured.title),
       foot: n(measured.foot),
       rows: n(rowsHeight),
-      off: n(scrolled.current.offset),
-      view: n(scrolled.current.view),
-      ch: n(scrolled.current.content),
+      off: n(offset),
+      view: n(rowsHeight),
+      ch: n(contentHeight),
       gy: n(g?.y),
       ry: n(r?.y),
       rh: n(r?.h),
     });
-  }, [row, rows, groups, measured, rowsHeight]);
+  }, [row, rows, groups, measured, rowsHeight, offset, contentHeight]);
 
   const pressRef = useRef(press);
   pressRef.current = press;
@@ -283,68 +289,65 @@ export function SettingsSheet({
         >
           Settings
         </Text>
-        <ScrollView
-          ref={scroller}
+        <View
           testID="settings-rows"
           style={[
             styles.rows,
             rowsHeight !== null && { height: rowsHeight, flex: 0 },
           ]}
-          onLayout={(e) => {
-            scrolled.current.view = e.nativeEvent.layout.height;
-          }}
-          onScroll={(e) => {
-            scrolled.current.offset = e.nativeEvent.contentOffset.y;
-          }}
-          onContentSizeChange={(_w, h) => {
-            scrolled.current.content = h;
-          }}
-          scrollEventThrottle={16}
         >
-          {groups.map((group) => (
-            <View
-              key={group.flag}
-              onLayout={(e) =>
-                places.current.set(`g:${group.flag}`, {
-                  y: e.nativeEvent.layout.y,
-                  h: e.nativeEvent.layout.height,
-                })
-              }
-            >
-              <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
-              {group.rows.map((r) => (
-                <View
-                  key={r}
-                  onLayout={(e) =>
-                    places.current.set(`r:${r}`, {
-                      y: e.nativeEvent.layout.y,
-                      h: e.nativeEvent.layout.height,
-                    })
-                  }
-                >
-                  <View style={[styles.row, row === r && styles.focused]}>
-                    <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
-                    {SETTINGS_KINDS[r] === "link" && (
-                      <Text style={styles.chevron}>›</Text>
-                    )}
-                    {r === "familyMode" && family !== undefined && (
-                      <Text style={styles.value}>{familyValue(family)}</Text>
-                    )}
-                    {r === "familyCap" && family !== undefined && (
-                      <CapWords family={family} styles={styles} />
-                    )}
-                    {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
-                      <Text style={styles.value}>{choiceValues[r]}</Text>
+          <View
+            testID="settings-content"
+            style={[styles.content, { transform: [{ translateY: -offset }] }]}
+            onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}
+          >
+            {groups.map((group) => (
+              <View
+                key={group.flag}
+                testID={`settings-group-${group.flag}`}
+                onLayout={(e) =>
+                  places.current.set(`g:${group.flag}`, {
+                    y: e.nativeEvent.layout.y,
+                    h: e.nativeEvent.layout.height,
+                  })
+                }
+              >
+                <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
+                {group.rows.map((r) => (
+                  <View
+                    key={r}
+                    testID={`settings-row-${r}`}
+                    onLayout={(e) =>
+                      places.current.set(`r:${r}`, {
+                        y: e.nativeEvent.layout.y,
+                        h: e.nativeEvent.layout.height,
+                      })
+                    }
+                  >
+                    <View style={[styles.row, row === r && styles.focused]}>
+                      <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
+                      {SETTINGS_KINDS[r] === "link" && (
+                        <Text style={styles.chevron}>›</Text>
+                      )}
+                      {r === "familyMode" && family !== undefined && (
+                        <Text style={styles.value}>{familyValue(family)}</Text>
+                      )}
+                      {r === "familyCap" && family !== undefined && (
+                        <CapWords family={family} styles={styles} />
+                      )}
+                      {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
+                        <Text style={styles.value}>{choiceValues[r]}</Text>
+                      )}
+                    </View>
+                    {isInert(r, family) && (
+                      <Text style={styles.note}>{LOCKED_NOTE}</Text>
                     )}
                   </View>
-                  {isInert(r, family) && (
-                    <Text style={styles.note}>{LOCKED_NOTE}</Text>
-                  )}
-                </View>
-              ))}
-            </View>
-          ))}
-        </ScrollView>
+                ))}
+              </View>
+            ))}
+          </View>
+        </View>
         <View
           testID="settings-foot"
           style={styles.bottom}
@@ -488,6 +491,8 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
     inner: { flex: 1 },
     rows: { flex: 1, overflow: "hidden" },
+    // The content takes its own height (not the window's) and is moved by `translateY`.
+    content: { position: "absolute", left: 0, right: 0, top: 0 },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
     bottom: { flexShrink: 0 },
     well: { minHeight: s(80), paddingHorizontal: s(20) },
