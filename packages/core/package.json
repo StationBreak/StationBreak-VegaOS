@@ -1,6 +1,7 @@
 {
   "name": "@stationbreak/core",
   "version": "0.0.0",
+  "license": "GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
