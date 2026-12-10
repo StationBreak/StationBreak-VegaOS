@@ -1,5 +1,5 @@
 import React from "react";
-import { BackHandler, ScrollView } from "react-native";
+import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
 import type { FamilyView } from "./settingsSheet";
