@@ -9,7 +9,7 @@ import {
 } from "./transportMath";
 
 // Pause, back and skip ahead on a live channel (spec 20, ADR-0021), for the live screen: one transport per program block
-// played. The same state machine as the Roku port's LiveTransport.bs. Pure: the screen passes the clock (`nowMs`) and
+// played. Pure: the screen passes the clock (`nowMs`) and
 // the player's media position (`playerMs`, null when the player cannot say), and carries out the actions it gets back.
 // The owner's rules: the schedule never moves; pausing or stepping back puts the viewer behind; catching up happens at
 // the item's end, where the next item starts at the schedule's position for it ("catchUp"); Back never goes before the
