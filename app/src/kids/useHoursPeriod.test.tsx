@@ -37,15 +37,29 @@ let clock = 0;
 const removeWatch = jest.fn();
 // Vega's app-state manager: the listener each event name was given.
 const mockListeners: Record<string, (data?: unknown) => void> = {};
-const mockManager = {
+const makeManager = () => ({
   addEventListener: (name: string, cb: (data?: unknown) => void) => {
     mockListeners[name] = cb;
     return { remove: removeWatch };
   },
-};
+});
+const mockManager = makeManager();
+let mockFreshManager = false;
+let mockThrowListen = false;
 jest.mock(
   "@amazon-devices/react-native-kepler",
-  () => ({ useKeplerAppStateManager: () => mockManager }),
+  () => ({
+    useKeplerAppStateManager: () => {
+      if (mockThrowListen) {
+        return {
+          addEventListener: () => {
+            throw new Error("no instance");
+          },
+        };
+      }
+      return mockFreshManager ? makeManager() : mockManager;
+    },
+  }),
   { virtual: true },
 );
 function mount(entitled: boolean, kv: KeyValuePort) {
@@ -73,6 +87,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   clock = local(2027, 1, 2, 21, 59);
   removeWatch.mockClear();
+  mockFreshManager = false;
+  mockThrowListen = false;
   for (const k of Object.keys(mockListeners)) delete mockListeners[k];
 });
 afterEach(() => {
@@ -195,5 +211,40 @@ describe("useEffectiveLock", () => {
     act(() => tree.update(<Probe period="offAir" />));
     expect(seen[2]).not.toBe(seen[0]);
     expect(seen[2]).toMatchObject({ offAir: true });
+  });
+});
+
+describe("the app-state subscription", () => {
+  it("does not loop when the manager is a new object on every render", async () => {
+    mockFreshManager = true;
+    let renders = 0;
+    const Probe = () => {
+      renders++;
+      useHoursPeriod(
+        true,
+        () => memory(null),
+        () => ++clock, // a different time on every read, so a tick that re-ran would render again
+      );
+      return null;
+    };
+    await act(async () => {
+      create(<Probe />);
+    });
+    await flush();
+    // The mount, the schedule read and the first tick: a handful, not a loop.
+    expect(renders).toBeLessThan(6);
+  });
+
+  it("keeps the minute timer when the manager cannot be listened to", async () => {
+    mockThrowListen = true;
+    const kv = memory(SCHEDULE);
+    const m = mount(true, kv);
+    await flush();
+    expect(m.seen()).toBeNull();
+    clock = local(2027, 1, 2, 22, 1);
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(m.seen()).toBe("kids");
   });
 });

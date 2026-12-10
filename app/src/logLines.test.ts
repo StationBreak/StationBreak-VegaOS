@@ -24,6 +24,8 @@ const path = jest.requireActual<{
 const REVIEWED: Record<string, string> = {
   '"idle:nolisten", source':
     "a fixed word: which of two fixed app-state sources (change, focus) could not be listened to",
+  '"hours:nolisten", event':
+    "a fixed word: which of two fixed app-state events (change, focus) could not be listened to",
   '"idle:recheck", source':
     "a fixed word: which of two fixed app-state sources (change, focus) brought the app back",
   '"settings:lay", { row: rows.indexOf(row), inner: n(measured.inner), title: n(measured.title), foot: n(measured.foot), rows: n(rowsHeight), off: n(offset), view: n(rowsHeight), ch: n(contentHeight), gy: n(g?.y), ry: n(r?.y), rh: n(r?.h)}':

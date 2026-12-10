@@ -12,6 +12,7 @@ import {
   type KidsLockState,
   type KidsLockStatus,
 } from "@stationbreak/core";
+import { trace } from "../debugTrace";
 import { loadHours } from "./hoursStore";
 
 const MINUTE_MS = 60_000;
@@ -62,6 +63,13 @@ export function useHoursPeriod(
       );
     };
     tick();
+    return () => clearTimeout(timer);
+    // `now` is the caller's constant.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entitled]);
+  // Its own effect: a new manager object (resubscribe) must never run `tick`, which sets state.
+  useEffect(() => {
+    if (!entitled) return;
     const subs: { remove(): void }[] = [];
     const watch = (event: "change" | "focus") => {
       try {
@@ -72,12 +80,12 @@ export function useHoursPeriod(
         );
       } catch {
         // No component instance to listen on: the minute timer still runs.
+        trace("hours:nolisten", event);
       }
     };
     watch("change");
     watch("focus");
     return () => {
-      clearTimeout(timer);
       for (const s of subs) {
         try {
           s.remove();
