@@ -615,21 +615,26 @@ describe("SettingsSheet: Family Mode", () => {
     ).toBeGreaterThan(2);
   });
 
-  it("the rows scroll between the title and the foot: the help well and the hints are outside the scroll, so they are always on screen", () => {
+  it("the rows are a clipped window the sheet moves itself: the help well and the hints are outside it, so they are always on screen", () => {
     const { tree } = mount({ family: fam(), onFamily: jest.fn() });
-    const scrolls = tree.root.findAll(
-      (n) => (n.type as unknown) === "RCTScrollView" || n.type === ScrollView,
-    );
-    expect(scrolls.length).toBeGreaterThan(0);
-    const inside = (label: string) =>
-      scrolls[0].findAll(
-        (n) => (n.type as unknown) === "Text" && n.children.join("") === label,
-      ).length;
-    expect(inside("Sign out")).toBe(1);
-    expect(inside("Back Close")).toBe(0);
+    const inside = (id: string, label: string) =>
+      tree.root
+        .find((n) => n.props.testID === id)
+        .findAll(
+          (n) =>
+            (n.type as unknown) === "Text" && n.children.join("") === label,
+        ).length;
+    expect(inside("settings-rows", "Sign out")).toBe(1);
+    expect(inside("settings-rows", "Back Close")).toBe(0);
+    expect(
+      flatStyle(
+        tree.root.find((n) => n.props.testID === "settings-rows").props.style,
+      ),
+    ).toMatchObject({ overflow: "hidden" });
     down(3);
     expect(
       inside(
+        "settings-rows",
         "Keeps this TV to the channels of its cap. Turning it off needs your PIN.",
       ),
     ).toBe(0);
@@ -682,5 +687,40 @@ describe("SettingsSheet: Family Mode", () => {
     for (const v of Object.values(last?.[1] as Record<string, number>)) {
       expect(Number.isInteger(v)).toBe(true);
     }
+  });
+
+  it("the sheet moves its own content to keep the focused row in the window, whatever the platform does", () => {
+    const { tree } = mount({ family: fam(), onFamily: jest.fn() });
+    const lay = (id: string, height: number) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === id && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: { height } } });
+      });
+    const place = (testID: string, y: number, height: number) =>
+      act(() => {
+        tree.root
+          .find((n) => n.props.testID === testID && n.props.onLayout)
+          .props.onLayout({ nativeEvent: { layout: { y, height } } });
+      });
+    lay("settings-inner", 486);
+    lay("settings-title", 26);
+    lay("settings-foot", 114);
+    lay("settings-content", 553);
+    // The Account group is the content's last 82 px: its flag, then Sign out.
+    place("settings-group-Account", 400, 82);
+    place("settings-row-signOut", 41, 41);
+    const moved = () =>
+      flatStyle(
+        tree.root.find((n) => n.props.testID === "settings-content").props
+          .style,
+      ).transform;
+    expect(moved()).toEqual([{ translateY: -0 }]);
+    // Down to Sign out: the window (486 - 26 - 114 = 346) moves so the group's flag and the row are inside it: 482 - 346 = 136.
+    down(8);
+    expect(moved()).toEqual([{ translateY: -136 }]);
+    // The well grows to four lines (foot 114 to 134): the window shrinks and the offset follows, the row never under the foot.
+    lay("settings-foot", 134);
+    expect(moved()).toEqual([{ translateY: -156 }]);
   });
 });
