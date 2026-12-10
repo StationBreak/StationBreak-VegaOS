@@ -355,3 +355,22 @@ export function rowsHeightFor(
   if (![inner, title, foot].every(Number.isFinite)) return null;
   return Math.max(0, inner - title - foot);
 }
+
+/**
+ * The offset of the rows' window (the sheet moves its content itself, never the platform) that keeps the focused row inside it: `offset` now, the
+ * window's `view` height, the content's height, and the row's `top` and `height` in the content. The result is always within 0 and the end of the
+ * content, so a window that shrank (the well grew) or a content that changed size is brought back to a legal place with the row in it.
+ */
+export function windowOffsetFor(
+  offset: number,
+  view: number,
+  content: number,
+  top: number,
+  height: number,
+): number {
+  if (![offset, view, content, top, height].every(Number.isFinite)) return 0;
+  const end = Math.max(0, content - view);
+  const now = Math.min(Math.max(0, offset), end);
+  const to = scrollTargetFor(now, view, top, height);
+  return Math.min(Math.max(0, to ?? now), end);
+}
