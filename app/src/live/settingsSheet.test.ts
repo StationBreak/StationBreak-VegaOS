@@ -11,6 +11,8 @@ import {
   SETTINGS_LABELS,
   groupsFor,
   helpOf,
+  FADE_OPACITIES,
+  edgeFadesFor,
   rowsHeightFor,
   windowOffsetFor,
   scrollTargetFor,
@@ -312,5 +314,43 @@ describe("the Family Mode rows", () => {
     expect(windowOffsetFor(300, 386, 511, 100, 82)).toBe(100);
     expect(windowOffsetFor(50, 600, 511, 100, 82)).toBe(0);
     expect(windowOffsetFor(Number.NaN, 386, 511, 100, 82)).toBe(0);
+  });
+
+  it("edge fades, with the stick's numbers: only the bottom at the start, only the top at the end, both between, none when the content fits", () => {
+    for (const [view, content] of [
+      [346, 553],
+      [366, 553],
+      [386, 511],
+    ]) {
+      const end = content - view;
+      expect(edgeFadesFor(0, view, content)).toEqual({
+        top: false,
+        bottom: true,
+      });
+      expect(edgeFadesFor(end, view, content)).toEqual({
+        top: true,
+        bottom: false,
+      });
+    }
+    expect(edgeFadesFor(125, 346, 553)).toEqual({ top: true, bottom: true });
+    expect(edgeFadesFor(100, 386, 511)).toEqual({ top: true, bottom: true });
+    // The platform's stale 167 past a 125 end: still only the top.
+    expect(edgeFadesFor(167, 386, 511)).toEqual({ top: true, bottom: false });
+    // Content shorter than (or the same as) the window; a pixel of rounding; bad numbers.
+    expect(edgeFadesFor(0, 600, 511)).toEqual({ top: false, bottom: false });
+    expect(edgeFadesFor(0, 511, 511)).toEqual({ top: false, bottom: false });
+    expect(edgeFadesFor(0, 386, 386.6)).toEqual({ top: false, bottom: false });
+    expect(edgeFadesFor(Number.NaN, 386, 511)).toEqual({
+      top: false,
+      bottom: false,
+    });
+  });
+
+  it("the fade steps get fainter inward, all between 0 and 1", () => {
+    for (let i = 1; i < FADE_OPACITIES.length; i++) {
+      expect(FADE_OPACITIES[i]).toBeLessThan(FADE_OPACITIES[i - 1]);
+    }
+    expect(Math.min(...FADE_OPACITIES)).toBeGreaterThan(0);
+    expect(Math.max(...FADE_OPACITIES)).toBeLessThan(1);
   });
 });

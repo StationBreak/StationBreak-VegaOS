@@ -374,3 +374,28 @@ export function windowOffsetFor(
   const to = scrollTargetFor(now, view, top, height);
   return Math.min(Math.max(0, to ?? now), end);
 }
+
+/**
+ * Which edges of the rows' window have more beyond them (Fire `scrollEdgeFade`: a fade at the top once scrolled down, at the bottom while more
+ * remains, none at an edge with nothing beyond it): `offset` into the content, the window's `view` height and the `content` height. A pixel of
+ * slack either way, so layout rounding never shows a fade over nothing. Anything not a number fades nothing.
+ */
+export function edgeFadesFor(
+  offset: number,
+  view: number,
+  content: number,
+): { readonly top: boolean; readonly bottom: boolean } {
+  if (![offset, view, content].every(Number.isFinite)) {
+    return { top: false, bottom: false };
+  }
+  return { top: offset > 1, bottom: content - view - offset > 1 };
+}
+
+/**
+ * The fade as stacked strips (Vega has no gradient primitive in this app): `FADE_STEPS` strips each `FADE_STRIP` design px tall (together Fire's 24 dp,
+ * 48 px at the design scale), the strip at the window's edge the most opaque. Each is the sheet's own colour at this opacity.
+ */
+export const FADE_OPACITIES: readonly number[] = Object.freeze([
+  0.92, 0.75, 0.57, 0.4, 0.24, 0.1,
+]);
+export const FADE_STRIP = 8;
