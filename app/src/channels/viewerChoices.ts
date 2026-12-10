@@ -17,9 +17,8 @@ import {
 
 // The viewer's channel choices (spec 21, channel management), as this app keeps them: the lineup itself is never stored
 // (it is planned afresh from the library), only what the viewer chose about it, and the choices are applied to the freshly
-// planned lineup with the core's `LineupEdits`. The same design as the sister Roku app's viewer choices: a channel the planner
-// built on its own is not a choice, a channel the viewer switched on or off or renumbered is, and a choice the engine
-// refuses (the last channel on, a number another channel holds) is skipped rather than forced.
+// planned lineup with the core's `LineupEdits`. A channel the planner built on its
+// own is not a choice, a channel the viewer switched on or off or renumbered is, and a choice the engine refuses (the last channel on, a number another channel holds) is skipped rather than forced.
 
 /** What the viewer chose for one channel. */
 export interface ViewerChoice {
@@ -60,7 +59,7 @@ const CHOICE_FIELDS = [
   "optInConfirmed",
 ] as const;
 
-// A channel ID as this file keeps it (as the Roku app's viewer choices have it): no blank, no upper case, and no newline. The
+// A channel ID as this file keeps it: no blank, no upper case, and no newline. The
 // character class alone already rules a newline out, as `$` without `m` matches only the very end of the text.
 const CHOICE_ID = /^[a-z0-9:-]{1,64}$/;
 

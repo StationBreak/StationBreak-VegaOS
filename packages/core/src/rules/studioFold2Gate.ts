@@ -6,8 +6,8 @@
  * fold 1 exactly. Ported from StudioFold2Gate.kt.
  *
  * The app reads 4 before it writes it: `WRITES_FORMAT_4` stayed false until the release gate. The owner waived the
- * gate's reader-before-writer order for the Fire app (the ADR's gate ruling: it fails closed); the Roku and Vega OS
- * ports must read 4 before their first release.
+ * gate's reader-before-writer order for the Fire app (the ADR's gate ruling: it fails closed); the other ports
+ * must read 4 before their first release.
  */
 export const STUDIO_FOLD_2_GATE = {
   /** The first format version that matches studios under studio fold 2. */

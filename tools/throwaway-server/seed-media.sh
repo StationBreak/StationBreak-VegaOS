@@ -138,7 +138,7 @@ series=(
 seasons=2
 if [[ "${SB_LONG}" == 1 ]]; then
   seasons=3
-  # letter|rating|genres|studio|year|tag|minutes  (mirrors the sister Roku app's built-in synthetic library)
+  # letter|rating|genres|studio|year|tag|minutes
   series=(
     "A|TV-PG|Comedy|Synthetic Studio 2|1998|sitcom|30"
     "B|TV-14|Drama|Synthetic Studio 3|2012|prestige|50"
@@ -220,7 +220,7 @@ patterns=(
 )
 
 if [[ "${SB_LONG}" == 1 ]]; then
-  # rating|genres, used by number mod 10 (mirrors the film profiles of the sister Roku app's synthetic library)
+  # rating|genres, used by number mod 10
   patterns=(
     "PG-13|Comedy"
     "R|Drama"

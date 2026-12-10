@@ -17,7 +17,7 @@ Vega's focus engine (Amazon's `react_native_for_vega_tv_app_focus_management.md`
   find a view that does not exist.
 - **The moves are ported rules, not distances.** The guide's moves (`guideNav.ts`) port the reference's
   `GuideFocus.kt`: Up and Down skip empty rows, wrap, and land by the time anchor, never earlier than now. The Channels
-  screen's moves (`channelsModel.ts`) port the sister Roku port's view model. As pure functions they are covered by unit
+  screen's moves (`channelsModel.ts`) are pure functions too. They are covered by unit
   tests. Native focus picks by on-screen distance and could land somewhere else.
 - **One key handler, one focused item.** Each screen takes the remote's keys through `useTVEventHandler`, draws no
   focusable views and keeps `accessible={false}` on its root, so the native engine and the model never both own the
