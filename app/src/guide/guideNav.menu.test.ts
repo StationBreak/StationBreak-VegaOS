@@ -11,7 +11,7 @@ import {
 } from "./guideNav";
 import { dayOf, inputOf, MIN, T0, type Spec } from "./testFixtures";
 
-// The Back ladder ends on the menu row, on Exit (the reference's ladder, as the Roku port has it). Focus starts on the
+// The Back ladder ends on the menu row, on Exit (the reference's ladder). Focus starts on the
 // playing channel's cell on air now, so one Back reaches the menu.
 const EMPTY: Spec[] = [[-120, -60, "old"]];
 const TOP: Spec[] = [

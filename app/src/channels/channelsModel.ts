@@ -27,7 +27,7 @@ import { markKeyOfChannel } from "../marks/markKey";
 // copy of every panel, the number picker, and one key press at a time. Pure: no React, no clock (every time comes from
 // the context), no storage, no logging.
 //
-// It is the port of the Roku view model (src/source/ui/ChannelsModel.bs) with one difference. The Roku model works the
+// It is the port of the sister Roku app's channels view model, with one difference. The Roku model works the
 // whole lineup out again from the catalog and the viewer's stored choices, because it has none; here the context holds
 // the real, already-planned lineup with every channel's state on it, so the rows come straight from `lineup.channels`
 // and there is no managed lineup to build.
@@ -614,7 +614,7 @@ function unchanged(
 
 /**
  * One key press in the channels screen: { screen, effects }. The screen handed in is never changed; a new one comes
- * back. Any key clears the last message first, as the Roku screen does.
+ * back. Any key clears the last message first, as the Roku port's screen does.
  */
 export function channelsKey(
   screen: ChannelsScreen,
