@@ -19,6 +19,8 @@ To help us reproduce and fix the problem, please include:
 Please don't put a real server address, account name, password or access token in a report. Use a throwaway test
 server and made-up credentials.
 
+Redact server addresses, tokens and account names in logs and screenshots you attach.
+
 ## Supported versions
 
 StationBreak for Vega OS has no store release yet. Until there is one, only **the latest `main` build** is supported,
