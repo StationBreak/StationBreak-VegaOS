@@ -2,8 +2,12 @@
 
 import { useCallback, useEffect, useMemo } from "react";
 import { AppState } from "react-native";
-import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import {
+  useKeplerAppStateManager,
+  useTVEventHandler,
+} from "@amazon-devices/react-native-kepler";
 import { KidsIdleFallback, type KidsLock } from "@stationbreak/core";
+import { trace } from "../debugTrace";
 import { jsLockClock } from "./kidsLockPlatform";
 
 /** Whether `event` is a remote key being pressed down: not a release (eventKeyAction 1), and not a focus or blur. */
@@ -32,12 +36,44 @@ export function useKidsIdleFallback(lock: KidsLock): void {
     [lock],
   );
   useEffect(() => fallback.start(), [fallback]);
+  // The return to the foreground, from Vega's own app-state manager (`useKeplerAppStateManager`: `change` to active, and `focus`), which is what the
+  // live screen's media-control and lifecycle code uses. React Native's `AppState` change event was never seen on the stick (0 `app:state` lines after
+  // Home and back in a debug build), so it is kept only as a harmless second source. A recheck is idempotent.
+  const appState = useKeplerAppStateManager();
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") fallback.recheck();
-    });
-    return () => sub.remove();
-  }, [fallback]);
+    const subs: { remove(): void }[] = [];
+    const add = (source: string, subscribe: () => { remove(): void }) => {
+      try {
+        subs.push(subscribe());
+      } catch {
+        // No component instance to listen on: the other source and the timer still work.
+        trace("idle:nolisten", source);
+      }
+    };
+    const back = (source: string) => {
+      trace("idle:recheck", source);
+      fallback.recheck();
+    };
+    add("change", () =>
+      appState.addEventListener("change", (state) => {
+        if (state === "active") back("change");
+      }),
+    );
+    add("focus", () => appState.addEventListener("focus", () => back("focus")));
+    add("rn", () =>
+      AppState.addEventListener("change", (state) => {
+        if (state === "active") back("rn");
+      }),
+    );
+    return () =>
+      subs.forEach((s) => {
+        try {
+          s.remove();
+        } catch {
+          // One that will not go must not keep the others (or the unmount) from going.
+        }
+      });
+  }, [fallback, appState]);
   // A key PRESS counts (not its release, and not a focus or blur event the platform may send when focus moves with nobody there), as in
   // ChannelsScreen. Only the event's type word and action are read, never kept: no PIN typed on the pad can reach anything here.
   useTVEventHandler(

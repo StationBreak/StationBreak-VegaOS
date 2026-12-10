@@ -8,6 +8,18 @@ import { useKidsIdleFallback } from "./useKidsIdleFallback";
 
 // The app's wiring of the idle fallback: it hears every remote key and each return to the foreground, and turns the mode on after two hours.
 
+// Vega's app-state manager: the listener each event name was given, and whether adding one throws (no component instance).
+const mockListeners: Record<string, (data?: unknown) => void> = {};
+const mockRemoved = jest.fn();
+let mockManagerThrows = false;
+const mockManager = {
+  addEventListener: (name: string, cb: (data?: unknown) => void) => {
+    if (mockManagerThrows) throw new Error("no component instance");
+    mockListeners[name] = cb;
+    return { remove: mockRemoved };
+  },
+};
+jest.mock("../debugTrace", () => ({ trace: jest.fn() }));
 let mockKey:
   ((event?: { eventType: string; eventKeyAction?: number }) => void) | null =
   null;
@@ -17,6 +29,7 @@ jest.mock(
     useTVEventHandler: (h: typeof mockKey) => {
       mockKey = h;
     },
+    useKeplerAppStateManager: () => mockManager,
   }),
   { virtual: true },
 );
@@ -79,6 +92,9 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockClock.mono = 0;
   mockKey = null;
+  mockManagerThrows = false;
+  mockRemoved.mockClear();
+  for (const k of Object.keys(mockListeners)) delete mockListeners[k];
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -129,5 +145,62 @@ describe("useKidsIdleFallback", () => {
     }
     m.pass(0.6 * HOUR);
     expect(m.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks on Vega's app-state manager: change to active and focus (the source that reaches JS on the stick)", () => {
+    for (const [name, data] of [
+      ["change", "active"],
+      ["focus", undefined],
+    ] as const) {
+      const m = mount();
+      mockClock.mono += 3 * HOUR;
+      mockClock.wall += 3 * HOUR;
+      if (name === "change") {
+        act(() => mockListeners[name]?.("background"));
+        expect(m.enable).not.toHaveBeenCalled();
+      }
+      act(() => mockListeners[name]?.(data));
+      expect(m.enable).toHaveBeenCalledTimes(1);
+      act(() => m.tree.unmount());
+      expect(mockRemoved).toHaveBeenCalled();
+      mockClock.mono = 0;
+    }
+  });
+
+  it("a manager with no component instance does not break the hook: keys and the timer still work", () => {
+    mockManagerThrows = true;
+    const m = mount();
+    m.pass(2.1 * HOUR);
+    expect(m.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it("a return to the foreground before the timeout does not turn the mode on", () => {
+    const m = mount();
+    mockClock.mono += 1 * HOUR;
+    mockClock.wall += 1 * HOUR;
+    act(() => mockListeners.focus?.());
+    act(() => mockListeners.change?.("active"));
+    expect(m.enable).not.toHaveBeenCalled();
+  });
+
+  it("React Native's AppState change to active rechecks too", () => {
+    const m = mount();
+    mockClock.mono += 3 * HOUR;
+    mockClock.wall += 3 * HOUR;
+    act(() => m.foreground("background"));
+    expect(m.enable).not.toHaveBeenCalled();
+    act(() => m.foreground("active"));
+    expect(m.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it("a listener that throws on remove does not stop the others being removed or the unmount", () => {
+    const m = mount();
+    mockRemoved.mockImplementationOnce(() => {
+      throw new Error("gone");
+    });
+    expect(() => act(() => m.tree.unmount())).not.toThrow();
+    expect(
+      mockRemoved.mock.calls.length + m.remove.mock.calls.length,
+    ).toBeGreaterThanOrEqual(3);
   });
 });
