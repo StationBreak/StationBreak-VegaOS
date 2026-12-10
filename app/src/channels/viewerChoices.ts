@@ -18,7 +18,8 @@ import {
 // The viewer's channel choices (spec 21, channel management), as this app keeps them: the lineup itself is never stored
 // (it is planned afresh from the library), only what the viewer chose about it, and the choices are applied to the freshly
 // planned lineup with the core's `LineupEdits`. A channel the planner built on its
-// own is not a choice, a channel the viewer switched on or off or renumbered is, and a choice the engine refuses (the last channel on, a number another channel holds) is skipped rather than forced.
+// own is not a choice, a channel the viewer switched on or off or renumbered is, and a choice the engine refuses (the last
+// channel on, a number another channel holds) is skipped rather than forced.
 
 /** What the viewer chose for one channel. */
 export interface ViewerChoice {
