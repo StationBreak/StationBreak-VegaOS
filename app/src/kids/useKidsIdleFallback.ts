@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { useCallback, useEffect, useMemo } from "react";
-import { AppState } from "react-native";
 import {
   useKeplerAppStateManager,
   useTVEventHandler,
@@ -36,9 +35,9 @@ export function useKidsIdleFallback(lock: KidsLock): void {
     [lock],
   );
   useEffect(() => fallback.start(), [fallback]);
-  // The return to the foreground, from Vega's own app-state manager (`useKeplerAppStateManager`: `change` to active, and `focus`), which is what the
-  // live screen's media-control and lifecycle code uses. React Native's `AppState` change event was never seen on the stick (0 `app:state` lines after
-  // Home and back in a debug build), so it is kept only as a harmless second source. A recheck is idempotent.
+  // The return to the foreground, from Vega's own app-state manager (`useKeplerAppStateManager`: `change` to active, and `focus`). React Native's
+  // `AppState` is deprecated on Vega (https://developer.amazon.com/docs/react-native-vega/0.83/keplerappstate) and its change event was never seen
+  // on the stick, so it is not used here (noRnAppState.test.ts). A recheck is idempotent.
   const appState = useKeplerAppStateManager();
   useEffect(() => {
     const subs: { remove(): void }[] = [];
@@ -60,11 +59,6 @@ export function useKidsIdleFallback(lock: KidsLock): void {
       }),
     );
     add("focus", () => appState.addEventListener("focus", () => back("focus")));
-    add("rn", () =>
-      AppState.addEventListener("change", (state) => {
-        if (state === "active") back("rn");
-      }),
-    );
     return () =>
       subs.forEach((s) => {
         try {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { AppState } from "react-native";
 import { act, create } from "react-test-renderer";
 import {
   encodeHours,
@@ -36,6 +35,19 @@ const memory = (text: string | null): KeyValuePort & { reads: number } => {
 
 let clock = 0;
 const removeWatch = jest.fn();
+// Vega's app-state manager: the listener each event name was given.
+const mockListeners: Record<string, (data?: unknown) => void> = {};
+const mockManager = {
+  addEventListener: (name: string, cb: (data?: unknown) => void) => {
+    mockListeners[name] = cb;
+    return { remove: removeWatch };
+  },
+};
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({ useKeplerAppStateManager: () => mockManager }),
+  { virtual: true },
+);
 function mount(entitled: boolean, kv: KeyValuePort) {
   let seen: AudienceLevel | null = null;
   let readNow = false;
@@ -61,14 +73,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   clock = local(2027, 1, 2, 21, 59);
   removeWatch.mockClear();
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation(
-      () =>
-        ({ remove: removeWatch }) as unknown as ReturnType<
-          typeof AppState.addEventListener
-        >,
-    );
+  for (const k of Object.keys(mockListeners)) delete mockListeners[k];
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -113,6 +118,23 @@ describe("useHoursPeriod", () => {
     await flush();
     expect(m.seen()).toBeNull();
     expect(kv.reads).toBe(0);
+  });
+
+  it("notices a period's edge on returning to the foreground, without waiting for the minute", async () => {
+    const m = mount(true, memory(SCHEDULE));
+    await flush();
+    expect(m.seen()).toBeNull();
+    // The TV slept past 22:00: the timer did not count it; the manager's change to active and its focus both bring the time up to date.
+    clock = local(2027, 1, 2, 22, 30);
+    act(() => mockListeners.change?.("active"));
+    expect(m.seen()).toBe("kids");
+    clock = local(2027, 1, 3, 7, 0);
+    act(() => mockListeners.focus?.());
+    expect(m.seen()).toBeNull();
+    // Going to the background changes nothing.
+    clock = local(2027, 1, 2, 23, 0);
+    act(() => mockListeners.change?.("background"));
+    expect(m.seen()).toBeNull();
   });
 
   it("stops its timer and its foreground watch on unmount", async () => {
