@@ -44,7 +44,7 @@ GitHub CI is `.github/workflows/ci.yml` (root lint, build, test, then app lint, 
 
   Without one of those, use the official library. Preference is not a reason.
 
-- Before using or changing any platform component, method or field (Vega or Amazon APIs), open the current official reference (use the `amazon-devices-buildertools-mcp` docs search and read tools) and confirm it exists on that object, is not deprecated, and is called as documented. Memory, the headless interpreter, or a name-count pin do not count. Example: in the Roku repo, #242 pinned `roFileSystem.ListDir`, which does not exist on the device, and main crashed at launch.
+- Before using or changing any platform component, method or field (Vega or Amazon APIs), open the current official reference (use the `amazon-devices-buildertools-mcp` docs search and read tools) and confirm it exists on that object, is not deprecated, and is called as documented. Memory, the headless interpreter, or a name-count pin do not count.
 - Prefer an SDK API. Add a new helper only for Fire-parity logic or as a thin wrapper, and say which in the PR.
 - Every PR body adds two lines: `Platform APIs used: <official doc URLs>` and `Fire source: <stationbreaktv path, or none>`.
 

@@ -11,7 +11,7 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 //                   programme's info instead) and the channel column (#631: Left from a row's
 //                   earliest cell reaches it, Right or Back returns).
 // The menu row above the grid is the reference's: Channels / Settings / Exit (`GuideMenuEntry`, the Fire has no Sign out entry: it is the
-// Settings sheet's Account row), behind `GUIDE_SETTINGS_MENU`; with it off the earlier Roku-port row Channels / Sign out / Exit. As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
+// Settings sheet's Account row), behind `GUIDE_SETTINGS_MENU`; with it off the earlier row Channels / Sign out / Exit. As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
 // (the caller leaves live TV), Down returns to the grid at the focus it had, Left and Right move between the items
 // and stop at the ends, Select reports the chosen item as an effect, and Up there does nothing. Up and Down on the grid
 // wrap as before. Focus here is by (row, cell index), which is valid for one model; build the model once per window and
@@ -25,7 +25,7 @@ export type MenuItem = "channels" | "settings" | "signOut" | "exit";
 
 /**
  * Whether the menu is the Fire's Channels / Settings / Exit (Settings opens the sheet whose Account row holds Sign out: `GuideMenuEntry` and
- * `SettingsRow.SignOut`, 94c4c413). `false` is the revert: the Roku port's Channels / Sign out / Exit.
+ * `SettingsRow.SignOut`, 94c4c413). `false` is the revert: Channels / Sign out / Exit.
  */
 export const GUIDE_SETTINGS_MENU = true;
 
@@ -495,7 +495,7 @@ export function reduce(
   const stay: GuideNavResult = { state, effect: null };
 
   if (state.menu !== null) {
-    // The focus is on the menu row above the grid (the Roku port's Channels / Sign out / Exit).
+    // The focus is on the menu row above the grid (Channels / Settings / Exit, as the Fire's; see `GUIDE_SETTINGS_MENU`).
     const menu = state.menu;
     switch (key) {
       case "left":

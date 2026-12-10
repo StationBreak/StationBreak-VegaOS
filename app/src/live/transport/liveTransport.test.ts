@@ -2,7 +2,7 @@
 import { LiveTransport, type TransportAction } from "./liveTransport";
 import type { AiringBlock } from "./transportMath";
 
-// The same cases as the Roku port's tests/livetransport.test.brs: a 60-minute block from T0 with media starting at 0.
+// A 60-minute block from T0 with media starting at 0.
 const T0 = 1_762_578_000_000;
 const MIN = 60_000;
 const block = (over: Partial<AiringBlock> = {}): AiringBlock => ({
