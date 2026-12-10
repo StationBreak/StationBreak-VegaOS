@@ -119,7 +119,7 @@ Use the default (with audio) for real devices.
 
 - Same machine: `http://127.0.0.1:18096`.
 - Vega Virtual Device: the host is `10.0.2.2`, so use `http://10.0.2.2:18096`. Loopback publishing is enough.
-- A device on the LAN (for example a Roku): on the machine running the server, in order,
+- A device on the LAN (for example a Fire TV stick): on the machine running the server, in order,
   `./up.sh`, `./seed-media.sh`, `./configure.sh`, then `./expose.sh <the machine's LAN IPv4>`. `expose.sh`
   requires the `.configured` sentinel (written last by `configure.sh`, holding this run's nonce), signs in as the
   admin from `credentials.env` and checks that account is the server's only administrator, then recreates the container on the same `config/`,
