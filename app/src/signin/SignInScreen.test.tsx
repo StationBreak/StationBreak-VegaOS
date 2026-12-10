@@ -312,6 +312,7 @@ describe("the sign-in screen on Vega", () => {
       ]);
     });
 
+    // A guard test: the service never asks for a yes on a kept address today.
     it("no line when the address is one that is kept", () => {
       let emit: (view: QuickConnectView) => void = () => undefined;
       const tree = mount({
@@ -767,6 +768,79 @@ describe("the sign-in screen on Vega", () => {
       tree.root.findAll((n) => typeof n.props.onSubmitEditing === "function"),
     ).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it("with the 'not kept' line shown, the prompt and all three buttons stay inside the safe-area scroll content at each fit (jest has no layout: this checks the structure that keeps them reachable)", async () => {
+    const PENDING_HTTP: CleartextPending = {
+      address: serverAddress("Http", "media.example", 8096),
+      label: "http://media.example:8096",
+    };
+    const within = (node: Node, ancestor: Node): boolean => {
+      for (let n: Node | null = node; n !== null; n = n.parent) {
+        if (n === ancestor) return true;
+      }
+      return false;
+    };
+    for (const [stored, share] of FIT_CASES) {
+      let emit: (view: QuickConnectView) => void = () => undefined;
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withFit(
+            <SignInScreen
+              onSignIn={() => Promise.resolve({ ok: true })}
+              onDemo={() => undefined}
+              availability={() => BOTH}
+              onQuickConnect={(_input, onView) => {
+                emit = onView;
+                return { cancel: () => undefined, finished: Promise.resolve() };
+              }}
+            />,
+            stored,
+          ),
+        );
+      });
+      press(tree, "Quick Connect");
+      act(() =>
+        emit({
+          kind: "Ended",
+          message: "Not encrypted.",
+          needsCleartextConfirmation: true,
+          cleartext: PENDING_HTTP,
+        }),
+      );
+      // One scrolling content area (`find` fails on more than one), padded to the safe area.
+      const scroll = tree.root.find(
+        (n) => n.props.contentContainerStyle !== undefined,
+      );
+      const style = flatStyle(scroll.props.contentContainerStyle);
+      const [side, edge] = marginsAt(share);
+      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      // The prompt carries the line, is not cut to a number of lines, and has no fixed height.
+      const prompt = tree.root.find(
+        (n) =>
+          n.props["aria-live"] === "assertive" &&
+          [n.props.children].flat(Infinity).includes(` ${NOT_KEPT}`),
+      );
+      expect(prompt.props.numberOfLines).toBeUndefined();
+      const promptStyle = flatStyle(prompt.props.style);
+      expect(promptStyle.height).toBeUndefined();
+      expect(promptStyle.maxHeight).toBeUndefined();
+      expect(within(prompt, scroll)).toBe(true);
+      // All three buttons are in the same scrolling content, so they are reachable by scrolling.
+      for (const label of [
+        "Quick Connect without encryption",
+        "Use username and password",
+        "Use demo data",
+      ]) {
+        const button = tree.root.find(
+          (n) => n.props.role === "button" && n.props["aria-label"] === label,
+        );
+        expect(within(button, scroll)).toBe(true);
+      }
+      act(() => tree.unmount());
+    }
   });
 
   it("keeps its content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {

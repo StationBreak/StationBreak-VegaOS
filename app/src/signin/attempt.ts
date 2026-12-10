@@ -62,7 +62,8 @@ export const NOT_KEPT =
 
 /**
  * The line for a pending yes, or null when that address would be stored. It asks the same predicate the session store
- * uses (`isStorableAddress`), so it can never say "not kept" for an address that is kept.
+ * uses (`isStorableAddress`), so it can never say "not kept" for an address that is kept. It goes by the address awaiting
+ * the yes, so it can only over-warn if the retry lands on a kept address.
  */
 export function notKeptLine(yes: CleartextPending | undefined): string | null {
   return yes !== undefined && !isStorableAddress(yes.address) ? NOT_KEPT : null;

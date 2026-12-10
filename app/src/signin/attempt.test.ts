@@ -157,7 +157,7 @@ describe("notKeptLine", () => {
   it("is absent where there is no question, and where the address is stored", () => {
     // No pending yes: https, or a private http address typed with its scheme, never asks.
     expect(notKeptLine(undefined)).toBeNull();
-    // Were one ever asked for an address the store keeps, the line must not appear.
+    // Guard tests: the service never asks for a yes on a kept address today. Were one ever asked, the line must not appear.
     expect(notKeptLine(at("192.168.1.20"))).toBeNull();
     expect(notKeptLine(at("media.example", false, "Https"))).toBeNull();
   });
