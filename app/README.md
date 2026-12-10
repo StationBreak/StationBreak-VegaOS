@@ -11,16 +11,16 @@ Package id `tv.stationbreak.app`, manifest title "StationBreak". React Native 0.
 
 ## What it does now
 
-Sign in to a Jellyfin 12 server, hold the session in memory, page the user's libraries into a `RuleSnapshot`, plan the
-lineup, build today's channel days and list the channels. "Use demo data" keeps the synthetic path below. The token
-lives in memory only, for the life of the process, until issue #60 decides where it may be kept; sign-out drops it.
+Sign in to a Jellyfin 12 server (Quick Connect first, or a typed address, user and password), keep the session on the device (the
+keystore, `src/keystore/`; sign-out drops it), page the user's libraries into a `RuleSnapshot`, plan the lineup, build today's
+channel days and play them as live TV, with the guide, channel management and Family Mode. "Use demo data" keeps the synthetic
+path below.
 
 The sign-in screen offers only what the client allows for the typed address (`SessionService.availability`, which asks
-`JellyfinMediaServer.signInAllowed`): password fields and button, a Quick Connect button, or one line saying that
-signing in is not available for that address on this device yet. In a **release build nothing can sign in**: Vega's
-`fetch` follows redirects and cannot be told not to (`docs/spikes/vega-device-checks.md`), so the client refuses a
-password sign-in (`TransportUnsafe`) and Quick Connect waits on measurements from a stick (issues #46, #47). Use "Use
-demo data".
+`JellyfinMediaServer.signInAllowed`): password fields and button, a Quick Connect button, or one line saying that signing in
+is not available for that address. Both sign-ins work in every build (`CLIENT_OPTIONS` in `src/session/client.ts`, issue #46
+on the strength of the Fire TV stick measurements); the transport follows redirects, so every answer's origin is checked
+afterwards, and the accepted residual is in `docs/known-limitations.md`.
 
 ### The debug-only sign-in path (issue #46)
 
