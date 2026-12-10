@@ -16,6 +16,11 @@ keystore, `src/keystore/`; sign-out drops it), page the user's libraries into a 
 channel days and play them as live TV, with the guide, channel management and Family Mode. "Use demo data" keeps the synthetic
 path below.
 
+A session is kept only when its address needs no cleartext yes (`cleartextNeedsConfirmation`, `packages/core/src/model/serverAddress.ts`). `https` is
+kept. `http` is kept only for a private host typed with its `http://` (an RFC 1918, link-local or loopback IP literal, a name with no dot, or a
+`.local` or `.home.arpa` name). `http` to any other host, or to a bare host the app tried over `http` as a fallback, needs the yes, and that
+session is never stored: it is lost when the app restarts (`docs/known-limitations.md`; the owner may change this).
+
 The sign-in screen offers only what the client allows for the typed address (`SessionService.availability`, which asks
 `JellyfinMediaServer.signInAllowed`): password fields and button, a Quick Connect button, or one line saying that signing in
 is not available for that address. Both sign-ins work in every build (`CLIENT_OPTIONS` in `src/session/client.ts`, issue #46
