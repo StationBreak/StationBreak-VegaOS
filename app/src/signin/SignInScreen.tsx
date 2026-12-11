@@ -35,7 +35,6 @@ import {
   notKeptLine,
   needsPasswordAgain,
   PASSWORD_AGAIN,
-  passwordFormShown,
   settle,
   type PendingYes,
 } from "./attempt";
@@ -167,16 +166,9 @@ export const SignInScreen = ({
   }, []);
   const [quick, setQuick] = useState<QuickConnectView | null>(null);
   const quickRun = useRef<QuickConnectRun | null>(null);
-  // Quick Connect is the primary way in on Vega (Phil's call, #76): the typed form is folded away until asked for.
-  const [formAsked, setFormAsked] = useState(false);
-  const [quickDisabled, setQuickDisabled] = useState(false);
   const available = availability(address);
-  const formShown = passwordFormShown({
-    passwordAvailable: available.password,
-    quickConnectAvailable: available.quickConnect,
-    asked: formAsked,
-    quickConnectDisabled: quickDisabled,
-  });
+  // As on Fire: the typed form, with Sign in first, wherever the client allows a password sign-in for the address.
+  const formShown = available.password;
   const yes = confirmationToSend(address, pending);
   const notKept = notKeptLine(yes);
 
@@ -208,7 +200,6 @@ export const SignInScreen = ({
         if (view.kind === "Ended") {
           quickRun.current = null;
           setError(view.message);
-          if (view.disabled === true) setQuickDisabled(true);
           // Over plain http the next press is the user's yes, for this address text only.
           setPending(
             view.cleartext === undefined
@@ -223,7 +214,7 @@ export const SignInScreen = ({
   };
 
   const submit = async () => {
-    // The typed form is folded away until asked for: nothing signs in with it while it is hidden.
+    // Nothing signs in with the typed form where it is not shown (no password sign-in for this address).
     if (busy || !formShown) return;
     if (yes !== undefined && yesStillArming(pending)) return;
     // One sign-in path at a time: a Quick Connect still waiting is stopped, not left polling.
@@ -288,7 +279,6 @@ export const SignInScreen = ({
     setAddress(text);
     setPending(null);
     setPassword("");
-    setQuickDisabled(false);
   };
 
   return (
@@ -352,6 +342,21 @@ export const SignInScreen = ({
         {error ?? " "}
       </Text>
       <View style={styles.buttons}>
+        {formShown && (
+          <Button
+            label={
+              busy
+                ? "Signing in…"
+                : yes !== undefined
+                  ? "Sign in without encryption"
+                  : "Sign in"
+            }
+            hint="Signs in to the server"
+            onPress={() => {
+              submit().catch(() => undefined);
+            }}
+          />
+        )}
         {available.quickConnect &&
           (quick === null || quick.kind === "Ended" ? (
             <Button
@@ -370,28 +375,6 @@ export const SignInScreen = ({
               onPress={stopQuickConnect}
             />
           ))}
-        {available.password && !formShown && (
-          <Button
-            label="Use username and password"
-            hint="Shows the username and password fields"
-            onPress={() => setFormAsked(true)}
-          />
-        )}
-        {formShown && (
-          <Button
-            label={
-              busy
-                ? "Signing in…"
-                : yes !== undefined
-                  ? "Sign in without encryption"
-                  : "Sign in"
-            }
-            hint="Signs in to the server"
-            onPress={() => {
-              submit().catch(() => undefined);
-            }}
-          />
-        )}
         <Button
           label="Use demo data"
           hint="Shows a made-up library, with no server"
