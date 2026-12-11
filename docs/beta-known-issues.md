@@ -30,7 +30,7 @@ This is what we already know about. If you see something that is not on this lis
 
 ## A small library gives few channels, or none
 
-**What you may see.** A channel needs about 12 hours of shows or films in its genre to fill. With a small library you may get only the general "Odds & Ends" channels, or in some cases no channels at all. When there are none, the screen says "Off air" or "Nothing is scheduled", and the guide says "0 of 0 channels", without saying why.
+**What you may see.** A channel needs about 12 hours of shows or films in its genre to fill. With a small library you may get only the general "Odds & Ends" channels, or in some cases no channels at all. When there are none, the screen says "No channels on the air yet" and the guide says "Nothing on the guide yet", without saying why.
 
 **What to expect.** A larger library, with more shows and films in each genre, gives more channels. A message that explains an empty result is not built yet.
 
