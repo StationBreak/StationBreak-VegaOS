@@ -39,6 +39,10 @@ id = "com.amazon.gipc.uuid.*"
 id = "com.amazon.audio.stream"
 [[wants.service]]
 id = "com.amazon.audio.control"
+# The on-screen keyboard (https://developer.amazon.com/docs/vega/2.0/enable-keyboard): without this service a TextInput takes
+# focus but Select opens no keyboard, so the sign-in fields could not be typed in.
+[[wants.service]]
+id = "com.amazon.inputmethod.service"
 # On Amazon's documented required list for the media player (it reads the device's caption settings); captions themselves are
 # parity issue #87.
 [[wants.privilege]]

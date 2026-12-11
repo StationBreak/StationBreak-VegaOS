@@ -167,7 +167,7 @@ export const SignInScreen = ({
   }, []);
   const [quick, setQuick] = useState<QuickConnectView | null>(null);
   const quickRun = useRef<QuickConnectRun | null>(null);
-  // Quick Connect is the primary way in (no on-screen keyboard on the stick): the typed form is folded away until asked for.
+  // Quick Connect is the primary way in on Vega (Phil's call, #76): the typed form is folded away until asked for.
   const [formAsked, setFormAsked] = useState(false);
   const [quickDisabled, setQuickDisabled] = useState(false);
   const available = availability(address);
