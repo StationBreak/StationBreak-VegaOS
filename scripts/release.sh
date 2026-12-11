@@ -51,7 +51,6 @@ tag="v$version-b$build"
 git -C "$repo_root" rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "tag $tag already exists"
 
 out="${SB_RELEASE_DIR:-$HOME/stationbreak-vega-releases}/$tag"
-[ -e "$out" ] && die "$out already exists"
 base="$(mktemp -d)"
 work="$base/repo"
 trap 'cd "$repo_root"; git -C "$repo_root" worktree remove --force "$work" >/dev/null 2>&1 || true; rm -rf "$base"' EXIT
@@ -64,7 +63,8 @@ git commit -q -s -m "chore(release): $tag" -m "Build number $build for the Vega 
 
 (cd app && npm ci --no-audit --no-fund && npm run build:release)
 
-mapfile -t pkgs < <(ls app/build/*-release/*.vpkg 2>/dev/null)
+shopt -s nullglob
+pkgs=("$work"/app/build/*-release/*.vpkg)
 [ "${#pkgs[@]}" -gt 0 ] || die "the build made no app/build/*-release/*.vpkg"
 for p in "${pkgs[@]}"; do
   vega exec vpt validate "$p"
@@ -73,6 +73,8 @@ for p in "${pkgs[@]}"; do
   [ "$got" = "$build" ] || die "$p reports build_number $got, expected $build"
 done
 
+# No tag exists yet, so a directory here is from a dry run or a run that stopped early.
+rm -rf "$out"
 mkdir -p "$out"
 cp "${pkgs[@]}" "$out/"
 (cd "$out" && sha256sum -- *.vpkg > SHA256SUMS)

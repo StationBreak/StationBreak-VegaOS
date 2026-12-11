@@ -10,7 +10,7 @@ One command on popos (the machine with the Vega SDK) builds, validates, tags and
 
    ```sh
    export PATH="$HOME/.local/node/bin:$PATH"   # node 22; the system node 18 is too old
-   scripts/release.sh --dry-run                # optional: build and validate only
+   scripts/release.sh --dry-run                # optional: build and validate, publish nothing
    scripts/release.sh
    ```
 
@@ -38,8 +38,9 @@ build number higher than the last one ([app version](https://developer.amazon.co
 
 ## If it stops halfway
 
-- Before the tag push: nothing was published. Fix the cause and run it again. Delete
-  `~/stationbreak-vega-releases/<tag>` first if it was made.
+- Before the tag push: nothing was published. Fix the cause and run it again; it replaces the old output folder. If
+  the push itself failed, the local tag is left behind and the next run takes the next number (a gap is harmless), or
+  delete it with `git tag -d <tag>` to reuse the number.
 - Tag pushed but no release: run the `gh release create` line from the script by hand with the files in
   `~/stationbreak-vega-releases/<tag>/`.
 
