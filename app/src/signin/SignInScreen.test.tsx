@@ -80,6 +80,8 @@ function mount(
     onSignIn?: (input: SignInInput) => Promise<SignInOutcome>;
     preset?: DebugPreset | null;
     now?: () => number;
+    /** A release build: App passes no demo handler. */
+    release?: boolean;
   } = {},
 ) {
   let tree!: ReactTestRenderer;
@@ -89,7 +91,7 @@ function mount(
         onSignIn={options.onSignIn ?? (() => Promise.resolve({ ok: true }))}
         preset={options.preset ?? null}
         now={options.now}
-        onDemo={() => undefined}
+        onDemo={options.release === true ? undefined : () => undefined}
         availability={options.availability ?? (() => BOTH)}
         initialAddress={options.initialAddress}
         notice={options.notice}
@@ -116,6 +118,11 @@ describe("the sign-in screen on Vega", () => {
       "Quick Connect",
       "Use demo data",
     ]);
+  });
+
+  it("a release build (no demo handler) shows no 'Use demo data' button", () => {
+    const tree = mount({ release: true });
+    expect(labels(tree, "button")).toEqual(["Sign in", "Quick Connect"]);
   });
 
   it("with no Quick Connect for the address, the typed form is there at once and Sign in comes first", () => {

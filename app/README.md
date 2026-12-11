@@ -11,9 +11,9 @@ Package id `tv.stationbreak.app`, manifest title "StationBreak". React Native 0.
 
 ## What it does now
 
-Sign in to a Jellyfin 12 server (Quick Connect first, or a typed address, user and password), keep the session on the device (the
+Sign in to a Jellyfin 12 server (a typed address, user and password, or Quick Connect), keep the session on the device (the
 keystore, `src/keystore/`; sign-out drops it), page the user's libraries into a `RuleSnapshot`, plan the lineup, build today's
-channel days and play them as live TV, with the guide, channel management and Family Mode. "Use demo data" keeps the synthetic
+channel days and play them as live TV, with the guide, channel management and Family Mode. "Use demo data" (debug builds only) keeps the synthetic
 path below.
 
 A session is kept only when its address needs no cleartext yes (`cleartextNeedsConfirmation`, `packages/core/src/model/serverAddress.ts`). `https` is
