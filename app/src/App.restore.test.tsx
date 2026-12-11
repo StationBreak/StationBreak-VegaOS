@@ -229,6 +229,18 @@ const mockLive: {
     run?: { nowMs: bigint; channels: unknown[] };
   } | null;
 } = { props: null };
+// Vega's app-state manager (the fully drawn marker listens to it).
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useKeplerAppStateManager: () => ({
+      getCurrentState: () => "active",
+      addAppStateListener: () => ({ remove: () => undefined }),
+      getComponentInstance: () => ({}),
+    }),
+  }),
+  { virtual: true },
+);
 jest.mock("./live", () => ({
   LiveScreen: (props: NonNullable<typeof mockLive.props>) => {
     mockLive.props = props;

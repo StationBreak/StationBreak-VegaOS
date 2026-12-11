@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { useEffect, useRef } from "react";
-import { AppState } from "react-native";
+import { useKeplerAppStateManager } from "@amazon-devices/react-native-kepler";
 import { trace } from "./debugTrace";
 
 // THE FULLY DRAWN MARKER (issue #164, G4). Vega measures the time to fully drawn (TTFD: under 8 s from a cold start,
@@ -67,18 +67,22 @@ export function useFullyDrawn(ready: boolean): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
-  // Warm start: back from the background or inactive, once a screen is ready.
+  // Warm start: back from the background or inactive, once a screen is ready. Vega's own app-state manager (react-native's `AppState` is
+  // deprecated on Vega); called here, in the app's tree, as the live screen calls it.
+  const appState = useKeplerAppStateManager();
+  // Whether the app has been away since it was last drawn: in a ref, so a resubscribe (the manager object changing) cannot lose it.
+  const awayRef = useRef(false);
   useEffect(() => {
-    let away = false;
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background" || state === "inactive") away = true;
-      else if (state === "active") {
-        if (away && readyRef.current) emit();
-        away = false;
+    const subscription = appState.addAppStateListener("change", (state) => {
+      if (state === "background" || state === "inactive") {
+        awayRef.current = true;
+      } else if (state === "active") {
+        if (awayRef.current && readyRef.current) emit();
+        awayRef.current = false;
       }
     });
     return () => subscription.remove();
     // `emit` only reads refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [appState]);
 }
