@@ -138,8 +138,6 @@ export type QuickConnectView =
       readonly needsCleartextConfirmation: boolean;
       /** Present when `needsCleartextConfirmation`: what the yes would be for. Hand it back as `cleartextConfirmation`. */
       readonly cleartext?: CleartextPending;
-      /** True when the server has Quick Connect switched off: the screen then opens the username and password form. */
-      readonly disabled?: true;
     };
 
 /** A running Quick Connect attempt: `cancel` stops it at once; `finished` settles when it has ended. */
@@ -305,13 +303,11 @@ export class SessionService {
     const ended = (
       message: string,
       cleartext?: CleartextPending,
-      disabled = false,
     ): QuickConnectView => ({
       kind: "Ended",
       message,
       needsCleartextConfirmation: cleartext !== undefined,
       ...(cleartext === undefined ? {} : { cleartext }),
-      ...(disabled ? { disabled: true as const } : {}),
     });
     const run = async (): Promise<void> => {
       // Never call `onView` before the caller has the run in hand.
@@ -408,7 +404,6 @@ export class SessionService {
                 state.error.kind === "CleartextNotConfirmed"
                   ? pendingFor(address)
                   : undefined,
-                state.error.kind === "QuickConnectDisabled",
               ),
             );
             return;

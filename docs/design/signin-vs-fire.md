@@ -27,10 +27,9 @@ The Fire app is the source of truth. Read only, at the pinned reference `94c4c41
 
 ## What Vega does (this change)
 
-Phil decided Quick Connect is the PRIMARY path here and typed entry the fallback, when the stick showed no on-screen keyboard
-(the cause was a missing `com.amazon.inputmethod.service` in `manifest.toml`, since added).
-**That is a deliberate difference from Fire**, which puts Sign in first: the order of the two ways in is reversed, and the
-username and password fields are folded away until "Use username and password" is chosen. Everything else follows Fire:
+As on Fire, the username and password fields are shown at once and Sign in comes before Quick Connect (Phil, 2026-12-11; an
+earlier Quick Connect-first layout was made when the stick seemed to have no on-screen keyboard, which was a missing
+`com.amazon.inputmethod.service` in `manifest.toml`). The differences from Fire:
 
 | Item                          | Fire                                                       | Vega                                                                                                             |
 | ----------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -38,7 +37,7 @@ username and password fields are folded away until "Use username and password" i
 | Quick Connect labels and copy | as above                                                   | same words (code line, "Getting a code…", "Waiting for approval…", "Cancel", expired, declined, off)             |
 | Field labels                  | Username, Password, hints "Your username", "Your password" | same                                                                                                             |
 | Address hint                  | "For example, 192.168.1.20:8096 or media.example.com"      | same                                                                                                             |
-| Typed form                    | shown, Sign in first                                       | folded away; opens when asked, when Quick Connect is not offered for the address, or when the server has it off  |
+| Typed form                    | shown, Sign in first                                       | same, wherever the client allows a password sign-in for the address                                              |
 | Plain http                    | dialog before Continue                                     | a notice naming the address, and the Sign in / Quick Connect button becomes "... without encryption" (no dialog) |
 
 Not built, for the UI sessions: the Show/Hide password toggle, Back cancelling Quick Connect, the "Test / Found {name} /
@@ -48,12 +47,7 @@ Continue" address step, the cleartext dialog, the remote-app tip, the large-type
 
 Sign-in opens after a launch with the last server's address in the field and, after a refused session, one line why (Fire's
 `error_session_expired_message` and `error_server_mismatch_message`). Change server on the "Can't connect to your server" screen
-opens the same screen with the address still filled in (as Fire does). Quick Connect stays the first way in on all of these.
-
-**Calls made (reversible):** Quick Connect first is a deliberate difference from Fire, which shows Username and Password
-first and Quick Connect second, decided by Phil when the stick showed no on-screen keyboard (that was the missing input method service, since fixed). The revert is the conditional
-`passwordFormShown` in `app/src/signin/attempt.ts` (make it return `input.passwordAvailable`, so the form is shown at once) plus
-moving the Sign in button above Quick Connect in `SignInScreen.tsx` (one block).
+opens the same screen with the address still filled in (as Fire does).
 
 ## Quick Connect over plain http (security review of #276)
 
@@ -71,7 +65,8 @@ moving the Sign in button above Quick Connect in `SignInScreen.tsx` (one block).
 - A "Quick Connect is turned off" answer over http opens the typed form, and the typed sign-in asks for its own yes: the earlier
   yes was for Quick Connect (tested: no `AuthenticateByName` is sent).
 - A cancelled run cannot touch the run that replaced it: its late views are dropped, and `cancel()` stops it polling.
-- Nothing signs in with the typed form while it is hidden: no keyboard submit, no button, and `submit()` returns at once.
+- Where the client allows no password sign-in for the address there is no typed form: no keyboard submit, no button, and
+  `submit()` returns at once.
 - "Turned off" text: Fire's, which points to username and password, only over https and when a typed sign-in is offered;
   otherwise, and always over plain http (an unauthenticated answer must not steer the viewer to a password form), "Quick
   Connect is turned off on this server."

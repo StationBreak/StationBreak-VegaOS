@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The sign-in screen's structure on Vega (#76): Quick Connect first, the typed form folded away until asked for. Fire is the
+// The sign-in screen's structure on Vega (#76): as on Fire, the typed form with Sign in first, then Quick Connect. Fire is the
 // source of truth for labels and copy (docs/design/signin-vs-fire.md). Synthetic values only.
 
 import React from "react";
@@ -104,27 +104,16 @@ function mount(
 }
 
 describe("the sign-in screen on Vega", () => {
-  it("offers Quick Connect first, then the way to the typed form, then the demo data; no username or password field yet", () => {
+  it("shows Username and Password at once, with Fire's labels, and Sign in before Quick Connect", () => {
     const tree = mount();
-    expect(labels(tree, "button")).toEqual([
-      "Quick Connect",
-      "Use username and password",
-      "Use demo data",
-    ]);
-    expect(labels(tree, "field")).toEqual(["Server address"]);
-  });
-
-  it("asking for the typed form shows Username, Password and Sign in, with Fire's labels", () => {
-    const tree = mount();
-    press(tree, "Use username and password");
     expect(labels(tree, "field")).toEqual([
       "Server address",
       "Username",
       "Password",
     ]);
     expect(labels(tree, "button")).toEqual([
-      "Quick Connect",
       "Sign in",
+      "Quick Connect",
       "Use demo data",
     ]);
   });
@@ -141,7 +130,7 @@ describe("the sign-in screen on Vega", () => {
     expect(labels(tree, "button")).toEqual(["Sign in", "Use demo data"]);
   });
 
-  it("a server with Quick Connect switched off opens the typed form and shows Fire's text", () => {
+  it("a server with Quick Connect switched off keeps the typed form and shows Fire's text", () => {
     let emit: (view: QuickConnectView) => void = () => undefined;
     const tree = mount({
       onQuickConnect: (_input, onView) => {
@@ -156,7 +145,6 @@ describe("the sign-in screen on Vega", () => {
         message:
           "Quick Connect is turned off on this server. Sign in with your username and password instead.",
         needsCleartextConfirmation: false,
-        disabled: true,
       }),
     );
     expect(labels(tree, "field")).toEqual([
@@ -185,7 +173,7 @@ describe("the sign-in screen on Vega", () => {
     );
     expect(text).toContain("123456");
     expect(text).toContain("Waiting for approval…");
-    expect(labels(tree, "button")[0]).toBe("Cancel");
+    expect(labels(tree, "button")[1]).toBe("Cancel");
   });
 
   it("after a code expires the button is Quick Connect again, not Cancel, and the Fire text is shown", () => {
@@ -206,10 +194,8 @@ describe("the sign-in screen on Vega", () => {
         needsCleartextConfirmation: false,
       }),
     );
-    expect(labels(tree, "button")[0]).toBe("Quick Connect");
+    expect(labels(tree, "button")[1]).toBe("Quick Connect");
     expect(JSON.stringify(tree.toJSON())).toContain("ran out of time");
-    // The typed form stays folded away: the code expiring does not take Quick Connect off the primary place.
-    expect(labels(tree, "field")).toEqual(["Server address"]);
   });
 
   it("a plain-http yes relabels Quick Connect and never shows the code before it", () => {
@@ -229,12 +215,11 @@ describe("the sign-in screen on Vega", () => {
         cleartext: { address: {} as never, label: "http://media.example:8096" },
       }),
     );
-    expect(labels(tree, "button")[0]).toBe("Quick Connect without encryption");
+    expect(labels(tree, "button")[1]).toBe("Quick Connect without encryption");
   });
 
-  // Together with the persistent login (#273): the address is remembered, the refusal is said once, and Quick Connect is
-  // still the first way in.
-  it("opens after a launch with the remembered address, the refusal line, and Quick Connect first", () => {
+  // Together with the persistent login (#273): the address is remembered and the refusal is said once.
+  it("opens after a launch with the remembered address, the refusal line, and Sign in first", () => {
     const tree = mount({
       initialAddress: "https://media.example",
       notice: "The server no longer accepts this sign-in.",
@@ -249,11 +234,10 @@ describe("the sign-in screen on Vega", () => {
       "The server no longer accepts this sign-in.",
     );
     expect(labels(tree, "button")).toEqual([
+      "Sign in",
       "Quick Connect",
-      "Use username and password",
       "Use demo data",
     ]);
-    expect(labels(tree, "field")).toEqual(["Server address"]);
   });
 
   it("a remembered address with no Quick Connect for it still opens the typed form at once", () => {
@@ -306,8 +290,8 @@ describe("the sign-in screen on Vega", () => {
         text.indexOf('"role":"button"'),
       );
       expect(labels(tree, "button")).toEqual([
+        "Sign in without encryption",
         "Quick Connect without encryption",
-        "Use username and password",
         "Use demo data",
       ]);
     });
@@ -356,7 +340,7 @@ describe("the sign-in screen on Vega", () => {
           cleartext: PENDING,
         }),
       );
-      expect(labels(tree, "button")[0]).toBe(
+      expect(labels(tree, "button")[1]).toBe(
         "Quick Connect without encryption",
       );
       const BTN = "Quick Connect without encryption";
@@ -598,7 +582,6 @@ describe("the sign-in screen on Vega", () => {
           return { cancel: () => undefined, finished: Promise.resolve() };
         },
       });
-      press(tree, "Use username and password");
       const password = () =>
         tree.root.find(
           (n) =>
@@ -658,7 +641,7 @@ describe("the sign-in screen on Vega", () => {
           needsCleartextConfirmation: false,
         }),
       );
-      expect(labels(tree, "button")[0]).toBe("Quick Connect");
+      expect(labels(tree, "button")[1]).toBe("Quick Connect");
       press(tree, "Quick Connect");
       expect(inputs[2].cleartextConfirmation).toBeUndefined();
     });
@@ -683,7 +666,6 @@ describe("the sign-in screen on Vega", () => {
           return Promise.resolve(asks);
         },
       });
-      press(tree, "Use username and password");
       await act(async () => {
         (
           tree.root.find(
@@ -747,7 +729,7 @@ describe("the sign-in screen on Vega", () => {
         needsCleartextConfirmation: false,
       }),
     );
-    expect(labels(tree, "button")[0]).toBe("Cancel");
+    expect(labels(tree, "button")[1]).toBe("Cancel");
     press(tree, "Cancel");
     expect(runs[1].cancel).toHaveBeenCalledTimes(1);
     // And the next press starts a fresh run, not a third one beside a running B.
@@ -755,9 +737,10 @@ describe("the sign-in screen on Vega", () => {
     expect(runs).toHaveLength(3);
   });
 
-  it("nothing can sign in with the typed form while it is hidden: no keyboard submit, no Sign in button", () => {
+  it("with no password sign-in for the address there is no typed form: no keyboard submit, no Sign in button", () => {
     const calls: SignInInput[] = [];
     const tree = mount({
+      availability: () => ({ ...BOTH, password: false }),
       onSignIn: (input) => {
         calls.push(input);
         return Promise.resolve({ ok: true });
@@ -830,8 +813,8 @@ describe("the sign-in screen on Vega", () => {
       expect(within(prompt, scroll)).toBe(true);
       // All three buttons are in the same scrolling content, so they are reachable by scrolling.
       for (const label of [
+        "Sign in without encryption",
         "Quick Connect without encryption",
-        "Use username and password",
         "Use demo data",
       ]) {
         const button = tree.root.find(

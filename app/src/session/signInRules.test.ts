@@ -313,7 +313,7 @@ describe("Quick Connect from the screen", () => {
     ).finished;
     expect(views[views.length - 1]).toMatchObject({
       kind: "Ended",
-      disabled: true,
+      message: "Quick Connect is turned off on this server.",
     });
     // The viewer now types a password: the earlier yes was for Quick Connect, and is gone.
     const outcome = await service.signIn({
@@ -384,7 +384,6 @@ describe("Quick Connect from the screen", () => {
     ).finished;
     expect(views[views.length - 1]).toMatchObject({
       message: "Quick Connect is turned off on this server.",
-      disabled: true,
     });
   });
 
@@ -414,7 +413,6 @@ describe("Quick Connect from the screen", () => {
     ).finished;
     expect(views[views.length - 1]).toMatchObject({
       message: "Quick Connect is turned off on this server.",
-      disabled: true,
     });
   });
 
@@ -440,7 +438,6 @@ describe("Quick Connect from the screen", () => {
     );
     expect(without[without.length - 1]).toMatchObject({
       message: "Quick Connect is turned off on this server.",
-      disabled: true,
     });
   });
 
@@ -490,7 +487,6 @@ describe("Quick Connect from the screen", () => {
       message:
         "Quick Connect is turned off on this server. Sign in with your username and password instead.",
       needsCleartextConfirmation: false,
-      disabled: true,
     });
   });
 
