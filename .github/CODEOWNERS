@@ -1,0 +1,7 @@
+# Gate-changing and security-sensitive paths. GitHub requests a review from the owner for a pull request that touches them.
+
+/.github/                    @PCritchfield
+/.gitleaks.toml              @PCritchfield
+/app/vendor/**               @PCritchfield
+/native/**                   @PCritchfield
+/scripts/pack-keystore.sh    @PCritchfield
