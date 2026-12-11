@@ -1,62 +1,305 @@
-# Builds a Vega release on a GitHub-hosted runner with scripts/release.sh (docs/release.md). Run it by hand from the
-# Actions tab. A dry run builds and validates and keeps the packages as a workflow artifact; a real run also pushes the
-# vX.Y.Z-bN tag and makes the GitHub prerelease. The Vega SDK is installed with Amazon's CI installer
-# (https://developer.amazon.com/docs/vega/2.0/continuous-integration), pinned to the version popos builds with.
-name: release
+name: Release
 
+# Tagged Vega releases, built by CI, on the same pattern as the Fire TV app's release.yml in stationbreaktv (ADR-0011
+# there). Only a pushed `vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` tag starts it: never pull_request
+# or workflow_dispatch. Two jobs. `build` runs the repository's code and holds no secret and no write permission.
+# `publish` holds no checkout and runs no repository code: it alone can write. The result is a DRAFT GitHub release
+# with the .vpkg files; the owner publishes it and uploads to Amazon by hand. No signing key is used.
+#
+# REQUIRED repository setting, as in stationbreaktv: a tag ruleset for `v*` that only the owner can create, update or
+# delete. This workflow runs from the tagged commit, so its own on-main check is not a gate by itself.
 on:
-  workflow_dispatch:
-    inputs:
-      dry_run:
-        description: Build and validate only (no tag, no release)
-        type: boolean
-        default: true
+  push:
+    tags: ["v*"]
 
 permissions: {}
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      contents: write # push the release tag and create the release
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      build-number: ${{ steps.tag.outputs.build-number }}
+      # SHA256SUMS of the packages: `publish` checks what it downloads against it.
+      sums-sha256: ${{ steps.collect.outputs.sums-sha256 }}
+      notes-sha256: ${{ steps.notes.outputs.notes-sha256 }}
     steps:
-      - name: Check out
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: true # zizmor: ignore[artipacked] the script pushes the release tag
+      # The tag must be a clean SemVer (stationbreaktv's pattern). Amazon refuses an upload whose build number is not
+      # above the last one, so the build number comes from the tag with stationbreaktv's versionCode formula,
+      # (MAJOR*10000 + MINOR*100 + PATCH)*100 + stage, where the stage is N for -alpha.N, 30+N for -beta.N, 60+N for
+      # -rc.N and 99 for a final: a pre-release sorts below its final. It must be above every published release's and no
+      # release may exist for the tag yet (drafts are not visible to this read-only token; `publish` refuses a second
+      # release anyway).
+      - name: Check the tag and its build number
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v((0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)(-(alpha|beta|rc)\.(0|[1-9]|[12][0-9]))?)$ ]]; then
+            echo "::error::tag '$TAG' is not vMAJOR.MINOR.PATCH, optionally with -alpha.N, -beta.N or -rc.N (MINOR and PATCH 0 to 99, N 0 to 29)"
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          code() { # tag -> build number, empty if it is not one of ours
+            [[ "$1" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.([0-9]+))?$ ]] || return 0
+            local stage=99
+            [ "${BASH_REMATCH[5]}" = alpha ] && stage=$((BASH_REMATCH[6]))
+            [ "${BASH_REMATCH[5]}" = beta ] && stage=$((30 + BASH_REMATCH[6]))
+            [ "${BASH_REMATCH[5]}" = rc ] && stage=$((60 + BASH_REMATCH[6]))
+            echo $(((BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3]) * 100 + stage))
+          }
+          new_code="$(code "$TAG")"
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases")"
+          found="$(jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .html_url' <<<"$releases")"
+          if [ -n "$found" ]; then
+            echo "::error::a release already exists for tag $TAG: $found"
+            exit 1
+          fi
+          best=0
+          best_tag=none
+          while read -r tag; do
+            c="$(code "$tag")"
+            if [ -n "$c" ] && [ "$c" -gt "$best" ]; then best=$c; best_tag=$tag; fi
+          done < <(jq -r '.[] | select(.draft == false) | .tag_name' <<<"$releases")
+          if [ "$new_code" -le "$best" ]; then
+            echo "::error::$TAG has build number $new_code, which is not above $best_tag ($best), the highest published release; tag a higher version"
+            exit 1
+          fi
+          echo "$TAG build number $new_code is above $best_tag ($best)"
+          {
+            echo "version=$version"
+            echo "build-number=$new_code"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check the tag is on main
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::the tagged commit $GITHUB_SHA is not on main"
+            exit 1
+          fi
+
+      # The app reports its version to Jellyfin from the source (app/src/versions.test.ts keeps the copies equal), so the
+      # tag's MAJOR.MINOR.PATCH must already be the version on main: bump it in a PR before tagging.
+      - name: Check the tag matches the app version
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          app_version="$(node -p 'require("./app/package.json").version')"
+          if [ "${VERSION%%-*}" != "$app_version" ]; then
+            echo "::error::tag version ${VERSION%%-*} is not the app version $app_version on main; bump the version in a PR first"
+            exit 1
+          fi
+
+      # The same script and rules as stationbreaktv. Commit text is untrusted: it is only written to a file, never logged.
+      - name: Generate the release notes
+        id: notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/notes"
+          bash scripts/release-notes.sh "$TAG" "$GITHUB_SHA" > "$RUNNER_TEMP/notes/release-notes.md"
+          echo "notes-sha256=$(sha256sum "$RUNNER_TEMP/notes/release-notes.md" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: internal-release-notes
+          path: ${{ runner.temp }}/notes/release-notes.md
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+          package-manager-cache: false # no cache in a release build
 
+      # Amazon's CI installer (https://developer.amazon.com/docs/vega/2.0/continuous-integration), pinned to the SDK
+      # version the app is built and tested with. No virtual device.
       - name: Install the Vega SDK
         env:
           NONINTERACTIVE: "true"
           SKIP_VVD_INSTALL: "true"
           VEGA_SDK_VERSION: 2.0.13986
-        run: curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh | bash
-
-      - name: Build and release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          SB_RELEASE_DIR: ${{ runner.temp }}/release
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ "$DRY_RUN" = "true" ]; then scripts/release.sh --dry-run; else scripts/release.sh; fi
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh | bash
+          if [ -f "$HOME/vega/env" ]; then . "$HOME/vega/env"; fi
+          vega -v
 
-      - name: Keep the packages
-        if: ${{ inputs.dry_run }}
+      # build-vega on 2.0.13986 has no --build-number flag, so the tag's version and build number go into the manifest
+      # in this checkout only. prebuild:release empties the debug sign-in preset. No cache: a release build starts clean.
+      - name: Build the release packages
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          BUILD_NUMBER: ${{ steps.tag.outputs.build-number }}
+        run: |
+          set -euo pipefail
+          if [ -f "$HOME/vega/env" ]; then . "$HOME/vega/env"; fi
+          sed -i -e "s/^version = .*/version = \"$VERSION\"/" -e "s/^build-number = .*/build-number = $BUILD_NUMBER/" app/manifest.toml
+          grep -E '^(version|build-number) = ' app/manifest.toml
+          cd app
+          npm ci --no-audit --no-fund
+          npm run build:release
+
+      # Every package must pass `vpt validate` and carry the tag's build number (`vpt info`,
+      # https://developer.amazon.com/docs/vega/2.0/vpt and /app-version).
+      - name: Validate and collect the packages
+        id: collect
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          BUILD_NUMBER: ${{ steps.tag.outputs.build-number }}
+        run: |
+          set -euo pipefail
+          if [ -f "$HOME/vega/env" ]; then . "$HOME/vega/env"; fi
+          shopt -s nullglob
+          pkgs=("$PWD"/app/build/*-release/*.vpkg)
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "::error::the build made no app/build/*-release/*.vpkg"
+            exit 1
+          fi
+          rm -rf dist
+          mkdir dist
+          for p in "${pkgs[@]}"; do
+            vega exec vpt validate "$p"
+            info="$(vega exec vpt info "$p" --json)"
+            got_build="$(jq -r '[.. | objects | .build_number? // empty] | first' <<<"$info")"
+            if [ "$got_build" != "$BUILD_NUMBER" ]; then
+              echo "::error::$p has build number $got_build, expected $BUILD_NUMBER"
+              exit 1
+            fi
+            arch="$(basename "$(dirname "$p")")"
+            cp "$p" "dist/stationbreak-vega-${arch%-release}-v$VERSION.vpkg"
+          done
+          (cd dist && sha256sum -- *.vpkg > SHA256SUMS && cat SHA256SUMS)
+          echo "sums-sha256=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: vega-dry-run
-          path: ${{ runner.temp }}/release
+          name: internal-release-vpkgs
+          path: dist/
           retention-days: 7
+          if-no-files-found: error
+
+  # No checkout, no repository code. The only job with write permissions: it checks what `build` made, attests it and
+  # drafts the release.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      BUILD_NUMBER: ${{ needs.build.outputs.build-number }}
+    steps:
+      - name: Download the packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: internal-release-vpkgs
+          path: ${{ runner.temp }}/out
+
+      - name: Download the release notes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: internal-release-notes
+          path: ${{ runner.temp }}/notes
+
+      # The artifact store is not trusted: SHA256SUMS and the notes must hash to what `build` published, and every
+      # package must match SHA256SUMS, with nothing extra.
+      - name: Check the downloads against the build's hashes
+        env:
+          SUMS_SHA256: ${{ needs.build.outputs.sums-sha256 }}
+          NOTES_SHA256: ${{ needs.build.outputs.notes-sha256 }}
+        run: |
+          set -euo pipefail
+          for value in "$SUMS_SHA256" "$NOTES_SHA256"; do
+            if ! [[ "$value" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::a hash output from the build job is empty or not a SHA-256"
+              exit 1
+            fi
+          done
+          printf '%s  %s\n' "$SUMS_SHA256" "$RUNNER_TEMP/out/SHA256SUMS" "$NOTES_SHA256" "$RUNNER_TEMP/notes/release-notes.md" \
+            > "$RUNNER_TEMP/inputs.sha256"
+          sha256sum --check --strict "$RUNNER_TEMP/inputs.sha256"
+          cd "$RUNNER_TEMP/out"
+          sha256sum --check --strict SHA256SUMS
+          listed="$( (cut -d' ' -f3 SHA256SUMS; echo SHA256SUMS) | sort | tr '\n' ' ')"
+          found="$(find . -mindepth 1 -printf '%P\n' | sort | tr '\n' ' ')"
+          if [ "$listed" != "$found" ]; then
+            echo "::error::the packages artifact holds files SHA256SUMS does not list: $found"
+            exit 1
+          fi
+
+      # The tag could have moved since the build. It must still point at the commit that was built.
+      - name: Check the tag still points at the built commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')"
+          read -r type sha <<<"$ref"
+          for _ in 1 2 3; do
+            if [ "$type" != tag ]; then break; fi
+            ref="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '.object.type + " " + .object.sha')"
+            read -r type sha <<<"$ref"
+          done
+          if [ "$type" != commit ] || [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "::error::tag $TAG now points at $type $sha, not the built commit $GITHUB_SHA"
+            exit 1
+          fi
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/out/*.vpkg
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/out"
+          {
+            echo "StationBreak for Vega $VERSION, build number $BUILD_NUMBER. Draft: check the files below, then publish."
+            echo "Upload the armv7 package to Amazon for the Fire TV Stick."
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+            echo
+            echo "Each package has a build-provenance attestation: \`gh attestation verify <vpkg> --repo $GITHUB_REPOSITORY\`."
+            echo
+            echo "## What's changed"
+            echo
+            echo "Generated from the commits since the previous release: edit before publishing."
+            echo
+            if [ "$(wc -c < "$RUNNER_TEMP/notes/release-notes.md")" -le 60000 ]; then
+              cat "$RUNNER_TEMP/notes/release-notes.md"
+            else
+              head -c 60000 "$RUNNER_TEMP/notes/release-notes.md" | sed '$d'
+              echo "…(truncated)"
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft "${prerelease[@]}" --verify-tag --title "Vega $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" ./*.vpkg SHA256SUMS
