@@ -12,7 +12,7 @@ the reference for how it behaves. Read [CONVENTIONS.md](CONVENTIONS.md) first: i
 2. Make your change. Keep each pull request to one change, so it's easy to review.
 3. Write or port the failing test first, then the code (see [CONVENTIONS.md](CONVENTIONS.md), "How to work").
 4. Run the checks in [Before you push](#before-you-push).
-5. Open a pull request against `main` and say what the change does and why.
+5. Open a pull request against `main` and fill in the template: what changed, and the proof that it works. Keep it short.
 
 The checks in [CI checks](#ci-checks) must pass before a pull request can merge.
 
