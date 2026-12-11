@@ -22,7 +22,23 @@ You need Node 20 or newer. The Vega SDK is only needed to build the `.vpkg` pack
 Virtual Device; the checks below need no SDK and no device.
 
 The core tests compare against the reference app's specification and golden vectors, so check the reference out next
-to this repository first (see [docs/PORTING.md](docs/PORTING.md); `scripts/reference.sh` does the same). Then, from the
+to this repository first, at the commit in `REFERENCE_COMMIT`:
+
+```bash
+scripts/reference.sh
+```
+
+That clones `https://github.com/StationBreak/stationbreaktv.git` to `../stationbreaktv` (or fetches it) and checks out
+the pinned commit. The same by hand:
+
+```bash
+git clone https://github.com/StationBreak/stationbreaktv.git ../stationbreaktv
+git -C ../stationbreaktv checkout "$(cat REFERENCE_COMMIT)"
+```
+
+Read the reference only; never edit it ([CONVENTIONS.md](CONVENTIONS.md)). The tests read its specification
+(`../stationbreaktv/docs/rules-format.md`) and golden vectors (`../stationbreaktv/docs/rules-format/vectors/`) from
+disk. The vector files are large, so let the tests read them rather than pasting them anywhere. Then, from the
 repository root:
 
 ```bash
