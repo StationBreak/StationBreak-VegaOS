@@ -31,9 +31,8 @@ const ALLOWED = [
   "packages/jellyfin/src/wire.ts",
 ];
 
-// Not scanned: type-only declarations, and the leftover `app/src/secrets/` folder, which is excluded by name and never
-// opened (it is not part of the source tree; the owner removes it).
-const SKIPPED_APP_DIRS = new Set(["types", "secrets"]);
+// Not scanned: type-only declarations.
+const SKIPPED_APP_DIRS = new Set(["types"]);
 
 // A call or a definition (`reveal(`), or a computed access (`["reveal"]`, `['reveal']`).
 const REVEAL = /reveal\s*\(|\[\s*["']reveal/;
