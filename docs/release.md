@@ -20,7 +20,7 @@ release, you publish it and upload to Amazon by hand.
    `.vpkg` with `vpt`, and makes a draft release (a pre-release for `-alpha`, `-beta` and `-rc` tags) with the packages,
    `SHA256SUMS`, build-provenance attestations and notes from the commits since the previous tag.
 5. Edit the notes, publish the draft, then upload `stationbreak-vega-armv7-v<version>.vpkg` (the Fire TV Stick) to
-   Amazon Live App Testing for `tv.stationbreak.app`.
+   Amazon Live App Testing for `tv.stationbreak.app`. The other architectures are attached for completeness.
 
 ## Tags and build numbers
 
@@ -28,13 +28,15 @@ Tags are `vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` (MINOR and
 the Fire app. Amazon needs a higher build number for every upload, so the build number comes from the tag with the Fire
 app's versionCode formula: `(MAJOR*10000 + MINOR*100 + PATCH)*100 + stage`, where the stage is N for alpha, 30+N for
 beta, 60+N for rc and 99 for a final. `v0.1.0-beta.1` is 10031. The workflow refuses a tag whose number is not above
-every published release, a tag not on `main`, and a second release for the same tag. The version and build number are
-written into the manifest in the CI checkout only (`build-vega` 2.0.13986 has no `--build-number` flag).
+every published release, a tag not on `main`, a tag whose `MAJOR.MINOR.PATCH` is not `app/package.json`'s version, and
+a second release for the same tag. The build number is written into the manifest in the CI checkout only (`build-vega`
+2.0.13986 has no `--build-number` flag); the manifest version stays `MAJOR.MINOR.PATCH`.
 
 Build 1 (0.1.0, `d5435c0`) was built by hand before this workflow and has no tag or release.
 
 ## If a run fails
 
-Nothing is published before the last step. Fix the cause on `main`, delete the tag
+Nothing is published before the draft release (a failure in that last step can leave a build attestation behind,
+which is harmless). Fix the cause on `main`, delete the tag
 (`git push origin :refs/tags/<tag>` and `git tag -d <tag>`), and tag again. A tag that never reached Amazon can be
 reused.

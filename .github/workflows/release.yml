@@ -93,6 +93,11 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          package-manager-cache: false # no cache in a release build
+
       # The app reports its version to Jellyfin from the source (app/src/versions.test.ts keeps the copies equal), so the
       # tag's MAJOR.MINOR.PATCH must already be the version on main: bump it in a PR before tagging.
       - name: Check the tag matches the app version
@@ -123,11 +128,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          package-manager-cache: false # no cache in a release build
-
       # Amazon's CI installer (https://developer.amazon.com/docs/vega/2.0/continuous-integration), pinned to the SDK
       # version the app is built and tested with. No virtual device.
       - name: Install the Vega SDK
@@ -136,21 +136,24 @@ jobs:
           SKIP_VVD_INSTALL: "true"
           VEGA_SDK_VERSION: 2.0.13986
         run: |
-          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh | bash
+          curl -fsSL -o "$RUNNER_TEMP/get_vvm.sh" https://sdk-installer.vega.labcollab.net/get_vvm.sh
+          bash "$RUNNER_TEMP/get_vvm.sh"
           if [ -f "$HOME/vega/env" ]; then . "$HOME/vega/env"; fi
           vega -v
 
-      # build-vega on 2.0.13986 has no --build-number flag, so the tag's version and build number go into the manifest
-      # in this checkout only. prebuild:release empties the debug sign-in preset. No cache: a release build starts clean.
+      # build-vega on 2.0.13986 has no --build-number flag, so the tag's build number goes into the manifest in this
+      # checkout only. The manifest version stays MAJOR.MINOR.PATCH (checked above); the build number carries the stage. prebuild:release empties the debug sign-in preset. No cache: a release build starts clean.
       - name: Build the release packages
         env:
-          VERSION: ${{ steps.tag.outputs.version }}
           BUILD_NUMBER: ${{ steps.tag.outputs.build-number }}
         run: |
-          set -euo pipefail
           if [ -f "$HOME/vega/env" ]; then . "$HOME/vega/env"; fi
-          sed -i -e "s/^version = .*/version = \"$VERSION\"/" -e "s/^build-number = .*/build-number = $BUILD_NUMBER/" app/manifest.toml
-          grep -E '^(version|build-number) = ' app/manifest.toml
+          set -euo pipefail
+          sed -i "s/^build-number = .*/build-number = $BUILD_NUMBER/" app/manifest.toml
+          if ! grep -qx "build-number = $BUILD_NUMBER" app/manifest.toml; then
+            echo "::error::could not set build-number in app/manifest.toml"
+            exit 1
+          fi
           cd app
           npm ci --no-audit --no-fund
           npm run build:release
@@ -163,8 +166,8 @@ jobs:
           VERSION: ${{ steps.tag.outputs.version }}
           BUILD_NUMBER: ${{ steps.tag.outputs.build-number }}
         run: |
-          set -euo pipefail
           if [ -f "$HOME/vega/env" ]; then . "$HOME/vega/env"; fi
+          set -euo pipefail
           shopt -s nullglob
           pkgs=("$PWD"/app/build/*-release/*.vpkg)
           if [ "${#pkgs[@]}" -eq 0 ]; then
