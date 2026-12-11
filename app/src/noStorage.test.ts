@@ -209,9 +209,8 @@ describe("no plaintext storage", () => {
   });
 
   it("only the device store's file names a storage API", () => {
-    // Every app source file but type-only declarations and the leftover `app/src/secrets/` folder, which is excluded
-    // by name and never opened (it is not part of the source tree; the owner removes it).
-    const skipped = new Set(["types", "secrets"]);
+    // Every app source file but type-only declarations.
+    const skipped = new Set(["types"]);
     const files: string[] = [];
     const walk = (dir: string, skip: ReadonlySet<string>): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
