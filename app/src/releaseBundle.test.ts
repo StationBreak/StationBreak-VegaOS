@@ -78,6 +78,9 @@ describe("the debug probe and the release bundle", () => {
       // release bundle does not name it (docs/design/secret-store.md, #262; signin/debugPreset.test.ts pins the source side).
       expect(dev).toContain("exports.DEBUG_PRESET_RAW");
       expect(release).not.toContain("exports.DEBUG_PRESET_RAW");
+      // "Use demo data" (App.tsx, behind the literal __DEV__): its handler is in the debug bundle only, so release shows no button.
+      expect(dev).toContain("demo:start");
+      expect(release).not.toContain("demo:start");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

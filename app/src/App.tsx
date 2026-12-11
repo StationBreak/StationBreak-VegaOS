@@ -994,13 +994,18 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         preset={debugPresetOf(DEBUG_PRESET_RAW, DEBUG_BUILD)}
         initialAddress={rememberedAddress}
         notice={signInNotice}
-        onDemo={() => {
-          showNotice(null);
-          // A sign-in still in flight is revoked when it answers.
-          service.abandonAttempts();
-          trace("demo:start", undefined, LIBRARY_SIZE);
-          load(new SyntheticLineupSource(LIBRARY_SIZE));
-        }}
+        // Demo data is a developer path: debug builds only. The literal `__DEV__`, so a release bundle folds it away.
+        onDemo={
+          __DEV__
+            ? () => {
+                showNotice(null);
+                // A sign-in still in flight is revoked when it answers.
+                service.abandonAttempts();
+                trace("demo:start", undefined, LIBRARY_SIZE);
+                load(new SyntheticLineupSource(LIBRARY_SIZE));
+              }
+            : undefined
+        }
       />
     );
   }

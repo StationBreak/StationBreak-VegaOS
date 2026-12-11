@@ -39,7 +39,8 @@ import {
   type PendingYes,
 } from "./attempt";
 
-// The sign-in screen: server address, user name, password, a Sign in button, an error line and a "Use demo data" button.
+// The sign-in screen: server address, user name, password, a Sign in button, an error line and, in debug builds only, a
+// "Use demo data" button.
 // Made for a D-pad remote: every control takes focus and shows it with a white border; Select on a field opens the
 // on-screen keyboard. Plain TV styling, as in App.tsx. Nothing here is stored: the typed password lives in this
 // component's state until the attempt ends (a pending plain-http yes included: it is typed again with the yes) (a JS string cannot be zeroed, so it is dropped, not wiped), and the token is not
@@ -52,8 +53,8 @@ import {
 
 export interface SignInScreenProps {
   readonly onSignIn: (input: SignInInput) => Promise<SignInOutcome>;
-  /** Keeps the synthetic path alive: no server, no sign-in. */
-  readonly onDemo: () => void;
+  /** Debug builds only (App passes none in release): the synthetic path, no server, no sign-in. No button without it. */
+  readonly onDemo?: () => void;
   /** Which sign-ins the client allows for the address typed so far. */
   readonly availability: (address: string) => SignInAvailability;
   /** Starts Quick Connect: shows the code through `onView`, signs in on approval. */
@@ -375,11 +376,13 @@ export const SignInScreen = ({
               onPress={stopQuickConnect}
             />
           ))}
-        <Button
-          label="Use demo data"
-          hint="Shows a made-up library, with no server"
-          onPress={onDemo}
-        />
+        {onDemo !== undefined && (
+          <Button
+            label="Use demo data"
+            hint="Shows a made-up library, with no server"
+            onPress={onDemo}
+          />
+        )}
       </View>
     </ScrollView>
   );
