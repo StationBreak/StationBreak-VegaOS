@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds a Vega release from origin/main and publishes it as a tagged GitHub prerelease (docs/release.md).
+# The release workflow (.github/workflows/release.yml) runs it on a GitHub runner.
 #
 #   scripts/release.sh [--dry-run]
 #
-# Runs where the Vega SDK is installed (popos). The build number is one more than the highest one already released
+# Runs where the Vega SDK is installed (a GitHub runner or popos). The build number is one more than the highest one already released
 # (tags vX.Y.Z-bN) or than app/manifest.toml's floor. It goes into a release commit that only the tag points at, so
 # main is never pushed to and `git checkout <tag>` rebuilds the same package. --dry-run builds and validates but
 # pushes no tag and makes no release. The .vpkg files and SHA256SUMS are kept in $SB_RELEASE_DIR/<tag>/
