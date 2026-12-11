@@ -27,7 +27,8 @@ The Fire app is the source of truth. Read only, at the pinned reference `94c4c41
 
 ## What Vega does (this change)
 
-Vega's stick has no on-screen keyboard, so Phil decided Quick Connect is the PRIMARY path here and typed entry the fallback.
+Phil decided Quick Connect is the PRIMARY path here and typed entry the fallback, when the stick showed no on-screen keyboard
+(the cause was a missing `com.amazon.inputmethod.service` in `manifest.toml`, since added).
 **That is a deliberate difference from Fire**, which puts Sign in first: the order of the two ways in is reversed, and the
 username and password fields are folded away until "Use username and password" is chosen. Everything else follows Fire:
 
@@ -50,7 +51,7 @@ Sign-in opens after a launch with the last server's address in the field and, af
 opens the same screen with the address still filled in (as Fire does). Quick Connect stays the first way in on all of these.
 
 **Calls made (reversible):** Quick Connect first is a deliberate difference from Fire, which shows Username and Password
-first and Quick Connect second, decided by Phil because the stick has no on-screen keyboard. The revert is the conditional
+first and Quick Connect second, decided by Phil when the stick showed no on-screen keyboard (that was the missing input method service, since fixed). The revert is the conditional
 `passwordFormShown` in `app/src/signin/attempt.ts` (make it return `input.passwordAvailable`, so the form is shown at once) plus
 moving the Sign in button above Quick Connect in `SignInScreen.tsx` (one block).
 
