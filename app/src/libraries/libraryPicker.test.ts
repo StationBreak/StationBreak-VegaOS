@@ -2,6 +2,8 @@ import type { Library, MediaServerError } from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   canFinish,
+  kindLine,
+  KIND_LABEL,
   tooManyTicked,
   PICKER_START,
   pickerReduce,
@@ -145,5 +147,27 @@ describe("the library picker's states", () => {
       });
       expect([...none.selected].sort()).toEqual([a.id, b.id].sort());
     });
+  });
+});
+
+describe("the line under a library's name (Fire LibraryRow)", () => {
+  const named = (name: string, kind: Library["kind"]): Library =>
+    ({ id: A, name, kind }) as unknown as Library;
+
+  it("is the kind in Fire's words", () => {
+    expect(KIND_LABEL).toEqual({
+      Movies: "Movies",
+      TvShows: "TV shows",
+      Mixed: "Mixed content",
+      HomeVideos: "Home videos",
+      MusicVideos: "Music videos",
+    });
+    expect(kindLine(named("Films", "TvShows"))).toBe("TV shows");
+  });
+
+  it("is left out when the library is named after its kind, whatever the case", () => {
+    expect(kindLine(named("Movies", "Movies"))).toBeNull();
+    expect(kindLine(named("tv SHOWS", "TvShows"))).toBeNull();
+    expect(kindLine(named("Movies", "TvShows"))).toBe("TV shows");
   });
 });
