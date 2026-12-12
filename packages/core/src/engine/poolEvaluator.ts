@@ -22,7 +22,7 @@ import {
   tierAtMost,
   type RatingTier,
 } from "./ratingTier";
-import { SourceMatcher } from "./sourceMatcher";
+import { snapshotIndexOf } from "./snapshotIndex";
 import { runSync, type Steps } from "./stepping";
 
 const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
@@ -114,10 +114,21 @@ function* poolSteps(
   policy: PoolPolicy,
 ): Steps<Pool> {
   const pass = new Pass(rules, snapshot, policy);
+  yield* pass.resolve();
   const items = snapshot.items;
-  for (let index = 0; index < items.length; index++) {
-    pass.visit(items[index]);
-    if ((index + 1) % POOL_STEP_ITEMS === 0) yield "pool-items";
+  // Only the items that need a visit are read; the yields still fall after every `POOL_STEP_ITEMS` items of the snapshot.
+  let nextYield = POOL_STEP_ITEMS;
+  for (let at = pass.nextWanted(0); at < items.length;) {
+    while (nextYield <= at) {
+      yield "pool-items";
+      nextYield += POOL_STEP_ITEMS;
+    }
+    pass.visit(items[at], at);
+    at = pass.nextWanted(at + 1);
+  }
+  while (nextYield <= items.length) {
+    yield "pool-items";
+    nextYield += POOL_STEP_ITEMS;
   }
   return {
     items: pass.kept,
@@ -143,9 +154,11 @@ class Pass {
 
   private readonly policy: PoolPolicy;
 
-  private readonly sourceMatcher: SourceMatcher;
+  // Per item (by index into the snapshot): 1 if some source matches it, and 1 if some exclusion does. Resolved through
+  // the snapshot's index (`SnapshotIndex`), not by matching every item against the rules.
+  private readonly sourced: Uint8Array;
 
-  private readonly exclusionMatcher: SourceMatcher;
+  private readonly excludedBy: Uint8Array;
 
   // Exclusions fail closed: one that cannot be checked removes everything (rule 3 as amended).
   readonly unresolvedExclusions: readonly number[];
@@ -158,15 +171,17 @@ class Pass {
 
   private readonly filters: ItemFilters;
 
-  // The IDs seen so far, built only once the items stop being in strictly ascending ID order: a snapshot is canonical,
-  // so for it every ID is new by construction and no hash set is needed (one set per channel before).
-  private readonly seen = new Set<string>();
+  private readonly fold2: boolean;
 
-  private unordered = false;
+  private readonly sources: readonly Source[];
 
-  private previousId: string | null = null;
+  private readonly exclusions: readonly Source[];
 
-  private visited = 0;
+  // The first item whose ID an earlier item has (`SnapshotIndex.firstDuplicateIdSteps`), or -1 until `resolve` has run.
+  private duplicateAt = -1;
+
+  // True when every item is visited, not only those a source matches: After Hours takes Explicit titles no source names.
+  private readonly visitsAll: boolean;
 
   readonly matched: Int32Array;
 
@@ -189,43 +204,81 @@ class Pass {
     this.policy = policy;
     // A file that says 4 matches studios under studio fold 2 (ADR-0026); 1 to 3 under fold 1.
     const fold2 = matchesStudiosByFold2(rules);
-    this.sourceMatcher = new SourceMatcher(
-      rules.sources,
-      snapshot,
-      false,
-      fold2,
-    );
-    this.exclusionMatcher = new SourceMatcher(
-      effectiveExclusions(rules),
-      snapshot,
-      true,
-      fold2,
-      true,
-    );
+    this.fold2 = fold2;
+    this.exclusions = effectiveExclusions(rules);
+    this.sources = rules.sources;
+    this.visitsAll = policy.kind === "explicitOnly";
+    this.matched = new Int32Array(rules.sources.length);
+    this.sourced = new Uint8Array(snapshot.items.length);
+    this.excludedBy = new Uint8Array(snapshot.items.length);
     this.unresolvedExclusions = unresolvedCollections(
-      effectiveExclusions(rules),
+      this.exclusions,
       snapshot,
     );
     this.excludeAll = this.unresolvedExclusions.length > 0;
     this.maxRating = rules.maxRating;
     this.tierLimit = tierLimit(rules.maxRating);
     this.filters = new ItemFilters(rules.filters, snapshot, fold2);
-    this.matched = new Int32Array(rules.sources.length);
   }
 
-  visit(entry: RuleItem): void {
+  // Fills `sourced`, `excludedBy`, `matched` and `duplicateAt` from the snapshot's index, building the index in steps the
+  // first time (and, for a snapshot derived from one already indexed, not at all). Run before the first `visit`.
+  *resolve(): Steps<void> {
+    const index = snapshotIndexOf(this.snapshot);
+    this.duplicateAt = yield* index.firstDuplicateIdSteps();
+    yield* index.resolveSteps(
+      this.sources,
+      {
+        missingSeriesMatchesNames: false,
+        studioFold2: this.fold2,
+        emptyStudioKeyMatches: false,
+      },
+      this.sourced,
+      this.matched,
+    );
+    // Every item is out when an exclusion cannot be checked, so none is looked up.
+    if (!this.excludeAll) {
+      yield* index.resolveSteps(
+        this.exclusions,
+        {
+          missingSeriesMatchesNames: true,
+          studioFold2: this.fold2,
+          emptyStudioKeyMatches: true,
+        },
+        this.excludedBy,
+        null,
+      );
+    }
+  }
+
+  // The first item from `from` on that needs a visit, or the item count: one a source matched, the duplicate, or any item
+  // when every one does. The rest are neither kept nor counted, so the pass does not read them. `indexOf` is native.
+  nextWanted(from: number): number {
+    if (this.visitsAll) return from;
+    const found = this.sourced.indexOf(1, from);
+    const end = found < 0 ? this.sourced.length : found;
+    return this.duplicateAt >= from && this.duplicateAt < end
+      ? this.duplicateAt
+      : end;
+  }
+
+  visit(entry: RuleItem, at: number): void {
     const item = entry.item;
-    this.requireNew(item.id);
+    if (at === this.duplicateAt) {
+      throw new RangeError(
+        `Duplicate item ID ${item.id}: an item may be given only once`,
+      );
+    }
     const seriesId = item.seriesId;
     const series =
       seriesId === null ? null : (this.snapshot.series.get(seriesId) ?? null);
-    const sourced = this.sourceMatcher.tally(entry, series, this.matched);
+    const sourced = this.sourced[at] === 1;
     // After Hours takes every Explicit title as if a source matched it.
     const explicitOnAfterHours =
       this.policy.kind === "explicitOnly" &&
       ratingTierOf(entry, series) === "explicit";
     if (!sourced && !explicitOnAfterHours) return;
-    if (this.excludeAll || this.exclusionMatcher.matches(entry, series)) {
+    if (this.excludeAll || this.excludedBy[at] === 1) {
       this.excluded++;
     } else {
       this.applyPolicy(entry, series);
@@ -313,26 +366,6 @@ class Pass {
     } else {
       this.blocked++;
     }
-  }
-
-  private requireNew(id: string): void {
-    const before = this.previousId;
-    this.previousId = id;
-    this.visited++;
-    if (!this.unordered) {
-      if (before === null || before < id) return;
-      // The first step out of order: everything before it was ascending, so unique; start the set from it.
-      this.unordered = true;
-      for (let index = 0; index < this.visited - 1; index++) {
-        this.seen.add(this.snapshot.items[index].item.id);
-      }
-    }
-    if (this.seen.has(id)) {
-      throw new RangeError(
-        `Duplicate item ID ${id}: an item may be given only once`,
-      );
-    }
-    this.seen.add(id);
   }
 }
 
