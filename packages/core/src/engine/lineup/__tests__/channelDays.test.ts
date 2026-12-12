@@ -28,7 +28,8 @@ import {
 } from "../lineup";
 import { ratingRank } from "../../../rules/rating";
 import { StarterCatalog } from "../starterCatalog";
-import { StepsCancelled } from "../../stepping";
+import { StepsCancelled, type StepObserver } from "../../stepping";
+import { POOL_STEP_ITEMS } from "../../poolEvaluator";
 
 // The pure day build of the reference's `core:domain` (`LineupDays`, `BuiltInScheduleSource.channelDays`). The reference
 // has no unit test of these on their own that this port can take over (its tests run over a database and a clock), so
@@ -642,5 +643,62 @@ describe("channelDaysAsync", () => {
         { pause: () => Promise.resolve(), now: busy() },
       ),
     ).rejects.toThrow("synthetic");
+  });
+});
+
+describe("channelDaysAsync over a large library", () => {
+  // Several chunks of items, so a whole-library pass is more than one step. Comedies and dramas alternate.
+  const count = POOL_STEP_ITEMS * 6;
+  const lineup = lineupOf(
+    custom("custom:b", 120, rules("Drama")),
+    custom("custom:a", 110, rules("Comedy")),
+    leftovers("odds-and-ends", 199),
+  );
+  const items = Array.from({ length: count }, (_, i) =>
+    movie(idOf(i + 1), {
+      genres: [i % 2 === 0 ? "Comedy" : "Drama"],
+      rating: "G",
+    }),
+  );
+
+  it("never visits more than one chunk of items between steps, and builds the sync days", async () => {
+    let reads = 0;
+    const counted = new Proxy(items, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    const plain = (cutoffMs: bigint) => ({ ...snapshot({ items }), cutoffMs });
+    const watched = (cutoffMs: bigint) => ({
+      ...snapshot({ items: counted }),
+      cutoffMs,
+    });
+    const sync = channelDays(lineup, AT, plain, { extrasFromMs: null });
+
+    const perStep: number[] = [];
+    const observer: StepObserver = {
+      step: () => {
+        perStep.push(reads);
+        reads = 0;
+      },
+      end: () => undefined,
+    };
+    let t = 0;
+    const paced = await channelDaysAsync(
+      lineup,
+      AT,
+      watched,
+      { extrasFromMs: null },
+      {
+        pause: () => Promise.resolve(),
+        now: () => (t += 1),
+        observe: () => observer,
+      },
+    );
+    expect(paced).toEqual(sync);
+    // Several pool passes ran, each cut into chunks.
+    expect(perStep.length).toBeGreaterThan(count / POOL_STEP_ITEMS);
+    expect(Math.max(...perStep)).toBeLessThanOrEqual(POOL_STEP_ITEMS);
   });
 });

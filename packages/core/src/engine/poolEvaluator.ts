@@ -23,6 +23,7 @@ import {
   type RatingTier,
 } from "./ratingTier";
 import { SourceMatcher } from "./sourceMatcher";
+import { runSync, type Steps } from "./stepping";
 
 const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
 
@@ -78,13 +79,46 @@ export function evaluatePool(
   snapshot: RuleSnapshot,
   policy: PoolPolicy,
 ): Pool {
+  return runSync(evaluatePoolSteps(rules, snapshot, policy));
+}
+
+/**
+ * Items visited between two yields of `evaluatePoolSteps`. One whole-library pass (thousands of items) is far longer than the
+ * 8 ms pacing budget (and than the platform's not-responding limit on a slow device), so `runAsync` must be able to pause
+ * inside it. 128 items cost well under a millisecond on the slowest target, small enough that the budget check is honoured
+ * to within a frame, large enough that the generator's resume cost is noise next to the visits.
+ */
+export const POOL_STEP_ITEMS = 128;
+
+/**
+ * `evaluatePool` as steps (see `stepping.ts`): the one algorithm, yielding the label "pool-items" after every
+ * `POOL_STEP_ITEMS` items, so a caller that paces the work (`runAsync`) can pause inside the pass. Driven to the end it
+ * returns exactly what `evaluatePool` does. The `RangeError` for a ceiling off the ladder is thrown by this call, not by the
+ * first `next()`; a duplicate ID is thrown while the steps run, as it is found.
+ */
+export function evaluatePoolSteps(
+  rules: ChannelRules,
+  snapshot: RuleSnapshot,
+  policy: PoolPolicy,
+): Steps<Pool> {
   const ceiling = rules.maxRating;
   if (ceiling !== null && !RULES_VOCABULARY.RATINGS.has(ceiling)) {
     throw new RangeError(NOT_ON_LADDER);
   }
+  return poolSteps(rules, snapshot, policy);
+}
+
+function* poolSteps(
+  rules: ChannelRules,
+  snapshot: RuleSnapshot,
+  policy: PoolPolicy,
+): Steps<Pool> {
   const pass = new Pass(rules, snapshot, policy);
   const items = snapshot.items;
-  for (let index = 0; index < items.length; index++) pass.visit(items[index]);
+  for (let index = 0; index < items.length; index++) {
+    pass.visit(items[index]);
+    if ((index + 1) % POOL_STEP_ITEMS === 0) yield "pool-items";
+  }
   return {
     items: pass.kept,
     counts: {

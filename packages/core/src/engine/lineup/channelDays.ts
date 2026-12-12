@@ -33,7 +33,7 @@ import { cutoff, epochNumber, epochStart } from "../../scheduler/epochs";
 import { filterExtras } from "../extrasFilter";
 import { groupCollectionsOf } from "../groupCollections";
 import type { Pool, PoolCounts } from "../pool";
-import { evaluatePool } from "../poolEvaluator";
+import { evaluatePoolSteps } from "../poolEvaluator";
 import type { PoolPolicy } from "../poolPolicy";
 import { schedulerSettingsFromRules } from "../schedulerSettingsFromRules";
 import {
@@ -45,7 +45,7 @@ import {
 import { ChannelCeilings, KIDS_MAX_RATING } from "./channelCeilings";
 import { withoutHouseholdCollections } from "./householdSources";
 import { basePolicyOf, policyOfChannel, policyOfRecipe } from "./kidStatus";
-import { leftoversPool as leftoversPoolOf } from "./leftovers";
+import { leftoversPoolSteps } from "./leftovers";
 import { LibraryNames } from "./libraryNames";
 import {
   channelNumber,
@@ -796,8 +796,13 @@ class Build {
     );
   }
 
-  private evaluate(rules: ChannelRules, cut: Cut, policy: PoolPolicy): Pool {
-    return evaluatePool(rules, this.snapshotOf(cut), policy);
+  // The pool as steps: yields inside the item loop, so a paced run can pause in the middle of a whole-library pass.
+  private evaluate(
+    rules: ChannelRules,
+    cut: Cut,
+    policy: PoolPolicy,
+  ): Steps<Pool> {
+    return evaluatePoolSteps(rules, this.snapshotOf(cut), policy);
   }
 
   days(scheduled: readonly Scheduled[]): ChannelDay[] {
@@ -861,12 +866,12 @@ class Build {
       const chainKey = `${s.cut.key}#${claims === null ? "" : claims.curation.text}`;
       let chain = chains.get(chainKey);
       if (chain === undefined) {
-        chain = this.newChain(s.cut, claims, claimedByOn);
+        chain = yield* this.newChain(s.cut, claims, claimedByOn);
         chains.set(chainKey, chain);
       }
       leftoversDays.set(
         s,
-        this.leftoversDay(
+        yield* this.leftoversDay(
           s,
           chain,
           claimOrder.get(s.channel.id.value) ?? this.leftovers.length,
@@ -934,17 +939,18 @@ class Build {
     );
   }
 
-  private newChain(
+  private *newChain(
     cut: Cut,
     claims: { cut: Cut; curation: DayCuration } | null,
     claimedByOn: ReadonlySet<CanonicalId>,
-  ): ClaimChain {
+  ): Steps<ClaimChain> {
     const claimed = new Set<CanonicalId>(claimedByOn);
     if (claims !== null) {
-      for (const id of this.curated(claims.cut, claims.curation).claimed)
+      for (const id of (yield* this.curatedSteps(claims.cut, claims.curation))
+        .claimed)
         claimed.add(id);
     }
-    for (const id of this.withheld(cut)) claimed.add(id);
+    for (const id of yield* this.withheld(cut)) claimed.add(id);
     return { cut, claimed, next: 0 };
   }
 
@@ -985,23 +991,23 @@ class Build {
     if (rules === null) return this.householdOffDay(s, snapshot);
     if (s.curation !== null && this.isCuratedDay(s)) {
       yield* this.curatedSteps(s.cut, s.curation);
-      return this.curatedDay(s, s.curation, rules, snapshot);
+      return yield* this.curatedDay(s, s.curation, rules, snapshot);
     }
-    return this.plainDay(s, rules, snapshot);
+    return yield* this.plainDay(s, rules, snapshot);
   }
 
   // A day that is not curated: the channel's pool for the epoch, as its rules give it.
-  private plainDay(
+  private *plainDay(
     s: Scheduled,
     rules: ChannelRules,
     snapshot: RuleSnapshot,
-  ): ChannelDay {
+  ): Steps<ChannelDay> {
     const { rules: ruled, policy } = policyRules(
       this.ceilings,
       rules,
       s.channel,
     );
-    const pool = this.evaluate(ruled, s.cut, policy);
+    const pool = yield* this.evaluate(ruled, s.cut, policy);
     const day = buildEpochPool(s.settings, pool.items, s.n);
     const films = groupCollectionsOf(ruled, snapshot, day);
     this.epochPools.set(s, day);
@@ -1020,19 +1026,19 @@ class Build {
   // once, when the day is made) and its weights. A starter switched on after the basis's on-set was taken is not in it:
   // until the boundary it airs its pool, uncapped: the titles no basis channel homes as its own, each at weight 2, and
   // the titles a basis channel homes as guests, each at weight 1 (`Curation.lateOn`).
-  private curatedDay(
+  private *curatedDay(
     s: Scheduled,
     curation: DayCuration,
     rules: ChannelRules,
     snapshot: RuleSnapshot,
-  ): ChannelDay {
+  ): Steps<ChannelDay> {
     const { rules: ruled, policy } = policyRules(
       this.ceilings,
       rules,
       s.channel,
     );
-    const pool = this.evaluate(ruled, s.cut, policy);
-    const day = this.curated(s.cut, curation);
+    const pool = yield* this.evaluate(ruled, s.cut, policy);
+    const day = yield* this.curatedSteps(s.cut, curation);
     const own = poolOf(day.pools, s.channel.id);
     let epoch: readonly ScheduleItem[];
     let keeps: TitleKeeps;
@@ -1106,12 +1112,12 @@ class Build {
     );
   }
 
-  private leftoversDay(
+  private *leftoversDay(
     s: Scheduled,
     chain: ClaimChain,
     position: number,
     byId: ReadonlyMap<string, Scheduled>,
-  ): ChannelDay {
+  ): Steps<ChannelDay> {
     const snapshot = this.snapshotOf(chain.cut);
     // The channels before this one claim in turn, each against what the ones before it took.
     while (chain.next < position) {
@@ -1119,7 +1125,7 @@ class Build {
       const on = byId.get(before.id.value);
       // A channel that starts at a later boundary airs nothing today, so it claims nothing.
       if (on !== undefined && on.starting) continue;
-      const pool = this.leftoversPool(
+      const pool = yield* this.leftoversPool(
         before,
         snapshot,
         chain.claimed,
@@ -1131,7 +1137,7 @@ class Build {
           : pool.items;
       for (const item of items) chain.claimed.add(item.id);
     }
-    const pool = this.leftoversPool(
+    const pool = yield* this.leftoversPool(
       s.channel,
       snapshot,
       chain.claimed,
@@ -1156,8 +1162,8 @@ class Build {
     snapshot: RuleSnapshot,
     claimed: ReadonlySet<CanonicalId>,
     cut: Cut,
-  ): Pool {
-    return leftoversPoolOf(
+  ): Steps<Pool> {
+    return leftoversPoolSteps(
       snapshot,
       claimed,
       this.ceilings.of(channel),
@@ -1170,12 +1176,8 @@ class Build {
   }
 
   // The curation of `cut`'s snapshot over `curation`'s on-set: `Curation.curate` once per cut and curation, for every
-  // channel that reads it. A member that is not curated that day, or has no rules left (household), takes no part.
-  private curated(cut: Cut, curation: DayCuration): DayCurated {
-    return runSync(this.curatedSteps(cut, curation));
-  }
-
-  // The one algorithm behind `curated` and the day build's steps: yields after each channel's members and inside the curation.
+  // channel that reads it. A member that is not curated that day, or has no rules left (household), takes no part. Yields
+  // inside each member's pool pass, after each member and inside the curation.
   private *curatedSteps(cut: Cut, curation: DayCuration): Steps<DayCurated> {
     const key = `${cut.key}#${curation.text}`;
     const held = this.curations.get(key);
@@ -1185,7 +1187,7 @@ class Build {
     for (const id of curation.on) {
       const channel = this.channelsById.get(id.value);
       if (channel === undefined) continue;
-      const member = this.curationChannel(channel, cut, snapshot);
+      const member = yield* this.curationChannel(channel, cut, snapshot);
       if (member !== null) on.push(member);
       yield "curation-member";
     }
@@ -1207,11 +1209,11 @@ class Build {
   // The curation's view of `channel` on `cut`'s day: its rules for the day (household applied) under its scheduled
   // ceiling and policy, its pool, and its recipe's number for the ties (a renumber moves no home). Null when it is not
   // curated that day or nothing of its rules is left.
-  private curationChannel(
+  private *curationChannel(
     channel: LineupChannel,
     cut: Cut,
     snapshot: RuleSnapshot,
-  ): CurationChannel | null {
+  ): Steps<CurationChannel | null> {
     const source = channel.source;
     const recipe =
       source.kind === "starter"
@@ -1231,12 +1233,12 @@ class Build {
       if (isSettingsRefusal(error)) return null;
       throw error;
     }
-    const pool = this.evaluate(ruled, cut, policy).items;
+    const pool = (yield* this.evaluate(ruled, cut, policy)).items;
     return curationChannelFor(channel, recipe, ruled, policy, settings, pool);
   }
 
   // What no leftovers channel may air from `cut`'s snapshot: opt-in and hidden channels' pools.
-  private withheld(cut: Cut): ReadonlySet<CanonicalId> {
+  private *withheld(cut: Cut): Steps<ReadonlySet<CanonicalId>> {
     const held = this.withheldBy.get(cut.key);
     if (held !== undefined) return held;
     const out = new Set<CanonicalId>();
@@ -1244,7 +1246,7 @@ class Build {
       ...this.optInRules(cut),
       ...this.hiddenRules(cut),
     ]) {
-      for (const item of this.evaluate(rules, cut, policy).items)
+      for (const item of (yield* this.evaluate(rules, cut, policy)).items)
         out.add(item.id);
     }
     this.withheldBy.set(cut.key, out);
