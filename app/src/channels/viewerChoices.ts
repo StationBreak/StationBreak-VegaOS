@@ -226,9 +226,11 @@ export function choicesAfter(
   return byId(kept).slice(0, MAX_CHOICES);
 }
 
-// A channel is the viewer's to store while it is on the air or hidden by them and they chose it: a channel the planner
-// picked on its own, and one on the shelf, is not theirs to store.
-function isTheViewers(channel: LineupChannel): boolean {
+/**
+ * A channel is the viewer's to store while it is on the air or hidden by them and they chose it: a channel the planner
+ * picked on its own, and one on the shelf, is not theirs to store.
+ */
+export function isTheViewers(channel: LineupChannel): boolean {
   if (channel.state === "userHidden") return true;
   if (channel.state !== "on") return false;
   return channel.chosenByViewer || channel.numberOverride !== null;

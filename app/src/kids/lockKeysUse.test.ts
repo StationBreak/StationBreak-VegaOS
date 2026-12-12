@@ -79,6 +79,8 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
       "app/src/keystore/keplerCryptoPorts.ts",
       "app/src/kids/kidsLockPlatform.ts",
       "app/src/kids/slottedFileStore.ts",
+      // The stored lineup (#463): the same two-slot store over its own keys (`stationbreak.lineup.v1.*`), never the lock's.
+      "app/src/lineup/deviceLineups.ts",
       "app/src/storage/deviceStore.ts",
       "app/src/storage/fileKeyValueStore.ts",
     ]);
@@ -108,6 +110,11 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
       "app/src/keystore/keystoreSessionStore.ts: storageKey",
       "app/src/keystore/keystoreSessionStore.ts: storageKey",
       "app/src/libraries/librarySelection.ts: LIBRARY_SELECTION_KEY",
+      // The stored lineup's own keys (#463): the file's, its aside slots and its upgrade copies, each built from `stationbreak.lineup.v1.`.
+      "app/src/lineup/lineupFileStore.ts: `${key}.unreadable.${n}`",
+      "app/src/lineup/lineupFileStore.ts: `${key}.v${from}-to${to}`",
+      "app/src/lineup/lineupFileStore.ts: key",
+      "app/src/lineup/lineupFileStore.ts: key",
     ]);
   });
   it("the lock's store is the only code that removes the marker, and it never removes the record", () => {
@@ -157,8 +164,10 @@ describe("one runtime writes the lock files (design section 4.3 and 8)", () => {
     // Outside app/src/kids only the app's root wires it (`App.tsx`: the one shared lock, read once for the live screen and the screens the lock
     // switches off); the PIN pad's UI slice is added to this list when it lands, and a headless runtime is never on it (it only reads the stored
     // record).
+    // `lineup/deviceLineups.ts` wires the same store for the stored lineup (#463): its own keys, the same two slots, no lock key.
     expect(importers.filter((f) => !f.startsWith("app/src/kids/"))).toEqual([
       "app/src/App.tsx",
+      "app/src/lineup/deviceLineups.ts",
     ]);
     for (const f of importers)
       expect(f).not.toMatch(/headless|background|service/i);

@@ -60,6 +60,7 @@ import {
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { readForPlan } from "./channels/choicesWriter";
+import { deviceLineups, forgetViewerState } from "./lineup/deviceLineups";
 import { planChoices } from "./channels/planRead";
 import { hasDeviceStore } from "./storage/deviceStore";
 import { plannerId } from "./data/snapshotBuilder";
@@ -545,6 +546,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         readForPlan(() =>
           planChoices(server, user, CHOICES_STORE, () => !hasDeviceStore()),
         ),
+      undefined,
+      deviceLineups() ?? undefined,
     );
   // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
   const beginWith = (
@@ -1287,7 +1290,14 @@ function choicesKeeperFor(
     storeMissing: () => !hasDeviceStore(),
     read: () => CHOICES_STORE.read(server, user),
     write: (choices) => CHOICES_STORE.write(server, user, choices),
-    forget: () => CHOICES_STORE.forget(server, user),
+    // Reset channels takes the stored lineup with the choices: its marks are the same choices.
+    forget: () =>
+      forgetViewerState(
+        () => CHOICES_STORE.forget(server, user),
+        deviceLineups(),
+        server,
+        user,
+      ),
   };
 }
 

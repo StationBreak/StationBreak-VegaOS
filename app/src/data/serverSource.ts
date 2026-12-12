@@ -20,6 +20,9 @@ import type {
   LoadProgress,
 } from "./lineupSource";
 import type { ViewerChoices } from "../channels/viewerChoices";
+import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
+import type { RefreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
+import type { LineupStart } from "../lineup/lineupKeeper";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   chosenLibraries,
@@ -39,8 +42,22 @@ import {
 } from "./snapshotBuilder";
 
 // The server path: pages the signed-in user's libraries through `MediaServer`, builds the `RuleSnapshot`, plans the
-// lineup and builds today's channel days. Nothing is read from or written to storage, and nothing but counts leaves
-// this file in a progress callback or an error.
+// lineup and builds today's channel days. Storage is reached only through what the caller hands in (the choices reader and
+// the stored lineups), and nothing but counts leaves this file in a progress callback or an error.
+
+/**
+ * The stored lineup, as lineup/lineupKeeper.ts gives it (handed in so this file names no storage API, noStorage.test.ts):
+ * `start` says where a plan starts from and whether its result may be saved, `save` stores one.
+ */
+export interface StoredLineups {
+  start(server: string, user: string): Promise<LineupStart>;
+  save(
+    server: string,
+    user: string,
+    lineup: Lineup,
+    meta: RefreshMeta,
+  ): Promise<boolean>;
+}
 
 interface Page<T> {
   readonly totalCount: number | null;
@@ -202,6 +219,11 @@ export class ServerLineupSource implements LineupSource {
     ) => Promise<ViewerChoices>,
     /** How the days build is paced; tests give their own pause and clock, the app leaves it to the defaults. */
     private readonly pacing: Partial<StepOptions> = {},
+    /**
+     * The stored lineup (Fire's `LineupService`): the plan refreshes it instead of planning from nothing, and what it plans
+     * is stored. Omitted, or a device with nowhere to keep it: planned from nothing every start, as before.
+     */
+    private readonly lineups?: StoredLineups,
   ) {
     this.session = session;
   }
@@ -329,9 +351,30 @@ export class ServerLineupSource implements LineupSource {
       return failure({ kind: "Unknown", causes: [] });
     }
     if (!live()) return CANCELLED;
-    // A choices reader that fails means no choices: the planner's own lineup, never a failed load.
+    // The stored lineup carries the viewer's marks (owner decision #232). A start that fails is no stored lineup and no write.
+    let start: LineupStart | null = null;
+    if (this.lineups !== undefined) {
+      try {
+        start = await this.lineups.start(serverId, userId);
+      } catch {
+        start = null;
+      }
+    }
+    if (!live()) return CANCELLED;
+    // A finalised stored lineup is not refreshed from a snapshot with no items: that is a library that did not load (or a
+    // selection of nothing), not an empty one, and the file is left as it is (Fire keeps the lineup as rolled; here the screens
+    // already show `selectionEmpty` from a plan from nothing).
+    const stored =
+      start?.lineup != null && built.snapshot.items.length > 0 ? start : null;
+    const canSave =
+      start !== null &&
+      start.writable &&
+      (start.lineup === null || stored !== null);
+    // The viewer's choices (v1) are read only when no stored lineup governs: the first start after this change (they become the
+    // lineup's marks when it is saved), a stored file that is newer or does not read, and an account with nothing stored. A
+    // choices reader that fails means no choices: the planner's own lineup, never a failed load.
     let choices: ViewerChoices = [];
-    if (this.readChoices !== undefined) {
+    if (stored === null && this.readChoices !== undefined) {
       try {
         choices = await this.readChoices(serverId, userId);
       } catch {
@@ -359,6 +402,14 @@ export class ServerLineupSource implements LineupSource {
           // The pass failed: do not hold the first lineup back for one that is not coming.
           withoutCollections: !built.snapshot.collectionsSynced,
           clock: args.clock,
+          stored:
+            stored?.lineup == null
+              ? null
+              : { lineup: stored.lineup, meta: stored.meta },
+          libraries: chosen.map((library) => library.id),
+          onReplanned: canSave
+            ? (lineup, meta) => this.store(serverId, userId, lineup, meta)
+            : undefined,
         },
         { ...this.pacing, isLive: live },
       );
@@ -374,6 +425,12 @@ export class ServerLineupSource implements LineupSource {
       throw e;
     }
     if (!live()) return CANCELLED;
+    if (canSave) {
+      // The screen paints before the encode and the read-back check, which run in one slice.
+      await paint();
+      if (!live()) return CANCELLED;
+      await this.store(serverId, userId, planned.lineup, planned.meta);
+    }
     return ok({
       librarySize: built.fetched,
       itemCount: built.snapshot.items.length,
@@ -408,6 +465,20 @@ export class ServerLineupSource implements LineupSource {
         dropped: built.dropped,
       },
     });
+  }
+
+  // Stores what was planned; a refusal or a fault is a lineup not stored (the one in use is the one planned), never a failed load.
+  private async store(
+    server: string,
+    user: string,
+    lineup: Lineup,
+    meta: RefreshMeta,
+  ): Promise<void> {
+    try {
+      await this.lineups?.save(server, user, lineup, meta);
+    } catch {
+      // Nothing to do: the next start plans again.
+    }
   }
 
   /** Every collection with its members, or null if any call failed. */

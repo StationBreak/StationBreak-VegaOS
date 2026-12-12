@@ -8,7 +8,17 @@ import {
   channelNumber,
   type Lineup,
 } from "@stationbreak/core/src/engine/lineup/lineup";
-import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
+import {
+  applyChoices,
+  isTheViewers,
+  type ViewerChoices,
+} from "../channels/viewerChoices";
+import { rolled } from "@stationbreak/core/src/engine/lineup/lineupRoll";
+import {
+  givenUpMatters,
+  refreshMeta,
+  type RefreshMeta,
+} from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
 import {
   channelDays,
@@ -79,6 +89,8 @@ export interface LiveData {
 
 export interface Planned extends LiveData {
   readonly lineup: Lineup;
+  /** What the refresher records beside the lineup when it is stored (`RefreshMeta`). */
+  readonly meta: RefreshMeta;
   readonly days: readonly ChannelDay[];
   readonly channels: readonly ChannelRow[];
   readonly timings: PlanTimings;
@@ -100,14 +112,31 @@ export interface PlanArgs {
   readonly clock: () => number;
   /** The viewer's stored channel choices (channels/viewerChoices.ts), applied to the planned lineup; none when omitted. */
   readonly choices?: ViewerChoices;
+  /**
+   * The stored lineup and its meta (lineup/lineupKeeper.ts), which the plan refreshes as the Fire app's `LineupService` does
+   * (rolled to now, then `LineupPlanner.plan` from it); null or omitted plans from nothing. A replan with no choices (Reset
+   * channels) plans from nothing too: what the stored lineup holds of the viewer's is what Reset takes away.
+   */
+  readonly stored?: {
+    readonly lineup: Lineup;
+    readonly meta: RefreshMeta;
+  } | null;
+  /** The IDs of the libraries the plan used, recorded in the meta (sorted); the stored ones are kept when omitted. */
+  readonly libraries?: readonly string[];
+  /** Told the lineup and meta of every replan, so the caller can store it. Not told of the first plan: that is the load's. */
+  readonly onReplanned?: (lineup: Lineup, meta: RefreshMeta) => void;
 }
 
 // The next broadcast-day start after `nowMs` for a first setup: the default day at the device's standard offset, by
 // the same epoch arithmetic the days use (as the agreement test does).
-function nextBoundary(nowMs: bigint, offsetMinutes: number): bigint {
+function nextBoundary(
+  nowMs: bigint,
+  offsetMinutes: number,
+  server: CanonicalId = canonicalId("0".repeat(32)),
+): bigint {
   const settings = RecipeResolver.leftoversSettings(
     StarterCatalog.leftovers[0],
-    canonicalId("0".repeat(32)),
+    server,
     offsetMinutes,
   );
   return epochStart(settings, epochNumber(settings, nowMs) + 1n);
@@ -144,22 +173,40 @@ export function hiddenReasons(
   return reasons;
 }
 
-// The lineup the planner makes from nothing, with what the viewer chose applied, and the time the planning took.
+// What the plan starts from: the stored lineup rolled to now (what is past at `nowMs` is taken off first), or nothing. The next
+// day boundary comes from the lineup's own offset and server, as the Fire app's `plannedFrom` takes it from `offsetFrom ?: rolledNow`.
+function basisOf(args: PlanArgs) {
+  const current =
+    args.stored == null ? null : rolled(args.stored.lineup, args.nowMs);
+  const boundaryMs =
+    current === null
+      ? nextBoundary(args.nowMs, args.offsetMinutes)
+      : nextBoundary(args.nowMs, current.utcOffsetMinutes, current.serverId);
+  // A lineup not yet finalised is chosen afresh, so the viewer's channels in it are kept like a reset's.
+  const kept =
+    current === null || current.finalised
+      ? []
+      : current.channels.filter(isTheViewers);
+  return { current, boundaryMs, kept };
+}
+
+// The lineup the planner makes (from the stored one, else from nothing), with what the viewer chose applied, and the time the
+// planning took.
 function plannedLineup(snapshot: RuleSnapshot, args: PlanArgs) {
   const t1 = args.clock();
-  const boundaryMs = nextBoundary(args.nowMs, args.offsetMinutes);
+  const basis = basisOf(args);
   const planned = LineupPlanner.plan(
-    null,
+    basis.current,
     args.server,
     args.user,
     args.offsetMinutes,
     snapshot,
     args.collectionNames,
     args.nowMs,
-    boundaryMs,
-    { withoutCollections: args.withoutCollections === true },
+    basis.boundaryMs,
+    { withoutCollections: args.withoutCollections === true, kept: basis.kept },
   );
-  return withChoices(planned, args, boundaryMs, t1);
+  return withChoices(planned, args, basis.boundaryMs, t1);
 }
 
 // The same, with the planner's pools and selection paced (a pause between steps, `StepsCancelled` when no longer live).
@@ -169,20 +216,45 @@ async function plannedLineupAsync(
   stepOptions: StepOptions,
 ) {
   const t1 = args.clock();
-  const boundaryMs = nextBoundary(args.nowMs, args.offsetMinutes);
+  const basis = basisOf(args);
   const planned = await LineupPlanner.planAsync(
-    null,
+    basis.current,
     args.server,
     args.user,
     args.offsetMinutes,
     snapshot,
     args.collectionNames,
     args.nowMs,
-    boundaryMs,
+    basis.boundaryMs,
     stepOptions,
-    { withoutCollections: args.withoutCollections === true },
+    { withoutCollections: args.withoutCollections === true, kept: basis.kept },
   );
-  return withChoices(planned, args, boundaryMs, t1);
+  return withChoices(planned, args, basis.boundaryMs, t1);
+}
+
+// What the refresher records with the plan (Fire's `plannedFrom` meta): the libraries, the household change still waiting for its
+// boundary, and the give-up, which stays true only while it says something. The library's content generation and the collection
+// pass have no counterpart here (the library is read whole at every start), so they and the extras boundary are carried as stored.
+function metaOf(planned: Lineup, args: PlanArgs): RefreshMeta {
+  const before = args.stored?.meta ?? refreshMeta();
+  const basis = planned.curationBasis;
+  const meta = refreshMeta({
+    ...before,
+    plannedLibraries:
+      args.libraries === undefined
+        ? before.plannedLibraries
+        : [...args.libraries].sort(),
+    replanFromMs:
+      basis !== null && basis.household !== planned.useMyCollections
+        ? basis.fromMs
+        : null,
+    plannedWithoutCollections:
+      before.plannedWithoutCollections || args.withoutCollections === true,
+  });
+  return {
+    ...meta,
+    plannedWithoutCollections: givenUpMatters(meta, planned),
+  };
 }
 
 // The planner's lineup, then what the viewer chose about it (a choice the engine refuses is skipped).
@@ -223,6 +295,7 @@ function assemble(
   let following: readonly ChannelDay[] | null = null;
   return {
     lineup,
+    meta: metaOf(lineup, args),
     days,
     channels,
     timings: { planMs: t2 - t1, daysMs: t3 - t2 },
@@ -234,9 +307,18 @@ function assemble(
       return following;
     },
     boundaryMs,
-    // The snapshot and the names are already in hand, so a replan is engine work only.
-    replan: (choices, atMs) =>
-      planAndBuild(snapshot, names, { ...args, choices, nowMs: atMs }),
+    // The snapshot and the names are already in hand, so a replan is engine work only. It plans from the stored lineup again
+    // with the full set of choices; with none (Reset channels) from nothing. The saver is told what it made.
+    replan: (choices, atMs) => {
+      const replanned = planAndBuild(snapshot, names, {
+        ...args,
+        choices,
+        nowMs: atMs,
+        stored: choices.length === 0 ? null : args.stored,
+      });
+      args.onReplanned?.(replanned.lineup, replanned.meta);
+      return replanned;
+    },
   };
 }
 

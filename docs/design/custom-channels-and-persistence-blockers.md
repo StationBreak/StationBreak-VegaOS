@@ -1,10 +1,14 @@
 # Blockers before custom channels or lineup persistence (#90, #232; found in the #222 reviews)
 
-The app creates no custom channel and stores no lineup, and `app/src/noCustomChannels.test.ts` fails the moment it starts to
-(any `"custom"` literal outside `guide/channelBox.ts`, `addCustom`/`replaceCustom`/`customSource`, a new storage write or a new
-storage key). CatalogRenumbering is ported (`packages/core/src/engine/lineup/catalogRenumbering.ts`, run by the planner's
-refresh), but these findings from its reviews are **not resolved**. Each must be decided and fixed, with a test, in or before
-the PR that lifts the guard.
+The app creates no custom channel, and `app/src/noCustomChannels.test.ts` fails the moment it starts to (any `"custom"` literal
+outside `guide/channelBox.ts`, `addCustom`/`replaceCustom`/`customSource`, a new storage write or a new storage key). Since #463
+the app stores the planned lineup on the device as the Fire app does (owner decision #232: the v5 file with the viewer's marks;
+`app/src/lineup/`), and the guard allows that one file, `lineup/lineupFileStore.ts`, under the one key family
+`stationbreak.lineup.v1.`. CatalogRenumbering is ported (`packages/core/src/engine/lineup/catalogRenumbering.ts`, run by the
+planner's refresh), but these findings from its reviews are **not resolved**. A stored lineup makes them reachable without #90: the
+planner's refresh turns a starter whose recipe left the catalog into a custom channel, and that channel is now kept in the file.
+Each must be decided and fixed, with a test, in or before the PR that lifts the custom-channel part of the guard (and, for what the
+refresh can already make, as soon as possible).
 
 (a) **A stuck old kid custom fails open to PG, not closed.** A custom channel that was a kid channel before catalog 8 and
 cannot move because the Kids band is full stays at 34 to 99. It is not a kid channel (kid status is by number), so it loses the

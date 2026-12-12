@@ -1,0 +1,261 @@
+import {
+  AccessToken,
+  clientIdentity,
+  serverAddress,
+  serverId,
+  storedSession,
+  userId,
+} from "@stationbreak/core";
+import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
+import type { ViewerChoices } from "../channels/viewerChoices";
+import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
+import { LineupFileStore } from "../lineup/lineupFileStore";
+import { LineupKeeper } from "../lineup/lineupKeeper";
+import type { FilePort } from "../platform/filePort";
+import {
+  ALL_LIBRARIES,
+  type LibrarySelection,
+} from "../libraries/librarySelection";
+import { plannerId } from "./snapshotBuilder";
+import { ServerLineupSource } from "./serverSource";
+import {
+  FakeJellyfin,
+  SERVER_ID,
+  SYNTHETIC_TOKEN,
+  USER_ID,
+} from "./testing/fakeJellyfin";
+
+// The server path with a stored lineup (Fire's LineupService over this app's two-slot files): the load refreshes what was stored,
+// stores what it plans, and reads the v1 choices only when no stored lineup governs. Synthetic data only.
+
+const NOW_MS = 1_794_427_200_000n;
+const LATER_MS = NOW_MS + 24n * 3_600_000n;
+const server = plannerId(SERVER_ID)!;
+const user = plannerId(USER_ID)!;
+
+class FakeFiles implements FilePort {
+  readonly files = new Map<string, string>();
+  failRead = false;
+  async exists(path: string) {
+    return this.files.has(path);
+  }
+  async read(path: string) {
+    if (this.failRead) throw new Error("io");
+    const text = this.files.get(path);
+    if (text === undefined) throw new Error("missing");
+    return text;
+  }
+  async write(path: string, text: string) {
+    if (this.files.has(path)) throw new Error("AlreadyExists");
+    this.files.set(path, text);
+  }
+  async remove(path: string) {
+    this.files.delete(path);
+  }
+}
+
+const ticks = () => {
+  let t = 0;
+  return () => (t += 5);
+};
+
+function world(files = new FakeFiles()) {
+  const store = new LineupFileStore(slottedFileKeyValueStore(files));
+  return { files, store, keeper: new LineupKeeper(store) };
+}
+
+async function load(
+  keeper: LineupKeeper,
+  options: {
+    choices?: () => Promise<ViewerChoices>;
+    selection?: LibrarySelection;
+    nowMs?: bigint;
+  } = {},
+) {
+  const fake = new FakeJellyfin();
+  const media = new JellyfinMediaServer(
+    fake,
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    clientIdentity("StationBreak", "Synthetic TV", "0.0.1"),
+    { timeoutMs: 1000 },
+  );
+  const resumed = await media.resume(
+    storedSession(
+      userId(USER_ID),
+      new AccessToken(SYNTHETIC_TOKEN),
+      serverId(SERVER_ID),
+      serverAddress("Https", "media.example", 443),
+      null,
+    ),
+  );
+  if (resumed.kind !== "ok") throw new Error("setup");
+  const source = new ServerLineupSource(
+    media,
+    resumed.value,
+    options.selection ?? ALL_LIBRARIES,
+    options.choices === undefined ? undefined : options.choices,
+    { pause: () => Promise.resolve(), now: () => 0 },
+    keeper,
+  );
+  const result = await source.load({
+    nowMs: options.nowMs ?? NOW_MS,
+    offsetMinutes: 0,
+    clock: ticks(),
+  });
+  if (result.kind !== "ok") throw new Error("load failed");
+  return result.value;
+}
+
+const firstOn = (run: Awaited<ReturnType<typeof load>>) =>
+  run.lineup.channels.find((c) => c.state === "on")!;
+
+describe("ServerLineupSource with a stored lineup", () => {
+  it("stores the lineup it plans, and the next start refreshes it to the same channels", async () => {
+    const { files, keeper } = world();
+    const first = await load(keeper);
+    expect((await world(files).keeper.start(server, user)).reason).toBe(
+      "loaded",
+    );
+    const next = await load(world(files).keeper, { nowMs: LATER_MS });
+    expect(next.lineup.channels.map((c) => c.id.value)).toEqual(
+      first.lineup.channels.map((c) => c.id.value),
+    );
+  });
+
+  it("migrates the v1 choices into the lineup's marks once: the next start does not read them, and keeps them", async () => {
+    const { files, keeper } = world();
+    const plain = await load(world().keeper);
+    const target = firstOn(plain).id.value;
+    const v1: ViewerChoices = [
+      { id: target, state: "on", numberOverride: 991, optInConfirmed: false },
+    ];
+    let reads = 0;
+    const migrated = await load(keeper, {
+      choices: () => {
+        reads += 1;
+        return Promise.resolve(v1);
+      },
+    });
+    expect(reads).toBe(1);
+    const mark = migrated.lineup.channels.find((c) => c.id.value === target)!;
+    expect(channelNumber(mark)).toBe(991);
+    expect(mark.chosenByViewer).toBe(true);
+
+    // The next run: the stored lineup governs, the v1 reader is not asked, and the number is still the viewer's.
+    const next = await load(world(files).keeper, {
+      nowMs: LATER_MS,
+      choices: () => {
+        reads += 1;
+        return Promise.resolve([]);
+      },
+    });
+    expect(reads).toBe(1);
+    const kept = next.lineup.channels.find((c) => c.id.value === target)!;
+    expect(channelNumber(kept)).toBe(991);
+    expect(kept.chosenByViewer).toBe(true);
+  });
+
+  it("a file of a newer version is not written over, and the v1 choices still apply (nothing is wiped)", async () => {
+    const { store, keeper } = world();
+    const plain = await load(world().keeper);
+    const target = firstOn(plain).id.value;
+    const newer = `{"version":99,"serverId":"${server}"}`;
+    await store.save(server, user, newer);
+    const run = await load(keeper, {
+      choices: () =>
+        Promise.resolve([
+          {
+            id: target,
+            state: "on",
+            numberOverride: 991,
+            optInConfirmed: false,
+          },
+        ]),
+    });
+    expect(
+      channelNumber(run.lineup.channels.find((c) => c.id.value === target)!),
+    ).toBe(991);
+    expect(await store.load(server, user)).toEqual({
+      kind: "present",
+      text: newer,
+    });
+  });
+
+  it("a stored file that does not read is set aside whole; the v1 choices apply and the new lineup carries them", async () => {
+    const { store, keeper } = world();
+    const plain = await load(world().keeper);
+    const target = firstOn(plain).id.value;
+    await store.save(server, user, "{broken");
+    const run = await load(keeper, {
+      choices: () =>
+        Promise.resolve([
+          {
+            id: target,
+            state: "on",
+            numberOverride: 991,
+            optInConfirmed: false,
+          },
+        ]),
+    });
+    expect(await store.asideCopies(server, user)).toEqual(["{broken"]);
+    expect(
+      channelNumber(run.lineup.channels.find((c) => c.id.value === target)!),
+    ).toBe(991);
+    expect((await keeper.start(server, user)).reason).toBe("loaded");
+  });
+
+  it("a file that fails to read is left alone and nothing is written; the choices apply", async () => {
+    const { files, store, keeper } = world();
+    await load(keeper);
+    const before = await store.load(server, user);
+    files.failRead = true;
+    let reads = 0;
+    await load(world(files).keeper, {
+      choices: () => {
+        reads += 1;
+        return Promise.resolve([]);
+      },
+    });
+    expect(reads).toBe(1);
+    files.failRead = false;
+    expect(await store.load(server, user)).toEqual(before);
+  });
+
+  it("a replan (the Channels screen's close) stores the lineup it makes", async () => {
+    const { files, keeper } = world();
+    const run = await load(keeper);
+    const target = firstOn(run).id.value;
+    run.replan(
+      [
+        {
+          id: target,
+          state: "on",
+          numberOverride: 992,
+          optInConfirmed: false,
+        },
+      ],
+      NOW_MS,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const next = await world(files).keeper.start(server, user);
+    const channel = next.lineup!.channels.find((c) => c.id.value === target)!;
+    expect(channelNumber(channel)).toBe(992);
+  });
+
+  it("a snapshot with no items does not replace a stored lineup", async () => {
+    const { store, keeper } = world();
+    await load(keeper);
+    const before = await store.load(server, user);
+    const empty = await load(keeper, {
+      selection: { kind: "chosen", ids: new Set<string>() },
+    });
+    expect(empty.counts.selectionEmpty).toBe(true);
+    expect(await store.load(server, user)).toEqual(before);
+  });
+
+  it("a device with nowhere to keep it plans from nothing, as before", async () => {
+    const run = await load(undefined as unknown as LineupKeeper);
+    expect(run.lineup.channels.length).toBeGreaterThan(0);
+  });
+});
