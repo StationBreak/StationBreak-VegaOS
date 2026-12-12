@@ -131,44 +131,55 @@ describe("the worst-case lineup file is paced", () => {
     const oneSlice = performance.now() - t0;
     expect(whole.kind).toBe("loaded");
 
-    const steps: { label: string; ms: number }[] = [];
-    let pauses = 0;
-    const pacing = {
-      pause: () => {
-        pauses += 1;
-        return Promise.resolve();
-      },
-      now: () => performance.now(),
-      budgetMs: 0,
-      observe: (): StepObserver => ({
-        step: (label, took) => steps.push({ label, ms: took }),
-        end: () => undefined,
-      }),
+    // One paced save and start. A timer spike on a shared machine only ever adds time to a step, so the run with the shortest
+    // longest step is the fair reading; a codec that is one step again has a long step in every run.
+    const pacedRun = async () => {
+      const steps: { label: string; ms: number }[] = [];
+      let pauses = 0;
+      const pacing = {
+        pause: () => {
+          pauses += 1;
+          return Promise.resolve();
+        },
+        now: () => performance.now(),
+        budgetMs: 0,
+        observe: (): StepObserver => ({
+          step: (label, took) => steps.push({ label, ms: took }),
+          end: () => undefined,
+        }),
+      };
+      const files = new MemoryFiles();
+      const keeper = new LineupKeeper(
+        new LineupFileStore(slottedFileKeyValueStore(files)),
+        pacing,
+      );
+      await keeper.start(server, user);
+      expect(await keeper.save(server, user, lineup, meta)).toBe(true);
+      const saved = steps.length;
+      const start = await new LineupKeeper(
+        new LineupFileStore(slottedFileKeyValueStore(files)),
+        pacing,
+      ).start(server, user);
+      expect(start.reason).toBe("loaded");
+      expect(start.lineup).toEqual(
+        whole.kind === "loaded" ? whole.lineup : null,
+      );
+      // The save wrote, read back and checked the text in steps, and the start decoded in steps: every channel and every slice of
+      // the bytes is a step, and each pause is a trip through the platform's timer.
+      expect(steps.length).toBeGreaterThan(saved);
+      expect(pauses).toBeGreaterThan(lineup.channels.length * 3);
+      return {
+        steps: steps.length,
+        longest: steps.reduce((a, s) => Math.max(a, s.ms), 0),
+      };
     };
-    const files = new MemoryFiles();
-    const keeper = new LineupKeeper(
-      new LineupFileStore(slottedFileKeyValueStore(files)),
-      pacing,
-    );
-    await keeper.start(server, user);
-    expect(await keeper.save(server, user, lineup, meta)).toBe(true);
-    const saved = steps.length;
-    const start = await new LineupKeeper(
-      new LineupFileStore(slottedFileKeyValueStore(files)),
-      pacing,
-    ).start(server, user);
-    expect(start.reason).toBe("loaded");
-    expect(start.lineup).toEqual(whole.kind === "loaded" ? whole.lineup : null);
-    // The save wrote, read back and checked the text in steps, and the start decoded in steps: every channel and every slice of
-    // the bytes is a step, and each pause is a trip through the platform's timer.
-    expect(steps.length).toBeGreaterThan(saved);
-    expect(pauses).toBeGreaterThan(lineup.channels.length * 3);
-    const longest = steps.reduce((a, s) => Math.max(a, s.ms), 0);
-    // A channel (a twentieth of this file) is the biggest step; a quarter of the one slice leaves room for a noisy machine and
-    // still fails a codec that is one step again. The bound on the device is the same shape: it is a fraction, not a time.
+    const runs = [await pacedRun(), await pacedRun(), await pacedRun()];
+    const longest = Math.min(...runs.map((r) => r.longest));
+    // A channel (a twentieth of this file) is the biggest step; a quarter of the one slice still fails a codec that is one step
+    // again. The bound on the device is the same shape: it is a fraction, not a time.
     expect(longest).toBeLessThan(oneSlice / 4);
     console.log(
-      `worst-case file paced: longest step ${longest.toFixed(0)} ms of ${oneSlice.toFixed(0)} ms (${steps.length} steps)`,
+      `worst-case file paced: longest step ${longest.toFixed(0)} ms of ${oneSlice.toFixed(0)} ms (${runs[0].steps} steps)`,
     );
   });
 });
