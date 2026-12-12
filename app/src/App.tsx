@@ -60,7 +60,11 @@ import {
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { readForPlan } from "./channels/choicesWriter";
-import { deviceLineups, forgetViewerState } from "./lineup/deviceLineups";
+import {
+  deviceLineups,
+  deviceSnapshots,
+  forgetViewerState,
+} from "./lineup/deviceLineups";
 import { planChoices } from "./channels/planRead";
 import { hasDeviceStore } from "./storage/deviceStore";
 import { plannerId } from "./data/snapshotBuilder";
@@ -72,6 +76,7 @@ import {
   SyntheticLineupSource,
   type LineupResult,
   type LineupSource,
+  type LoadArgs,
   type LoadProgress,
 } from "./data";
 import { leavingSignsOut, type LineupKind } from "./leave";
@@ -123,20 +128,33 @@ function standardOffsetMinutes(now: Date): number {
   return -Math.max(jan, jul);
 }
 
-async function loadFrom(
-  source: LineupSource,
+function loadArgsNow(
   onProgress?: (progress: LoadProgress) => void,
   isCurrent?: () => boolean,
-) {
+): LoadArgs {
   const now = new Date();
-  return source.load({
+  return {
     nowMs: BigInt(now.getTime()),
     offsetMinutes: standardOffsetMinutes(now),
     clock,
     onProgress,
     isCurrent,
-  });
+  };
 }
+
+async function loadFrom(
+  source: LineupSource,
+  onProgress?: (progress: LoadProgress) => void,
+  isCurrent?: () => boolean,
+) {
+  return source.load(loadArgsNow(onProgress, isCurrent));
+}
+
+/**
+ * How long a launch from the stored lineup waits before it fetches the library again (Fire refreshes in the background, after the
+ * screen is up): the first picture is not made to share the thread with the fetch's parsing.
+ */
+export const REFRESH_DELAY_MS = 3000;
 
 /**
  * How long a lineup load may run, from its start, before it is given up as hung (#185): longer than the load's own budget (`MAX_LOAD_MS`,
@@ -214,7 +232,9 @@ const LiveRoute = (props: {
   const { run, media, holder, onSessionExpired } = props;
   const playback = useMemo(
     () => playbackFor(run, media, holder, onSessionExpired),
-    [run, media, holder, onSessionExpired],
+    // Only the kind of source decides it: a refreshed lineup of the same server keeps the source (and the stream) that is playing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run.source, media, holder, onSessionExpired],
   );
   // A sign-out ends what the source remembers of failed copies (the holder's notice).
   useForgetCopiesOnSignOut(holder, playback);
@@ -225,13 +245,17 @@ const LiveRoute = (props: {
     return new PlaybackReporter(media, session, undefined, undefined, () => {
       // The reporter's lines are fixed labels and positions only; nothing is logged in a release build.
     });
-  }, [run, media, holder]);
-  const lastChannel = useMemo(() => lastChannelFor(run, holder), [run, holder]);
+  }, [run.source, media, holder]);
+  const lastChannel = useMemo(
+    () => lastChannelFor(run, holder),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run.source, holder],
+  );
   // The signed-in server's name, as the held session has it (the libraries screen shows it too); none for the demo data.
   const serverName = useMemo(
     () =>
       run.source === "server" ? (holder.current()?.server.name ?? null) : null,
-    [run, holder],
+    [run.source, holder],
   );
   return (
     <LiveScreen
@@ -328,6 +352,11 @@ type Screen =
       readonly view: "live" | "results" | "manage";
       /** The channel the live screen tunes first: Watch on the Channels screen. */
       readonly startChannel?: number | null;
+      /**
+       * Names the live screen while a refreshed lineup replaces `run` under it (`refreshBehind`): the screen keeps playing, where a new
+       * `nowMs` would make it a new screen.
+       */
+      readonly liveKey?: string;
     }
   // `source` is what failed, so Back knows whether a session is still held.
   | {
@@ -548,6 +577,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         ),
       undefined,
       deviceLineups() ?? undefined,
+      deviceSnapshots() ?? undefined,
     );
   // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
   const beginWith = (
@@ -572,7 +602,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       return;
     }
     if (chosen === null) setScreen({ kind: "libraries", session });
-    else load(serverSourceFor(session, chosen), session);
+    else launch(serverSourceFor(session, chosen), session);
   };
   const readSelection = (session: Session) =>
     selection.load(session.server.id.value, session.userId.value).then(
@@ -796,6 +826,10 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         setTimeout(() => {
           if (current()) reportRuns(result.value).catch(() => undefined);
         }, 2000);
+        // The library kept for the next start is written once the guide is up.
+        setTimeout(() => {
+          if (current()) source.afterShown?.(current).catch(() => undefined);
+        }, 2000);
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
         trace("load:failed", "thrown");
@@ -812,6 +846,91 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         if (watchdog.current === timer) watchdog.current = null;
       }
     }, 100);
+  };
+
+  // A launch (the Fire app's `LaunchRouter` then `LineupService`): with a stored lineup and library for this account and choice the
+  // viewer goes straight to live TV, built from them without a request, and the fetch runs behind it. With nothing usable stored (a first
+  // run, another account or choice, files that do not read) it is the load, with its "Loading" screen, as before. The screen up while
+  // the stored data is read stays as it was ("Checking your server…"). A source that keeps nothing loads at once.
+  const launch = (source: LineupSource, session: Session) => {
+    const stored = source.loadStored;
+    if (stored === undefined) {
+      load(source, session);
+      return;
+    }
+    const mine = ++loadId.current;
+    const still = () => mounted.current && loadId.current === mine;
+    stopWatchdog();
+    stored.call(source, loadArgsNow(undefined, still)).then(
+      (run) => {
+        if (!still()) return;
+        if (run === null) {
+          load(source, session);
+          return;
+        }
+        trace("launch", "stored", run.channels.length);
+        setScreen({ kind: "channels", run, view: "live" });
+        refreshBehind(source, run, still);
+      },
+      () => {
+        if (still()) load(source, session);
+      },
+    );
+  };
+
+  // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
+  // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
+  // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
+  // tuned with, and the new days are read where the screen already reads them, at the day boundary (`refreshDays` over `run.daysAt`).
+  // Not swapped when the viewer has left live TV or changed the lineup meanwhile (Channels, Libraries): what is stored is the new one.
+  const refreshBehind = (
+    source: LineupSource,
+    shown: LineupResult,
+    still: () => boolean,
+  ) => {
+    setTimeout(async () => {
+      if (!still()) return;
+      try {
+        const result = await loadFrom(source, undefined, still);
+        if (!still()) return;
+        if (result.kind === "failure") {
+          trace("refresh:failed", result.error.kind.toLowerCase());
+          if (
+            result.error.kind === "SessionExpired" ||
+            result.error.kind === "ServerMismatch"
+          ) {
+            service.signOut();
+          }
+          return;
+        }
+        const fresh = result.value;
+        // Libraries that are gone or none listed is a fetch that built nothing: the stored lineup keeps playing.
+        if (fresh.counts.selectionEmpty || fresh.counts.listedLibraries === 0) {
+          trace("refresh:failed", "empty");
+          return;
+        }
+        const now = screenNow.current;
+        if (
+          now.kind === "channels" &&
+          now.view === "live" &&
+          now.run === shown
+        ) {
+          setScreen({
+            ...now,
+            run: fresh,
+            liveKey: now.liveKey ?? String(shown.nowMs),
+          });
+          trace("refresh:swapped", undefined, fresh.channels.length);
+        } else {
+          trace("refresh:kept");
+        }
+        setTimeout(() => {
+          if (still()) source.afterShown?.(still).catch(() => undefined);
+        }, 2000);
+      } catch {
+        trace("refresh:failed", "thrown");
+      }
+    }, REFRESH_DELAY_MS);
   };
 
   // A session appearing starts the server load; sign-out (or an expired token) returns to the sign-in screen. Only the
@@ -1114,7 +1233,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     return (
       <>
         <LiveRoute
-          key={`${String(run.nowMs)}:${screen.startChannel ?? ""}`}
+          key={`${screen.liveKey ?? String(run.nowMs)}:${screen.startChannel ?? ""}`}
           onChannels={() => {
             // The Channels screen lists every channel: switched off while Family Mode is on.
             if (lockOnRef.current) return;

@@ -105,6 +105,11 @@ const REVIEWED: Record<string, string> = {
   '"lineup:save", "rejected"': "a fixed word",
   '"lineup:save", saved ? "saved" : "failed"':
     "one of two fixed words (saved, failed)",
+  '"snapshot:read", w':
+    "one of seven fixed words (failed, absent, invalid, other, selection, present, from SnapshotRead's kinds in lineup/snapshotKeeper.ts)",
+  '"snapshot:read", "present"': "a fixed word",
+  '"snapshot:save", kept === true ? "saved" : "failed"':
+    "one of two fixed words (saved, failed)",
   '"days:prepare", "start"': "a fixed word",
   '"days:prepare", "done"': "a fixed word",
   '"days:prepare", isStepsCancelled(e) ? "cancelled" : "failed"':
@@ -244,6 +249,16 @@ const REVIEWED: Record<string, string> = {
   '"load:done", undefined, result.value.channels.length': "a channel count",
   '"load:failed", "thrown"': "a fixed word",
   '"load:failed", "timeout"': "a fixed word",
+  '"launch", "stored", run.channels.length': "a fixed word and a channel count",
+  '"refresh:failed", result.error.kind.toLowerCase()': "an error kind (enum)",
+  '"refresh:failed", "empty"': "a fixed word",
+  '"refresh:failed", "thrown"': "a fixed word",
+  '"refresh:swapped", undefined, fresh.channels.length': "a channel count",
+  '"refresh:kept"': "a fixed word",
+  '"launch:stored", isStepsCancelled(e) ? "cancelled" : "failed"':
+    "fixed words",
+  '"launch:stored", "libraries"': "a fixed word",
+  '"launch:stored", "used"': "a fixed word",
   '"demo:start", undefined, LIBRARY_SIZE': "a constant",
   '"feed:threw", e instanceof Error ? e.name.toLowerCase() : typeof e':
     "an error's class name or a JavaScript type name",

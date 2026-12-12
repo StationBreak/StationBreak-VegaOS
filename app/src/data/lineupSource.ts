@@ -66,4 +66,15 @@ export interface LineupSource {
   readonly kind: SourceKind;
   /** A failure is a typed server error with no address, header or token in it; the synthetic source never fails. */
   load(args: LoadArgs): Promise<ServerResult<LineupResult>>;
+  /**
+   * The lineup built from what the device kept of an earlier start, with no request to the server (Fire's `LineupService` loads the
+   * stored lineup before it refreshes): null when there is no stored lineup and library for this account and choice (or none that
+   * reads), and then a launch loads as a first run does. Never rejects. Only a source that keeps things has it.
+   */
+  loadStored?(args: LoadArgs): Promise<LineupResult | null>;
+  /**
+   * Work that waits until the screen of the last load is up (the library kept for the next start is written here, not before the
+   * guide shows). Stops when `isLive` turns false. Never rejects.
+   */
+  afterShown?(isLive: () => boolean): Promise<void>;
 }

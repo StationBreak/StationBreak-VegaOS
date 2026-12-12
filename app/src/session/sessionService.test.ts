@@ -459,3 +459,38 @@ describe("the cookie jar on sign-out (#52)", () => {
     expect(holder.current()).toBeNull();
   });
 });
+
+describe("the kept library snapshot on sign-out", () => {
+  function withCache(clear: () => Promise<unknown>) {
+    const fake = new FakeJellyfin();
+    const server = new JellyfinMediaServer(
+      fake,
+      { deviceId: () => Promise.resolve("synthetic-device") },
+      CLIENT_IDENTITY,
+      { timeoutMs: 1000 },
+    );
+    const libraryCache = { clear: jest.fn(clear) };
+    const service = new SessionService(
+      server,
+      new SessionHolder(),
+      inMemoryRepo(server),
+      { libraryCache },
+    );
+    return { libraryCache, service };
+  }
+
+  // Fire's AccountCache.forget deletes the signed-out account's library; Reset channels never reaches this (deviceLineups.ts).
+  it("is deleted once per sign-out", async () => {
+    const { libraryCache, service } = withCache(() => Promise.resolve(true));
+    await service.signIn(good);
+    expect(libraryCache.clear).not.toHaveBeenCalled();
+    expect(await service.signOut()).toBe("complete");
+    expect(libraryCache.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cache that cannot be cleared does not make the sign-out incomplete or reject", async () => {
+    const { service } = withCache(() => Promise.reject(new Error("io")));
+    await service.signIn(good);
+    expect(await service.signOut()).toBe("complete");
+  });
+});

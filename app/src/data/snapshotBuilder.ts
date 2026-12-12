@@ -20,7 +20,7 @@ import { pickEngineProviderIds } from "@stationbreak/core/src/engine/providerIdK
 // (`data/library/.../ScheduleInputs.kt`, `RuleItemMapper` and `RuleInputs`): which items are usable, in canonical-ID
 // order; the series an episode points to; the collections with their members by kind. Pure: no network, no React.
 
-const LONG_MAX = 9_223_372_036_854_775_807n;
+export const LONG_MAX = 9_223_372_036_854_775_807n;
 // `buildDay` takes creation times within +-2^52 ms.
 const MAX_TIME_MS = 2n ** 52n;
 

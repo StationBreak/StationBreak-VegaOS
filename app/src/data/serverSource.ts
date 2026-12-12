@@ -20,9 +20,12 @@ import type {
   LoadProgress,
 } from "./lineupSource";
 import type { ViewerChoices } from "../channels/viewerChoices";
+import type { CanonicalId } from "@stationbreak/core/src/model/types";
 import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
 import type { RefreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import type { LineupStart } from "../lineup/lineupKeeper";
+import type { SnapshotRead } from "../lineup/snapshotKeeper";
+import type { StoredSnapshot } from "./snapshotFile";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   chosenLibraries,
@@ -37,6 +40,7 @@ import {
 import {
   buildSnapshot,
   plannerId,
+  type BuiltSnapshot,
   type CollectionContent,
   type LibraryContent,
 } from "./snapshotBuilder";
@@ -56,6 +60,21 @@ export interface StoredLineups {
     user: string,
     lineup: Lineup,
     meta: RefreshMeta,
+  ): Promise<boolean>;
+}
+
+/** The kept library snapshot (lineup/snapshotKeeper.ts), handed in so this file names no storage API (noStorage.test.ts). */
+export interface StoredSnapshots {
+  read(
+    server: string,
+    user: string,
+    isLive?: () => boolean,
+  ): Promise<SnapshotRead>;
+  write(
+    server: string,
+    user: string,
+    built: BuiltSnapshot,
+    isLive?: () => boolean,
   ): Promise<boolean>;
 }
 
@@ -193,6 +212,54 @@ export function withPresentMembers(
   return out;
 }
 
+type Planned = Awaited<ReturnType<typeof planAndBuildAsync>>;
+
+// What a load hands the screens, from a plan and the snapshot it was planned from.
+function resultOf(
+  planned: Planned,
+  built: BuiltSnapshot,
+  nowMs: bigint,
+  snapshotMs: number,
+  libraries: {
+    readonly libraries: number;
+    readonly listedLibraries: number;
+    readonly selectionEmpty: boolean;
+  },
+): LineupResult {
+  return {
+    librarySize: built.fetched,
+    itemCount: built.snapshot.items.length,
+    finalised: planned.lineup.finalised,
+    channels: planned.channels,
+    timings: {
+      // Paging and building the snapshot: the server wait is in here.
+      snapshotMs,
+      planMs: planned.timings.planMs,
+      daysMs: planned.timings.daysMs,
+    },
+    lineup: planned.lineup,
+    days: planned.days,
+    describe: planned.describe,
+    daysAt: planned.daysAt,
+    prepareDays: planned.prepareDays,
+    // The snapshot stays in hand, so the Channels screen can replan on close without fetching anything again.
+    boundaryMs: planned.boundaryMs,
+    replan: planned.replan,
+    nextDays: planned.nextDays,
+    source: "server",
+    nowMs,
+    counts: {
+      ...libraries,
+      fetched: built.fetched,
+      items: built.snapshot.items.length,
+      series: built.snapshot.series.size,
+      collections: built.snapshot.collections.size,
+      collectionsSynced: built.snapshot.collectionsSynced,
+      dropped: built.dropped,
+    },
+  };
+}
+
 export class ServerLineupSource implements LineupSource {
   readonly kind = "server";
 
@@ -224,8 +291,56 @@ export class ServerLineupSource implements LineupSource {
      * is stored. Omitted, or a device with nowhere to keep it: planned from nothing every start, as before.
      */
     private readonly lineups?: StoredLineups,
+    /**
+     * The kept library snapshot (Fire's Room cache): written (`afterShown`) after a load that fetched the whole library, and what
+     * `loadStored` plans the stored lineup from at a launch. Omitted, or a device with nowhere to keep it: nothing is kept, as before.
+     */
+    private readonly snapshots?: StoredSnapshots,
   ) {
     this.session = session;
+  }
+
+  private stored: Promise<StoredSnapshot | null> | null = null;
+
+  /**
+   * The snapshot kept from an earlier start, or null: none, another account's, one that does not read, one built from other
+   * libraries than the ones chosen now, or a source with no chosen libraries or no store. It is what `loadStored` plans from at a
+   * launch; a load plans from the fetch it makes. Read once per source.
+   * Never rejects.
+   */
+  storedSnapshot(isLive?: () => boolean): Promise<StoredSnapshot | null> {
+    this.stored ??= this.readStored(isLive);
+    return this.stored;
+  }
+
+  private async readStored(
+    isLive?: () => boolean,
+  ): Promise<StoredSnapshot | null> {
+    const { session, snapshots, selection } = this;
+    const word = (w: string): null => {
+      trace("snapshot:read", w);
+      return null;
+    };
+    if (snapshots === undefined || session === null) return null;
+    const server = plannerId(session.server.id.value);
+    const user = plannerId(session.userId.value);
+    if (server === null || user === null) return null;
+    let read: SnapshotRead;
+    try {
+      read = await snapshots.read(server, user, isLive);
+    } catch {
+      return word("failed");
+    }
+    if (read.kind !== "present") return word(read.kind);
+    // Only the libraries the viewer chose now: a snapshot of other libraries would plan the wrong lineup.
+    if (selection.kind !== "chosen") return word("selection");
+    const wanted = new Set(selection.ids);
+    const same =
+      read.snapshot.libraries.length === wanted.size &&
+      read.snapshot.libraries.every((id) => wanted.has(id));
+    if (!same) return word("selection");
+    trace("snapshot:read", "present");
+    return read.snapshot;
   }
 
   async load(args: LoadArgs): Promise<ServerResult<LineupResult>> {
@@ -387,7 +502,7 @@ export class ServerLineupSource implements LineupSource {
     if (!live()) return CANCELLED;
     // The days are built channel by channel with a pause between them, so the JS thread answers while a big library plans.
     // A load given up meanwhile stops at its next step, and nothing it throws then reaches a newer load.
-    let planned: Awaited<ReturnType<typeof planAndBuildAsync>>;
+    let planned: Planned;
     try {
       planned = await planAndBuildAsync(
         built.snapshot,
@@ -431,40 +546,116 @@ export class ServerLineupSource implements LineupSource {
       if (!live()) return CANCELLED;
       await this.store(serverId, userId, planned.lineup, planned.meta);
     }
-    return ok({
-      librarySize: built.fetched,
-      itemCount: built.snapshot.items.length,
-      finalised: planned.lineup.finalised,
-      channels: planned.channels,
-      timings: {
-        // Paging and building the snapshot: the server wait is in here.
-        snapshotMs: t1 - t0,
-        planMs: planned.timings.planMs,
-        daysMs: planned.timings.daysMs,
-      },
-      lineup: planned.lineup,
-      days: planned.days,
-      describe: planned.describe,
-      daysAt: planned.daysAt,
-      prepareDays: planned.prepareDays,
-      // The snapshot stays in hand, so the Channels screen can replan on close without fetching anything again.
-      boundaryMs: planned.boundaryMs,
-      replan: planned.replan,
-      nextDays: planned.nextDays,
-      source: "server",
-      nowMs: args.nowMs,
-      counts: {
+    // Keep the library as fetched, once the screen is up (`afterShown`). Not for a selection of nothing or a library that gave no
+    // items (a failed load is not an empty library: the snapshot kept stays), nor when the collections were not all read (the kept
+    // one may hold them all).
+    this.toKeep =
+      this.snapshots !== undefined &&
+      !selectionEmpty &&
+      built.snapshot.items.length > 0 &&
+      built.snapshot.collectionsSynced
+        ? { server: serverId, user: userId, built }
+        : null;
+    return ok(
+      resultOf(planned, built, args.nowMs, t1 - t0, {
         libraries: chosen.length,
         listedLibraries: libraries.value.length,
         selectionEmpty,
-        fetched: built.fetched,
-        items: built.snapshot.items.length,
-        series: built.snapshot.series.size,
-        collections: built.snapshot.collections.size,
-        collectionsSynced: built.snapshot.collectionsSynced,
-        dropped: built.dropped,
+      }),
+    );
+  }
+
+  private toKeep: {
+    readonly server: CanonicalId;
+    readonly user: CanonicalId;
+    readonly built: BuiltSnapshot;
+  } | null = null;
+
+  async afterShown(isLive: () => boolean): Promise<void> {
+    const kept = this.toKeep;
+    this.toKeep = null;
+    if (kept === null || !isLive()) return;
+    await this.keep(kept.server, kept.user, kept.built, isLive);
+  }
+
+  async loadStored(args: LoadArgs): Promise<LineupResult | null> {
+    try {
+      return await this.fromStored(args);
+    } catch (e) {
+      trace("launch:stored", isStepsCancelled(e) ? "cancelled" : "failed");
+      return null;
+    }
+  }
+
+  // The stored lineup planned again from the kept library (Fire: `LineupService` loads, then the refresh runs). Nothing is sent to the
+  // server, nothing is stored (the fetch that follows stores), and every stored thing has to be this account's and this choice's.
+  private async fromStored(args: LoadArgs): Promise<LineupResult | null> {
+    const { session, selection, lineups } = this;
+    const live = (): boolean =>
+      this.session !== null && (args.isCurrent?.() ?? true);
+    if (session === null || lineups === undefined) return null;
+    if (selection.kind !== "chosen" || !live()) return null;
+    const serverId = plannerId(session.server.id.value);
+    const userId = plannerId(session.userId.value);
+    if (serverId === null || userId === null) return null;
+    // The lineup first: a first run has none, and then the library file is not read at all.
+    const start = await lineups.start(serverId, userId);
+    if (start.lineup === null || !live()) return null;
+    const kept = await this.storedSnapshot(live);
+    if (kept === null || !live()) return null;
+    // A lineup planned from other libraries than the library kept (the last start stored one and not the other) is not mixed with it.
+    const planned = start.meta.plannedLibraries;
+    if (
+      planned !== null &&
+      planned.length > 0 &&
+      [...planned].sort().join() !== [...kept.libraries].sort().join()
+    ) {
+      trace("launch:stored", "libraries");
+      return null;
+    }
+    const { built } = kept;
+    const result = await planAndBuildAsync(
+      built.snapshot,
+      built.names,
+      {
+        choices: [],
+        server: serverId,
+        user: userId,
+        nowMs: args.nowMs,
+        offsetMinutes: args.offsetMinutes,
+        collectionNames: built.collectionNames,
+        withoutCollections: !built.snapshot.collectionsSynced,
+        clock: args.clock,
+        stored: { lineup: start.lineup, meta: start.meta },
+        libraries: kept.libraries,
+        onReplanned: start.writable
+          ? (lineup, meta) => this.store(serverId, userId, lineup, meta)
+          : undefined,
       },
+      { ...this.pacing, isLive: live },
+    );
+    if (!live()) return null;
+    trace("launch:stored", "used");
+    return resultOf(result, built, args.nowMs, 0, {
+      libraries: kept.libraries.length,
+      listedLibraries: kept.libraries.length,
+      selectionEmpty: false,
     });
+  }
+
+  // Keeps the fetched library; a refusal or a fault is a snapshot not kept, never a failed load.
+  private async keep(
+    server: string,
+    user: string,
+    built: BuiltSnapshot,
+    live: () => boolean,
+  ): Promise<void> {
+    try {
+      const kept = await this.snapshots?.write(server, user, built, live);
+      trace("snapshot:save", kept === true ? "saved" : "failed");
+    } catch {
+      // Nothing to do: the next start fetches again.
+    }
   }
 
   // Stores what was planned; a refusal or a fault is a lineup not stored (the one in use is the one planned), never a failed load.

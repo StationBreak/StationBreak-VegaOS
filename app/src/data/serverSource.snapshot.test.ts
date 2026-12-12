@@ -1,0 +1,252 @@
+import {
+  AccessToken,
+  clientIdentity,
+  serverAddress,
+  serverId,
+  storedSession,
+  userId,
+} from "@stationbreak/core";
+import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
+import { LineupFileStore } from "../lineup/lineupFileStore";
+import { LineupKeeper } from "../lineup/lineupKeeper";
+import { SnapshotKeeper } from "../lineup/snapshotKeeper";
+import type { FilePort } from "../platform/filePort";
+import {
+  ALL_LIBRARIES,
+  type LibrarySelection,
+} from "../libraries/librarySelection";
+import { ServerLineupSource } from "./serverSource";
+import {
+  FakeJellyfin,
+  SERVER_ID,
+  SYNTHETIC_TOKEN,
+  USER_ID,
+} from "./testing/fakeJellyfin";
+import { plannerId } from "./snapshotBuilder";
+
+// The server path with the kept library snapshot: written after a load that fetched the library, read by the next start and
+// offered as `storedSnapshot`, and never planned from by this source. Synthetic data only.
+
+const server = plannerId(SERVER_ID)!;
+const user = plannerId(USER_ID)!;
+
+class FakeFiles implements FilePort {
+  readonly files = new Map<string, string>();
+  async exists(path: string) {
+    return this.files.has(path);
+  }
+  async read(path: string) {
+    const text = this.files.get(path);
+    if (text === undefined) throw new Error("missing");
+    return text;
+  }
+  async write(path: string, text: string) {
+    if (this.files.has(path)) throw new Error("AlreadyExists");
+    this.files.set(path, text);
+  }
+  async remove(path: string) {
+    this.files.delete(path);
+  }
+}
+
+const pacing = { pause: () => Promise.resolve(), now: () => 0 };
+
+async function source(
+  files: FakeFiles,
+  selection: LibrarySelection,
+  fake = new FakeJellyfin(),
+  lineups?: LineupKeeper,
+) {
+  const media = new JellyfinMediaServer(
+    fake,
+    { deviceId: () => Promise.resolve("synthetic-device") },
+    clientIdentity("StationBreak", "Synthetic TV", "0.0.1"),
+    { timeoutMs: 1000 },
+  );
+  const resumed = await media.resume(
+    storedSession(
+      userId(USER_ID),
+      new AccessToken(SYNTHETIC_TOKEN),
+      serverId(SERVER_ID),
+      serverAddress("Https", "media.example", 443),
+      null,
+    ),
+  );
+  if (resumed.kind !== "ok") throw new Error("setup");
+  const keeper = new SnapshotKeeper(slottedFileKeyValueStore(files), pacing);
+  let t = 0;
+  const src = new ServerLineupSource(
+    media,
+    resumed.value,
+    selection,
+    undefined,
+    pacing,
+    lineups,
+    keeper,
+  );
+  const load = () =>
+    src.load({
+      nowMs: 1_794_427_200_000n,
+      offsetMinutes: 0,
+      clock: () => (t += 5),
+    });
+  return { src, load, keeper };
+}
+
+describe("ServerLineupSource with a kept library snapshot", () => {
+  it("keeps the library after a load, and the next start offers it as storedSnapshot", async () => {
+    const files = new FakeFiles();
+    const first = await source(files, ALL_LIBRARIES);
+    const run = await first.load();
+    if (run.kind !== "ok") throw new Error("load failed");
+    // Not before the screen is up.
+    expect((await first.keeper.read(server, user)).kind).toBe("absent");
+    await first.src.afterShown(() => true);
+    // ALL_LIBRARIES is not a chosen set: written, but not offered (the chosen ids are what it must match).
+    expect((await first.keeper.read(server, user)).kind).toBe("present");
+    expect(
+      await (await source(files, ALL_LIBRARIES)).src.storedSnapshot(),
+    ).toBeNull();
+  });
+
+  it("offers the kept snapshot when the chosen libraries are the ones it was built from, and not otherwise", async () => {
+    const files = new FakeFiles();
+    const probe = await source(files, ALL_LIBRARIES);
+    const ids = (await probe.keeper.read(server, user)).kind; // nothing yet
+    expect(ids).toBe("absent");
+    const fake = new FakeJellyfin();
+    const libs = await (async () => {
+      const s = await source(files, ALL_LIBRARIES, fake);
+      const r = await s.load();
+      if (r.kind !== "ok") throw new Error("load failed");
+      await s.src.afterShown(() => true);
+      const read = await s.keeper.read(server, user);
+      if (read.kind !== "present") throw new Error("not kept");
+      return read.snapshot.libraries;
+    })();
+    const same = await source(files, { kind: "chosen", ids: new Set(libs) });
+    const offered = await same.src.storedSnapshot();
+    expect(offered?.built.snapshot.items.length).toBeGreaterThan(0);
+    const other = await source(files, {
+      kind: "chosen",
+      ids: new Set([libs[0]!, "f".repeat(32)]),
+    });
+    expect(await other.src.storedSnapshot()).toBeNull();
+  });
+
+  it("does not keep a library that gave no items, and leaves the one kept", async () => {
+    const files = new FakeFiles();
+    const first = await source(files, ALL_LIBRARIES);
+    await first.load();
+    await first.src.afterShown(() => true);
+    const kept = [...files.files.values()].join("|");
+    const empty = await source(files, {
+      kind: "chosen",
+      ids: new Set(["f".repeat(32)]),
+    });
+    await empty.load();
+    await empty.src.afterShown(() => true);
+    expect([...files.files.values()].join("|")).toBe(kept);
+  });
+
+  it("writes nothing once the screen is gone (afterShown with a dead isLive)", async () => {
+    const files = new FakeFiles();
+    const first = await source(files, ALL_LIBRARIES);
+    await first.load();
+    await first.src.afterShown(() => false);
+    expect(files.files.size).toBe(0);
+  });
+});
+
+describe("ServerLineupSource.loadStored", () => {
+  const ARGS = {
+    nowMs: 1_794_427_200_000n,
+    offsetMinutes: 0,
+    clock: () => 0,
+  };
+  const keeperOf = (files: FakeFiles) =>
+    new LineupKeeper(new LineupFileStore(slottedFileKeyValueStore(files)));
+  const chosen = (libs: readonly string[]): LibrarySelection => ({
+    kind: "chosen",
+    ids: new Set(libs),
+  });
+
+  // A first start that stores the lineup and, once the screen is up, the library.
+  async function firstStart(withLineups = true) {
+    const files = new FakeFiles();
+    const first = await source(
+      files,
+      ALL_LIBRARIES,
+      new FakeJellyfin(),
+      withLineups ? keeperOf(files) : undefined,
+    );
+    const run = await first.load();
+    if (run.kind !== "ok") throw new Error("load failed");
+    await first.src.afterShown(() => true);
+    const read = await first.keeper.read(server, user);
+    if (read.kind !== "present") throw new Error("not kept");
+    return { files, libs: read.snapshot.libraries, run: run.value };
+  }
+
+  it("builds the lineup from the stored lineup and library without asking the server", async () => {
+    const { files, libs, run } = await firstStart();
+    const fake = new FakeJellyfin();
+    const again = await source(files, chosen(libs), fake, keeperOf(files));
+    // (Signing the session in made two requests.)
+    const resumed = fake.requests.length;
+    const stored = await again.src.loadStored(ARGS);
+    expect(stored).not.toBeNull();
+    expect(stored!.channels.map((c) => c.name)).toEqual(
+      run.channels.map((c) => c.name),
+    );
+    expect(stored!.counts.items).toBe(run.counts.items);
+    expect(fake.requests).toHaveLength(resumed);
+    // It stores nothing itself: the fetch that follows does.
+    const before = [...files.files.values()].join("|");
+    await again.src.afterShown(() => true);
+    expect([...files.files.values()].join("|")).toBe(before);
+  });
+
+  it("is null for a first run, with no lineup stored, and with no store to read", async () => {
+    const empty = new FakeFiles();
+    const fresh = await source(
+      empty,
+      chosen(["a".repeat(32)]),
+      undefined,
+      keeperOf(empty),
+    );
+    expect(await fresh.src.loadStored(ARGS)).toBeNull();
+    const { files, libs } = await firstStart(false);
+    const noLineup = await source(
+      files,
+      chosen(libs),
+      undefined,
+      keeperOf(files),
+    );
+    expect(await noLineup.src.loadStored(ARGS)).toBeNull();
+    const plain = await source(files, chosen(libs));
+    expect(await plain.src.loadStored(ARGS)).toBeNull();
+  });
+
+  it("is null when the library choice is not the one that was kept, or is not a chosen set", async () => {
+    const { files, libs } = await firstStart();
+    const other = await source(
+      files,
+      chosen([libs[0]!, "f".repeat(32)]),
+      undefined,
+      keeperOf(files),
+    );
+    expect(await other.src.loadStored(ARGS)).toBeNull();
+    const all = await source(files, ALL_LIBRARIES, undefined, keeperOf(files));
+    expect(await all.src.loadStored(ARGS)).toBeNull();
+  });
+
+  it("is null once the load is given up", async () => {
+    const { files, libs } = await firstStart();
+    const again = await source(files, chosen(libs), undefined, keeperOf(files));
+    expect(
+      await again.src.loadStored({ ...ARGS, isCurrent: () => false }),
+    ).toBeNull();
+  });
+});

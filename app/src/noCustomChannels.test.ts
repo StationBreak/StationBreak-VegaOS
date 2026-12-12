@@ -146,6 +146,8 @@ describe("custom channels (issue #222)", () => {
       "layout/screenFit.ts",
       "libraries/librarySelection.ts",
       "lineup/lineupFileStore.ts",
+      // The library snapshot kept between starts (#463 step 3): one file, one key.
+      "lineup/snapshotKeeper.ts",
       "live/lastChannel.ts",
       "session/deviceIdStore.ts",
       "session/serverSetting.ts",
@@ -199,6 +201,7 @@ describe("custom channels (issue #222)", () => {
         "layout/screenFit.ts stationbreak.screenfit.v1",
         "libraries/librarySelection.ts stationbreak.libraries.v1",
         "lineup/lineupFileStore.ts stationbreak.lineup.v1.",
+        "lineup/snapshotKeeper.ts stationbreak.snapshot.v1",
         "live/lastChannel.ts stationbreak.lastchannel.v1.",
         "session/deviceIdStore.ts stationbreak.device_id",
         "session/serverSetting.ts stationbreak.server.v1",
