@@ -2,7 +2,6 @@ import {
   debugPresetOf,
   isPresetAddress,
   isPrivateIpv4Literal,
-  presetRefill,
 } from "./debugPreset";
 
 // Synthetic values only.
@@ -73,18 +72,6 @@ describe("debugPresetOf", () => {
       expect(debugPresetOf({ ...good, password: bad }, true)).toBeNull();
       expect(debugPresetOf({ ...good, username: bad }, true)).toBeNull();
     }
-  });
-});
-
-describe("presetRefill", () => {
-  it("fills the password again only for the plain-http yes, for the preset's address and user", () => {
-    expect(presetRefill(good, true, good.address, good.username)).toBe(
-      good.password,
-    );
-    expect(presetRefill(good, false, good.address, good.username)).toBe("");
-    expect(presetRefill(good, true, "http://10.0.0.9", good.username)).toBe("");
-    expect(presetRefill(good, true, good.address, "other")).toBe("");
-    expect(presetRefill(null, true, good.address, good.username)).toBe("");
   });
 });
 

@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React, { useEffect, useRef, useState } from "react";
+import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import type { LoadProgress } from "../data";
+import type { GuideColors } from "../layout/guideTheme";
+import { Text } from "../layout/Text";
+import { useThemedStyles } from "../layout/useThemedStyles";
+import { guideText } from "../layout/typography";
+import { BodyText, DetailText, SetupScaffold } from "../setup/SetupFrame";
+import { firstSyncCue } from "../stan/stanCues";
+import {
+  CHEER_MS,
+  WAITING_FOR_NETWORK_MS,
+  countLine,
+  fractionOf,
+  phaseOf,
+  progressDescription,
+  type FirstSyncPhase,
+} from "./firstSyncPhase";
+
+// The first-sync screen (the Fire app's `FirstSyncScreen`): "Getting your library ready" with a count and a bar while the library is read,
+// "Building your channels…" while the lineup is built, then "Your library is ready" with Stan cheering, then live TV. Stan works the aerial
+// the whole time. While it works nothing takes focus or keys. During the cheer any key skips it (Back too: on to live TV, never out of the
+// app), and it ends by itself after `CHEER_MS`. The count and the bar change as the load reports; they do not animate.
+
+export interface FirstSyncScreenProps {
+  /** The load's progress; null before it reports. Ignored once `cheering`. */
+  readonly progress: LoadProgress | null;
+  /** The lineup is built: show the cheer, and call `onCheered` after it (or at once, on a key). */
+  readonly cheering?: boolean;
+  /** Called once, when the cheer ends. */
+  readonly onCheered?: () => void;
+}
+
+export const FirstSyncScreen = ({
+  progress,
+  cheering = false,
+  onCheered,
+}: FirstSyncScreenProps) => {
+  const styles = useThemedStyles(stylesFor);
+  const reported = phaseOf(progress);
+  // Nothing has come for a while: the line says it is waiting. Any progress takes it back.
+  const [waited, setWaited] = useState(false);
+  const starting = !cheering && reported.kind === "Starting";
+  useEffect(() => {
+    if (!starting) {
+      setWaited(false);
+      return;
+    }
+    const id = setTimeout(() => setWaited(true), WAITING_FOR_NETWORK_MS);
+    return () => clearTimeout(id);
+  }, [starting]);
+  const phase: FirstSyncPhase = cheering
+    ? { kind: "Done" }
+    : starting && waited
+      ? { kind: "WaitingForNetwork" }
+      : reported;
+
+  // The bar never goes back: the server says each library's total as that library starts, so the total can grow between libraries.
+  const highWater = useRef(0);
+  highWater.current = Math.max(highWater.current, fractionOf(phase));
+  const fraction = phase.kind === "Building" ? null : highWater.current;
+
+  const finished = useRef(false);
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    onCheered?.();
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  useEffect(() => {
+    if (!cheering) return;
+    const id = setTimeout(() => finishRef.current(), CHEER_MS);
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      finishRef.current();
+      return true;
+    });
+    return () => {
+      clearTimeout(id);
+      sub.remove();
+    };
+  }, [cheering]);
+  // Any key but a release skips the cheer (the remote's volume is the platform's, not this screen's).
+  useTVEventHandler((event) => {
+    if (cheering && event.eventKeyAction !== 1) finishRef.current();
+  });
+
+  const cue = firstSyncCue(phase.kind);
+  return (
+    <SetupScaffold cue={cue} scrollable={false}>
+      {phase.kind === "Building" ? (
+        <>
+          <Text style={styles.headline} role="heading" aria-live="polite">
+            Building your channels…
+          </Text>
+          <Bar fraction={null} description="Building your channels…" />
+        </>
+      ) : phase.kind === "Done" ? (
+        <>
+          <Pressable
+            role="heading"
+            aria-label="Your library is ready"
+            hasTVPreferredFocus
+            onPress={finish}
+          >
+            <Text style={styles.headline}>Your library is ready</Text>
+          </Pressable>
+          <BodyText>Tuning in…</BodyText>
+          <Bar fraction={1} description="100 percent" />
+        </>
+      ) : (
+        <>
+          <Text style={styles.headline} role="heading">
+            Getting your library ready
+          </Text>
+          <DetailText>
+            This only happens once and can take a few minutes.
+          </DetailText>
+          <Bar fraction={fraction} description={progressDescription(phase)} />
+          <View aria-hidden>
+            <BodyText>{countLine(phase)}</BodyText>
+          </View>
+        </>
+      )}
+    </SetupScaffold>
+  );
+};
+
+/** A plain bar with no animation of its own; a null `fraction` is a bar with no known end (an empty track). */
+const Bar = ({
+  fraction,
+  description,
+}: {
+  readonly fraction: number | null;
+  readonly description: string;
+}) => {
+  const styles = useThemedStyles(stylesFor);
+  const percent = fraction === null ? undefined : Math.round(fraction * 100);
+  return (
+    <View
+      role="progressbar"
+      aria-label={description}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      style={styles.track}
+      testID="first-sync-bar"
+    >
+      {fraction !== null && (
+        <View style={[styles.fill, { width: `${percent ?? 0}%` }]} />
+      )}
+    </View>
+  );
+};
+
+const BAR_HEIGHT = 12;
+
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({
+    headline: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
+    track: {
+      width: "100%",
+      height: BAR_HEIGHT,
+      borderRadius: BAR_HEIGHT / 2,
+      overflow: "hidden",
+      backgroundColor: c.card,
+    },
+    fill: { height: "100%", backgroundColor: c.focusFill },
+  });

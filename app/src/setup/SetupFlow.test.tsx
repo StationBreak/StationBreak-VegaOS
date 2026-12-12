@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// The steps before the library picker, in the order the Fire app's navigation graph has them. Synthetic values only.
+
+import React from "react";
+import { act } from "react-test-renderer";
+import { serverAddress } from "@stationbreak/core";
+import type { ProbeOutcome } from "../session";
+import { SetupFlow, type SetupStart } from "./SetupFlow";
+import {
+  buttons,
+  captureBack,
+  drawn,
+  fields,
+  mount,
+  preferred,
+  press,
+  type as typeInto,
+  valueOf,
+} from "./testing";
+
+const FOUND: ProbeOutcome = {
+  ok: true,
+  name: "Synthetic",
+  version: "12.0.0",
+  byFallback: false,
+};
+const BOTH = { password: true, quickConnect: true, unavailableReason: null };
+
+function flow(
+  o: {
+    initialAddress?: string | null;
+    start?: SetupStart;
+    probe?: (typed: string) => Promise<ProbeOutcome>;
+    notice?: string | null;
+  } = {},
+) {
+  const probe = jest.fn(o.probe ?? (() => Promise.resolve(FOUND)));
+  const onSignIn = jest.fn(() => Promise.resolve({ ok: true } as const));
+  const tree = mount(
+    <SetupFlow
+      probe={probe}
+      onSignIn={onSignIn}
+      availability={() => BOTH}
+      onQuickConnect={() => ({
+        cancel: () => undefined,
+        finished: Promise.resolve(),
+      })}
+      initialAddress={o.initialAddress ?? null}
+      start={o.start}
+      notice={o.notice}
+    />,
+  );
+  return { tree, probe, onSignIn };
+}
+
+/** Lets the launch check's answer arrive. */
+const settle = () => act(async () => undefined);
+
+describe("the setup flow", () => {
+  it("opens on Welcome when no server is stored, then the server step (Step 1 of 3), then sign-in (Step 2 of 3)", async () => {
+    const { tree, onSignIn } = flow();
+    expect(buttons(tree)).toEqual(["Get started"]);
+    expect(drawn(tree)).not.toContain("Step ");
+    press(tree, "Get started");
+    expect(drawn(tree)).toContain("Step 1 of 3");
+    expect(preferred(tree)).toEqual(["Server address"]);
+    typeInto(tree, "Server address", "media.example");
+    await act(async () => {
+      press(tree, "Test");
+    });
+    press(tree, "Continue");
+    expect(drawn(tree)).toContain("Step 2 of 3");
+    expect(drawn(tree)).toContain("Sign in to Synthetic");
+    typeInto(tree, "Username", "tester");
+    typeInto(tree, "Password", "synthetic-pw");
+    await act(async () => {
+      press(tree, "Sign in");
+    });
+    expect(onSignIn).toHaveBeenCalledWith({
+      address: "media.example",
+      username: "tester",
+      password: "synthetic-pw",
+      cleartextConfirmation: undefined,
+    });
+    act(() => tree.unmount());
+  });
+
+  it("Back from the server step returns to Welcome, and Welcome leaves the app (Back is not taken)", () => {
+    const back = captureBack();
+    const { tree } = flow();
+    press(tree, "Get started");
+    expect(back.pressBack()).toBe(true);
+    expect(buttons(tree)).toEqual(["Get started"]);
+    expect(back.pressBack()).toBe(false);
+    act(() => tree.unmount());
+    back.restore();
+  });
+
+  it("Back from sign-in is the server step, with the address kept (Edit address)", async () => {
+    const back = captureBack();
+    const { tree } = flow();
+    press(tree, "Get started");
+    typeInto(tree, "Server address", "media.example");
+    await act(async () => {
+      press(tree, "Test");
+    });
+    press(tree, "Continue");
+    expect(back.pressBack()).toBe(true);
+    expect(drawn(tree)).toContain("Connect to your Jellyfin server");
+    expect(drawn(tree)).toContain("Step 1 of 3");
+    expect(valueOf(tree, "Server address")).toBe("media.example");
+    act(() => tree.unmount());
+    back.restore();
+  });
+
+  it("an accepted unencrypted connection reaches sign-in as the yes for that address", async () => {
+    const cleartext = {
+      address: serverAddress("Http", "media.example", 8096),
+      label: "http://media.example:8096",
+    };
+    const { tree, onSignIn } = flow({
+      probe: () => Promise.resolve({ ...FOUND, cleartext } as ProbeOutcome),
+    });
+    press(tree, "Get started");
+    typeInto(tree, "Server address", "http://media.example:8096");
+    await act(async () => {
+      press(tree, "Test");
+    });
+    press(tree, "Connect anyway");
+    press(tree, "Continue");
+    expect(drawn(tree)).toContain("Not encrypted (http)");
+    typeInto(tree, "Username", "tester");
+    await act(async () => {
+      press(tree, "Sign in");
+    });
+    expect((onSignIn.mock.calls[0] as unknown[])[0]).toMatchObject({
+      cleartextConfirmation: cleartext,
+    });
+    act(() => tree.unmount());
+  });
+
+  describe("with a stored server", () => {
+    it("asks it once at launch, then opens sign-in for it with no step marker and the refusal line", async () => {
+      const { tree, probe } = flow({
+        initialAddress: "https://media.example",
+        notice: "The server no longer accepts this sign-in.",
+      });
+      expect(drawn(tree)).toContain("Checking your server…");
+      await settle();
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect(probe).toHaveBeenCalledWith("https://media.example");
+      expect(drawn(tree)).toContain("Sign in to Synthetic");
+      expect(drawn(tree)).not.toContain("Step ");
+      expect(drawn(tree)).toContain(
+        "The server no longer accepts this sign-in.",
+      );
+      expect(fields(tree)).toEqual(["Username", "Password"]);
+      act(() => tree.unmount());
+    });
+
+    it("a server that cannot be asked opens the server step with the address and the reason", async () => {
+      const { tree } = flow({
+        initialAddress: "https://media.example",
+        probe: () =>
+          Promise.resolve({
+            ok: false,
+            error: { kind: "Timeout", causes: [] },
+          }),
+      });
+      await settle();
+      expect(drawn(tree)).toContain("Connect to your Jellyfin server");
+      expect(drawn(tree)).not.toContain("Step ");
+      expect(valueOf(tree, "Server address")).toBe("https://media.example");
+      expect(buttons(tree)).toEqual(["Test", "Retry", "Edit address"]);
+      act(() => tree.unmount());
+    });
+
+    it("a stored http address asks for its yes again, on the server step", async () => {
+      const cleartext = {
+        address: serverAddress("Http", "media.example", 8096),
+        label: "http://media.example:8096",
+      };
+      const { tree } = flow({
+        initialAddress: "http://media.example:8096",
+        probe: () => Promise.resolve({ ...FOUND, cleartext } as ProbeOutcome),
+      });
+      await settle();
+      expect(buttons(tree)).toEqual(["Cancel", "Connect anyway"]);
+      expect(preferred(tree)).toEqual(["Cancel"]);
+      act(() => tree.unmount());
+    });
+
+    it("after a sign-out (or Change server) opens the server step with the stored address, and asks nothing", () => {
+      const { tree, probe } = flow({
+        initialAddress: "https://media.example",
+        start: "serverScreen",
+      });
+      expect(drawn(tree)).toContain("Connect to your Jellyfin server");
+      expect(valueOf(tree, "Server address")).toBe("https://media.example");
+      expect(drawn(tree)).not.toContain("Step ");
+      expect(probe).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it("leaving during the launch check changes nothing when the answer comes", async () => {
+      let answer: (o: ProbeOutcome) => void = () => undefined;
+      const { tree } = flow({
+        initialAddress: "https://media.example",
+        probe: () => new Promise((resolve) => (answer = resolve)),
+      });
+      act(() => tree.unmount());
+      await act(async () => answer(FOUND));
+    });
+  });
+});

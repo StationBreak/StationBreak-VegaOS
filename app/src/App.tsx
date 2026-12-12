@@ -31,7 +31,8 @@ import type { GuideColors } from "./layout/guideTheme";
 import { useSafeInsets, useScreenPadding } from "./layout/ScreenFitContext";
 import { ViewerPreferencesHost } from "./layout/ViewerPreferencesHost";
 import { useThemedStyles } from "./layout/useThemedStyles";
-import { SignInScreen } from "./signin";
+import { FirstSyncScreen } from "./firstsync/FirstSyncScreen";
+import { SetupFlow, type SetupStart } from "./setup";
 import {
   LibrariesScreen,
   SignedInScreen,
@@ -310,7 +311,7 @@ const RESTORING = {
 } as const;
 
 type Screen =
-  | { readonly kind: "signin" }
+  | { readonly kind: "signin"; readonly start?: SetupStart }
   // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
   // `change`: opened from live TV's Settings sheet, replacing the live screen (live TV re-tunes on return), with the stored choice (null:
   // none was stored) to start from. `run` is the lineup that was playing: Back, an unchanged Continue and a rebuild that fails all return to
@@ -343,7 +344,11 @@ type Screen =
       readonly progress: LoadProgress | null;
       /** Text in place of the load's own, while a stored session is being restored at launch. */
       readonly label?: string;
+      /** The first load of a signed-in server's library (not a rebuild behind live TV): the first-sync screen, as on Fire. */
+      readonly firstSync?: boolean;
     }
+  // The first sync's cheer ("Your library is ready"), then `then`: the screen the finished load would have shown.
+  | { readonly kind: "cheer"; readonly then: Screen }
   // `results` is the timings screen, reachable in debug builds only; otherwise a loaded lineup shows the live screen.
   | {
       readonly kind: "channels";
@@ -742,7 +747,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       source.kind === "server" && session !== undefined
         ? () => load(source, session)
         : undefined;
-    setScreen({ kind: "loading", progress: null });
+    // A server library read for the first time (no lineup playing behind it) is Fire's first-sync screen; any other load keeps the plain line.
+    const firstSync = source.kind === "server" && restore === undefined;
+    setScreen({ kind: "loading", progress: null, firstSync });
     trace("load:start", source.kind);
     // A load that has not ended by `LOAD_WATCHDOG_MS` is given up. A rebuild that has a lineup playing (`restore`) goes back to it with its
     // line, as a failed one does (`restoreLive`, asked while this load is still the current one); any other load stops being the current one
@@ -774,7 +781,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           (progress) => {
             if (current()) {
               trace("load:progress", progress.phase, progress.items);
-              setScreen({ kind: "loading", progress });
+              setScreen({ kind: "loading", progress, firstSync });
             }
           },
           current,
@@ -822,7 +829,13 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           });
           return;
         }
-        setScreen({ kind: "channels", run: result.value, view: "live" });
+        const shown: Screen = {
+          kind: "channels",
+          run: result.value,
+          view: "live",
+        };
+        // Fire's first sync ends with Stan's cheer, then live TV.
+        setScreen(firstSync ? { kind: "cheer", then: shown } : shown);
         if (restore?.update)
           setLiveNotice(updatedLine(Number(result.value.nowMs)));
         // After the guide has had a chance to paint.
@@ -961,8 +974,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           if (!mounted.current) return;
           // Stops a running load: it asks `current()` before its next request.
           loadId.current++;
-          screenNow.current = { kind: "signin" };
-          setScreen({ kind: "signin" });
+          screenNow.current = { kind: "signin", start: "serverScreen" };
+          setScreen({ kind: "signin", start: "serverScreen" });
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -975,7 +988,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     service.signOut();
   }, [service]);
 
-  const leave = (kind: LineupKind) => {
+  // `start`: where setup opens. After a sign-out it is the server step (Fire `afterSignOut`); Switch user asks the stored server and goes
+  // to sign-in (Fire replaces the stack with the sign-in route).
+  const leave = (kind: LineupKind, start: SetupStart = "serverScreen") => {
     stopWatchdog();
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
@@ -1004,8 +1019,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     // signed out, demo data) nothing else would.
     loadId.current++;
     // The ref is set now, not at the next render: the sign-out's answer may come before it.
-    screenNow.current = { kind: "signin" };
-    setScreen({ kind: "signin" });
+    screenNow.current = { kind: "signin", start };
+    setScreen({ kind: "signin", start });
   };
 
   // Family Mode switches off what could undo or sidestep it: the library picker, the saved-libraries screens and channel management (they
@@ -1098,7 +1113,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
                     if (!mounted.current) return;
                     setRememberedAddress(stored);
                     showNotice(null);
-                    setScreen({ kind: "signin" });
+                    // Fire's Change server opens the server step, with the stored address.
+                    setScreen({ kind: "signin", start: "serverScreen" });
                   },
                   () => undefined,
                 );
@@ -1112,7 +1128,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
 
   if (screen.kind === "signin") {
     return (
-      <SignInScreen
+      <SetupFlow
+        start={screen.start}
+        probe={(typed) => service.probe(typed)}
         onSignIn={(input) => service.signIn(input)}
         availability={(typed) => service.availability(typed)}
         onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
@@ -1217,7 +1235,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             clearTimeout(timer);
             switchingUser.current = false;
             if (mounted.current && screenNow.current === screen)
-              leave("server");
+              leave("server", "launch");
           });
         }}
       />
@@ -1292,6 +1310,24 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         )}
       </>
     );
+  }
+
+  if (screen.kind === "cheer") {
+    const cheer = screen;
+    return (
+      <FirstSyncScreen
+        progress={null}
+        cheering
+        onCheered={() => {
+          // Only if nothing has moved the screen on since (sign-out, Back).
+          if (screenNow.current === cheer) setScreen(cheer.then);
+        }}
+      />
+    );
+  }
+
+  if (screen.kind === "loading" && screen.firstSync === true) {
+    return <FirstSyncScreen progress={screen.progress} />;
   }
 
   return (

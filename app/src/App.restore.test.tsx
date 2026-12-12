@@ -74,6 +74,33 @@ const mockLock = {
   },
 };
 // The idle fallback listens to the remote and the app state; its own test covers it (kids/useKidsIdleFallback.test.tsx).
+// The first-sync screen (its own tests are firstsync/): its props are kept so a test can see what the App hands it. Its cheer ends at once,
+// as a key would end it, unless a test holds it.
+const mockFirstSync: {
+  hold: boolean;
+  props: { progress?: unknown; cheering?: boolean; onCheered?: () => void };
+} = { hold: false, props: {} };
+jest.mock("./firstsync/FirstSyncScreen", () => {
+  const { useEffect } = jest.requireActual("react");
+  const { Text: T } = jest.requireActual("react-native");
+  return {
+    FirstSyncScreen: (props: {
+      progress?: unknown;
+      cheering?: boolean;
+      onCheered?: () => void;
+    }) => {
+      mockFirstSync.props = props;
+      useEffect(() => {
+        if (props.cheering === true && !mockFirstSync.hold) props.onCheered?.();
+      });
+      return (
+        <T>
+          {props.cheering === true ? "cheer" : "Getting your library ready"}
+        </T>
+      );
+    },
+  };
+});
 jest.mock("./kids/useKidsIdleFallback", () => ({
   useKidsIdleFallback: jest.fn(),
 }));
@@ -128,6 +155,8 @@ const mockLoads: {
   session: unknown;
   chosen: unknown;
   background: boolean | undefined;
+  /** The load's progress callback, so a test can report as the real source does. */
+  progress: ((p: unknown) => void) | undefined;
   settle: (result: unknown) => void;
 }[] = [];
 // What the stored launch was asked with (its `background` must stay unset: the viewer waits on it).
@@ -164,12 +193,13 @@ jest.mock("./data", () => {
           }
         : undefined;
       readonly afterShown = mockStored.afterShown;
-      load(args?: { background?: boolean }) {
+      load(args?: { background?: boolean; onProgress?: (p: unknown) => void }) {
         return new Promise((resolve) => {
           mockLoads.push({
             session: this.mockSession,
             chosen: this.mockChosen,
             background: args?.background,
+            progress: args?.onProgress,
             settle: resolve,
           });
         });
@@ -184,15 +214,17 @@ const mockSignInRenders: {
     initialAddress?: string | null;
     notice?: string | null;
     onDemo?: () => void;
+    start?: string;
   };
 } = { count: 0, props: {} };
-jest.mock("./signin", () => {
+jest.mock("./setup", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
-    SignInScreen: (props: {
+    SetupFlow: (props: {
       initialAddress?: string | null;
       notice?: string | null;
       onDemo?: () => void;
+      start?: string;
     }) => {
       mockSignInRenders.count++;
       mockSignInRenders.props = props;
@@ -329,6 +361,8 @@ describe("App launch", () => {
     mockStoredAddress.mockReset();
     mockStoredAddress.mockResolvedValue(null);
     mockSignInRenders.props = {};
+    mockFirstSync.hold = false;
+    mockFirstSync.props = {};
     mockSelection.load.mockReset();
     mockSelection.load.mockResolvedValue(CHOSEN);
     mockSelection.save.mockReset();
@@ -429,7 +463,7 @@ describe("App launch", () => {
     await startLoads();
     expect(mockLoads).toHaveLength(1);
     expect(mockLoads[0].session).toBe(SESSION);
-    expect(texts(tree)).toContain("Loading...");
+    expect(texts(tree)).toContain("Getting your library ready");
     expect(texts(tree)).not.toContain("sign-in screen");
     act(() => tree.unmount());
   });
@@ -556,7 +590,7 @@ describe("App launch", () => {
       expect(mockLoads).toHaveLength(2);
       expect(mockLoads[1].session).toBe(SESSION);
       expect(texts(tree)).not.toContain(LOAD_HUNG);
-      expect(texts(tree)).toContain("Loading...");
+      expect(texts(tree)).toContain("Getting your library ready");
       await act(async () => {
         mockLoads[1].settle({
           kind: "ok",
@@ -979,6 +1013,8 @@ describe("App launch", () => {
     expect(mockSignInRenders.props.initialAddress).toBe(
       "https://media.example",
     );
+    // Fire's Change server opens the server step, not sign-in.
+    expect(mockSignInRenders.props.start).toBe("serverScreen");
     act(() => tree.unmount());
   });
 
@@ -1254,6 +1290,8 @@ describe("App launch", () => {
           mockService.signOut.mock.invocationCallOrder[0],
         );
         expect(texts(tree)).toContain("sign-in screen");
+        // Fire replaces the stack with sign-in for the stored server (not the server step).
+        expect(mockSignInRenders.props.start).toBe("launch");
         act(() => tree.unmount());
       });
 
@@ -1570,6 +1608,9 @@ describe("App launch", () => {
         expect(mockLoads[loadsBefore].chosen).toEqual(
           new Set(["b".repeat(32)]),
         );
+        // A rebuild behind a lineup that is playing is not a first sync: the plain line, and no cheer afterwards.
+        expect(texts(tree)).not.toContain("Getting your library ready");
+        expect(texts(tree)).toContain("Loading...");
         act(() => tree.unmount());
       });
 
@@ -2758,7 +2799,7 @@ describe("App launch", () => {
       await settle();
       await startLoads();
       expect(mockStored.calls).toBe(1);
-      expect(texts(tree)).toContain("Loading...");
+      expect(texts(tree)).toContain("Getting your library ready");
       expect(mockLoads).toHaveLength(1);
       // The viewer waits on this one: foreground pauses.
       expect(mockLoads[0].background).toBeUndefined();
@@ -2772,6 +2813,65 @@ describe("App launch", () => {
       });
       expect(mockStored.afterShown).toHaveBeenCalledTimes(1);
       act(() => tree.unmount());
+    });
+
+    describe("the first sync (#471)", () => {
+      it("shows the first-sync screen with the load's progress, then the cheer, then live TV", async () => {
+        held();
+        mockStored.answer = null;
+        mockFirstSync.hold = true;
+        const tree = await mount(<App />);
+        await settle();
+        await startLoads();
+        expect(texts(tree)).toContain("Getting your library ready");
+        expect(mockFirstSync.props.cheering).toBeFalsy();
+        const progress = {
+          phase: "items",
+          libraries: 1,
+          items: 400,
+          itemsTotal: 1000,
+          series: 0,
+          collections: 0,
+        };
+        await act(async () => {
+          mockLoads[0].progress?.(progress);
+        });
+        expect(mockFirstSync.props.progress).toEqual(progress);
+        await act(async () => {
+          mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+        });
+        // The lineup is built: the cheer, not yet live TV.
+        expect(texts(tree)).toContain("cheer");
+        expect(mockLive.props?.run).not.toBe(FRESH_RUN);
+        await act(async () => {
+          mockFirstSync.props.onCheered?.();
+        });
+        expect(mockLive.props?.run).toBe(FRESH_RUN);
+        act(() => tree.unmount());
+      });
+
+      it("a sign-out during the cheer is not undone when the cheer ends", async () => {
+        held();
+        mockStored.answer = null;
+        mockFirstSync.hold = true;
+        const tree = await mount(<App />);
+        await settle();
+        await startLoads();
+        await act(async () => {
+          mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+        });
+        expect(texts(tree)).toContain("cheer");
+        const ends = mockFirstSync.props.onCheered;
+        await act(async () => {
+          mockHolder.current.clear();
+        });
+        expect(texts(tree)).toContain("sign-in screen");
+        await act(async () => {
+          ends?.();
+        });
+        expect(texts(tree)).toContain("sign-in screen");
+        act(() => tree.unmount());
+      });
     });
 
     it("a sign-out while the stored data is being read starts nothing", async () => {

@@ -140,6 +140,9 @@ describe("each screen takes each colour from its role in the palette", () => {
       const c = GUIDE_COLORS[theme];
       const tree = await draw(
         <SignInScreen
+          server={{ address: "media.example", name: "Synthetic" }}
+          showStep={false}
+          onEditAddress={() => undefined}
           onSignIn={() => Promise.resolve({ ok: true })}
           onDemo={() => undefined}
           availability={() => ({
@@ -158,12 +161,10 @@ describe("each screen takes each colour from its role in the palette", () => {
         tree.root.find((n) => (n.type as unknown) === "RCTScrollView").props
           .style,
       ).toMatchObject({ backgroundColor: c.page });
-      expect(textStyle(tree, "StationBreak").color).toBe(c.textPrimary);
-      expect(textStyle(tree, "Server address").color).toBe(c.textSecondary);
+      expect(textStyle(tree, "Sign in to Synthetic").color).toBe(c.textPrimary);
       const input = host(
         tree,
-        (p) =>
-          p["aria-label"] === "Server address" && p.placeholder !== undefined,
+        (p) => p["aria-label"] === "Username" && p.placeholder !== undefined,
       );
       expect(input.props.placeholderTextColor).toBe(c.textSecondary);
       expect(flatStyle(input.props.style)).toMatchObject({

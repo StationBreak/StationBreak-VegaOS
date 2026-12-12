@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// The first-sync screen against Fire's `FirstSyncScreen`: its phases, copy and Stan cues. Synthetic values only.
+
+import React from "react";
+import { act } from "react-test-renderer";
+import type { LoadProgress } from "../data";
+import { captureBack, drawn, mount, preferred } from "../setup/testing";
+import { FirstSyncScreen } from "./FirstSyncScreen";
+import { CHEER_MS, WAITING_FOR_NETWORK_MS } from "./firstSyncPhase";
+
+let mockKey: (event: { eventKeyAction?: number }) => void = () => undefined;
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (handler: typeof mockKey) => {
+    mockKey = handler;
+  },
+}));
+
+const progress = (over: Partial<LoadProgress>): LoadProgress => ({
+  phase: "items",
+  libraries: 1,
+  items: 0,
+  itemsTotal: null,
+  series: 0,
+  collections: 0,
+  ...over,
+});
+
+const bar = (tree: ReturnType<typeof mount>) =>
+  tree.root.find((n) => n.props.role === "progressbar");
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
+
+describe("the first-sync screen", () => {
+  it("starts with 'Getting your library ready', Fire's second line, an empty bar and Stan working", () => {
+    const tree = mount(<FirstSyncScreen progress={null} />);
+    const shown = drawn(tree);
+    expect(shown).toContain("Getting your library ready");
+    expect(shown).toContain(
+      "This only happens once and can take a few minutes.",
+    );
+    expect(shown).toContain("Asking your server for your library…");
+    expect(shown).toContain("WARMING UP THE CHANNELS");
+    expect(bar(tree).props["aria-valuenow"]).toBe(0);
+    // Nothing on it takes focus or a key while it syncs.
+    expect(preferred(tree)).toEqual([]);
+    act(() => tree.unmount());
+  });
+
+  it("shows the count and the bar as the library comes in", () => {
+    const tree = mount(
+      <FirstSyncScreen progress={progress({ items: 200, itemsTotal: 400 })} />,
+    );
+    expect(drawn(tree)).toContain("200 of 400 programmes");
+    expect(bar(tree).props["aria-valuenow"]).toBe(50);
+    expect(bar(tree).props["aria-label"]).toBe(
+      "Getting your library ready: 200 of 400 programmes",
+    );
+    act(() => tree.unmount());
+  });
+
+  it("counts 'so far' when the server has given no total, with the bar still empty", () => {
+    const tree = mount(<FirstSyncScreen progress={progress({ items: 200 })} />);
+    expect(drawn(tree)).toContain("200 programmes so far");
+    expect(bar(tree).props["aria-valuenow"]).toBe(0);
+    act(() => tree.unmount());
+  });
+
+  it("the bar never goes back when the next library's total comes in", () => {
+    const tree = mount(
+      <FirstSyncScreen progress={progress({ items: 400, itemsTotal: 400 })} />,
+    );
+    expect(bar(tree).props["aria-valuenow"]).toBe(100);
+    act(() => {
+      tree.update(
+        <FirstSyncScreen
+          progress={progress({ items: 450, itemsTotal: 1000 })}
+        />,
+      );
+    });
+    expect(drawn(tree)).toContain("450 of 1,000 programmes");
+    expect(bar(tree).props["aria-valuenow"]).toBe(100);
+    act(() => tree.unmount());
+  });
+
+  it("says it is waiting for the network when nothing has come for 15 seconds, and goes back when something does", () => {
+    const tree = mount(<FirstSyncScreen progress={null} />);
+    act(() => {
+      jest.advanceTimersByTime(WAITING_FOR_NETWORK_MS - 1);
+    });
+    expect(drawn(tree)).not.toContain("Waiting for your network…");
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(drawn(tree)).toContain("Waiting for your network…");
+    expect(drawn(tree)).toContain("NO SIGNAL. STILL TRYING…");
+    act(() => {
+      tree.update(<FirstSyncScreen progress={progress({ items: 200 })} />);
+    });
+    expect(drawn(tree)).not.toContain("Waiting for your network…");
+    expect(drawn(tree)).toContain("WARMING UP THE CHANNELS");
+    act(() => tree.unmount());
+  });
+
+  it("builds the channels once the library is in: Fire's line, Stan still working, a bar with no end and no count", () => {
+    const tree = mount(
+      <FirstSyncScreen
+        progress={progress({ phase: "planning", items: 470, itemsTotal: 470 })}
+      />,
+    );
+    const shown = drawn(tree);
+    expect(shown).toContain("Building your channels…");
+    expect(shown).toContain("BUILDING YOUR CHANNELS");
+    expect(shown).not.toContain("programmes");
+    expect(bar(tree).props["aria-valuenow"]).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  describe("the cheer", () => {
+    it("says 'Your library is ready' and 'Tuning in…' with a full bar and Stan cheering, and ends by itself", () => {
+      const onCheered = jest.fn();
+      const tree = mount(
+        <FirstSyncScreen progress={null} cheering onCheered={onCheered} />,
+      );
+      const shown = drawn(tree);
+      expect(shown).toContain("Your library is ready");
+      expect(shown).toContain("Tuning in…");
+      expect(shown).toContain("WE'RE ON THE AIR!");
+      expect(bar(tree).props["aria-valuenow"]).toBe(100);
+      expect(preferred(tree)).toEqual(["Your library is ready"]);
+      act(() => {
+        jest.advanceTimersByTime(CHEER_MS - 1);
+      });
+      expect(onCheered).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(onCheered).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("a key (not its release) skips it once, and the timer then does nothing more", () => {
+      const onCheered = jest.fn();
+      const tree = mount(
+        <FirstSyncScreen progress={null} cheering onCheered={onCheered} />,
+      );
+      act(() => mockKey({ eventKeyAction: 1 }));
+      expect(onCheered).not.toHaveBeenCalled();
+      act(() => mockKey({ eventKeyAction: 0 }));
+      expect(onCheered).toHaveBeenCalledTimes(1);
+      act(() => {
+        jest.advanceTimersByTime(CHEER_MS * 2);
+      });
+      expect(onCheered).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("Back skips it, on to live TV, and does not leave the app", () => {
+      const back = captureBack();
+      const onCheered = jest.fn();
+      const tree = mount(
+        <FirstSyncScreen progress={null} cheering onCheered={onCheered} />,
+      );
+      expect(back.pressBack()).toBe(true);
+      expect(onCheered).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+      back.restore();
+    });
+
+    it("while it syncs a key does nothing and Back is the platform's", () => {
+      const back = captureBack();
+      const onCheered = jest.fn();
+      const tree = mount(
+        <FirstSyncScreen progress={null} onCheered={onCheered} />,
+      );
+      act(() => mockKey({ eventKeyAction: 0 }));
+      expect(onCheered).not.toHaveBeenCalled();
+      expect(back.pressBack()).toBe(false);
+      act(() => tree.unmount());
+      back.restore();
+    });
+  });
+});

@@ -25,23 +25,42 @@ The Fire app is the source of truth. Read only, at the pinned reference `94c4c41
    code."), off on the server ("Quick Connect is turned off on this server. Sign in with your username and password
    instead.").
 
-## What Vega does (this change)
+## What Vega does (#468)
 
-As on Fire, the username and password fields are shown at once and Sign in comes before Quick Connect (Phil, 2026-12-11; an
-earlier Quick Connect-first layout was made when the stick seemed to have no on-screen keyboard, which was a missing
-`com.amazon.inputmethod.service` in `manifest.toml`). The differences from Fire:
+The steps are Fire's, in Fire's order (`app/src/setup/SetupFlow.tsx`, the Fire app's `AppNavHost`): Welcome ("Get started"), the server
+step ("Step 1 of 3": address, Test, "Found {name}", Continue), then sign-in ("Step 2 of 3": "Sign in to {name}", Username, Password with
+Show, Sign in, Quick Connect). The step markers show only in a flow that began at Welcome; Libraries is step 3 (#469). The words are Fire's
+`strings.xml`, verbatim (`setup/setupText.ts`, `setup/errorCopy.ts`).
 
-| Item                          | Fire                                                       | Vega                                                                                                             |
-| ----------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Address first                 | separate server screen, Test then Continue                 | still one field on the same screen, typed first (no separate Test step)                                          |
-| Quick Connect labels and copy | as above                                                   | same words (code line, "Getting a code…", "Waiting for approval…", "Cancel", expired, declined, off)             |
-| Field labels                  | Username, Password, hints "Your username", "Your password" | same                                                                                                             |
-| Address hint                  | "For example, 192.168.1.20:8096 or media.example.com"      | same                                                                                                             |
-| Typed form                    | shown, Sign in first                                       | same, wherever the client allows a password sign-in for the address                                              |
-| Plain http                    | dialog before Continue                                     | a notice naming the address, and the Sign in / Quick Connect button becomes "... without encryption" (no dialog) |
+Where a step opens: Welcome when no server address is stored (Back leaves the app); with a stored server, launch asks it once ("Checking
+your server…", Fire's `LaunchRouter.signIn`) and opens sign-in for it, or the server step with the reason when it cannot be asked (or with
+the cleartext dialog again for a stored http address); after a sign-out, or Change server, the server step with the stored address; Switch
+user goes to sign-in for the stored server.
 
-Not built, for the UI sessions: the Show/Hide password toggle, Back cancelling Quick Connect, the "Test / Found {name} /
-Continue" address step, the cleartext dialog, the remote-app tip, the large-type code, step headings, and all styling.
+Focus: the server step opens on the field, then follows the phase (Cancel while testing, Continue when found, the error's first step on an
+error, Test after Cancel or the dialog's Cancel, the field after Edit address). The cleartext dialog is "Connect without encryption?" with
+Cancel first and focused, then "Connect anyway"; Back is Cancel. Sign-in opens on Username; a wrong password puts the focus on the password,
+any other failure on Edit address; Back is the server step, or stops a Quick Connect that is waiting (its panel has Cancel focused).
+
+| Item                       | Fire                                                | Vega                                                                                                                             |
+| -------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Trust screen (fingerprint) | self-signed or changed certificate: "Trust this..." | **None.** See below. Every certificate error is the error panel with Edit address only (Fire's own panel for a non-pinnable one) |
+| Test                       | `discover`                                          | `SessionService.probe` (`discover`, nothing stored); sign-in probes the typed text again and checks the yes against it           |
+| Plain http                 | dialog, then the yes is carried to sign-in          | same: the dialog's yes is `CleartextPending`, sent with the sign-in and Quick Connect, and bound to that address                 |
+| "Sign in not kept" line    | none                                                | kept from #450: shown under "Not encrypted (http)" when the session store would refuse that address                              |
+| Error details line         | message, then details and the cause's class name    | message and details; the cause words of the Vega client ("dns", "other") say nothing more, so they are not shown                 |
+| Dozing Stan                | asleep after a minute with no key                   | not yet (#467 draws him awake)                                                                                                   |
+| Remote-app tip             | amazon flavour: "type with your phone"              | not shown: Vega has no phone keyboard                                                                                            |
+| Launch check failing       | "Can't connect to your server" screen               | the server step with the address and the error panel (Retry, Edit address)                                                       |
+| Buttons on sign-in         | Sign in and Quick Connect in a row                  | one above the other (the D-pad's nearest-control rule skipped Sign in in a row on a stick; device check)                         |
+
+### Why there is no trust screen
+
+Fire pins the server's SPKI after the viewer compares its SHA-256. Vega cannot: the client's `trust` needs a TLS layer to pin with
+(`JellyfinMediaServer.trust` returns `Unknown` without one), the stick's transport reports a certificate problem as a bare word with no
+certificate (`errorMapper.ts`: `certificate: null`; `known-limitations.md`), and so there is no fingerprint to show and nothing to store.
+A screen that offered "Trust this certificate" would trust nothing, so none is built; a certificate error is a dead end with Edit address,
+as it is on Fire for a certificate that cannot be pinned. Look again when the transport can pin and can hand the certificate over.
 
 ## Together with persistent login (#273)
 
@@ -51,22 +70,16 @@ opens the same screen with the address still filled in (as Fire does).
 
 ## Quick Connect over plain http (security review of #276)
 
-- Before the viewer's yes only the credential-free probe goes out: no `QuickConnect/Enabled`, no `Initiate` (tested, over a
-  transport that records every request).
-- The question's button is the same button, relabelled. The guard stops a double tap and a key's auto-repeat from sending the yes
-  (it does NOT mean the notice was read): a press needs 750 ms of quiet after the question has appeared on screen, and every
-  ignored press restarts that window. The same for "Sign in without encryption". The window is measured on `performance.now()`
-  where the platform has it (not measured on a Vega stick; the fallback is the wall clock, where a backwards jump is read as
-  "armed again", never as open). The notice is an assertive live region (`aria-live="assertive"`; whether the stick's screen
-  reader honours it is not measured).
-- The yes is the screen's state, for one run: a run that used it ends, and the next press carries none. It is for one exact
-  address, the http-fallback flag included (`serverAddressesEqual` in the service, and again in the core gate's
-  `acknowledgementMatches`).
-- A "Quick Connect is turned off" answer over http opens the typed form, and the typed sign-in asks for its own yes: the earlier
-  yes was for Quick Connect (tested: no `AuthenticateByName` is sent).
+- Before the viewer's yes only the credential-free probe goes out: the server step's Test sends no `QuickConnect/Enabled`, no `Initiate`
+  (tested, over a transport that records every request).
+- The yes is the cleartext dialog's "Connect anyway" (Cancel has the focus, so a held key lands on the safe answer). It is the server
+  step's state, handed to sign-in with the typed address text, and goes with a password sign-in and with Quick Connect alike. It is for
+  one exact address, the http-fallback flag included (`serverAddressesEqual` in the service, and again in the core gate's
+  `acknowledgementMatches`); a different resolved address asks again and the sign-in says so, with Edit address. Editing the address
+  forgets it.
+- The 750 ms press window of the old relabelled button (#276) went with that button; `input/quietGate.ts` stays for the sign-out question.
 - A cancelled run cannot touch the run that replaced it: its late views are dropped, and `cancel()` stops it polling.
-- Where the client allows no password sign-in for the address there is no typed form: no keyboard submit, no button, and
-  `submit()` returns at once.
-- "Turned off" text: Fire's, which points to username and password, only over https and when a typed sign-in is offered;
-  otherwise, and always over plain http (an unauthenticated answer must not steer the viewer to a password form), "Quick
-  Connect is turned off on this server."
+- Where the client allows no password sign-in for the address there is no typed form: no keyboard submit, no button.
+- "Turned off" text: Fire's, which points to username and password, only over https and when a typed sign-in is offered; otherwise, and
+  always over plain http (an unauthenticated answer must not steer the viewer to a password form), "Quick Connect is turned off on this
+  server."
