@@ -1,10 +1,10 @@
 # Debug sign-in preset (debug builds only)
 
 A device test on a Fire TV stick should not need anyone to type a password. A debug build can carry a **sign-in preset** for
-the throwaway test server (`tools/throwaway-server`: synthetic media, generated credentials). The preset fills the address, user
-and password fields. It does not press anything: the tester (or a key script) still presses sign-in, and gives the plain-http
-yes when asked. For that yes the preset fills the password again; after a failure it does not, so a wrong preset is never
-retried on its own.
+the throwaway test server (`tools/throwaway-server`: synthetic media, generated credentials). The preset fills the address
+(on the server step, after Welcome), then the user and password (on the sign-in step, when its address is the preset's). It does not
+press anything: the tester (or a key script) still presses Get started, Test and Continue, gives the plain-http yes in the dialog
+("Connect anyway"), and presses Sign in. After a failure the password is empty again, so a wrong preset is never retried on its own.
 
 ## Use
 
@@ -34,7 +34,7 @@ start and build:debug) prints a reminder while it is filled.
   `lint`, `typecheck`, `start` and `build:debug` create it empty if it is missing.
 - **Never printed.** The script prints no value; the app never logs the preset, and the password field stays masked.
 
-`app/src/signin/debugPreset.test.ts` checks these rules: the address rules, debug-only, the refill rule, the gitignore entry,
+`app/src/signin/debugPreset.test.ts` checks these rules: the address rules, debug-only, the gitignore entry,
 the release hook, and that only `App.tsx` requires the file, under `__DEV__`.
 
 ## Release checklist step

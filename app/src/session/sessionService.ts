@@ -128,6 +128,20 @@ export interface SignInAvailability {
   readonly unavailableReason: string | null;
 }
 
+/** What a Test of the typed address found (`probe`). The server's own name and version only: no address, token or secret. */
+export type ProbeOutcome =
+  | {
+      readonly ok: true;
+      /** The server's own name: untrusted text for the screen only, never logged. */
+      readonly name: string;
+      readonly version: string;
+      /** True when plain http was reached by falling back from https (the dialog has its own wording for it). */
+      readonly byFallback: boolean;
+      /** Present when going on needs the viewer's yes to an unencrypted connection: what the yes would be for. */
+      readonly cleartext?: CleartextPending;
+    }
+  | { readonly ok: false; readonly error: MediaServerError };
+
 /** What the screen shows of a Quick Connect attempt. The secret and the token are in none of these. */
 export type QuickConnectView =
   | { readonly kind: "Code"; readonly code: string }
@@ -284,6 +298,34 @@ export class SessionService {
       quickConnect,
       unavailableReason: password || quickConnect ? null : NONE_AVAILABLE,
     };
+  }
+
+  /**
+   * The server step's Test (the Fire app's `ServerViewModel.onTest`): asks what the typed text reaches and sends nothing but the
+   * credential-free probe. It holds no session and stores nothing. Over plain http that needs the viewer's yes, the answer carries
+   * the `cleartext` the yes is for; the yes itself is given back with the sign-in, bound to that address (`signIn`).
+   */
+  async probe(typed: string): Promise<ProbeOutcome> {
+    try {
+      await this.clearJarBeforeBareProbe(typed);
+      const reached = await this.server.discover(typed);
+      if (reached.kind === "failure") {
+        return { ok: false, error: reached.error };
+      }
+      const { address, server, resolvedByFallback } = reached.value;
+      return {
+        ok: true,
+        name: server.name,
+        version: server.version.toString(),
+        byFallback: resolvedByFallback,
+        ...(checkCleartext(address, null) !== null
+          ? { cleartext: pendingFor(address) }
+          : {}),
+      };
+    } catch {
+      // No detail: a thrown value could hold something that must not be shown.
+      return { ok: false, error: { kind: "Unknown", causes: [] } };
+    }
   }
 
   /**

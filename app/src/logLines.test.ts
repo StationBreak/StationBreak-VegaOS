@@ -276,8 +276,7 @@ const REVIEWED: Record<string, string> = {
     "an error's class name or a JavaScript type name",
   '"signin:outcome", outcome === null ? "none" : outcome.ok ? "ok" : outcome.kind.toLowerCase()':
     "fixed words or an outcome kind (enum)",
-  '"signin:result", settled.pending !== null ? "yes-asked" : settled.error === "" ? "ok" : "error"':
-    "fixed words",
+  '"server:test"': "a fixed word",
   '"focus", `field-${slug(props.label)}`':
     "a slug of the app's own field label (fixed UI text)",
   '"press", slug(props.label)': "a slug of the app's own button label",

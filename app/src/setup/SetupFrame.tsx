@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React, { useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { Circle, Path, Svg } from "@amazon-devices/react-native-svg";
+import { trace } from "../debugTrace";
+import { useGuideColors } from "../layout/GuideThemeContext";
+import { useSafeInsets } from "../layout/ScreenFitContext";
+import type { GuideColors } from "../layout/guideTheme";
+import { Text } from "../layout/Text";
+import { useThemedStyles } from "../layout/useThemedStyles";
+import { guideText } from "../layout/typography";
+import { StanCorner, STAN_WIDTH } from "../stan/StanHost";
+import type { StanCue } from "../stan/stanCues";
+import { stepMarker } from "./setupText";
+
+// The frame every setup screen shares (the Fire app's `SetupScaffold`, `SetupColumn`, `StepHeadline`, `TvTextField`, `ServerButton`):
+// the page, a content column of at most 640 wide inside the viewer's safe area, starting at a fixed fraction of the screen's height so
+// the headline does not move when a result appears below it, and Stan's column kept clear on the right. Fire's dozing Stan is not here
+// (#467 draws him awake only).
+
+// A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
+const slug = (label: string) =>
+  label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 34);
+
+const CONTENT_WIDTH = 640;
+/** Stan's host and a gap, so a focused full-width control still clears him (Fire `HOST_COLUMN`: 320 + 24). */
+const STAN_COLUMN = STAN_WIDTH + 24;
+/** Below this height Stan is left out: a short window must never be crowded by him (Fire `MIN_HOST_HEIGHT`). */
+const MIN_HOST_HEIGHT = 400;
+const GAP = 24;
+
+export interface SetupScaffoldProps {
+  /** Stan's step; null leaves his column empty. */
+  readonly cue: StanCue | null;
+  /** Where the content starts, as a fraction of the screen's height (Fire `TOP_OFFSET`: 0.1). */
+  readonly topOffset?: number;
+  readonly scrollable?: boolean;
+  readonly children: React.ReactNode;
+}
+
+export const SetupScaffold = ({
+  cue,
+  topOffset = 0.1,
+  scrollable = true,
+  children,
+}: SetupScaffoldProps) => {
+  const styles = useThemedStyles(stylesFor);
+  const insets = useSafeInsets();
+  const { height } = useWindowDimensions();
+  const padding = {
+    paddingLeft: insets.left,
+    paddingTop: height * topOffset,
+    paddingBottom: insets.bottom,
+    paddingRight: insets.right + STAN_COLUMN,
+  };
+  const column = <View style={styles.column}>{children}</View>;
+  return (
+    <View style={styles.root}>
+      {scrollable ? (
+        <ScrollView
+          style={styles.root}
+          contentContainerStyle={padding}
+          testID="setup-content"
+        >
+          {column}
+        </ScrollView>
+      ) : (
+        <View style={[styles.root, padding]} testID="setup-content">
+          {column}
+        </View>
+      )}
+      <StanCorner cue={height >= MIN_HOST_HEIGHT ? cue : null} />
+    </View>
+  );
+};
+
+/** A screen's headline, a heading for a screen reader, with "Step n of 3" above it in the first-run flow. */
+export const StepHeadline = ({
+  headline,
+  step,
+}: {
+  readonly headline: string;
+  readonly step: number | null;
+}) => {
+  const styles = useThemedStyles(stylesFor);
+  return (
+    <View
+      role="heading"
+      accessible
+      aria-label={step === null ? headline : `${stepMarker(step)}, ${headline}`}
+      style={styles.headline}
+    >
+      {step !== null && <Text style={styles.detail}>{stepMarker(step)}</Text>}
+      <Text style={styles.headlineText}>{headline}</Text>
+    </View>
+  );
+};
+
+export const BodyText = ({ children }: { readonly children: string }) => {
+  const styles = useThemedStyles(stylesFor);
+  return <Text style={styles.body}>{children}</Text>;
+};
+
+export const DetailText = ({ children }: { readonly children: string }) => {
+  const styles = useThemedStyles(stylesFor);
+  return <Text style={styles.detail}>{children}</Text>;
+};
+
+export const SetupButton = (props: {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly hint?: string;
+  /** The choice that carries the weight: an outline at rest (Fire `emphasis`). */
+  readonly emphasis?: boolean;
+  readonly preferred?: boolean;
+  readonly disabled?: boolean;
+  readonly testID?: string;
+}) => {
+  const styles = useThemedStyles(stylesFor);
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      role="button"
+      aria-label={props.label}
+      accessibilityHint={props.hint}
+      aria-disabled={props.disabled === true}
+      testID={props.testID}
+      onPress={() => {
+        if (props.disabled === true) return;
+        trace("press", slug(props.label));
+        props.onPress();
+      }}
+      hasTVPreferredFocus={props.preferred === true}
+      onFocus={() => {
+        setFocused(true);
+        trace("focus", slug(props.label));
+      }}
+      onBlur={() => setFocused(false)}
+      style={[
+        styles.button,
+        props.emphasis === true && styles.emphasis,
+        focused && styles.focused,
+      ]}
+    >
+      <Text style={styles.buttonText}>{props.label}</Text>
+    </Pressable>
+  );
+};
+
+/** The field of a setup screen (Fire `TvTextField`): Select opens the on-screen keyboard; a ring marks the focus. */
+export const SetupField = (props: {
+  readonly label: string;
+  readonly hint: string;
+  readonly value: string;
+  readonly onChangeText: (text: string) => void;
+  readonly onSubmit?: () => void;
+  readonly secure?: boolean;
+  readonly preferred?: boolean;
+  readonly keyboardType?: "url" | "default";
+  readonly editable?: boolean;
+  readonly inputRef?: React.Ref<TextInput>;
+  readonly testID?: string;
+}) => {
+  const styles = useThemedStyles(stylesFor);
+  const colors = useGuideColors();
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      ref={props.inputRef}
+      testID={props.testID}
+      aria-label={props.label}
+      accessibilityHint="Select to type with the on-screen keyboard"
+      value={props.value}
+      onChangeText={props.onChangeText}
+      onSubmitEditing={props.onSubmit}
+      placeholder={props.hint}
+      placeholderTextColor={colors.textSecondary}
+      editable={props.editable !== false}
+      secureTextEntry={props.secure === true}
+      keyboardType={props.keyboardType ?? "default"}
+      returnKeyType={props.keyboardType === "url" ? "go" : "next"}
+      autoCapitalize="none"
+      autoCorrect={false}
+      autoComplete="off"
+      hasTVPreferredFocus={props.preferred === true}
+      onFocus={() => {
+        setFocused(true);
+        trace("focus", `field-${slug(props.label)}`);
+      }}
+      onBlur={() => setFocused(false)}
+      style={[styles.input, focused && styles.focused]}
+    />
+  );
+};
+
+/** Fire's problem icon: colour is never the only signal of an error. */
+export const ProblemIcon = () => {
+  const colors = useGuideColors();
+  return (
+    <Svg width={28} height={28} viewBox="0 0 24 24" aria-label="Problem">
+      <Circle
+        cx={12}
+        cy={12}
+        r={10}
+        fill="none"
+        stroke={colors.error}
+        strokeWidth={2}
+      />
+      <Path
+        d="M12 7 V13 M12 16 V17"
+        stroke={colors.error}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+};
+
+/** An error or a notice: the icon, the sentence, and (smaller) the details line. A polite live region. */
+export const ProblemLine = (props: {
+  readonly message: string;
+  readonly details?: string;
+  readonly testID?: string;
+}) => {
+  const styles = useThemedStyles(stylesFor);
+  return (
+    <View style={styles.problem} aria-live="polite" testID={props.testID}>
+      <ProblemIcon />
+      <View style={styles.problemText}>
+        <Text style={styles.body}>{props.message}</Text>
+        {props.details !== undefined && (
+          <Text style={styles.detail}>{props.details}</Text>
+        )}
+      </View>
+    </View>
+  );
+};
+
+/** "Not encrypted (http)": shown wherever the viewer has accepted an unencrypted connection (Fire `NotEncryptedNotice`). */
+export const NotEncryptedNotice = ({ text }: { readonly text: string }) => {
+  const styles = useThemedStyles(stylesFor);
+  return (
+    <View style={styles.problem} testID="not-encrypted">
+      <ProblemIcon />
+      <Text style={styles.errorDetail}>{text}</Text>
+    </View>
+  );
+};
+
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.page },
+    column: {
+      width: "100%",
+      maxWidth: CONTENT_WIDTH,
+      alignSelf: "center",
+      gap: GAP,
+    },
+    headline: { gap: 4 },
+    headlineText: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
+    detail: { color: c.textSecondary, fontSize: 22 },
+    errorDetail: { color: c.error, fontSize: 22 },
+    body: { color: c.textPrimary, fontSize: 26 },
+    problem: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+    problemText: { flex: 1, gap: 8 },
+    input: {
+      color: c.textPrimary,
+      fontSize: 26,
+      minHeight: 56,
+      paddingVertical: 8,
+      paddingHorizontal: 16,
+      backgroundColor: c.card,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    button: {
+      alignSelf: "flex-start",
+      paddingVertical: 12,
+      paddingHorizontal: 28,
+      backgroundColor: c.card,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    emphasis: { borderColor: c.textSecondary },
+    buttonText: { color: c.textPrimary, fontSize: 26 },
+    // A ring marks the focus, not only a colour.
+    focused: { borderColor: c.focusFill, backgroundColor: c.page },
+  });
