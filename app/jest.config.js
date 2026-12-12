@@ -6,6 +6,8 @@ module.exports = {
   testRegex: "/src/.*\\.test\\.(ts|tsx)$",
   // @stationbreak/core and @stationbreak/jellyfin are read from their TypeScript source in the monorepo, as Metro does.
   moduleNameMapper: {
+    // Font files are assets for Metro; Jest only needs a value to stand for them.
+    "\\.ttf$": "<rootDir>/scripts/assetStub.js",
     "^@stationbreak/core$": "<rootDir>/../packages/core/src/index.ts",
     "^@stationbreak/core/(.*)$": "<rootDir>/../packages/core/$1",
     "^@stationbreak/jellyfin$": "<rootDir>/../packages/jellyfin/src/index.ts",

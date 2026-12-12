@@ -4,9 +4,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
 import type {
   Library,
   LibraryKind,
@@ -298,7 +299,7 @@ const Button = (props: {
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.page },
-    title: { color: c.textPrimary, fontSize: 40, fontWeight: "bold" },
+    title: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
     heading: { color: c.textPrimary, fontSize: 32, marginTop: 8 },
     text: {
       color: c.textSecondary,

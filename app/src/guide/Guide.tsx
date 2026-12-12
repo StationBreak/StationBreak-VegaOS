@@ -8,10 +8,11 @@ import React, {
 import {
   BackHandler,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "../layout/Text";
+import { guideFigures, guideText } from "../layout/typography";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
 import type { StarterCatalogView } from "@stationbreak/core/src/engine/lineup/recipe";
@@ -195,12 +196,14 @@ function ChannelBox(props: {
       ON_NOW_ROOM;
   return (
     <>
-      <Text style={{ fontSize: s(30), color: palette.dim, fontWeight: "700" }}>
+      <Text
+        style={{ fontSize: s(30), color: palette.dim, ...guideText("700") }}
+      >
         CHANNEL {row.channelNumber}
       </Text>
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(56), fontWeight: "800", color: palette.text }}
+        style={{ fontSize: s(56), ...guideText("800"), color: palette.text }}
       >
         {row.channelName}
       </Text>
@@ -222,7 +225,7 @@ function ChannelBox(props: {
               key={tag}
               style={{
                 fontSize: s(26),
-                fontWeight: "700",
+                ...guideText("700"),
                 color: palette.text,
                 borderWidth: s(2),
                 borderColor: palette.dim,
@@ -312,7 +315,7 @@ function CellView(props: {
         numberOfLines={1}
         style={{
           fontSize: s(34),
-          fontWeight: focused ? "800" : "500",
+          ...guideText(focused ? "800" : "500"),
           color: focused ? palette.focusText : palette.text,
           fontStyle: cell.kind === "programme" ? "normal" : "italic",
         }}
@@ -674,7 +677,7 @@ export function Guide(props: GuideProps) {
                   numberOfLines={1}
                   style={{
                     fontSize: s(56),
-                    fontWeight: "800",
+                    ...guideText("800"),
                     color: palette.text,
                   }}
                 >
@@ -801,7 +804,7 @@ export function Guide(props: GuideProps) {
                       textAlign: "right",
                       marginRight: s(NUMBER_GAP),
                       fontSize: s(NUMBER_FONT),
-                      fontWeight: rowFocused ? "800" : "500",
+                      ...guideFigures(rowFocused ? "800" : "500"),
                       color: channelFocused ? palette.focusText : palette.text,
                     }}
                   >
@@ -886,14 +889,14 @@ const stylesFor = (c: GuideColors) => {
     header: { flexDirection: "row" },
     menuRow: { flexDirection: "row" },
     menuItem: { alignItems: "center" },
-    menuText: { fontWeight: "700" },
+    menuText: { ...guideText("700") },
     clockBox: { justifyContent: "center" },
-    clock: { color: palette.dim, fontWeight: "600" },
+    clock: { color: palette.dim, ...guideFigures("600") },
     tick: {
       position: "absolute",
       top: 0,
       color: palette.text,
-      fontWeight: "600",
+      ...guideFigures("600"),
     },
     row: { flexDirection: "row", alignItems: "center" },
     channel: {
