@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The quiet window that guards a destructive or irreversible answer from a held or repeated key: the sign-in "yes" over an
-// unencrypted connection (signin/SignInScreen.tsx) and the sign-out question's "Sign out" (live/signOutAnswer.ts). A leaf: no
-// React and no Vega imports.
+// The quiet window that guards a destructive or irreversible answer from a held or repeated key: the sign-out question's "Sign out" (live/signOutAnswer.ts). (The "yes"
+// to an unencrypted connection had one too, until it became a dialog with Cancel focused first, as on Fire: setup/CleartextDialog.tsx.)
+// A leaf: no React and no Vega imports.
 
-/**
- * How long after the "not encrypted" question appears a press of the relabelled button is ignored. The button the viewer just
- * pressed turns into "...without encryption" in the same place, so a remote double-tap or a key held down would give the yes
- * before the notice could be read.
- */
+/** How long after the question appears, or after the last key, a press of its irreversible answer is ignored: a double-tap or a held key. */
 export const YES_ARM_MS = 750;
 
 /**

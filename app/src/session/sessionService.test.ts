@@ -494,3 +494,37 @@ describe("the kept library snapshot on sign-out", () => {
     expect(await service.signOut()).toBe("complete");
   });
 });
+
+describe("probe (the server step's Test)", () => {
+  it("names the server it reached and sends no credential", async () => {
+    const { fake, holder, service } = setup();
+    const outcome = await service.probe("https://media.example");
+    expect(outcome).toEqual({
+      ok: true,
+      name: "Synthetic",
+      version: "12.0.0",
+      byFallback: false,
+    });
+    expect(holder.current()).toBeNull();
+    // Only the credential-free probe went out: no sign-in, no Quick Connect.
+    expect(fake.paths.every((p) => p === "/System/Info/Public")).toBe(true);
+  });
+
+  it("an https server needs no yes, and plain http to a public host asks for one for exactly that address", async () => {
+    const { service } = setup();
+    const secure = await service.probe("https://media.example");
+    expect(secure.ok && secure.cleartext).toBeFalsy();
+    const plain = await service.probe("http://media.example:8096");
+    expect(plain.ok && plain.cleartext?.label).toBe(
+      "http://media.example:8096",
+    );
+  });
+
+  it("a server it cannot reach says why, as the client's error", async () => {
+    const { service } = setup({ mode: "unreachable" });
+    const outcome = await service.probe("https://media.example");
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.error.kind).not.toBe("InvalidAddress");
+  });
+});

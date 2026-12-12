@@ -1,0 +1,33 @@
+# The first-sync screen on Vega compared with the Fire app (#471)
+
+The Fire app is the source of truth: `feature/onboarding/.../firstsync/` (`FirstSyncScreen.kt`, `FirstSyncPhase.kt`, `FirstSyncCue.kt`,
+`FirstSyncCheer.kt`) and `strings.xml` (`first_sync_*`, `stan_first_sync_*`).
+
+## What Vega does
+
+`app/src/firstsync/`. A server library read for the first time (a load with no lineup playing behind it; not a rebuild after a change of
+libraries, and not the demo data) shows the first-sync screen in place of the plain "Loading..." line, driven by the real load's
+`LoadProgress` (counts only):
+
+| Load progress                        | Fire phase        | Headline and lines                                                                                                         | Stan                              |
+| ------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| none yet, or no item in              | Starting          | "Getting your library ready", "This only happens once and can take a few minutes.", "Asking your server for your library…" | busy, "WARMING UP THE CHANNELS"   |
+| none for 15 s                        | WaitingForNetwork | the same, with "Waiting for your network…"                                                                                 | shrug, "NO SIGNAL. STILL TRYING…" |
+| items in (series, collections after) | Syncing           | the same, with "{n} of {total} programmes", or "{n} programmes so far" when no total came; the bar                         | busy, "WARMING UP THE CHANNELS"   |
+| the lineup is being planned          | Building          | "Building your channels…", a bar with no end, no count                                                                     | busy, "BUILDING YOUR CHANNELS"    |
+| the load is done                     | Done              | "Your library is ready", "Tuning in…", a full bar; live TV after 1.5 s or on a key                                         | cheer, "WE'RE ON THE AIR!"        |
+
+`LoadProgress.itemsTotal` is new: the server gives each library's total with its first page, so the total is the sum of the libraries
+walked so far and grows as the next library starts. The bar therefore never goes back (a high-water mark in the screen); the count line
+shows the real numbers.
+
+## Differences
+
+- **Failed:** Fire's own "Your library isn't ready yet" panel is not built; a failed first load is the app's existing failed screen
+  (Retry, Back), as before. Its Stan cue (`firstSyncCue("Failed")`) is therefore unused by this screen.
+- **Number format:** Fire formats with the TV's locale; Hermes has no locale data to ask, so English grouping ("12,345") is written out.
+- **Keys:** during the cheer any key press (`useTVEventHandler`, press not release) and Back skip it, as on Fire. Fire passes volume keys
+  through; Vega's handler is not given them as far as is known (not measured on a stick).
+- **Cheer still:** Fire keeps the cheer's last frame drawn over live TV until it has a picture (`FirstSyncCheerStill`). Not built: Vega's
+  live screen has no stand-by card to cover (open for the device check).
+- **Dozing:** the screen never dozes (Stan is busy), as on Fire; Stan's dozing is not built (#467).

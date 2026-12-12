@@ -191,6 +191,7 @@ describe("ServerLineupSource", () => {
       expect(Object.keys(p).sort()).toEqual([
         "collections",
         "items",
+        "itemsTotal",
         "libraries",
         "phase",
         "series",
@@ -198,6 +199,12 @@ describe("ServerLineupSource", () => {
     }
     expect(progress.at(-1)?.phase).toBe("planning");
     expect(progress.at(-1)?.items).toBe(472);
+    // The server said each library's total with its first page, so the count had an end to reach: all 472 rows, not more.
+    expect(progress.at(-1)?.itemsTotal).toBe(472);
+    for (const p of progress) {
+      if (p.itemsTotal !== null)
+        expect(p.items).toBeLessThanOrEqual(p.itemsTotal);
+    }
   });
 
   it("carries titles, the next day and a way to rebuild days, from the names it already has", async () => {
