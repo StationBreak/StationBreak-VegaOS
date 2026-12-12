@@ -36,6 +36,13 @@ const fail = (error: MediaServerError): ServerResult<readonly Library[]> => ({
   error,
 });
 
+// Every screen is unmounted after its test: the picker's cheer timer (useJustArrived) must not fire after the test environment
+// is gone.
+const mounted: ReactTestRenderer[] = [];
+afterEach(() => {
+  for (const tree of mounted.splice(0)) act(() => tree.unmount());
+});
+
 function mount(props: {
   list: () => Promise<ServerResult<readonly Library[]>>;
   save?: (ids: ReadonlySet<string>) => Promise<boolean>;
@@ -58,6 +65,7 @@ function mount(props: {
       />,
     );
   });
+  mounted.push(tree);
   return tree;
 }
 
