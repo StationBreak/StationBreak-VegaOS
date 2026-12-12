@@ -4,6 +4,7 @@ import { copyChannel, nextDayStart } from "../../../testing/plannerFixtures";
 import { NO_NAMES, SERVER } from "../../../testing/catalogFixtures";
 import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import type { CanonicalId } from "../../../model/types";
+import { runSync } from "../../stepping";
 import { Planning } from "../planning";
 import { PlannerSelection } from "../plannerSelection";
 import { createLineup, type Lineup, type LineupChannel } from "../lineup";
@@ -51,7 +52,9 @@ function scoredPool(number: number | null): Set<CanonicalId> {
     channels: [moved as LineupChannel],
   });
   return new Set(
-    PlannerSelection.curationOf(moved, lineup, p, true).pool.map((i) => i.id),
+    runSync(PlannerSelection.curationOfSteps(moved, lineup, p, true)).pool.map(
+      (i) => i.id,
+    ),
   );
 }
 

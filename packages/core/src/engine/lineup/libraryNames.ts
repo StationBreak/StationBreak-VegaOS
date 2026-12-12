@@ -4,7 +4,9 @@ import {
   type CollectionNames,
   type RuleSnapshot,
 } from "../../model/types";
+import { runSync, type Steps } from "../stepping";
 import { NO_EXTRAS, type Source } from "../../rules/types";
+import { Chunker } from "./curation/chunking";
 import { foldMatcherName, matcherMatches, type NameMatcher } from "./theme";
 
 /** The natural order of two strings: code unit by code unit, which is Kotlin's `String.compareTo`. */
@@ -52,12 +54,18 @@ export class LibraryNames {
   }
 
   private get filmNames(): FoldedNames {
+    return this.filmNamesCache ?? runSync(this.filmNamesSteps(new Chunker()));
+  }
+
+  private *filmNamesSteps(chunk: Chunker): Steps<FoldedNames> {
     if (this.filmNamesCache === null) {
       const out: [CanonicalId, string][] = [];
       for (const entry of this.snapshot.items) {
         const name = entry.name;
-        if (name === null || entry.item.kind !== "Movie") continue;
-        out.push([entry.item.id, foldMatcherName(name)]);
+        if (name !== null && entry.item.kind === "Movie") {
+          out.push([entry.item.id, foldMatcherName(name)]);
+        }
+        if (chunk.due()) yield "names-films";
       }
       out.sort((a, b) => compareText(a[0], b[0]));
       this.filmNamesCache = out;
@@ -67,15 +75,33 @@ export class LibraryNames {
 
   // The folded studio names (studio clean, then ASCII fold) held by items and series, once each, in ascending order.
   private get studioKeys(): readonly string[] {
+    return this.studioKeysCache ?? runSync(this.studioKeysSteps(new Chunker()));
+  }
+
+  private *studioKeysSteps(chunk: Chunker): Steps<readonly string[]> {
     if (this.studioKeysCache === null) {
       const out = new Set<string>();
-      for (const entry of this.snapshot.items) addStudios(out, entry.studios);
+      for (const entry of this.snapshot.items) {
+        addStudios(out, entry.studios);
+        if (chunk.due()) yield "names-studios";
+      }
       for (const series of this.snapshot.series.values()) {
         addStudios(out, series.studios);
       }
       this.studioKeysCache = [...out].sort(compareText);
     }
     return this.studioKeysCache;
+  }
+
+  /**
+   * Folds the film and studio names now, as steps (a pass over every item each, yielding about every
+   * `CURATION_CHUNK_ITEMS` items), so a later call that needs them reads the cache and a paced caller does not spend one
+   * step on both passes. The snapshot must not be mutated while it is paused.
+   */
+  *warmSteps(): Steps<void> {
+    const chunk = new Chunker();
+    yield* this.filmNamesSteps(chunk);
+    yield* this.studioKeysSteps(chunk);
   }
 
   // The collections in the collection names' ID order with their folded names; a null name is not held.

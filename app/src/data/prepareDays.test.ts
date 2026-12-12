@@ -206,13 +206,15 @@ describe("prepareDays", () => {
     await planned.prepareDays?.(boundary + HOUR, pacing());
     const newer = planned.daysAt(boundary + HOUR);
     releaseOld();
-    // The older one now runs on; it has no pauses left to wait on.
-    releaseOld = () => undefined;
-    for (let i = 0; i < 400; i++) {
+    // The older one now runs on, pausing at every step: release each pause until it has ended (a pass over the library
+    // pauses every chunk of items, so no fixed count of releases is enough).
+    let ended = false;
+    const finished = old?.catch(() => undefined).then(() => (ended = true));
+    for (let i = 0; i < 1_000_000 && !ended; i++) {
       await Promise.resolve();
       releaseOld();
     }
-    await old?.catch(() => undefined);
+    await finished;
     expect(planned.daysAt(boundary + HOUR)).toBe(newer);
   });
 

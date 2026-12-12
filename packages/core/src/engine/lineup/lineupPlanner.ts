@@ -108,8 +108,8 @@ function plan(
 
 /**
  * `plan`, paced for a caller on a thread that must stay responsive (see `runAsync`): the same lineup. A first choice (the
- * planner from nothing, or an unfinalised lineup) pauses between the recipes' pools and inside the selection's lanes; a
- * refresh of a finalised lineup is still one slice. `stepOptions.isLive` false stops it with `StepsCancelled`.
+ * planner from nothing, or an unfinalised lineup) and a refresh of a finalised lineup pause inside each pool's pass over the
+ * items and inside the selection's lanes. `stepOptions.isLive` false stops it with `StepsCancelled`.
  */
 function planAsync(
   current: Lineup | null,
@@ -213,7 +213,7 @@ function* planSteps(
     snapshotGeneration: options.snapshotGeneration ?? null,
     keptReasons: options.keptReasons ?? null,
   });
-  return refresh(current, planning, withoutCollections);
+  return yield* refresh(current, planning, withoutCollections);
 }
 
 function* firstChoice(
@@ -269,6 +269,7 @@ function* chosen(
     (l) => !keptIds.has(LineupIds.leftovers(l.key).value),
   );
   const numbers = p.numbersAround(kept, recipes, leftoversRecipes);
+  yield* p.warmNamesSteps();
   const rules = new Map<string, ChannelRules>();
   for (const recipe of recipes) rules.set(recipe.key, p.resolve(recipe));
   const leftovers = leftoversRecipes.map((l) => {
@@ -315,11 +316,11 @@ function mustRules(
   return found;
 }
 
-function refresh(
+function* refresh(
   lineup: Lineup,
   p: Planning,
   withoutCollections: boolean,
-): Lineup {
+): Steps<Lineup> {
   // A newer catalog waits for a full collection pass, so its hints resolve against every collection, unless the
   // caller has given up waiting for one. Hints missed that way resolve on the first synced refresh (rehinted).
   const newer =
@@ -329,8 +330,9 @@ function refresh(
   // and before anything else of the newer catalog: from the lineup as the older one left it, under today's rules (A7).
   // A selection never runs with them unknown.
   const mode = PlannerSelection.modeOf(lineup, p, newer);
+  yield* p.warmNamesSteps();
   const infer = !lineup.viewerChoicesKnown && mode === "select";
-  const current = infer ? withInferredChoices(lineup, p) : lineup;
+  const current = infer ? yield* withInferredChoices(lineup, p) : lineup;
   const keepers = previousKeepers(
     current.channels,
     protectedStarters(current, p),
@@ -364,7 +366,7 @@ function refresh(
   let planned: readonly LineupChannel[];
   switch (mode) {
     case "select":
-      planned = PlannerSelection.refreshed(current, withNew, p);
+      planned = yield* PlannerSelection.refreshedSteps(current, withNew, p);
       break;
     case "hold":
       planned = withNew;
@@ -574,7 +576,7 @@ function ordered(channels: readonly LineupChannel[]): LineupChannel[] {
 // that planner counted: a shift of the reference's own, accepted, and the port persists no older lineup file (issue
 // #232). Known effect, accepted: a starter the older planner put on that no longer fills (or ranks lower
 // now) reads as the viewer's, and is pinned.
-function withInferredChoices(lineup: Lineup, p: Planning): Lineup {
+function* withInferredChoices(lineup: Lineup, p: Planning): Steps<Lineup> {
   const candidates: RankCandidate[] = [];
   for (const channel of lineup.channels) {
     const candidate = oldTopCandidate(channel, p);
@@ -587,11 +589,9 @@ function withInferredChoices(lineup: Lineup, p: Planning): Lineup {
     (c) => c.state === "on" && !candidateIds.has(c.id.value),
   ).length;
   const room = Math.max(LineupDefaults.CAP - others, 0);
+  const ranked = yield* p.rankedSteps(candidates);
   const top = new Set(
-    p
-      .ranked(candidates)
-      .slice(0, room)
-      .map((r) => LineupIds.starter(r.key).value),
+    ranked.slice(0, room).map((r) => LineupIds.starter(r.key).value),
   );
   const channels = lineup.channels.map((channel) => {
     const unedited =

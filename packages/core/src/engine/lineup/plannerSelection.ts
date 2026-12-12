@@ -150,9 +150,10 @@ export function reResolved(
 
 /**
  * The curation's view of a starter: its pool under `policy`, with the household's collections left out when
- * `household` is off (none left: an empty pool). A seasonal recipe's pool is empty outside its season.
+ * `household` is off (none left: an empty pool). A seasonal recipe's pool is empty outside its season. As steps: the
+ * pool's pass over the snapshot yields every `POOL_STEP_ITEMS` items.
  */
-export function curationChannel(
+export function* curationChannelSteps(
   p: Planning,
   id: ChannelId,
   number: number,
@@ -160,7 +161,7 @@ export function curationChannel(
   policy: PoolPolicy,
   rules: ChannelRules,
   household: boolean,
-): CurationChannel {
+): Steps<CurationChannel> {
   const aired = household
     ? rules
     : withoutHouseholdCollections(rules, p.snapshot);
@@ -170,7 +171,8 @@ export function curationChannel(
   const inSeason =
     recipe.season === null ||
     seasonContains(recipe.season, p.boundaryMs, p.offset);
-  const pool = aired === null || !inSeason ? [] : p.poolOf(id, aired, policy);
+  const pool =
+    aired === null || !inSeason ? [] : yield* p.poolOfSteps(id, aired, policy);
   return createCurationChannel({
     id,
     number,
@@ -215,8 +217,8 @@ function shelfValues(selected: Selected): Map<string, ShelfReason> {
  * has no room to air (noNumber). `numbers` is `Planning.numbersAround`'s answer.
  */
 /**
- * The planner's first choice, as steps (`LineupPlanner.plan` drives it to the end, `planAsync` paces it): it yields after each recipe's pool (a pass
- * over the whole snapshot, the planner's repeated step) and, through `Selection.selectSteps`, inside the selection's lane
+ * The planner's first choice, as steps (`LineupPlanner.plan` drives it to the end, `planAsync` paces it): it yields inside each recipe's pool (a pass
+ * over the whole snapshot, every `POOL_STEP_ITEMS` items) and, through `Selection.selectSteps`, inside the selection's lane
  * build. The snapshot and the recipes must not be mutated while it is paused.
  */
 function* firstChoiceSteps(
@@ -240,9 +242,16 @@ function* firstChoiceSteps(
     };
     // Ties order by the recipe's number, as in the day build.
     candidates.push(
-      curationChannel(p, id, recipe.number, recipe, policy, ruled, p.household),
+      yield* curationChannelSteps(
+        p,
+        id,
+        recipe.number,
+        recipe,
+        policy,
+        ruled,
+        p.household,
+      ),
     );
-    yield "pool";
   }
   const selected = yield* Selection.selectSteps(p.snapshot, candidates, {
     room: LineupDefaults.PLANNER_PICKS,
@@ -284,11 +293,11 @@ function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K): V {
  *   alongside the selected channels gives it.
  * Every other channel is left as it is.
  */
-function refreshed(
+function* refreshedSteps(
   current: Lineup,
   channels: readonly LineupChannel[],
   p: Planning,
-): LineupChannel[] {
+): Steps<LineupChannel[]> {
   const lineup = createLineup({ ...current, channels });
   const roles = new Map<string, Role>();
   // The planner infers the viewer's choices of an older file before any selection (`withInferredChoices`).
@@ -300,8 +309,8 @@ function refreshed(
     if (role !== undefined) roles.set(channel.id.value, role);
   }
   // Selected under the boundary's flag: a starter the selection switches on starts at the boundary.
-  const atBoundary = select(lineup, channels, roles, p, p.household);
-  const kept = keptReasons(lineup, channels, roles, p, atBoundary);
+  const atBoundary = yield* select(lineup, channels, roles, p, p.household);
+  const kept = yield* keptReasons(lineup, channels, roles, p, atBoundary);
   const picked = onValues(atBoundary.selected);
   const shelf = shelfValues(atBoundary.selected);
   return channels.map((channel) => {
@@ -375,13 +384,13 @@ function gatedBySeason(
     : channel.shelfReason !== null && inSeason;
 }
 
-function select(
+function* select(
   lineup: Lineup,
   channels: readonly LineupChannel[],
   roles: ReadonlyMap<string, Role>,
   p: Planning,
   household: boolean,
-): Run {
+): Steps<Run> {
   const candidates: CurationChannel[] = [];
   const pinnedIds = new Set<ChannelId>();
   const unrankedIds = new Set<ChannelId>();
@@ -395,33 +404,31 @@ function select(
     if (recipeOfStarter(p, channel).optIn) {
       optInIds.add(channel.id);
     }
-    candidates.push(curationOf(channel, lineup, p, household));
+    candidates.push(yield* curationOfSteps(channel, lineup, p, household));
   }
   return {
     candidates,
-    selected: Selection.select(
-      p.snapshot,
-      candidates,
-      pinnedIds,
-      optInIds,
-      LineupDefaults.PLANNER_PICKS,
-      unrankedIds,
-    ),
+    selected: yield* Selection.selectSteps(p.snapshot, candidates, {
+      pinned: pinnedIds,
+      optIn: optInIds,
+      room: LineupDefaults.PLANNER_PICKS,
+      unranked: unrankedIds,
+    }),
   };
 }
 
 // The curation's view of a starter in the lineup: what it airs on the air, or would air once switched on (an unedited
 // one); an edited one airs its own rules, with no household change (`HouseholdSources`, F4).
-function curationOf(
+function* curationOfSteps(
   channel: LineupChannel,
   lineup: Lineup,
   p: Planning,
   household: boolean,
-): CurationChannel {
+): Steps<CurationChannel> {
   const input = reasonInputOf(channel, lineup, p, household);
   const recipe = recipeOfStarter(p, channel);
   // Ties order by the recipe's number, as in the day build, so a renumber never moves a home.
-  return curationChannel(
+  return yield* curationChannelSteps(
     p,
     channel.id,
     recipe.number,
@@ -437,13 +444,13 @@ function curationOf(
 // snapshot's generation (`Planning.keptReasons`), a plan whose kept starters, selected channels, catalog and snapshot
 // generation are those of the plan before reuses that plan's reasons and skips the homing: the same inputs give the
 // same reasons. No kept starter: no homing either.
-function keptReasons(
+function* keptReasons(
   lineup: Lineup,
   channels: readonly LineupChannel[],
   roles: ReadonlyMap<string, Role>,
   p: Planning,
   run: Run,
-): ReadonlyMap<string, ShelfReason> {
+): Steps<ReadonlyMap<string, ShelfReason>> {
   const keptChannels = channels.filter((c) => roles.get(c.id.value) === "kept");
   const memo = p.keptReasons;
   const generation = p.snapshotGeneration;
@@ -467,24 +474,28 @@ function keptReasons(
   if (memo !== null && key !== null && valueEquals(key, memo.inputs)) {
     return memo.reasons;
   }
-  const reasons = homedReasons(lineup, keptChannels, p, run);
+  const reasons = yield* homedReasons(lineup, keptChannels, p, run);
   if (key !== null) memo?.keep(key, reasons);
   return reasons;
 }
 
 // The kept starters' reasons from a homing alongside the channels the selection put on.
-function homedReasons(
+function* homedReasons(
   lineup: Lineup,
   keptChannels: readonly LineupChannel[],
   p: Planning,
   run: Run,
-): Map<string, ShelfReason> {
+): Steps<Map<string, ShelfReason>> {
   const memo = p.keptReasons;
-  const kept = keptChannels.map((c) => curationOf(c, lineup, p, p.household));
+  const kept: CurationChannel[] = [];
+  for (const c of keptChannels) {
+    kept.push(yield* curationOfSteps(c, lineup, p, p.household));
+  }
   const selectedOn = onValues(run.selected);
   const on = run.candidates.filter((c) => selectedOn.has(c.id.value));
   if (memo !== null) memo.homings++;
-  const homes = Curation.homes(p.snapshot, [...on, ...kept]);
+  const homing = yield* Curation.homingSteps(p.snapshot, [...on, ...kept]);
+  const homes = homing.homes(null);
   const reasons = new Map<string, ShelfReason>();
   for (const c of kept) {
     let reason: ShelfReason;
@@ -590,8 +601,8 @@ function leftOut(
 }
 
 export const PlannerSelection = {
-  curationOf,
+  curationOfSteps,
   modeOf,
   firstChoiceSteps,
-  refreshed,
+  refreshedSteps,
 } as const;
