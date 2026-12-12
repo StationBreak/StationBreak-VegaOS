@@ -62,6 +62,7 @@ import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { readForPlan } from "./channels/choicesWriter";
 import {
   deviceLineups,
+  deviceDays,
   deviceSnapshots,
   forgetViewerState,
 } from "./lineup/deviceLineups";
@@ -578,6 +579,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       undefined,
       deviceLineups() ?? undefined,
       deviceSnapshots() ?? undefined,
+      deviceDays() ?? undefined,
     );
   // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
   const beginWith = (

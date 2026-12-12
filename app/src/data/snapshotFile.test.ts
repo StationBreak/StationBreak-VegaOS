@@ -35,6 +35,21 @@ describe("the snapshot file", () => {
     ).toBe(text);
   });
 
+  it("keeps the stamp of the fetch, reads a file with none, and refuses a stamp that is not a word", () => {
+    const stamped = { ...syntheticBuilt(3), stamp: "1792411200000" };
+    const back = decode(encode(stamped));
+    expect(back.kind === "ok" && back.snapshot.built.stamp).toBe(
+      "1792411200000",
+    );
+    const bare = decode(encode(syntheticBuilt(3)));
+    expect(bare.kind === "ok" && bare.snapshot.built.stamp).toBeUndefined();
+    const text = encode(stamped);
+    expect(decode(text.replace("1792411200000", "a b")).kind).toBe("invalid");
+    expect(
+      decode(text.replace('"stamp":"1792411200000"', '"stamp":7')).kind,
+    ).toBe("invalid");
+  });
+
   it("writes runtimes and times as strings, never numbers", () => {
     const text = encode(syntheticBuilt(2));
     const row = JSON.parse(text.split("\n")[1]!) as unknown[];

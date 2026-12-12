@@ -9,7 +9,7 @@ export function dayEndMs(days: readonly ChannelDay[]): number | undefined {
   let end: bigint | null = null;
   for (const day of days) {
     if (day.hidden !== null) continue;
-    if (end === null || day.day.endMs > end) end = day.day.endMs;
+    if (end === null || day.epochEndMs > end) end = day.epochEndMs;
   }
   return end === null ? undefined : Number(end);
 }

@@ -49,6 +49,12 @@ export interface BuiltSnapshot {
   readonly collectionNames: CollectionNames;
   readonly fetched: number;
   readonly dropped: Readonly<Record<string, number>>;
+  /**
+   * Which fetch made this snapshot (the moment it was made, as text), kept in the file beside it. The days kept on disk name
+   * it (lineup/dayKeeper.ts), so days built from another snapshot are not used. Absent from a snapshot not yet written, and
+   * from a file written before the days were kept.
+   */
+  readonly stamp?: string;
 }
 
 const byId = (a: { id: string }, b: { id: string }): number =>

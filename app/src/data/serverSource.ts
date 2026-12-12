@@ -31,7 +31,15 @@ import {
   chosenLibraries,
   type LibrarySelection,
 } from "../libraries/librarySelection";
-import { planAndBuildAsync } from "./plan";
+import { planAndBuildAsync, planFromStoredDays, warmLayouts } from "./plan";
+import {
+  loadDays,
+  saveDays,
+  type DayContext,
+  type StoredDays,
+} from "./storedDays";
+import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+import { KEEP as KEEP_SETS } from "@stationbreak/core/src/engine/lineup/persistedDays";
 import { errorClass, trace } from "../debugTrace";
 import {
   isStepsCancelled,
@@ -296,6 +304,12 @@ export class ServerLineupSource implements LineupSource {
      * `loadStored` plans the stored lineup from at a launch. Omitted, or a device with nowhere to keep it: nothing is kept, as before.
      */
     private readonly snapshots?: StoredSnapshots,
+    /**
+     * The built days kept beside them (Fire's `PersistedDays`): `loadStored` takes today's days from here, with no planner and no pool
+     * pass, when they are the ones for the stored lineup and snapshot; a load keeps the days it builds, once its snapshot is kept.
+     * Omitted, or a device with nowhere to keep them: every launch builds as before.
+     */
+    private readonly days?: StoredDays,
   ) {
     this.session = session;
   }
@@ -453,11 +467,15 @@ export class ServerLineupSource implements LineupSource {
         : withPresentMembers(listed, presentIds(content));
     if (!live()) return CANCELLED;
 
-    const built = buildSnapshot({
-      libraries: content,
-      collections: collections ?? [],
-      collectionsSynced: collections !== null,
-    });
+    const built: BuiltSnapshot = {
+      ...buildSnapshot({
+        libraries: content,
+        collections: collections ?? [],
+        collectionsSynced: collections !== null,
+      }),
+      // Which fetch this is: the snapshot kept and the days kept from it carry it, so one is never read with the other's.
+      stamp: args.nowMs.toString(),
+    };
     const t1 = args.clock();
 
     const serverId = plannerId(session.server.id.value);
@@ -497,6 +515,25 @@ export class ServerLineupSource implements LineupSource {
       }
     }
     if (!live()) return CANCELLED;
+    // The library kept for the next start is written once the screen is up (`afterShown`). Not for a selection of nothing or a library
+    // that gave no items (a failed load is not an empty library: the snapshot kept stays), nor when the collections were not all read
+    // (the kept one may hold them all). The days built from it are kept under the same conditions, once it is.
+    const keepable =
+      this.snapshots !== undefined &&
+      !selectionEmpty &&
+      built.snapshot.items.length > 0 &&
+      built.snapshot.collectionsSynced;
+    const dayContext: DayContext | null =
+      keepable && this.days !== undefined && built.stamp !== undefined
+        ? {
+            server: serverId,
+            user: userId,
+            libraries: chosen.map((library) => library.id),
+            stamp: built.stamp,
+          }
+        : null;
+    this.keeping = null;
+    this.pendingDays = [];
     report("planning");
     await paint();
     if (!live()) return CANCELLED;
@@ -525,6 +562,11 @@ export class ServerLineupSource implements LineupSource {
           onReplanned: canSave
             ? (lineup, meta) => this.store(serverId, userId, lineup, meta)
             : undefined,
+          onDays:
+            dayContext === null
+              ? undefined
+              : (lineup, atMs, days) =>
+                  this.noteDays(dayContext, lineup, atMs, days),
         },
         { ...this.pacing, isLive: live },
       );
@@ -546,16 +588,9 @@ export class ServerLineupSource implements LineupSource {
       if (!live()) return CANCELLED;
       await this.store(serverId, userId, planned.lineup, planned.meta);
     }
-    // Keep the library as fetched, once the screen is up (`afterShown`). Not for a selection of nothing or a library that gave no
-    // items (a failed load is not an empty library: the snapshot kept stays), nor when the collections were not all read (the kept
-    // one may hold them all).
-    this.toKeep =
-      this.snapshots !== undefined &&
-      !selectionEmpty &&
-      built.snapshot.items.length > 0 &&
-      built.snapshot.collectionsSynced
-        ? { server: serverId, user: userId, built }
-        : null;
+    this.toKeep = keepable
+      ? { server: serverId, user: userId, built, days: dayContext }
+      : null;
     return ok(
       resultOf(planned, built, args.nowMs, t1 - t0, {
         libraries: chosen.length,
@@ -569,13 +604,73 @@ export class ServerLineupSource implements LineupSource {
     readonly server: CanonicalId;
     readonly user: CanonicalId;
     readonly built: BuiltSnapshot;
+    readonly days: DayContext | null;
   } | null = null;
+
+  // The days the current load built, held until its snapshot is kept (the days name the snapshot they were built from, so they are
+  // not written before it is), and then kept as they are built (`noteDays`). Fire writes a cold build's days in the background.
+  private pendingDays: {
+    readonly ctx: DayContext;
+    readonly lineup: Lineup;
+    readonly atMs: bigint;
+    readonly days: readonly ChannelDay[];
+  }[] = [];
+  private keeping: {
+    readonly ctx: DayContext;
+    readonly live: () => boolean;
+  } | null = null;
+  private daySaves: Promise<unknown> = Promise.resolve();
 
   async afterShown(isLive: () => boolean): Promise<void> {
     const kept = this.toKeep;
     this.toKeep = null;
     if (kept === null || !isLive()) return;
-    await this.keep(kept.server, kept.user, kept.built, isLive);
+    const written = await this.keep(kept.server, kept.user, kept.built, isLive);
+    if (!written || kept.days === null || !isLive()) return;
+    this.keeping = { ctx: kept.days, live: isLive };
+    const waiting = this.pendingDays.filter((p) => p.ctx === kept.days);
+    this.pendingDays = [];
+    for (const p of waiting) this.saveDays(p.ctx, p.lineup, p.atMs, p.days);
+    await this.daySaves;
+  }
+
+  // A set of days a plan built (plan.ts `onDays`): kept at once when the snapshot it was built from is, else when it is.
+  private noteDays(
+    ctx: DayContext,
+    lineup: Lineup,
+    atMs: bigint,
+    days: readonly ChannelDay[],
+  ): void {
+    if (this.keeping?.ctx === ctx) {
+      this.saveDays(ctx, lineup, atMs, days);
+      return;
+    }
+    this.pendingDays = [
+      ...this.pendingDays.slice(-(KEEP_SETS - 1)),
+      { ctx, lineup, atMs, days },
+    ];
+  }
+
+  // One write at a time, behind the screen. A failure is days not kept: the next start builds.
+  private saveDays(
+    ctx: DayContext,
+    lineup: Lineup,
+    atMs: bigint,
+    days: readonly ChannelDay[],
+  ): void {
+    const store = this.days;
+    const live = this.keeping?.live;
+    if (store === undefined || live === undefined) return;
+    this.daySaves = this.daySaves
+      .then(() =>
+        live()
+          ? saveDays(store, ctx, lineup, atMs, days, {
+              ...this.pacing,
+              isLive: live,
+            })
+          : false,
+      )
+      .catch(() => false);
   }
 
   async loadStored(args: LoadArgs): Promise<LineupResult | null> {
@@ -614,25 +709,53 @@ export class ServerLineupSource implements LineupSource {
       return null;
     }
     const { built } = kept;
-    const result = await planAndBuildAsync(
-      built.snapshot,
-      built.names,
-      {
-        choices: [],
+    const planArgs = {
+      choices: [],
+      server: serverId,
+      user: userId,
+      nowMs: args.nowMs,
+      offsetMinutes: args.offsetMinutes,
+      collectionNames: built.collectionNames,
+      withoutCollections: !built.snapshot.collectionsSynced,
+      clock: args.clock,
+      stored: { lineup: start.lineup, meta: start.meta },
+      libraries: kept.libraries,
+      onReplanned: start.writable
+        ? (lineup: Lineup, meta: RefreshMeta) =>
+            this.store(serverId, userId, lineup, meta)
+        : undefined,
+    };
+    const pacing = { ...this.pacing, isLive: live };
+    // The days kept for this lineup and this snapshot (Fire's `PersistedDays`): shown as they are, with no planner run and no pool pass.
+    // The fetch behind the screen plans and builds again, and keeps its days. No days, or days that are not these (another lineup,
+    // another snapshot, a day that has passed, a file that does not read), is the plan as before.
+    const days = this.days;
+    const stamp = built.stamp;
+    let result: Planned | null = null;
+    if (days !== undefined && stamp !== undefined) {
+      const ctx: DayContext = {
         server: serverId,
         user: userId,
-        nowMs: args.nowMs,
-        offsetMinutes: args.offsetMinutes,
-        collectionNames: built.collectionNames,
-        withoutCollections: !built.snapshot.collectionsSynced,
-        clock: args.clock,
-        stored: { lineup: start.lineup, meta: start.meta },
         libraries: kept.libraries,
-        onReplanned: start.writable
-          ? (lineup, meta) => this.store(serverId, userId, lineup, meta)
-          : undefined,
-      },
-      { ...this.pacing, isLive: live },
+        stamp,
+      };
+      result = await planFromStoredDays(
+        built.snapshot,
+        built.names,
+        planArgs,
+        (lineup) => loadDays(days, ctx, lineup, args.nowMs, pacing),
+      );
+      if (result !== null) {
+        trace("launch:stored", "days");
+        // Behind the screen, one channel at a time, so the guide does not lay out every day when it opens.
+        warmLayouts(result.days, pacing).catch(() => undefined);
+      }
+    }
+    result ??= await planAndBuildAsync(
+      built.snapshot,
+      built.names,
+      planArgs,
+      pacing,
     );
     if (!live()) return null;
     trace("launch:stored", "used");
@@ -649,12 +772,14 @@ export class ServerLineupSource implements LineupSource {
     user: string,
     built: BuiltSnapshot,
     live: () => boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const kept = await this.snapshots?.write(server, user, built, live);
       trace("snapshot:save", kept === true ? "saved" : "failed");
+      return kept === true;
     } catch {
       // Nothing to do: the next start fetches again.
+      return false;
     }
   }
 

@@ -33,7 +33,7 @@ const path = jest.requireActual<{
 // tripwire against accidents, not a barrier. The findings that must be resolved before the guard is lifted are listed in
 // docs/design/custom-channels-and-persistence-blockers.md.
 const WHY =
-  "Custom channels are not allowed yet: they need the channel builder (#90); the lineup is stored only by lineup/lineupFileStore.ts (#232, #463); CatalogRenumbering is ported (issue #222).";
+  "Custom channels are not allowed yet: they need the channel builder (#90); the lineup is stored only by lineup/lineupFileStore.ts (#232, #463) and its built days by lineup/dayKeeper.ts; CatalogRenumbering is ported (issue #222).";
 
 // The app's own source (ts, tsx, js and jsx): no tests, no vendored code, no type declarations.
 function appSources(): string[] {
@@ -145,6 +145,8 @@ describe("custom channels (issue #222)", () => {
       "layout/guideTheme.ts",
       "layout/screenFit.ts",
       "libraries/librarySelection.ts",
+      // The built days kept beside them (Fire's `FileDayStore`): one key family, an index and a file per set of cut-offs.
+      "lineup/dayKeeper.ts",
       "lineup/lineupFileStore.ts",
       // The library snapshot kept between starts (#463 step 3): one file, one key.
       "lineup/snapshotKeeper.ts",
@@ -200,6 +202,7 @@ describe("custom channels (issue #222)", () => {
         "layout/guideTheme.ts stationbreak.guidetheme.v1",
         "layout/screenFit.ts stationbreak.screenfit.v1",
         "libraries/librarySelection.ts stationbreak.libraries.v1",
+        "lineup/dayKeeper.ts stationbreak.days.v1.",
         "lineup/lineupFileStore.ts stationbreak.lineup.v1.",
         "lineup/snapshotKeeper.ts stationbreak.snapshot.v1",
         "live/lastChannel.ts stationbreak.lastchannel.v1.",

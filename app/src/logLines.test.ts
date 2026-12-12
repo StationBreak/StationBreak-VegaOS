@@ -105,6 +105,12 @@ const REVIEWED: Record<string, string> = {
   '"lineup:save", "rejected"': "a fixed word",
   '"lineup:save", saved ? "saved" : "failed"':
     "one of two fixed words (saved, failed)",
+  '"launch:stored", "days"': "a fixed word",
+  '"days:disk", "hit", event.ms': "fixed words and whole milliseconds",
+  '"days:disk", event.reason.toLowerCase()':
+    "one of thirteen fixed words (DaySnapshotMiss in core/engine/lineup/persistedDays.ts, lower-cased: absent, unreadable, format, app, holds, account, libraries, snapshot, catalog, offset, lineup, cutoffs, channels)",
+  '"days:disk", "saved", event.ms': "fixed words and whole milliseconds",
+  '"days:disk", "savefailed"': "a fixed word",
   '"snapshot:read", w':
     "one of seven fixed words (failed, absent, invalid, other, selection, present, from SnapshotRead's kinds in lineup/snapshotKeeper.ts)",
   '"snapshot:read", "present"': "a fixed word",

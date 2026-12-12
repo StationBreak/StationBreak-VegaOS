@@ -13,7 +13,7 @@ const LIVE = (day: ChannelDay): boolean => day.hidden === null;
 export function daysStale(days: readonly ChannelDay[], nowMs: number): boolean {
   const now = BigInt(Math.floor(nowMs));
   return days.some(
-    (day) => LIVE(day) && (now < day.day.startMs || now >= day.day.endMs),
+    (day) => LIVE(day) && (now < day.epochStartMs || now >= day.epochEndMs),
   );
 }
 
@@ -26,7 +26,7 @@ export function earliestEnd(days: readonly ChannelDay[]): bigint | null {
   let end: bigint | null = null;
   for (const day of days) {
     if (!LIVE(day)) continue;
-    if (end === null || day.day.endMs < end) end = day.day.endMs;
+    if (end === null || day.epochEndMs < end) end = day.epochEndMs;
   }
   return end;
 }
@@ -36,7 +36,8 @@ export function nextBoundary(days: readonly ChannelDay[]): bigint | null {
   let boundary: bigint | null = null;
   for (const day of days) {
     if (!LIVE(day)) continue;
-    if (boundary === null || day.day.endMs > boundary) boundary = day.day.endMs;
+    if (boundary === null || day.epochEndMs > boundary)
+      boundary = day.epochEndMs;
   }
   return boundary;
 }

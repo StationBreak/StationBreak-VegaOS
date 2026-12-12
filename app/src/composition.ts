@@ -24,7 +24,7 @@ import { GuideThemeSetting } from "./layout/guideTheme";
 import { ChannelChangeSetting } from "./layout/channelChange";
 import { ScreenFitSetting } from "./layout/screenFit";
 import { ServerSetting } from "./session/serverSetting";
-import { deviceSnapshots } from "./lineup/deviceLineups";
+import { deviceLibraryCache } from "./lineup/deviceLineups";
 import { revokeStoredSession } from "./session/revokeStored";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
 
@@ -94,7 +94,7 @@ export function createAppServices(
     channelChange: new ChannelChangeSetting(kv),
     service: new SessionService(media, holder, repository, {
       serverSetting: new ServerSetting(kv),
-      libraryCache: deviceSnapshots() ?? undefined,
+      libraryCache: deviceLibraryCache() ?? undefined,
       cookieJar: nativeCookieJar(
         overrides.networking === undefined
           ? findNetworking()
