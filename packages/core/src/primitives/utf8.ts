@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { runSync, type Steps } from "../engine/stepping";
+
+/**
+ * Bytes decoded between two yields of `decodeUtf8StrictSteps`. The loop is a few operations a byte, and a megabyte of it is
+ * seconds on a slow stick (#462), so a paced caller must be able to pause inside it. A count of bytes, not of time: where the
+ * yields fall is the same on every run.
+ */
+export const UTF8_STEP_BYTES = 16_384;
 
 /**
  * `bytes` as text, or null when they are not well-formed UTF-8 (overlong forms, surrogates, code points past U+10FFFF,
@@ -9,9 +17,25 @@
  * leading byte-order mark is kept as a character, as `ignoreBOM: true` did.
  */
 export function decodeUtf8Strict(bytes: Uint8Array): string | null {
+  return runSync(decodeUtf8StrictSteps(bytes));
+}
+
+/**
+ * `decodeUtf8Strict` as steps (see `engine/stepping.ts`): the one algorithm, yielding the label "utf8" about every
+ * `UTF8_STEP_BYTES` bytes, so a caller on a thread that must stay responsive can pause inside a big file. Driven to the end
+ * it returns exactly what `decodeUtf8Strict` does.
+ */
+export function* decodeUtf8StrictSteps(
+  bytes: Uint8Array,
+): Steps<string | null> {
   let out = "";
   let i = 0;
+  let next = UTF8_STEP_BYTES;
   while (i < bytes.length) {
+    if (i >= next) {
+      next = i + UTF8_STEP_BYTES;
+      yield "utf8";
+    }
     const c = bytes[i];
     if (c < 0x80) {
       out += String.fromCharCode(c);

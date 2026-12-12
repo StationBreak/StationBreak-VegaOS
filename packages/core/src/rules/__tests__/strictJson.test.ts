@@ -1,6 +1,10 @@
+import { runSync } from "../../engine/stepping";
 import {
+  JSON_STEP_CHARS,
   parseStrictJson,
   parseStrictJsonBytes,
+  parseStrictJsonBytesSteps,
+  parseStrictJsonSteps,
   isWholeNumber,
   RulesJsonError,
   MAX_BYTES,
@@ -398,3 +402,93 @@ describe("hardening", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 });
+
+describe("the steps form", () => {
+  // The lineup file's shape: a root, a list of channels, each channel an object whose members are strings and small objects.
+  const channel = (n: number) =>
+    `{"id":"c${n}","name":"${"x".repeat(200)}","source":{"kind":"custom","rules":"${"r".repeat(300)}"},"nested":{"a":[1,2,{"b":null}]}}`;
+  const text = `{"version":3,"channels":[${Array.from({ length: 120 }, (_, n) => channel(n)).join(",")}],"finalised":true}`;
+
+  function yieldsOf(source: string): number {
+    const steps = parseStrictJsonSteps(source);
+    let yields = 0;
+    for (;;) {
+      const next = steps.next();
+      if (next.done === true) return yields;
+      expect(next.value).toBe("json");
+      yields += 1;
+    }
+  }
+
+  test("gives the value parseStrictJson gives, byte and text entry points alike", () => {
+    expect(runSync(parseStrictJsonSteps(text))).toEqual(parseStrictJson(text));
+    const bytes = new TextEncoder().encode(text);
+    expect(runSync(parseStrictJsonBytesSteps(bytes))).toEqual(
+      parseStrictJsonBytes(bytes),
+    );
+    expect(parseStrictJsonBytes(bytes)).toEqual(plainParseOf(text));
+  });
+
+  test("yields between channels about every JSON_STEP_CHARS characters, never inside one", () => {
+    const one = channel(0).length;
+    const yields = yieldsOf(text);
+    expect(yields).toBeGreaterThanOrEqual(
+      Math.floor(text.length / (JSON_STEP_CHARS + one)),
+    );
+    expect(yields).toBeLessThanOrEqual(
+      Math.ceil(text.length / JSON_STEP_CHARS),
+    );
+  });
+
+  test("a small file does not yield", () => {
+    expect(yieldsOf('{"a":[1,2,3],"b":{"c":"d"}}')).toBe(0);
+  });
+
+  test.each([
+    ["a repeated member name", `{"a":1,"a":2}`],
+    ["trailing text", `{"a":1} x`],
+    ["a bad escape", `{"a":"\\q"}`],
+    [
+      "a repeated name in the fifth channel",
+      `{"channels":[{},{},{},{},{"a":1,"a":1}]}`,
+    ],
+    ["a missing comma", `{"channels":[{} {}]}`],
+    ["a lone surrogate", `{"a":"\\ud800"}`],
+  ])("throws what parseStrictJson throws: %s", (_name, bad) => {
+    let sync: unknown;
+    try {
+      parseStrictJson(bad);
+    } catch (e) {
+      sync = e;
+    }
+    expect(sync).toBeInstanceOf(RulesJsonError);
+    expect(() => runSync(parseStrictJsonSteps(bad))).toThrow(
+      (sync as Error).message,
+    );
+  });
+
+  test("the depth limit holds inside the steps and below them", () => {
+    const deep = (n: number) => "[".repeat(n) + "]".repeat(n);
+    expect(() => runSync(parseStrictJsonSteps(deep(MAX_DEPTH)))).not.toThrow();
+    expect(() => runSync(parseStrictJsonSteps(deep(MAX_DEPTH + 1)))).toThrow(
+      RulesJsonError,
+    );
+    expect(() => parseStrictJson(deep(MAX_DEPTH + 1))).toThrow(RulesJsonError);
+  });
+});
+
+// The platform's own parse of a text this file knows is plain JSON, as the oracle of what the strict reader returns for it.
+function plainParseOf(text: string): unknown {
+  const toStrict = (v: unknown): unknown => {
+    if (v === null || typeof v === "string" || typeof v === "boolean") return v;
+    if (typeof v === "number") return { kind: "number", text: String(v) };
+    if (Array.isArray(v)) return v.map(toStrict);
+    return new Map(
+      Object.entries(v as Record<string, unknown>).map(([k, x]) => [
+        k,
+        toStrict(x),
+      ]),
+    );
+  };
+  return toStrict(JSON.parse(text));
+}

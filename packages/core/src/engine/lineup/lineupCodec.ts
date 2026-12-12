@@ -3,12 +3,11 @@ import { channelId, type ChannelId } from "../../model/channelId";
 import { isBlank } from "../../model/ids";
 import { LineupLimits } from "../../model/lineupLimits";
 import { canonicalIdOrNull } from "../../model/types";
-import { decodeUtf8Strict } from "../../primitives/utf8";
 import { readRulesText } from "../../rules/reader";
 import { STUDIO_FOLD_2_GATE } from "../../rules/studioFold2Gate";
 import {
   parseStrictJson,
-  parseStrictJsonBytes,
+  parseStrictJsonBytesSteps,
   type JsonLimits,
   type JsonNumber,
   type JsonObject,
@@ -20,6 +19,7 @@ import {
   type ChannelRules,
 } from "../../rules/types";
 import { writeRules } from "../../rules/writer";
+import { runSync, type Steps } from "../stepping";
 import {
   canHoldAddedMark,
   copyLineupChannel,
@@ -569,7 +569,26 @@ export function encodeLineup(
   lineup: Lineup,
   meta: RefreshMeta = refreshMeta(),
 ): Uint8Array {
+  return runSync(encodeLineupSteps(lineup, meta));
+}
+
+/**
+ * `encodeLineup` as steps (see `engine/stepping.ts`): the one algorithm, yielding after each channel ("lineup-encode"), so a
+ * caller on a thread that must stay responsive can pause while a big lineup is written. Driven to the end it returns exactly
+ * what `encodeLineup` does.
+ */
+export function* encodeLineupSteps(
+  lineup: Lineup,
+  meta: RefreshMeta = refreshMeta(),
+): Steps<Uint8Array> {
   const ids = new Set(lineup.channels.map((c) => c.id.value));
+  // Each channel is written out as compact text on its own, between two steps; `compact` writes a number as spelled, so a
+  // piece of text carried as one goes into the file as it is, and the pieces are joined by the array as channels are.
+  const written: JsonValue[] = [];
+  for (const channel of lineup.channels) {
+    written.push({ kind: "number", text: compact(channelJson(channel)) });
+    yield "lineup-encode";
+  }
   const fields: [string, JsonValue][] = [
     ["version", num(versionFor(lineup, meta))],
     ["serverId", lineup.serverId],
@@ -577,7 +596,7 @@ export function encodeLineup(
     ["catalogVersion", num(lineup.catalogVersion)],
     ["utcOffsetMinutes", num(lineup.utcOffsetMinutes)],
     ["finalised", lineup.finalised],
-    ["channels", lineup.channels.map(channelJson)],
+    ["channels", written],
   ];
   const metaValue = metaJson(meta, lineup);
   if (metaValue !== null) fields.push(["meta", metaValue]);
@@ -826,11 +845,11 @@ function readMoved(
   return notices;
 }
 
-function loadedOf(
+function* loadedOf(
   root: JsonObject,
   fileVersion: number,
   gatePassed: boolean,
-): DecodedLineup {
+): Steps<DecodedLineup> {
   const file = new Fields(root, FILE_KEYS);
   const serverText = file.string("serverId");
   const userText = file.string("userId");
@@ -855,10 +874,17 @@ function loadedOf(
   const inferred = fileVersion < 3;
   // Each channel's key as the file wrote it: undefined when absent (a `null` stays a value).
   const rawAdded = channelFiles.map((c) => c.fields.raw(ADDED_KEY));
-  const read = channelFiles.map((c, i) =>
-    channelOf(c, inferred, rawAdded[i] !== undefined),
-  );
-  const channels = read.map((c) => upgraded(c, gatePassed));
+  // A channel's source reads its rules again (a file inside the file): one step each, the file's biggest unit of work.
+  const read: LineupChannel[] = [];
+  for (const [i, c] of channelFiles.entries()) {
+    read.push(channelOf(c, inferred, rawAdded[i] !== undefined));
+    yield "lineup-channels";
+  }
+  const channels: LineupChannel[] = [];
+  for (const c of read) {
+    channels.push(upgraded(c, gatePassed));
+    yield "lineup-upgrade";
+  }
   const upgradedRules = read.reduce(
     (sum, c, i) => sum + upgradesIn(c, channels[i] as LineupChannel),
     0,
@@ -960,15 +986,29 @@ export function decodeLineup(
   bytes: Uint8Array,
   gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
 ): DecodedLineup {
+  return runSync(decodeLineupSteps(bytes, gatePassed));
+}
+
+/**
+ * `decodeLineup` as steps (see `engine/stepping.ts`): the one algorithm, yielding while the bytes are decoded ("utf8"),
+ * while the JSON is read ("json") and after each channel ("lineup-channels", "lineup-upgrade"), so a caller on a thread
+ * that must stay responsive can pause inside a file of up to a megabyte (#462: one call was 2.3 s on a Fire TV stick).
+ * Driven to the end it returns exactly what `decodeLineup` does. A step is bounded by the data it reads: a slice of the
+ * bytes, a slice of the text, or one channel (its rules text is read whole).
+ */
+export function* decodeLineupSteps(
+  bytes: Uint8Array,
+  gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
+): Steps<DecodedLineup> {
   try {
-    if (decodeUtf8Strict(bytes) === null) return UNREADABLE;
-    const root = parseStrictJsonBytes(bytes, FILE_LIMITS);
+    // The bytes are checked as UTF-8 by the reader itself (a file that is not is `unreadable` all the same).
+    const root = yield* parseStrictJsonBytesSteps(bytes, FILE_LIMITS);
     if (!isObject(root)) return UNREADABLE;
     const version = versionOf(root);
     if (version === null) return UNREADABLE;
     if (version > VERSION) return { kind: "newerVersion", version };
     if (strayGaveUp(root, version)) return UNREADABLE;
-    return loadedOf(root, version, gatePassed);
+    return yield* loadedOf(root, version, gatePassed);
   } catch {
     return UNREADABLE;
   }

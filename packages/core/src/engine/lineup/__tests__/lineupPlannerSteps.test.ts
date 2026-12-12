@@ -20,6 +20,8 @@ import { CURATION_CHUNK_ITEMS } from "../curation/chunking";
 import type { Lineup } from "../lineup";
 import { LineupPlanner } from "../lineupPlanner";
 import { Planning } from "../planning";
+import { RecipeResolver } from "../recipeResolver";
+import type { StarterCatalogView } from "../recipe";
 import { StarterCatalog } from "../starterCatalog";
 
 // The planner's first choice is written once as steps (a pause between the recipes' pools, the lanes of the selection in
@@ -279,6 +281,103 @@ describe("planAsync", () => {
         );
       },
     );
+  });
+
+  describe("the resolves", () => {
+    // A recipe is resolved by matching it against every name the library holds, which on a Fire TV stick was 2.3 s for the
+    // whole catalog in one slice (#462). Each resolve is its own step: counted between two steps (`Planning.resolve` keeps what it resolved, so the resolver itself is counted), never more than one.
+    function resolvesPerStep(
+      run: (o: StepOptions) => Promise<unknown> | unknown,
+    ) {
+      const spy = jest.spyOn(RecipeResolver, "resolve");
+      const perStep: number[] = [];
+      let mark = 0;
+      const observer: StepObserver = {
+        step: () => {
+          perStep.push(spy.mock.calls.length - mark);
+          mark = spy.mock.calls.length;
+        },
+        end: () => {
+          perStep.push(spy.mock.calls.length - mark);
+        },
+      };
+      let t = 0;
+      return Promise.resolve(
+        run({
+          pause: () => Promise.resolve(),
+          now: () => (t += 1),
+          observe: () => observer,
+        }),
+      ).then(() => {
+        const total = spy.mock.calls.length;
+        spy.mockRestore();
+        return { perStep, total };
+      });
+    }
+
+    const library = syntheticSnapshot(600);
+
+    it("a first plan resolves each recipe in a step of its own, and plans the frozen lineup", async () => {
+      const { perStep, total } = await resolvesPerStep((o) =>
+        planPaced(o)(null, library, NOW),
+      );
+      expect(total).toBeGreaterThanOrEqual(StarterCatalog.recipes.length);
+      expect(Math.max(...perStep)).toBeLessThanOrEqual(1);
+      expect(frozenHash(await planPaced()(null, library, NOW))).toBe(
+        FROZEN["first plan, 600 items"],
+      );
+    });
+
+    it("a refresh of a finalised lineup resolves each channel's recipe in a step of its own, and plans the sync lineup", async () => {
+      const first = await planSync(null, syntheticSnapshot(40), NOW);
+      const sync = await planSync(first, library, 2n);
+      let paced: Lineup | undefined;
+      const { perStep, total } = await resolvesPerStep(async (o) => {
+        paced = (await planPaced(o)(first, library, 2n)) as Lineup;
+      });
+      expect(total).toBeGreaterThan(0);
+      expect(Math.max(...perStep)).toBeLessThanOrEqual(1);
+      expect(frozenHash(paced as Lineup)).toBe(frozenHash(sync as Lineup));
+    });
+
+    it("a refresh onto a newer catalog resolves the added recipes one to a step too", async () => {
+      const catalog = (keep: number, version: number): StarterCatalogView => ({
+        ...StarterCatalog,
+        version,
+        recipes: StarterCatalog.recipes.slice(0, keep),
+      });
+      const older = catalog(
+        StarterCatalog.recipes.length - 12,
+        StarterCatalog.version,
+      );
+      const newer = catalog(
+        StarterCatalog.recipes.length,
+        StarterCatalog.version + 1,
+      );
+      const first = await planSyncWith(
+        null,
+        library,
+        NOW,
+        { catalog: older },
+        LineupPlanner,
+      );
+      const sync = await planSyncWith(
+        first,
+        library,
+        2n,
+        { catalog: newer },
+        LineupPlanner,
+      );
+      let paced: Lineup | undefined;
+      const { perStep } = await resolvesPerStep(async (o) => {
+        paced = (await planPaced(o)(first, library, 2n, {
+          catalog: newer,
+        })) as Lineup;
+      });
+      expect(Math.max(...perStep)).toBeLessThanOrEqual(1);
+      expect(frozenHash(paced as Lineup)).toBe(frozenHash(sync as Lineup));
+      expect(sync.channels.length).toBeGreaterThan(first.channels.length);
+    });
   });
 
   // The two small-library hashes were REGENERATED when the finalise threshold went (#1246): the old "a library too small to
