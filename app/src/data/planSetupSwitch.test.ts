@@ -1,0 +1,100 @@
+import {
+  canonicalId,
+  CollectionNames,
+} from "@stationbreak/core/src/model/types";
+import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
+import { createLineup } from "@stationbreak/core/src/engine/lineup/lineup";
+import { householdFor } from "@stationbreak/core/src/engine/lineup/lineupRoll";
+import { snapshotOf } from "../runEngine";
+import { planAndBuild, type PlanArgs } from "./plan";
+
+// "Use my collections" at library setup, as Fire's `LineupService.chooseAtSetup` does it (core/domain HouseholdSettingTest, the
+// `setup*` cases): a lineup planned from nothing takes the switch, one not finalised is flipped at once, one finalised waits for the
+// next broadcast-day boundary. Synthetic data only.
+
+const SERVER = canonicalId("5e".padStart(32, "0"));
+const USER = canonicalId("5f".padStart(32, "0"));
+const NOW = 1_794_427_200_000n;
+const DAY = 24n * 3_600_000n;
+const { snapshot, names } = snapshotOf(new SyntheticLibrary(300));
+
+const ARGS: PlanArgs = {
+  server: SERVER,
+  user: USER,
+  nowMs: NOW,
+  offsetMinutes: -300,
+  collectionNames: new CollectionNames(new Map()),
+  clock: () => 0,
+};
+
+describe("the setup switch in the plan", () => {
+  it("setupWithNoLineupPlansTheFirstOneWithTheSwitch: off is kept on the first lineup", () => {
+    const planned = planAndBuild(snapshot, names, {
+      ...ARGS,
+      useMyCollections: false,
+    });
+    expect(planned.lineup.useMyCollections).toBe(false);
+    expect(planned.lineup.finalised).toBe(true);
+  });
+
+  it("setupWithNoLineupAndTheSwitchOnKeepsTheDefault, and no switch is on", () => {
+    expect(
+      planAndBuild(snapshot, names, { ...ARGS, useMyCollections: true }).lineup
+        .useMyCollections,
+    ).toBe(true);
+    expect(planAndBuild(snapshot, names, ARGS).lineup.useMyCollections).toBe(
+      true,
+    );
+  });
+
+  it("setupFlipsALineupThatIsNotFinalisedAtOnce", () => {
+    const first = planAndBuild(snapshot, names, ARGS);
+    const unfinalised = createLineup({ ...first.lineup, finalised: false });
+    const planned = planAndBuild(snapshot, names, {
+      ...ARGS,
+      stored: { lineup: unfinalised, meta: first.meta },
+      useMyCollections: false,
+    });
+    expect(planned.lineup.useMyCollections).toBe(false);
+    expect(householdFor(planned.lineup, NOW)).toBe(false);
+  });
+
+  it("setupOnAFinalisedLineupWaitsForTomorrow: today keeps the flag, the next boundary takes the change", () => {
+    const first = planAndBuild(snapshot, names, ARGS);
+    expect(first.lineup.finalised).toBe(true);
+    const planned = planAndBuild(snapshot, names, {
+      ...ARGS,
+      stored: { lineup: first.lineup, meta: first.meta },
+      useMyCollections: false,
+    });
+    expect(planned.lineup.useMyCollections).toBe(false);
+    expect(householdFor(planned.lineup, NOW)).toBe(true);
+    expect(householdFor(planned.lineup, planned.boundaryMs)).toBe(false);
+    expect(householdFor(planned.lineup, NOW + DAY)).toBe(false);
+    expect(planned.meta.replanFromMs).toBe(planned.boundaryMs);
+  });
+
+  it("an unchanged switch leaves a finalised lineup's own flag alone", () => {
+    const off = planAndBuild(snapshot, names, {
+      ...ARGS,
+      useMyCollections: false,
+    });
+    const again = planAndBuild(snapshot, names, {
+      ...ARGS,
+      stored: { lineup: off.lineup, meta: off.meta },
+    });
+    expect(again.lineup.useMyCollections).toBe(false);
+    expect(again.meta.replanFromMs).toBeNull();
+  });
+
+  it("a replan (the Channels screen's close) keeps the switch", () => {
+    const first = planAndBuild(snapshot, names, ARGS);
+    const planned = planAndBuild(snapshot, names, {
+      ...ARGS,
+      stored: { lineup: first.lineup, meta: first.meta },
+      useMyCollections: false,
+    });
+    const again = planned.replan([], NOW);
+    expect(again.lineup.useMyCollections).toBe(false);
+  });
+});

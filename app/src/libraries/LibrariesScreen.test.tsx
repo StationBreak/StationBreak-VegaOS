@@ -13,6 +13,8 @@ import type {
 } from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
+import { COLLECTIONS_TEXT } from "./CollectionsRow";
+import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
 import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 
 const A = "a".repeat(32);
@@ -46,7 +48,11 @@ afterEach(() => {
 function mount(props: {
   list: () => Promise<ServerResult<readonly Library[]>>;
   save?: (ids: ReadonlySet<string>) => Promise<boolean>;
-  onFinished?: (ids: ReadonlySet<string>) => void;
+  onFinished?: (
+    ids: ReadonlySet<string>,
+    collections: boolean | undefined,
+  ) => void;
+  readCollections?: () => Promise<CollectionsStart>;
   onSessionLost?: (error: MediaServerError) => void;
   onBack?: () => void;
   initial?: ReadonlySet<string> | null;
@@ -59,6 +65,9 @@ function mount(props: {
         list={props.list}
         save={props.save ?? (() => Promise.resolve(true))}
         serverName="Synthetic Server"
+        readCollections={
+          props.readCollections ?? (() => Promise.resolve(COLLECTIONS_DEFAULT))
+        }
         onFinished={props.onFinished ?? (() => undefined)}
         onSessionLost={props.onSessionLost ?? (() => undefined)}
         onBack={props.onBack ?? (() => undefined)}
@@ -205,6 +214,146 @@ describe("the library picker screen", () => {
     expect(finished).toHaveLength(1);
   });
 
+  describe("the Use my collections switch (Fire LibrariesViewModelTest, #94)", () => {
+    const row = (tree: ReactTestRenderer) =>
+      tree.root.find(
+        (n) =>
+          n.props.role === "switch" &&
+          n.props["aria-label"] === COLLECTIONS_TEXT.label,
+      );
+    const flip = (tree: ReactTestRenderer) =>
+      act(async () => {
+        (row(tree).props.onPress as () => void)();
+      });
+    const TOMORROW = "Takes effect tomorrow.";
+
+    it("is a switch row above Continue, on by default, with Fire's words", async () => {
+      const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
+      await settled();
+      expect(row(tree).props["aria-checked"]).toBe(true);
+      const t = text(tree);
+      expect(t).toContain("Use my collections");
+      expect(t).toContain(
+        "Collections are groups of movies or shows you've made on your server. StationBreak can turn them into channels. Not sure? Leave this on.",
+      );
+      expect(t.indexOf("Use my collections")).toBeLessThan(
+        t.indexOf('"Continue"'),
+      );
+      expect(t.indexOf("Use my collections")).toBeGreaterThan(
+        t.indexOf("Shows"),
+      );
+      expect(t).not.toContain(TOMORROW);
+    });
+
+    it("an unchanged switch hands nothing on, also when the account has it off", async () => {
+      for (const on of [true, false]) {
+        const finished = jest.fn();
+        const tree = mount({
+          list: () => Promise.resolve(ok(LIBS)),
+          readCollections: () => Promise.resolve({ on, finalised: false }),
+          onFinished: finished,
+        });
+        await settled();
+        expect(row(tree).props["aria-checked"]).toBe(on);
+        await press(tree, "Continue");
+        expect(finished).toHaveBeenCalledWith(new Set([A, C]), undefined);
+      }
+    });
+
+    it("a changed switch is handed on once the choice is stored, with its new value", async () => {
+      const order: string[] = [];
+      const tree = mount({
+        list: () => Promise.resolve(ok(LIBS)),
+        save: () => {
+          order.push("save");
+          return Promise.resolve(true);
+        },
+        onFinished: (_ids, collections) =>
+          order.push(`finished:${collections}`),
+      });
+      await settled();
+      await flip(tree);
+      expect(row(tree).props["aria-checked"]).toBe(false);
+      await press(tree, "Continue");
+      expect(order).toEqual(["save", "finished:false"]);
+    });
+
+    it("a switch flipped back to its start hands nothing on", async () => {
+      const finished = jest.fn();
+      const tree = mount({
+        list: () => Promise.resolve(ok(LIBS)),
+        onFinished: finished,
+      });
+      await settled();
+      await flip(tree);
+      await flip(tree);
+      await press(tree, "Continue");
+      expect(finished).toHaveBeenCalledWith(expect.anything(), undefined);
+    });
+
+    it("says it takes effect tomorrow only for an account that already has a lineup, and only while the switch is changed", async () => {
+      const fresh = mount({ list: () => Promise.resolve(ok(LIBS)) });
+      await settled();
+      await flip(fresh);
+      expect(text(fresh)).not.toContain(TOMORROW);
+
+      const again = mount({
+        list: () => Promise.resolve(ok(LIBS)),
+        readCollections: () => Promise.resolve({ on: true, finalised: true }),
+      });
+      await settled();
+      expect(text(again)).not.toContain(TOMORROW);
+      await flip(again);
+      expect(text(again)).toContain(TOMORROW);
+      await flip(again);
+      expect(text(again)).not.toContain(TOMORROW);
+    });
+
+    it("a store that fails keeps the switch, and Continue again hands it on", async () => {
+      const save = jest.fn<Promise<boolean>, [ReadonlySet<string>]>();
+      save.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const finished = jest.fn();
+      const tree = mount({
+        list: () => Promise.resolve(ok(LIBS)),
+        save,
+        onFinished: finished,
+      });
+      await settled();
+      await flip(tree);
+      await press(tree, "Continue");
+      expect(finished).not.toHaveBeenCalled();
+      expect(row(tree).props["aria-checked"]).toBe(false);
+      await press(tree, "Continue");
+      expect(finished).toHaveBeenCalledWith(new Set([A, C]), false);
+    });
+
+    it("with the libraries left as stored, a changed switch is still handed on (nothing to write for the libraries)", async () => {
+      const save = jest.fn(() => Promise.resolve(false));
+      const finished = jest.fn();
+      const tree = mount({
+        list: () => Promise.resolve(ok(LIBS)),
+        save,
+        onFinished: finished,
+        initial: new Set([A, C]),
+        readCollections: () => Promise.resolve({ on: true, finalised: true }),
+      });
+      await settled();
+      await flip(tree);
+      await press(tree, "Continue");
+      expect(save).not.toHaveBeenCalled();
+      expect(finished).toHaveBeenCalledWith(new Set([A, C]), false);
+    });
+
+    it("starts from the default when the stored setting cannot be read", async () => {
+      const tree = mount({
+        list: () => Promise.resolve(ok(LIBS)),
+        readCollections: () => Promise.reject(new Error("io")),
+      });
+      await settled();
+      expect(row(tree).props["aria-checked"]).toBe(true);
+    });
+  });
+
   it("an empty choice is never stored: the line says to choose one, and Continue does nothing", async () => {
     const save = jest.fn(() => Promise.resolve(true));
     const tree = mount({ list: () => Promise.resolve(ok(LIBS)), save });
@@ -341,6 +490,7 @@ describe("the library picker screen", () => {
               list={() => Promise.resolve(ok(LIBS))}
               save={() => Promise.resolve(true)}
               serverName="Synthetic Server"
+              readCollections={() => Promise.resolve(COLLECTIONS_DEFAULT)}
               onFinished={() => undefined}
               onSessionLost={() => undefined}
               onBack={() => undefined}

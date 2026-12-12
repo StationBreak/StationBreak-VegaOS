@@ -6,6 +6,7 @@ import type {
   MediaServerError,
 } from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
+import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
 import { defaultSelection } from "./librarySelection";
 
 // The library picker's state machine (the Fire app's `LibrariesViewModel`, `LibrariesPhase`), apart from React so it can be
@@ -43,6 +44,11 @@ export interface PickerState {
   readonly selected: ReadonlySet<string>;
   /** Set in LoadFailed: what to say. */
   readonly error: MediaServerError | null;
+  /** The "Use my collections" switch, and the value it started from (the account's stored setting; on if none). */
+  readonly collections: boolean;
+  readonly collectionsAtStart: boolean;
+  /** The account already has a finalised lineup (a re-onboarding), so a change to the switch waits for tomorrow. */
+  readonly lineupFinalised: boolean;
 }
 
 export const PICKER_START: PickerState = {
@@ -50,6 +56,9 @@ export const PICKER_START: PickerState = {
   libraries: [],
   selected: new Set(),
   error: null,
+  collections: COLLECTIONS_DEFAULT.on,
+  collectionsAtStart: COLLECTIONS_DEFAULT.on,
+  lineupFinalised: COLLECTIONS_DEFAULT.finalised,
 };
 
 export type PickerAction =
@@ -58,9 +67,12 @@ export type PickerAction =
       readonly libraries: readonly Library[];
       /** The stored choice, when changing libraries after setup: what to tick (those still listed) instead of the defaults. */
       readonly initial?: ReadonlySet<string> | null;
+      /** Where the "Use my collections" switch starts; the default when omitted. */
+      readonly collections?: CollectionsStart;
     }
   | { readonly kind: "ListFailed"; readonly error: MediaServerError }
   | { readonly kind: "Toggle"; readonly id: string }
+  | { readonly kind: "ToggleCollections" }
   | { readonly kind: "Done" }
   | { readonly kind: "SaveFailed" }
   | { readonly kind: "Retry" };
@@ -83,6 +95,20 @@ export function tooManyTicked(state: PickerState): boolean {
   return editable(state) && state.selected.size > MAX_CHOSEN_LIBRARIES;
 }
 
+/** "Takes effect tomorrow." shows: the viewer changed the switch and the change waits for the next boundary (Fire `collectionsTomorrow`). */
+export function collectionsTomorrow(state: PickerState): boolean {
+  return (
+    state.lineupFinalised && state.collections !== state.collectionsAtStart
+  );
+}
+
+/** What Continue hands on for the switch: its value when the viewer changed it, else undefined (Fire writes it only if it differs from its start). */
+export function collectionsChange(state: PickerState): boolean | undefined {
+  return state.collections === state.collectionsAtStart
+    ? undefined
+    : state.collections;
+}
+
 function startingSelection(
   libraries: readonly Library[],
   initial: ReadonlySet<string> | null | undefined,
@@ -98,15 +124,21 @@ export function pickerReduce(
   action: PickerAction,
 ): PickerState {
   switch (action.kind) {
-    case "Listed":
-      return action.libraries.length === 0
-        ? { ...PICKER_START, phase: "NoLibraries" }
-        : {
-            phase: "Choosing",
-            libraries: action.libraries,
-            selected: startingSelection(action.libraries, action.initial),
-            error: null,
-          };
+    case "Listed": {
+      if (action.libraries.length === 0) {
+        return { ...PICKER_START, phase: "NoLibraries" };
+      }
+      const start = action.collections ?? COLLECTIONS_DEFAULT;
+      return {
+        phase: "Choosing",
+        libraries: action.libraries,
+        selected: startingSelection(action.libraries, action.initial),
+        error: null,
+        collections: start.on,
+        collectionsAtStart: start.on,
+        lineupFinalised: start.finalised,
+      };
+    }
     case "ListFailed":
       return { ...PICKER_START, phase: "LoadFailed", error: action.error };
     case "Toggle": {
@@ -118,6 +150,11 @@ export function pickerReduce(
       else selected.add(action.id);
       return { ...state, phase: "Choosing", selected };
     }
+    case "ToggleCollections":
+      // Select on the switch, while the checklist is editable (Fire `onToggleCollections`).
+      return editable(state)
+        ? { ...state, phase: "Choosing", collections: !state.collections }
+        : state;
     case "Done":
       return canFinish(state) ? { ...state, phase: "Saving" } : state;
     case "SaveFailed":
