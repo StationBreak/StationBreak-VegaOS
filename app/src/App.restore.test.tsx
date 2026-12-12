@@ -13,7 +13,7 @@ import type { RestoreResult } from "./session";
 import { GUIDE_COLORS } from "./layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
-import { LOAD_WATCHDOG_MS } from "./App";
+import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
 import { MAX_LOAD_MS } from "./data/serverSource";
 
 const LOAD_HUNG = "Loading is taking too long. Choose Retry to try again.";
@@ -129,6 +129,14 @@ const mockLoads: {
   chosen: unknown;
   settle: (result: unknown) => void;
 }[] = [];
+// The stored-launch seam: off, the mock source has no `loadStored` (the launch loads at once, as the tests above expect); on, it answers with
+// what a test sets and counts the calls.
+const mockStored = {
+  enabled: false,
+  answer: null as unknown,
+  calls: 0,
+  afterShown: jest.fn(async () => undefined),
+};
 jest.mock("./data", () => {
   const actual = jest.requireActual("./data");
   return {
@@ -145,6 +153,13 @@ jest.mock("./data", () => {
         this.mockSession = mockSession;
         this.mockChosen = selection.kind === "chosen" ? selection.ids : null;
       }
+      readonly loadStored = mockStored.enabled
+        ? async () => {
+            mockStored.calls++;
+            return mockStored.answer;
+          }
+        : undefined;
+      readonly afterShown = mockStored.afterShown;
       load() {
         return new Promise((resolve) => {
           mockLoads.push({
@@ -227,11 +242,17 @@ const mockLive: {
     onUpdate?: () => void;
     onChannels?: () => void;
     run?: { nowMs: bigint; channels: unknown[] };
+    playback?: unknown;
   } | null;
-} = { props: null };
+  mounts: number;
+} = { props: null, mounts: 0 };
 jest.mock("./live", () => ({
   LiveScreen: (props: NonNullable<typeof mockLive.props>) => {
     mockLive.props = props;
+    // Counts the times the screen is made (a remount is a retune).
+    jest.requireActual("react").useEffect(() => {
+      mockLive.mounts++;
+    }, []);
     return null;
   },
   ServerPlaybackSource: class {},
@@ -326,9 +347,14 @@ describe("App launch", () => {
     mockService.signOut.mockClear();
     mockSignOutResult.value = "complete";
     mockLive.props = null;
+    mockLive.mounts = 0;
     mockService.close.mockClear();
     mockLoads.length = 0;
     mockSignInRenders.count = 0;
+    mockStored.enabled = false;
+    mockStored.answer = null;
+    mockStored.calls = 0;
+    mockStored.afterShown.mockClear();
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -2560,6 +2586,185 @@ describe("App launch", () => {
       await startLoads();
       expect(mockLoads).toHaveLength(0);
       expect(mockLibraries.count).toBe(0);
+      act(() => tree.unmount());
+    });
+  });
+  describe("a launch with a stored lineup and library (#463)", () => {
+    const STORED_RUN = {
+      counts: { selectionEmpty: false, listedLibraries: 1 },
+      channels: [{ number: 1, name: "Stored", nowPlaying: null }],
+      source: "server",
+      nowMs: 1n,
+    };
+    const FRESH_RUN = {
+      counts: { selectionEmpty: false, listedLibraries: 1 },
+      channels: [{ number: 1, name: "Fresh", nowPlaying: null }],
+      source: "server",
+      nowMs: 2n,
+    };
+    const held = () => {
+      mockStored.enabled = true;
+      mockRestore.mockImplementation(async () => {
+        await Promise.resolve();
+        mockHolder.current.set(SESSION);
+        return { kind: "held" } as RestoreResult;
+      });
+    };
+    // Past the launch's read of the stored data, short of the fetch behind it.
+    const settle = async () => {
+      await act(async () => {
+        jest.advanceTimersByTime(10);
+      });
+    };
+    const behind = async () => {
+      await act(async () => {
+        jest.advanceTimersByTime(REFRESH_DELAY_MS + 10);
+      });
+    };
+
+    it("goes straight to live TV, never showing the loading screen, then fetches behind it", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      expect(mockLive.props?.run).toBe(STORED_RUN);
+      expect(texts(tree)).not.toContain("Loading...");
+      expect(mockLoads).toHaveLength(0);
+      await behind();
+      expect(mockLoads).toHaveLength(1);
+      expect(mockLoads[0].session).toBe(SESSION);
+      expect(mockLive.props?.run).toBe(STORED_RUN);
+      act(() => tree.unmount());
+    });
+
+    it("the fetch's result replaces the lineup in use under the same live screen, and the library is kept after", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      expect(mockLive.mounts).toBe(1);
+      const playing = mockLive.props?.playback;
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      // The stream source is the one that was playing (a new one would end the tune).
+      expect(mockLive.props?.playback).toBe(playing);
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      // The same live screen (no remount, so nothing retuned).
+      expect(mockLive.mounts).toBe(1);
+      expect(mockStored.afterShown).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(2100);
+      });
+      expect(mockStored.afterShown).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("a fetch that fails (offline) keeps playing from the stored data and shows no error", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: { kind: "Timeout", causes: [] },
+        });
+      });
+      expect(mockLive.props?.run).toBe(STORED_RUN);
+      expect(texts(tree)).not.toContain("Couldn’t load your library");
+      expect(texts(tree).join(" ")).not.toMatch(/Retry|failed/i);
+      expect(mockService.signOut).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it("a refused token behind the stored launch signs out, as any load does", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "failure",
+          error: { kind: "SessionExpired", causes: [] },
+        });
+      });
+      expect(mockService.signOut).toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it("a fetch that built nothing (the chosen libraries are gone) leaves the stored lineup playing", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            ...FRESH_RUN,
+            counts: { selectionEmpty: true, listedLibraries: 1 },
+          },
+        });
+      });
+      expect(mockLive.props?.run).toBe(STORED_RUN);
+      act(() => tree.unmount());
+    });
+
+    it("a fetch that ends after the viewer left live TV does not pull them back", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await act(async () => {
+        mockLive.props?.onChannels?.();
+      });
+      expect(mockChannels.props).not.toBeNull();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      expect(texts(tree)).not.toContain("Loading...");
+      expect(mockLive.props?.run).toBe(STORED_RUN);
+      act(() => tree.unmount());
+    });
+
+    it("with nothing stored (a first run, or another account or choice) the loading path runs as before", async () => {
+      held();
+      mockStored.answer = null;
+      const tree = await mount(<App />);
+      await settle();
+      await startLoads();
+      expect(mockStored.calls).toBe(1);
+      expect(texts(tree)).toContain("Loading...");
+      expect(mockLoads).toHaveLength(1);
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      // A first load has no stored screen behind it: the library is kept after it, once.
+      await act(async () => {
+        jest.advanceTimersByTime(2100);
+      });
+      expect(mockStored.afterShown).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("a sign-out while the stored data is being read starts nothing", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await act(async () => {
+        mockHolder.current.clear();
+      });
+      await settle();
+      await behind();
+      expect(mockLoads).toHaveLength(0);
+      expect(texts(tree)).toContain("sign-in screen");
       act(() => tree.unmount());
     });
   });
