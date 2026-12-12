@@ -184,15 +184,17 @@ const mockSignInRenders: {
     initialAddress?: string | null;
     notice?: string | null;
     onDemo?: () => void;
+    start?: string;
   };
 } = { count: 0, props: {} };
-jest.mock("./signin", () => {
+jest.mock("./setup", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
-    SignInScreen: (props: {
+    SetupFlow: (props: {
       initialAddress?: string | null;
       notice?: string | null;
       onDemo?: () => void;
+      start?: string;
     }) => {
       mockSignInRenders.count++;
       mockSignInRenders.props = props;
@@ -979,6 +981,8 @@ describe("App launch", () => {
     expect(mockSignInRenders.props.initialAddress).toBe(
       "https://media.example",
     );
+    // Fire's Change server opens the server step, not sign-in.
+    expect(mockSignInRenders.props.start).toBe("serverScreen");
     act(() => tree.unmount());
   });
 
@@ -1254,6 +1258,8 @@ describe("App launch", () => {
           mockService.signOut.mock.invocationCallOrder[0],
         );
         expect(texts(tree)).toContain("sign-in screen");
+        // Fire replaces the stack with sign-in for the stored server (not the server step).
+        expect(mockSignInRenders.props.start).toBe("launch");
         act(() => tree.unmount());
       });
 

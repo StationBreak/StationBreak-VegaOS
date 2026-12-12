@@ -31,7 +31,7 @@ import type { GuideColors } from "./layout/guideTheme";
 import { useSafeInsets, useScreenPadding } from "./layout/ScreenFitContext";
 import { ViewerPreferencesHost } from "./layout/ViewerPreferencesHost";
 import { useThemedStyles } from "./layout/useThemedStyles";
-import { SignInScreen } from "./signin";
+import { SetupFlow, type SetupStart } from "./setup";
 import {
   LibrariesScreen,
   SignedInScreen,
@@ -309,7 +309,7 @@ const RESTORING = {
 } as const;
 
 type Screen =
-  | { readonly kind: "signin" }
+  | { readonly kind: "signin"; readonly start?: SetupStart }
   // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
   // `change`: opened from live TV's Settings sheet, replacing the live screen (live TV re-tunes on return), with the stored choice (null:
   // none was stored) to start from. `run` is the lineup that was playing: Back, an unchanged Continue and a rebuild that fails all return to
@@ -958,8 +958,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           if (!mounted.current) return;
           // Stops a running load: it asks `current()` before its next request.
           loadId.current++;
-          screenNow.current = { kind: "signin" };
-          setScreen({ kind: "signin" });
+          screenNow.current = { kind: "signin", start: "serverScreen" };
+          setScreen({ kind: "signin", start: "serverScreen" });
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -972,7 +972,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     service.signOut();
   }, [service]);
 
-  const leave = (kind: LineupKind) => {
+  // `start`: where setup opens. After a sign-out it is the server step (Fire `afterSignOut`); Switch user asks the stored server and goes
+  // to sign-in (Fire replaces the stack with the sign-in route).
+  const leave = (kind: LineupKind, start: SetupStart = "serverScreen") => {
     stopWatchdog();
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
@@ -1001,8 +1003,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     // signed out, demo data) nothing else would.
     loadId.current++;
     // The ref is set now, not at the next render: the sign-out's answer may come before it.
-    screenNow.current = { kind: "signin" };
-    setScreen({ kind: "signin" });
+    screenNow.current = { kind: "signin", start };
+    setScreen({ kind: "signin", start });
   };
 
   // Family Mode switches off what could undo or sidestep it: the library picker, the saved-libraries screens and channel management (they
@@ -1095,7 +1097,8 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
                     if (!mounted.current) return;
                     setRememberedAddress(stored);
                     showNotice(null);
-                    setScreen({ kind: "signin" });
+                    // Fire's Change server opens the server step, with the stored address.
+                    setScreen({ kind: "signin", start: "serverScreen" });
                   },
                   () => undefined,
                 );
@@ -1109,7 +1112,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
 
   if (screen.kind === "signin") {
     return (
-      <SignInScreen
+      <SetupFlow
+        start={screen.start}
+        probe={(typed) => service.probe(typed)}
         onSignIn={(input) => service.signIn(input)}
         availability={(typed) => service.availability(typed)}
         onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
@@ -1202,7 +1207,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             clearTimeout(timer);
             switchingUser.current = false;
             if (mounted.current && screenNow.current === screen)
-              leave("server");
+              leave("server", "launch");
           });
         }}
       />

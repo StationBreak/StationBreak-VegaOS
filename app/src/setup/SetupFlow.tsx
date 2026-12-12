@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React, { useEffect, useRef, useState } from "react";
+import { BackHandler } from "react-native";
+import type { ProbeOutcome } from "../session";
+import { SignInScreen, type SignInScreenProps } from "../signin/SignInScreen";
+import type { DebugPreset } from "../signin/debugPreset";
+import { BodyText, SetupScaffold } from "./SetupFrame";
+import { ServerScreen, type ConnectedServer } from "./ServerScreen";
+import { phaseForProbe, displayName, type ServerPhase } from "./serverPhase";
+import { LAUNCH_TEXT } from "./setupText";
+import { WelcomeScreen } from "./WelcomeScreen";
+
+// The steps before the library picker, as the Fire app's navigation graph has them (`AppNavHost`): Welcome, then the server step, then
+// sign-in. Launch opens Welcome when no server is stored (Back leaves the app); with a stored server it asks that server first (Fire's
+// `LaunchRouter.signIn`: a credential-free `connect`), then opens sign-in for it, or the server step with the answer when it cannot be
+// used. After a sign-out from the guide, or Change server, it opens the server step with the stored address (`serverScreen`, Fire's `afterSignOut`). "Step n of 3" shows only in a
+// flow that was started at Welcome.
+
+/** `launch`: ask the stored server, then sign in. `serverScreen`: open the server step (after a sign-out, or Change server). */
+export type SetupStart = "launch" | "serverScreen";
+
+export interface SetupFlowProps extends Pick<
+  SignInScreenProps,
+  "onSignIn" | "onQuickConnect" | "availability" | "onDemo" | "notice"
+> {
+  /** The credential-free Test (`SessionService.probe`). */
+  readonly probe: (typed: string) => Promise<ProbeOutcome>;
+  /** The last signed-in server's address, or null when none is stored (then Welcome comes first). */
+  readonly initialAddress: string | null;
+  readonly start?: SetupStart;
+  /** Debug builds only: fills the server address and, for that address, the sign-in fields. */
+  readonly preset?: DebugPreset | null;
+}
+
+type Step =
+  | { readonly kind: "checking" }
+  | { readonly kind: "welcome" }
+  | {
+      readonly kind: "server";
+      readonly firstRun: boolean;
+      readonly address: string | null;
+      readonly phase?: ServerPhase;
+    }
+  | {
+      readonly kind: "signin";
+      readonly firstRun: boolean;
+      readonly server: ConnectedServer;
+    };
+
+function firstStep(props: SetupFlowProps): Step {
+  const { initialAddress, start = "launch" } = props;
+  if (initialAddress === null) return { kind: "welcome" };
+  if (start === "serverScreen") {
+    return { kind: "server", firstRun: false, address: initialAddress };
+  }
+  return { kind: "checking" };
+}
+
+export const SetupFlow = (props: SetupFlowProps) => {
+  const { probe, initialAddress, preset = null } = props;
+  const [step, setStep] = useState<Step>(() => firstStep(props));
+  const stepNow = useRef(step);
+  stepNow.current = step;
+
+  // Launch with a stored server: ask it once, then sign in for it, or say why not on the server step.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (step.kind !== "checking" || asked.current || initialAddress === null) {
+      return;
+    }
+    asked.current = true;
+    let live = true;
+    const settle = (outcome: ProbeOutcome) => {
+      if (!live) return;
+      const phase = phaseForProbe(outcome);
+      if (phase.kind === "Connected") {
+        setStep({
+          kind: "signin",
+          firstRun: false,
+          server: {
+            address: initialAddress,
+            name: displayName(phase.found.name),
+          },
+        });
+      } else {
+        // A stored http address that needs its yes again (`ConfirmAddress`), or a server that cannot be asked.
+        setStep({
+          kind: "server",
+          firstRun: false,
+          address: initialAddress,
+          phase,
+        });
+      }
+    };
+    probe(initialAddress).then(settle, () =>
+      settle({ ok: false, error: { kind: "Unknown", causes: [] } }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [step.kind, initialAddress, probe]);
+
+  // Back from the server step of a flow that began at Welcome returns there; anywhere else the platform's Back applies.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      const now = stepNow.current;
+      if (now.kind === "server" && now.firstRun) {
+        setStep({ kind: "welcome" });
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, []);
+
+  switch (step.kind) {
+    case "checking":
+      return (
+        <SetupScaffold cue={null}>
+          <BodyText>{LAUNCH_TEXT.checking}</BodyText>
+        </SetupScaffold>
+      );
+    case "welcome":
+      return (
+        <WelcomeScreen
+          onGetStarted={() =>
+            setStep({
+              kind: "server",
+              firstRun: true,
+              address: preset?.address ?? null,
+            })
+          }
+        />
+      );
+    case "server":
+      return (
+        <ServerScreen
+          probe={probe}
+          initialAddress={step.address}
+          initialPhase={step.phase}
+          showStep={step.firstRun}
+          onContinue={(server) =>
+            setStep({ kind: "signin", firstRun: step.firstRun, server })
+          }
+        />
+      );
+    case "signin":
+      return (
+        <SignInScreen
+          server={step.server}
+          onSignIn={props.onSignIn}
+          onQuickConnect={props.onQuickConnect}
+          availability={props.availability}
+          onDemo={props.onDemo}
+          preset={preset}
+          notice={props.notice}
+          showStep={step.firstRun}
+          onEditAddress={() =>
+            setStep({
+              kind: "server",
+              firstRun: step.firstRun,
+              address: step.server.address,
+            })
+          }
+        />
+      );
+  }
+};
