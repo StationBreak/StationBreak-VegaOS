@@ -82,3 +82,13 @@ export * from "./tracks/trackPickers";
 export * from "./kids/kidsLockState";
 export * from "./kids/lock";
 export * from "./kids/hours";
+
+// The lineup file (Fire's format, spec 12): read and written by the one codec.
+export {
+  decodeLineup,
+  encodeLineup,
+  VERSION as LINEUP_FILE_VERSION,
+} from "./engine/lineup/lineupCodec";
+export type { DecodedLineup } from "./engine/lineup/lineupCodec";
+export { refreshMeta } from "./engine/lineup/refreshMeta";
+export type { RefreshMeta } from "./engine/lineup/refreshMeta";
