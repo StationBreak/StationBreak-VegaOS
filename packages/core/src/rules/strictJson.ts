@@ -15,7 +15,8 @@ export class RulesJsonError extends Error {
 }
 
 import { RULES_LIMITS } from "./vocabulary";
-import { decodeUtf8Strict } from "../primitives/utf8";
+import { decodeUtf8StrictSteps } from "../primitives/utf8";
+import { runSync, type Steps } from "../engine/stepping";
 
 export const MAX_BYTES: number = RULES_LIMITS.MAX_BYTES;
 export const MAX_DEPTH: number = RULES_LIMITS.MAX_DEPTH;
@@ -30,6 +31,20 @@ const RULES_JSON_LIMITS: JsonLimits = {
   maxBytes: MAX_BYTES,
   maxDepth: MAX_DEPTH,
 };
+
+/**
+ * Characters read between two yields of `parseStrictJsonSteps`, checked at the end of each member of an object and each element
+ * of an array that the steps cover (`STEP_DEPTH`). A count of characters, not of time, so where the yields fall is the same on
+ * every run. A value below that depth, a string or a number is never cut: it is one step, bounded by the file's size limit.
+ */
+export const JSON_STEP_CHARS = 8_192;
+
+/**
+ * How many levels of objects and arrays `parseStrictJsonSteps` reads as steps: the lineup file's root, its channel list and
+ * each channel. Below that the reader is the plain recursive one: a generator for every small object of a rules file made
+ * reading rules about 40% slower, and a rules file is small (`MAX_BYTES`).
+ */
+const STEP_DEPTH = 3;
 
 const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const WHOLE = /^-?(?:0|[1-9][0-9]*)$/;
@@ -108,6 +123,28 @@ export function parseStrictJson(
   text: string,
   limits: JsonLimits = RULES_JSON_LIMITS,
 ): JsonValue {
+  return readerOf(text, limits).readAll();
+}
+
+/**
+ * `parseStrictJson` as steps (see `engine/stepping.ts`): the one reader, yielding the label "json" about every
+ * `JSON_STEP_CHARS` characters between the members of the top `STEP_DEPTH` levels, so a caller on a thread that must stay
+ * responsive can pause inside a big file. Driven to the end it returns exactly what `parseStrictJson` does, and throws what
+ * it throws (while the steps run).
+ */
+export function* parseStrictJsonSteps(
+  text: string,
+  limits: JsonLimits = RULES_JSON_LIMITS,
+): Steps<JsonValue> {
+  return yield* readerOf(text, limits).readAllSteps();
+}
+
+interface Reader {
+  readAll(): JsonValue;
+  readAllSteps(): Steps<JsonValue>;
+}
+
+function readerOf(text: string, limits: JsonLimits): Reader {
   const { maxBytes, maxDepth } = limits;
   // The limit is on bytes, as for the byte entry point: a UTF-16 unit is at least one byte and at most three, so a text
   // longer than the limit is over it, and one longer than a third of it is counted. Checked here so that no entry
@@ -240,23 +277,107 @@ export function parseStrictJson(
     }
   };
 
-  const value = readValue(0);
-  skipWhitespace();
-  if (pos < text.length) fail("The file is not valid JSON");
-  return value;
+  // The same two loops as `readObject` and `readArray`, as steps, for the top `STEP_DEPTH` levels; each member is read by
+  // `readMember`, which is these again (a container within the depth) or `readValue` (anything else).
+  let yieldedAt = 0;
+  const due = (): boolean => {
+    if (pos - yieldedAt < JSON_STEP_CHARS) return false;
+    yieldedAt = pos;
+    return true;
+  };
+
+  function* readMember(depth: number): Steps<JsonValue> {
+    skipWhitespace();
+    const c = text[pos];
+    if (depth < STEP_DEPTH && c === "{")
+      return yield* readObjectSteps(depth + 1);
+    if (depth < STEP_DEPTH && c === "[")
+      return yield* readArraySteps(depth + 1);
+    return readValue(depth);
+  }
+
+  function* readObjectSteps(depth: number): Steps<JsonObject> {
+    if (depth > maxDepth) fail("The file is nested too deeply");
+    pos++; // {
+    const members: JsonObject = new Map();
+    skipWhitespace();
+    if (text[pos] === "}") {
+      pos++;
+      return members;
+    }
+    for (;;) {
+      skipWhitespace();
+      if (text[pos] !== '"') fail("The file is not valid JSON");
+      const name = readString();
+      if (members.has(name)) fail("The file repeats a member name");
+      skipWhitespace();
+      if (text[pos] !== ":") fail("The file is not valid JSON");
+      pos++;
+      members.set(name, yield* readMember(depth));
+      skipWhitespace();
+      if (text[pos] === ",") pos++;
+      else if (text[pos] === "}") {
+        pos++;
+        return members;
+      } else fail("The file is not valid JSON");
+      if (due()) yield "json";
+    }
+  }
+
+  function* readArraySteps(depth: number): Steps<JsonValue[]> {
+    if (depth > maxDepth) fail("The file is nested too deeply");
+    pos++; // [
+    const items: JsonValue[] = [];
+    skipWhitespace();
+    if (text[pos] === "]") {
+      pos++;
+      return items;
+    }
+    for (;;) {
+      items.push(yield* readMember(depth));
+      skipWhitespace();
+      if (text[pos] === ",") pos++;
+      else if (text[pos] === "]") {
+        pos++;
+        return items;
+      } else fail("The file is not valid JSON");
+      if (due()) yield "json";
+    }
+  }
+
+  const finish = (value: JsonValue): JsonValue => {
+    skipWhitespace();
+    if (pos < text.length) fail("The file is not valid JSON");
+    return value;
+  };
+
+  return {
+    readAll: () => finish(readValue(0)),
+    readAllSteps: function* () {
+      return finish(yield* readMember(0));
+    },
+  };
 }
 
 export function parseStrictJsonBytes(
   bytes: Uint8Array,
   limits: JsonLimits = RULES_JSON_LIMITS,
 ): JsonValue {
+  return runSync(parseStrictJsonBytesSteps(bytes, limits));
+}
+
+/** `parseStrictJsonBytes` as steps: the bytes are decoded ("utf8") and read ("json") a slice at a time. */
+export function* parseStrictJsonBytesSteps(
+  bytes: Uint8Array,
+  limits: JsonLimits = RULES_JSON_LIMITS,
+): Steps<JsonValue> {
   if (bytes.length > limits.maxBytes) fail("The file is over 256 KiB");
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     fail("The file starts with a byte-order mark");
   }
   // `decodeUtf8Strict` is our own validator, not `TextDecoder`'s `fatal` (which a runtime may ignore and turn invalid
   // bytes into U+FFFD, collapsing two different names into one).
-  const text = decodeUtf8Strict(bytes);
+  const text = yield* decodeUtf8StrictSteps(bytes);
   if (text === null) return fail("The file is not valid UTF-8");
-  return parseStrictJson(text, limits);
+  return yield* parseStrictJsonSteps(text, limits);
 }

@@ -31,10 +31,11 @@ import {
   runAsync,
   StepsCancelled,
   type StepOptions,
+  type YieldNow,
 } from "@stationbreak/core/src/engine/stepping";
 import { pacingNow } from "./pacingClock";
 import { debugStepObserver } from "./stepTrace";
-import { yieldNow } from "./yieldNow";
+import { backgroundYield, yieldNow } from "./yieldNow";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ProgramInfo } from "../guide/guideModel";
@@ -429,7 +430,11 @@ class DayBuilds {
     if (this.held(atMs) !== null) return;
     const mine = ++this.started;
     const key = this.keyAt(atMs);
-    const stepOptions = stepOptionsOf(pacing, BACKGROUND_BUDGET_MS);
+    const stepOptions = stepOptionsOf(
+      pacing,
+      BACKGROUND_BUDGET_MS,
+      backgroundYield,
+    );
     const days = await channelDaysAsync(
       this.lineup,
       atMs,
@@ -457,9 +462,10 @@ export const BACKGROUND_BUDGET_MS = 16;
 export function stepOptionsOf(
   pacing: Partial<StepOptions>,
   defaultBudgetMs: number,
+  defaultPause: YieldNow = yieldNow,
 ): StepOptions {
   return {
-    pause: pacing.pause ?? yieldNow,
+    pause: pacing.pause ?? defaultPause,
     now: pacing.now ?? pacingNow,
     budgetMs: pacing.budgetMs ?? defaultBudgetMs,
     isLive: pacing.isLive,
@@ -560,6 +566,6 @@ export function warmLayouts(
         yield "layout-warm";
       }
     })(),
-    stepOptionsOf(pacing, BACKGROUND_BUDGET_MS),
+    stepOptionsOf(pacing, BACKGROUND_BUDGET_MS, backgroundYield),
   );
 }

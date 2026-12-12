@@ -1,22 +1,16 @@
 import {
-  channel,
-  lineupOf,
-  rules,
   SERVER,
   USER,
+  worstCaseLineup,
 } from "@stationbreak/core/src/testing/lineupCodecFixtures";
 import {
   decodeLineup,
   encodeLineup,
 } from "@stationbreak/core/src/engine/lineup/lineupCodec";
-import {
-  starterSource,
-  type LineupChannel,
-} from "@stationbreak/core/src/engine/lineup/lineup";
 import { refreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
+import { type StepObserver } from "@stationbreak/core/src/engine/stepping";
 import { LineupLimits } from "@stationbreak/core/src/model/lineupLimits";
 import { decodeUtf8Strict } from "@stationbreak/core/src/primitives/utf8";
-import { NO_EXTRAS, type Source } from "@stationbreak/core/src/rules/types";
 import { CollectionNames } from "@stationbreak/core/src/model/types";
 import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
@@ -47,31 +41,6 @@ class MemoryFiles implements FilePort {
   async remove(path: string) {
     this.files.delete(path);
   }
-}
-
-function worstLineup() {
-  const tags = (n: number): Source[] =>
-    Array.from({ length: 200 }, (_, i) => ({
-      kind: "tag",
-      name: `t${n}-${i}-` + "é".repeat(90),
-      extras: NO_EXTRAS,
-    }));
-  const one = (n: number): LineupChannel =>
-    channel(
-      `starter:w${n}`,
-      n,
-      "on",
-      starterSource({
-        recipeKey: `w${n}`,
-        edited: false,
-        rules: rules(`W${n}`, tags(n)),
-      }),
-    );
-  // The channels are all the same size, so one measures them all: as many as fit under 97% of the cap.
-  const perChannel = encodeLineup(lineupOf([one(1)]), refreshMeta()).length;
-  const count = Math.floor((LineupLimits.MAX_FILE_BYTES * 0.97) / perChannel);
-  const channels = Array.from({ length: count }, (_, i) => one(i + 1));
-  return lineupOf(channels);
 }
 
 const ms = <T>(
@@ -110,7 +79,7 @@ describe("a planned lineup's file", () => {
 
 describe("the worst-case lineup file", () => {
   it("encodes, reads back and goes through the store inside a generous bound, and is timed", async () => {
-    const lineup = worstLineup();
+    const lineup = worstCaseLineup();
     const times: Record<string, number> = {};
     const bytes = ms("encode", times, () =>
       encodeLineup(lineup, refreshMeta()),
@@ -148,5 +117,58 @@ describe("the worst-case lineup file", () => {
       `worst-case file ${bytes.length} bytes, ${lineup.channels.length} channels, ms: ${JSON.stringify(times)}`,
     );
     for (const value of Object.values(times)) expect(value).toBeLessThan(5000);
+  });
+});
+
+describe("the worst-case lineup file is paced", () => {
+  it("a start and a save give the lineup the one-slice codec gave, in steps none of which is a large part of it", async () => {
+    const lineup = worstCaseLineup();
+    const meta = refreshMeta();
+    const t0 = performance.now();
+    const bytes = encodeLineup(lineup, meta);
+    const whole = decodeLineup(bytes);
+    // One slice of work: the encode and the decode in a row, as the save and the start made them.
+    const oneSlice = performance.now() - t0;
+    expect(whole.kind).toBe("loaded");
+
+    const steps: { label: string; ms: number }[] = [];
+    let pauses = 0;
+    const pacing = {
+      pause: () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+      now: () => performance.now(),
+      budgetMs: 0,
+      observe: (): StepObserver => ({
+        step: (label, took) => steps.push({ label, ms: took }),
+        end: () => undefined,
+      }),
+    };
+    const files = new MemoryFiles();
+    const keeper = new LineupKeeper(
+      new LineupFileStore(slottedFileKeyValueStore(files)),
+      pacing,
+    );
+    await keeper.start(server, user);
+    expect(await keeper.save(server, user, lineup, meta)).toBe(true);
+    const saved = steps.length;
+    const start = await new LineupKeeper(
+      new LineupFileStore(slottedFileKeyValueStore(files)),
+      pacing,
+    ).start(server, user);
+    expect(start.reason).toBe("loaded");
+    expect(start.lineup).toEqual(whole.kind === "loaded" ? whole.lineup : null);
+    // The save wrote, read back and checked the text in steps, and the start decoded in steps: every channel and every slice of
+    // the bytes is a step, and each pause is a trip through the platform's timer.
+    expect(steps.length).toBeGreaterThan(saved);
+    expect(pauses).toBeGreaterThan(lineup.channels.length * 3);
+    const longest = steps.reduce((a, s) => Math.max(a, s.ms), 0);
+    // A channel (a twentieth of this file) is the biggest step; a quarter of the one slice leaves room for a noisy machine and
+    // still fails a codec that is one step again. The bound on the device is the same shape: it is a fraction, not a time.
+    expect(longest).toBeLessThan(oneSlice / 4);
+    console.log(
+      `worst-case file paced: longest step ${longest.toFixed(0)} ms of ${oneSlice.toFixed(0)} ms (${steps.length} steps)`,
+    );
   });
 });

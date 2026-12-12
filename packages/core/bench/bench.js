@@ -20,6 +20,8 @@ const { StarterCatalog } = load("engine/lineup/starterCatalog");
 const { CollectionNames } = load("model/types");
 const { SERVER, USER } = load("testing/catalogFixtures");
 const { nextDayStart } = load("testing/plannerFixtures");
+const { encodeLineup, decodeLineup } = load("engine/lineup/lineupCodec");
+const { refreshMeta } = load("engine/lineup/refreshMeta");
 
 const items = Number(process.argv[2] ?? 5000);
 const seriesCount = Number(process.argv[3] ?? 70);
@@ -120,6 +122,8 @@ const TAGS = [
   "x-rated",
 ];
 const STUDIOS = [
+  // A real library holds hundreds of studios, and a themed recipe is matched against every one (#462).
+  ...Array.from({ length: 1500 }, (_, i) => `Studio Number ${i} Pictures Ltd.`),
   "Warner Bros.",
   "Universal Pictures",
   "Paramount",
@@ -252,3 +256,73 @@ console.log(
   `channelDays, one day:                           ${f(sample.daysMs)}`,
 );
 console.log(`(pool items kept across channels, a checksum: ${kept / reps})`);
+
+// The longest single step (#462): what a paced run cannot cut short, so what a thread monitor sees. Every step of a paced
+// run is timed by its observer, and the longest per label is shown, with the longest of all.
+function longestSteps(label, run) {
+  const worst = new Map();
+  const observe = () => ({
+    step(name, ms) {
+      if (ms > (worst.get(name) ?? -1)) worst.set(name, ms);
+    },
+    end() {},
+  });
+  return run({
+    pause: async () => {},
+    now: () => performance.now(),
+    budgetMs: 8,
+    observe,
+  }).then((result) => {
+    const top = [...worst].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    console.log(
+      `${label}: longest step ${top[0][1].toFixed(0)} ms; ` +
+        top.map(([n, ms]) => `${n} ${ms.toFixed(0)}`).join(", "),
+    );
+    return result;
+  });
+}
+
+(async () => {
+  const snap = snapshot();
+  const stored = plan(snap);
+  const bytes = encodeLineup(stored, refreshMeta());
+  const [decodeMs, back] = time(() => decodeLineup(bytes));
+  console.log(
+    `decodeLineup of a ${(bytes.length / 1024).toFixed(0)} KiB file (one call): ${decodeMs.toFixed(0)} ms`,
+  );
+  if (load("engine/lineup/lineupCodec").decodeLineupSteps !== undefined) {
+    const { decodeLineupSteps } = load("engine/lineup/lineupCodec");
+    await longestSteps("decodeLineupSteps", (opts) =>
+      load("engine/stepping").runAsync(decodeLineupSteps(bytes), opts),
+    );
+  }
+  // A refresh of the stored lineup, from a fresh snapshot (cold caches), as the device's background refresh does.
+  await longestSteps("LineupPlanner.planAsync refresh", (opts) =>
+    LineupPlanner.planAsync(
+      back.lineup,
+      SERVER,
+      USER,
+      0,
+      { ...snapshot(), collectionsSynced: true },
+      names,
+      NOW + 1n,
+      nextDayStart(NOW + 1n),
+      opts,
+      {},
+    ),
+  );
+  await longestSteps("LineupPlanner.planAsync from nothing", (opts) =>
+    LineupPlanner.planAsync(
+      null,
+      SERVER,
+      USER,
+      0,
+      snapshot(),
+      names,
+      NOW,
+      nextDayStart(NOW),
+      opts,
+      {},
+    ),
+  );
+})();

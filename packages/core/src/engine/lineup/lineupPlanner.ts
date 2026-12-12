@@ -271,7 +271,11 @@ function* chosen(
   const numbers = p.numbersAround(kept, recipes, leftoversRecipes);
   yield* p.warmNamesSteps();
   const rules = new Map<string, ChannelRules>();
-  for (const recipe of recipes) rules.set(recipe.key, p.resolve(recipe));
+  for (const recipe of recipes) {
+    rules.set(recipe.key, p.resolve(recipe));
+    // A resolve matches the recipe against every name the library holds: one step each, not the whole catalog in one.
+    yield "resolve-recipes";
+  }
   const leftovers = leftoversRecipes.map((l) => {
     const number = numbers.get(LineupIds.leftovers(l.key).value) ?? null;
     return p.leftoversChannel(l, number, number !== null ? "on" : "shelf");
@@ -339,6 +343,7 @@ function* refresh(
     p,
     newer,
   );
+  yield "refresh-keepers";
   // The numbers of a newer catalog first (catalog 8, 12, 13), so everything below sees a lineup on the new numbers (#222); then
   // channels below their band's floor move up, once (#1097). Neither changes a channel's id (`keepers` above are ids of
   // `current.channels`, so they still name the same channels).
@@ -357,11 +362,17 @@ function* refresh(
       : new Set<string>();
   const floored = FloorMigration.apply(renumbered, p.catalog, today, waiting);
   const numbered = floored.channels;
-  const refreshedChannels = numbered.map((c) =>
-    refreshedChannel(backToBack(c), p, newer, keepers.has(c.id.value)),
-  );
+  yield "refresh-renumbered";
+  // A channel that is resolved again matches its recipe against every name the library holds: one step per channel.
+  const refreshedChannels: LineupChannel[] = [];
+  for (const c of numbered) {
+    refreshedChannels.push(
+      refreshedChannel(backToBack(c), p, newer, keepers.has(c.id.value)),
+    );
+    yield "refresh-channels";
+  }
   const withNew = newer
-    ? [...refreshedChannels, ...added(refreshedChannels, p)]
+    ? [...refreshedChannels, ...(yield* addedSteps(refreshedChannels, p))]
     : refreshedChannels;
   let planned: readonly LineupChannel[];
   switch (mode) {
@@ -518,10 +529,10 @@ function rehinted(
 }
 
 // Catalog channels the lineup does not have yet. A taken default number is left unset rather than shared.
-function added(
+function* addedSteps(
   channels: readonly LineupChannel[],
   p: Planning,
-): LineupChannel[] {
+): Steps<LineupChannel[]> {
   const ids = new Set(channels.map((c) => c.id.value));
   const taken = new Set<number>();
   for (const c of channels) {
@@ -541,11 +552,14 @@ function added(
       const state = number !== null ? "on" : "shelf";
       return p.leftoversChannel(l, number, state);
     });
-  const starters = p.catalog.recipes
-    .filter((r) => !ids.has(LineupIds.starter(r.key).value))
-    .map((r) =>
+  const starters: LineupChannel[] = [];
+  for (const r of p.catalog.recipes) {
+    if (ids.has(LineupIds.starter(r.key).value)) continue;
+    starters.push(
       p.starterChannel(r, takeNumber(r.number), "shelf", p.resolve(r)),
     );
+    yield "resolve-recipes";
+  }
   return [...leftovers, ...starters];
 }
 

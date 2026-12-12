@@ -14,6 +14,7 @@ import {
 } from "@stationbreak/core/src/engine/lineup/persistedDays";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { StepOptions } from "@stationbreak/core/src/engine/stepping";
+import { backgroundYield } from "./yieldNow";
 import {
   BACKGROUND_BUDGET_MS,
   daysOptions,
@@ -90,6 +91,6 @@ export function saveDays(
     key,
     built,
     // Behind the screen, while the viewer plays: the shorter slices of the background preparation.
-    stepOptionsOf(pacing, BACKGROUND_BUDGET_MS),
+    stepOptionsOf(pacing, BACKGROUND_BUDGET_MS, backgroundYield),
   );
 }

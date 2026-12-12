@@ -14,6 +14,7 @@ import {
   copyLineupChannel,
   type Lineup,
 } from "@stationbreak/core/src/engine/lineup/lineup";
+import * as codec from "@stationbreak/core/src/engine/lineup/lineupCodec";
 import { refreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
 import type { FilePort } from "../platform/filePort";
@@ -240,5 +241,69 @@ describe("LineupKeeper", () => {
       writable: false,
     });
     expect(await keeper.forget("Server", user)).toBe(false);
+  });
+});
+
+// The refresh behind the screen starts the account a second time, and a decode is seconds of JS on a Fire TV stick (#462): the
+// last text the keeper decoded or saved is answered from memory, and only a file that changed is decoded.
+describe("LineupKeeper decodes only what it has not decoded", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("a second start of the same file decodes nothing and hands back the same lineup", async () => {
+    const { files, keeper } = setup();
+    await keeper.start(server, user);
+    await keeper.save(server, user, lineup(), refreshMeta());
+    // A new run: the file is read and decoded once.
+    const run = setup(files).keeper;
+    const spy = jest.spyOn(codec, "decodeLineupSteps");
+    const first = await run.start(server, user);
+    const second = await run.start(server, user);
+    expect(first.reason).toBe("loaded");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(second.lineup).toBe(first.lineup);
+    expect(second.meta).toBe(first.meta);
+  });
+
+  it("a start after this keeper's own save decodes nothing again (the read-back is what the file holds)", async () => {
+    const { keeper } = setup();
+    await keeper.start(server, user);
+    await keeper.save(server, user, withAdded(), refreshMeta());
+    const spy = jest.spyOn(codec, "decodeLineupSteps");
+    const next = await keeper.start(server, user);
+    expect(spy).not.toHaveBeenCalled();
+    expect(next.lineup?.channels.map((c) => c.viewerChoice)).toEqual([
+      "none",
+      "added",
+    ]);
+  });
+
+  it("a file that changed since is decoded, and what it holds is what the start gives", async () => {
+    const { files, store, keeper } = setup();
+    await keeper.start(server, user);
+    await keeper.save(server, user, lineup(), refreshMeta());
+    expect((await keeper.start(server, user)).lineup?.channels).toHaveLength(2);
+    // Another run wrote another lineup meanwhile.
+    const other = lineupOf([
+      starter("a", 3, "on", rules("A", [genre("Drama")])),
+    ]);
+    const elsewhere = setup(files).keeper;
+    await elsewhere.start(server, user);
+    expect(await elsewhere.save(server, user, other, refreshMeta())).toBe(true);
+    expect(await store.load(server, user)).toMatchObject({ kind: "present" });
+    const spy = jest.spyOn(codec, "decodeLineupSteps");
+    const next = await keeper.start(server, user);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(next.lineup?.channels.map((c) => c.id.value)).toEqual(["starter:a"]);
+  });
+
+  it("forgetting the account forgets what was decoded", async () => {
+    const { keeper } = setup();
+    await keeper.start(server, user);
+    await keeper.save(server, user, lineup(), refreshMeta());
+    expect(await keeper.forget(server, user)).toBe(true);
+    expect(await keeper.start(server, user)).toMatchObject({
+      lineup: null,
+      reason: "new",
+    });
   });
 });

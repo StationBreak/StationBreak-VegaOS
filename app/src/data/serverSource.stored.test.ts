@@ -237,7 +237,8 @@ describe("ServerLineupSource with a stored lineup", () => {
       ],
       NOW_MS,
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The save is paced and not awaited by the replan; the keeper runs one call at a time per account, so this start follows it.
+    await keeper.start(server, user);
     const next = await world(files).keeper.start(server, user);
     const channel = next.lineup!.channels.find((c) => c.id.value === target)!;
     expect(channelNumber(channel)).toBe(992);

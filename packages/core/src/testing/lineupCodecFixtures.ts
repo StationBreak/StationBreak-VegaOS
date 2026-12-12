@@ -14,6 +14,9 @@ import {
   type Lineup,
   type LineupChannel,
 } from "../engine/lineup/lineup";
+import { encodeLineup } from "../engine/lineup/lineupCodec";
+import { refreshMeta } from "../engine/lineup/refreshMeta";
+import { LineupLimits } from "../model/lineupLimits";
 import { NO_EXTRAS, type ChannelRules, type Source } from "../rules/types";
 import { timingOf } from "./snapshots";
 
@@ -142,4 +145,28 @@ const FIXTURES = path.resolve(
 
 export function lineupFileFixture(name: string): Uint8Array {
   return new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
+}
+
+/**
+ * The biggest file there can be: as many channels as fit under 97% of `LineupLimits.MAX_FILE_BYTES`, each a starter with 200
+ * tag sources of long non-ASCII names (so the UTF-8 paths are not the cheap ASCII ones).
+ */
+export function worstCaseLineup(): Lineup {
+  const tags = (n: number): Source[] =>
+    Array.from({ length: 200 }, (_, i) => tag(`t${n}-${i}-` + "é".repeat(90)));
+  const one = (n: number): LineupChannel =>
+    channel(
+      `starter:w${n}`,
+      n,
+      "on",
+      starterSource({
+        recipeKey: `w${n}`,
+        edited: false,
+        rules: rules(`W${n}`, tags(n)),
+      }),
+    );
+  // The channels are all the same size, so one measures them all.
+  const perChannel = encodeLineup(lineupOf([one(1)]), refreshMeta()).length;
+  const count = Math.floor((LineupLimits.MAX_FILE_BYTES * 0.97) / perChannel);
+  return lineupOf(Array.from({ length: count }, (_, i) => one(i + 1)));
 }

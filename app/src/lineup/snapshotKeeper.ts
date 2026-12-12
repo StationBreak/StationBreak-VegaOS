@@ -5,6 +5,7 @@ import {
   isStepsCancelled,
   runAsync,
   type StepOptions,
+  type YieldNow,
 } from "@stationbreak/core/src/engine/stepping";
 import { LOAD_BUDGET_MS } from "../data/plan";
 import { pacingNow } from "../data/pacingClock";
@@ -51,6 +52,7 @@ export class SnapshotKeeper {
     server: string,
     user: string,
     isLive?: () => boolean,
+    pause?: YieldNow,
   ): Promise<SnapshotRead> {
     let text: string | null;
     try {
@@ -62,7 +64,7 @@ export class SnapshotKeeper {
     try {
       const decoded = await runAsync(
         decodeSnapshotSteps(text),
-        this.options(isLive),
+        this.options(isLive, pause),
       );
       if (decoded.kind === "invalid") return { kind: "invalid" };
       const mine =
@@ -82,12 +84,13 @@ export class SnapshotKeeper {
     user: string,
     built: BuiltSnapshot,
     isLive?: () => boolean,
+    pause?: YieldNow,
   ): Promise<boolean> {
     const began = this.epoch;
     try {
       const text = await runAsync(
         encodeSnapshotSteps(server, user, built),
-        this.options(isLive),
+        this.options(isLive, pause),
       );
       if (text.length > MAX_SNAPSHOT_CHARS) return false;
       return await this.inOrder(async () => {
@@ -111,9 +114,9 @@ export class SnapshotKeeper {
     }
   }
 
-  private options(isLive?: () => boolean): StepOptions {
+  private options(isLive?: () => boolean, pause?: YieldNow): StepOptions {
     return {
-      pause: this.pacing.pause ?? yieldNow,
+      pause: this.pacing.pause ?? pause ?? yieldNow,
       now: this.pacing.now ?? pacingNow,
       budgetMs: this.pacing.budgetMs ?? LOAD_BUDGET_MS,
       isLive,

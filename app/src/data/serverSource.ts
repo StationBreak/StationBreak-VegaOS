@@ -31,6 +31,7 @@ import {
   chosenLibraries,
   type LibrarySelection,
 } from "../libraries/librarySelection";
+import { backgroundYield } from "./yieldNow";
 import { planAndBuildAsync, planFromStoredDays, warmLayouts } from "./plan";
 import {
   loadDays,
@@ -44,6 +45,7 @@ import { errorClass, trace } from "../debugTrace";
 import {
   isStepsCancelled,
   type StepOptions,
+  type YieldNow,
 } from "@stationbreak/core/src/engine/stepping";
 import {
   buildSnapshot,
@@ -62,12 +64,13 @@ import {
  * `start` says where a plan starts from and whether its result may be saved, `save` stores one.
  */
 export interface StoredLineups {
-  start(server: string, user: string): Promise<LineupStart>;
+  start(server: string, user: string, pause?: YieldNow): Promise<LineupStart>;
   save(
     server: string,
     user: string,
     lineup: Lineup,
     meta: RefreshMeta,
+    pause?: YieldNow,
   ): Promise<boolean>;
 }
 
@@ -77,12 +80,14 @@ export interface StoredSnapshots {
     server: string,
     user: string,
     isLive?: () => boolean,
+    pause?: YieldNow,
   ): Promise<SnapshotRead>;
   write(
     server: string,
     user: string,
     built: BuiltSnapshot,
     isLive?: () => boolean,
+    pause?: YieldNow,
   ): Promise<boolean>;
 }
 
@@ -375,6 +380,12 @@ export class ServerLineupSource implements LineupSource {
     const report = (phase: LoadProgress["phase"]): void =>
       args.onProgress?.({ phase, ...progress });
     const t0 = args.clock();
+    // A refresh behind the screen idles between slices; a load the viewer waits on does not (data/yieldNow.ts, #462).
+    const idle = args.background ? backgroundYield : undefined;
+    const pacing: Partial<StepOptions> = {
+      ...this.pacing,
+      pause: this.pacing.pause ?? idle,
+    };
     const budget = new Budget(args.clock, t0 + MAX_LOAD_MS);
 
     report("libraries");
@@ -488,7 +499,7 @@ export class ServerLineupSource implements LineupSource {
     let start: LineupStart | null = null;
     if (this.lineups !== undefined) {
       try {
-        start = await this.lineups.start(serverId, userId);
+        start = await this.lineups.start(serverId, userId, idle);
       } catch {
         start = null;
       }
@@ -560,7 +571,7 @@ export class ServerLineupSource implements LineupSource {
               : { lineup: stored.lineup, meta: stored.meta },
           libraries: chosen.map((library) => library.id),
           onReplanned: canSave
-            ? (lineup, meta) => this.store(serverId, userId, lineup, meta)
+            ? (lineup, meta) => this.store(serverId, userId, lineup, meta, idle)
             : undefined,
           onDays:
             dayContext === null
@@ -568,7 +579,7 @@ export class ServerLineupSource implements LineupSource {
               : (lineup, atMs, days) =>
                   this.noteDays(dayContext, lineup, atMs, days),
         },
-        { ...this.pacing, isLive: live },
+        { ...pacing, isLive: live },
       );
     } catch (e) {
       if (isStepsCancelled(e) || !live()) {
@@ -586,7 +597,7 @@ export class ServerLineupSource implements LineupSource {
       // The screen paints before the encode and the read-back check, which run in one slice.
       await paint();
       if (!live()) return CANCELLED;
-      await this.store(serverId, userId, planned.lineup, planned.meta);
+      await this.store(serverId, userId, planned.lineup, planned.meta, idle);
     }
     this.toKeep = keepable
       ? { server: serverId, user: userId, built, days: dayContext }
@@ -774,7 +785,13 @@ export class ServerLineupSource implements LineupSource {
     live: () => boolean,
   ): Promise<boolean> {
     try {
-      const kept = await this.snapshots?.write(server, user, built, live);
+      const kept = await this.snapshots?.write(
+        server,
+        user,
+        built,
+        live,
+        backgroundYield,
+      );
       trace("snapshot:save", kept === true ? "saved" : "failed");
       return kept === true;
     } catch {
@@ -789,9 +806,10 @@ export class ServerLineupSource implements LineupSource {
     user: string,
     lineup: Lineup,
     meta: RefreshMeta,
+    pause?: YieldNow,
   ): Promise<void> {
     try {
-      await this.lineups?.save(server, user, lineup, meta);
+      await this.lineups?.save(server, user, lineup, meta, pause);
     } catch {
       // Nothing to do: the next start plans again.
     }

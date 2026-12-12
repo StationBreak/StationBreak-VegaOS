@@ -132,6 +132,7 @@ function standardOffsetMinutes(now: Date): number {
 function loadArgsNow(
   onProgress?: (progress: LoadProgress) => void,
   isCurrent?: () => boolean,
+  background?: boolean,
 ): LoadArgs {
   const now = new Date();
   return {
@@ -140,6 +141,7 @@ function loadArgsNow(
     clock,
     onProgress,
     isCurrent,
+    background,
   };
 }
 
@@ -147,8 +149,9 @@ async function loadFrom(
   source: LineupSource,
   onProgress?: (progress: LoadProgress) => void,
   isCurrent?: () => boolean,
+  background?: boolean,
 ) {
-  return source.load(loadArgsNow(onProgress, isCurrent));
+  return source.load(loadArgsNow(onProgress, isCurrent, background));
 }
 
 /**
@@ -893,7 +896,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     setTimeout(async () => {
       if (!still()) return;
       try {
-        const result = await loadFrom(source, undefined, still);
+        const result = await loadFrom(source, undefined, still, true);
         if (!still()) return;
         if (result.kind === "failure") {
           trace("refresh:failed", result.error.kind.toLowerCase());
