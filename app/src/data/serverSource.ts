@@ -23,6 +23,8 @@ import type { ViewerChoices } from "../channels/viewerChoices";
 import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
 import type { RefreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import type { LineupStart } from "../lineup/lineupKeeper";
+import type { SnapshotRead } from "../lineup/snapshotKeeper";
+import type { StoredSnapshot } from "./snapshotFile";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   chosenLibraries,
@@ -37,6 +39,7 @@ import {
 import {
   buildSnapshot,
   plannerId,
+  type BuiltSnapshot,
   type CollectionContent,
   type LibraryContent,
 } from "./snapshotBuilder";
@@ -56,6 +59,21 @@ export interface StoredLineups {
     user: string,
     lineup: Lineup,
     meta: RefreshMeta,
+  ): Promise<boolean>;
+}
+
+/** The kept library snapshot (lineup/snapshotKeeper.ts), handed in so this file names no storage API (noStorage.test.ts). */
+export interface StoredSnapshots {
+  read(
+    server: string,
+    user: string,
+    isLive?: () => boolean,
+  ): Promise<SnapshotRead>;
+  write(
+    server: string,
+    user: string,
+    built: BuiltSnapshot,
+    isLive?: () => boolean,
   ): Promise<boolean>;
 }
 
@@ -224,8 +242,56 @@ export class ServerLineupSource implements LineupSource {
      * is stored. Omitted, or a device with nowhere to keep it: planned from nothing every start, as before.
      */
     private readonly lineups?: StoredLineups,
+    /**
+     * The kept library snapshot (Fire's Room cache): written after a load that fetched the whole library, read at the start of a load
+     * and offered by `storedSnapshot`. Omitted, or a device with nowhere to keep it: nothing is kept, as before.
+     */
+    private readonly snapshots?: StoredSnapshots,
   ) {
     this.session = session;
+  }
+
+  private stored: Promise<StoredSnapshot | null> | null = null;
+
+  /**
+   * The snapshot kept from an earlier start, or null: none, another account's, one that does not read, one built from other
+   * libraries than the ones chosen now, or a source with no chosen libraries or no store. It is what a start may plan from while
+   * the fetch runs; this source does not plan from it itself (it always plans from the fetch it makes). Read once per source.
+   * Never rejects.
+   */
+  storedSnapshot(isLive?: () => boolean): Promise<StoredSnapshot | null> {
+    this.stored ??= this.readStored(isLive);
+    return this.stored;
+  }
+
+  private async readStored(
+    isLive?: () => boolean,
+  ): Promise<StoredSnapshot | null> {
+    const { session, snapshots, selection } = this;
+    const word = (w: string): null => {
+      trace("snapshot:read", w);
+      return null;
+    };
+    if (snapshots === undefined || session === null) return null;
+    const server = plannerId(session.server.id.value);
+    const user = plannerId(session.userId.value);
+    if (server === null || user === null) return null;
+    let read: SnapshotRead;
+    try {
+      read = await snapshots.read(server, user, isLive);
+    } catch {
+      return word("failed");
+    }
+    if (read.kind !== "present") return word(read.kind);
+    // Only the libraries the viewer chose now: a snapshot of other libraries would plan the wrong lineup.
+    if (selection.kind !== "chosen") return word("selection");
+    const wanted = new Set(selection.ids);
+    const same =
+      read.snapshot.libraries.length === wanted.size &&
+      read.snapshot.libraries.every((id) => wanted.has(id));
+    if (!same) return word("selection");
+    trace("snapshot:read", "present");
+    return read.snapshot;
   }
 
   async load(args: LoadArgs): Promise<ServerResult<LineupResult>> {
@@ -242,6 +308,8 @@ export class ServerLineupSource implements LineupSource {
       this.session = null;
       return CANCELLED;
     }
+    // Read beside the fetch, never waited for here; a source that is given up reads nothing more.
+    void this.storedSnapshot(live);
     const progress = { libraries: 0, items: 0, series: 0, collections: 0 };
     const report = (phase: LoadProgress["phase"]): void =>
       args.onProgress?.({ phase, ...progress });
@@ -431,6 +499,18 @@ export class ServerLineupSource implements LineupSource {
       if (!live()) return CANCELLED;
       await this.store(serverId, userId, planned.lineup, planned.meta);
     }
+    // Keep the library as fetched. Not for a selection of nothing or a library that gave no items (a failed load is not an empty
+    // library: the snapshot kept stays), nor when the collections were not all read (the kept one may hold them all).
+    if (
+      this.snapshots !== undefined &&
+      !selectionEmpty &&
+      built.snapshot.items.length > 0 &&
+      built.snapshot.collectionsSynced
+    ) {
+      await paint();
+      if (!live()) return CANCELLED;
+      await this.keep(serverId, userId, built, live);
+    }
     return ok({
       librarySize: built.fetched,
       itemCount: built.snapshot.items.length,
@@ -465,6 +545,21 @@ export class ServerLineupSource implements LineupSource {
         dropped: built.dropped,
       },
     });
+  }
+
+  // Keeps the fetched library; a refusal or a fault is a snapshot not kept, never a failed load.
+  private async keep(
+    server: string,
+    user: string,
+    built: BuiltSnapshot,
+    live: () => boolean,
+  ): Promise<void> {
+    try {
+      const kept = await this.snapshots?.write(server, user, built, live);
+      trace("snapshot:save", kept === true ? "saved" : "failed");
+    } catch {
+      // Nothing to do: the next start fetches again.
+    }
   }
 
   // Stores what was planned; a refusal or a fault is a lineup not stored (the one in use is the one planned), never a failed load.

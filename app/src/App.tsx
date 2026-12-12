@@ -60,7 +60,11 @@ import {
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
 import { readForPlan } from "./channels/choicesWriter";
-import { deviceLineups, forgetViewerState } from "./lineup/deviceLineups";
+import {
+  deviceLineups,
+  deviceSnapshots,
+  forgetViewerState,
+} from "./lineup/deviceLineups";
 import { planChoices } from "./channels/planRead";
 import { hasDeviceStore } from "./storage/deviceStore";
 import { plannerId } from "./data/snapshotBuilder";
@@ -548,6 +552,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         ),
       undefined,
       deviceLineups() ?? undefined,
+      deviceSnapshots() ?? undefined,
     );
   // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
   const beginWith = (

@@ -105,6 +105,11 @@ const REVIEWED: Record<string, string> = {
   '"lineup:save", "rejected"': "a fixed word",
   '"lineup:save", saved ? "saved" : "failed"':
     "one of two fixed words (saved, failed)",
+  '"snapshot:read", w':
+    "one of seven fixed words (failed, absent, invalid, other, selection, present, from SnapshotRead's kinds in lineup/snapshotKeeper.ts)",
+  '"snapshot:read", "present"': "a fixed word",
+  '"snapshot:save", kept === true ? "saved" : "failed"':
+    "one of two fixed words (saved, failed)",
   '"days:prepare", "start"': "a fixed word",
   '"days:prepare", "done"': "a fixed word",
   '"days:prepare", isStepsCancelled(e) ? "cancelled" : "failed"':

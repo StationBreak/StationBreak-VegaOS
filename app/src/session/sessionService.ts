@@ -188,6 +188,7 @@ export class SessionService {
   private readonly restoreDeadlineMs: number;
   private readonly cookieJar: CookieJar | null;
   private readonly serverSetting: ServerSetting | null;
+  private readonly libraryCache: { clear(): Promise<unknown> } | null;
   private readonly rememberTimeoutMs: number;
 
   constructor(
@@ -200,6 +201,8 @@ export class SessionService {
       readonly cookieJar?: CookieJar;
       /** Where the last signed-in server's address is kept (no secret), so sign-in opens with it filled in. */
       readonly serverSetting?: ServerSetting;
+      /** The kept library snapshot, deleted on every sign-out as Fire's `AccountCache.forget` deletes the signed-out library. */
+      readonly libraryCache?: { clear(): Promise<unknown> };
       /** The longest a sign-in waits for that address to be written before holding its session anyway (default 2 s). */
       readonly rememberTimeoutMs?: number;
     } = {},
@@ -208,6 +211,7 @@ export class SessionService {
     this.rememberTimeoutMs = options.rememberTimeoutMs ?? REMEMBER_TIMEOUT_MS;
     this.restoreDeadlineMs = options.restoreDeadlineMs ?? RESTORE_DEADLINE_MS;
     this.cookieJar = options.cookieJar ?? null;
+    this.libraryCache = options.libraryCache ?? null;
   }
 
   /**
@@ -772,7 +776,11 @@ export class SessionService {
         trace("signout:step", "cookies");
       });
     const cookies = revoking.then(clearCookies, clearCookies);
-    return Promise.allSettled([clearing, revoking, cookies]).then(
+    // Best effort and never part of the result: Fire's sign-out does not fail for a library that could not be tidied.
+    const library = Promise.resolve()
+      .then(() => this.libraryCache?.clear())
+      .catch(() => undefined);
+    return Promise.allSettled([clearing, revoking, cookies, library]).then(
       ([clear, revoke]) => {
         const cleared = clear.status === "fulfilled" && clear.value;
         // Nothing held means nothing to revoke. A held session whose revoke failed or went unanswered is incomplete even

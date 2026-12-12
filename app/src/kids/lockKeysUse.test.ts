@@ -115,6 +115,8 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
       "app/src/lineup/lineupFileStore.ts: `${key}.v${from}-to${to}`",
       "app/src/lineup/lineupFileStore.ts: key",
       "app/src/lineup/lineupFileStore.ts: key",
+      // The kept library snapshot's one key (#463 step 3).
+      "app/src/lineup/snapshotKeeper.ts: KEY",
     ]);
   });
   it("the lock's store is the only code that removes the marker, and it never removes the record", () => {
