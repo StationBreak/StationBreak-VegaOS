@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
 import { traceFields } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
@@ -469,7 +470,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets),
       backgroundColor: colors.sheet,
     },
-    title: { color: colors.textPrimary, fontSize: s(44), fontWeight: "700" },
+    title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
     flag: {
       color: colors.sectionFlag,
       fontSize: s(22),
@@ -493,23 +494,23 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       marginRight: s(16),
       color: colors.textPrimary,
       fontSize: s(32),
-      fontWeight: "600",
+      ...guideText("600"),
     },
     // The value and the link's chevron keep their size and sit at the right.
     value: {
       flexShrink: 0,
       color: colors.textSecondary,
       fontSize: s(32),
-      fontWeight: "600",
+      ...guideText("600"),
     },
     capWords: { flexDirection: "row", flexShrink: 0 },
     capWord: {
       color: colors.textSecondary,
       fontSize: s(32),
-      fontWeight: "400",
+      ...guideText("400"),
       marginLeft: s(20),
     },
-    capChosen: { color: colors.textPrimary, fontWeight: "700" },
+    capChosen: { color: colors.textPrimary, ...guideText("700") },
     // Fire `LockedNote`: one caption line under a row Family Mode has switched off.
     note: {
       color: colors.textSecondary,
@@ -520,7 +521,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       flexShrink: 0,
       color: colors.textPrimary,
       fontSize: s(32),
-      fontWeight: "600",
+      ...guideText("600"),
     },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },

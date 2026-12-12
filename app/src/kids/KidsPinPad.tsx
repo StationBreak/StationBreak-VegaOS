@@ -4,10 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
 import { FAMILY_CAP_CHANNELS } from "@stationbreak/core/src/kids/familyMode";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
@@ -241,12 +242,12 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets),
       backgroundColor: colors.sheet,
     },
-    title: { color: colors.textPrimary, fontSize: s(44), fontWeight: "700" },
+    title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
     cap: { color: colors.textSecondary, fontSize: s(24), marginTop: s(12) },
     prompt: {
       color: colors.textPrimary,
       fontSize: s(28),
-      fontWeight: "500",
+      ...guideText("500"),
       marginTop: s(24),
       textAlign: "center",
     },
@@ -290,7 +291,11 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       borderRadius: s(8),
     },
     keyWide: { width: s(88) * 5 + s(8) * 4 },
-    keyText: { color: colors.textPrimary, fontSize: s(32), fontWeight: "600" },
+    keyText: {
+      color: colors.textPrimary,
+      fontSize: s(32),
+      ...guideText("600"),
+    },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     hints: { marginTop: "auto" },

@@ -20,10 +20,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from "react-native";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
 import type {
   CleartextPending,
   QuickConnectRun,
@@ -478,7 +479,7 @@ const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.page },
     root: { flex: 1 },
-    title: { color: c.textPrimary, fontSize: 40, fontWeight: "bold" },
+    title: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
     text: { color: c.textSecondary, fontSize: 24, marginVertical: 16 },
     field: { marginBottom: 12, maxWidth: 900 },
     label: { color: c.textSecondary, fontSize: 22, marginBottom: 4 },

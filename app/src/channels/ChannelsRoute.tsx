@@ -7,7 +7,8 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { BackHandler, StyleSheet, Text, View } from "react-native";
+import { BackHandler, StyleSheet, View } from "react-native";
+import { Text } from "../layout/Text";
 import type { LineupResult } from "../data/lineupSource";
 import { hiddenReasons } from "../data/plan";
 import { useSafeInsets } from "../layout/ScreenFitContext";

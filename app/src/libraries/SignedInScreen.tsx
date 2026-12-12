@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
+import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
 import { useScreenPadding } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
@@ -114,7 +116,7 @@ const Button = (props: {
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.page },
-    title: { color: c.textPrimary, fontSize: 40, fontWeight: "bold" },
+    title: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
     heading: { color: c.textPrimary, fontSize: 32, marginVertical: 12 },
     text: { color: c.textSecondary, fontSize: 24, marginVertical: 12 },
     buttons: { flexDirection: "row", alignItems: "flex-start" },
