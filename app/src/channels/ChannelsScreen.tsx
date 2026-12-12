@@ -10,10 +10,11 @@ import React, {
 import {
   BackHandler,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "../layout/Text";
+import { guideFigures, guideText } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import {
@@ -177,7 +178,7 @@ const HeadingLine = React.memo(function HeadingLine(props: {
     >
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(30), fontWeight: "700", color: palette.dim }}
+        style={{ fontSize: s(30), ...guideText("700"), color: palette.dim }}
       >
         {title}
       </Text>
@@ -216,7 +217,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
           style={{
             width: s(140),
             fontSize: s(34),
-            fontWeight: "700",
+            ...guideFigures("700"),
             color: focused ? palette.onFocus : palette.text,
           }}
         >
@@ -239,7 +240,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
           style={{
             flexShrink: 1,
             fontSize: s(36),
-            fontWeight: focused ? "800" : "500",
+            ...guideText(focused ? "800" : "500"),
             color: focused ? palette.onFocus : palette.text,
           }}
         >
@@ -290,7 +291,7 @@ const ResetLine = React.memo(function ResetLine(props: {
           numberOfLines={1}
           style={{
             fontSize: s(36),
-            fontWeight: focused ? "800" : "500",
+            ...guideText(focused ? "800" : "500"),
             color: focused ? palette.onFocus : palette.text,
           }}
         >
@@ -337,7 +338,7 @@ function PanelView(props: {
             numberOfLines={2}
             style={{
               fontSize: s(40),
-              fontWeight: "700",
+              ...guideText("700"),
               color: palette.text,
               marginBottom: s(16),
             }}
@@ -358,7 +359,7 @@ function PanelView(props: {
                 key={at}
                 style={{
                   fontSize: s(72),
-                  fontWeight: "800",
+                  ...guideText("800"),
                   marginHorizontal: s(12),
                   paddingHorizontal: s(28),
                   paddingVertical: s(4),
@@ -383,7 +384,7 @@ function PanelView(props: {
               numberOfLines={1}
               style={{
                 fontSize: s(38),
-                fontWeight: at === screen.choice ? "800" : "500",
+                ...guideText(at === screen.choice ? "800" : "500"),
                 marginTop: s(12),
                 paddingHorizontal: s(24),
                 paddingVertical: s(16),
@@ -504,7 +505,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         }}
       >
         <Text
-          style={{ fontSize: s(56), fontWeight: "800", color: palette.text }}
+          style={{ fontSize: s(56), ...guideText("800"), color: palette.text }}
         >
           Channels
         </Text>

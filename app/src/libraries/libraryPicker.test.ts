@@ -2,6 +2,10 @@ import type { Library, MediaServerError } from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
   canFinish,
+  collectionsChange,
+  collectionsTomorrow,
+  kindLine,
+  KIND_LABEL,
   tooManyTicked,
   PICKER_START,
   pickerReduce,
@@ -145,5 +149,82 @@ describe("the library picker's states", () => {
       });
       expect([...none.selected].sort()).toEqual([a.id, b.id].sort());
     });
+  });
+});
+
+describe("the line under a library's name (Fire LibraryRow)", () => {
+  const named = (name: string, kind: Library["kind"]): Library =>
+    ({ id: A, name, kind }) as unknown as Library;
+
+  it("is the kind in Fire's words", () => {
+    expect(KIND_LABEL).toEqual({
+      Movies: "Movies",
+      TvShows: "TV shows",
+      Mixed: "Mixed content",
+      HomeVideos: "Home videos",
+      MusicVideos: "Music videos",
+    });
+    expect(kindLine(named("Films", "TvShows"))).toBe("TV shows");
+  });
+
+  it("is left out when the library is named after its kind, whatever the case", () => {
+    expect(kindLine(named("Movies", "Movies"))).toBeNull();
+    expect(kindLine(named("tv SHOWS", "TvShows"))).toBeNull();
+    expect(kindLine(named("Movies", "TvShows"))).toBe("TV shows");
+  });
+});
+
+// "Use my collections" (Fire LibrariesViewModelTest, "Use my collections" (#94)).
+describe("the Use my collections switch", () => {
+  const listed = (on: boolean, finalised: boolean) =>
+    run([
+      {
+        kind: "Listed",
+        libraries: LIBS,
+        collections: { on, finalised },
+      },
+    ]);
+  const toggle: PickerAction = { kind: "ToggleCollections" };
+
+  it("starts from the stored setting, on when there is none, and an unchanged one hands nothing on", () => {
+    expect(choosing().collections).toBe(true);
+    expect(collectionsChange(choosing())).toBeUndefined();
+  });
+
+  it("a returning account with the setting off starts off, and Continue does not turn it on", () => {
+    const s = listed(false, false);
+    expect(s.collections).toBe(false);
+    expect(collectionsChange(s)).toBeUndefined();
+  });
+
+  it("a changed switch is handed on with its new value", () => {
+    expect(collectionsChange(run([toggle], choosing()))).toBe(false);
+    expect(collectionsChange(run([toggle], listed(false, true)))).toBe(true);
+  });
+
+  it("a switch toggled back to its start hands nothing on", () => {
+    expect(
+      collectionsChange(run([toggle, toggle], choosing())),
+    ).toBeUndefined();
+  });
+
+  it("the tomorrow line is for a finalised lineup with a changed switch only", () => {
+    const fresh = run([toggle], choosing());
+    expect(collectionsTomorrow(fresh)).toBe(false);
+    const again = listed(true, true);
+    expect(collectionsTomorrow(again)).toBe(false);
+    expect(collectionsTomorrow(run([toggle], again))).toBe(true);
+    expect(collectionsTomorrow(run([toggle, toggle], again))).toBe(false);
+  });
+
+  it("only moves while the checklist is editable, and is not touched by the other actions", () => {
+    expect(run([toggle], PICKER_START)).toBe(PICKER_START);
+    const saving = run([{ kind: "Done" }], choosing());
+    expect(run([toggle], saving)).toBe(saving);
+    const failed = run([{ kind: "SaveFailed" }], saving);
+    const flipped = run([toggle], failed);
+    expect(flipped.collections).toBe(false);
+    expect(flipped.phase).toBe("Choosing");
+    expect(run([{ kind: "Toggle", id: A }], flipped).collections).toBe(false);
   });
 });

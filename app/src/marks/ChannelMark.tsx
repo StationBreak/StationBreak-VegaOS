@@ -4,7 +4,9 @@
 // Decorative: the channel name is read from the row.
 
 import React from "react";
-import { Image, Text, View } from "react-native";
+import { Image, View } from "react-native";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
 import { variantForTint } from "./markFiles";
 import { markSourceOf } from "./markSource";
 
@@ -57,7 +59,10 @@ export const ChannelMark = React.memo(function ChannelMark(
           tintColor={tinted ? tint : undefined}
         />
       ) : (
-        <Text numberOfLines={1} style={{ fontSize, fontWeight: "700", color }}>
+        <Text
+          numberOfLines={1}
+          style={{ fontSize, ...guideText("700"), color }}
+        >
           {initials}
         </Text>
       )}

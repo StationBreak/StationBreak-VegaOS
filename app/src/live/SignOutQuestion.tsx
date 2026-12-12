@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
 import { monotonicMs } from "../input/quietGate";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
@@ -179,13 +180,13 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets),
       backgroundColor: colors.sheet,
     },
-    title: { color: colors.textPrimary, fontSize: s(44), fontWeight: "700" },
+    title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
     note: { color: colors.textSecondary, fontSize: s(28), marginTop: s(16) },
     answers: { marginTop: s(32) },
     answer: {
       color: colors.textPrimary,
       fontSize: s(32),
-      fontWeight: "600",
+      ...guideText("600"),
       paddingVertical: s(14),
       paddingHorizontal: s(20),
       marginTop: s(8),

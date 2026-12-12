@@ -4,8 +4,9 @@
 // empties it before every release build. This function is the second gate: outside a debug build, or for anything but
 // plain http to a private IPv4 literal (a throwaway server on the LAN), there is no preset.
 //
-// The preset only fills the fields. The person or test still presses sign-in and gives the plain-http yes; nothing here
-// skips a confirmation. No part of it is logged or shown (the password field stays masked).
+// The preset only fills the fields: the address on the server step (when starting from Welcome), the user and password on the sign-in step
+// (when its address is the preset's own). The person or test still presses Test, gives the plain-http yes in the dialog and presses sign-in;
+// nothing here skips a confirmation. No part of it is logged or shown (the password field stays masked).
 
 export interface DebugPreset {
   readonly address: string;
@@ -69,19 +70,4 @@ export function debugPresetOf(
   if (!isPrintableAscii(username, MAX_USERNAME)) return null;
   if (!isPrintableAscii(password, MAX_PASSWORD)) return null;
   return { address, username, password };
-}
-
-/**
- * The password field after an attempt: the preset's password only when the plain-http yes was just asked for, for the
- * preset's own address and user; "" otherwise (a failure included, so a wrong preset is not sent again by itself).
- */
-export function presetRefill(
-  preset: DebugPreset | null,
-  yesAsked: boolean,
-  address: string,
-  username: string,
-): string {
-  if (preset === null || !yesAsked) return "";
-  if (address !== preset.address || username !== preset.username) return "";
-  return preset.password;
 }

@@ -22,6 +22,9 @@
     "gen:marks": "node scripts/gen-mark-assets.js"
   },
   "dependencies": {
+    "@amazon-devices/expo-asset": "~3.0.0",
+    "@amazon-devices/expo-constants": "~3.0.0",
+    "@amazon-devices/expo-font": "~3.0.0",
     "@amazon-devices/kepler-file-system": "0.0.9",
     "@amazon-devices/kepler-media-controls": "1.0.27",
     "@amazon-devices/kepler-media-types": "1.0.0",
@@ -29,11 +32,13 @@
     "@amazon-devices/keplercrypto": "2.1.4",
     "@amazon-devices/keplerscript-turbomodule-api": "1.2.5",
     "@amazon-devices/react-native-kepler": "~4.0.0",
+    "@amazon-devices/react-native-svg": "~3.0.0",
     "@amazon-devices/react-native-w3cmedia": "2.3.5",
     "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@2.1.9000000002",
     "@shopify/flash-list": "2.3.3",
     "@stationbreak/keystore": "file:vendor/stationbreak-keystore.tgz",
     "base-64": "1.0.0",
+    "expo": "~50.0.0",
     "react": "19.2.0",
     "react-native": "0.83.0"
   },

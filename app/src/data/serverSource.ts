@@ -150,7 +150,7 @@ class Budget {
 async function pageAll<T>(
   fetchPage: (startIndex: number) => Promise<ServerResult<Page<T>>>,
   idOf: (row: T) => string,
-  onRows: (total: number) => void,
+  onRows: (rows: number, total: number | null) => void,
   live: () => boolean,
   budget: Budget,
   maxRows: number = MAX_ROWS_PER_WALK,
@@ -178,7 +178,7 @@ async function pageAll<T>(
       added++;
     }
     if (all.length > maxRows) return TOO_BIG;
-    onRows(all.length);
+    onRows(all.length, total);
     start += page.value.rows.length;
     if (
       page.value.rows.length === 0 ||
@@ -315,6 +315,11 @@ export class ServerLineupSource implements LineupSource {
      * Omitted, or a device with nowhere to keep them: every launch builds as before.
      */
     private readonly days?: StoredDays,
+    /**
+     * The "Use my collections" switch the viewer changed at library setup (`PlanArgs.useMyCollections`); omitted when it was not
+     * changed, and then the lineup keeps its own flag.
+     */
+    private readonly useMyCollections?: boolean,
   ) {
     this.session = session;
   }
@@ -376,7 +381,15 @@ export class ServerLineupSource implements LineupSource {
       this.session = null;
       return CANCELLED;
     }
-    const progress = { libraries: 0, items: 0, series: 0, collections: 0 };
+    const progress: {
+      -readonly [K in keyof Omit<LoadProgress, "phase">]: LoadProgress[K];
+    } = {
+      libraries: 0,
+      items: 0,
+      itemsTotal: null,
+      series: 0,
+      collections: 0,
+    };
     const report = (phase: LoadProgress["phase"]): void =>
       args.onProgress?.({ phase, ...progress });
     const t0 = args.clock();
@@ -405,10 +418,13 @@ export class ServerLineupSource implements LineupSource {
 
     const content: LibraryContent[] = [];
     let itemsBefore = 0;
+    // What the libraries walked so far hold, by the totals the server gave; null once one gave none.
+    let totalBefore: number | null = 0;
     let seriesBefore = 0;
     for (const library of chosen) {
       if (!live()) return CANCELLED;
       report("items");
+      let libraryTotal: number | null = null;
       const items = await pageAll<MediaItem>(
         async (start) => {
           const page = await server.libraryItems(
@@ -422,8 +438,11 @@ export class ServerLineupSource implements LineupSource {
             : page;
         },
         (m) => m.id,
-        (n) => {
+        (n, total) => {
           progress.items = itemsBefore + n;
+          libraryTotal = total;
+          progress.itemsTotal =
+            total === null || totalBefore === null ? null : totalBefore + total;
           report("items");
         },
         live,
@@ -432,6 +451,10 @@ export class ServerLineupSource implements LineupSource {
       );
       if (items.kind === "failure") return items;
       itemsBefore = progress.items;
+      totalBefore =
+        libraryTotal === null || totalBefore === null
+          ? null
+          : totalBefore + libraryTotal;
 
       report("series");
       const series = await pageAll<SeriesInfo>(
@@ -564,6 +587,7 @@ export class ServerLineupSource implements LineupSource {
           collectionNames: built.collectionNames,
           // The pass failed: do not hold the first lineup back for one that is not coming.
           withoutCollections: !built.snapshot.collectionsSynced,
+          useMyCollections: this.useMyCollections,
           clock: args.clock,
           stored:
             stored?.lineup == null
@@ -728,6 +752,7 @@ export class ServerLineupSource implements LineupSource {
       offsetMinutes: args.offsetMinutes,
       collectionNames: built.collectionNames,
       withoutCollections: !built.snapshot.collectionsSynced,
+      useMyCollections: this.useMyCollections,
       clock: args.clock,
       stored: { lineup: start.lineup, meta: start.meta },
       libraries: kept.libraries,
