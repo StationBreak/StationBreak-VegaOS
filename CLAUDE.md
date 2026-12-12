@@ -48,6 +48,7 @@ GitHub CI is `.github/workflows/ci.yml` (root lint, build, test, then app lint, 
 - Prefer an SDK API. Add a new helper only for Fire-parity logic or as a thin wrapper, and say which in the PR.
 - PR bodies are short (Phil's hard rule): under about 1,000 characters, using `.github/pull_request_template.md`. What changed (2 to 5 bullets), Proof (CI link, tests, logs or screenshots; no claim without proof), and Needs Phil only when something needs him. No background, review transcripts or future-work lists. Reread and cut before opening or editing a PR. Under Proof, add two lines: `Platform APIs used: <official doc URLs>` and `Fire source: <stationbreaktv path, or none>`.
 
+- Parity with Fire covers screens, flow, look and storage, not only the lineup. Each screen's Fire files and status are in `docs/parity.md`; `scripts/parity-check.sh` checks it against Fire main in CI. When it fails, compare the Fire change with the Vega screen, update the row, and move its Checked at commit.
 - DRY. One copy of a behaviour. Re-export it. Do not paste it into a second file.
 - No dead code. Do not leave an unused export, file, or branch behind.
 - Small focused pull requests. One change. Do not mix a drive-by refactor into it.
