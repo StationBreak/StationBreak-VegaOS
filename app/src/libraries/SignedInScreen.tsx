@@ -7,6 +7,8 @@ import { guideText } from "../layout/typography";
 import { useScreenPadding } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
+import { StanCorner } from "../stan/StanHost";
+import { signedInCue } from "../stan/stanCues";
 
 // "Signed in as", reached by Back from the library picker (the Fire app's `SignedInScreen`, feature/onboarding). The words are
 // Fire's (`signed_in_*` in feature/onboarding strings.xml). Continue has the focus: it is the choice that changes nothing. Back is
@@ -82,6 +84,7 @@ export const SignedInScreen = ({
           {SIGNED_IN_TEXT.switching}
         </Text>
       )}
+      <StanCorner cue={signedInCue} />
     </View>
   );
 };

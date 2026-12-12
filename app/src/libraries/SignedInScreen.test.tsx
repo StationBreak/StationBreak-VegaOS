@@ -137,4 +137,8 @@ describe("the Signed in screen", () => {
       act(() => tree.unmount());
     }
   });
+
+  it("Stan says he is still here", () => {
+    expect(text(mount())).toContain("STILL HERE");
+  });
 });

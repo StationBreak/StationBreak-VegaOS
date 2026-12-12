@@ -19,6 +19,9 @@ import { useScreenPadding } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
+import { StanCorner } from "../stan/StanHost";
+import { librariesCue } from "../stan/stanCues";
+import { useJustArrived } from "../stan/useJustArrived";
 import {
   canFinish,
   PICKER_START,
@@ -173,72 +176,76 @@ export const LibrariesScreen = ({
 
   const { phase } = state;
   const editable = phase === "Choosing" || phase === "SaveFailed";
+  const arrived = useJustArrived(phase === "Choosing");
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={pad}>
-      <Text style={styles.title}>StationBreak</Text>
-      <Text style={styles.heading}>{LIBRARIES_TEXT.headline}</Text>
-      <Text style={styles.text}>{LIBRARIES_TEXT.subtitle}</Text>
-      {phase === "Loading" && (
-        <Text style={styles.text} aria-live="polite">
-          {LIBRARIES_TEXT.loading}
-        </Text>
-      )}
-      {phase === "LoadFailed" && state.error !== null && (
-        <Text style={styles.error} aria-live="polite">
-          {errorText(state.error)}
-        </Text>
-      )}
-      {phase === "NoLibraries" && (
-        <Text style={styles.error} aria-live="polite">
-          {LIBRARIES_TEXT.noLibraries(serverName)}
-        </Text>
-      )}
-      {editable &&
-        state.libraries.map((library, index) => (
-          <Row
-            key={library.id}
-            label={`${library.name}, ${KIND_LABEL[library.kind]}`}
-            checked={state.selected.has(library.id)}
-            preferred={index === 0}
-            onPress={() => dispatch({ kind: "Toggle", id: library.id })}
-          />
-        ))}
-      {phase === "SaveFailed" && (
-        <Text style={styles.error} aria-live="polite">
-          {LIBRARIES_TEXT.saveFailed}
-        </Text>
-      )}
-      {tooManyTicked(state) && (
-        <Text style={styles.text} aria-live="polite">
-          {LIBRARIES_TEXT.tooMany(MAX_CHOSEN_LIBRARIES)}
-        </Text>
-      )}
-      {editable && state.selected.size === 0 && (
-        <Text style={styles.text} aria-live="polite">
-          {LIBRARIES_TEXT.noneTicked}
-        </Text>
-      )}
-      <View style={styles.buttons}>
-        {(phase === "LoadFailed" || phase === "NoLibraries") && (
-          <Button
-            label={LIBRARIES_TEXT.retry}
-            hint="Asks the server for your libraries again"
-            onPress={retry}
-          />
+    <View style={styles.root}>
+      <ScrollView style={styles.screen} contentContainerStyle={pad}>
+        <Text style={styles.title}>StationBreak</Text>
+        <Text style={styles.heading}>{LIBRARIES_TEXT.headline}</Text>
+        <Text style={styles.text}>{LIBRARIES_TEXT.subtitle}</Text>
+        {phase === "Loading" && (
+          <Text style={styles.text} aria-live="polite">
+            {LIBRARIES_TEXT.loading}
+          </Text>
         )}
-        {(editable || phase === "Saving") && (
-          <>
-            <Text style={styles.text}>{LIBRARIES_TEXT.next}</Text>
-            <Button
-              label={LIBRARIES_TEXT.continue}
-              hint="Stores your choice and builds your channels"
-              onPress={finish}
-              disabled={!canFinish(state)}
+        {phase === "LoadFailed" && state.error !== null && (
+          <Text style={styles.error} aria-live="polite">
+            {errorText(state.error)}
+          </Text>
+        )}
+        {phase === "NoLibraries" && (
+          <Text style={styles.error} aria-live="polite">
+            {LIBRARIES_TEXT.noLibraries(serverName)}
+          </Text>
+        )}
+        {editable &&
+          state.libraries.map((library, index) => (
+            <Row
+              key={library.id}
+              label={`${library.name}, ${KIND_LABEL[library.kind]}`}
+              checked={state.selected.has(library.id)}
+              preferred={index === 0}
+              onPress={() => dispatch({ kind: "Toggle", id: library.id })}
             />
-          </>
+          ))}
+        {phase === "SaveFailed" && (
+          <Text style={styles.error} aria-live="polite">
+            {LIBRARIES_TEXT.saveFailed}
+          </Text>
         )}
-      </View>
-    </ScrollView>
+        {tooManyTicked(state) && (
+          <Text style={styles.text} aria-live="polite">
+            {LIBRARIES_TEXT.tooMany(MAX_CHOSEN_LIBRARIES)}
+          </Text>
+        )}
+        {editable && state.selected.size === 0 && (
+          <Text style={styles.text} aria-live="polite">
+            {LIBRARIES_TEXT.noneTicked}
+          </Text>
+        )}
+        <View style={styles.buttons}>
+          {(phase === "LoadFailed" || phase === "NoLibraries") && (
+            <Button
+              label={LIBRARIES_TEXT.retry}
+              hint="Asks the server for your libraries again"
+              onPress={retry}
+            />
+          )}
+          {(editable || phase === "Saving") && (
+            <>
+              <Text style={styles.text}>{LIBRARIES_TEXT.next}</Text>
+              <Button
+                label={LIBRARIES_TEXT.continue}
+                hint="Stores your choice and builds your channels"
+                onPress={finish}
+                disabled={!canFinish(state)}
+              />
+            </>
+          )}
+        </View>
+      </ScrollView>
+      <StanCorner cue={librariesCue(phase, arrived)} />
+    </View>
   );
 };
 
@@ -299,6 +306,7 @@ const Button = (props: {
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.page },
+    root: { flex: 1 },
     title: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
     heading: { color: c.textPrimary, fontSize: 32, marginTop: 8 },
     text: {

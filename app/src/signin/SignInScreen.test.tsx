@@ -862,4 +862,32 @@ describe("the sign-in screen on Vega", () => {
       act(() => tree.unmount());
     }
   });
+
+  it("Stan follows the step: feet up, a Quick Connect wait, and a failed sign-in", async () => {
+    const tree = mount();
+    expect(JSON.stringify(tree.toJSON())).toContain("PUT YOUR FEET UP");
+    let emit: (view: QuickConnectView) => void = () => undefined;
+    const quick = mount({
+      onQuickConnect: (_input, onView) => {
+        emit = onView;
+        return { cancel: () => undefined, finished: Promise.resolve() };
+      },
+    });
+    press(quick, "Quick Connect");
+    act(() => emit({ kind: "Code", code: "123456" }));
+    expect(JSON.stringify(quick.toJSON())).toContain("TAKE YOUR TIME");
+    const failing = mount({
+      onSignIn: () =>
+        Promise.resolve({
+          ok: false,
+          kind: "HttpUnauthorized",
+          message: "Wrong name or password.",
+          needsCleartextConfirmation: false,
+        }),
+    });
+    await act(async () => {
+      press(failing, "Sign in");
+    });
+    expect(JSON.stringify(failing.toJSON())).toContain("DIDN'T TAKE. AGAIN?");
+  });
 });

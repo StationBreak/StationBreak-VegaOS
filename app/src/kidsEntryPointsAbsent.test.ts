@@ -202,6 +202,8 @@ describe("MUST 6: the entry points that do not exist, recorded as absent", () =>
       "@amazon-devices/keplercrypto",
       "@amazon-devices/keplerscript-turbomodule-api",
       "@amazon-devices/react-native-kepler",
+      // Stan's drawing (#467): a system-deployed library, no permission or service of its own.
+      "@amazon-devices/react-native-svg",
       "@amazon-devices/react-native-w3cmedia",
     ];
     // The async-storage package reaches the app as an alias to an Amazon build, as a dependency and as an override.
