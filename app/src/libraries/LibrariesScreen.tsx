@@ -22,8 +22,12 @@ import { StanCorner } from "../stan/StanHost";
 import { librariesCue } from "../stan/stanCues";
 import { useJustArrived } from "../stan/useJustArrived";
 import { stepMarker } from "../layout/stepMarker";
+import { CollectionsRow } from "./CollectionsRow";
+import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
 import {
   canFinish,
+  collectionsChange,
+  collectionsTomorrow,
   kindLine,
   PICKER_START,
   pickerReduce,
@@ -66,8 +70,16 @@ export interface LibrariesScreenProps {
   readonly save: (ids: ReadonlySet<string>) => Promise<boolean>;
   /** The server's name, for the "no libraries" line. */
   readonly serverName: string;
-  /** The choice is stored: go on to build the lineup from it. */
-  readonly onFinished: (ids: ReadonlySet<string>) => void;
+  /** Where the "Use my collections" switch starts (the account's stored setting). Never rejects. */
+  readonly readCollections: () => Promise<CollectionsStart>;
+  /**
+   * The choice is stored: go on to build the lineup from it. `collections` is the switch's new value when the viewer changed it,
+   * which the build applies (from the next day on a lineup that is already finalised); undefined when it was left alone.
+   */
+  readonly onFinished: (
+    ids: ReadonlySet<string>,
+    collections: boolean | undefined,
+  ) => void;
   /** The listing says the session is no good any more: the caller signs out and says why. */
   readonly onSessionLost: (error: MediaServerError) => void;
   /** Back (not while the choice is being stored). */
@@ -82,6 +94,7 @@ export const LibrariesScreen = ({
   list,
   save,
   serverName,
+  readCollections,
   onFinished,
   onSessionLost,
   onBack,
@@ -107,10 +120,19 @@ export const LibrariesScreen = ({
   useEffect(() => {
     let current = true;
     list().then(
-      (result) => {
+      async (result) => {
         if (!current || !mounted.current) return;
         if (result.kind === "ok") {
-          dispatch({ kind: "Listed", libraries: result.value, initial });
+          const collections = await readCollections().catch(
+            () => COLLECTIONS_DEFAULT,
+          );
+          if (!current || !mounted.current) return;
+          dispatch({
+            kind: "Listed",
+            libraries: result.value,
+            initial,
+            collections,
+          });
         } else if (sessionLost(result.error)) {
           onSessionLost(result.error);
         } else {
@@ -147,16 +169,17 @@ export const LibrariesScreen = ({
     const now = stateRef.current;
     if (!canFinish(now)) return;
     const ids = now.selected;
+    const collections = collectionsChange(now);
     // The stored choice, unchanged (changing libraries after setup): nothing to write, so a failing store cannot hold Continue back.
     if (initial != null && sameIds(initial, ids)) {
-      onFinished(ids);
+      onFinished(ids, collections);
       return;
     }
     dispatch({ kind: "Done" });
     save(ids).then(
       (stored) => {
         if (!mounted.current) return;
-        if (stored) onFinished(ids);
+        if (stored) onFinished(ids, collections);
         else dispatch({ kind: "SaveFailed" });
       },
       () => {
@@ -206,6 +229,13 @@ export const LibrariesScreen = ({
               onPress={() => dispatch({ kind: "Toggle", id: library.id })}
             />
           ))}
+        {editable && (
+          <CollectionsRow
+            on={state.collections}
+            tomorrow={collectionsTomorrow(state)}
+            onPress={() => dispatch({ kind: "ToggleCollections" })}
+          />
+        )}
         {phase === "SaveFailed" && (
           <Text style={styles.error} aria-live="polite">
             {LIBRARIES_TEXT.saveFailed}

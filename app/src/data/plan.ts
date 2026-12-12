@@ -6,8 +6,14 @@ import {
 } from "@stationbreak/core/src/model/types";
 import {
   channelNumber,
+  createLineup,
   type Lineup,
 } from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  LineupEdits,
+  // Aliased: a name starting with `use` reads as a hook to the hooks lint rule.
+  useMyCollectionsEdit as householdEdit,
+} from "@stationbreak/core/src/engine/lineup/lineupEdits";
 import {
   applyChoices,
   isTheViewers,
@@ -110,6 +116,13 @@ export interface PlanArgs {
    * `collectionsSynced` false gives a first lineup with no channels in it.
    */
   readonly withoutCollections?: boolean;
+  /**
+   * The "Use my collections" switch the viewer changed at library setup (Fire's `CollectionsAtSetup.chooseAtSetup`); omitted when
+   * they did not change it, and then the lineup keeps its own flag (on for one planned from nothing). Planned from nothing, or from
+   * a lineup not yet finalised: the flag is set at once. From a finalised one: the `useMyCollections` edit, which starts at the next
+   * broadcast-day boundary ("Takes effect tomorrow").
+   */
+  readonly useMyCollections?: boolean;
   /** A monotonic clock in milliseconds; injected so tests can fake it. */
   readonly clock: () => number;
   /** The viewer's stored channel choices (channels/viewerChoices.ts), applied to the planned lineup; none when omitted. */
@@ -206,18 +219,39 @@ export function hiddenReasons(
 // What the plan starts from: the stored lineup rolled to now (what is past at `nowMs` is taken off first), or nothing. The next
 // day boundary comes from the lineup's own offset and server, as the Fire app's `plannedFrom` takes it from `offsetFrom ?: rolledNow`.
 function basisOf(args: PlanArgs) {
-  const current =
+  const held =
     args.stored == null ? null : rolled(args.stored.lineup, args.nowMs);
   const boundaryMs =
-    current === null
+    held === null
       ? nextBoundary(args.nowMs, args.offsetMinutes)
-      : nextBoundary(args.nowMs, current.utcOffsetMinutes, current.serverId);
+      : nextBoundary(args.nowMs, held.utcOffsetMinutes, held.serverId);
+  const current = withSetupSwitch(held, args, boundaryMs);
   // A lineup not yet finalised is chosen afresh, so the viewer's channels in it are kept like a reset's.
   const kept =
     current === null || current.finalised
       ? []
       : current.channels.filter(isTheViewers);
   return { current, boundaryMs, kept };
+}
+
+// The stored lineup with the setup switch applied (Fire `LineupService.choosingAtSetup`): at once on one not yet finalised, as the
+// `useMyCollections` edit on a finalised one (it keeps the old flag for the days before the next boundary). A lineup planned from
+// nothing takes the switch as the planner's option.
+function withSetupSwitch(
+  held: Lineup | null,
+  args: PlanArgs,
+  boundaryMs: bigint,
+): Lineup | null {
+  const on = args.useMyCollections;
+  if (held === null || on === undefined) return held;
+  if (!held.finalised) return createLineup({ ...held, useMyCollections: on });
+  const edited = LineupEdits.apply(
+    held,
+    householdEdit(on),
+    args.nowMs,
+    boundaryMs,
+  );
+  return edited.kind === "applied" ? edited.lineup : held;
 }
 
 // The lineup the planner makes (from the stored one, else from nothing), with what the viewer chose applied, and the time the
@@ -234,7 +268,11 @@ function plannedLineup(snapshot: RuleSnapshot, args: PlanArgs) {
     args.collectionNames,
     args.nowMs,
     basis.boundaryMs,
-    { withoutCollections: args.withoutCollections === true, kept: basis.kept },
+    {
+      withoutCollections: args.withoutCollections === true,
+      kept: basis.kept,
+      useMyCollections: args.useMyCollections,
+    },
   );
   return withChoices(planned, args, basis.boundaryMs, t1);
 }
@@ -257,7 +295,11 @@ async function plannedLineupAsync(
     args.nowMs,
     basis.boundaryMs,
     stepOptions,
-    { withoutCollections: args.withoutCollections === true, kept: basis.kept },
+    {
+      withoutCollections: args.withoutCollections === true,
+      kept: basis.kept,
+      useMyCollections: args.useMyCollections,
+    },
   );
   return withChoices(planned, args, basis.boundaryMs, t1);
 }
