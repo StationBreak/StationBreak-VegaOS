@@ -43,6 +43,7 @@ function mount(props: {
   onSessionLost?: (error: MediaServerError) => void;
   onBack?: () => void;
   initial?: ReadonlySet<string> | null;
+  showStep?: boolean;
 }) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -55,6 +56,7 @@ function mount(props: {
         onSessionLost={props.onSessionLost ?? (() => undefined)}
         onBack={props.onBack ?? (() => undefined)}
         initial={props.initial}
+        showStep={props.showStep}
       />,
     );
   });
@@ -111,6 +113,42 @@ describe("the library picker screen", () => {
     expect(text(tree)).toContain(
       "Next, StationBreak builds your channels. This can take a few minutes.",
     );
+  });
+
+  it("draws each row as a checkbox (no ASCII), with the kind under the name unless the name is the kind", async () => {
+    const tree = mount({
+      list: () =>
+        Promise.resolve(
+          ok([lib(A, "Movies", "Movies"), lib(B, "Family", "HomeVideos")]),
+        ),
+    });
+    await settled();
+    expect(text(tree)).not.toContain("[x]");
+    expect(text(tree)).not.toContain("[ ]");
+    const [named, other] = rows(tree);
+    // Ticked: a tick is drawn in the box. Unticked: none.
+    expect(named.findAllByType("Path" as never)).toHaveLength(1);
+    expect(other.findAllByType("Path" as never)).toHaveLength(0);
+    // "Movies" of kind Movies says it once; "Family" has its kind under it.
+    expect(named.props["aria-label"]).toBe("Movies");
+    expect(text(tree)).toContain("Home videos");
+    // One line of text in the row for "Movies" (no kind line), two for "Family" (name, kind).
+    const lines = (row: typeof named) =>
+      row.findAll((n) => n.type === ("Text" as never)).length;
+    expect(lines(named)).toBe(1);
+    expect(lines(other)).toBe(2);
+  });
+
+  it("shows Step 3 of 3 above the headline in the first-run flow only", async () => {
+    const first = mount({
+      list: () => Promise.resolve(ok(LIBS)),
+      showStep: true,
+    });
+    await settled();
+    expect(text(first)).toContain("Step 3 of 3");
+    const later = mount({ list: () => Promise.resolve(ok(LIBS)) });
+    await settled();
+    expect(text(later)).not.toContain("Step 3 of 3");
   });
 
   it("Continue stores exactly the ticked ids, then goes on with them", async () => {

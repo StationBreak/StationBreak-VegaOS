@@ -1148,6 +1148,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         }
         serverName={held.server.name}
         initial={screen.change?.stored}
+        showStep={screen.change === undefined}
         onFinished={(ids) => {
           const change = screen.change;
           // The same choice as the one stored builds nothing: back to the lineup that is playing.

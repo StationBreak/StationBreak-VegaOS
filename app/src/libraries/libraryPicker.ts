@@ -1,11 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import type { Library, MediaServerError } from "@stationbreak/core";
+import type {
+  Library,
+  LibraryKind,
+  MediaServerError,
+} from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { defaultSelection } from "./librarySelection";
 
 // The library picker's state machine (the Fire app's `LibrariesViewModel`, `LibrariesPhase`), apart from React so it can be
 // tested without a renderer. Names and ticks only: no address, token or user.
+
+/** Fire's `libraries_kind_*` strings. */
+export const KIND_LABEL: Readonly<Record<LibraryKind, string>> = {
+  Movies: "Movies",
+  TvShows: "TV shows",
+  Mixed: "Mixed content",
+  HomeVideos: "Home videos",
+  MusicVideos: "Music videos",
+};
+
+/**
+ * The line under a library's name (Fire `LibraryRow`): its kind, unless the library is named after its kind ("Movies"), which
+ * would say it twice and be read out twice.
+ */
+export function kindLine(library: Library): string | null {
+  const kind = KIND_LABEL[library.kind];
+  return kind.toLowerCase() === library.name.toLowerCase() ? null : kind;
+}
 
 export type PickerPhase =
   | "Loading"
