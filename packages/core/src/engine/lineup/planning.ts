@@ -7,12 +7,13 @@ import type {
   ScheduleItem,
 } from "../../model/types";
 import { checkChannelRules, type ChannelRules } from "../../rules/types";
-import { evaluatePool } from "../poolEvaluator";
+import { evaluatePoolSteps } from "../poolEvaluator";
 import type { PoolPolicy } from "../poolPolicy";
 import {
   airableRuntimeMs,
   schedulerSettingsFromRules,
 } from "../schedulerSettingsFromRules";
+import { runSync, type Steps } from "../stepping";
 import { valueEquals } from "../valueEquals";
 import { withoutHouseholdCollections } from "./householdSources";
 import {
@@ -138,13 +139,14 @@ export class Planning {
 
   /**
    * The pool of `rules` under `policy` for channel `id`: evaluated on the first call with these rules and policy,
-   * the same list on every later one (a household flag that leaves the rules unchanged evaluates nothing again).
+   * the same list on every later one (a household flag that leaves the rules unchanged evaluates nothing again). As
+   * steps: the evaluation yields every `POOL_STEP_ITEMS` items (`evaluatePoolSteps`); a cached pool yields nothing.
    */
-  poolOf(
+  *poolOfSteps(
     id: ChannelId,
     rules: ChannelRules,
     policy: PoolPolicy,
-  ): readonly ScheduleItem[] {
+  ): Steps<readonly ScheduleItem[]> {
     let held = this.pools.get(id.value);
     if (held === undefined) {
       held = [];
@@ -155,9 +157,18 @@ export class Planning {
         return pool.items;
       }
     }
-    const items = evaluatePool(rules, this.snapshot, policy).items;
+    const items = (yield* evaluatePoolSteps(rules, this.snapshot, policy))
+      .items;
     held.push({ rules, policy, items });
     return items;
+  }
+
+  /**
+   * Folds the library's names, as steps, before the first `resolve` of a themed recipe needs them: the passes over the
+   * items are the long part of a resolve, and they yield here (`LibraryNames.warmSteps`).
+   */
+  warmNamesSteps(): Steps<void> {
+    return this.names.warmSteps();
   }
 
   recipe(key: string): Recipe | null {
@@ -232,10 +243,15 @@ export class Planning {
 
   /** The `candidates` that fill, by airable runtime (most first), ties by key. Each pool is evaluated once. */
   ranked(candidates: readonly RankCandidate[]): Recipe[] {
+    return runSync(this.rankedSteps(candidates));
+  }
+
+  /** `ranked` as steps: the one algorithm, yielding inside each pool's pass (`evaluatePoolSteps`). */
+  *rankedSteps(candidates: readonly RankCandidate[]): Steps<Recipe[]> {
     const filled: { recipe: Recipe; runtime: bigint }[] = [];
     for (const [recipe, rules] of candidates) {
       // With the household's collections off, a starter ranks on the pool it will air; none left ranks empty.
-      const runtime = this.airableUnder(recipe, rules, this.household);
+      const runtime = yield* this.airableUnder(recipe, rules, this.household);
       // One switched on airs from now, so it must also fill under the flag of today, when that differs (and the flag
       // changes its rules).
       const same =
@@ -243,7 +259,7 @@ export class Planning {
         withoutHouseholdCollections(rules, this.snapshot) === rules;
       const today = same
         ? runtime
-        : this.airableUnder(recipe, rules, this.householdToday);
+        : yield* this.airableUnder(recipe, rules, this.householdToday);
       const least = LineupDefaults.MIN_AIRABLE_RUNTIME_MS;
       if (runtime >= least && today >= least) filled.push({ recipe, runtime });
     }
@@ -255,16 +271,20 @@ export class Planning {
   }
 
   // The airable runtime of `rules`' pool with the household flag `on`; zero when no source is left.
-  private airableUnder(
+  private *airableUnder(
     recipe: Recipe,
     rules: ChannelRules,
     on: boolean,
-  ): bigint {
+  ): Steps<bigint> {
     const aired = on
       ? rules
       : withoutHouseholdCollections(rules, this.snapshot);
     if (aired === null) return 0n;
-    const pool = evaluatePool(aired, this.snapshot, policyOfRecipe(recipe));
+    const pool = yield* evaluatePoolSteps(
+      aired,
+      this.snapshot,
+      policyOfRecipe(recipe),
+    );
     return airableRuntimeMs(pool.items, schedulerSettingsFromRules(aired));
   }
 

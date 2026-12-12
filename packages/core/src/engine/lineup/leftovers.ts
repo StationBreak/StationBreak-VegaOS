@@ -3,6 +3,7 @@ import { passesCeiling } from "../ceilingCheck";
 import { hasNoMetadata, seriesMissing, tierLimit } from "../grownUpHold";
 import { passesKidCeiling } from "../kidHold";
 import type { Pool } from "../pool";
+import { POOL_STEP_ITEMS } from "../poolEvaluator";
 import { approvedIsUnrated, type PoolPolicy } from "../poolPolicy";
 import {
   admits,
@@ -18,6 +19,7 @@ import type {
   ScheduleItem,
 } from "../../model/types";
 import { RATINGS } from "../../rules/vocabulary";
+import { runSync, type Steps } from "../stepping";
 
 const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
 
@@ -45,12 +47,35 @@ export function leftoversPool(
   maxRating: string | null,
   policy: PoolPolicy,
 ): Pool {
+  return runSync(leftoversPoolSteps(snapshot, claimed, maxRating, policy));
+}
+
+/**
+ * `leftoversPool` as steps: the one algorithm, yielding "pool-items" after every `POOL_STEP_ITEMS` items so a paced run can
+ * pause inside the whole-library pass. The ladder `RangeError` is thrown by the call, not by the first `next()`.
+ */
+export function leftoversPoolSteps(
+  snapshot: RuleSnapshot,
+  claimed: ReadonlySet<CanonicalId>,
+  maxRating: string | null,
+  policy: PoolPolicy,
+): Steps<Pool> {
   if (maxRating !== null && !RATINGS.has(maxRating)) {
     throw new RangeError(NOT_ON_LADDER);
   }
+  return leftoversSteps(snapshot, claimed, maxRating, policy);
+}
+
+function* leftoversSteps(
+  snapshot: RuleSnapshot,
+  claimed: ReadonlySet<CanonicalId>,
+  maxRating: string | null,
+  policy: PoolPolicy,
+): Steps<Pool> {
   const tally = new Tally(policy, maxRating);
   const items = snapshot.items;
   for (let index = 0; index < items.length; index++) {
+    if (index > 0 && index % POOL_STEP_ITEMS === 0) yield "pool-items";
     const entry = items[index];
     if (claimed.has(entry.item.id)) continue;
     const seriesId = entry.item.seriesId;

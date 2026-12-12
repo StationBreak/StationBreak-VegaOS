@@ -10,7 +10,13 @@ import {
 } from "../../../testing/plannerCases";
 import { stableHash } from "../../../testing/stableHash";
 import { syntheticSnapshot } from "../../../testing/syntheticSnapshot";
-import { StepsCancelled, type StepOptions } from "../../stepping";
+import {
+  StepsCancelled,
+  type StepObserver,
+  type StepOptions,
+} from "../../stepping";
+import { POOL_STEP_ITEMS } from "../../poolEvaluator";
+import { CURATION_CHUNK_ITEMS } from "../curation/chunking";
 import type { Lineup } from "../lineup";
 import { LineupPlanner } from "../lineupPlanner";
 import { Planning } from "../planning";
@@ -211,8 +217,30 @@ describe("planAsync", () => {
   });
 
   describe("the slices between pauses", () => {
-    /** The snapshot with its item reads counted, and a pacing that records the reads between two pauses. */
-    function measured(source: RuleSnapshot) {
+    /** Item reads between two steps (not pauses): a step is the most the planner does without giving the thread back. */
+    function stepsOf(source: RuleSnapshot) {
+      const { counted, readsOf } = counting(source);
+      const perStep: number[] = [];
+      let mark = 0;
+      const observer: StepObserver = {
+        step: () => {
+          perStep.push(readsOf() - mark);
+          mark = readsOf();
+        },
+        end: () => {
+          perStep.push(readsOf() - mark);
+        },
+      };
+      let t = 0;
+      const stepOptions: StepOptions = {
+        pause: () => Promise.resolve(),
+        now: () => (t += 1),
+        observe: () => observer,
+      };
+      return { counted, perStep, stepOptions };
+    }
+
+    function counting(source: RuleSnapshot) {
       let reads = 0;
       const counted = {
         ...source,
@@ -223,37 +251,34 @@ describe("planAsync", () => {
           },
         }) as unknown as RuleSnapshot["items"],
       };
-      const slices: number[] = [];
-      let last = 0;
-      let t = 0;
-      const stepOptions: StepOptions = {
-        pause: () => {
-          slices.push(reads - last);
-          last = reads;
-          return Promise.resolve();
-        },
-        now: () => (t += 100),
-      };
-      return { counted, slices, stepOptions, tail: () => reads - last };
+      return { counted, readsOf: () => reads };
     }
 
-    it("each pool's pass is its own slice: one pass over the items between two pauses, the first slice a little more, and nothing is left to read after the last pause", async () => {
-      const { counted, slices, stepOptions, tail } = measured(snap);
-      await planPaced(stepOptions)(null, counted, NOW);
-      const n = snap.items.length;
-      // The first slice holds the planner's set-up passes and the first pool (measured: 3 passes); every later one at most 1.5.
-      expect(slices[0]).toBeLessThanOrEqual(3 * n);
-      expect(Math.max(...slices.slice(1))).toBeLessThanOrEqual(
-        Math.ceil(1.5 * n),
-      );
-      // One pause per recipe pool that has a number (92 of the 97 non-opt-in recipes here), each after exactly one pass.
-      const pools = StarterCatalog.recipes.filter((r) => !r.optIn).length;
-      const passes = slices.filter((s) => s === n).length;
-      expect(passes).toBeGreaterThanOrEqual(Math.floor(0.9 * pools));
-      expect(passes).toBeLessThanOrEqual(pools);
-      // The work after the last pause (the starters, the numbering, the leftovers) reads no item.
-      expect(tail()).toBe(0);
-    });
+    // A first choice and a refresh of a finalised lineup: both pass over the library once per recipe's pool.
+    it.each([
+      ["a first plan", null],
+      ["a refresh of a finalised lineup", "finalised"],
+    ] as const)(
+      "%s reads at most one chunk of items between two steps, and plans the sync lineup",
+      async (_name, start) => {
+        const library = syntheticSnapshot(1500);
+        const first =
+          start === null
+            ? null
+            : await planSync(null, syntheticSnapshot(40), NOW);
+        const now = start === null ? NOW : 2n;
+        const sync = await planSync(first, library, now);
+        const { counted, perStep, stepOptions } = stepsOf(library);
+        const paced = await planPaced(stepOptions)(first, counted, now);
+        expect(frozenHash(paced as Lineup)).toBe(frozenHash(sync as Lineup));
+        expect(perStep.length).toBeGreaterThan(
+          library.items.length / POOL_STEP_ITEMS,
+        );
+        expect(Math.max(...perStep)).toBeLessThanOrEqual(
+          Math.max(POOL_STEP_ITEMS, CURATION_CHUNK_ITEMS),
+        );
+      },
+    );
   });
 
   // The two small-library hashes were REGENERATED when the finalise threshold went (#1246): the old "a library too small to
