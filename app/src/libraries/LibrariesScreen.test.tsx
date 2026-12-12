@@ -313,4 +313,26 @@ describe("the library picker screen", () => {
       act(() => tree.unmount());
     }
   });
+
+  describe("Stan", () => {
+    afterEach(() => jest.useRealTimers());
+
+    it("stands by while loading, cheers as the list first shows, then asks what to show", async () => {
+      jest.useFakeTimers();
+      const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
+      expect(text(tree)).toContain("STAND BY…");
+      await settled();
+      expect(text(tree)).toContain("YOU'RE IN!");
+      act(() => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(text(tree)).toContain("WHAT ARE WE SHOWING?");
+    });
+
+    it("shrugs at a server with nothing on the shelf", async () => {
+      const tree = mount({ list: () => Promise.resolve(ok([])) });
+      await settled();
+      expect(text(tree)).toContain("NOTHING ON THE SHELF");
+    });
+  });
 });

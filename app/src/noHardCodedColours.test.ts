@@ -21,6 +21,7 @@ const path = jest.requireActual<{
 // purpose. A new place is added to the list below on purpose, with its reason.
 const ALLOWED: Readonly<Record<string, string>> = {
   "layout/guideTheme.ts": "the palette itself: Fire's Dark and Light tokens",
+  "stan/stanStyle.ts": "Stan's own colours: Fire's StanPalette, Dark and Paper",
   "live/LiveScreen.tsx":
     "the ground behind the picture: black in every appearance (a literal black)",
   "live/StaticNoise.tsx":

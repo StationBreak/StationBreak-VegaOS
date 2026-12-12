@@ -6,6 +6,8 @@ import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
+import { StanCorner } from "../stan/StanHost";
+import { signInCue, type SignInPhase } from "../stan/stanCues";
 
 // A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
 const slug = (label: string) =>
@@ -282,109 +284,124 @@ export const SignInScreen = ({
     setPassword("");
   };
 
+  // Stan's step: what the screen is doing, in Fire's `SignInPhase` names.
+  const phase: SignInPhase = busy
+    ? "SigningIn"
+    : quick?.kind === "Code"
+      ? "QuickConnect"
+      : quick?.kind === "Ended"
+        ? "QuickConnectEnded"
+        : error !== null
+          ? "Failed"
+          : notice !== null
+            ? "SessionEnded"
+            : "Idle";
   return (
-    // Scrolls, so a focused control below the fold (the buttons, under the debug note) comes into view.
-    <ScrollView style={styles.screen} contentContainerStyle={pad}>
-      <Text style={styles.title}>StationBreak</Text>
-      <Text style={styles.text}>Sign in to your Jellyfin server</Text>
-      {notice !== null && (
-        <Text style={styles.text} aria-live="polite">
-          {notice}
-        </Text>
-      )}
-      <Field
-        label="Server address"
-        value={address}
-        onChangeText={changeAddress}
-        placeholder="For example, 192.168.1.20:8096 or media.example.com"
-        preferred
-        keyboardType="url"
-        editable={!busy}
-      />
-      {formShown && (
-        <>
-          <Field
-            label="Username"
-            value={username}
-            onChangeText={setUsername}
-            placeholder="Your username"
-            editable={!busy}
-          />
-          <Field
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            placeholder="Your password"
-            secure
-            editable={!busy}
-          />
-        </>
-      )}
-      {available.unavailableReason !== null && (
-        <Text style={styles.text}>{available.unavailableReason}</Text>
-      )}
-      {quick !== null && quick.kind === "Code" && (
-        <Text style={styles.text} aria-live="polite">
-          {quick.code === ""
-            ? "Getting a code…"
-            : `Sign in with Quick Connect. On another device signed in to this server, open Quick Connect in its settings and enter this code: ${quick.code}. Waiting for approval…`}
-        </Text>
-      )}
-      {yes !== undefined && (
-        <Text style={styles.text} aria-live="assertive">
-          Not encrypted: what you send to {yes.label} would travel unprotected,
-          your password or a Quick Connect approval included. To go on, choose
-          Quick Connect without encryption, or type your password again and
-          choose Sign in without encryption.
-          {notKept !== null && ` ${notKept}`}
-        </Text>
-      )}
-      <Text style={styles.error} aria-live="polite">
-        {error ?? " "}
-      </Text>
-      <View style={styles.buttons}>
-        {formShown && (
-          <Button
-            label={
-              busy
-                ? "Signing in…"
-                : yes !== undefined
-                  ? "Sign in without encryption"
-                  : "Sign in"
-            }
-            hint="Signs in to the server"
-            onPress={() => {
-              submit().catch(() => undefined);
-            }}
-          />
+    <View style={styles.root}>
+      {/* Scrolls, so a focused control below the fold (the buttons, under the debug note) comes into view. */}
+      <ScrollView style={styles.screen} contentContainerStyle={pad}>
+        <Text style={styles.title}>StationBreak</Text>
+        <Text style={styles.text}>Sign in to your Jellyfin server</Text>
+        {notice !== null && (
+          <Text style={styles.text} aria-live="polite">
+            {notice}
+          </Text>
         )}
-        {available.quickConnect &&
-          (quick === null || quick.kind === "Ended" ? (
+        <Field
+          label="Server address"
+          value={address}
+          onChangeText={changeAddress}
+          placeholder="For example, 192.168.1.20:8096 or media.example.com"
+          preferred
+          keyboardType="url"
+          editable={!busy}
+        />
+        {formShown && (
+          <>
+            <Field
+              label="Username"
+              value={username}
+              onChangeText={setUsername}
+              placeholder="Your username"
+              editable={!busy}
+            />
+            <Field
+              label="Password"
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Your password"
+              secure
+              editable={!busy}
+            />
+          </>
+        )}
+        {available.unavailableReason !== null && (
+          <Text style={styles.text}>{available.unavailableReason}</Text>
+        )}
+        {quick !== null && quick.kind === "Code" && (
+          <Text style={styles.text} aria-live="polite">
+            {quick.code === ""
+              ? "Getting a code…"
+              : `Sign in with Quick Connect. On another device signed in to this server, open Quick Connect in its settings and enter this code: ${quick.code}. Waiting for approval…`}
+          </Text>
+        )}
+        {yes !== undefined && (
+          <Text style={styles.text} aria-live="assertive">
+            Not encrypted: what you send to {yes.label} would travel
+            unprotected, your password or a Quick Connect approval included. To
+            go on, choose Quick Connect without encryption, or type your
+            password again and choose Sign in without encryption.
+            {notKept !== null && ` ${notKept}`}
+          </Text>
+        )}
+        <Text style={styles.error} aria-live="polite">
+          {error ?? " "}
+        </Text>
+        <View style={styles.buttons}>
+          {formShown && (
             <Button
               label={
-                yes !== undefined
-                  ? "Quick Connect without encryption"
-                  : "Quick Connect"
+                busy
+                  ? "Signing in…"
+                  : yes !== undefined
+                    ? "Sign in without encryption"
+                    : "Sign in"
               }
-              hint="Shows a code to approve from a device that is signed in"
-              onPress={startQuickConnect}
+              hint="Signs in to the server"
+              onPress={() => {
+                submit().catch(() => undefined);
+              }}
             />
-          ) : (
+          )}
+          {available.quickConnect &&
+            (quick === null || quick.kind === "Ended" ? (
+              <Button
+                label={
+                  yes !== undefined
+                    ? "Quick Connect without encryption"
+                    : "Quick Connect"
+                }
+                hint="Shows a code to approve from a device that is signed in"
+                onPress={startQuickConnect}
+              />
+            ) : (
+              <Button
+                label="Cancel"
+                hint="Stops waiting for approval"
+                onPress={stopQuickConnect}
+              />
+            ))}
+          {onDemo !== undefined && (
             <Button
-              label="Cancel"
-              hint="Stops waiting for approval"
-              onPress={stopQuickConnect}
+              label="Use demo data"
+              hint="Shows a made-up library, with no server"
+              onPress={onDemo}
             />
-          ))}
-        {onDemo !== undefined && (
-          <Button
-            label="Use demo data"
-            hint="Shows a made-up library, with no server"
-            onPress={onDemo}
-          />
-        )}
-      </View>
-    </ScrollView>
+          )}
+        </View>
+      </ScrollView>
+      <StanCorner cue={signInCue(phase)} />
+    </View>
   );
 };
 
@@ -460,6 +477,7 @@ const Button = (props: {
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.page },
+    root: { flex: 1 },
     title: { color: c.textPrimary, fontSize: 40, fontWeight: "bold" },
     text: { color: c.textSecondary, fontSize: 24, marginVertical: 16 },
     field: { marginBottom: 12, maxWidth: 900 },
