@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import {
-  decodeLineup,
-  encodeLineup,
+  decodeLineupSteps,
+  encodeLineupSteps,
+  type DecodedLineup,
 } from "@stationbreak/core/src/engine/lineup/lineupCodec";
 import {
   canHoldAddedMark,
@@ -13,7 +14,12 @@ import {
   type RefreshMeta,
 } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import { LineupLimits } from "@stationbreak/core/src/model/lineupLimits";
-import { decodeUtf8Strict } from "@stationbreak/core/src/primitives/utf8";
+import {
+  runAsync,
+  type StepOptions,
+} from "@stationbreak/core/src/engine/stepping";
+import { decodeUtf8StrictSteps } from "@stationbreak/core/src/primitives/utf8";
+import { LOAD_BUDGET_MS, stepOptionsOf } from "../data/plan";
 import { trace } from "../debugTrace";
 import { LineupFileStore, lineupFileKey } from "./lineupFileStore";
 
@@ -26,6 +32,9 @@ import { LineupFileStore, lineupFileKey } from "./lineupFileStore";
 //    cannot be written leaves the file, which is then never written over.
 // A save writes only bytes that read back to a lineup of this account with the same viewer marks; before a file of a higher
 // version replaces one of a lower, the old file is copied once (`v3-to5`). Calls on one account run one after another.
+// Reading and writing the file are paced (the codec is steps, core engine/lineup/lineupCodec.ts): a file of a megabyte is seconds of
+// JS on a Fire TV stick, and a thread monitor kills an app that does not answer for five (#462). A file that reads the same as the
+// last one this keeper decoded (or saved) is not decoded again: the refresh behind the screen starts the account a second time.
 // What Fire does and this does not: the repair record (`TodayRepairs`) and the rules-upgrade rewrite (not ported), the
 // "refresh whose save failed is not published" rule (here the lineup in use is the one planned), reports (`LineupEvent`)
 // beyond a debug trace line of fixed words.
@@ -54,8 +63,15 @@ type Disk =
   | { readonly kind: "noFile" }
   | { readonly kind: "version"; readonly value: number };
 
+/** The last text this keeper decoded or saved for an account, with what it decodes to (decoding is a pure function of the text). */
+interface Decoded {
+  readonly text: string;
+  readonly result: DecodedLineup;
+}
+
 interface Entry {
   disk: Disk;
+  decoded: Decoded | null;
   writable: boolean;
   tail: Promise<unknown>;
 }
@@ -70,7 +86,10 @@ const NOTHING: LineupStart = {
 export class LineupKeeper {
   private readonly entries = new Map<string, Entry>();
 
-  constructor(private readonly store: LineupFileStore) {}
+  constructor(
+    private readonly store: LineupFileStore,
+    private readonly pacing: Partial<StepOptions> = {},
+  ) {}
 
   /** Reads the account's file and says where a plan starts. Never throws. */
   start(server: string, user: string): Promise<LineupStart> {
@@ -105,9 +124,12 @@ export class LineupKeeper {
       user,
       async (entry) => {
         if (!entry.writable) return false;
-        const bytes = encodeLineup(lineup, meta);
+        const bytes = await runAsync(
+          encodeLineupSteps(lineup, meta),
+          this.options(),
+        );
         if (bytes.length > LineupLimits.MAX_FILE_BYTES) return false;
-        const back = decodeLineup(bytes);
+        const back = await runAsync(decodeLineupSteps(bytes), this.options());
         if (
           back.kind !== "loaded" ||
           !owns(back.lineup, server, user) ||
@@ -116,7 +138,10 @@ export class LineupKeeper {
           trace("lineup:save", "rejected");
           return false;
         }
-        const text = decodeUtf8Strict(bytes);
+        const text = await runAsync(
+          decodeUtf8StrictSteps(bytes),
+          this.options(),
+        );
         if (text === null || !(await this.diskKnown(server, user, entry))) {
           return false;
         }
@@ -132,6 +157,8 @@ export class LineupKeeper {
         entry.disk = saved
           ? { kind: "version", value: back.fileVersion }
           : { kind: "unknown" };
+        // What the file now holds reads as `back`: the next start finds it here and decodes nothing.
+        entry.decoded = saved ? { text, result: back } : null;
         trace("lineup:save", saved ? "saved" : "failed");
         return saved;
       },
@@ -147,6 +174,7 @@ export class LineupKeeper {
       async (entry) => {
         const gone = await this.store.forget(server, user);
         entry.disk = gone ? { kind: "noFile" } : { kind: "unknown" };
+        entry.decoded = null;
         entry.writable = gone;
         return gone;
       },
@@ -167,7 +195,7 @@ export class LineupKeeper {
       entry.disk = { kind: "noFile" };
       return { ...NOTHING, writable: true, reason: "new" };
     }
-    const decoded = decodeStored(stored.text);
+    const decoded = await this.decodeStored(entry, stored.text);
     if (decoded.kind === "loaded" && owns(decoded.lineup, server, user)) {
       entry.disk = { kind: "version", value: decoded.fileVersion };
       return {
@@ -203,7 +231,7 @@ export class LineupKeeper {
       return true;
     }
     if (stored.kind === "failed") return false;
-    const decoded = decodeStored(stored.text);
+    const decoded = await this.decodeStored(entry, stored.text);
     if (decoded.kind === "loaded" && owns(decoded.lineup, server, user)) {
       entry.disk = { kind: "version", value: decoded.fileVersion };
       return true;
@@ -213,6 +241,25 @@ export class LineupKeeper {
     }
     entry.writable = false;
     return false;
+  }
+
+  // What `text` decodes to, paced; the last text decoded or saved for the account is answered from `entry` (same text, same
+  // lineup: nothing in the decode reads anything but the text).
+  private async decodeStored(
+    entry: Entry,
+    text: string,
+  ): Promise<DecodedLineup> {
+    if (entry.decoded?.text === text) return entry.decoded.result;
+    const result = await runAsync(
+      decodeLineupSteps(new TextEncoder().encode(text)),
+      this.options(),
+    );
+    entry.decoded = { text, result };
+    return result;
+  }
+
+  private options(): StepOptions {
+    return stepOptionsOf(this.pacing, LOAD_BUDGET_MS);
   }
 
   // One call at a time per account (Fire's mutex); a call that fails does not stop the next.
@@ -227,6 +274,7 @@ export class LineupKeeper {
     if (entry === undefined) {
       entry = {
         disk: { kind: "unknown" },
+        decoded: null,
         writable: false,
         tail: Promise.resolve(),
       };
@@ -244,10 +292,6 @@ export class LineupKeeper {
       return onFault;
     });
   }
-}
-
-function decodeStored(text: string): ReturnType<typeof decodeLineup> {
-  return decodeLineup(new TextEncoder().encode(text));
 }
 
 function owns(lineup: Lineup, server: string, user: string): boolean {
