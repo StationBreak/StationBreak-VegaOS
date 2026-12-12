@@ -20,6 +20,17 @@ import { decodeUtf8Strict } from "../primitives/utf8";
 export const MAX_BYTES: number = RULES_LIMITS.MAX_BYTES;
 export const MAX_DEPTH: number = RULES_LIMITS.MAX_DEPTH;
 
+/** The size and nesting limits of a read. A rules file keeps the defaults; the lineup file, which holds rules files, is bigger and deeper. */
+export interface JsonLimits {
+  readonly maxBytes: number;
+  readonly maxDepth: number;
+}
+
+const RULES_JSON_LIMITS: JsonLimits = {
+  maxBytes: MAX_BYTES,
+  maxDepth: MAX_DEPTH,
+};
+
 const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const WHOLE = /^-?(?:0|[1-9][0-9]*)$/;
 const ESCAPES: ReadonlyMap<string, string> = new Map(
@@ -93,12 +104,16 @@ function utf8Length(text: string): number {
   return bytes;
 }
 
-export function parseStrictJson(text: string): JsonValue {
+export function parseStrictJson(
+  text: string,
+  limits: JsonLimits = RULES_JSON_LIMITS,
+): JsonValue {
+  const { maxBytes, maxDepth } = limits;
   // The limit is on bytes, as for the byte entry point: a UTF-16 unit is at least one byte and at most three, so a text
   // longer than the limit is over it, and one longer than a third of it is counted. Checked here so that no entry
   // point can skip the limit.
-  if (text.length > MAX_BYTES) fail("The file is over 256 KiB");
-  if (text.length * 3 > MAX_BYTES && utf8Length(text) > MAX_BYTES) {
+  if (text.length > maxBytes) fail("The file is over 256 KiB");
+  if (text.length * 3 > maxBytes && utf8Length(text) > maxBytes) {
     fail("The file is over 256 KiB");
   }
   if (text.charCodeAt(0) === 0xfeff)
@@ -179,7 +194,7 @@ export function parseStrictJson(text: string): JsonValue {
   };
 
   const readObject = (depth: number): JsonObject => {
-    if (depth > MAX_DEPTH) fail("The file is nested too deeply");
+    if (depth > maxDepth) fail("The file is nested too deeply");
     pos++; // {
     const members: JsonObject = new Map();
     skipWhitespace();
@@ -206,7 +221,7 @@ export function parseStrictJson(text: string): JsonValue {
   };
 
   const readArray = (depth: number): JsonValue[] => {
-    if (depth > MAX_DEPTH) fail("The file is nested too deeply");
+    if (depth > maxDepth) fail("The file is nested too deeply");
     pos++; // [
     const items: JsonValue[] = [];
     skipWhitespace();
@@ -231,8 +246,11 @@ export function parseStrictJson(text: string): JsonValue {
   return value;
 }
 
-export function parseStrictJsonBytes(bytes: Uint8Array): JsonValue {
-  if (bytes.length > MAX_BYTES) fail("The file is over 256 KiB");
+export function parseStrictJsonBytes(
+  bytes: Uint8Array,
+  limits: JsonLimits = RULES_JSON_LIMITS,
+): JsonValue {
+  if (bytes.length > limits.maxBytes) fail("The file is over 256 KiB");
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     fail("The file starts with a byte-order mark");
   }
@@ -240,5 +258,5 @@ export function parseStrictJsonBytes(bytes: Uint8Array): JsonValue {
   // bytes into U+FFFD, collapsing two different names into one).
   const text = decodeUtf8Strict(bytes);
   if (text === null) return fail("The file is not valid UTF-8");
-  return parseStrictJson(text);
+  return parseStrictJson(text, limits);
 }
