@@ -315,6 +315,11 @@ export class ServerLineupSource implements LineupSource {
      * Omitted, or a device with nowhere to keep them: every launch builds as before.
      */
     private readonly days?: StoredDays,
+    /**
+     * The "Use my collections" switch the viewer changed at library setup (`PlanArgs.useMyCollections`); omitted when it was not
+     * changed, and then the lineup keeps its own flag.
+     */
+    private readonly useMyCollections?: boolean,
   ) {
     this.session = session;
   }
@@ -582,6 +587,7 @@ export class ServerLineupSource implements LineupSource {
           collectionNames: built.collectionNames,
           // The pass failed: do not hold the first lineup back for one that is not coming.
           withoutCollections: !built.snapshot.collectionsSynced,
+          useMyCollections: this.useMyCollections,
           clock: args.clock,
           stored:
             stored?.lineup == null
@@ -746,6 +752,7 @@ export class ServerLineupSource implements LineupSource {
       offsetMinutes: args.offsetMinutes,
       collectionNames: built.collectionNames,
       withoutCollections: !built.snapshot.collectionsSynced,
+      useMyCollections: this.useMyCollections,
       clock: args.clock,
       stored: { lineup: start.lineup, meta: start.meta },
       libraries: kept.libraries,

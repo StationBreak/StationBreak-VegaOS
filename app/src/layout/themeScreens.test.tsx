@@ -1,3 +1,4 @@
+import { COLLECTIONS_DEFAULT } from "../libraries/collectionsSetup";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { Library } from "@stationbreak/core";
@@ -88,6 +89,7 @@ const librariesElement = (list: () => Promise<never>) => (
     list={list}
     save={() => Promise.resolve(true)}
     serverName="Synthetic Server"
+    readCollections={() => Promise.resolve(COLLECTIONS_DEFAULT)}
     onFinished={() => undefined}
     onSessionLost={() => undefined}
     onBack={() => undefined}

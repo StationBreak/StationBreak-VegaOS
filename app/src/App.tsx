@@ -55,6 +55,7 @@ import {
 } from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import { collectionsStartOf } from "./libraries/collectionsSetup";
 import { readForPlan } from "./channels/choicesWriter";
 import {
   deviceLineups,
@@ -570,6 +571,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const serverSourceFor = (
     session: Session,
     chosen: ReadonlySet<string>,
+    collections?: boolean,
   ): LineupSource =>
     new ServerLineupSource(
       service.server,
@@ -583,6 +585,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       deviceLineups() ?? undefined,
       deviceSnapshots() ?? undefined,
       deviceDays() ?? undefined,
+      collections,
     );
   // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
   const beginWith = (
@@ -1165,15 +1168,27 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           )) || !hasDeviceStore()
         }
         serverName={held.server.name}
+        readCollections={() =>
+          collectionsStartOf(
+            deviceLineups(),
+            held.server.id.value,
+            held.userId.value,
+          )
+        }
         initial={screen.change?.stored}
-        onFinished={(ids) => {
+        showStep={screen.change === undefined}
+        onFinished={(ids, collections) => {
           const change = screen.change;
-          // The same choice as the one stored builds nothing: back to the lineup that is playing.
-          if (change?.stored != null && sameIds(change.stored, ids)) {
+          // The same choice as the one stored, and the switch left alone, builds nothing: back to the lineup that is playing.
+          if (
+            collections === undefined &&
+            change?.stored != null &&
+            sameIds(change.stored, ids)
+          ) {
             setScreen({ kind: "channels", run: change.run, view: "live" });
           } else {
             load(
-              serverSourceFor(held, ids),
+              serverSourceFor(held, ids, collections),
               held,
               change && { run: change.run, stored: change.stored },
             );

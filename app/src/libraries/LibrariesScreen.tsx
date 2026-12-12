@@ -10,7 +10,6 @@ import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import type {
   Library,
-  LibraryKind,
   MediaServerError,
   ServerResult,
 } from "@stationbreak/core";
@@ -22,28 +21,26 @@ import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { StanCorner } from "../stan/StanHost";
 import { librariesCue } from "../stan/stanCues";
 import { useJustArrived } from "../stan/useJustArrived";
+import { stepMarker } from "../layout/stepMarker";
+import { CollectionsRow } from "./CollectionsRow";
+import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
 import {
   canFinish,
+  collectionsChange,
+  collectionsTomorrow,
+  kindLine,
   PICKER_START,
   pickerReduce,
   tooManyTicked,
   type PickerState,
 } from "./libraryPicker";
 import { sameIds } from "./librarySelection";
+import { TickBox } from "./TickBox";
 
 // The library picker (the Fire app's `LibrariesScreen`, `LibrariesViewModel`): the server's libraries as a checklist, every one
 // ticked except home videos, Continue stores the choice. Behaviour and structure only: the words are Fire's
-// (`libraries_*` in `feature/onboarding/src/main/res/values/strings.xml`), the look is the sign-in screen's plain one.
+// (`libraries_*` in `feature/onboarding/src/main/res/values/strings.xml`), the rows are Fire's: a drawn checkbox, the name, and the kind under it.
 // Names and ticks only are shown; nothing of this screen is logged.
-
-/** Fire's `libraries_kind_*` strings. */
-const KIND_LABEL: Readonly<Record<LibraryKind, string>> = {
-  Movies: "Movies",
-  TvShows: "TV shows",
-  Mixed: "Mixed content",
-  HomeVideos: "Home videos",
-  MusicVideos: "Music videos",
-};
 
 export const LIBRARIES_TEXT = {
   headline: "Choose your libraries",
@@ -73,24 +70,36 @@ export interface LibrariesScreenProps {
   readonly save: (ids: ReadonlySet<string>) => Promise<boolean>;
   /** The server's name, for the "no libraries" line. */
   readonly serverName: string;
-  /** The choice is stored: go on to build the lineup from it. */
-  readonly onFinished: (ids: ReadonlySet<string>) => void;
+  /** Where the "Use my collections" switch starts (the account's stored setting). Never rejects. */
+  readonly readCollections: () => Promise<CollectionsStart>;
+  /**
+   * The choice is stored: go on to build the lineup from it. `collections` is the switch's new value when the viewer changed it,
+   * which the build applies (from the next day on a lineup that is already finalised); undefined when it was left alone.
+   */
+  readonly onFinished: (
+    ids: ReadonlySet<string>,
+    collections: boolean | undefined,
+  ) => void;
   /** The listing says the session is no good any more: the caller signs out and says why. */
   readonly onSessionLost: (error: MediaServerError) => void;
   /** Back (not while the choice is being stored). */
   readonly onBack: () => void;
   /** The stored choice, when changing libraries after setup: ticked instead of the defaults. */
   readonly initial?: ReadonlySet<string> | null;
+  /** The first-run flow: "Step 3 of 3" sits above the headline (Fire `showStep`). Not when changing libraries from Settings. */
+  readonly showStep?: boolean;
 }
 
 export const LibrariesScreen = ({
   list,
   save,
   serverName,
+  readCollections,
   onFinished,
   onSessionLost,
   onBack,
   initial,
+  showStep,
 }: LibrariesScreenProps) => {
   const pad = useScreenPadding();
   const styles = useThemedStyles(stylesFor);
@@ -111,10 +120,19 @@ export const LibrariesScreen = ({
   useEffect(() => {
     let current = true;
     list().then(
-      (result) => {
+      async (result) => {
         if (!current || !mounted.current) return;
         if (result.kind === "ok") {
-          dispatch({ kind: "Listed", libraries: result.value, initial });
+          const collections = await readCollections().catch(
+            () => COLLECTIONS_DEFAULT,
+          );
+          if (!current || !mounted.current) return;
+          dispatch({
+            kind: "Listed",
+            libraries: result.value,
+            initial,
+            collections,
+          });
         } else if (sessionLost(result.error)) {
           onSessionLost(result.error);
         } else {
@@ -151,16 +169,17 @@ export const LibrariesScreen = ({
     const now = stateRef.current;
     if (!canFinish(now)) return;
     const ids = now.selected;
+    const collections = collectionsChange(now);
     // The stored choice, unchanged (changing libraries after setup): nothing to write, so a failing store cannot hold Continue back.
     if (initial != null && sameIds(initial, ids)) {
-      onFinished(ids);
+      onFinished(ids, collections);
       return;
     }
     dispatch({ kind: "Done" });
     save(ids).then(
       (stored) => {
         if (!mounted.current) return;
-        if (stored) onFinished(ids);
+        if (stored) onFinished(ids, collections);
         else dispatch({ kind: "SaveFailed" });
       },
       () => {
@@ -181,6 +200,7 @@ export const LibrariesScreen = ({
     <View style={styles.root}>
       <ScrollView style={styles.screen} contentContainerStyle={pad}>
         <Text style={styles.title}>StationBreak</Text>
+        {showStep === true && <Text style={styles.step}>{stepMarker(3)}</Text>}
         <Text style={styles.heading}>{LIBRARIES_TEXT.headline}</Text>
         <Text style={styles.text}>{LIBRARIES_TEXT.subtitle}</Text>
         {phase === "Loading" && (
@@ -202,12 +222,20 @@ export const LibrariesScreen = ({
           state.libraries.map((library, index) => (
             <Row
               key={library.id}
-              label={`${library.name}, ${KIND_LABEL[library.kind]}`}
+              name={library.name}
+              kind={kindLine(library)}
               checked={state.selected.has(library.id)}
               preferred={index === 0}
               onPress={() => dispatch({ kind: "Toggle", id: library.id })}
             />
           ))}
+        {editable && (
+          <CollectionsRow
+            on={state.collections}
+            tomorrow={collectionsTomorrow(state)}
+            onPress={() => dispatch({ kind: "ToggleCollections" })}
+          />
+        )}
         {phase === "SaveFailed" && (
           <Text style={styles.error} aria-live="polite">
             {LIBRARIES_TEXT.saveFailed}
@@ -250,7 +278,8 @@ export const LibrariesScreen = ({
 };
 
 const Row = (props: {
-  label: string;
+  name: string;
+  kind: string | null;
   checked: boolean;
   preferred: boolean;
   onPress: () => void;
@@ -260,7 +289,9 @@ const Row = (props: {
   return (
     <Pressable
       role="checkbox"
-      aria-label={props.label}
+      aria-label={
+        props.kind === null ? props.name : `${props.name}, ${props.kind}`
+      }
       aria-checked={props.checked}
       accessibilityHint="Selects or clears this library"
       onPress={props.onPress}
@@ -269,10 +300,13 @@ const Row = (props: {
       onBlur={() => setFocused(false)}
       style={[styles.row, focused && styles.focused]}
     >
-      <Text style={styles.rowText}>
-        {props.checked ? "[x] " : "[ ] "}
-        {props.label}
-      </Text>
+      <TickBox ticked={props.checked} />
+      <View style={styles.rowTexts}>
+        <Text style={styles.rowText}>{props.name}</Text>
+        {props.kind !== null && (
+          <Text style={styles.rowKind}>{props.kind}</Text>
+        )}
+      </View>
     </Pressable>
   );
 };
@@ -316,7 +350,11 @@ const stylesFor = (c: GuideColors) =>
       maxWidth: 900,
     },
     error: { color: c.error, fontSize: 24, marginVertical: 12, maxWidth: 900 },
+    step: { color: c.textSecondary, fontSize: 20, marginTop: 8 },
     row: {
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: 72,
       paddingVertical: 10,
       paddingHorizontal: 16,
       marginBottom: 8,
@@ -325,7 +363,9 @@ const stylesFor = (c: GuideColors) =>
       borderWidth: 3,
       borderColor: "transparent",
     },
+    rowTexts: { marginLeft: 20, flexShrink: 1 },
     rowText: { color: c.textPrimary, fontSize: 26 },
+    rowKind: { color: c.textSecondary, fontSize: 20, marginTop: 2 },
     buttons: { flexDirection: "column", alignItems: "flex-start" },
     button: {
       paddingVertical: 12,

@@ -71,6 +71,7 @@ async function load(
     choices?: () => Promise<ViewerChoices>;
     selection?: LibrarySelection;
     nowMs?: bigint;
+    useMyCollections?: boolean;
   } = {},
 ) {
   const fake = new FakeJellyfin();
@@ -97,6 +98,9 @@ async function load(
     options.choices === undefined ? undefined : options.choices,
     { pause: () => Promise.resolve(), now: () => 0 },
     keeper,
+    undefined,
+    undefined,
+    options.useMyCollections,
   );
   const result = await source.load({
     nowMs: options.nowMs ?? NOW_MS,
@@ -121,6 +125,25 @@ describe("ServerLineupSource with a stored lineup", () => {
     expect(next.lineup.channels.map((c) => c.id.value)).toEqual(
       first.lineup.channels.map((c) => c.id.value),
     );
+  });
+
+  it("stores the switch the viewer changed at setup on the first lineup, and a finalised one takes it from the next day", async () => {
+    const { files, keeper } = world();
+    const first = await load(keeper, { useMyCollections: false });
+    expect(first.lineup.useMyCollections).toBe(false);
+    const kept = await world(files).keeper.start(server, user);
+    expect(kept.lineup?.useMyCollections).toBe(false);
+
+    // Back on at a later setup: the stored, finalised lineup keeps today's flag until its next boundary.
+    const again = await load(world(files).keeper, {
+      nowMs: LATER_MS,
+      useMyCollections: true,
+    });
+    expect(again.lineup.useMyCollections).toBe(true);
+    expect(again.lineup.curationBasis?.household).toBe(false);
+    // A later start with no switch keeps the stored flag.
+    const next = await load(world(files).keeper, { nowMs: LATER_MS });
+    expect(next.lineup.useMyCollections).toBe(true);
   });
 
   it("migrates the v1 choices into the lineup's marks once: the next start does not read them, and keeps them", async () => {
