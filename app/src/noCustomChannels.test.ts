@@ -18,13 +18,14 @@ const path = jest.requireActual<{
   relative(from: string, to: string): string;
 }>("path");
 
-// Guard for issue #222. The app persists no lineup and never creates a custom channel, so nothing it stores can sit in
-// the number range that was the Kids band before catalog 8 (34 to 99). CatalogRenumbering (the reference's move of
-// installed lineups onto the young-band numbers; the old Kids band 1 to 99 is Kids, Family and Teen now) is ported
-// (packages/core/src/engine/lineup/catalogRenumbering.ts, run by the planner's refresh), but creating a custom channel or
-// storing a lineup is still not allowed: it needs the custom channel builder (#90) and the persistence decision (#232),
-// each with its own review. This test fails the moment the app starts to create or store one, so that is not done by
-// accident; the PR that does it lifts the matching check on purpose.
+// Guard for issue #222. The app never creates a custom channel, so nothing it stores can sit in the number range that was the
+// Kids band before catalog 8 (34 to 99). CatalogRenumbering (the reference's move of installed lineups onto the young-band
+// numbers; the old Kids band 1 to 99 is Kids, Family and Teen now) is ported
+// (packages/core/src/engine/lineup/catalogRenumbering.ts, run by the planner's refresh). Creating a custom channel is still
+// not allowed: it needs the custom channel builder (#90). Storing the planned lineup is allowed since #463 (owner decision
+// #232: stored as Fire does, with the viewer's marks), in ONE file, `lineup/lineupFileStore.ts`, under ONE key family,
+// `stationbreak.lineup.v1.`. This test fails the moment the app starts to create a custom channel or to store anything
+// somewhere else, so that is not done by accident; the PR that does it lifts the matching check on purpose.
 //
 // WHAT IT DOES NOT SEE: it reads the app's own text only. The planner can make a custom channel with no banned name
 // anywhere in the app (a starter whose recipe left the catalog is turned custom by `lineupPlanner.refreshedChannel`); that
@@ -32,7 +33,7 @@ const path = jest.requireActual<{
 // tripwire against accidents, not a barrier. The findings that must be resolved before the guard is lifted are listed in
 // docs/design/custom-channels-and-persistence-blockers.md.
 const WHY =
-  "Custom channels and stored lineups are not allowed yet: they need the channel builder (#90) and the persistence decision (#232); CatalogRenumbering is ported (issue #222).";
+  "Custom channels are not allowed yet: they need the channel builder (#90); the lineup is stored only by lineup/lineupFileStore.ts (#232, #463); CatalogRenumbering is ported (issue #222).";
 
 // The app's own source (ts, tsx, js and jsx): no tests, no vendored code, no type declarations.
 function appSources(): string[] {
@@ -128,8 +129,8 @@ describe("custom channels (issue #222)", () => {
   });
 
   // The persisted set stays exactly the known stores: the session (the keystore's store; the crypto-file backend writes
-  // files, not the key-value store), the device id, the channel choices, the track choices and the last channel (and the
-  // store wrapper they share). A new write, by any call that writes a value (`setItem`, `multiSet`, `mergeItem`), is a new
+  // files, not the key-value store), the device id, the channel choices, the track choices, the last channel and the stored
+  // lineup (lineup/lineupFileStore.ts, #463) (and the store wrapper they share). A new write, by any call that writes a value (`setItem`, `multiSet`, `mergeItem`), is a new
   // place a lineup or a channel could be stored. deviceStore.ts exposes only its narrow wrapper (getItem, setItem,
   // removeItem), and a test pins that.
   it("nothing but the known stores writes to storage", () => {
@@ -144,6 +145,7 @@ describe("custom channels (issue #222)", () => {
       "layout/guideTheme.ts",
       "layout/screenFit.ts",
       "libraries/librarySelection.ts",
+      "lineup/lineupFileStore.ts",
       "live/lastChannel.ts",
       "session/deviceIdStore.ts",
       "session/serverSetting.ts",
@@ -196,6 +198,7 @@ describe("custom channels (issue #222)", () => {
         "layout/guideTheme.ts stationbreak.guidetheme.v1",
         "layout/screenFit.ts stationbreak.screenfit.v1",
         "libraries/librarySelection.ts stationbreak.libraries.v1",
+        "lineup/lineupFileStore.ts stationbreak.lineup.v1.",
         "live/lastChannel.ts stationbreak.lastchannel.v1.",
         "session/deviceIdStore.ts stationbreak.device_id",
         "session/serverSetting.ts stationbreak.server.v1",

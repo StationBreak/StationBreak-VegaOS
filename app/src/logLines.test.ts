@@ -100,6 +100,11 @@ const REVIEWED: Record<string, string> = {
     "the word cancelled, or a thrown error's class name lower-cased (never its message)",
   '"days:at", held === null ? "built" : "prepared"':
     "one of two fixed words (built, prepared)",
+  '"lineup:start", start.reason':
+    "one of seven fixed words (StartReason in lineup/lineupKeeper.ts: new, loaded, newerVersion, readFailed, setAside, leftAlone, noAccount)",
+  '"lineup:save", "rejected"': "a fixed word",
+  '"lineup:save", saved ? "saved" : "failed"':
+    "one of two fixed words (saved, failed)",
   '"days:prepare", "start"': "a fixed word",
   '"days:prepare", "done"': "a fixed word",
   '"days:prepare", isStepsCancelled(e) ? "cancelled" : "failed"':
