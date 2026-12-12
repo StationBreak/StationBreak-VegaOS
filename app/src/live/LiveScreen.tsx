@@ -6,7 +6,9 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { BackHandler, StyleSheet, Text, View } from "react-native";
+import { BackHandler, StyleSheet, View } from "react-native";
+import { Text } from "../layout/Text";
+import { guideFigures } from "../layout/typography";
 import { errorClass, trace, traceFields } from "../debugTrace";
 import { DebugMarker } from "./DebugMarker";
 import { monotonicMs } from "../input/quietGate";
@@ -2472,7 +2474,7 @@ const styles = StyleSheet.create({
   bannerNumber: {
     color: LIVE.focusFill,
     fontSize: 56,
-    fontWeight: "bold",
+    ...guideFigures("bold"),
     minWidth: 110,
   },
   bannerText: { flex: 1 },

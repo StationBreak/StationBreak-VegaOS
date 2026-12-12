@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { Text } from "../layout/Text";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { Guide } from "./Guide";
 import { buildDemoGuideData, type DemoGuideData } from "./demoData";

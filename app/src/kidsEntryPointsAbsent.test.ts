@@ -190,6 +190,10 @@ describe("MUST 6: the entry points that do not exist, recorded as absent", () =>
   it("no package (the app's or either source package's) depends on a platform package outside the reviewed list, by name OR by value (an npm: alias)", () => {
     const reviewed = [
       "@amazon-devices/eslint-plugin-kepler",
+      // Fonts (layout/FontsGate.tsx): useFonts needs these three and `expo`, per the Vega expo-font page.
+      "@amazon-devices/expo-asset",
+      "@amazon-devices/expo-constants",
+      "@amazon-devices/expo-font",
       "@amazon-devices/kepler-cli-platform",
       "@amazon-devices/kepler-file-system",
       "@amazon-devices/kepler-media-controls",
