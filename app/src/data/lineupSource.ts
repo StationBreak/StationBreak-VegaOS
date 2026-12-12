@@ -12,6 +12,11 @@ export interface LoadProgress {
   readonly phase: "libraries" | "items" | "series" | "collections" | "planning";
   readonly libraries: number;
   readonly items: number;
+  /**
+   * How many items the chosen libraries held, as far as the server has said (it says each library's total with its first page): so
+   * it grows as the next library starts. Null when a library's answer gave none. Counts only.
+   */
+  readonly itemsTotal: number | null;
   readonly series: number;
   readonly collections: number;
 }
