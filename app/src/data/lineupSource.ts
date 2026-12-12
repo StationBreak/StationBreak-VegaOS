@@ -47,6 +47,11 @@ export interface LoadArgs {
    * always current.
    */
   readonly isCurrent?: () => boolean;
+  /**
+   * True for a load the viewer is not waiting on (the refresh behind a launch from stored data): its paced work idles between
+   * slices (`backgroundYield`) so the thread monitor is answered (#462). Omitted: a load the viewer waits on.
+   */
+  readonly background?: boolean;
 }
 
 /**

@@ -127,8 +127,11 @@ jest.mock("./composition", () => ({
 const mockLoads: {
   session: unknown;
   chosen: unknown;
+  background: boolean | undefined;
   settle: (result: unknown) => void;
 }[] = [];
+// What the stored launch was asked with (its `background` must stay unset: the viewer waits on it).
+const mockStoredArgs: { background?: boolean }[] = [];
 // The stored-launch seam: off, the mock source has no `loadStored` (the launch loads at once, as the tests above expect); on, it answers with
 // what a test sets and counts the calls.
 const mockStored = {
@@ -154,17 +157,19 @@ jest.mock("./data", () => {
         this.mockChosen = selection.kind === "chosen" ? selection.ids : null;
       }
       readonly loadStored = mockStored.enabled
-        ? async () => {
+        ? async (args: { background?: boolean }) => {
+            mockStoredArgs.push(args);
             mockStored.calls++;
             return mockStored.answer;
           }
         : undefined;
       readonly afterShown = mockStored.afterShown;
-      load() {
+      load(args?: { background?: boolean }) {
         return new Promise((resolve) => {
           mockLoads.push({
             session: this.mockSession,
             chosen: this.mockChosen,
+            background: args?.background,
             settle: resolve,
           });
         });
@@ -354,6 +359,7 @@ describe("App launch", () => {
     mockStored.enabled = false;
     mockStored.answer = null;
     mockStored.calls = 0;
+    mockStoredArgs.length = 0;
     mockStored.afterShown.mockClear();
   });
   afterEach(() => {
@@ -2637,6 +2643,18 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("the launch from stored data is a load the viewer waits on, and the fetch behind it is a background one (#462)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      expect(mockStoredArgs).toHaveLength(1);
+      expect(mockStoredArgs[0].background).toBeUndefined();
+      await behind();
+      expect(mockLoads[0].background).toBe(true);
+      act(() => tree.unmount());
+    });
+
     it("the fetch's result replaces the lineup in use under the same live screen, and the library is kept after", async () => {
       held();
       mockStored.answer = STORED_RUN;
@@ -2742,6 +2760,8 @@ describe("App launch", () => {
       expect(mockStored.calls).toBe(1);
       expect(texts(tree)).toContain("Loading...");
       expect(mockLoads).toHaveLength(1);
+      // The viewer waits on this one: foreground pauses.
+      expect(mockLoads[0].background).toBeUndefined();
       await act(async () => {
         mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
       });

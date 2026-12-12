@@ -17,6 +17,7 @@ import { LineupLimits } from "@stationbreak/core/src/model/lineupLimits";
 import {
   runAsync,
   type StepOptions,
+  type YieldNow,
 } from "@stationbreak/core/src/engine/stepping";
 import { decodeUtf8StrictSteps } from "@stationbreak/core/src/primitives/utf8";
 import { LOAD_BUDGET_MS, stepOptionsOf } from "../data/plan";
@@ -92,7 +93,7 @@ export class LineupKeeper {
   ) {}
 
   /** Reads the account's file and says where a plan starts. Never throws. */
-  start(server: string, user: string): Promise<LineupStart> {
+  start(server: string, user: string, pause?: YieldNow): Promise<LineupStart> {
     return this.locked(
       server,
       user,
@@ -100,7 +101,7 @@ export class LineupKeeper {
         const start =
           lineupFileKey(server, user) === null
             ? NOTHING
-            : await this.startOf(server, user, entry);
+            : await this.startOf(server, user, entry, pause);
         entry.writable = start.writable;
         trace("lineup:start", start.reason);
         return start;
@@ -118,6 +119,7 @@ export class LineupKeeper {
     user: string,
     lineup: Lineup,
     meta: RefreshMeta,
+    pause?: YieldNow,
   ): Promise<boolean> {
     return this.locked(
       server,
@@ -126,10 +128,13 @@ export class LineupKeeper {
         if (!entry.writable) return false;
         const bytes = await runAsync(
           encodeLineupSteps(lineup, meta),
-          this.options(),
+          this.options(pause),
         );
         if (bytes.length > LineupLimits.MAX_FILE_BYTES) return false;
-        const back = await runAsync(decodeLineupSteps(bytes), this.options());
+        const back = await runAsync(
+          decodeLineupSteps(bytes),
+          this.options(pause),
+        );
         if (
           back.kind !== "loaded" ||
           !owns(back.lineup, server, user) ||
@@ -140,9 +145,12 @@ export class LineupKeeper {
         }
         const text = await runAsync(
           decodeUtf8StrictSteps(bytes),
-          this.options(),
+          this.options(pause),
         );
-        if (text === null || !(await this.diskKnown(server, user, entry))) {
+        if (
+          text === null ||
+          !(await this.diskKnown(server, user, entry, pause))
+        ) {
           return false;
         }
         const disk = entry.disk;
@@ -186,6 +194,7 @@ export class LineupKeeper {
     server: string,
     user: string,
     entry: Entry,
+    pause?: YieldNow,
   ): Promise<LineupStart> {
     const stored = await this.store.load(server, user);
     if (stored.kind === "failed") {
@@ -195,7 +204,7 @@ export class LineupKeeper {
       entry.disk = { kind: "noFile" };
       return { ...NOTHING, writable: true, reason: "new" };
     }
-    const decoded = await this.decodeStored(entry, stored.text);
+    const decoded = await this.decodeStored(entry, stored.text, pause);
     if (decoded.kind === "loaded" && owns(decoded.lineup, server, user)) {
       entry.disk = { kind: "version", value: decoded.fileVersion };
       return {
@@ -223,6 +232,7 @@ export class LineupKeeper {
     server: string,
     user: string,
     entry: Entry,
+    pause?: YieldNow,
   ): Promise<boolean> {
     if (entry.disk.kind !== "unknown") return true;
     const stored = await this.store.load(server, user);
@@ -231,7 +241,7 @@ export class LineupKeeper {
       return true;
     }
     if (stored.kind === "failed") return false;
-    const decoded = await this.decodeStored(entry, stored.text);
+    const decoded = await this.decodeStored(entry, stored.text, pause);
     if (decoded.kind === "loaded" && owns(decoded.lineup, server, user)) {
       entry.disk = { kind: "version", value: decoded.fileVersion };
       return true;
@@ -248,18 +258,20 @@ export class LineupKeeper {
   private async decodeStored(
     entry: Entry,
     text: string,
+    pause?: YieldNow,
   ): Promise<DecodedLineup> {
     if (entry.decoded?.text === text) return entry.decoded.result;
     const result = await runAsync(
       decodeLineupSteps(new TextEncoder().encode(text)),
-      this.options(),
+      this.options(pause),
     );
     entry.decoded = { text, result };
     return result;
   }
 
-  private options(): StepOptions {
-    return stepOptionsOf(this.pacing, LOAD_BUDGET_MS);
+  // The pacing the keeper was given wins; `pause` is the caller's profile (background work), else `yieldNow`.
+  private options(pause?: YieldNow): StepOptions {
+    return stepOptionsOf(this.pacing, LOAD_BUDGET_MS, pause);
   }
 
   // One call at a time per account (Fire's mutex); a call that fails does not stop the next.
