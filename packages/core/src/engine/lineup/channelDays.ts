@@ -79,22 +79,26 @@ import { StarterCatalog } from "./starterCatalog";
 // scheduling of the lineup's channels at a moment (`scheduled`), the pool of each kind of channel (ruled, curated,
 // leftovers, not yet started, household collections off), the claims the leftovers channels make, the rating ceiling a
 // channel is scheduled under (`Ceilings`), the empty reasons (`hiddenReason`) and the day's layout through the
-// scheduler. Not ported, because no fixture day depends on it and the Vega app has no use for it here: the on-disk
-// days file and its key, the days taken over from an earlier build, the repair record of a day (spec 26) and the
-// counts that report airing nowhere.
+// scheduler. Not ported, because no fixture day depends on it and the Vega app has no use for it here: the days taken
+// over from an earlier build, the repair record of a day (spec 26) and the counts that report airing nowhere. The days
+// kept on disk (`PersistedDays`, `DaySnapshotCodec`) are in `persistedDays.ts`; this file gives them the two things they
+// read from a build: `scheduledAt` (which days a lineup has at a moment) and `dayRestorer` (a day made back from its pool).
 
 /** Why a day is empty, as the reference's `HiddenReason` names it (in its precedence). */
-export type HiddenReason =
-  | "CollectionsNotSynced"
-  | "HouseholdCollectionsOff"
-  | "LibraryNotChosen"
-  | "NoMatches"
-  | "NothingMadeForKids"
-  | "ChildrensRatingsOnly"
-  | "AllExcluded"
-  | "AllFilteredOut"
-  | "AllBlockedByCeiling"
-  | "EmptyToday";
+export const HIDDEN_REASONS = [
+  "CollectionsNotSynced",
+  "HouseholdCollectionsOff",
+  "LibraryNotChosen",
+  "NoMatches",
+  "NothingMadeForKids",
+  "ChildrensRatingsOnly",
+  "AllExcluded",
+  "AllFilteredOut",
+  "AllBlockedByCeiling",
+  "EmptyToday",
+] as const;
+
+export type HiddenReason = (typeof HIDDEN_REASONS)[number];
 
 /**
  * A switched-on channel's broadcast day: its `settings`, the epoch `n`, the day's `pool` (the pool of the epoch with the
@@ -174,11 +178,7 @@ export function channelDaysKey(
   atMs: bigint,
   options: ChannelDaysOptions,
 ): string {
-  const scheduled = new LineupDays(options.catalog ?? StarterCatalog).scheduled(
-    lineup,
-    atMs,
-    options.extrasFromMs,
-  );
+  const scheduled = scheduledAt(lineup, atMs, options);
   return JSON.stringify(
     scheduled.map((s) => [
       s.channel.id.value,
@@ -200,16 +200,31 @@ function prepare(
   readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
   options: ChannelDaysOptions,
 ): { build: Build; scheduled: readonly Scheduled[] } {
-  const catalog = options.catalog ?? StarterCatalog;
-  const scheduled = new LineupDays(catalog).scheduled(
+  return {
+    build: new Build(
+      options.catalog ?? StarterCatalog,
+      lineup,
+      readSnapshot,
+      options.libraries ?? null,
+    ),
+    scheduled: scheduledAt(lineup, atMs, options),
+  };
+}
+
+/**
+ * The channels of `lineup` that are scheduled at `atMs`, in number order, each with the day (epoch) that holds it
+ * (`LineupDays.scheduled`): the lineup's days as a list of what each is, before any is built. Cheap: no pool is worked out.
+ */
+export function scheduledAt(
+  lineup: Lineup,
+  atMs: bigint,
+  options: ChannelDaysOptions,
+): readonly Scheduled[] {
+  return new LineupDays(options.catalog ?? StarterCatalog).scheduled(
     lineup,
     atMs,
     options.extrasFromMs,
   );
-  return {
-    build: new Build(catalog, lineup, readSnapshot, options.libraries ?? null),
-    scheduled,
-  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -280,6 +295,24 @@ export interface Scheduled {
   readonly curation: DayCuration | null;
   readonly starting: boolean;
   readonly cut: Cut;
+}
+
+/**
+ * The leftovers channels of `lineup` in the order they claim in: ceilinged first, then by number and ID. Shelved ones
+ * claim nothing.
+ */
+export function claimOrderOf(
+  lineup: Lineup,
+  ceilings: Ceilings,
+): LineupChannel[] {
+  return lineup.channels
+    .filter((c) => c.source.kind === "leftovers" && c.state !== "shelf")
+    .sort((a, b) => {
+      const aNone = ceilings.of(a) === null;
+      const bNone = ceilings.of(b) === null;
+      if (aNone !== bNone) return aNone ? 1 : -1;
+      return lineupChannelOrder(a, b);
+    });
 }
 
 /** A grown-up leftovers number, for the stand-in recipe of a retired leftovers key. */
@@ -755,19 +788,7 @@ class Build {
     this.recipeKeys = new Set(catalog.recipes.map((r) => r.key));
     for (const channel of lineup.channels)
       this.channelsById.set(channel.id.value, channel);
-    this.leftovers = this.claimOrder();
-  }
-
-  // Leftovers channels that claim in turn: ceilinged first, then by number and ID. Shelved ones claim nothing.
-  private claimOrder(): LineupChannel[] {
-    return this.lineup.channels
-      .filter((c) => c.source.kind === "leftovers" && c.state !== "shelf")
-      .sort((a, b) => {
-        const aNone = this.ceilings.of(a) === null;
-        const bNone = this.ceilings.of(b) === null;
-        if (aNone !== bNone) return aNone ? 1 : -1;
-        return lineupChannelOrder(a, b);
-      });
+    this.leftovers = claimOrderOf(lineup, this.ceilings);
   }
 
   // The snapshot of `cut`: read at its cut-off, with the extras taken out for a filtered day.
@@ -1316,27 +1337,92 @@ class Build {
     keeps: TitleKeeps,
     weights: TitleWeights,
   ): ChannelDay {
-    const rank = ratingRank(this.ceilings.of(s.channel));
     const dayPool = dayPoolOf(pool, s.n, keeps);
-    const dayWeights = weightsIn(weights, dayPool);
-    // The pool is already the day's pool (windowed here), so the layout builds it with no keeps.
-    const day = buildDay(s.settings, dayPool, s.n, films, dayWeights);
-    const start = epochStart(s.settings, s.n);
-    return {
-      channel: s.channel,
-      name: displayName(s.channel, this.catalog),
-      settings: s.settings,
-      n: s.n,
-      epochStartMs: start,
-      epochEndMs: start + epochMs(s.settings),
-      pool: dayPool,
+    return madeDay(
+      this.catalog,
+      this.ceilings,
+      s,
+      dayPool,
       films,
-      weights: dayWeights,
       hidden,
-      ceilingRank: rank,
-      day,
-    };
+      weightsIn(weights, dayPool),
+      false,
+    );
   }
+}
+
+// The day of `s` laid out from its day pool (already windowed) and its weights (already narrowed to the pool): the one
+// place a `ChannelDay` is made, for a day built from the snapshot and a day restored from disk alike. `lazy` leaves the
+// layout (`day`) to its first read, as the reference does (`laidOut`): a day restored from disk costs no layout until the
+// channel is on the screen, and `epochStartMs` and `epochEndMs` are the day's start and end without it.
+function madeDay(
+  catalog: StarterCatalogView,
+  ceilings: Ceilings,
+  s: Scheduled,
+  dayPool: readonly ScheduleItem[],
+  films: FilmCollections,
+  hidden: HiddenReason | null,
+  dayWeights: TitleWeights,
+  lazy: boolean,
+): ChannelDay {
+  // The pool is already the day's pool, so the layout builds it with no keeps.
+  const layOut = (): Day =>
+    buildDay(s.settings, dayPool, s.n, films, dayWeights);
+  const start = epochStart(s.settings, s.n);
+  const fields = {
+    channel: s.channel,
+    name: displayName(s.channel, catalog),
+    settings: s.settings,
+    n: s.n,
+    epochStartMs: start,
+    epochEndMs: start + epochMs(s.settings),
+    pool: dayPool,
+    films,
+    weights: dayWeights,
+    hidden,
+    ceilingRank: ratingRank(ceilings.of(s.channel)),
+  };
+  if (!lazy) return { ...fields, day: layOut() };
+  let laid: Day | null = null;
+  return {
+    ...fields,
+    get day(): Day {
+      laid ??= layOut();
+      return laid;
+    },
+  };
+}
+
+/** What a day kept on disk holds: its day pool (windowed), its film-to-collection map, its weights and why it is empty. */
+export interface StoredDay {
+  readonly pool: readonly ScheduleItem[];
+  readonly films: FilmCollections;
+  readonly weights: TitleWeights;
+  readonly hidden: HiddenReason | null;
+}
+
+/**
+ * Makes a day of a scheduled channel back from what its file kept (`LineupDays.restore`): the pool is the day pool as it
+ * was kept, so no window is applied twice. Everything else of the day (the channel, its name, settings, epoch, ceiling
+ * and the layout) comes from the lineup and the catalog, as a build gives it, so a restored day equals the built one.
+ */
+export function dayRestorer(
+  lineup: Lineup,
+  options: ChannelDaysOptions,
+): (s: Scheduled, stored: StoredDay) => ChannelDay {
+  const catalog = options.catalog ?? StarterCatalog;
+  const ceilings = new Ceilings(catalog, lineup.catalogVersion);
+  return (s, stored) =>
+    madeDay(
+      catalog,
+      ceilings,
+      s,
+      stored.pool,
+      stored.films,
+      stored.hidden,
+      stored.weights,
+      true,
+    );
 }
 
 // The pool of the channel `id` in `pools`, by the ID's text.

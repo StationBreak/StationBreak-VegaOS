@@ -110,6 +110,11 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
       "app/src/keystore/keystoreSessionStore.ts: storageKey",
       "app/src/keystore/keystoreSessionStore.ts: storageKey",
       "app/src/libraries/librarySelection.ts: LIBRARY_SELECTION_KEY",
+      // The kept days' keys: the index, and a file of the family (lineup/dayKeeper.ts).
+      "app/src/lineup/dayKeeper.ts: INDEX",
+      "app/src/lineup/dayKeeper.ts: PREFIX + entry",
+      "app/src/lineup/dayKeeper.ts: PREFIX + other",
+      "app/src/lineup/dayKeeper.ts: key",
       // The stored lineup's own keys (#463): the file's, its aside slots and its upgrade copies, each built from `stationbreak.lineup.v1.`.
       "app/src/lineup/lineupFileStore.ts: `${key}.unreadable.${n}`",
       "app/src/lineup/lineupFileStore.ts: `${key}.v${from}-to${to}`",

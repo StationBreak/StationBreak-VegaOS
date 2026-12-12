@@ -82,6 +82,7 @@ export function* encodeSnapshotSteps(
       items: snapshot.items.length,
       series: snapshot.series.size,
       collections: snapshot.collections.size,
+      ...(built.stamp === undefined ? {} : { stamp: built.stamp }),
     }),
   ];
   let n = 0;
@@ -157,12 +158,18 @@ export function* decodeSnapshotSteps(text: string): Steps<SnapshotDecoded> {
 function* decode(text: string): Steps<SnapshotDecoded> {
   const lines = text.split("\n");
   const head = object(JSON.parse(lines[0] ?? bad()));
+  // `stamp` is the one optional field: a file written before the days were kept has none.
+  const fields = Object.keys(head).sort().join();
+  const base =
+    "collections,dropped,fetched,items,libraries,series,server,synced,user,v";
   if (
-    Object.keys(head).sort().join() !==
-    "collections,dropped,fetched,items,libraries,series,server,synced,user,v"
+    fields !== base &&
+    fields !==
+      "collections,dropped,fetched,items,libraries,series,server,stamp,synced,user,v"
   ) {
     bad();
   }
+  const stamp = "stamp" in head ? stampText(head["stamp"]) : undefined;
   if (head["v"] !== SNAPSHOT_VERSION) bad();
   const server = plannerText(head["server"]);
   const user = plannerText(head["user"]);
@@ -307,6 +314,7 @@ function* decode(text: string): Steps<SnapshotDecoded> {
         collectionNames: new CollectionNames(collectionNames),
         fetched,
         dropped,
+        ...(stamp === undefined ? {} : { stamp }),
       },
     },
   };
@@ -355,6 +363,9 @@ function idList(v: unknown, max: number): CanonicalId[] {
   const a = array(v);
   if (a.length > max) bad();
   return a.map(id32);
+}
+function stampText(v: unknown): string {
+  return typeof v === "string" && /^[0-9A-Za-z._-]{1,64}$/.test(v) ? v : bad();
 }
 function plannerText(v: unknown): string {
   return id32(v);

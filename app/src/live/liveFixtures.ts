@@ -55,6 +55,8 @@ export function dayOf(
     },
     name,
     hidden,
+    epochStartMs: day.startMs,
+    epochEndMs: day.endMs,
     day,
   } as unknown as ChannelDay;
 }

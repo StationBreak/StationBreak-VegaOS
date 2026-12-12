@@ -28,6 +28,7 @@ import {
 } from "@stationbreak/core/src/engine/lineup/channelDays";
 import { trace } from "../debugTrace";
 import {
+  runAsync,
   StepsCancelled,
   type StepOptions,
 } from "@stationbreak/core/src/engine/stepping";
@@ -125,6 +126,16 @@ export interface PlanArgs {
   readonly libraries?: readonly string[];
   /** Told the lineup and meta of every replan, so the caller can store it. Not told of the first plan: that is the load's. */
   readonly onReplanned?: (lineup: Lineup, meta: RefreshMeta) => void;
+  /**
+   * Told every set of days this plan builds (the first, and any `daysAt` or `prepareDays` builds after it), with the lineup they
+   * were built from and the moment: the caller keeps them on disk (Fire's `PersistedDays.save` after a cold build). A throw is
+   * ignored.
+   */
+  readonly onDays?: (
+    lineup: Lineup,
+    atMs: bigint,
+    days: readonly ChannelDay[],
+  ) => void;
 }
 
 // The next broadcast-day start after `nowMs` for a first setup: the default day at the device's standard offset, by
@@ -147,7 +158,7 @@ function nowPlayingOf(
   nowMs: bigint,
   names: ReadonlyMap<string, string>,
 ): string | null {
-  if (nowMs < day.day.startMs || nowMs >= day.day.endMs) {
+  if (nowMs < day.epochStartMs || nowMs >= day.epochEndMs) {
     return null;
   }
   const { block } = day.day.whatsOn(nowMs, 0);
@@ -155,6 +166,24 @@ function nowPlayingOf(
   // A name is server text: shown through `displayText`, like every other title.
   const name = names.get(block.content.itemId);
   return name === undefined ? null : displayText(name);
+}
+
+// A row whose title is worked out when it is first read: the day's layout (`day.day`) is what says what is on air, and a day restored
+// from disk lays itself out on first use. The channel list reads a row when the screen draws it.
+function lazyRow(
+  day: ChannelDay,
+  nowMs: bigint,
+  names: ReadonlyMap<string, string>,
+): ChannelRow {
+  let title: string | null | undefined;
+  return {
+    number: channelNumber(day.channel) ?? 0,
+    name: day.name,
+    get nowPlaying() {
+      title ??= nowPlayingOf(day, nowMs, names);
+      return title;
+    },
+  };
 }
 
 /**
@@ -273,7 +302,8 @@ function withChoices(
   return { lineup, boundaryMs, t1, t2: args.clock() };
 }
 
-const daysOptions = { extrasFromMs: null };
+/** What the days are built with here: no extras boundary (this app never sets one). */
+export const daysOptions = { extrasFromMs: null };
 
 // What `planAndBuild` and `planAndBuildAsync` hand back, once the first day is built.
 function assemble(
@@ -284,14 +314,19 @@ function assemble(
   builds: DayBuilds,
   days: readonly ChannelDay[],
   t3: number,
+  lazyRows = false,
 ): Planned {
   const daysAt = builds.daysAt;
   const { lineup, boundaryMs, t1, t2 } = built;
-  const channels = days.map((day) => ({
-    number: channelNumber(day.channel) ?? 0,
-    name: day.name,
-    nowPlaying: nowPlayingOf(day, args.nowMs, names),
-  }));
+  const channels = days.map((day) =>
+    lazyRows
+      ? lazyRow(day, args.nowMs, names)
+      : {
+          number: channelNumber(day.channel) ?? 0,
+          name: day.name,
+          nowPlaying: nowPlayingOf(day, args.nowMs, names),
+        },
+  );
   let following: readonly ChannelDay[] | null = null;
   return {
     lineup,
@@ -347,7 +382,17 @@ class DayBuilds {
   constructor(
     private readonly lineup: Lineup,
     private readonly snapshot: RuleSnapshot,
+    private readonly onDays?: PlanArgs["onDays"],
   ) {}
+
+  /** Tells the plan's `onDays` of a set of days built here. */
+  readonly built = (atMs: bigint, days: readonly ChannelDay[]): void => {
+    try {
+      this.onDays?.(this.lineup, atMs, days);
+    } catch {
+      // The caller's keeping is never part of the build.
+    }
+  };
 
   private readonly reader = (cutoffMs: bigint): RuleSnapshot => ({
     ...this.snapshot,
@@ -371,7 +416,10 @@ class DayBuilds {
     const held = this.held(atMs);
     // Debug builds only: whether the days came from a preparation or were built on the spot.
     trace("days:at", held === null ? "built" : "prepared");
-    return held ?? channelDays(this.lineup, atMs, this.reader, daysOptions);
+    if (held !== null) return held;
+    const days = channelDays(this.lineup, atMs, this.reader, daysOptions);
+    this.built(atMs, days);
+    return days;
   };
 
   readonly prepareDays = async (
@@ -395,6 +443,7 @@ class DayBuilds {
     if (mine < this.stored) return;
     this.stored = mine;
     this.prepared = { atMs, key, days };
+    this.built(atMs, days);
   };
 }
 
@@ -405,7 +454,7 @@ export const LOAD_BUDGET_MS = 40;
 export const BACKGROUND_BUDGET_MS = 16;
 
 // What `pacing` leaves out (or leaves undefined) is the app's: no entry can disable the pause or the clock.
-function stepOptionsOf(
+export function stepOptionsOf(
   pacing: Partial<StepOptions>,
   defaultBudgetMs: number,
 ): StepOptions {
@@ -425,7 +474,7 @@ export function planAndBuild(
   args: PlanArgs,
 ): Planned {
   const built = plannedLineup(snapshot, args);
-  const builds = new DayBuilds(built.lineup, snapshot);
+  const builds = new DayBuilds(built.lineup, snapshot, args.onDays);
   const days = builds.daysAt(args.nowMs);
   return assemble(snapshot, names, args, built, builds, days, args.clock());
 }
@@ -447,7 +496,7 @@ export async function planAndBuildAsync(
 ): Promise<Planned> {
   const stepOptions = stepOptionsOf(pacing, LOAD_BUDGET_MS);
   const built = await plannedLineupAsync(snapshot, args, stepOptions);
-  const builds = new DayBuilds(built.lineup, snapshot);
+  const builds = new DayBuilds(built.lineup, snapshot, args.onDays);
   const days = await channelDaysAsync(
     built.lineup,
     args.nowMs,
@@ -455,5 +504,62 @@ export async function planAndBuildAsync(
     daysOptions,
     stepOptions,
   );
+  builds.built(args.nowMs, days);
   return assemble(snapshot, names, args, built, builds, days, args.clock());
+}
+
+/**
+ * The plan of a launch from the days kept on disk (Fire's `LineupService` loads the stored lineup and `BuiltInScheduleSource` takes
+ * its days from `PersistedDays`): the stored lineup rolled to now (`args.stored`, no planner), and the days `fromDisk` gives for it.
+ * Null when there is no stored lineup or `fromDisk` has no days for it (the caller then plans, as `planAndBuildAsync`). The rows of
+ * the channel list name what is on air when first read, so no day is laid out here; `warmLayouts` does it behind the screen.
+ */
+export async function planFromStoredDays(
+  snapshot: RuleSnapshot,
+  names: ReadonlyMap<string, string>,
+  args: PlanArgs,
+  fromDisk: (lineup: Lineup) => Promise<readonly ChannelDay[] | null>,
+): Promise<Planned | null> {
+  const basis = basisOf(args);
+  if (basis.current === null) return null;
+  const t = args.clock();
+  const days = await fromDisk(basis.current);
+  if (days === null) return null;
+  const built = {
+    lineup: basis.current,
+    boundaryMs: basis.boundaryMs,
+    t1: t,
+    t2: t,
+  };
+  const builds = new DayBuilds(basis.current, snapshot, args.onDays);
+  return assemble(
+    snapshot,
+    names,
+    args,
+    built,
+    builds,
+    days,
+    args.clock(),
+    true,
+  );
+}
+
+/**
+ * Lays out the days one channel at a time with a pause between (`pacing`, as the background preparation: `BACKGROUND_BUDGET_MS`), so
+ * the first time the guide or a flip reads a restored day it is already laid out. Stops with `StepsCancelled` when `pacing.isLive`
+ * turns false.
+ */
+export function warmLayouts(
+  days: readonly ChannelDay[],
+  pacing: Partial<StepOptions> = {},
+): Promise<void> {
+  return runAsync(
+    (function* () {
+      for (const day of days) {
+        void day.day;
+        yield "layout-warm";
+      }
+    })(),
+    stepOptionsOf(pacing, BACKGROUND_BUDGET_MS),
+  );
 }

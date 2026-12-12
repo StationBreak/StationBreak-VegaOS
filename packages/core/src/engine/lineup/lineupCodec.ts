@@ -322,6 +322,11 @@ function storedCanHoldAddedMark(source: ChannelSource): boolean {
   );
 }
 
+/** A channel's `source` as the file writes it, compact: what the days' key hashes (`dayInputs.ts`). */
+export function channelSourceText(source: ChannelSource): string {
+  return compact(sourceJson(source));
+}
+
 function sourceJson(source: ChannelSource): JsonValue {
   switch (source.kind) {
     case "starter": {

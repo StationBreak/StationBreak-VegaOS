@@ -1,4 +1,5 @@
 /* eslint-disable no-bitwise -- a checksum, a seeded generator and a PNG are bitwise by definition. */
+import { crc32 } from "@stationbreak/core/src/primitives/crc32";
 import { base64FromBytes } from "../keystore/blobCodec";
 
 // The static for the channel change, made on the spot: a few small noise tiles as PNG data URIs, no asset (the Fire app's `StanNoise`: 6 tiles
@@ -36,21 +37,6 @@ export function tilePixels(index: number): Uint8Array {
     out[p * 3 + 2] = Math.round(v * BLUE);
   }
   return out;
-}
-
-let crcTable: Uint32Array | null = null;
-function crc32(bytes: Uint8Array): number {
-  if (crcTable === null) {
-    crcTable = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      crcTable[n] = c >>> 0;
-    }
-  }
-  let c = 0xffffffff;
-  for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
 }
 
 function adler32(bytes: Uint8Array): number {
