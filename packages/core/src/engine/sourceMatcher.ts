@@ -249,6 +249,7 @@ export class SourceMatcher {
     }
     const inherited = isEpisode ? series : null;
     if (
+      !this.genres.isEmpty &&
       this.markNames(
         this.genres,
         ruleItemFoldedGenres(entry),
@@ -260,6 +261,7 @@ export class SourceMatcher {
       any = true;
     }
     if (
+      !this.tags.isEmpty &&
       this.markNames(
         this.tags,
         ruleItemFoldedTags(entry),
@@ -308,6 +310,9 @@ export class SourceMatcher {
     inherited: RuleSeries | null,
     hits: Int32Array | null,
   ): boolean {
+    const blankKeys = this.emptyStudioKeySources;
+    // No studio entry at all: nothing to read from the item, and the folds are not worked out for it.
+    if (this.studios.isEmpty && blankKeys === null) return false;
     const own = this.studioFold2
       ? ruleItemFoldedStudios2(entry)
       : ruleItemFoldedStudios(entry);
@@ -318,7 +323,6 @@ export class SourceMatcher {
           ? ruleSeriesFoldedStudios2(inherited)
           : ruleSeriesFoldedStudios(inherited);
     const named = this.markNames(this.studios, own, ofSeries, hits);
-    const blankKeys = this.emptyStudioKeySources;
     if ((named && hits === null) || blankKeys === null) return named;
     const emptyKey =
       ruleItemHasEmptyStudioKey2(entry) ||

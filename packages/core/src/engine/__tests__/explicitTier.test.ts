@@ -444,4 +444,17 @@ describe("ExplicitTier", () => {
       tierOf(episode(idOf(3), showId, { genres: ["Kids"] }), kidsShow),
     ).toBe("kids");
   });
+
+  // The tier is kept per entry (#464); it must still follow the series it is read against.
+  it("is worked out again for the same entry against another series, and repeats when asked twice", () => {
+    const ep = episode(idOf(4), showId, { rating: "TV-Y", genres: ["Kids"] });
+    const plain = series(showId, { rating: "TV-Y" });
+    const hentai = series(showId, { rating: "TV-Y", genres: ["Hentai"] });
+    expect(tierOf(ep, plain)).toBe("kids");
+    expect(tierOf(ep, plain)).toBe("kids");
+    expect(tierOf(ep, hentai)).toBe("explicit");
+    expect(tierOf(ep, plain)).toBe("kids");
+    expect(tierOf(ep, null)).toBe("adult");
+    expect(tierOf(ep, plain)).toBe("kids");
+  });
 });

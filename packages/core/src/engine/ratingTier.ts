@@ -175,6 +175,25 @@ export function admits(entry: RuleItem, series: RuleSeries | null): boolean {
   return ratingTierOf(entry, series) === "kids";
 }
 
+// Vega-only performance helper (#464; the Kotlin recomputes). The tier is a pure function of the entry and its series, which
+// are immutable, yet every channel's pass, the planner and the day builders ask it again for every item, and on a slow device a
+// pass over a whole library spent seconds in these checks. So the tier is kept per entry (as `ruleItemFoldedTags` keeps the
+// folded tags), tagged with the series it was worked out for: the same entry read against another series (or none) is worked out
+// again, so the result never differs from the uncached one. The names of a series are checked once per series, not once per
+// episode (the flags below).
+const tiers = new WeakMap<
+  RuleItem,
+  { readonly series: RuleSeries | null; readonly tier: RatingTier }
+>();
+const itemFlags = new WeakMap<RuleItem, number>();
+const seriesFlags = new WeakMap<RuleSeries, number>();
+
+// The name checks of a title, one bit each (an entry's flags are those of the entry or'd with those of its known series).
+const EXPLICIT_TIER = 1;
+const EXPLICIT = 2;
+const GORY = 4;
+const FAMILY_VETO = 8;
+
 /**
  * The tier of `entry`, with `series` its series from the snapshot (null when it has none or the snapshot lacks it). The
  * rating is `decisiveLevel`; tags and genres are the entry's and its known series'.
@@ -183,10 +202,19 @@ export function ratingTierOf(
   entry: RuleItem,
   series: RuleSeries | null,
 ): RatingTier {
-  if (explicitTier(entry, series)) return "explicit";
+  const held = tiers.get(entry);
+  if (held !== undefined && held.series === series) return held.tier;
+  const tier = tierOf(entry, series);
+  tiers.set(entry, { series, tier });
+  return tier;
+}
+
+function tierOf(entry: RuleItem, series: RuleSeries | null): RatingTier {
+  const flags = flagsOf(entry, series);
+  if ((flags & EXPLICIT_TIER) !== 0) return "explicit";
   const level = decisiveLevel(entry, series);
-  if (level === null || explicit(entry, series)) return "adult";
-  if (level <= FAMILY_LEVEL && !gory(entry, series)) {
+  if (level === null || (flags & EXPLICIT) !== 0) return "adult";
+  if (level <= FAMILY_LEVEL && (flags & GORY) === 0) {
     if (
       level <= KID_LEVEL &&
       isMadeForKids(entry, series) &&
@@ -194,53 +222,50 @@ export function ratingTierOf(
     ) {
       return "kids";
     }
-    return familyVeto(entry, series) ? "teen" : "family";
+    return (flags & FAMILY_VETO) !== 0 ? "teen" : "family";
   }
   return level <= TEEN_LEVEL ? "teen" : "adult";
 }
 
 // Fail up: the entry's own rating counts as well as its series', whichever decides the level.
-function explicitTier(entry: RuleItem, series: RuleSeries | null): boolean {
-  return (
-    isExplicit(entry.officialRating) ||
-    anyIn(explicitTierTags, ruleItemFoldedTags(entry)) ||
-    anyIn(explicitTierGenres, ruleItemFoldedGenres(entry)) ||
-    (series !== null &&
-      (isExplicit(series.officialRating) ||
-        anyIn(explicitTierTags, ruleSeriesFoldedTags(series)) ||
-        anyIn(explicitTierGenres, ruleSeriesFoldedGenres(series))))
-  );
+function flagsOf(entry: RuleItem, series: RuleSeries | null): number {
+  let flags = itemFlags.get(entry);
+  if (flags === undefined) {
+    flags =
+      (isExplicit(entry.officialRating) ? EXPLICIT_TIER : 0) |
+      namesFlags(ruleItemFoldedTags(entry), ruleItemFoldedGenres(entry));
+    itemFlags.set(entry, flags);
+  }
+  if (series === null) return flags;
+  let ofSeries = seriesFlags.get(series);
+  if (ofSeries === undefined) {
+    ofSeries =
+      (isExplicit(series.officialRating) ? EXPLICIT_TIER : 0) |
+      namesFlags(ruleSeriesFoldedTags(series), ruleSeriesFoldedGenres(series));
+    seriesFlags.set(series, ofSeries);
+  }
+  return flags | ofSeries;
 }
 
-function explicit(entry: RuleItem, series: RuleSeries | null): boolean {
-  return (
-    anyIn(explicitTags, ruleItemFoldedTags(entry)) ||
-    anyIn(adultGenres, ruleItemFoldedGenres(entry)) ||
-    (series !== null &&
-      (anyIn(explicitTags, ruleSeriesFoldedTags(series)) ||
-        anyIn(adultGenres, ruleSeriesFoldedGenres(series))))
-  );
-}
-
-function gory(entry: RuleItem, series: RuleSeries | null): boolean {
-  return (
-    anyIn(goreTags, ruleItemFoldedTags(entry)) ||
-    (series !== null && anyIn(goreTags, ruleSeriesFoldedTags(series)))
-  );
-}
-
-function familyVeto(entry: RuleItem, series: RuleSeries | null): boolean {
-  return (
-    anyIn(familyVetoTags, ruleItemFoldedTags(entry)) ||
-    anyIn(familyVetoGenres, ruleItemFoldedGenres(entry)) ||
-    (series !== null &&
-      (anyIn(familyVetoTags, ruleSeriesFoldedTags(series)) ||
-        anyIn(familyVetoGenres, ruleSeriesFoldedGenres(series))))
-  );
-}
-
-// Genre and tag names are tidied before the match (`kid-hold-9`, #1088): a no-break space or an en dash does not hide one.
-function anyIn(set: ReadonlySet<string>, folded: readonly string[]): boolean {
-  for (const value of folded) if (set.has(tidy(value))) return true;
-  return false;
+// The flags of one title's own tags and genres. Genre and tag names are tidied before the match (`kid-hold-9`, #1088): a
+// no-break space or an en dash does not hide one.
+function namesFlags(
+  tags: readonly string[],
+  genres: readonly string[],
+): number {
+  let flags = 0;
+  for (const value of tags) {
+    const name = tidy(value);
+    if (explicitTierTags.has(name)) flags |= EXPLICIT_TIER;
+    if (explicitTags.has(name)) flags |= EXPLICIT;
+    if (goreTags.has(name)) flags |= GORY;
+    if (familyVetoTags.has(name)) flags |= FAMILY_VETO;
+  }
+  for (const value of genres) {
+    const name = tidy(value);
+    if (explicitTierGenres.has(name)) flags |= EXPLICIT_TIER;
+    if (adultGenres.has(name)) flags |= EXPLICIT;
+    if (familyVetoGenres.has(name)) flags |= FAMILY_VETO;
+  }
+  return flags;
 }
