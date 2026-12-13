@@ -140,11 +140,10 @@ export const SHAKA_CONFIG = {
     hls: {
       useSafariBehaviorForLive: false,
       disableClosedCaptionsDetection: true,
-      // Off, deliberately (#164 B3). Amazon recommends sequence mode for MPEG-2 TS segments in HLS (Vega media player
-      // requirements, "Enforce Sequence Mode"); this app asks the server for fragmented MP4 segments, and only that
-      // (`SegmentContainer=mp4`: the one call site, serverPlayback.ts, and its test), and fMP4 carries its own timestamps.
-      // Fragmented MP4 is also the container the player spike measured playing, with this setting. If the app ever asks
-      // for MPEG-TS (`HlsOptions.fragmentedMp4` false, the reference's default), turn this on with it.
+      // On. The server's HLS remux keeps the source's own timestamps (`-copyts`), so a copied video's fMP4 segments do not each
+      // fill their 6 s slot, and without this the player's buffer had 0.4 to 5 s holes and skipped every few seconds on a
+      // stick (IP Man and Abominable, direct stream). With it on, the same streams played in one contiguous buffer. Amazon
+      // recommends it for HLS (Vega media player requirements, "Enforce Sequence Mode").
       sequenceMode: true,
       ignoreManifestProgramDateTime: true,
     },
