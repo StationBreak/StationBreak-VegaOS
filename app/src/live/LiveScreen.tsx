@@ -6,7 +6,12 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import {
+  BackHandler,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { Text } from "../layout/Text";
 import { guideFigures } from "../layout/typography";
 import { errorClass, trace, traceFields } from "../debugTrace";
@@ -53,6 +58,8 @@ import {
 } from "./digitEntry";
 import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { pictureRect } from "../layout/pictureRect";
+import { useGuideColors } from "../layout/GuideThemeContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SettingsSheet } from "./SettingsSheet";
@@ -267,6 +274,8 @@ const realTimers = {
 export function LiveScreen(props: LiveScreenProps) {
   // The channel banner keeps to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const groundColor = useGuideColors().page;
   const { style: changeStyle } = useChannelChange();
   // The static's tiles could not be decoded on this device: the stand-by card stands in for the rest of the run.
   const [noiseFailed, setNoiseFailed] = useState(false);
@@ -2259,9 +2268,23 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 
   return (
-    <View style={styles.screen}>
+    <View
+      style={[
+        styles.screen,
+        // While the guide is up its ground is the palette's page, with the picture small in the top-right, as on Fire.
+        guideOpen && { backgroundColor: groundColor },
+      ]}
+    >
       <KeplerVideoSurfaceView
-        style={styles.video}
+        style={
+          guideOpen
+            ? [
+                styles.video,
+                styles.videoInGuide,
+                pictureRect(screenWidth, insets),
+              ]
+            : styles.video
+        }
         onSurfaceViewCreated={(handle: string) =>
           controller.current?.attachSurface(handle)
         }
@@ -2441,6 +2464,8 @@ const styles = StyleSheet.create({
   // The ground behind the picture: black, in every appearance.
   screen: { flex: 1, backgroundColor: "#000000" },
   video: { ...StyleSheet.absoluteFillObject },
+  // The picture in the guide's hole: `pictureRect` gives the place; the fill is undone.
+  videoInGuide: { right: undefined, bottom: undefined },
   // As Amazon's captions guide lays it out: the whole screen, transparent, text centred along the bottom.
   captions: {
     ...StyleSheet.absoluteFillObject,
