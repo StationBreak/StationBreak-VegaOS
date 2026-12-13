@@ -78,7 +78,7 @@ import { monotonicMs } from "../input/quietGate";
 // reuse). History: a copied stream once decoded garbled on the stick with MEDIA_ERR_DECODE (code 3) half a second after the
 // first segment, before the manifest declared the audio services (#96), so every tune was a forced transcode until the tune
 // latency audit (the transcode's start is most of a tune's time). `true` is the one-line revert.
-const FORCE_TRANSCODE = false; // The one switch: true makes every tune a transcode; false turns the route ladder on (L2).
+const FORCE_TRANSCODE = true; // The one switch: true makes every tune a transcode; false turns the route ladder on (L2).
 
 // A video the server says is interlaced is re-encoded even when it offers the copy: an interlaced copy is the suspected cause of the odd
 // channels' failed copies on the stick (stick runs 14 and 15; the server's copy decision does not know the stick). Goes past the Fire,
