@@ -70,3 +70,17 @@ Ponytail (`ponytail@ponytail` from `DietrichGebert/ponytail`) is enabled in `.cl
 - Mechanical edits (renames, string or format sweeps, boilerplate) go to aider/qwen when it is available.
 - One issue per session, in its own git worktree (`git worktree add ../<repo>-<issue> -b issue-<n>`). Start a fresh session for the next issue instead of continuing a long one.
 - Standing rules: merge on green CI, and always work in your own worktree. They live here, so prompts don't need to repeat them.
+
+## Amazon Devices Builder Tools (Vega docs and skills)
+
+The `amazon-devices-buildertools-mcp` server (pinned in `.mcp.json`) serves Amazon's Vega docs and workflows.
+The `amazon-devices-*` skills in `.claude/skills` and `.adbt-skills.json` come from it. Refresh them with
+`npx -y @amazon-devices/amazon-devices-buildertools-mcp@<version> init-context --agent claude-code-cli --update`.
+
+- When its tools (`list_documents`, `read_document`) are available, call
+  `read_document(document_uri: "amazon_devices_get_started_full.md")` before Vega work and follow its Session Setup.
+  Platform is `vega_os`; the project identifier is in `.adbt-config.json`.
+- When they are not (a cloud session, or the server failed to start), carry on: use the skills here and Amazon's
+  published Vega API pages. Do not stop. The exception is a request to port or migrate a TV app with the
+  `amazon-devices-vega-app-migration` skill: that workflow needs the server's documents, so say it is unavailable and stop.
+- Use the server to read documentation only.

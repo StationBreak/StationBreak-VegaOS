@@ -22,5 +22,8 @@
         ]
       }
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "amazon-devices-buildertools-mcp"
+  ]
 }

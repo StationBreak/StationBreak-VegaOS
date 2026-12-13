@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "skills": [
+    "amazon-devices-android-sdk-uplevel",
+    "amazon-devices-fos-native-accessibility",
+    "amazon-devices-scalable-ui-audit",
+    "amazon-devices-vega-app-manifest",
+    "amazon-devices-vega-app-migration",
+    "amazon-devices-vega-app-performance",
+    "amazon-devices-vega-audio-description",
+    "amazon-devices-vega-best-practices",
+    "amazon-devices-vega-build-and-run",
+    "amazon-devices-vega-caption-settings",
+    "amazon-devices-vega-developer-mode-init",
+    "amazon-devices-vega-focus-management",
+    "amazon-devices-vega-matter-casting",
+    "amazon-devices-vega-media-diagnosis",
+    "amazon-devices-vega-media-player",
+    "amazon-devices-vega-navigation",
+    "amazon-devices-vega-rn-upgrade",
+    "amazon-devices-vega-sdk2-api-migration",
+    "amazon-devices-vega-setup-sdk",
+    "amazon-devices-vega-ui-components",
+    "amazon-devices-vega-webview-audio-description",
+    "amazon-devices-vega-webview-caption-settings"
+  ]
+}
