@@ -205,7 +205,7 @@ export class HlsUrls implements StreamUrls {
       options.fragmentedMp4 === true ? "False" : "True",
     );
     url.param("AllowVideoStreamCopy", !forceTranscode);
-    url.param("AllowAudioStreamCopy", true);
+    url.param("AllowAudioStreamCopy", options.fragmentedMp4 !== true);
     if (audio !== null) url.param("AudioStreamIndex", audio);
     if (burnIn !== null) {
       url.param("SubtitleStreamIndex", burnIn);
