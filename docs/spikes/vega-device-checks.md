@@ -281,14 +281,12 @@ sign-in only, no credential through any agent**. One session, in this order:
 8. Record the times of `available()` (the first call of every launch: it decides which backend is used), one save and one
    load (they run at sign-in and at launch). They bear on `NATIVE_TIMEOUT_MS` and the restore deadline.
 
-## Open: sequence mode with fragmented MP4 (#164 B3)
+## Closed: sequence mode with fragmented MP4 (#164 B3)
 
-Amazon recommends Shaka's HLS sequence mode (`manifest.hls.sequenceMode`) for MPEG-2 TS segments. The app asks the server
-for fragmented MP4 only (`SegmentContainer=mp4`, `serverPlayback.ts`, pinned by `serverPlayback.test.ts`), so
-`SHAKA_CONFIG` keeps it off (`shakaEngine.ts`). That is the configuration the player spike measured playing on the virtual
-device; it has not been measured on a Fire TV stick. To check on a stick: play a few channels, flip quickly, and watch for
-audio and video drifting apart, a stalled start, or a picture that never starts. If any shows, try sequence mode on
-(change `SHAKA_CONFIG` and `shakaEngine.test.ts`) and compare. Nothing here asks for MPEG-TS.
+`SHAKA_CONFIG` now turns Shaka's HLS sequence mode on (`manifest.hls.sequenceMode`, `shakaEngine.ts`), as Amazon
+recommends. It had been off because the player spike on the virtual device played fMP4 without it. On the Vega stick, with
+it off, a copied video left holes in the buffer and the picture skipped every few seconds; with it on the buffer stayed one
+range. Still to check on a stick: flip quickly, seek, and live-back with it on.
 
 ## Device-check script for the final design (#46, #262): synthetic server only
 

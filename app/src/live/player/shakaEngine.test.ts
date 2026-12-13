@@ -232,7 +232,7 @@ const EXPECTED_CONFIG = {
     hls: {
       useSafariBehaviorForLive: false,
       disableClosedCaptionsDetection: true,
-      sequenceMode: false,
+      sequenceMode: true,
       ignoreManifestProgramDateTime: true,
     },
   },
