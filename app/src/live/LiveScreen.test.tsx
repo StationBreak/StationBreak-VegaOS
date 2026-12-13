@@ -4,7 +4,9 @@ import React from "react";
 import {
   AppState,
   BackHandler,
+  Dimensions,
   Image,
+  StyleSheet,
   Text,
   type AppStateStatus,
 } from "react-native";
@@ -27,6 +29,8 @@ import {
   withFit,
   withTheme,
 } from "../layout/testing";
+import { pictureRect } from "../layout/pictureRect";
+import { safeInsets } from "../layout/screenFit";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
 import { channelId } from "@stationbreak/core/src/model/channelId";
@@ -89,11 +93,16 @@ jest.mock("../debugTrace", () => ({
   traceFields: jest.fn(),
   errorClass: () => "error",
 }));
+// The props the video surface was last drawn with (the picture's place is asserted on its style).
+let mockVideoProps: { style: unknown } | undefined;
 jest.mock(
   "@amazon-devices/react-native-w3cmedia",
   () => ({
     KeplerMediaControlHandler: class {},
-    KeplerVideoSurfaceView: () => null,
+    KeplerVideoSurfaceView: (props: unknown) => {
+      mockVideoProps = props as { style: unknown };
+      return null;
+    },
     KeplerCaptionsView: () => null,
   }),
   { virtual: true },
@@ -890,6 +899,30 @@ describe("LiveScreen", () => {
           "custom:k41",
           "custom:k70",
         ]);
+      });
+
+      it("the picture moves to the guide's top-right hole while the guide is up", async () => {
+        await open(teen, {
+          ...KRUN,
+          daysAt: () => [...KDAYS],
+        } as unknown as LineupResult);
+        const flat = () =>
+          StyleSheet.flatten(mockVideoProps?.style as object) as Record<
+            string,
+            unknown
+          >;
+        expect(flat()).toMatchObject({ left: 0, top: 0, right: 0, bottom: 0 });
+        openGuideNow();
+        const hole = pictureRect(
+          Dimensions.get("window").width,
+          safeInsets(
+            Dimensions.get("window").width,
+            Dimensions.get("window").height,
+            "safe",
+          ),
+        );
+        expect(flat()).toMatchObject(hole);
+        expect(flat().right).toBeUndefined();
       });
 
       it("with no lock the guide lists every channel, and the Channels and Sign out menu items work", async () => {
