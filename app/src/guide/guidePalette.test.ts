@@ -13,7 +13,8 @@ describe("the guide's palette", () => {
       cellSlate: "rgba(38, 35, 32, 0.5)",
       focus: "#E8642C",
       focusText: "#1C1B19",
-      ring: "#F3EEE3",
+      // Fire: ring = focusFill (GuideColors), so the focus shows no outline of another colour.
+      ring: "#E8642C",
       noRing: "transparent",
       text: "#F3EEE3",
       dim: "#B3AB9D",
@@ -31,7 +32,7 @@ describe("the guide's palette", () => {
       cellSlate: "rgba(230, 223, 208, 0.5)",
       focus: "#AE400C",
       focusText: "#F3EEE3",
-      ring: "#1C1B19",
+      ring: "#AE400C",
       noRing: "transparent",
       text: "#1C1B19",
       dim: "#5E5850",
@@ -137,17 +138,10 @@ describe("the guide's palette", () => {
       }
     });
 
-    it("the ring round the focus is Vega's own addition (Fire's focus is the fill alone): it holds 3:1 against the page, and about 2.9:1 (Dark) and 2.5:1 (Light) against the fill it borders", () => {
+    it("the ring round the focus is the focus fill itself, as on Fire, and the fill holds 3:1 against the page", () => {
       for (const theme of ["dark", "light"] as const) {
         const palette = paletteFor(GUIDE_COLORS[theme]);
-        // Against what it stands out from on the outside: the page.
-        expect(
-          ratio(rgbOf(palette.ring), rgbOf(GUIDE_COLORS[theme].page)),
-        ).toBeGreaterThanOrEqual(3);
-        // Against the fill inside it: the ratios are stated, not hidden (the fill itself holds against the page).
-        const inside = ratio(rgbOf(palette.ring), rgbOf(palette.focus));
-        expect(inside).toBeGreaterThan(2.4);
-        expect(inside).toBeLessThan(3);
+        expect(palette.ring).toBe(palette.focus);
         expect(
           ratio(rgbOf(palette.focus), rgbOf(GUIDE_COLORS[theme].page)),
         ).toBeGreaterThanOrEqual(3);
