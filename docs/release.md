@@ -18,7 +18,7 @@ release, you publish it and upload to Amazon by hand.
 
 4. The `Release` workflow builds on a GitHub runner with Amazon's Vega SDK installer (SDK 2.0.13986), validates every
    `.vpkg` with `vpt`, and makes a draft release (a pre-release for `-alpha`, `-beta` and `-rc` tags) with the packages,
-   `SHA256SUMS`, build-provenance attestations and notes from the commits since the previous tag.
+   `SHA256SUMS` and notes from the commits since the previous tag.
 5. Edit the notes, publish the draft, then upload `stationbreak-vega-armv7-v<version>.vpkg` (the Fire TV Stick) to
    Amazon Live App Testing for `tv.stationbreak.app`. The other architectures are attached for completeness.
 
@@ -36,7 +36,6 @@ Build 1 (0.1.0, `d5435c0`) was built by hand before this workflow and has no tag
 
 ## If a run fails
 
-Nothing is published before the draft release (a failure in that last step can leave a build attestation behind,
-which is harmless). Fix the cause on `main`, delete the tag
+Nothing is published before the draft release. Fix the cause on `main`, delete the tag
 (`git push origin :refs/tags/<tag>` and `git tag -d <tag>`), and tag again. A tag that never reached Amazon can be
 reused.

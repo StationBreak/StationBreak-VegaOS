@@ -199,7 +199,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # No checkout, no repository code. The only job with write permissions: it checks what `build` made, attests it and
+  # No checkout, no repository code. The only job with write permissions: it checks what `build` made and
   # drafts the release.
   publish:
     needs: build
@@ -207,8 +207,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-      id-token: write
-      attestations: write
     env:
       VERSION: ${{ needs.build.outputs.version }}
       BUILD_NUMBER: ${{ needs.build.outputs.build-number }}
@@ -270,11 +268,8 @@ jobs:
             exit 1
           fi
 
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/out/*.vpkg
-
+      # No build-provenance attestation: GitHub offers it to private repositories only on a paid plan (it failed the
+      # v0.1.0-beta.2 run). SHA256SUMS in the release is the check.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -289,8 +284,6 @@ jobs:
             echo '```'
             cat SHA256SUMS
             echo '```'
-            echo
-            echo "Each package has a build-provenance attestation: \`gh attestation verify <vpkg> --repo $GITHUB_REPOSITORY\`."
             echo
             echo "## What's changed"
             echo
