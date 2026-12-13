@@ -1,7 +1,7 @@
 # StationBreak for Vega OS
 
 A port of [StationBreak](https://github.com/StationBreak/stationbreaktv) (live TV channels from a Jellyfin library)
-to Vega OS. Private while in development.
+to Vega OS, in development. The Fire TV app is the reference; `docs/parity.md` tracks how close each screen is.
 
 Licence: see `LICENSE` and `NOTICE`.
 
