@@ -198,7 +198,12 @@ export class HlsUrls implements StreamUrls {
       "SegmentContainer",
       options.fragmentedMp4 === true ? Codecs.MP4 : Codecs.TS,
     );
-    url.param("BreakOnNonKeyFrames", "True");
+    // A copy cut at a non-keyframe leaves holes in the media source's buffer (the player decodes only from a keyframe), so fMP4
+    // segments are cut on keyframes; MPEG-TS stays as the reference sends it.
+    url.param(
+      "BreakOnNonKeyFrames",
+      options.fragmentedMp4 === true ? "False" : "True",
+    );
     url.param("AllowVideoStreamCopy", !forceTranscode);
     url.param("AllowAudioStreamCopy", true);
     if (audio !== null) url.param("AudioStreamIndex", audio);

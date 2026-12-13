@@ -199,15 +199,18 @@ describe("hls", () => {
     ).toBe(plain);
   });
 
-  test("fragmentedMp4 changes only the segment container, and carries no credential", () => {
+  test("fragmentedMp4 changes only the segment container and cutting on keyframes, and carries no credential", () => {
     const base = parts(urls().hls(source(2), null, null, caps(), false)).query;
     const text = urls().hls(source(2), null, null, caps(), false, {
       fragmentedMp4: true,
     });
     const fmp4 = parts(text).query;
     expect(asMap(fmp4).get("SegmentContainer")).toBe("mp4");
-    expect(fmp4.filter(([k]) => k !== "SegmentContainer")).toEqual(
-      base.filter(([k]) => k !== "SegmentContainer"),
+    expect(asMap(fmp4).get("BreakOnNonKeyFrames")).toBe("False");
+    const changed = (k: string) =>
+      k !== "SegmentContainer" && k !== "BreakOnNonKeyFrames";
+    expect(fmp4.filter(([k]) => changed(k))).toEqual(
+      base.filter(([k]) => changed(k)),
     );
     expect(text).not.toMatch(/api_key|token|Authorization/i);
   });
