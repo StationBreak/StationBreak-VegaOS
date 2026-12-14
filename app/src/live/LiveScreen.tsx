@@ -2436,8 +2436,11 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 }
 
-/** The pause between dropping one tune's player and making the next one's (#124). */
-const RELEASE_SETTLE_MS = 500;
+/**
+ * The pause between dropping one tune's player and making the next one's (#124). 0 froze the stick in 2 of 2 runs; 150 was clean
+ * over a 42-flip soak (500 held the picture back 330 ms longer for no gain).
+ */
+const RELEASE_SETTLE_MS = 150;
 // The kill switch of the fallback's player reuse: false is a full release and a new player for the fallback, as every tune has
 // (#124 froze the platform from switching the source on one player, which only the stick can show for this).
 const REUSE_PLAYER_FOR_FALLBACK = true;
