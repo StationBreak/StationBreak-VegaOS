@@ -1,6 +1,7 @@
 import React from "react";
 import * as ReactNative from "react-native";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
+import { GUIDE_COLORS } from "../layout/guideTheme";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
@@ -312,14 +313,70 @@ describe("the grid cell and the channel box say the same words as the panel (the
   });
 });
 
+describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide)", () => {
+  const flat = (tree: ReactTestRenderer) =>
+    tree.root
+      .findAll((n) => (n.type as unknown) === "View")
+      .map((n) => StyleSheet.flatten(n.props.style) ?? {});
+
+  it("is not drawn until the menu opens, then dims the guide at 55% and sits on the theme's sheet colour", () => {
+    const { tree } = mount();
+    expect(
+      flat(tree).some((st) => st.backgroundColor === "rgba(0, 0, 0, 0.55)"),
+    ).toBe(false);
+    key("menu");
+    const c = GUIDE_COLORS.dark;
+    expect(
+      flat(tree).some((st) => st.backgroundColor === "rgba(0, 0, 0, 0.55)"),
+    ).toBe(true);
+    expect(
+      flat(tree).some(
+        (st) => st.backgroundColor === c.sheet && st.position === "absolute",
+      ),
+    ).toBe(true);
+  });
+
+  it("draws the focused entry on the focus fill with its own text colour, and Down moves it one entry, Up back", () => {
+    const { tree } = mount();
+    key("menu");
+    const c = GUIDE_COLORS.dark;
+    const texts = () =>
+      tree.root
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => ({
+          text: n.children.join(""),
+          style: StyleSheet.flatten(n.props.style) ?? {},
+        }));
+    const entry = (name: string) => texts().find((t) => t.text === name);
+    expect(entry("Channels")?.style).toMatchObject({
+      backgroundColor: c.focusFill,
+      color: c.focusText,
+    });
+    expect(entry("Settings")?.style).toMatchObject({
+      backgroundColor: "transparent",
+      color: c.textPrimary,
+    });
+    key("down");
+    expect(entry("Settings")?.style).toMatchObject({
+      backgroundColor: c.focusFill,
+    });
+    key("up");
+    expect(entry("Channels")?.style).toMatchObject({
+      backgroundColor: c.focusFill,
+    });
+  });
+});
+
 describe("the menu row's items", () => {
   it("say Channels, Settings and Exit (the Fire's menu; Sign out is in the Settings sheet), and with the switch off Channels, Sign out and Exit", () => {
     const on = mount();
+    key("menu");
     const row = lines(on.tree).join("|");
     expect(row).toContain("Channels");
     expect(row).toContain("Settings");
     expect(row).not.toContain("Sign out");
     const off = mount({ settingsMenu: false });
+    key("menu");
     const rowOff = lines(off.tree).join("|");
     expect(rowOff).toContain("Sign out");
     expect(rowOff).not.toContain("Settings");

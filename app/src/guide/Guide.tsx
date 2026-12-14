@@ -565,74 +565,15 @@ export function Guide(props: GuideProps) {
 
   return (
     <View style={styles.fill} accessible={false} onLayout={onRootLayout}>
-      <View
-        style={[
-          styles.menuRow,
-          {
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-            paddingTop: vertical.menuTop,
-            gap: s(24),
-          },
-        ]}
-      >
-        {menuItems.map((item, index) => {
-          const focused = state.menu === index;
-          return (
-            <View
-              key={item}
-              style={[
-                styles.menuItem,
-                {
-                  paddingHorizontal: s(28),
-                  paddingVertical: s(10),
-                  borderRadius: s(10),
-                  backgroundColor: focused ? palette.focus : palette.cell,
-                  // A ring, not only a colour change, marks the focus (Vega accessibility guidance). It is always
-                  // drawn, transparent when unfocused, so moving the focus never shifts the menu.
-                  borderWidth: s(4),
-                  borderColor: focused ? palette.ring : palette.noRing,
-                },
-              ]}
-            >
-              {focused && lockedMenu?.includes(item) === true && (
-                // Over the gap under the menu row, so the row's height and the stack's fit do not change.
-                <Text
-                  style={{
-                    position: "absolute",
-                    top: "100%",
-                    left: 0,
-                    width: s(520),
-                    zIndex: 1,
-                    fontSize: s(22),
-                    color: palette.text,
-                  }}
-                >
-                  {LOCKED_NOTE}
-                </Text>
-              )}
-              <Text
-                style={[
-                  styles.menuText,
-                  {
-                    fontSize: s(32),
-                    color: focused ? palette.focusText : palette.text,
-                  },
-                ]}
-              >
-                {MENU_LABELS[item]}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
+      {/* The menu is a sheet on the left edge, over the guide dimmed (Fire: GuideMenu.kt, `LeftSheet`): its entries one under another, Up and
+          Down between them, the Back hint at its foot. It is drawn last (below), so it is over the grid. */}
       <View
         style={[
           styles.top,
           {
             paddingLeft: insets.left,
             paddingRight: insets.right,
-            paddingTop: vertical.detailsTop,
+            paddingTop: insets.top,
             paddingBottom: vertical.detailsBottom,
           },
         ]}
@@ -871,6 +812,79 @@ export function Guide(props: GuideProps) {
           </Text>
         )}
       </View>
+      {state.menu !== null && (
+        <View
+          style={styles.menuScrim}
+          pointerEvents="none"
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+        >
+          <View
+            style={[
+              styles.menuSheet,
+              {
+                width: insets.left + s(344),
+                paddingLeft: insets.left,
+                paddingTop: insets.top,
+                paddingBottom: insets.bottom,
+                paddingRight: s(16),
+              },
+            ]}
+          >
+            {menuItems.map((item, index) => {
+              const focused = state.menu === index;
+              return (
+                <View key={item}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.menuText,
+                      {
+                        height: s(72),
+                        marginBottom: s(8),
+                        paddingHorizontal: s(20),
+                        textAlignVertical: "center",
+                        lineHeight: s(72),
+                        fontSize: s(26),
+                        borderRadius: s(8),
+                        overflow: "hidden",
+                        backgroundColor: focused
+                          ? palette.focus
+                          : "transparent",
+                        color: focused ? palette.focusText : palette.text,
+                      },
+                    ]}
+                  >
+                    {MENU_LABELS[item]}
+                  </Text>
+                  {focused && lockedMenu?.includes(item) === true && (
+                    <Text
+                      style={{
+                        paddingHorizontal: s(20),
+                        fontSize: s(24),
+                        color: palette.dim,
+                      }}
+                    >
+                      {LOCKED_NOTE}
+                    </Text>
+                  )}
+                </View>
+              );
+            })}
+            <View style={{ flex: 1 }} />
+            <Text
+              numberOfLines={1}
+              style={{
+                paddingHorizontal: s(20),
+                fontSize: s(24),
+                color: palette.dim,
+              }}
+            >
+              {`Back  ${backLabel}`}
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -887,8 +901,20 @@ const stylesFor = (c: GuideColors) => {
     detailsHint: { flexShrink: 0 },
     grid: { backgroundColor: palette.scrim },
     header: { flexDirection: "row" },
-    menuRow: { flexDirection: "row" },
-    menuItem: { alignItems: "center" },
+    // A scrim of black at 55% over the guide (Fire `SHEET_SCRIM_ALPHA`), and the sheet on its left edge with the 1 dp line facing the screen.
+    menuScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0, 0, 0, 0.55)",
+    },
+    menuSheet: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      bottom: 0,
+      backgroundColor: c.sheet,
+      borderRightWidth: 1,
+      borderRightColor: c.line,
+    },
     menuText: { ...guideText("700") },
     clockBox: { justifyContent: "center" },
     clock: { color: palette.dim, ...guideFigures("600") },

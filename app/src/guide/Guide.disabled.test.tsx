@@ -109,8 +109,8 @@ describe("Select on the menu row's Exit leaves the guide, however the row was op
   it("on a row the Menu key opened", () => {
     const { onClose, onMenu } = mount(false);
     key("menu");
-    key("right");
-    key("right");
+    key("down");
+    key("down");
     key("select");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onMenu).not.toHaveBeenCalled();
