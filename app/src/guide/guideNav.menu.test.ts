@@ -66,44 +66,44 @@ describe("menu row", () => {
     expect(press(start, "up").s.menu).toBeNull();
   });
 
-  it("moves between the items with Right and Left and stops at the ends", () => {
-    const menu = press(start, "back", "left", "left").s;
-    expect(press(menu, "right").s.menu).toBe(1);
-    const exit = press(menu, "right", "right").s;
+  it("moves between the items with Down and Up and stops at the ends", () => {
+    const menu = press(start, "back", "up", "up").s;
+    expect(press(menu, "down").s.menu).toBe(1);
+    const exit = press(menu, "down", "down").s;
     expect(exit.menu).toBe(MENU_ITEMS.length - 1);
-    expect(press(exit, "right").s.menu).toBe(MENU_ITEMS.length - 1);
-    expect(press(menu, "left").s.menu).toBe(0);
-    expect(press(menu, "left", "left").s.menu).toBe(0);
+    expect(press(exit, "down").s.menu).toBe(MENU_ITEMS.length - 1);
+    expect(press(menu, "up").s.menu).toBe(0);
+    expect(press(menu, "up", "up").s.menu).toBe(0);
   });
 
   it("reports the focused item with Select and leaves the menu where it is", () => {
-    const menu = press(start, "back", "left", "left").s;
+    const menu = press(start, "back", "up", "up").s;
     expect(press(menu, "select")).toEqual({
       s: menu,
       effect: { type: "menu", item: "channels" },
     });
-    expect(press(menu, "right", "select").effect).toEqual({
+    expect(press(menu, "down", "select").effect).toEqual({
       type: "menu",
       item: "settings",
     });
-    expect(press(menu, "right", "right", "select").effect).toEqual({
+    expect(press(menu, "down", "down", "select").effect).toEqual({
       type: "menu",
       item: "exit",
     });
   });
 
-  it("returns to the grid at the same focus on Down, and closes the guide on Back", () => {
-    const menu = press(start, "back", "left", "left").s;
-    const down = press(menu, "down");
-    expect(down.s.menu).toBeNull();
-    expect(at(down.s)).toEqual(at(start));
-    expect(down.effect).toBeNull();
+  it("closes the guide on Back, and Left and Right do nothing", () => {
+    const menu = press(start, "back", "up", "up").s;
     expect(press(menu, "back").effect).toEqual({ type: "close" });
+    expect(press(menu, "left")).toEqual({ s: menu, effect: null });
+    expect(press(menu, "right")).toEqual({ s: menu, effect: null });
   });
 
-  it("does not move on Up", () => {
-    const menu = press(start, "back", "left", "left").s;
-    expect(press(menu, "up")).toEqual({ s: menu, effect: null });
+  it("does not leave the sheet on Up or Down at its ends", () => {
+    const first = press(start, "back", "up", "up").s;
+    expect(press(first, "up").s.menu).toBe(0);
+    const last = press(start, "back").s;
+    expect(press(last, "down").s.menu).toBe(MENU_ITEMS.length - 1);
   });
 });
 
@@ -130,8 +130,8 @@ describe("the Menu key (the reference opens the menu sheet from the guide with i
     expect(at(r.s)).toEqual(at(start));
   });
 
-  it("reaches Settings in two more presses: Menu, Right, then Select reports it", () => {
-    const r = press(start, "menu", "right", "select");
+  it("reaches Settings in two more presses: Menu, Down, then Select reports it", () => {
+    const r = press(start, "menu", "down", "select");
     expect(r.effect).toEqual({ type: "menu", item: "settings" });
   });
 
@@ -153,7 +153,7 @@ describe("Back on the menu row (the reference: a menu the Menu key opened is clo
   });
 
   it("still closes after moving along the row", () => {
-    const r = press(start, "menu", "right", "right", "back");
+    const r = press(start, "menu", "down", "down", "back");
     expect(r.s.menu).toBeNull();
     expect(r.effect).toBeNull();
   });
@@ -170,14 +170,14 @@ describe("Back on the menu row (the reference: a menu the Menu key opened is clo
     expect(r.effect).toEqual({ type: "close" });
   });
 
-  it("a menu row opened by Back, then closed by Down and opened by Menu, is closed by Back (the opener is the last one)", () => {
-    const r = press(start, "back", "down", "menu", "back");
+  it("a menu row opened by Back, then closed by Menu and opened again by Menu, is closed by Back (the opener is the last one)", () => {
+    const r = press(start, "back", "menu", "menu", "back");
     expect(r.s.menu).toBeNull();
     expect(r.effect).toBeNull();
   });
 
-  it("a menu row opened by Menu, closed by Down and reopened by the Back ladder, is left by Back", () => {
-    const r = press(start, "menu", "down", "back", "back");
+  it("a menu row opened by Menu, closed by Menu and reopened by the Back ladder, is left by Back", () => {
+    const r = press(start, "menu", "menu", "back", "back");
     expect(r.effect).toEqual({ type: "close" });
   });
 });
@@ -187,10 +187,10 @@ describe("the reference's parity rules for the menu row (Back from any row, Sele
   const exitEffect = { type: "menu", item: "exit" };
 
   it("a row the Back ladder opened is left by Back from ANY item, Exit or not", () => {
-    for (const lefts of [0, 1, 2]) {
+    for (const ups of [0, 1, 2]) {
       const keys: GuideKey[] = [
         "back",
-        ...Array<GuideKey>(lefts).fill("left"),
+        ...Array<GuideKey>(ups).fill("up"),
         "back",
       ];
       expect(press(start, ...keys).effect).toEqual({ type: "close" });
@@ -198,10 +198,10 @@ describe("the reference's parity rules for the menu row (Back from any row, Sele
   });
 
   it("a row the Menu key opened is closed by Back from ANY item, Exit or not", () => {
-    for (const rights of [0, 1, 2]) {
+    for (const downs of [0, 1, 2]) {
       const keys: GuideKey[] = [
         "menu",
-        ...Array<GuideKey>(rights).fill("right"),
+        ...Array<GuideKey>(downs).fill("down"),
         "back",
       ];
       const r = press(start, ...keys);
@@ -211,7 +211,7 @@ describe("the reference's parity rules for the menu row (Back from any row, Sele
   });
 
   it("Select on Exit leaves whichever way the row was opened", () => {
-    expect(press(start, "menu", "right", "right", "select").effect).toEqual(
+    expect(press(start, "menu", "down", "down", "select").effect).toEqual(
       exitEffect,
     );
     expect(press(start, "back", "select").effect).toEqual(exitEffect);
@@ -236,7 +236,7 @@ describe("the menu's items (GUIDE_SETTINGS_MENU: the Fire's Channels / Settings 
     const menu = reduce(
       model,
       reduce(model, initialState(model, off), "menu", off).state,
-      "right",
+      "down",
       off,
     ).state;
     expect(reduce(model, menu, "select", off).effect).toEqual({

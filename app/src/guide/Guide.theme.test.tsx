@@ -110,7 +110,7 @@ describe("the guide takes each colour from its role in the palette", () => {
     }
   });
 
-  it("the grid's ground, the details panel, the menu items, the clock and the focused cell each take their role", async () => {
+  it("the grid's ground, the details panel, the clock and the focused cell each take their role", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await draw(stored);
@@ -122,15 +122,6 @@ describe("the guide takes each colour from its role in the palette", () => {
       expect(v.some((s) => s.backgroundColor === withAlpha(c.card, 0.9))).toBe(
         true,
       );
-      // A menu item at rest: the card, with the primary text.
-      const channels = textsOf(tree).find((t) => t.text === "Channels");
-      expect(channels?.style.color).toBe(c.textPrimary);
-      expect(
-        v.some(
-          (s) =>
-            s.backgroundColor === c.card && s.borderColor === "transparent",
-        ),
-      ).toBe(true);
       // The clock in the header is secondary text.
       expect(textsOf(tree).some((t) => t.style.color === c.textSecondary)).toBe(
         true,

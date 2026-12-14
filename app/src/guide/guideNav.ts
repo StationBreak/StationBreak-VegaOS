@@ -10,11 +10,10 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 //                   other cell only while on air; the earlier Vega rule, behind `GUIDE_SELECT_LIKE_FIRE`, opened a later
 //                   programme's info instead) and the channel column (#631: Left from a row's
 //                   earliest cell reaches it, Right or Back returns).
-// The menu row above the grid is the reference's: Channels / Settings / Exit (`GuideMenuEntry`, the Fire has no Sign out entry: it is the
+// The menu sheet on the left edge is the reference's: Channels / Settings / Exit (`GuideMenuEntry`, the Fire has no Sign out entry: it is the
 // Settings sheet's Account row), behind `GUIDE_SETTINGS_MENU`; with it off the earlier row Channels / Sign out / Exit. As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
-// (the caller leaves live TV), Down returns to the grid at the focus it had, Left and Right move between the items
-// and stop at the ends, Select reports the chosen item as an effect, and Up there does nothing. Up and Down on the grid
-// wrap as before. Focus here is by (row, cell index), which is valid for one model; build the model once per window and
+// (the caller leaves live TV), Up and Down move between the items and stop at the ends, Left and Right do nothing, and Select reports the
+// chosen item as an effect. Up and Down on the grid wrap as before. Focus here is by (row, cell index), which is valid for one model; build the model once per window and
 // rebuild the state if the window changes.
 
 export type GuideKey =
@@ -495,15 +494,17 @@ export function reduce(
   const stay: GuideNavResult = { state, effect: null };
 
   if (state.menu !== null) {
-    // The focus is on the menu row above the grid (Channels / Settings / Exit, as the Fire's; see `GUIDE_SETTINGS_MENU`).
+    // The focus is on the menu sheet's entries (Channels / Settings / Exit, as the Fire's; see `GUIDE_SETTINGS_MENU`): Up and Down move between
+    // them and stop at the ends, Left and Right do nothing (the Fire's menu sheet, `GuideViewModel`), and the sheet is left by Back, the Menu key
+    // or Select on an entry, never by a direction.
     const menu = state.menu;
     switch (key) {
-      case "left":
+      case "up":
         return {
           state: { ...state, menu: Math.max(menu - 1, 0) },
           effect: null,
         };
-      case "right":
+      case "down":
         return {
           state: {
             ...state,
@@ -511,11 +512,8 @@ export function reduce(
           },
           effect: null,
         };
-      case "down":
-        // Down returns to the grid at the focus the menu was reached from.
-        return { state: { ...state, menu: null }, effect: null };
       case "back":
-        // A row the Menu key opened is closed by Back, the focus where it was (the reference: Back in a sheet the Menu key
+        // A sheet the Menu key opened is closed by Back, the focus where it was (the reference: Back in a sheet the Menu key
         // opened closes it). One the Back ladder opened is its last step: out of the guide (the caller leaves live TV).
         return backOutcome(model, state, ctx) === "exit"
           ? { state, effect: { type: "close" } }
@@ -529,7 +527,7 @@ export function reduce(
           effect: { type: "menu", item: (ctx.menuItems ?? MENU_ITEMS)[menu] },
         };
       default:
-        // Up does nothing while the menu is focused.
+        // Left and Right do nothing while the sheet is focused.
         return stay;
     }
   }

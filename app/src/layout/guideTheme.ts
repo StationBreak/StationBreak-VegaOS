@@ -128,3 +128,6 @@ export class GuideThemeSetting {
     }
   }
 }
+
+/** The scrim under a sheet over the guide: black at 55% (Fire `SHEET_SCRIM_ALPHA`), which dims either theme. */
+export const SHEET_SCRIM = "rgba(0, 0, 0, 0.55)";

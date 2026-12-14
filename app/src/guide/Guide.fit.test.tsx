@@ -31,7 +31,7 @@ const RUN = runEngine({
 });
 
 describe("the guide's margins follow the screen fit", () => {
-  it("menu row, details and grid keep to the sides and (menu row, grid) to the top and bottom; the grid is the width between the margins", async () => {
+  it("details and grid keep to the sides and (details, grid) to the top and bottom; the grid is the width between the margins", async () => {
     for (const [stored, share] of FIT_CASES) {
       let tree!: ReactTestRenderer;
       await act(async () => {
@@ -53,8 +53,8 @@ describe("the guide's margins follow the screen fit", () => {
         .findAll((n) => (n.type as unknown) === "View")
         .map((n) => flatStyle(n.props.style));
       const padded = styles.filter((st) => st.paddingLeft !== undefined);
-      // The menu row, the details row and the grid: all three at the side margins.
-      expect(padded).toHaveLength(3);
+      // The details row and the grid: both at the side margins (the menu is a sheet, drawn only while it is open).
+      expect(padded).toHaveLength(2);
       for (const st of padded) {
         expect([st.paddingLeft, st.paddingRight]).toEqual([side, side]);
       }
@@ -67,9 +67,6 @@ describe("the guide's margins follow the screen fit", () => {
           stored === null ? "safe" : "edge",
         ),
       );
-      const menu = padded.find((st) => st.gap !== undefined);
-      expect(menu?.paddingTop).toBe(edge);
-      expect(menu?.paddingTop).toBe(vertical.menuTop);
       const grid = padded.find((st) => st.backgroundColor !== undefined);
       expect(grid?.paddingBottom).toBe(edge);
       expect([grid?.paddingTop, grid?.paddingBottom]).toEqual([
@@ -78,8 +75,9 @@ describe("the guide's margins follow the screen fit", () => {
       ]);
       // The details row: its gaps take the growth back, and it may shrink and clip rather than push the grid off the screen.
       const details = padded.find((st) => st.flexShrink !== undefined);
+      // The details row starts at the safe top, level with the picture's hole.
       expect([details?.paddingTop, details?.paddingBottom]).toEqual([
-        vertical.detailsTop,
+        edge,
         vertical.detailsBottom,
       ]);
       expect([details?.flexShrink, details?.overflow]).toEqual([1, "hidden"]);

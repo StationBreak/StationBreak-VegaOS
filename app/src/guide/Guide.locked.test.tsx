@@ -65,7 +65,7 @@ describe("Guide with menu items Family Mode has switched off", () => {
   it("Settings is never locked, and the note goes when the focus leaves the locked item", () => {
     const { tree, onMenu } = mount(["channels"]);
     key("menu");
-    key("right");
+    key("down");
     expect(text(tree)).not.toContain("Turn off Family Mode first");
     key("select");
     expect(onMenu).toHaveBeenCalledWith("settings");
