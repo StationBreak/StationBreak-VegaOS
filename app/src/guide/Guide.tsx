@@ -28,7 +28,7 @@ import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
-import type { GuideColors } from "../layout/guideTheme";
+import { SHEET_SCRIM, type GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { paletteFor, useGuidePalette } from "./guidePalette";
 import { guideVertical } from "./guideInsets";
@@ -904,7 +904,7 @@ const stylesFor = (c: GuideColors) => {
     // A scrim of black at 55% over the guide (Fire `SHEET_SCRIM_ALPHA`), and the sheet on its left edge with the 1 dp line facing the screen.
     menuScrim: {
       ...StyleSheet.absoluteFillObject,
-      backgroundColor: "rgba(0, 0, 0, 0.55)",
+      backgroundColor: SHEET_SCRIM,
     },
     menuSheet: {
       position: "absolute",

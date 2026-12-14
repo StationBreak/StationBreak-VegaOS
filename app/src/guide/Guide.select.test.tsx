@@ -1,7 +1,7 @@
 import React from "react";
 import * as ReactNative from "react-native";
 import { StyleSheet, Text } from "react-native";
-import { GUIDE_COLORS } from "../layout/guideTheme";
+import { GUIDE_COLORS, SHEET_SCRIM } from "../layout/guideTheme";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
@@ -321,14 +321,14 @@ describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide
 
   it("is not drawn until the menu opens, then dims the guide at 55% and sits on the theme's sheet colour", () => {
     const { tree } = mount();
-    expect(
-      flat(tree).some((st) => st.backgroundColor === "rgba(0, 0, 0, 0.55)"),
-    ).toBe(false);
+    expect(flat(tree).some((st) => st.backgroundColor === SHEET_SCRIM)).toBe(
+      false,
+    );
     key("menu");
     const c = GUIDE_COLORS.dark;
-    expect(
-      flat(tree).some((st) => st.backgroundColor === "rgba(0, 0, 0, 0.55)"),
-    ).toBe(true);
+    expect(flat(tree).some((st) => st.backgroundColor === SHEET_SCRIM)).toBe(
+      true,
+    );
     expect(
       flat(tree).some(
         (st) => st.backgroundColor === c.sheet && st.position === "absolute",
