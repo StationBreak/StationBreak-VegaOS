@@ -313,6 +313,27 @@ describe("the grid cell and the channel box say the same words as the panel (the
   });
 });
 
+describe("the label on the picture (Fire: PictureLabelBar)", () => {
+  const labelOf = (tree: ReactTestRenderer) =>
+    tree.root.findAll(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        n.props.pointerEvents === "none" &&
+        typeof n.props.accessibilityLabel === "string" &&
+        /^\d+ /.test(n.props.accessibilityLabel),
+    );
+
+  it("names the playing channel and its programme, and is absent with no channel named", () => {
+    const withChannel = mount({ currentChannel: 1 });
+    expect(labelOf(withChannel.tree)).toHaveLength(1);
+    expect(labelOf(withChannel.tree)[0].props.accessibilityLabel).toBe(
+      "1 Show a",
+    );
+    const without = mount({ currentChannel: undefined });
+    expect(labelOf(without.tree)).toHaveLength(0);
+  });
+});
+
 describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide)", () => {
   const flat = (tree: ReactTestRenderer) =>
     tree.root

@@ -29,7 +29,13 @@ import { scaleFor } from "../layout/designScale";
 import { pictureRect } from "../layout/pictureRect";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
-import { SHEET_SCRIM, type GuideColors } from "../layout/guideTheme";
+import {
+  GUIDE_COLORS,
+  SHEET_SCRIM,
+  withAlpha,
+  type GuideColors,
+} from "../layout/guideTheme";
+import { pictureLabelOf } from "./pictureLabel";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { paletteFor, useGuidePalette } from "./guidePalette";
 import { guideVertical } from "./guideInsets";
@@ -342,8 +348,8 @@ export function Guide(props: GuideProps) {
   const insets = useSafeInsets();
   const layout = useMemo(() => layoutFor(width, insets), [width, insets]);
   // The details panel runs from the safe edge up to the picture's hole with a 24 dp (48 px) gap, as Fire's `GuideGeometry.panelWidth`.
-  const panelWidth =
-    pictureRect(width, insets).left - insets.left - layout.s(48);
+  const hole = pictureRect(width, insets);
+  const panelWidth = hole.left - insets.left - layout.s(48);
   const vertical = useMemo(
     () => guideVertical(layout.s, insets),
     [layout.s, insets],
@@ -388,6 +394,10 @@ export function Guide(props: GuideProps) {
         })),
       ),
     [model],
+  );
+  const label = useMemo(
+    () => pictureLabelOf(model, props.currentChannel ?? null, nowMs),
+    [model, props.currentChannel, nowMs],
   );
   const markBox = useMemo(
     () => ({ width: layout.s(MARK_WIDTH), height: layout.s(MARK_HEIGHT) }),
@@ -816,6 +826,89 @@ export function Guide(props: GuideProps) {
           </Text>
         )}
       </View>
+      {label !== null && (
+        // The label along the top of the picture (Fire `PictureLabelBar`): always the Dark tokens, as it sits over video. The page colour at 88%
+        // behind the mark, number and title, fading out over the bottom third so no hard edge crosses the picture.
+        <View
+          pointerEvents="none"
+          accessible
+          accessibilityLabel={`${label.number} ${label.title ?? label.channelName}`}
+          style={{
+            position: "absolute",
+            left: hole.left,
+            top: hole.top,
+            width: hole.width,
+          }}
+        >
+          <View
+            style={{
+              height: s(48),
+              flexDirection: "row",
+              alignItems: "center",
+              paddingHorizontal: s(20),
+              backgroundColor: withAlpha(GUIDE_COLORS.dark.page, 0.88),
+            }}
+          >
+            <ChannelMark
+              markKey={label.markKey}
+              initials={initials.get(label.channelId) ?? ""}
+              box={{ width: s(72), height: s(40) }}
+              fontSize={s(20)}
+              color={GUIDE_COLORS.dark.textPrimary}
+              tint={null}
+            />
+            <Text
+              style={{
+                marginLeft: s(20),
+                marginRight: s(20),
+                fontSize: s(22),
+                color: GUIDE_COLORS.dark.textPrimary,
+                ...guideFigures("600"),
+              }}
+            >
+              {String(label.number).padStart(2, "0")}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                flex: 1,
+                fontSize: s(22),
+                color: GUIDE_COLORS.dark.textSecondary,
+                ...guideText("400"),
+              }}
+            >
+              {label.lead !== null && label.title !== null ? (
+                <>
+                  {label.lead}{" "}
+                  <Text
+                    style={{
+                      color: GUIDE_COLORS.dark.textPrimary,
+                      ...guideText("600"),
+                    }}
+                  >
+                    {label.title}
+                  </Text>
+                </>
+              ) : (
+                <Text
+                  style={{
+                    color: GUIDE_COLORS.dark.textPrimary,
+                    ...guideText("600"),
+                  }}
+                >
+                  {label.channelName}
+                </Text>
+              )}
+            </Text>
+          </View>
+          <View
+            style={{
+              height: s(16),
+              backgroundColor: withAlpha(GUIDE_COLORS.dark.page, 0.4),
+            }}
+          />
+        </View>
+      )}
       {state.menu !== null && (
         <View
           style={styles.menuScrim}
