@@ -4,6 +4,7 @@ import { Guide } from "./Guide";
 import { guideVertical } from "./guideInsets";
 import { safeInsets } from "../layout/screenFit";
 import { scaleFor } from "../layout/designScale";
+import { pictureRect } from "../layout/pictureRect";
 import {
   FIT_CASES,
   flatStyle,
@@ -155,11 +156,19 @@ describe("the guide's margins follow the screen fit", () => {
     const details = tree.root.find(
       (n) =>
         (n.type as unknown) === "View" &&
-        flatStyle(n.props.style).width === "58%",
+        flatStyle(n.props.style).paddingHorizontal === s(32) &&
+        flatStyle(n.props.style).paddingVertical === s(24),
     );
     const style = flatStyle(details.props.style);
     expect(style.paddingVertical).toBe(s(24));
     expect(style.paddingHorizontal).toBe(s(32));
+    // It ends 48 px short of the picture's left edge, never over it.
+    const insets = safeInsets(TEST_WINDOW.width, TEST_WINDOW.height, "safe");
+    const hole = pictureRect(TEST_WINDOW.width, insets);
+    expect(insets.left + (style.width as number) + s(48)).toBeCloseTo(
+      hole.left,
+      5,
+    );
     act(() => tree.unmount());
   });
 });

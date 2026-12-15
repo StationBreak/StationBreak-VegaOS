@@ -26,6 +26,7 @@ import {
 } from "./channelBox";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
+import { pictureRect } from "../layout/pictureRect";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { SHEET_SCRIM, type GuideColors } from "../layout/guideTheme";
@@ -340,6 +341,9 @@ export function Guide(props: GuideProps) {
   const { width } = useWindowDimensions();
   const insets = useSafeInsets();
   const layout = useMemo(() => layoutFor(width, insets), [width, insets]);
+  // The details panel runs from the safe edge up to the picture's hole with a 24 dp (48 px) gap, as Fire's `GuideGeometry.panelWidth`.
+  const panelWidth =
+    pictureRect(width, insets).left - insets.left - layout.s(48);
   const vertical = useMemo(
     () => guideVertical(layout.s, insets),
     [layout.s, insets],
@@ -582,7 +586,7 @@ export function Guide(props: GuideProps) {
           style={[
             styles.details,
             {
-              width: "58%",
+              width: panelWidth,
               // 24 above and below, not 32: the longest content (a two-line film, or an episode with its extra line) has to fit the
               // stack's room on a Safe screen, and the device check showed the last meta line cut by about half a line.
               paddingHorizontal: s(32),
