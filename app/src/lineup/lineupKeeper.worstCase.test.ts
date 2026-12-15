@@ -10,7 +10,10 @@ import {
 import { refreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import { type StepObserver } from "@stationbreak/core/src/engine/stepping";
 import { LineupLimits } from "@stationbreak/core/src/model/lineupLimits";
-import { decodeUtf8Strict } from "@stationbreak/core/src/primitives/utf8";
+import {
+  decodeUtf8Strict,
+  UTF8_STEP_BYTES,
+} from "@stationbreak/core/src/primitives/utf8";
 import { CollectionNames } from "@stationbreak/core/src/model/types";
 import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
@@ -124,62 +127,66 @@ describe("the worst-case lineup file is paced", () => {
   it("a start and a save give the lineup the one-slice codec gave, in steps none of which is a large part of it", async () => {
     const lineup = worstCaseLineup();
     const meta = refreshMeta();
-    const t0 = performance.now();
     const bytes = encodeLineup(lineup, meta);
     const whole = decodeLineup(bytes);
-    // One slice of work: the encode and the decode in a row, as the save and the start made them.
-    const oneSlice = performance.now() - t0;
     expect(whole.kind).toBe("loaded");
 
-    // One paced save and start. A timer spike on a shared machine only ever adds time to a step, so the run with the shortest
-    // longest step is the fair reading; a codec that is one step again has a long step in every run.
-    const pacedRun = async () => {
-      const steps: { label: string; ms: number }[] = [];
-      let pauses = 0;
-      const pacing = {
-        pause: () => {
-          pauses += 1;
-          return Promise.resolve();
-        },
-        now: () => performance.now(),
-        budgetMs: 0,
-        observe: (): StepObserver => ({
-          step: (label, took) => steps.push({ label, ms: took }),
-          end: () => undefined,
-        }),
-      };
-      const files = new MemoryFiles();
-      const keeper = new LineupKeeper(
-        new LineupFileStore(slottedFileKeyValueStore(files)),
-        pacing,
-      );
-      await keeper.start(server, user);
-      expect(await keeper.save(server, user, lineup, meta)).toBe(true);
-      const saved = steps.length;
-      const start = await new LineupKeeper(
-        new LineupFileStore(slottedFileKeyValueStore(files)),
-        pacing,
-      ).start(server, user);
-      expect(start.reason).toBe("loaded");
-      expect(start.lineup).toEqual(
-        whole.kind === "loaded" ? whole.lineup : null,
-      );
-      // The save wrote, read back and checked the text in steps, and the start decoded in steps: every channel and every slice of
-      // the bytes is a step, and each pause is a trip through the platform's timer.
-      expect(steps.length).toBeGreaterThan(saved);
-      expect(pauses).toBeGreaterThan(lineup.channels.length * 3);
-      return {
-        steps: steps.length,
-        longest: steps.reduce((a, s) => Math.max(a, s.ms), 0),
-      };
+    // The steps are bounded by the DATA they read, not by a clock: the codec yields every UTF8_STEP_BYTES bytes of the file and after
+    // each channel (a count of bytes and of channels, so where the yields fall is the same on every run: engine/stepping.ts,
+    // utf8.ts). So the check counts steps and does not time them: a wall-clock bound on the longest step flaked on a busy machine,
+    // where one preempted step of a few milliseconds is more than a quarter of a fast cold reading of the whole.
+    const steps: { label: string; ms: number }[] = [];
+    let pauses = 0;
+    const pacing = {
+      pause: () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+      now: () => performance.now(),
+      budgetMs: 0,
+      observe: (): StepObserver => ({
+        step: (label, took) => steps.push({ label, ms: took }),
+        end: () => undefined,
+      }),
     };
-    const runs = [await pacedRun(), await pacedRun(), await pacedRun()];
-    const longest = Math.min(...runs.map((r) => r.longest));
-    // A channel (a twentieth of this file) is the biggest step; a quarter of the one slice still fails a codec that is one step
-    // again. The bound on the device is the same shape: it is a fraction, not a time.
-    expect(longest).toBeLessThan(oneSlice / 4);
+    const files = new MemoryFiles();
+    const keeper = new LineupKeeper(
+      new LineupFileStore(slottedFileKeyValueStore(files)),
+      pacing,
+    );
+    await keeper.start(server, user);
+    expect(await keeper.save(server, user, lineup, meta)).toBe(true);
+    const saved = steps.length;
+    const start = await new LineupKeeper(
+      new LineupFileStore(slottedFileKeyValueStore(files)),
+      pacing,
+    ).start(server, user);
+    expect(start.reason).toBe("loaded");
+    expect(start.lineup).toEqual(whole.kind === "loaded" ? whole.lineup : null);
+    // The save wrote, read back and checked the text in steps, and the start decoded in steps: every channel and every slice of
+    // the bytes is a step, and each pause is a trip through the platform's timer.
+    expect(steps.length).toBeGreaterThan(saved);
+    expect(pauses).toBeGreaterThan(lineup.channels.length * 3);
+
+    const count = (label: string) =>
+      steps.filter((s) => s.label === label).length;
+    const channels = lineup.channels.length;
+    // The biggest step is a slice of the bytes or one channel, whichever is larger. The floors are written out here, not taken from
+    // the codec's own constants, so a codec that is one step again, or whose slice grows back toward the whole file, fails them: the
+    // fixture has at least 8 channels, each step of the channel kind is one of them, and the file is read in at least 16 slices (the
+    // save's check and the start each decode the whole of it).
+    expect(channels).toBeGreaterThanOrEqual(8);
+    expect(count("lineup-encode")).toBe(channels);
+    expect(count("lineup-channels")).toBeGreaterThanOrEqual(channels * 2);
+    expect(count("utf8")).toBeGreaterThanOrEqual(2 * 16);
+    const biggestStepBytes = Math.max(
+      UTF8_STEP_BYTES,
+      Math.ceil(bytes.length / channels),
+    );
+    // Evidence for a person reading the log, not a bound: the clock is not asserted on.
+    const longest = steps.reduce((a, s) => Math.max(a, s.ms), 0);
     console.log(
-      `worst-case file paced: longest step ${longest.toFixed(0)} ms of ${oneSlice.toFixed(0)} ms (${runs[0].steps} steps)`,
+      `worst-case file paced: ${steps.length} steps, longest ${longest.toFixed(0)} ms, biggest step about ${biggestStepBytes} of ${bytes.length} bytes`,
     );
   });
 });
