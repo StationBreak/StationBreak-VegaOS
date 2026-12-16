@@ -262,6 +262,8 @@ export class PlayerController<P extends PlayerLike> {
 
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private playTimeout: ReturnType<typeof setTimeout> | null = null;
+  // The current tune's stall timer, for `resume` to arm; null between tunes.
+  private armResumeStall: (() => void) | null = null;
   // Debug builds only: the alive trace's timer, while a tune is loaded.
   private aliveTimer: ReturnType<typeof setInterval> | null = null;
   // Debug builds only: the first-frame poll and its repeated reports, while a tune is loaded.
@@ -448,6 +450,7 @@ export class PlayerController<P extends PlayerLike> {
     } catch {
       // Nothing to report.
     }
+    this.armResumeStall?.();
   }
 
   /**
@@ -615,6 +618,7 @@ export class PlayerController<P extends PlayerLike> {
     this.watchdog = null;
     if (this.playTimeout !== null) clearTimeout(this.playTimeout);
     this.playTimeout = null;
+    this.armResumeStall = null;
     if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
     this.aliveTimer = null;
     this.clearFrameTimers();
@@ -897,8 +901,7 @@ export class PlayerController<P extends PlayerLike> {
       clearTimeout(this.playTimeout);
       this.playTimeout = null;
     };
-    onAny("waiting", () => {
-      trace("play:waiting");
+    const armStall = (): void => {
       const p = player as { paused?: unknown; seeking?: unknown };
       const stallMs = this.deps.playTimeoutMs;
       if (!playing || stale() || stallMs === undefined) return;
@@ -908,6 +911,12 @@ export class PlayerController<P extends PlayerLike> {
         this.playTimeout = null;
         if (!stale()) this.deps.onError("player");
       }, stallMs);
+    };
+    // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.
+    this.armResumeStall = armStall;
+    onAny("waiting", () => {
+      trace("play:waiting");
+      armStall();
     });
     for (const type of ["pause", "seeking", "ended"])
       onAny(type, stopStallTimer);

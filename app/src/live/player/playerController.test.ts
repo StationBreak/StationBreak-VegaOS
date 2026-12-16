@@ -1890,6 +1890,49 @@ describe("the first tune of the process waits longer for its first picture (Fire
     }
   });
 
+  // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again.
+  it("a resume that brings no picture in 20 s fails as a player error, not before", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(100);
+    t.players[0].emit("playing");
+    t.controller.pause();
+    t.players[0].emit("pause");
+    await tick(60_000);
+    expect(t.errors).toEqual([]);
+    t.controller.resume();
+    await tick(19_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["player"]);
+    await t.controller.stop();
+  });
+
+  it("a resume that plays is not a failure", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(100);
+    t.players[0].emit("playing");
+    t.controller.pause();
+    t.players[0].emit("pause");
+    t.controller.resume();
+    await tick(3_000);
+    t.players[0].emit("playing");
+    await tick(60_000);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
+
+  it("a resume before any picture arms nothing of its own", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(100);
+    t.controller.resume();
+    await tick(20_100);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
   it("a waiting before the first picture arms nothing of its own", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());
