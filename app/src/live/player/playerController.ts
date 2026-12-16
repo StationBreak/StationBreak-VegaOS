@@ -108,6 +108,16 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
    * which covers the load too). Unset: no timeout.
    */
   readonly playTimeoutMs?: number;
+  /**
+   * The first tune's own limit (the Fire's COLD_PLAYING_TIMEOUT, 45 s) and the claim that says whether this tune is that one: the
+   * claim is called once per tune that arms a timeout, and true only for the first of the process; a true claim is spent whatever
+   * the tune's outcome (`getAndSet(false)`), so a retry, a seek or a resume (each a later tune) gets `playTimeoutMs`. Unset: every
+   * tune gets `playTimeoutMs`.
+   */
+  readonly coldPlay?: {
+    readonly timeoutMs: number;
+    readonly claim: () => boolean;
+  };
   readonly onPlaying?: () => void;
   /**
    * The first picture of a tune played, but not within the check's tolerance of where it was asked to start (Fire's SeekCheck,
@@ -940,7 +950,11 @@ export class PlayerController<P extends PlayerLike> {
         trace("play:buffered", undefined, player.buffered.length);
       }, watchdogMs);
     }
-    const playTimeoutMs = this.deps.playTimeoutMs;
+    const cold = this.deps.coldPlay?.claim() === true;
+    const playTimeoutMs =
+      cold && this.deps.coldPlay !== undefined
+        ? this.deps.coldPlay.timeoutMs
+        : this.deps.playTimeoutMs;
     if (playTimeoutMs !== undefined) {
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);
       this.playTimeout = setTimeout(() => {
