@@ -464,6 +464,17 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       setScreen({ kind: "channels", run: now.change.run, view: "live" });
     }
   }, [lockOn]);
+  // The debug timings screen (Menu key, debug builds): Back closes it, back to the live TV it came from.
+  const resultsRun =
+    screen.kind === "channels" && screen.view === "results" ? screen.run : null;
+  useEffect(() => {
+    if (resultsRun === null) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setScreen({ kind: "channels", run: resultsRun, view: "live" });
+      return true;
+    });
+    return () => sub.remove();
+  }, [resultsRun]);
   // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
   const loadId = useRef(0);
   // The running load's watchdog (`LOAD_WATCHDOG_MS`): one at a time, stopped when the load ends, is superseded, or the viewer leaves (unmount,
