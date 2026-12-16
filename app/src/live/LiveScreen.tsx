@@ -77,6 +77,8 @@ import {
   CLOCK_TICK_MS,
   DESCRIBE_TIMEOUT_MS,
   PLAY_TIMEOUT_MS,
+  COLD_PLAY_TIMEOUT_MS,
+  claimColdPlay,
   SETTLE_MS,
   LAST_CHANNEL_READ_MS,
   HOLD_EARLY_FLIPS,
@@ -677,6 +679,7 @@ export function LiveScreen(props: LiveScreenProps) {
           }
         : undefined,
       playTimeoutMs: PLAY_TIMEOUT_MS,
+      coldPlay: { timeoutMs: COLD_PLAY_TIMEOUT_MS, claim: claimColdPlay },
     });
   }
 

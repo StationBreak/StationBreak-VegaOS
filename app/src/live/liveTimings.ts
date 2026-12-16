@@ -30,8 +30,24 @@ export const BANNER_SLOT_LIKE_FIRE = true;
 export const NOW_BANNER_AT_BLOCK_START = true;
 /** How long a flip waits for another press before the player is retuned. */
 export const SETTLE_MS = 400;
-/** How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). */
+/**
+ * How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). Every tune
+ * has it but the first of the app process (`COLD_PLAY_TIMEOUT_MS`); a seek, a resume and a retry are later tunes, so 20 s too.
+ */
 export const PLAY_TIMEOUT_MS = 20_000;
+/**
+ * How long the FIRST tune of the app process may go without a first picture (the Fire's COLD_PLAYING_TIMEOUT, 45 s, TuneController.kt
+ * at tag v1.0.0, #1215): a cold process parses the stream's index slowly. The claim is spent by that first tune whatever its outcome
+ * (`claimColdPlay`, the Fire's `coldPlay.getAndSet(false)`), so a retry or a later tune waits `PLAY_TIMEOUT_MS`.
+ */
+export const COLD_PLAY_TIMEOUT_MS = 45_000;
+let coldPlayClaimed = false;
+/** True once, for the first tune of the process; false for every later one. */
+export function claimColdPlay(): boolean {
+  const first = !coldPlayClaimed;
+  coldPlayClaimed = true;
+  return first;
+}
 /**
  * How long a describe (the capabilities, the choices and the server's playback answer) may take before the tune fails: the play
  * timeout's 20 s, which starts only once a player does. A describe that is slower fails then, with no retry: its worst case is

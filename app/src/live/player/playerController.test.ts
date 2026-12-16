@@ -132,6 +132,8 @@ function setup(
     failDeinit?: boolean;
     loadFailure?: EngineFailure | null;
     playTimeoutMs?: number;
+    /** The first tune's own limit and claim (Fire's COLD_PLAYING_TIMEOUT). */
+    coldPlay?: { timeoutMs: number; claim: () => boolean };
     /** The screen's `onPlaying` throws, as a UI handler could. */
     playingThrows?: boolean;
     releaseSettleMs?: number;
@@ -230,6 +232,7 @@ function setup(
     frameRepeatMs: options.frameRepeatMs,
     framePollMs: options.framePollMs,
     playTimeoutMs: options.playTimeoutMs,
+    coldPlay: options.coldPlay,
     releaseSettleMs: options.releaseSettleMs,
     reusePlayer:
       options.reusePlayer === null ? undefined : (options.reusePlayer ?? true),
@@ -1738,6 +1741,110 @@ describe("the first-play timeout (Fire's TuneFailure.TIMEOUT, 20 s)", () => {
     t.controller.start(t.target());
     await new Promise((r) => setTimeout(r, 120));
     expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
+});
+
+describe("the first tune of the process waits longer for its first picture (Fire v1.0.0, COLD_PLAYING_TIMEOUT 45 s)", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+  const tick = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+  // The claim of the Fire's `coldPlay.getAndSet(false)`: true once, for the first tune that asks.
+  const coldSetup = () => {
+    let first = true;
+    return setup({
+      playTimeoutMs: 20_000,
+      coldPlay: {
+        timeoutMs: 45_000,
+        claim: () => {
+          const was = first;
+          first = false;
+          return was;
+        },
+      },
+    });
+  };
+
+  it("the first tune with nothing playing is dead at 45 s, not before", async () => {
+    const t = coldSetup();
+    t.controller.start(t.target());
+    await tick(44_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
+  it("the first tune that plays at 30 s is not killed", async () => {
+    const t = coldSetup();
+    t.controller.start(t.target());
+    await tick(30_000);
+    t.players[0].emit("playing");
+    await tick(60_000);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
+
+  it("a later tune is dead at 20 s, not before", async () => {
+    const t = coldSetup();
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.start(t.target());
+    await tick(19_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
+  it("a retry after the first tune timed out is a later tune: dead 20 s after it starts", async () => {
+    const t = coldSetup();
+    t.controller.start(t.target());
+    await tick(45_100);
+    expect(t.errors).toEqual(["timeout"]);
+    t.controller.start(t.target());
+    await tick(19_900);
+    expect(t.errors).toEqual(["timeout"]);
+    await tick(200);
+    expect(t.errors).toEqual(["timeout", "timeout"]);
+    await t.controller.stop();
+  });
+
+  it("a seek or a resume (a new tune of the same stream) restarts the wait at 20 s, even on the first stream", async () => {
+    const t = coldSetup();
+    t.controller.start(t.target());
+    await tick(5_000);
+    t.players[0].emit("playing");
+    t.controller.start(t.target(120_000));
+    await tick(19_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
+  it("the claim is spent by the first tune whatever happens to it: a tune that replaces it before it plays waits 20 s", async () => {
+    const t = coldSetup();
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.controller.start(t.target());
+    await tick(19_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
+  it("with no cold setting every tune waits playTimeoutMs", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(20_100);
+    expect(t.errors).toEqual(["timeout"]);
     await t.controller.stop();
   });
 });
