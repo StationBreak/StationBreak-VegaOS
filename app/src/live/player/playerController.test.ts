@@ -1847,6 +1847,58 @@ describe("the first tune of the process waits longer for its first picture (Fire
     expect(t.errors).toEqual(["timeout"]);
     await t.controller.stop();
   });
+
+  // Fire v1.0.0 TuneController.watchEnd: a stall in a play that had reached playing, with no Playing within 20 s, is a
+  // failure (StallTimeout) that goes the way of any failed play; it is not a "timeout" (no first picture ever came).
+  it("a stall after playing that lasts 20 s fails as a player error, not before", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.players[0].emit("waiting");
+    await tick(19_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["player"]);
+    await t.controller.stop();
+  });
+
+  it("a stall that ends in playing is not a failure", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.players[0].emit("waiting");
+    await tick(10_000);
+    t.players[0].emit("playing");
+    await tick(60_000);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
+
+  it("a pause, or the end of the programme, ends the stall's timer", async () => {
+    for (const ending of ["pause", "ended"]) {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target());
+      await tick(1_000);
+      t.players[0].emit("playing");
+      t.players[0].emit("waiting");
+      t.players[0].emit(ending);
+      await tick(60_000);
+      expect(t.errors).toEqual([]);
+      await t.controller.stop();
+    }
+  });
+
+  it("a waiting before the first picture arms nothing of its own", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(5_000);
+    t.players[0].emit("waiting");
+    await tick(15_100);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
 });
 
 describe("the status handed to the error callback (it decides fallback versus sign-out)", () => {

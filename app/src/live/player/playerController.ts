@@ -888,7 +888,29 @@ export class PlayerController<P extends PlayerLike> {
         // A trace handler: whatever it throws is not the tune's concern, and its message is not kept.
       }
     };
-    onAny("waiting", () => trace("play:waiting"));
+    let playing = false;
+    // Fire v1.0.0 watchEnd: a stall in a play that had reached playing, with no `playing` within the play timeout (20 s, never
+    // the cold one), is a failed play (StallTimeout), so it takes the fallback and the one retry like any other. It shares
+    // `playTimeout`, which `playing` and every teardown already clear; a pause, a seek or the end stops it too.
+    const stopStallTimer = (): void => {
+      if (!playing || this.playTimeout === null) return;
+      clearTimeout(this.playTimeout);
+      this.playTimeout = null;
+    };
+    onAny("waiting", () => {
+      trace("play:waiting");
+      const p = player as { paused?: unknown; seeking?: unknown };
+      const stallMs = this.deps.playTimeoutMs;
+      if (!playing || stale() || stallMs === undefined) return;
+      if (p.paused === true || p.seeking === true) return;
+      if (this.playTimeout !== null) clearTimeout(this.playTimeout);
+      this.playTimeout = setTimeout(() => {
+        this.playTimeout = null;
+        if (!stale()) this.deps.onError("player");
+      }, stallMs);
+    });
+    for (const type of ["pause", "seeking", "ended"])
+      onAny(type, stopStallTimer);
     onAny("ended", () => {
       trace("play:ended");
       if (stale()) return;
@@ -898,7 +920,6 @@ export class PlayerController<P extends PlayerLike> {
         // The screen's handler: whatever it throws never reaches the platform's event dispatch, and its message is not kept.
       }
     });
-    let playing = false;
     onAny("timeupdate", () => {
       if (playing) judgeLanding();
       if (playing) sayFirstPosition();
