@@ -30,7 +30,10 @@ import {
   cleanName,
   confirmText,
   failedText,
+  bandFlagText,
+  groupFlagText,
   groupTitle,
+  numberBandOf,
   kidsBandText,
   lastOnText,
   noNumberText,
@@ -590,10 +593,25 @@ describe("the copy", () => {
   });
 
   it("names every group", () => {
-    expect(groupTitle("on")).toBe("On");
+    expect(groupTitle("on")).toBe("On the air");
     expect(groupTitle("shelf")).toBe("More channels");
-    expect(groupTitle("off")).toBe("Off");
+    expect(groupTitle("off")).toBe("Switched off");
     expect(groupTitle("nope")).toBe("");
+  });
+
+  it("words a group's flag and a band's flag as Fire does", () => {
+    expect(groupFlagText("on", 12)).toBe("ON THE AIR \u00b7 12");
+    expect(groupFlagText("off", 0)).toBe("SWITCHED OFF \u00b7 0");
+    expect(bandFlagText("tots")).toBe("TOTS \u00b7 1-33");
+    expect(bandFlagText("kids")).toBe("KIDS \u00b7 34-66");
+    expect(bandFlagText("teens")).toBe("TEENS \u00b7 67-99");
+    expect(bandFlagText("adults")).toBe("ADULTS \u00b7 100+");
+    expect(numberBandOf(null)).toBeNull();
+    expect(numberBandOf(1)).toBe("tots");
+    expect(numberBandOf(34)).toBe("kids");
+    expect(numberBandOf(99)).toBe("teens");
+    expect(numberBandOf(100)).toBe("adults");
+    expect(numberBandOf(950)).toBe("adults");
   });
 
   it("says what a refused key left undone", () => {
