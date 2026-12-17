@@ -28,6 +28,8 @@ export const BANNER_SLOT_LIKE_FIRE = true;
  * shows the banner for `bannerLinger`). Its label is "Now" (`bannerLabel.ts`). `false` is the revert.
  */
 export const NOW_BANNER_AT_BLOCK_START = true;
+/** How long the Select banner (Live, Last) stays after the last key (the Fire's actionsLinger, LiveTimings.kt at v1.0.0). */
+export const ACTIONS_MS = 4000;
 /** The least time the snow shows from the start of a channel change, even when the picture is ready sooner (the Fire's minSnow). */
 export const MIN_SNOW_MS = 500;
 /** How much of `MIN_SNOW_MS` is left at `nowMs` for a change that began at `sinceMs`; 0 for a straight cut (`sinceMs` null). */

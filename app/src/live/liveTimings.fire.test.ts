@@ -1,4 +1,5 @@
 import {
+  ACTIONS_MS,
   BANNER_MS,
   COLD_PLAY_TIMEOUT_MS,
   FLIP_RELEASE_FALLBACK_MS,
@@ -18,6 +19,7 @@ import {
 describe("flip timings are the Fire's v1.0.0", () => {
   it("pins every value", () => {
     expect(BANNER_MS).toBe(4000);
+    expect(ACTIONS_MS).toBe(4000);
     expect(MIN_SNOW_MS).toBe(500);
     expect(SETTLE_MS).toBe(400);
     expect(FLIP_REPEAT_DELAY_MS).toBe(400);

@@ -162,16 +162,15 @@ describe("pictureKeyOf", () => {
     expect(pictureKeyOf("down", false)).toBe("flipDown");
     expect(pictureKeyOf("channel_down", false)).toBe("flipDown");
   });
-  it("shows the banner on select and info, and Menu goes back a channel", () => {
-    for (const k of ["select", "info"]) {
-      expect(pictureKeyOf(k, false)).toBe("banner");
-    }
+  it("shows the banner on select (with its buttons) and info (plain), and Menu goes back a channel", () => {
+    expect(pictureKeyOf("select", false)).toBe("actions");
+    expect(pictureKeyOf("info", false)).toBe("banner");
     expect(pictureKeyOf("menu", false)).toBe("recall");
   });
-  it("leaves back, and the sideways keys, to others", () => {
-    for (const k of ["back", "left", "right"]) {
-      expect(pictureKeyOf(k, true)).toBeNull();
-    }
+  it("leaves back to others, and maps the sideways keys for the Select banner's buttons", () => {
+    expect(pictureKeyOf("back", true)).toBeNull();
+    expect(pictureKeyOf("left", true)).toBe("left");
+    expect(pictureKeyOf("right", true)).toBe("right");
   });
   it("offers the results screen in debug builds only", () => {
     expect(pictureKeyOf("red", true)).toBe("results");

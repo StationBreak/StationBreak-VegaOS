@@ -8,6 +8,7 @@ import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
+import { ACTION_WORDS, type ActionKey } from "./actionsRow";
 import {
   LABEL_WORDS,
   nextParts,
@@ -61,8 +62,15 @@ const DESIGN_WIDTH = 1920;
 export function TuneBanner(props: {
   readonly banner: TuneBannerData;
   readonly nowMs: number;
+  /** The Select banner's row of buttons under a 1 dp rule (Fire `ActionsRow`); null for the tune banner. */
+  readonly buttons?:
+    | readonly {
+        readonly key: ActionKey;
+        readonly focused: boolean;
+      }[]
+    | null;
 }): React.JSX.Element {
-  const { banner, nowMs } = props;
+  const { banner, nowMs, buttons = null } = props;
   // Fire's live chrome is always Dark (`ChromeTheme`), whatever the viewer's appearance.
   const colors = GUIDE_COLORS.dark;
   const insets = useSafeInsets();
@@ -86,7 +94,7 @@ export function TuneBanner(props: {
           left: insets.left,
           right: insets.right,
           bottom: insets.bottom,
-          minHeight: s(116),
+          minHeight: buttons === null ? s(116) : s(204),
           backgroundColor: colors.card,
           borderColor: colors.line,
           borderWidth: 1,
@@ -209,6 +217,49 @@ export function TuneBanner(props: {
         </View>
         {banner.next !== null && <NextLine next={banner.next} s={s} />}
       </View>
+      {buttons !== null && (
+        <>
+          <View style={{ height: 1, backgroundColor: colors.line }} />
+          <View
+            accessibilityLabel="Channel actions"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              minHeight: s(86),
+              paddingHorizontal: s(32),
+            }}
+          >
+            {buttons.map(({ key, focused }) => (
+              <View
+                key={key}
+                accessible
+                accessibilityRole="button"
+                accessibilityState={{ selected: focused }}
+                style={{
+                  minHeight: s(56),
+                  minWidth: s(88),
+                  marginRight: s(16),
+                  paddingHorizontal: s(24),
+                  borderRadius: 4,
+                  justifyContent: "center",
+                  backgroundColor: focused ? colors.focusFill : colors.card,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: s(24),
+                    ...guideText("500"),
+                    color: focused ? colors.focusText : colors.textPrimary,
+                  }}
+                >
+                  {ACTION_WORDS[key]}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
     </View>
   );
 }
