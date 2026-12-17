@@ -40,12 +40,15 @@ import {
   customSource,
   leftoversSource,
 } from "@stationbreak/core/src/engine/lineup/lineup";
+import { canonicalId } from "@stationbreak/core/src/model/types";
+import { testItem } from "@stationbreak/core/src/testing/schedulerSupport";
 import { Src, rules } from "@stationbreak/core/src/testing/snapshots";
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { PadAnswer } from "../kids/pinPad";
 import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
 import { LiveReporting } from "./report/liveReporting";
+import { Visiting } from "./report/visiting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { ChooseVerdict } from "./playbackSource";
 import {
@@ -60,6 +63,7 @@ import {
   PREPARE_DAYS_DELAY_MS,
   MIN_SNOW_MS,
   SETTLE_MS,
+  SLATE_HOLD_MS,
 } from "./liveTimings";
 import type {
   DescribeOptions,
@@ -3834,7 +3838,7 @@ describe("LiveScreen", () => {
     expect(controller().start).not.toHaveBeenCalled();
   });
 
-  describe("the slate for a dead tune (Fire's deadItem: TechnicalDifficulties; no move-on or stand-ins on Vega yet)", () => {
+  describe("the slate for a dead tune (Fire's deadItem: TechnicalDifficulties)", () => {
     const shown = () => JSON.stringify(mounted?.toJSON());
 
     it("shows Fire's status line, and none of the other lines, for a failure with no retry left", async () => {
@@ -3876,20 +3880,267 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
     });
 
-    it("holds until the block ends, and the next block then plays and takes the slate away", async () => {
+    it("holds the slate 3 s, then (50 min left, no stand-in to name) holds the ident to the block's end, and the next block plays", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onError("timeout"));
-      act(() => {
-        jest.advanceTimersByTime(30 * MIN);
+      await act(async () => {
+        jest.advanceTimersByTime(SLATE_HOLD_MS - 1);
       });
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(shown()).toContain("Station break. Back soon.");
       // Past the block's end (item a ends at 60 min; the slate block and then item b from 90 min, asked just after it).
       act(() => {
-        jest.advanceTimersByTime(50 * MIN + 1_000);
+        jest.advanceTimersByTime(80 * MIN);
       });
       expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+    });
+  });
+
+  describe("a dead programme moves on or is stood in for (Fire's deadItem and fillIn, v1.0.0)", () => {
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const press = (name: string) => {
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 1 }));
+    };
+    const poolIds = [1, 2, 3, 4].map((n) =>
+      canonicalId(n.toString(16).padStart(32, "0")),
+    );
+    const pool = poolIds.map((id) =>
+      testItem(id, { runtimeMs: BigInt(60 * MIN) }),
+    );
+    const named = (id: string) =>
+      poolIds.some((p) => p === id)
+        ? ({
+            title: `Stand-in ${id.slice(-1)}`,
+            seriesName: null,
+            kind: "Movie",
+            seasonNumber: null,
+            episodeNumber: null,
+            productionYear: null,
+            runtimeMs: 60 * MIN,
+          } as const)
+        : null;
+    const AB: readonly Spec[] = [
+      [0, 60, "a", 0],
+      [60, 24 * 60, "b", 0],
+    ];
+    // Channel 1: item a to minute 60, then b. Channel 2: c all day. The clock is set before the screen opens.
+    const open = (
+      minute: number,
+      specs: readonly Spec[] = AB,
+      items = pool,
+      over: Partial<LiveScreenProps> = {},
+    ) => {
+      jest.setSystemTime(DAY_START + minute * MIN);
+      const days = [
+        dayOf(1, specs, null, undefined, items),
+        dayOf(2, [[0, 24 * 60, "c", 0]]),
+      ];
+      const run = {
+        days,
+        daysAt: () => days,
+        describe: named,
+        lineup: { catalogVersion: 12 },
+      } as unknown as LineupResult;
+      const { source, pending } = fakePlayback();
+      mount(source, { run, ...over });
+      return { source, pending };
+    };
+    const pool30 = [1, 2, 3, 4].map((n) =>
+      testItem(canonicalId(n.toString(16).padStart(32, "0")), {
+        runtimeMs: BigInt(30 * MIN),
+      }),
+    );
+    const kill = async (
+      pending: ReturnType<typeof fakePlayback>["pending"],
+    ) => {
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+    };
+    const wait = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+
+    it("with 30 min or less left: the slate holds 3 s, then the next show plays from its start", async () => {
+      const { pending } = open(40);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS - 1);
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+      await wait(1);
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+      expect(pending[1].offsetMs).toBe(0);
+    });
+
+    it("the drift then carries on: the show after is asked when the sitting's block ends, not the clock's", async () => {
+      const { pending } = open(40, [
+        [0, 60, "a", 0],
+        [60, 80, "b", 0],
+        [80, 24 * 60, "e", 0],
+      ]);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      // b is 20 min long and began at the sitting's 60 min mark, 20 min ahead of the clock less the hold: e follows 20 min later.
+      await wait(20 * MIN - 1);
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+      await wait(1);
+      expect(pending.map((p) => p.id)).toEqual(["a", "b", "e"]);
+      expect(pending[2].offsetMs).toBe(0);
+    });
+
+    it("with more than 30 min left: a stand-in joins at the clock's place in the dead block", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      expect(pending).toHaveLength(2);
+      expect(poolIds).toContain(pending[1].id);
+      expect(pending[1].offsetMs).toBe(10 * MIN + SLATE_HOLD_MS);
+    });
+
+    it("a failed stand-in goes into the exclude set; two failures hold the ident until the block ends", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).not.toBe(pending[1].id);
+      await act(async () => pending[2].answer(TARGET));
+      act(() => controller().deps.onError("timeout"));
+      expect(pending).toHaveLength(3);
+      expect(shown()).toContain("Station break. Back soon.");
+      await wait(50 * MIN);
+      expect(pending[3].id).toBe("b");
+    });
+
+    it("a stand-in that ends early is a failure; one that reaches its end is not", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => mockControllers[0].deps.onPlaying());
+      // The fill covers the whole 50 min with one 60 min piece: it ends with the block, and the next block plays.
+      await wait(50 * MIN);
+      expect(pending[2].id).toBe("b");
+    });
+
+    it("a channel change during the hold cancels it: nothing moves on or is stood in for", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS - 1000);
+      press("down");
+      await wait(SETTLE_MS + 1);
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+      await wait(10 * SLATE_HOLD_MS);
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("leaves no timer behind when the screen goes during the hold", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      act(() => mounted?.unmount());
+      mounted = null;
+      await wait(10 * SLATE_HOLD_MS);
+      expect(pending).toHaveLength(1);
+    });
+
+    it("leaves no timer behind when the screen goes during a stand-in", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => mounted?.unmount());
+      mounted = null;
+      await wait(2 * 60 * MIN);
+      expect(pending).toHaveLength(2);
+    });
+
+    it("a stand-in is not reported as the dead programme: the reporter's visit is never opened for it", async () => {
+      const playing = jest.spyOn(Visiting.prototype, "playing");
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      const facts = {
+        sourceId: "s",
+        playSessionId: null,
+        playMethod: "DirectPlay",
+        runtime: 60 * MIN,
+      };
+      await act(async () =>
+        pending[1].answer({ ...TARGET, report: facts } as never),
+      );
+      act(() => controller().deps.onPlaying());
+      expect(playing).not.toHaveBeenCalled();
+    });
+
+    // Fire: a stand-in can be paused and stepped like a program; once it ends behind (or catches up) the piece on at the sitting's time follows.
+    const rewindOnPiece = async (
+      pending: { id: string; answer: (t: PlaybackTarget) => void }[],
+    ) => {
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("rewind");
+      await wait(5000);
+      await act(async () => pending[2].answer(TARGET));
+    };
+
+    it("a seek on a stand-in keeps the fill-in: at the piece's end the next piece plays, not the dead programme", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await rewindOnPiece(pending);
+      expect(pending.map((p) => p.id).filter((id) => id === "a")).toHaveLength(
+        1,
+      );
+      await wait(21 * MIN);
+      const ids = pending.map((p) => p.id);
+      expect(ids.filter((id) => id === "a")).toHaveLength(1);
+      expect(ids.length).toBeGreaterThan(3);
+      expect(poolIds).toContain(ids[ids.length - 1]);
+    });
+
+    it("Go live on a stand-in plays the piece on at the sitting's time, and never replays the dead programme", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await rewindOnPiece(pending);
+      const before = pending.length;
+      press("fastforward");
+      await wait(5000);
+      expect(pending.length).toBeGreaterThan(before);
+      expect(pending.map((p) => p.id).filter((id) => id === "a")).toHaveLength(
+        1,
+      );
+      expect(poolIds).toContain(pending[pending.length - 1].id);
+    });
+
+    it("a guide Select of the channel on the first stand-in shows the piece's banner, not the dead programme's", async () => {
+      let pressBack: () => boolean = () => false;
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_e, h) => {
+          pressBack = h as () => boolean;
+          return { remove: jest.fn() } as never;
+        });
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(2 * BANNER_MS);
+      expect(shown()).not.toContain("Stand-in");
+      act(() => void pressBack());
+      act(() => mockGuideProps?.onTune?.(1));
+      act(() => mockGuideProps?.onClose());
+      expect(shown()).toContain("Stand-in");
     });
   });
 
@@ -4781,14 +5032,14 @@ describe("LiveScreen", () => {
       const pending = await mountFour();
       key("up", 0);
       // The injector's rhythm: a first repeat after 0.55 s, then every 0.20 s. Steps: the press (2), 0.55 s (3), 0.75 s (4).
-      wait(550);
+      await wait(550);
       key("up", 0);
-      wait(200);
+      await wait(200);
       key("up", 0);
-      wait(100);
+      await wait(100);
       expect(pending).toHaveLength(1);
       key("up", 1);
-      wait(SETTLE_MS + 1);
+      await wait(SETTLE_MS + 1);
       expect(pending.map((p) => p.id)).toEqual(["a", "e"]);
     });
 
@@ -4797,11 +5048,11 @@ describe("LiveScreen", () => {
       key("up", 0);
       // A remote repeating every 50 ms for 700 ms: grid points at 400 and 650 only, so three steps in all (the press).
       for (let t = 0; t < 700; t += 50) {
-        wait(50);
+        await wait(50);
         key("up", 0);
       }
       key("up", 1);
-      wait(SETTLE_MS + 1);
+      await wait(SETTLE_MS + 1);
       // Press (2), 400 ms (3), 650 ms (4): channel 4's item.
       expect(pending.map((p) => p.id)).toEqual(["a", "e"]);
     });
@@ -4811,12 +5062,12 @@ describe("LiveScreen", () => {
       key("up", 0);
       // The same fast remote, with a stray release of a different key event after every repeat.
       for (let t = 0; t < 700; t += 50) {
-        wait(50);
+        await wait(50);
         key("up", 0);
         key("dpad_up", 1);
       }
       key("up", 1);
-      wait(SETTLE_MS + 1);
+      await wait(SETTLE_MS + 1);
       // The grid still holds: press (2), 400 ms (3), 650 ms (4), channel 4's item, not channel 15 wrapped.
       expect(pending.map((p) => p.id)).toEqual(["a", "e"]);
     });
@@ -4825,18 +5076,18 @@ describe("LiveScreen", () => {
       const pending = await mountFour();
       key("up", 0);
       key("up", 1);
-      wait(SETTLE_MS - 1);
+      await wait(SETTLE_MS - 1);
       expect(pending).toHaveLength(1);
-      wait(1);
+      await wait(1);
       expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
     });
 
     it("tunes by the fallback when the release never arrives", async () => {
       const pending = await mountFour();
       key("up", 0);
-      wait(999);
+      await wait(999);
       expect(pending).toHaveLength(1);
-      wait(1);
+      await wait(1);
       expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
     });
   });

@@ -98,6 +98,17 @@ import {
   FLIP_RELEASE_FALLBACK_MS,
 } from "./liveTimings";
 import {
+  afterDeadItem,
+  driftAfterMoveOn,
+  driftClears,
+  nextFillIn,
+  pieceFailed,
+  startFillIn,
+  type FillInState,
+} from "./deadItem";
+import type { CanonicalId } from "@stationbreak/core/src/model/types";
+import { standIns, type StandInPiece } from "./standIns";
+import {
   afterBlock,
   dayOfChannel,
   firstChannel,
@@ -256,8 +267,9 @@ const CARD_TEXT = {
 
 // A tune that is dead (a failed play with no retry left, a timeout, a stream that could not be described): the Fire's
 // "Technical difficulties" slate (feature/live strings live_stan_trouble_status and live_stan_spoken_trouble_status, verbatim).
-// Its headline and "playing something else shortly" detail belong to the Fire's move-on to the next show or a stand-in, which
-// Vega does not do (it holds until the block ends), so they are not shown: nothing promises what will not happen.
+// Its headline and "playing something else shortly" detail are not shown (not built). After the slate's hold (`afterDeadItem`) the screen
+// does what the Fire does: with 30 minutes or less left it moves on to the next show from its start (the clock then runs ahead, `driftRef`),
+// else it plays stand-ins until the block ends (`fillStep`), and holds the ident card after two failures.
 const TROUBLE: Status = {
   kind: "card",
   text: "TECHNICAL DIFFICULTIES",
@@ -464,6 +476,31 @@ export function LiveScreen(props: LiveScreenProps) {
   // equals `tuneToken`.
   const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // How far the sitting runs ahead of the clock after a dead programme was moved on from (Fire `Sitting.driftMs`), and the end of the days it
+  // was started in: a drift that reaches it goes back to the clock (`driftClears`).
+  const driftRef = useRef(0);
+  const driftLimit = useRef(Number.POSITIVE_INFINITY);
+  const vnow = useCallback(() => Date.now() + driftRef.current, []);
+  // The stand-ins of a dead block (Fire `fillIn`): the dead air, the failures so far, the pieces laid, the tune token of the piece playing,
+  // and the timer of its end. The dead hold's timer is `deadTimer`.
+  const fill = useRef<{
+    dead: ProgramAir;
+    state: FillInState;
+    pieces: StandInPiece[] | null;
+    token: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+  const deadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deadRef = useRef<() => void>(() => undefined);
+  const fillStepRef = useRef<() => "end" | "ident" | "play" | "none">(
+    () => "none",
+  );
+  const cancelDead = useCallback(() => {
+    if (deadTimer.current !== null) clearTimeout(deadTimer.current);
+    deadTimer.current = null;
+    if (fill.current?.timer) clearTimeout(fill.current.timer);
+    fill.current = null;
+  }, []);
   // The tune whose first picture's drift was traced (`play:drift`), so a resume or a later `playing` does not trace it again.
   const driftTraced = useRef(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -600,6 +637,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // a slate.
         controller.current?.stop();
         latest.current.playback.release?.();
+        deadRef.current();
       },
       onLandingMiss: () => {
         // The picture plays, but later than it was asked to start (Fire's SeekCheck): a copy gets the tune's one fallback, the
@@ -623,7 +661,7 @@ export function LiveScreen(props: LiveScreenProps) {
               return;
             }
             driftTraced.current = tuneToken.current;
-            const drift = transport.current?.driftMs(Date.now(), positionMs);
+            const drift = transport.current?.driftMs(vnow(), positionMs);
             if (drift === undefined || !Number.isFinite(drift)) return;
             const seconds = Math.round(Math.abs(drift) / 1000);
             trace(
@@ -793,11 +831,12 @@ export function LiveScreen(props: LiveScreenProps) {
   endedRef.current = () => {
     if (playerToken.current !== tuneToken.current) return;
     const air = onAirNow.current;
-    if (
-      air === null ||
-      air.kind !== "program" ||
-      Date.now() >= air.blockEndMs
-    ) {
+    if (air === null || air.kind !== "program" || vnow() >= air.blockEndMs) {
+      return;
+    }
+    // A stand-in that ends early is a failed one (Fire `holdPiece`: EndedInBlock while live): the next is picked.
+    if (fill.current?.token === tuneToken.current) {
+      deadRef.current();
       return;
     }
     // Debug builds only: the file ended before its block, the card is up.
@@ -816,10 +855,11 @@ export function LiveScreen(props: LiveScreenProps) {
     earlyFlips.current = [];
     if (blockTimer.current !== null) clearTimeout(blockTimer.current);
     blockTimer.current = null;
+    cancelDead();
     settler.current?.cancel();
     clearEntry();
     endAir();
-  }, [endAir, clearEntry]);
+  }, [endAir, clearEntry, cancelDead]);
 
   // Whether the lock allows the channel `air` is on, asked of the channel with that id (not of a number).
   const airAllowed = useCallback(
@@ -977,7 +1017,7 @@ export function LiveScreen(props: LiveScreenProps) {
       const episode = seriesTitle && info !== null ? episodeLine(info) : null;
       const meta =
         timeLine && air.kind === "program"
-          ? bannerMeta(air.blockStartMs, air.blockEndMs, Date.now(), fireSlot)
+          ? bannerMeta(air.blockStartMs, air.blockEndMs, vnow(), fireSlot)
           : null;
       setBanner({ channel: air.channel, name: air.name, title, episode, meta });
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
@@ -985,7 +1025,7 @@ export function LiveScreen(props: LiveScreenProps) {
       bannerWaiting.current = untilPicture;
       if (!untilPicture) armBanner();
     },
-    [armBanner, seriesTitle, timeLine, fireSlot, airAllowed],
+    [armBanner, seriesTitle, timeLine, fireSlot, airAllowed, vnow],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
@@ -1019,6 +1059,7 @@ export function LiveScreen(props: LiveScreenProps) {
         controller.current?.stop();
         source.release?.();
         setStatus(TROUBLE);
+        deadRef.current();
       };
       // The describe has no deadline of its own (its capabilities call is unbounded), and the play timeout starts only once a
       // player does: a describe that never settles would leave the screen on "Tuning...". It ends as a failed describe does.
@@ -1115,6 +1156,23 @@ export function LiveScreen(props: LiveScreenProps) {
   const playAirRef = useRef<
     (air: OnAir, quiet: boolean, atBlockStart?: boolean) => void
   >(() => undefined);
+  // What is on `channel` at the sitting's time (not before `atLeastMs`). A drift that has nothing on, or reaches the end of the days it was
+  // started in, goes back to the clock and what is on then (Fire `followFrom`).
+  const onAirDrifted = useCallback(
+    (channel: number, atLeastMs = 0) => {
+      const at = Math.max(vnow(), atLeastMs);
+      // A drift is looked up in the days held, not rebuilt for a time past them: reaching their end is what clears it (`driftLimit`).
+      const days = driftRef.current > 0 ? latest.current.days : refreshDays(at);
+      const air = onAirAt(days, channel, at);
+      const start =
+        air === null || air.kind === "offAir" ? null : air.blockStartMs;
+      if (!driftClears(driftRef.current, start, driftLimit.current)) return air;
+      driftRef.current = 0;
+      const now = Date.now();
+      return onAirAt(refreshDays(now), channel, now);
+    },
+    [refreshDays, vnow],
+  );
   const playAir = useCallback(
     (air: OnAir, quiet: boolean, atBlockStart = false) => {
       // Nothing is tuned while the app is in the background: a block timer or a flip that settles then must not start the
@@ -1137,19 +1195,27 @@ export function LiveScreen(props: LiveScreenProps) {
         holdForLock();
         return;
       }
-      const nowTune = Date.now();
-      tuneAskAt.current = nowTune;
-      tuneKk.current = pendingKk.current;
       const number = air.channel;
       const same =
         air.kind !== "offAir" &&
         airing.current?.channel === number &&
         airing.current.blockStartMs === air.blockStartMs;
+      // A viewer's tune (the caller read the clock itself) starts a new sitting: no drift. A tune of the block that is playing keeps it.
+      if (!quiet && !same) driftRef.current = 0;
+      const nowTune = vnow();
+      tuneAskAt.current = nowTune;
+      tuneKk.current = pendingKk.current;
       if (same) {
         // Debug builds only: a tune of the block already playing (the app's own channel number).
         trace("tune:same", undefined, number);
         // Already playing this block (a guide Select on the channel that is on): nothing to restart.
-        if (!quiet) showBanner(air);
+        // A stand-in on the first piece is "the same block": the banner is the piece's, not the dead programme's.
+        if (!quiet)
+          showBanner(
+            fill.current?.token === tuneToken.current && onAirNow.current
+              ? onAirNow.current
+              : air,
+          );
         return;
       }
       // Any tune ends a number being typed (this one may be its own), and the flips queued before the screen's first tune.
@@ -1161,6 +1227,8 @@ export function LiveScreen(props: LiveScreenProps) {
         !quiet && airing.current !== null && airing.current.channel !== number;
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       blockTimer.current = null;
+      // Any tune ends a dead hold or stand-ins in progress (a channel change, the next block).
+      cancelDead();
       const token = ++tuneToken.current;
       // Every tune drops the last one's banner-at-play; a programme starting on its own sets its own, shown once its picture plays.
       bannerAtPlay.current =
@@ -1235,7 +1303,7 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       if (wait !== null) {
         blockTimer.current = setTimeout(() => {
-          const now = Date.now();
+          const now = vnow();
           const behind = transport.current?.behind === true;
           // Debug builds only: the block's timer ran, how many whole seconds after the block's end (a late switch shows here), and
           // whether the viewer was behind (then nothing is tuned: the transport's own tick catches up).
@@ -1246,7 +1314,13 @@ export function LiveScreen(props: LiveScreenProps) {
           );
           // A viewer behind stays put: the transport's own tick catches up at the item's end.
           if (behind) return;
-          const next = afterBlock(refreshDays(now), air, now);
+          const next =
+            driftRef.current > 0
+              ? onAirDrifted(
+                  air.channel,
+                  air.kind === "offAir" ? 0 : air.blockEndMs,
+                )
+              : afterBlock(refreshDays(now), air, now);
           if (next !== null) playAirRef.current(next, true, true);
           // The lock refuses the channel this block was on (it turned on or changed): the old player must not run on.
           else if (!airAllowed(air)) holdForLock();
@@ -1263,6 +1337,9 @@ export function LiveScreen(props: LiveScreenProps) {
       airAllowed,
       holdForLock,
       props.nowBannerAtBlockStart,
+      vnow,
+      cancelDead,
+      onAirDrifted,
     ],
   );
   playAirRef.current = playAir;
@@ -1291,6 +1368,8 @@ export function LiveScreen(props: LiveScreenProps) {
             const air = onAirNow.current;
             if (air === null) break;
             const token = ++tuneToken.current;
+            // A seek on a stand-in keeps the fill-in: its piece is the one now being tuned.
+            if (fill.current?.token === token - 1) fill.current.token = token;
             // No `play:drift` for a seek's picture (the viewer's own step).
             driftTraced.current = token;
             // A seek is the viewer's: its picture is not the block's first, so no banner for the block's start.
@@ -1305,9 +1384,16 @@ export function LiveScreen(props: LiveScreenProps) {
           }
           case "goLive":
           case "catchUp": {
+            // On a stand-in, live is the piece on at the sitting's time (Fire `holdPiece`: CaughtUp -> the next pick), never the dead item.
+            if (
+              fill.current?.token === tuneToken.current &&
+              fillStepRef.current() !== "end"
+            ) {
+              break;
+            }
             const number = latest.current.channel;
             if (number === null) break;
-            const now = Date.now();
+            const now = vnow();
             const air = onAirAt(refreshDays(now), number, now);
             if (air === null) break;
             // The same block, restarted at the schedule's position for it.
@@ -1318,12 +1404,12 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       }
       const line = transport.current?.line(
-        Date.now(),
+        vnow(),
         controller.current?.positionMs() ?? null,
       );
       setTransportLine(line ?? "");
     },
-    [startAt, refreshDays],
+    [startAt, refreshDays, vnow],
   );
 
   // A picker row chosen (#88): the source applies it to the programme on air and the stream is described again at the
@@ -1349,14 +1435,11 @@ export function LiveScreen(props: LiveScreenProps) {
       if (chosen.verdict !== "applied") {
         return { result: chosen.verdict, retuned: false, kept: chosen.kept };
       }
-      const at = t.mediaAt(
-        Date.now(),
-        controller.current?.positionMs() ?? null,
-      );
+      const at = t.mediaAt(vnow(), controller.current?.positionMs() ?? null);
       applyTransport([{ kind: "seek", toMs: at }]);
       return { result: "applied", retuned: true, kept: chosen.kept };
     },
-    [applyTransport],
+    [applyTransport, vnow],
   );
 
   // What the picker UI calls (#88).
@@ -1615,10 +1698,12 @@ export function LiveScreen(props: LiveScreenProps) {
   retryRef.current = () => {
     const air = onAirNow.current;
     if (air === null) return false;
+    // A stand-in is not retried: it is the next pick's turn (`pieceFailed`).
+    if (fill.current?.token === tuneToken.current) return false;
     const key = `${air.channel}:${air.blockStartMs}`;
     if (retried.current === key) return false;
     retried.current = key;
-    const now = Date.now();
+    const now = vnow();
     const fresh = onAirAt(refreshDays(now), air.channel, now);
     // The block is over, or another one is on: there is nothing to retry.
     if (
@@ -1637,6 +1722,132 @@ export function LiveScreen(props: LiveScreenProps) {
     airing.current = null;
     playAirRef.current(fresh, true);
     return true;
+  };
+
+  // The next step of the stand-ins of a dead block (Fire `fillIn`): the piece on at the sitting's time, joined at its position; the block's
+  // timer, still armed, ends them and plays what follows; no piece or two failures hold the ident card.
+  const fillStep = useCallback(() => {
+    const f = fill.current;
+    if (f === null) return "none";
+    if (f.timer !== null) clearTimeout(f.timer);
+    f.timer = null;
+    const at = vnow();
+    const dead = f.dead;
+    if (f.pieces === null) {
+      const day = latest.current.days.find(
+        (d) => d.channel.id.value === dead.channelId,
+      );
+      f.pieces =
+        day === undefined
+          ? []
+          : standIns(
+              day,
+              { startMs: dead.blockStartMs, endMs: dead.blockEndMs },
+              f.state.exclude as ReadonlySet<CanonicalId>,
+              latest.current.describe,
+            );
+    }
+    const step = nextFillIn(f.state, f.pieces, at, dead.blockEndMs);
+    if (step.kind === "end") {
+      fill.current = null;
+      return "end";
+    }
+    const token = ++tuneToken.current;
+    f.token = token;
+    setTransportLine("");
+    // A stand-in is not the dead item's visit: nothing of it is reported (Fire reports no stand-in as the programme it stands in for).
+    reporting.current?.leave();
+    if (step.kind === "ident") {
+      fill.current = null;
+      endAir();
+      latest.current.playback.release?.();
+      setStatus({ kind: "card", text: CARD_TEXT.slate });
+      return "ident";
+    }
+    const { piece, positionMs } = step;
+    const pieceAir: ProgramAir = {
+      ...dead,
+      itemId: piece.itemId,
+      blockStartMs: piece.startMs,
+      blockEndMs: piece.endMs,
+      offsetMs: positionMs,
+    };
+    airing.current = { channel: dead.channel, blockStartMs: piece.startMs };
+    onAirNow.current = pieceAir;
+    pendingSeek.current = null;
+    bannerAtPlay.current = null;
+    snowFrom.current = Date.now();
+    transport.current = new LiveTransport({
+      startMs: piece.startMs,
+      endMs: piece.endMs,
+      itemId: piece.itemId,
+      mediaStartOffsetMs: positionMs - (at - piece.startMs),
+    });
+    showBanner(pieceAir, true);
+    startAt(pieceAir, positionMs, token);
+    // The piece's end, unless the viewer is behind in it (the transport's catch-up goes on from there); a seek or track pick moved `f.token`.
+    f.timer = setTimeout(() => {
+      if (
+        fill.current === f &&
+        f.token === tuneToken.current &&
+        transport.current?.behind !== true
+      ) {
+        fillStep();
+      }
+    }, piece.endMs - at);
+    return "play";
+  }, [vnow, endAir, showBanner, startAt]);
+  fillStepRef.current = fillStep;
+
+  // A tune is dead (Fire `deadItem`, and `fillIn` when a stand-in is): after the slate's hold, move on to the next show when 30 minutes or
+  // less of the block is left, else play stand-ins.
+  deadRef.current = () => {
+    const token = tuneToken.current;
+    const air = onAirNow.current;
+    if (air === null || air.kind !== "program") return;
+    const f = fill.current;
+    if (f !== null && f.token === token) {
+      f.state = pieceFailed(f.state, air.itemId);
+      f.pieces = null;
+      fillStep();
+      return;
+    }
+    cancelDead();
+    afterDeadItem(
+      air.blockEndMs - vnow(),
+      (ms) =>
+        new Promise((resolve) => {
+          deadTimer.current = setTimeout(resolve, ms);
+        }),
+      () =>
+        tuneToken.current !== token ||
+        !mountedRef.current ||
+        signingOut.current,
+    ).then((outcome) => {
+      if (outcome === "moveOn") {
+        // The next show plays from its start: the sitting now runs ahead of the clock.
+        if (driftRef.current === 0) {
+          const day = dayOfChannel(latest.current.days, air.channel);
+          driftLimit.current = day ? Number(day.day.endMs) : Infinity;
+        }
+        driftRef.current = driftAfterMoveOn(
+          driftRef.current,
+          air.blockEndMs,
+          Date.now(),
+        );
+        const next = onAirDrifted(air.channel);
+        if (next !== null) playAirRef.current(next, true, true);
+      } else if (outcome === "fillIn") {
+        fill.current = {
+          dead: air,
+          state: startFillIn(air.itemId),
+          pieces: null,
+          token,
+          timer: null,
+        };
+        fillStep();
+      }
+    });
   };
 
   // Back from the background: the channel that was on, or the opening one when the screen opened while away.
@@ -1742,12 +1953,10 @@ export function LiveScreen(props: LiveScreenProps) {
     const timer = setInterval(() => {
       const t = transport.current;
       if (t === null) return;
-      applyTransport(
-        t.tick(Date.now(), controller.current?.positionMs() ?? null),
-      );
+      applyTransport(t.tick(vnow(), controller.current?.positionMs() ?? null));
     }, TRANSPORT_TICK_MS);
     return () => clearInterval(timer);
-  }, [applyTransport]);
+  }, [applyTransport, vnow]);
 
   // Flip, banner, the transport keys and the debug screen, from the picture only: the guide takes its own keys.
   // A media control command (a remote transport key the platform also saw, or a voice command): the same live rules as
