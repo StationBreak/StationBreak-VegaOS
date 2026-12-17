@@ -14,6 +14,7 @@ import { useChannelChange } from "../layout/ChannelChangeContext";
 import {
   CHANNEL_CHANGE_LABELS,
   nextChannelChange,
+  type ChannelChangeStyle,
 } from "../layout/channelChange";
 import { useGuideTheme } from "../layout/GuideThemeContext";
 import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
@@ -21,15 +22,21 @@ import {
   GUIDE_THEME_LABELS,
   nextTheme,
   type GuideColors,
+  type GuideTheme,
 } from "../layout/guideTheme";
-import { SCREEN_FIT_LABELS, nextFit, type Insets } from "../layout/screenFit";
+import {
+  SCREEN_FIT_LABELS,
+  nextFit,
+  type Insets,
+  type ScreenFit,
+} from "../layout/screenFit";
 import {
   LOCKED_NOTE,
   SETTINGS_KINDS,
   SETTINGS_LABELS,
   capOptions,
+  choiceArrow,
   familyArrow,
-  familyOkHint,
   familySelect,
   familyValue,
   FADE_OPACITIES,
@@ -37,6 +44,7 @@ import {
   edgeFadesFor,
   groupsFor,
   helpOf,
+  hintsOf,
   isInert,
   openSheet,
   pressSheet,
@@ -50,6 +58,11 @@ import {
   type SheetKey,
   type SheetState,
 } from "./settingsSheet";
+
+// Each choice's values in the order Left and Right step through them (Fire `THEMES`, `FITS`, `CHANGES`).
+const THEMES: readonly GuideTheme[] = ["dark", "light"];
+const FITS: readonly ScreenFit[] = ["safe", "edge"];
+const CHANGES: readonly ChannelChangeStyle[] = ["stan", "snow"];
 
 // The guide's Settings sheet, drawn over the guide (Fire: GuideSettingsSheet.kt at 94c4c413). Its rows come from `settingsSheet.ts`; it
 // holds the keys while it is the top of the stack, and leaves them (and Back) to what is over it (`covered`: the sign-out question). The
@@ -166,10 +179,20 @@ export function SettingsSheet({
     // The focused row has left the sheet (Change PIN goes when Family Mode turns on): a key does nothing until the focus is back on a row.
     if (!rowsRef.current.includes(state.current.row)) return;
     const fam = familyNow.current;
-    // Left and Right only move Family Mode's rows (Fire: a Choice's value); on any other row they do nothing here.
+    // Left and Right step a choice's value back and on, stopping at the ends (Fire `stepped`), or move Family Mode's rows; nowhere else.
     if (key === "left" || key === "right") {
-      if (fam !== undefined) {
-        const intent = familyArrow(state.current.row, key, fam);
+      const at = state.current.row;
+      if (at === "appearance") {
+        const to = choiceArrow(THEMES, themeNow.current.theme, key);
+        if (to !== null) themeNow.current.setTheme(to);
+      } else if (at === "screenFit") {
+        const to = choiceArrow(FITS, fitNow.current.fit, key);
+        if (to !== null) fitNow.current.setFit(to);
+      } else if (at === "channelChange") {
+        const to = choiceArrow(CHANGES, changeNow.current.change, key);
+        if (to !== null) changeNow.current.setChange(to);
+      } else if (fam !== undefined) {
+        const intent = familyArrow(at, key, fam);
         if (intent !== null) askFamily.current?.(intent);
       }
       return;
@@ -333,7 +356,13 @@ export function SettingsSheet({
                       })
                     }
                   >
-                    <View style={[styles.row, row === r && styles.focused]}>
+                    <View
+                      style={[
+                        styles.row,
+                        row === r && styles.focused,
+                        isInert(r, family) && styles.inert,
+                      ]}
+                    >
                       <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
                       {SETTINGS_KINDS[r] === "link" && (
                         <Text style={styles.chevron}>›</Text>
@@ -364,16 +393,18 @@ export function SettingsSheet({
           style={styles.bottom}
           onLayout={(e) => measure("foot", e.nativeEvent.layout.height)}
         >
-          <HelpWell row={row} family={family} styles={styles} />
+          <HelpWell
+            row={row}
+            family={family}
+            choice={choiceValues[row]}
+            styles={styles}
+          />
           <View>
-            <Text style={styles.hint}>
-              {row === "familyMode" &&
-              family !== undefined &&
-              familyOkHint(family) !== null
-                ? `OK ${familyOkHint(family)}`
-                : "OK Choose"}
-            </Text>
-            <Text style={styles.hint}>Back Close</Text>
+            {hintsOf(row, family).map((line) => (
+              <Text key={line} style={styles.hint}>
+                {line}
+              </Text>
+            ))}
           </View>
         </View>
       </View>
@@ -386,14 +417,16 @@ export function SettingsSheet({
 function HelpWell({
   row,
   family,
+  choice,
   styles,
 }: {
   row: SettingsRow;
   family: FamilyView | undefined;
+  choice: string | undefined;
   styles: ReturnType<typeof stylesFor>;
 }) {
   const help = helpOf(row, family);
-  const spoken = spokenHelp(row, family);
+  const spoken = spokenHelp(row, family, choice);
   return (
     <View style={styles.well}>
       {help !== null && (
@@ -523,6 +556,8 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       fontSize: s(32),
       ...guideText("600"),
     },
+    // Fire `INERT_ALPHA`: a row Family Mode has switched off is drawn dimmer.
+    inert: { opacity: 0.55 },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.

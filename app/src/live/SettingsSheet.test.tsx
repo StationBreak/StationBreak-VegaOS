@@ -83,8 +83,64 @@ describe("SettingsSheet", () => {
     expect(t).toContain("ACCOUNT");
     expect(t).toContain("Update library");
     expect(t).toContain("Sign out");
-    expect(t).toContain("OK Choose");
+    // The first row is a choice: Fire's hint row is "◂ ▸ Change", "OK Next", "Back Close".
+    expect(t).toContain("\u25C2 \u25B8 Change");
+    expect(t).toContain("OK Next");
     expect(t).toContain("Back Close");
+  });
+
+  it("hint row follows the row under the D-pad: a link says Open, Update library Update, Sign out Sign out", () => {
+    const { tree } = mount();
+    press("down");
+    press("down");
+    press("down");
+    expect(text(tree)).toContain("OK Open");
+    expect(text(tree)).not.toContain("Change");
+    press("down");
+    expect(text(tree)).toContain("OK Update");
+    press("down");
+    expect(text(tree)).toContain("OK Sign out");
+  });
+
+  it("Left and Right step a choice back and on and stop at the ends (Fire), without asking the screen; they do nothing on a link", async () => {
+    const kv = {
+      getItem: jest.fn(async () => "light"),
+      setItem: jest.fn(async () => undefined),
+      removeItem: jest.fn(async () => undefined),
+    };
+    const onRow = jest.fn();
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(
+        withPreferences(
+          <SettingsSheet
+            onClose={jest.fn()}
+            onRow={onRow}
+            keys={keys}
+            libraries
+          />,
+          { theme: kv as never },
+        ),
+      );
+    });
+    // Appearance is Light: Right is the end of the row, nothing changes; Left goes back to Dark.
+    press("right");
+    await act(async () => undefined);
+    expect(kv.setItem).not.toHaveBeenCalled();
+    press("left");
+    await act(async () => undefined);
+    expect(kv.setItem).toHaveBeenLastCalledWith(expect.any(String), "dark");
+    expect(text(tree)).toContain("Dark");
+    press("left");
+    await act(async () => undefined);
+    expect(kv.setItem).toHaveBeenCalledTimes(1);
+    press("down");
+    press("right");
+    press("down");
+    press("left");
+    press("down");
+    press("right");
+    expect(onRow).not.toHaveBeenCalled();
   });
 
   it("Select on the first three rows (Appearance, Screen fit, When changing channel) is the sheet's own and asks nothing of the screen; Down then Select asks for Libraries, then Update library, then Sign out; the sheet stays open every time", () => {

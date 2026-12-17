@@ -278,7 +278,7 @@ const mockLive: {
     onLibraries?: () => void;
     onUpdate?: () => void;
     onChannels?: () => void;
-    channels?: React.ReactNode;
+    channelsSlot?: unknown;
     run?: { nowMs: bigint; channels: unknown[] };
     playback?: unknown;
   } | null;
@@ -291,8 +291,8 @@ jest.mock("./live", () => ({
     jest.requireActual("react").useEffect(() => {
       mockLive.mounts++;
     }, []);
-    // The Channels screen is the live screen's child (drawn over the guide).
-    return props.channels ?? null;
+    // The Channels screen is drawn inside the live screen (over the guide), so a test sees it only through this slot.
+    return (props.channelsSlot ?? null) as React.ReactElement | null;
   },
   ServerPlaybackSource: class {},
   SyntheticPlaybackSource: class {},

@@ -11,6 +11,8 @@ import {
   SETTINGS_LABELS,
   groupsFor,
   helpOf,
+  hintsOf,
+  choiceArrow,
   FADE_OPACITIES,
   edgeFadesFor,
   rowsHeightFor,
@@ -251,8 +253,12 @@ describe("the Family Mode rows", () => {
     expect(helpOf("familyMode", view({ known: false }))).toBeNull();
     expect(helpOf("familyCap", view({ known: false }))).toBeNull();
     expect(helpOf("familyMode", undefined)).toBeNull();
-    expect(helpOf("appearance", view())).toBeNull();
-    expect(helpOf("signOut", view())).toBeNull();
+    expect(helpOf("appearance", undefined)?.text).toBe(
+      "Dark for a dim room, Light for a bright one.",
+    );
+    expect(helpOf("signOut", view())?.text).toBe(
+      "Signs this TV out of your server. Your channels are kept.",
+    );
     expect(helpOf("signOut", view({ enabled: true }))).toEqual({
       text: LOCKED_NOTE,
       locked: true,
@@ -272,7 +278,47 @@ describe("the Family Mode rows", () => {
     expect(spokenHelp("signOut", view({ enabled: true }))).toBe(
       "Sign out, Turn off Family Mode first",
     );
-    expect(spokenHelp("appearance", view())).toBeNull();
+    expect(spokenHelp("appearance", undefined, "Dark")).toBe(
+      "Appearance, Dark. Dark for a dim room, Light for a bright one.",
+    );
+    expect(spokenHelp("signOut", undefined)).toBe(
+      "Sign out, Signs this TV out of your server. Your channels are kept.",
+    );
+  });
+
+  it("hints: Change only on a choice (and Family Mode once read), OK in the row's verb, only Back on a locked row (Fire `settingsHintOf`)", () => {
+    const change = "\u25C2 \u25B8 Change";
+    expect(hintsOf("appearance", undefined)).toEqual([
+      change,
+      "OK Next",
+      "Back Close",
+    ]);
+    expect(hintsOf("familyCap", view())).toEqual([
+      change,
+      "OK Next",
+      "Back Close",
+    ]);
+    expect(hintsOf("libraries", undefined)).toEqual(["OK Open", "Back Close"]);
+    expect(hintsOf("update", undefined)).toEqual(["OK Update", "Back Close"]);
+    expect(hintsOf("signOut", view())).toEqual(["OK Sign out", "Back Close"]);
+    expect(hintsOf("changePin", view())).toEqual(["OK Change", "Back Close"]);
+    expect(hintsOf("familyMode", view({ pinSet: false }))).toEqual([
+      change,
+      "OK Set a PIN",
+      "Back Close",
+    ]);
+    expect(hintsOf("familyMode", view({ known: false }))).toEqual([
+      "OK Choose",
+      "Back Close",
+    ]);
+    expect(hintsOf("signOut", view({ enabled: true }))).toEqual(["Back Close"]);
+  });
+
+  it("choiceArrow steps back and on and stops at the ends", () => {
+    expect(choiceArrow(["a", "b"], "a", "right")).toBe("b");
+    expect(choiceArrow(["a", "b"], "a", "left")).toBeNull();
+    expect(choiceArrow(["a", "b"], "b", "right")).toBeNull();
+    expect(choiceArrow(["a", "b"], "b", "left")).toBe("a");
   });
 
   it("scroll target: nothing while the row is whole in view; up to its top, down to its bottom, a tall row at its top; never on bad numbers", () => {

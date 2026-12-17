@@ -4,12 +4,12 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
-import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
+import { pictureRect } from "../layout/pictureRect";
 import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
-// The Channels screen (the manage view) keeps its column of title, list and status line to the safe area of the viewer's screen fit (S3b).
+// The Channels screen (the manage view) keeps its title, its list and its status line to the safe area of the viewer's screen fit (S3b).
 // Synthetic data.
 
 jest.mock(
@@ -87,19 +87,17 @@ const listStyle = (tree: ReactTestRenderer) =>
     tree.root.find((n) => n.props.contentContainerStyle !== undefined).props
       .contentContainerStyle,
   );
-// The list's column: the one View placed at the safe edges.
-const columnStyle = (tree: ReactTestRenderer, top: number) =>
+const titleStyle = (tree: ReactTestRenderer, top: number) =>
   flatStyle(
     tree.root.find(
       (n) =>
         (n.type as unknown) === "View" &&
-        flatStyle(n.props.style).top === top &&
-        flatStyle(n.props.style).left !== undefined,
+        flatStyle(n.props.style).paddingTop === top,
     ).props.style,
   );
 
 describe("the Channels screen's margins follow the screen fit", () => {
-  it("the title, the list and the status line sit in a column at the safe edges, left of the picture's hole with a 16 dp gap", async () => {
+  it("the title keeps to the sides and the top; the list to the sides and, at the bottom, to the larger of its own 24 and the fit's", async () => {
     for (const [stored, share] of FIT_CASES) {
       const tree = await open(KEEPER, stored);
       const insets = safeInsets(
@@ -109,28 +107,87 @@ describe("the Channels screen's margins follow the screen fit", () => {
       );
       expect(share).toBeGreaterThan(0);
       const s = scaleOf(TEST_WINDOW.width);
-      const column = columnStyle(tree, insets.top);
-      expect([column.left, column.bottom]).toEqual([
+      const content = listStyle(tree);
+      // The list is the column left of the picture: the safe margin on its left, a small gap on its right.
+      expect([content.paddingLeft, content.paddingRight]).toEqual([
         insets.left,
-        insets.bottom,
+        s(12),
       ]);
-      const hole = pictureRect(TEST_WINDOW.width, insets);
-      expect(column.width).toBe(hole.left - insets.left - s(32));
-      expect(listStyle(tree).paddingBottom).toBe(s(24));
+      expect(content.paddingBottom).toBe(Math.max(s(24), insets.bottom));
+      const title = titleStyle(tree, insets.top);
+      expect([title.paddingLeft, title.paddingRight]).toEqual([
+        insets.left,
+        s(12),
+      ]);
       act(() => tree.unmount());
     }
   });
 
-  it("where the window is so short that the fit's bottom margin is under the list's own 24, the 24 stays (the column keeps to the fit)", async () => {
+  it("the list stays left of the live picture's hole and the page colour leaves the hole itself clear", async () => {
+    const tree = await open(KEEPER, null);
+    const insets = safeInsets(TEST_WINDOW.width, TEST_WINDOW.height, "safe");
+    const hole = pictureRect(TEST_WINDOW.width, insets);
+    const grounds = tree.root
+      .findAll(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).position === "absolute" &&
+          flatStyle(n.props.style).backgroundColor !== undefined,
+      )
+      .map((n) => flatStyle(n.props.style));
+    const list = grounds.find((g) => g.left === 0 && g.width !== undefined);
+    expect(list?.width as number).toBeLessThan(hole.left);
+    // Nothing of the page colour covers the hole: each rectangle ends before it or starts after it.
+    for (const g of grounds) {
+      const x0 = g.left as number;
+      const x1 = g.right === 0 ? TEST_WINDOW.width : x0 + (g.width as number);
+      const y0 = g.top as number;
+      const y1 =
+        g.bottom === 0 ? TEST_WINDOW.height : y0 + (g.height as number);
+      const clear =
+        x1 <= hole.left ||
+        x0 >= hole.left + hole.width ||
+        y1 <= hole.top ||
+        y0 >= hole.top + hole.height;
+      expect(clear).toBe(true);
+    }
+    act(() => tree.unmount());
+  });
+
+  it("where the window is so short that the fit's bottom margin is under the list's own 24, the 24 stays (Edge never shrinks the list)", async () => {
     const window = { width: 1920, height: 200, scale: 1, fontScale: 1 };
     ReactNative.Dimensions.set({ window, screen: window });
     const tree = await open(KEEPER, null);
     const insets = safeInsets(1920, 200, "safe");
     expect(insets.bottom).toBeLessThan(24);
-    expect(columnStyle(tree, insets.top).bottom).toBe(insets.bottom);
+    expect(listStyle(tree).paddingBottom).toBe(24);
     act(() => tree.unmount());
     const back = { ...TEST_WINDOW, scale: 1, fontScale: 1 };
     ReactNative.Dimensions.set({ window: back, screen: back });
+  });
+
+  it("the screen's status line keeps to the sides and the bottom margin of the fit, below the list's own (so with a message the bottom gap is both)", async () => {
+    mockMessage = "A synthetic status line";
+    for (const [stored] of FIT_CASES) {
+      const tree = await open(KEEPER, stored);
+      const insets = safeInsets(
+        TEST_WINDOW.width,
+        TEST_WINDOW.height,
+        stored === null ? "safe" : "edge",
+      );
+      const line = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          JSON.stringify(n.props.children) === '"A synthetic status line"',
+      );
+      const style = flatStyle(line.props.style);
+      expect([style.paddingLeft, style.paddingRight]).toEqual([
+        insets.left,
+        scaleOf(TEST_WINDOW.width)(12),
+      ]);
+      expect(style.paddingBottom).toBe(insets.bottom);
+      act(() => tree.unmount());
+    }
   });
 
   it("the route's loading line and its could-not-be-saved note (under the title) keep to the fit too", async () => {
@@ -155,12 +212,11 @@ describe("the Channels screen's margins follow the screen fit", () => {
       await act(async () => {
         await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
       });
-      // The note is under the title, inside the column that keeps to the fit (not over the list).
+      // The note is under the title, inside the header that keeps to the fit's top and sides (not over the list).
       const header = tree.root.find(
         (n) =>
           (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).top === insets.top &&
-          flatStyle(n.props.style).left === insets.left,
+          flatStyle(n.props.style).paddingTop === insets.top,
       );
       const note = header.findAll(
         (n) =>
@@ -171,6 +227,10 @@ describe("the Channels screen's margins follow the screen fit", () => {
             .includes("could not be saved"),
       );
       expect(note.length).toBeGreaterThan(0);
+      expect([
+        flatStyle(header.props.style).paddingLeft,
+        flatStyle(header.props.style).paddingRight,
+      ]).toEqual([insets.left, scaleOf(TEST_WINDOW.width)(12)]);
       act(() => tree.unmount());
     }
   });

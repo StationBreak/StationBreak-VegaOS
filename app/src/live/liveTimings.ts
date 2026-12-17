@@ -28,6 +28,12 @@ export const BANNER_SLOT_LIKE_FIRE = true;
  * shows the banner for `bannerLinger`). The Vega banner has no label, so it is the same banner a flip shows. `false` is the revert.
  */
 export const NOW_BANNER_AT_BLOCK_START = true;
+/** The least time the snow shows from the start of a channel change, even when the picture is ready sooner (the Fire's minSnow). */
+export const MIN_SNOW_MS = 500;
+/** How much of `MIN_SNOW_MS` is left at `nowMs` for a change that began at `sinceMs`; 0 for a straight cut (`sinceMs` null). */
+export function snowLeftMs(sinceMs: number | null, nowMs: number): number {
+  return sinceMs === null ? 0 : Math.max(0, MIN_SNOW_MS - (nowMs - sinceMs));
+}
 /** How long a flip waits for another press before the player is retuned. */
 export const SETTLE_MS = 400;
 /**

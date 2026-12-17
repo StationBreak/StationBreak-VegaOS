@@ -241,7 +241,7 @@ describe("each screen takes each colour from its role in the palette", () => {
       expect(textStyle(tree, theme === "dark" ? "Dark" : "Light").color).toBe(
         c.textSecondary,
       );
-      expect(textStyle(tree, "OK Choose").color).toBe(c.textSecondary);
+      expect(textStyle(tree, "OK Next").color).toBe(c.textSecondary);
       // The first row is focused: the ring and the page colour.
       const rows = tree.root.findAll(
         (n) =>

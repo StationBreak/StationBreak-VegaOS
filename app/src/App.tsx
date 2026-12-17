@@ -217,8 +217,8 @@ const LiveRoute = (props: {
   onSessionExpired: () => void;
   onExit: () => void;
   onChannels: () => void;
-  /** The Channels screen while it is open, drawn over the guide with the picture in its corner; null when it is not. */
-  channels: React.ReactNode;
+  /** The Channels screen, over the guide while it is open (`LiveScreen`'s `channelsSlot`). */
+  channelsSlot?: React.ReactNode;
   /** The Settings sheet's Libraries row (a server lineup): the library picker, which replaces the live screen. Absent for the demo data. */
   onLibraries?: () => void;
   /** The Settings sheet's Update library row (a server lineup): rebuilds the lineup for the stored choice. Absent for the demo data. */
@@ -275,7 +275,7 @@ const LiveRoute = (props: {
       onSignOut={props.onSignOut}
       serverName={serverName}
       onChannels={props.onChannels}
-      channels={props.channels}
+      channelsSlot={props.channelsSlot}
       onLibraries={props.onLibraries}
       onUpdate={props.onUpdate}
       startChannel={props.startChannel}
@@ -1260,6 +1260,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     screen.kind === "channels" &&
     (screen.view === "live" || screen.view === "manage")
   ) {
+    const live = screen;
     const run = screen.run;
     return (
       <>
@@ -1268,8 +1269,31 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           onChannels={() => {
             // The Channels screen lists every channel: switched off while Family Mode is on.
             if (lockOnRef.current) return;
-            setScreen({ kind: "channels", run, view: "manage" });
+            setScreen({ ...live, view: "manage" });
           }}
+          channelsSlot={
+            live.view === "manage" ? (
+              <ChannelsRoute
+                run={run}
+                store={choicesKeeperFor(run, holder)}
+                mustStore={run.source === "server"}
+                onDone={(next, watch) =>
+                  // The live screen under it stays as it is (the same key) unless a change or Watch asks for a new one.
+                  setScreen(
+                    next === run && watch === null
+                      ? { ...live, view: "live" }
+                      : {
+                          kind: "channels",
+                          run: next,
+                          view: "live",
+                          startChannel: watch,
+                          liveKey: `channels:${Date.now()}`,
+                        },
+                  )
+                }
+              />
+            ) : undefined
+          }
           onLibraries={
             run.source === "server" ? () => changeLibraries(run) : undefined
           }
@@ -1277,24 +1301,6 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             run.source === "server" ? () => updateLibrary(run) : undefined
           }
           startChannel={screen.startChannel ?? null}
-          // The Channels screen is drawn by the live screen, over the guide, so the picture stays up in its corner (as the Fire's).
-          channels={
-            screen.view === "manage" ? (
-              <ChannelsRoute
-                run={run}
-                store={choicesKeeperFor(run, holder)}
-                mustStore={run.source === "server"}
-                onDone={(next, watch) =>
-                  setScreen({
-                    kind: "channels",
-                    run: next,
-                    view: "live",
-                    startChannel: watch,
-                  })
-                }
-              />
-            ) : null
-          }
           run={run}
           media={media}
           holder={holder}

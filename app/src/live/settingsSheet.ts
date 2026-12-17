@@ -272,16 +272,31 @@ const HELP_CAP = "Changing the cap while Family Mode is on needs your PIN.";
 const HELP_CHANGE_PIN =
   "Change the PIN that guards Family Mode. You need the old one.";
 
+// The help well's words for the rows that are not Family Mode's (Fire `guide_help_*`). Update library's lacks Fire's "StationBreak also does this
+// on its own": Vega does not update the library by itself, so the sentence would be untrue here.
+const HELP_PLAIN: Readonly<Partial<Record<SettingsRow, string>>> = {
+  appearance: "Dark for a dim room, Light for a bright one.",
+  screenFit:
+    "Safe keeps text away from the edge on TVs that crop. Edge uses the whole screen.",
+  channelChange:
+    "What you see between channels: Stan's stand-by card, or static like an old set.",
+  libraries: "Choose which of your libraries make channels.",
+  update: "Looks for new and changed titles.",
+  signOut: "Signs this TV out of your server. Your channels are kept.",
+};
+
 /**
- * What the help well says under the row (Fire `settingsHelpOf`, for the rows Vega has so far: Family Mode's three). A row Family Mode has
- * switched off says the locked note and nothing else; Family Mode and its cap say nothing until the stored lock has been read, so the well
- * never states a cap that is not known. The cap's line leads with the channels of the cap now chosen. Null: the well stays empty.
+ * What the help well says under the row (Fire `settingsHelpOf`). A row Family Mode has switched off says the locked note and nothing else;
+ * Family Mode and its cap say nothing until the stored lock has been read, so the well never states a cap that is not known. The cap's line
+ * leads with the channels of the cap now chosen. Null: the well stays empty.
  */
 export function helpOf(
   row: SettingsRow,
   family: FamilyView | undefined,
 ): { readonly text: string; readonly locked: boolean } | null {
   if (isInert(row, family)) return { text: LOCKED_NOTE, locked: true };
+  const plain = HELP_PLAIN[row];
+  if (plain !== undefined) return { text: plain, locked: false };
   if (family === undefined || !family.known) return null;
   switch (row) {
     case "familyMode":
@@ -300,24 +315,74 @@ export function helpOf(
 
 /**
  * What a screen reader hears for the focused row (Fire `spokenOf`, `guide_settings_spoken[_help]`): the label, the value, then the explainer.
- * A locked row says its note as the value and no explainer. Null when the well has nothing for the row: the sheet says nothing extra.
+ * `choice` is the value a Picture or Playback choice row shows. A locked row says its note as the value and no explainer. Null when the well
+ * has nothing for the row: the sheet says nothing extra.
  */
 export function spokenHelp(
   row: SettingsRow,
   family: FamilyView | undefined,
+  choice?: string,
 ): string | null {
   const help = helpOf(row, family);
-  if (help === null || family === undefined) return null;
+  if (help === null) return null;
   if (help.locked) return `${SETTINGS_LABELS[row]}, ${help.text}`;
   const value =
-    row === "familyMode"
-      ? familyValue(family)
-      : row === "familyCap"
-        ? FAMILY_CAP_WORDS[family.cap]
-        : null;
+    choice ??
+    (family === undefined
+      ? null
+      : row === "familyMode"
+        ? familyValue(family)
+        : row === "familyCap"
+          ? FAMILY_CAP_WORDS[family.cap]
+          : null);
   return value === null
     ? `${SETTINGS_LABELS[row]}, ${help.text}`
     : `${SETTINGS_LABELS[row]}, ${value}. ${help.text}`;
+}
+
+/**
+ * The hint row's lines for the focused row (Fire `settingsHintOf`): `◂ ▸ Change` on a choice (and on Family Mode once read), what OK does in
+ * the row's own verb, Back last. A row Family Mode has switched off has no OK: only Back.
+ */
+export function hintsOf(
+  row: SettingsRow,
+  family: FamilyView | undefined,
+): readonly string[] {
+  const back = "Back Close";
+  if (isInert(row, family)) return [back];
+  const kind = SETTINGS_KINDS[row];
+  const ok =
+    row === "familyMode" && family !== undefined
+      ? (familyOkHint(family) ?? "Choose")
+      : row === "changePin"
+        ? "Change"
+        : row === "update"
+          ? "Update"
+          : row === "signOut"
+            ? "Sign out"
+            : kind === "choice"
+              ? "Next"
+              : kind === "link"
+                ? "Open"
+                : "Choose";
+  const change =
+    kind === "choice" ||
+    (row === "familyMode" && family !== undefined && family.known);
+  return change
+    ? ["\u25C2 \u25B8 Change", `OK ${ok}`, back]
+    : [`OK ${ok}`, back];
+}
+
+/**
+ * Left and Right on a choice row's own value (Fire `stepped`): back or on through `values`, stopping at the ends. Null when it stays as it is.
+ */
+export function choiceArrow<T>(
+  values: readonly T[],
+  current: T,
+  key: "left" | "right",
+): T | null {
+  const to = values.indexOf(current) + (key === "left" ? -1 : 1);
+  return to < 0 || to >= values.length ? null : values[to];
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   BackHandler,
   StyleSheet,
   useWindowDimensions,
+  type ViewStyle,
   View,
 } from "react-native";
 import { Text } from "../layout/Text";
@@ -36,8 +37,8 @@ import {
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
 import { useGuideColors } from "../layout/GuideThemeContext";
-import { pictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { pictureRect } from "../layout/pictureRect";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import {
@@ -50,7 +51,7 @@ import { markInitialsOf } from "../marks/markInitials";
 import type { ViewerChoices } from "./viewerChoices";
 
 // The Channels screen's view (spec 21; issue #89, part 3b-3): the pure model of app/src/channels/channelsModel.ts
-// drawn in the band left of the live picture (the guide's hole, top-right), with the remote's keys fed into it. Every decision lives in the model; this file only
+// drawn on a dark full screen, with the remote's keys fed into it. Every decision lives in the model; this file only
 // paints the screen it hands back and carries out the effects it asks for.
 //
 // Keys are model-driven, as in the guide (app/src/guide/Guide.tsx): one handler and one focused row, so the focus
@@ -75,8 +76,6 @@ const RING = 6;
 /** The stripe of a row's band: 3 dp wide, 4 dp in from the row's edge (Fire `STRIPE_WIDTH`, `STRIPE_INSET`). */
 const STRIPE_WIDTH = 6;
 const STRIPE_INSET = 8;
-/** The gap between the list and the picture, and under the picture to the panel (Fire `PanelGap`, 16 dp). */
-const PANEL_GAP = 32;
 /** The height of one item of the list, before scaling: a group heading, a row, or the Reset channels row. */
 const ITEM_HEIGHT = 88;
 
@@ -330,101 +329,97 @@ const ResetLine = React.memo(function ResetLine(props: {
 function PanelView(props: {
   readonly screen: ChannelsScreenState;
   readonly s: (px: number) => number;
+  /** Where the panel stands: the column under the picture. */
+  readonly place: ViewStyle;
 }): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
-  const { screen, s } = props;
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeInsets();
-  // Below the picture, to the safe edges (Fire: the panel under the hole, as wide as the hole, no taller than the room left).
-  const hole = pictureRect(width, insets);
-  const top = hole.top + hole.height + s(PANEL_GAP);
+  const { screen, s, place } = props;
   const picker = screen.picker;
   const showingPicker =
     screen.panel !== null && screen.panel.kind === "number" && picker !== null;
   const title = panelTitle(screen);
   return (
-    <View
-      style={[
-        styles.panel,
-        {
-          left: hole.left,
-          top,
-          width: hole.width,
-          maxHeight: Math.max(0, height - insets.bottom - top),
-          padding: s(32),
-          borderRadius: s(16),
-          borderWidth: s(RING),
-          borderColor: palette.ring,
-        },
-      ]}
-    >
-      {title !== "" && (
-        <Text
-          numberOfLines={2}
-          style={{
-            fontSize: s(40),
-            ...guideText("700"),
-            color: palette.text,
-            marginBottom: s(16),
-          }}
-        >
-          {title}
-        </Text>
-      )}
-      {showingPicker && picker !== null ? (
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "center",
-            marginTop: s(24),
-          }}
-        >
-          {picker.digits.map((digit, at) => (
+    <View style={place}>
+      <View
+        style={[
+          styles.panel,
+          {
+            padding: s(32),
+            borderRadius: s(16),
+            borderWidth: s(RING),
+            borderColor: palette.ring,
+          },
+        ]}
+      >
+        {title !== "" && (
+          <Text
+            numberOfLines={2}
+            style={{
+              fontSize: s(40),
+              ...guideText("700"),
+              color: palette.text,
+              marginBottom: s(16),
+            }}
+          >
+            {title}
+          </Text>
+        )}
+        {showingPicker && picker !== null ? (
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "center",
+              marginTop: s(24),
+            }}
+          >
+            {picker.digits.map((digit, at) => (
+              <Text
+                key={at}
+                style={{
+                  fontSize: s(72),
+                  ...guideText("800"),
+                  marginHorizontal: s(12),
+                  paddingHorizontal: s(28),
+                  paddingVertical: s(4),
+                  borderRadius: s(10),
+                  backgroundColor: palette.row,
+                  // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
+                  // the digits never shift.
+                  borderWidth: s(4),
+                  borderColor: at === picker.at ? palette.ring : palette.noRing,
+                  color: palette.text,
+                }}
+              >
+                {String(digit)}
+              </Text>
+            ))}
+          </View>
+        ) : (
+          panelLabels(screen).map((label, at) => (
             <Text
-              key={at}
+              key={`${at}:${label}`}
+              numberOfLines={1}
               style={{
-                fontSize: s(72),
-                ...guideText("800"),
-                marginHorizontal: s(12),
-                paddingHorizontal: s(28),
-                paddingVertical: s(4),
-                borderRadius: s(10),
+                fontSize: s(38),
+                ...guideText("500"),
+                marginTop: s(12),
+                paddingHorizontal: s(24),
+                paddingVertical: s(16),
+                borderRadius: s(8),
                 backgroundColor: palette.row,
-                // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
-                // the digits never shift.
+                // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
                 borderWidth: s(4),
-                borderColor: at === picker.at ? palette.ring : palette.noRing,
+                borderColor:
+                  at === screen.choice ? palette.ring : palette.noRing,
                 color: palette.text,
               }}
             >
-              {String(digit)}
+              {label}
             </Text>
-          ))}
-        </View>
-      ) : (
-        panelLabels(screen).map((label, at) => (
-          <Text
-            key={`${at}:${label}`}
-            numberOfLines={1}
-            style={{
-              fontSize: s(38),
-              ...guideText("500"),
-              marginTop: s(12),
-              paddingHorizontal: s(24),
-              paddingVertical: s(16),
-              borderRadius: s(8),
-              backgroundColor: palette.row,
-              // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
-              borderWidth: s(4),
-              borderColor: at === screen.choice ? palette.ring : palette.noRing,
-              color: palette.text,
-            }}
-          >
-            {label}
-          </Text>
-        ))
-      )}
+          ))
+        )}
+      </View>
     </View>
   );
 }
@@ -435,7 +430,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { ctx, onSave, onReset, onWatch, onClose } = props;
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   // The title, the list and the message keep to the safe area of the viewer's screen fit.
   const insets = useSafeInsets();
@@ -517,19 +512,59 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     [focus, s],
   );
 
+  // The picture keeps its place in the top-right (Fire's `pictureHole`): the list is the band to its left, the open panel is under it,
+  // and the page colour fills the rest, so the live picture shows only through the hole.
   const hole = pictureRect(width, insets);
-  const column = {
-    left: insets.left,
-    top: insets.top,
-    bottom: insets.bottom,
-    // To the picture's hole, less the gap (Fire: the band left of `pictureHole`).
-    width: Math.max(0, hole.left - insets.left - s(PANEL_GAP)),
+  const gap = s(32);
+  const listWidth = Math.max(0, hole.left - gap);
+  const underTop = hole.top + hole.height;
+  const panelPlace: ViewStyle = {
+    position: "absolute",
+    left: hole.left,
+    top: underTop + s(16),
+    right: insets.right,
+    maxHeight: Math.max(0, height - underTop - s(16) - insets.bottom),
   };
 
   return (
-    <View style={styles.fill} accessible={false}>
-      <View style={[styles.column, column]}>
-        <View>
+    <View style={styles.fill} accessible={false} pointerEvents="box-none">
+      {/* The page colour round the hole: the strips above, right of and under the picture. */}
+      <View
+        style={[
+          styles.ground,
+          { left: hole.left, top: 0, right: 0, height: hole.top },
+        ]}
+      />
+      <View
+        style={[
+          styles.ground,
+          {
+            left: hole.left + hole.width,
+            top: hole.top,
+            right: 0,
+            height: hole.height,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.ground,
+          { left: hole.left, top: underTop, right: 0, bottom: 0 },
+        ]}
+      />
+      <View
+        style={[
+          styles.ground,
+          { left: 0, top: 0, width: listWidth, bottom: 0 },
+        ]}
+      >
+        <View
+          style={{
+            paddingLeft: insets.left,
+            paddingRight: s(12),
+            paddingTop: insets.top,
+          }}
+        >
           <Text
             style={{
               fontSize: s(56),
@@ -563,21 +598,29 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           showsVerticalScrollIndicator={false}
           style={styles.list}
           contentContainerStyle={{
+            paddingLeft: insets.left,
+            paddingRight: s(12),
             paddingTop: s(24),
-            paddingBottom: s(24),
+            paddingBottom: Math.max(s(24), insets.bottom),
           }}
         />
         {screen.message !== "" && (
           <Text
             numberOfLines={1}
-            style={{ fontSize: s(30), color: palette.dim }}
+            style={{
+              paddingLeft: insets.left,
+              paddingRight: s(12),
+              paddingBottom: insets.bottom,
+              fontSize: s(30),
+              color: palette.dim,
+            }}
           >
             {screen.message}
           </Text>
         )}
       </View>
       {(screen.panel !== null || screen.confirmingReset) && (
-        <PanelView screen={screen} s={s} />
+        <PanelView screen={screen} s={s} place={panelPlace} />
       )}
     </View>
   );
@@ -589,11 +632,10 @@ const LIST_DRAW_ROWS = 4;
 const stylesFor = (c: GuideColors) => {
   const palette = paletteFor(c);
   return StyleSheet.create({
-    // Clear, so the picture shows in its corner; the list's column and the panel carry the page colour.
     fill: StyleSheet.absoluteFillObject,
-    column: { position: "absolute", backgroundColor: palette.scrim },
+    ground: { position: "absolute", backgroundColor: palette.scrim },
     list: { flex: 1 },
     line: { flexDirection: "row", alignItems: "center" },
-    panel: { position: "absolute", backgroundColor: palette.panel },
+    panel: { backgroundColor: palette.panel },
   });
 };

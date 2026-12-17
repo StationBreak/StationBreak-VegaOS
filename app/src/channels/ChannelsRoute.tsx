@@ -181,11 +181,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   );
 }
 
-// The route's loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
+// The route's ground and loading line are the viewer's palette: the page and the primary text. (The could-not-be-saved note is drawn by the
 // screen, under its title.)
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
-    // Clear: the live picture shows in its corner behind the screen.
-    screen: { flex: 1 },
+    screen: { flex: 1, backgroundColor: c.page },
     text: { color: c.textPrimary, fontSize: 32 },
   });
