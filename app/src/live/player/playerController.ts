@@ -901,11 +901,11 @@ export class PlayerController<P extends PlayerLike> {
       clearTimeout(this.playTimeout);
       this.playTimeout = null;
     };
-    const armStall = (): void => {
+    const armStall = (seek = false): void => {
       const p = player as { paused?: unknown; seeking?: unknown };
       const stallMs = this.deps.playTimeoutMs;
       if (!playing || stale() || stallMs === undefined) return;
-      if (p.paused === true || p.seeking === true) return;
+      if (!seek && (p.paused === true || p.seeking === true)) return;
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);
       this.playTimeout = setTimeout(() => {
         this.playTimeout = null;
@@ -913,12 +913,15 @@ export class PlayerController<P extends PlayerLike> {
       }, stallMs);
     };
     // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.
-    this.armResumeStall = armStall;
+    this.armResumeStall = () => armStall();
     onAny("waiting", () => {
       trace("play:waiting");
       armStall();
     });
-    for (const type of ["pause", "seeking", "ended"])
+    // Fire's seek timer: the element's own seek after the first picture (a viewer's seek is a new tune) shows a picture within the play
+    // timeout, or the play fails. Its end, "seeked" or "playing", stops it.
+    onAny("seeking", () => armStall(true));
+    for (const type of ["pause", "seeked", "ended"])
       onAny(type, stopStallTimer);
     onAny("ended", () => {
       trace("play:ended");

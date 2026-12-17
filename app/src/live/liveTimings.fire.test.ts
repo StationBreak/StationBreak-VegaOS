@@ -1,9 +1,11 @@
 import {
   BANNER_MS,
+  COLD_PLAY_TIMEOUT_MS,
   FLIP_RELEASE_FALLBACK_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
   MIN_SNOW_MS,
+  PLAY_TIMEOUT_MS,
   SETTLE_MS,
   SLATE_HOLD_MS,
   STAND_IN_ATTEMPTS,
@@ -27,6 +29,12 @@ describe("flip timings are the Fire's v1.0.0", () => {
     expect(SLATE_HOLD_MS).toBe(3000);
     expect(STAND_IN_THRESHOLD_MS).toBe(1_800_000);
     expect(STAND_IN_ATTEMPTS).toBe(2);
+  });
+
+  // TuneController.kt: PLAYING_TIMEOUT times a play, a stall, a resume and a seek alike; COLD_PLAYING_TIMEOUT the first play of the process.
+  it("pins the playback timeouts: 20 s, and 45 s for the first play", () => {
+    expect(PLAY_TIMEOUT_MS).toBe(20_000);
+    expect(COLD_PLAY_TIMEOUT_MS).toBe(45_000);
   });
 
   it("the snow has what is left of its minimum, none for a straight cut", () => {
