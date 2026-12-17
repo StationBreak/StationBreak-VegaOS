@@ -34,6 +34,12 @@ export const MIN_SNOW_MS = 500;
 export function snowLeftMs(sinceMs: number | null, nowMs: number): number {
   return sinceMs === null ? 0 : Math.max(0, MIN_SNOW_MS - (nowMs - sinceMs));
 }
+/** How long the "Technical difficulties" slate holds before a dead programme is moved on from (the Fire's slateHold, LiveTimings.kt at v1.0.0). */
+export const SLATE_HOLD_MS = 3000;
+/** The most left in a dead block for the sitting to move on to the next show; more gets stand-ins (the Fire's standInThreshold, 30 min). */
+export const STAND_IN_THRESHOLD_MS = 30 * 60 * 1000;
+/** How many stand-ins may fail before the ident card holds to the block's end (the Fire's standInAttempts). */
+export const STAND_IN_ATTEMPTS = 2;
 /** How long a flip waits for another press before the player is retuned. */
 export const SETTLE_MS = 400;
 /**

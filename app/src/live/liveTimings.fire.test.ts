@@ -5,6 +5,9 @@ import {
   FLIP_REPEAT_EVERY_MS,
   MIN_SNOW_MS,
   SETTLE_MS,
+  SLATE_HOLD_MS,
+  STAND_IN_ATTEMPTS,
+  STAND_IN_THRESHOLD_MS,
   snowLeftMs,
 } from "./liveTimings";
 
@@ -18,6 +21,12 @@ describe("flip timings are the Fire's v1.0.0", () => {
     expect(FLIP_REPEAT_DELAY_MS).toBe(400);
     expect(FLIP_REPEAT_EVERY_MS).toBe(250);
     expect(FLIP_RELEASE_FALLBACK_MS).toBe(1000);
+  });
+
+  it("pins the dead-item values: slateHold 3 s, standInThreshold 30 min, standInAttempts 2", () => {
+    expect(SLATE_HOLD_MS).toBe(3000);
+    expect(STAND_IN_THRESHOLD_MS).toBe(1_800_000);
+    expect(STAND_IN_ATTEMPTS).toBe(2);
   });
 
   it("the snow has what is left of its minimum, none for a straight cut", () => {
