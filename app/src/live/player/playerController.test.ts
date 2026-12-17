@@ -1863,6 +1863,63 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await t.controller.stop();
   });
 
+  // Fire's seek timer (Seeking starts 20 s, SeekDone or Playing stops it). A Vega seek by the viewer is a new tune (20 s above); this is
+  // the element's own seek after the first picture, which has no new tune.
+  it("a seek of the element that shows no picture in 20 s fails as a player error, not before", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.players[0].emit("seeking");
+    await tick(19_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["player"]);
+    await t.controller.stop();
+  });
+
+  it("a seek that lands or plays is not a failure", async () => {
+    for (const ending of ["seeked", "playing"]) {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target());
+      await tick(1_000);
+      t.players[0].emit("playing");
+      t.players[0].emit("seeking");
+      await tick(5_000);
+      t.players[0].emit(ending);
+      await tick(60_000);
+      expect(t.errors).toEqual([]);
+      await t.controller.stop();
+    }
+  });
+
+  it("a seek's timer ends with a pause, the end, a new tune and a stop", async () => {
+    for (const ending of ["pause", "ended", "tune", "stop"]) {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target());
+      await tick(1_000);
+      t.players[0].emit("playing");
+      t.players[0].emit("seeking");
+      if (ending === "tune") t.controller.start(t.target());
+      else if (ending === "stop") await t.controller.stop();
+      else t.players[0].emit(ending);
+      t.errors.length = 0;
+      await tick(60_000);
+      expect(t.errors).toEqual(ending === "tune" ? ["timeout"] : []);
+      await t.controller.stop();
+    }
+  });
+
+  it("a seek before any picture arms nothing of its own", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(100);
+    t.players[0].emit("seeking");
+    await tick(20_100);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
   it("a stall that ends in playing is not a failure", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());
