@@ -125,6 +125,7 @@ let mockGuideProps: {
   lockedMenu?: readonly string[];
   dayEndMs?: number;
   onNeedNextDay?: () => void;
+  firstVisitNote?: boolean;
 } | null = null;
 // Whether the stood-in guide is mounted now (it renders nothing; its props are kept above).
 let mockGuideMounted = false;
@@ -4282,6 +4283,29 @@ describe("LiveScreen", () => {
         const { keeper: k } = keeper(null);
         await open(k, { startChannel: 1 });
         expect(guideOpen()).toBe(false);
+      });
+
+      it("the guide it opens carries the first visit's note; one the viewer opens later does not", async () => {
+        let pressBack: () => boolean = () => false;
+        jest
+          .spyOn(BackHandler, "addEventListener")
+          .mockImplementation((_event, handler) => {
+            pressBack = handler as () => boolean;
+            return { remove: jest.fn() } as unknown as ReturnType<
+              typeof BackHandler.addEventListener
+            >;
+          });
+        const { keeper: k } = keeper(null);
+        await open(k);
+        const note = () => mockGuideProps?.firstVisitNote;
+        expect(note()).toBe(true);
+        act(() => mockGuideProps?.onClose());
+        mockGuideProps = null;
+        act(() => {
+          pressBack();
+        });
+        expect(guideOpen()).toBe(true);
+        expect(note()).toBeFalsy();
       });
 
       it("after the guide has opened, the app leaving and returning (a retune of the channel that was on) does not open it again", async () => {

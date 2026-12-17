@@ -382,6 +382,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const pendingKk = useRef(-1);
   const tuneKk = useRef(-1);
   const [guideOpen, setGuideOpen] = useState(false);
+  // The first visit's guide carries Fire's welcome note; any other opening, and every close, clears it.
+  const [firstVisitNote, setFirstVisitNote] = useState(false);
   // The guide's state as the media commands see it: they follow the keys, which the guide takes while it is open.
   const guideOpenRef = useRef(false);
   guideOpenRef.current = guideOpen;
@@ -715,6 +717,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // effect on `guideOpen`: that effect runs once the guide has mounted (about 0.35 s on the stick), and a commit timer that expires in that window
   // would tune or say "No such channel" under the opening guide.
   const openGuide = useCallback(() => {
+    setFirstVisitNote(false);
     // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
     trace("guide:open", "requested");
     clearEntry();
@@ -1421,6 +1424,7 @@ export function LiveScreen(props: LiveScreenProps) {
           if (firstVisit && (props.firstVisitGuide ?? FIRST_VISIT_GUIDE)) {
             // The guide covers the picture: a press made before the first channel is not applied under it.
             openGuide();
+            setFirstVisitNote(true);
           } else {
             flushEarlyFlips(first, queued);
           }
@@ -2382,6 +2386,7 @@ export function LiveScreen(props: LiveScreenProps) {
         <View style={StyleSheet.absoluteFill}>
           <Guide
             lockedMenu={guideLocked}
+            firstVisitNote={firstVisitNote}
             days={days}
             nextDays={nextDays ?? undefined}
             dayEndMs={guideDayEnd}
