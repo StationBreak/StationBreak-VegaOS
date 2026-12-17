@@ -5,7 +5,14 @@
 import React from "react";
 import { act } from "react-test-renderer";
 import type { LoadProgress } from "../data";
-import { captureBack, drawn, mount, preferred } from "../setup/testing";
+import {
+  buttons,
+  captureBack,
+  drawn,
+  mount,
+  preferred,
+  press,
+} from "../setup/testing";
 import { FirstSyncScreen } from "./FirstSyncScreen";
 import { CHEER_MS, WAITING_FOR_NETWORK_MS } from "./firstSyncPhase";
 
@@ -115,6 +122,39 @@ describe("the first-sync screen", () => {
     expect(shown).not.toContain("programmes");
     expect(bar(tree).props["aria-valuenow"]).toBeUndefined();
     act(() => tree.unmount());
+  });
+
+  describe("a failed first load", () => {
+    const failure = (over: { signIn?: boolean } = {}) => ({
+      message: "Can't reach your server.",
+      onRetry: jest.fn(),
+      signIn: false,
+      ...over,
+    });
+
+    it("says 'Your library isn’t ready yet' with the error, Stan shrugging, and Retry with focus", () => {
+      const f = failure();
+      const tree = mount(<FirstSyncScreen progress={null} failure={f} />);
+      const shown = drawn(tree);
+      expect(shown).toContain("Your library isn’t ready yet");
+      expect(shown).toContain("Can't reach your server.");
+      expect(shown).toContain("BIT OF TROUBLE");
+      expect(shown).not.toContain("Getting your library ready");
+      expect(buttons(tree)).toEqual(["Retry"]);
+      expect(preferred(tree)).toEqual(["Retry"]);
+      press(tree, "Retry");
+      expect(f.onRetry).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("offers 'Sign in again' instead when the sign-in is refused", () => {
+      const f = failure({ signIn: true });
+      const tree = mount(<FirstSyncScreen progress={null} failure={f} />);
+      expect(buttons(tree)).toEqual(["Sign in again"]);
+      press(tree, "Sign in again");
+      expect(f.onRetry).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
   });
 
   describe("the cheer", () => {

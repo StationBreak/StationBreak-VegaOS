@@ -78,21 +78,50 @@ const mockLock = {
 // as a key would end it, unless a test holds it.
 const mockFirstSync: {
   hold: boolean;
-  props: { progress?: unknown; cheering?: boolean; onCheered?: () => void };
+  props: {
+    progress?: unknown;
+    cheering?: boolean;
+    onCheered?: () => void;
+    failure?: FirstSyncFailure;
+  };
 } = { hold: false, props: {} };
+interface FirstSyncFailure {
+  message: string;
+  onRetry: () => void;
+  signIn: boolean;
+  onBack?: () => void;
+}
 jest.mock("./firstsync/FirstSyncScreen", () => {
   const { useEffect } = jest.requireActual("react");
-  const { Text: T } = jest.requireActual("react-native");
+  const { Text: T, Pressable: P } = jest.requireActual("react-native");
   return {
     FirstSyncScreen: (props: {
       progress?: unknown;
       cheering?: boolean;
       onCheered?: () => void;
+      failure?: FirstSyncFailure;
     }) => {
       mockFirstSync.props = props;
       useEffect(() => {
         if (props.cheering === true && !mockFirstSync.hold) props.onCheered?.();
       });
+      const f = props.failure;
+      if (f !== undefined) {
+        return (
+          <>
+            <T>Your library isn’t ready yet</T>
+            <T>{f.message}</T>
+            <P onPress={f.onRetry}>
+              <T>{f.signIn ? "Sign in again" : "Retry"}</T>
+            </P>
+            {f.onBack !== undefined && (
+              <P onPress={f.onBack}>
+                <T>Back</T>
+              </P>
+            )}
+          </>
+        );
+      }
       return (
         <T>
           {props.cheering === true ? "cheer" : "Getting your library ready"}
@@ -542,6 +571,9 @@ describe("App launch", () => {
       expect(texts(tree)).toContain(LOAD_HUNG);
       expect(has(tree, "Retry")).toBe(true);
       expect(has(tree, "Back")).toBe(true);
+      // A first load fails on Fire's first-sync failure screen (its own tests: firstsync/), not the plain failed screen.
+      expect(texts(tree)).toContain("Your library isn’t ready yet");
+      expect(mockFirstSync.props.failure?.signIn).toBe(false);
       act(() => tree.unmount());
     });
 

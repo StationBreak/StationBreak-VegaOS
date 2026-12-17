@@ -4,7 +4,7 @@ import type { LoadProgress } from "../data";
 
 // What the first-sync screen shows (the Fire app's `FirstSyncPhase`, feature/onboarding firstsync/), apart from React so it is tested
 // without a renderer. It is driven by the real load's progress (`LoadProgress`: counts only, never a title, name or id). Fire's `Failed`
-// is not here: a failed first load is the app's own failed screen (Retry, Back), as it was.
+// is not a phase here: the screen is given the failure (`FirstSyncScreenProps.failure`), as it is no state of the load's progress.
 
 export type FirstSyncPhase =
   /** The server has been asked and has not sent anything yet. */

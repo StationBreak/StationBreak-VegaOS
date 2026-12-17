@@ -373,6 +373,8 @@ type Screen =
       readonly source: LineupKind;
       /** Loads the same lineup again; only for a server load whose session is still held (never after a refused or foreign token). */
       readonly retry?: () => void;
+      /** The failed load was a first sync: Fire's "Your library isn't ready yet" shows in place of the plain failed screen. */
+      readonly firstSync?: boolean;
     };
 
 // The debug report: one run of the server path, or the synthetic path's cold, warm and size runs. Counts and timings
@@ -784,6 +786,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         message: LOAD_HUNG_TEXT,
         source: source.kind,
         retry: retryOf(),
+        firstSync,
       });
     }, LOAD_WATCHDOG_MS);
     watchdog.current = timer;
@@ -818,6 +821,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             kind: "failed",
             message: errorText(result.error),
             source: source.kind,
+            firstSync,
             // A refused or foreign token signs out: nothing to retry with.
             retry:
               result.error.kind === "SessionExpired" ||
@@ -868,6 +872,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             kind: "failed",
             message: errorText({ kind: "Unknown", causes: [] }),
             source: source.kind,
+            firstSync,
             retry: retryOf(),
           });
         }
@@ -1350,6 +1355,21 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
 
   if (screen.kind === "loading" && screen.firstSync === true) {
     return <FirstSyncScreen progress={screen.progress} />;
+  }
+
+  if (screen.kind === "failed" && screen.firstSync === true) {
+    return (
+      <FirstSyncScreen
+        progress={null}
+        failure={{
+          message: screen.message,
+          onRetry: screen.retry ?? (() => leave(screen.source)),
+          signIn: screen.retry === undefined,
+          onBack:
+            screen.retry === undefined ? undefined : () => leave(screen.source),
+        }}
+      />
+    );
   }
 
   return (
