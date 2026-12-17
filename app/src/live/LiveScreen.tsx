@@ -151,6 +151,8 @@ import {
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import { displayTitle } from "../guide/guideModel";
 import { bannerMeta } from "./bannerText";
+import { TuneBanner } from "./TuneBanner";
+import { markKeyOfChannel } from "../marks/markKey";
 import { episodeLine } from "../guide/guideDetails";
 
 /** A remote key event as `useTVEventHandler` hands it over. */
@@ -284,6 +286,10 @@ interface Banner {
   readonly episode: string | null;
   /** The slot and the minutes left of a programme (`BANNER_TIME_LINE`); null for a slate or off air. */
   readonly meta: string | null;
+  /** The channel's mark key, and the programme's slot (null for a slate or off air), for the banner's mark and progress line. */
+  readonly markKey: string | null;
+  readonly startMs: number | null;
+  readonly endMs: number | null;
 }
 
 /** A block of a programme, the only kind of air the transport runs on. */
@@ -1019,7 +1025,19 @@ export function LiveScreen(props: LiveScreenProps) {
         timeLine && air.kind === "program"
           ? bannerMeta(air.blockStartMs, air.blockEndMs, vnow(), fireSlot)
           : null;
-      setBanner({ channel: air.channel, name: air.name, title, episode, meta });
+      const channelOf = rawDaysRef.current.find(
+        (d) => d.channel.id.value === air.channelId,
+      )?.channel;
+      setBanner({
+        channel: air.channel,
+        name: air.name,
+        title,
+        episode,
+        meta,
+        markKey: channelOf === undefined ? null : markKeyOfChannel(channelOf),
+        startMs: air.kind === "program" ? air.blockStartMs : null,
+        endMs: air.kind === "program" ? air.blockEndMs : null,
+      });
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerWaiting.current = untilPicture;
@@ -2621,29 +2639,7 @@ export function LiveScreen(props: LiveScreenProps) {
         </View>
       )}
       {banner !== null && entry === null && !guideOpen && (
-        <View style={[styles.banner, bannerFit]} pointerEvents="none">
-          <Text style={styles.bannerNumber}>{banner.channel}</Text>
-          <View style={styles.bannerText}>
-            <Text style={styles.bannerName} numberOfLines={1}>
-              {banner.name}
-            </Text>
-            {banner.title !== null && (
-              <Text style={styles.bannerTitle} numberOfLines={1}>
-                {banner.title}
-              </Text>
-            )}
-            {banner.episode !== null && (
-              <Text style={styles.bannerTitle} numberOfLines={1}>
-                {banner.episode}
-              </Text>
-            )}
-            {banner.meta !== null && (
-              <Text style={styles.bannerTitle} numberOfLines={1}>
-                {banner.meta}
-              </Text>
-            )}
-          </View>
-        </View>
+        <TuneBanner banner={banner} nowMs={vnow()} />
       )}
       {transportLine !== "" && !guideOpen && (
         <Text style={[styles.testLabel, styles.transportLine]}>
@@ -2796,7 +2792,6 @@ const styles = StyleSheet.create({
   },
   bannerText: { flex: 1 },
   bannerName: { color: LIVE.textPrimary, fontSize: 32 },
-  bannerTitle: { color: LIVE.textSecondary, fontSize: 28, marginTop: 4 },
   testLabel: {
     position: "absolute",
     right: 24,
