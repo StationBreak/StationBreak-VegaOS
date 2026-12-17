@@ -35,7 +35,11 @@ export function bannerMeta(
   endMs: number,
   nowMs: number,
   fireSlot: boolean = BANNER_SLOT_LIKE_FIRE,
+  withLeft: boolean = true,
 ): string {
   const slot = fireSlot ? slotOf(startMs, endMs) : formatRange(startMs, endMs);
-  return `${slot} · ${minutesLeft(startMs, endMs, nowMs)} min left`;
+  // A card for what comes next has not begun, so it has no minutes left (Fire `CableBanner` `MetaLine`).
+  return withLeft
+    ? `${slot} · ${minutesLeft(startMs, endMs, nowMs)} min left`
+    : slot;
 }

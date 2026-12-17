@@ -151,6 +151,13 @@ import {
 import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import { displayTitle } from "../guide/guideModel";
 import { bannerMeta } from "./bannerText";
+import {
+  labelAtPicture,
+  nextProgram,
+  showsProgress,
+  type BannerLabel,
+  type NextProgram,
+} from "./bannerLabel";
 import { TuneBanner } from "./TuneBanner";
 import { markKeyOfChannel } from "../marks/markKey";
 import { episodeLine } from "../guide/guideDetails";
@@ -290,6 +297,10 @@ interface Banner {
   readonly markKey: string | null;
   readonly startMs: number | null;
   readonly endMs: number | null;
+  /** What the banner says about its show (Fire `BannerLabel`); null for a slate with nothing coming up, or off air. */
+  readonly label: BannerLabel | null;
+  /** The programme that follows, for the "Next" line; null when none is named. */
+  readonly next: NextProgram | null;
 }
 
 /** A block of a programme, the only kind of air the transport runs on. */
@@ -706,7 +717,14 @@ export function LiveScreen(props: LiveScreenProps) {
             snowTimer.current = null;
             if (tuneToken.current !== token) return;
             setStatus({ kind: "playing" });
-            // The banner of a channel change lingers from its picture.
+            // "Tuning in" becomes "Now" once the picture plays (Fire `showWatching`); the banner of a channel change lingers from it.
+            setBanner((b) =>
+              b !== null &&
+              b.label !== null &&
+              b.channel === airing.current?.channel
+                ? { ...b, label: labelAtPicture(b.label) }
+                : b,
+            );
             if (bannerWaiting.current) armBanner();
             // A programme that started on its own shows its banner now, unless the viewer is choosing another channel (that banner is
             // the flip's).
@@ -1011,19 +1029,68 @@ export function LiveScreen(props: LiveScreenProps) {
   const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
   const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
   const showBanner = useCallback(
-    (air: OnAir, untilPicture = false) => {
+    (air: OnAir, untilPicture = false, tuning = false) => {
       // A channel the lock refuses never shows its name or title.
       if (!airAllowed(air)) return;
-      const info =
-        air.kind === "program" ? latest.current.describe(air.itemId) : null;
-      const title =
-        info === null ? null : seriesTitle ? displayTitle(info) : info.title;
+      const { describe } = latest.current;
+      const nameOf = (a: OnAir | null) => {
+        const i = a?.kind === "program" ? describe(a.itemId) : null;
+        return i === null ? null : seriesTitle ? displayTitle(i) : i.title;
+      };
+      const follows = (from: OnAir) =>
+        nextProgram(
+          from,
+          (a) =>
+            afterBlock(
+              latest.current.days,
+              a,
+              a.kind === "offAir" ? vnow() : a.blockEndMs,
+            ),
+          (id) => describe(id) !== null,
+        );
+      // A stand-in plays for a dead block (Fire `fillIn`): "Programme change", and the "Next" is what follows the dead block.
+      const f = fill.current;
+      const dead =
+        f !== null &&
+        f.token === tuneToken.current &&
+        air.kind === "program" &&
+        air.channel === f.dead.channel &&
+        air.itemId !== f.dead.itemId
+          ? f.dead
+          : null;
+      // A slate with a program coming up is a card for it ("Up next", Fire `upNext`): the program's names and slot, none of its minutes.
+      const upNext = air.kind === "slate" ? follows(air) : null;
+      const shown = upNext ?? air;
+      const label: BannerLabel | null =
+        upNext !== null
+          ? "upNext"
+          : air.kind !== "program"
+            ? null
+            : dead !== null
+              ? "fillingIn"
+              : tuning
+                ? "tuningIn"
+                : "now";
+      const following = air.kind === "program" ? follows(dead ?? air) : null;
+      const nextTitle = nameOf(following);
+      const next =
+        following === null || nextTitle === null
+          ? null
+          : { title: nextTitle, startMs: following.blockStartMs };
+      const info = shown.kind === "program" ? describe(shown.itemId) : null;
+      const title = nameOf(shown);
       // The episode's own title and numbers go on a line of their own, so an episode's banner never says less than before the title
       // became the series name (it is what the Fire's banner line shows).
       const episode = seriesTitle && info !== null ? episodeLine(info) : null;
       const meta =
-        timeLine && air.kind === "program"
-          ? bannerMeta(air.blockStartMs, air.blockEndMs, vnow(), fireSlot)
+        timeLine && shown.kind === "program"
+          ? bannerMeta(
+              shown.blockStartMs,
+              shown.blockEndMs,
+              vnow(),
+              fireSlot,
+              showsProgress(label),
+            )
           : null;
       const channelOf = rawDaysRef.current.find(
         (d) => d.channel.id.value === air.channelId,
@@ -1035,8 +1102,10 @@ export function LiveScreen(props: LiveScreenProps) {
         episode,
         meta,
         markKey: channelOf === undefined ? null : markKeyOfChannel(channelOf),
-        startMs: air.kind === "program" ? air.blockStartMs : null,
-        endMs: air.kind === "program" ? air.blockEndMs : null,
+        startMs: shown.kind === "program" ? shown.blockStartMs : null,
+        endMs: shown.kind === "program" ? shown.blockEndMs : null,
+        label,
+        next,
       });
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
@@ -1264,7 +1333,8 @@ export function LiveScreen(props: LiveScreenProps) {
       remember(number);
       setTransportLine("");
       snowFrom.current = channelChange ? nowTune : null;
-      if (!quiet) showBanner(air, channelChange && air.kind === "program");
+      if (!quiet)
+        showBanner(air, channelChange && air.kind === "program", true);
 
       if (air.kind === "offAir" || air.kind === "slate") {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
@@ -1536,7 +1606,7 @@ export function LiveScreen(props: LiveScreenProps) {
       trace("flip:early", undefined, presses.length);
       if (shown !== null) {
         const air = onAirAt(current, shown, now);
-        if (air !== null) showBanner(air);
+        if (air !== null) showBanner(air, false, true);
       }
     },
     [showBanner, debugBuild],
@@ -2366,7 +2436,7 @@ export function LiveScreen(props: LiveScreenProps) {
           );
         if (shown !== null && shown !== undefined) {
           const air = onAirAt(current, shown, now);
-          if (air !== null) showBanner(air);
+          if (air !== null) showBanner(air, false, true);
         }
       } else if (key === "recall" && tuned !== null) {
         const wanted = recallTarget(history.current, refreshDays(now));
@@ -2384,7 +2454,13 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       } else if (key === "banner" && tuned !== null) {
         const air = onAirAt(refreshDays(now), tuned, now);
-        if (air !== null) showBanner(air);
+        // On a stand-in the banner is the piece's, not the dead programme's (as a guide Select of this channel shows it).
+        if (air !== null)
+          showBanner(
+            fill.current?.token === tuneToken.current && onAirNow.current
+              ? onAirNow.current
+              : air,
+          );
       } else if (key === "results") {
         onDebugResults?.();
       }

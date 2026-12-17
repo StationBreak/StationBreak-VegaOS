@@ -8,11 +8,20 @@ import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
+import {
+  LABEL_WORDS,
+  nextParts,
+  nextSpoken,
+  showsProgress,
+  type BannerLabel,
+  type NextProgram,
+} from "./bannerLabel";
 
 // The tune banner, as Fire's `CableBanner` (feature/live/.../ui/CableBanner.kt, v1.0.0): a strip along the bottom of the safe area in the
 // guide's colours inside a 1 dp border, a 2 dp progress line along its top, then one row: the channel's mark and number, the title, and
 // under it one line of the label (NOW), the episode line, the slot and the minutes left. Sizes are Fire's dp at 2x, scaled to the screen.
-// Not drawn here: the "Next" line, the Select banner's buttons and chips (the Info and Last actions), the Tuning-in, Up-next and Filling-in labels.
+// The label (Tuning in, Now, Up next, Programme change) and the "Next" line on the right are drawn (`bannerLabel.ts`). Not drawn here: the
+// Select banner's buttons and chips (the Info and Last actions) and "N min in".
 
 /** What the banner shows: the channel, and the programme on it when there is one. */
 export interface TuneBannerData {
@@ -26,6 +35,10 @@ export interface TuneBannerData {
   /** The programme's slot, for the progress line; null for a slate or off air. */
   readonly startMs: number | null;
   readonly endMs: number | null;
+  /** The label before the line (`bannerLabel.ts`); null for a slate with nothing coming up, or off air. */
+  readonly label: BannerLabel | null;
+  /** The programme that follows, for the "Next" line on the right; null for none. */
+  readonly next: NextProgram | null;
 }
 
 /** Fire's `channelNumber`: two digits at least. */
@@ -60,7 +73,8 @@ export function TuneBanner(props: {
   );
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
   const progress = bannerProgress(banner.startMs, banner.endMs, nowMs);
-  const label = banner.startMs !== null ? "NOW" : null;
+  const label =
+    banner.label === null ? null : LABEL_WORDS[banner.label].toUpperCase();
   return (
     <View
       pointerEvents="none"
@@ -79,14 +93,17 @@ export function TuneBanner(props: {
         },
       ]}
     >
+      {/* A card for what comes next has not begun: a blank 2 dp where the line would be (Fire). */}
       <View style={{ height: s(4), backgroundColor: colors.line }}>
-        <View
-          style={{
-            height: s(4),
-            width: `${Math.round(progress * 100)}%`,
-            backgroundColor: colors.focusFill,
-          }}
-        />
+        {showsProgress(banner.label) && (
+          <View
+            style={{
+              height: s(4),
+              width: `${Math.round(progress * 100)}%`,
+              backgroundColor: colors.focusFill,
+            }}
+          />
+        )}
       </View>
       <View
         style={{
@@ -190,7 +207,43 @@ export function TuneBanner(props: {
             </View>
           )}
         </View>
+        {banner.next !== null && <NextLine next={banner.next} s={s} />}
       </View>
+    </View>
+  );
+}
+
+/**
+ * The "Next" line on the right of the row: "Up next: <title> at <time>", 11 sp secondary text, right-aligned, at most 280 dp wide. The
+ * title alone is cut when the line is long, so the time always shows (Fire `NextLineLook`, `BannerText.nextLine`); a screen reader is
+ * given the line whole.
+ */
+function NextLine(props: {
+  readonly next: NextProgram;
+  readonly s: (px: number) => number;
+}): React.JSX.Element {
+  const { lead, title, tail } = nextParts(props.next);
+  const style = {
+    fontSize: props.s(22),
+    ...guideText("400"),
+    color: GUIDE_COLORS.dark.textSecondary,
+  };
+  return (
+    <View
+      accessible
+      accessibilityLabel={nextSpoken(props.next)}
+      style={{
+        flexDirection: "row",
+        justifyContent: "flex-end",
+        marginLeft: props.s(32),
+        maxWidth: props.s(560),
+      }}
+    >
+      <Text style={style}>{lead}</Text>
+      <Text numberOfLines={1} style={[style, { flexShrink: 1 }]}>
+        {title}
+      </Text>
+      <Text style={style}>{tail}</Text>
     </View>
   );
 }
