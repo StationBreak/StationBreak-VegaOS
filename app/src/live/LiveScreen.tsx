@@ -184,6 +184,11 @@ export interface LiveScreenProps {
   readonly onUpdate?: () => void;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
+  /**
+   * The Channels screen, drawn over the guide while it is open (Fire keeps the live picture in the guide's hole under it). The picture stays
+   * where it is in the hole and the guide takes no keys; the slot is the screen, which reads its own.
+   */
+  readonly channelsSlot?: React.ReactNode;
   /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
   readonly startChannel?: number | null;
   /**
@@ -305,6 +310,7 @@ export function LiveScreen(props: LiveScreenProps) {
     onLibraries,
     onUpdate,
     onChannels,
+    channelsSlot,
     onDebugResults,
     testStream,
     trackChooser,
@@ -2299,12 +2305,14 @@ export function LiveScreen(props: LiveScreenProps) {
       style={[
         styles.screen,
         // While the guide is up its ground is the palette's page, with the picture small in the top-right, as on Fire.
-        guideOpen && { backgroundColor: groundColor },
+        (guideOpen || channelsSlot != null) && {
+          backgroundColor: groundColor,
+        },
       ]}
     >
       <KeplerVideoSurfaceView
         style={
-          guideOpen
+          guideOpen || channelsSlot != null
             ? [
                 styles.video,
                 styles.videoInGuide,
@@ -2403,7 +2411,14 @@ export function LiveScreen(props: LiveScreenProps) {
         <Text style={styles.testLabel}>Test stream (debug build)</Text>
       )}
       {guideOpen && (
-        <View style={StyleSheet.absoluteFill}>
+        // Kept mounted (its place is kept) but not drawn while the Channels screen is over it.
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            channelsSlot != null && { opacity: 0 },
+          ]}
+          pointerEvents={channelsSlot != null ? "none" : "auto"}
+        >
           <Guide
             lockedMenu={guideLocked}
             firstVisitNote={firstVisitNote}
@@ -2417,7 +2432,7 @@ export function LiveScreen(props: LiveScreenProps) {
             onTune={onGuideTune}
             onClose={onGuideClose}
             onMenu={onGuideMenu}
-            disabled={askSignOut || settingsOpen}
+            disabled={askSignOut || settingsOpen || channelsSlot != null}
           />
           {settingsOpen && (
             <SettingsSheet
@@ -2459,6 +2474,9 @@ export function LiveScreen(props: LiveScreenProps) {
             />
           )}
         </View>
+      )}
+      {channelsSlot != null && (
+        <View style={StyleSheet.absoluteFill}>{channelsSlot}</View>
       )}
     </View>
   );

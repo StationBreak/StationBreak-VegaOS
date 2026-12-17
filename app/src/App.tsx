@@ -217,6 +217,8 @@ const LiveRoute = (props: {
   onSessionExpired: () => void;
   onExit: () => void;
   onChannels: () => void;
+  /** The Channels screen, over the guide while it is open (`LiveScreen`'s `channelsSlot`). */
+  channelsSlot?: React.ReactNode;
   /** The Settings sheet's Libraries row (a server lineup): the library picker, which replaces the live screen. Absent for the demo data. */
   onLibraries?: () => void;
   /** The Settings sheet's Update library row (a server lineup): rebuilds the lineup for the stored choice. Absent for the demo data. */
@@ -273,6 +275,7 @@ const LiveRoute = (props: {
       onSignOut={props.onSignOut}
       serverName={serverName}
       onChannels={props.onChannels}
+      channelsSlot={props.channelsSlot}
       onLibraries={props.onLibraries}
       onUpdate={props.onUpdate}
       startChannel={props.startChannel}
@@ -1253,26 +1256,11 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     );
   }
 
-  if (screen.kind === "channels" && screen.view === "manage") {
-    const run = screen.run;
-    return (
-      <ChannelsRoute
-        run={run}
-        store={choicesKeeperFor(run, holder)}
-        mustStore={run.source === "server"}
-        onDone={(next, watch) =>
-          setScreen({
-            kind: "channels",
-            run: next,
-            view: "live",
-            startChannel: watch,
-          })
-        }
-      />
-    );
-  }
-
-  if (screen.kind === "channels" && screen.view === "live") {
+  if (
+    screen.kind === "channels" &&
+    (screen.view === "live" || screen.view === "manage")
+  ) {
+    const live = screen;
     const run = screen.run;
     return (
       <>
@@ -1281,8 +1269,31 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           onChannels={() => {
             // The Channels screen lists every channel: switched off while Family Mode is on.
             if (lockOnRef.current) return;
-            setScreen({ kind: "channels", run, view: "manage" });
+            setScreen({ ...live, view: "manage" });
           }}
+          channelsSlot={
+            live.view === "manage" ? (
+              <ChannelsRoute
+                run={run}
+                store={choicesKeeperFor(run, holder)}
+                mustStore={run.source === "server"}
+                onDone={(next, watch) =>
+                  // The live screen under it stays as it is (the same key) unless a change or Watch asks for a new one.
+                  setScreen(
+                    next === run && watch === null
+                      ? { ...live, view: "live" }
+                      : {
+                          kind: "channels",
+                          run: next,
+                          view: "live",
+                          startChannel: watch,
+                          liveKey: `channels:${Date.now()}`,
+                        },
+                  )
+                }
+              />
+            ) : undefined
+          }
           onLibraries={
             run.source === "server" ? () => changeLibraries(run) : undefined
           }

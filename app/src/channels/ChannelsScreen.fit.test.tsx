@@ -5,6 +5,7 @@ import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
 import { safeInsets } from "../layout/screenFit";
+import { pictureRect } from "../layout/pictureRect";
 import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
@@ -107,18 +108,50 @@ describe("the Channels screen's margins follow the screen fit", () => {
       expect(share).toBeGreaterThan(0);
       const s = scaleOf(TEST_WINDOW.width);
       const content = listStyle(tree);
+      // The list is the column left of the picture: the safe margin on its left, a small gap on its right.
       expect([content.paddingLeft, content.paddingRight]).toEqual([
         insets.left,
-        insets.right,
+        s(12),
       ]);
       expect(content.paddingBottom).toBe(Math.max(s(24), insets.bottom));
       const title = titleStyle(tree, insets.top);
       expect([title.paddingLeft, title.paddingRight]).toEqual([
         insets.left,
-        insets.right,
+        s(12),
       ]);
       act(() => tree.unmount());
     }
+  });
+
+  it("the list stays left of the live picture's hole and the page colour leaves the hole itself clear", async () => {
+    const tree = await open(KEEPER, null);
+    const insets = safeInsets(TEST_WINDOW.width, TEST_WINDOW.height, "safe");
+    const hole = pictureRect(TEST_WINDOW.width, insets);
+    const grounds = tree.root
+      .findAll(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).position === "absolute" &&
+          flatStyle(n.props.style).backgroundColor !== undefined,
+      )
+      .map((n) => flatStyle(n.props.style));
+    const list = grounds.find((g) => g.left === 0 && g.width !== undefined);
+    expect(list?.width as number).toBeLessThan(hole.left);
+    // Nothing of the page colour covers the hole: each rectangle ends before it or starts after it.
+    for (const g of grounds) {
+      const x0 = g.left as number;
+      const x1 = g.right === 0 ? TEST_WINDOW.width : x0 + (g.width as number);
+      const y0 = g.top as number;
+      const y1 =
+        g.bottom === 0 ? TEST_WINDOW.height : y0 + (g.height as number);
+      const clear =
+        x1 <= hole.left ||
+        x0 >= hole.left + hole.width ||
+        y1 <= hole.top ||
+        y0 >= hole.top + hole.height;
+      expect(clear).toBe(true);
+    }
+    act(() => tree.unmount());
   });
 
   it("where the window is so short that the fit's bottom margin is under the list's own 24, the 24 stays (Edge never shrinks the list)", async () => {
@@ -150,7 +183,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
       const style = flatStyle(line.props.style);
       expect([style.paddingLeft, style.paddingRight]).toEqual([
         insets.left,
-        insets.right,
+        scaleOf(TEST_WINDOW.width)(12),
       ]);
       expect(style.paddingBottom).toBe(insets.bottom);
       act(() => tree.unmount());
@@ -197,7 +230,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
       expect([
         flatStyle(header.props.style).paddingLeft,
         flatStyle(header.props.style).paddingRight,
-      ]).toEqual([insets.left, insets.right]);
+      ]).toEqual([insets.left, scaleOf(TEST_WINDOW.width)(12)]);
       act(() => tree.unmount());
     }
   });
