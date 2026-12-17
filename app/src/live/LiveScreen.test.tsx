@@ -3314,10 +3314,10 @@ describe("LiveScreen", () => {
         const banner = tree.root.find(
           (n) =>
             (n.type as unknown) === "View" &&
-            flatStyle(n.props.style).backgroundColor ===
-              withAlpha(dark.card, 0.85),
+            n.props.accessibilityLiveRegion === "polite",
         );
-        expect(banner).toBeDefined();
+        expect(flatStyle(banner.props.style).backgroundColor).toBe(dark.card);
+        expect(flatStyle(banner.props.style).borderColor).toBe(dark.line);
         const colours = drawn(tree);
         expect(colours).toContain(dark.focusFill);
         expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
@@ -3335,7 +3335,7 @@ describe("LiveScreen", () => {
       }
     });
 
-    it("the banner's number is the accent, its name the primary text and its title the secondary text", async () => {
+    it("the banner's number is the secondary text, its label the accent and its title the primary text (Fire's CableBanner)", async () => {
       const tree = await open("light");
       const style = (needle: RegExp) =>
         flatStyle(
@@ -3345,7 +3345,8 @@ describe("LiveScreen", () => {
               needle.test([n.props.children].flat(Infinity).join("")),
           ).props.style,
         );
-      expect(style(/^\d+$/).color).toBe(dark.focusFill);
+      expect(style(/^\d+$/).color).toBe(dark.textSecondary);
+      expect(style(/^NOW$/).color).toBe(dark.focusFill);
       act(() => tree.unmount());
     });
   });
@@ -3371,8 +3372,7 @@ describe("LiveScreen", () => {
         const banner = tree.root.find(
           (n) =>
             (n.type as unknown) === "View" &&
-            flatStyle(n.props.style).backgroundColor ===
-              withAlpha(GUIDE_COLORS.dark.card, 0.85),
+            n.props.accessibilityLiveRegion === "polite",
         );
         const style = flatStyle(banner.props.style);
         const [side, edge] = marginsAt(share);
