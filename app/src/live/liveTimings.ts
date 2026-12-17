@@ -13,7 +13,7 @@ export const BANNER_SERIES_TITLE = true;
 /**
  * Whether the banner has the Fire's second line under the title: the programme's slot and the minutes left, read once when the banner
  * appears (the Fire's `CableBanner` meta line, 94c4c413: the slot from `ProgramText.slot`, "N min left" from `BannerText.minutesLeft`).
- * `false` is the revert: number, name and title only. Not here: the label, the progress line, the Next line, a film's year.
+ * `false` is the revert: number, name and title only. Not here: a film's year and "N min in" (the label and the Next line are `bannerLabel.ts`).
  */
 export const BANNER_TIME_LINE = true;
 /**
@@ -25,7 +25,7 @@ export const BANNER_SLOT_LIKE_FIRE = true;
 /**
  * Whether a programme that starts on its own (the block before it ended) shows the banner once its picture plays, for `BANNER_MS`, as the
  * Fire does (94c4c413, Sitting.kt `playProgram` ~465-468: the label is "Now" for a cut at a block boundary, and `showWatching` ~630-660
- * shows the banner for `bannerLinger`). The Vega banner has no label, so it is the same banner a flip shows. `false` is the revert.
+ * shows the banner for `bannerLinger`). Its label is "Now" (`bannerLabel.ts`). `false` is the revert.
  */
 export const NOW_BANNER_AT_BLOCK_START = true;
 /** The least time the snow shows from the start of a channel change, even when the picture is ready sooner (the Fire's minSnow). */

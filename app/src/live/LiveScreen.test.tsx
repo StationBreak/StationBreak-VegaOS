@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
-import { formatRange, slotOf } from "../guide/guideDetails";
+import { formatClock, formatRange, slotOf } from "../guide/guideDetails";
 import { DAY_START, FULL, MIN, dayOf, type Spec } from "./liveFixtures";
 import { LastChannelStore, lastChannelKeeper } from "./lastChannel";
 import {
@@ -3346,7 +3346,7 @@ describe("LiveScreen", () => {
           ).props.style,
         );
       expect(style(/^\d+$/).color).toBe(dark.textSecondary);
-      expect(style(/^NOW$/).color).toBe(dark.focusFill);
+      expect(style(/^TUNING IN$/).color).toBe(dark.focusFill);
       act(() => tree.unmount());
     });
   });
@@ -3536,6 +3536,23 @@ describe("LiveScreen", () => {
       act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
       act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
     };
+
+    it("the tune says TUNING IN until the picture plays, then NOW; a cut at the block's start says NOW (Fire showWatching)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      expect(shown()).toContain("TUNING IN");
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(shown()).toContain("NOW");
+      expect(shown()).not.toContain("TUNING IN");
+      act(() => {
+        jest.advanceTimersByTime(80 * MIN + 5_000);
+      });
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(shown()).toContain("NOW");
+      expect(shown()).not.toContain("TUNING IN");
+    });
 
     it("shows it once the picture plays, for the banner's time, not before", async () => {
       await toBlockStart();
@@ -3915,9 +3932,9 @@ describe("LiveScreen", () => {
       testItem(id, { runtimeMs: BigInt(60 * MIN) }),
     );
     const named = (id: string) =>
-      poolIds.some((p) => p === id)
+      poolIds.some((p) => p === id) || id === "a" || id === "b"
         ? ({
-            title: `Stand-in ${id.slice(-1)}`,
+            title: id.length === 1 ? `Show ${id}` : `Stand-in ${id.slice(-1)}`,
             seriesName: null,
             kind: "Movie",
             seasonNumber: null,
@@ -4120,6 +4137,52 @@ describe("LiveScreen", () => {
         1,
       );
       expect(poolIds).toContain(pending[pending.length - 1].id);
+    });
+
+    // The banner's label and "Next" line (Fire v1.0.0 `BannerLabel`, `fillIn`: "Programme change", and the "Next" is what follows the dead block).
+    it("the first stand-in's banner says PROGRAMME CHANGE and its Next is the show after the dead block, not the next piece", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      expect(shown()).toContain("PROGRAMME CHANGE");
+      expect(shown()).toContain("Up next: ");
+      expect(shown()).toContain("Show b");
+      expect(shown()).toContain(` at ${formatClock(DAY_START + 60 * MIN)}`);
+      // It stays over the picture (Fire: "Programme change stays"), then goes with the banner's time.
+      act(() => controller().deps.onPlaying());
+      expect(shown()).toContain("PROGRAMME CHANGE");
+      expect(shown()).not.toContain("NOW");
+      await wait(2 * BANNER_MS);
+      expect(shown()).not.toContain("PROGRAMME CHANGE");
+    });
+
+    it("a slate with a show coming up is the UP NEXT banner for it: its slot, no progress and no minutes left, and no Next line", () => {
+      open(70, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).toContain("Show b");
+      expect(shown()).toContain(
+        slotOf(DAY_START + 90 * MIN, DAY_START + 24 * 60 * MIN),
+      );
+      expect(shown()).not.toContain("min left");
+      expect(shown()).not.toContain("Up next: ");
+    });
+
+    it("the banner key on a stand-in brings the piece's label back", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(2 * BANNER_MS);
+      expect(shown()).not.toContain("PROGRAMME CHANGE");
+      press("select");
+      expect(shown()).toContain("PROGRAMME CHANGE");
+      expect(shown()).toContain("Show b");
     });
 
     it("a guide Select of the channel on the first stand-in shows the piece's banner, not the dead programme's", async () => {
