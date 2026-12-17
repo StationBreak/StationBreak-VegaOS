@@ -6,17 +6,29 @@ import { LanguageCodes } from "../model/languageCodes";
 import type { MediaSource, MediaStreamInfo } from "../model/playback";
 import { flagsOf } from "../model/trackFlags";
 import type { SubtitleCarry } from "./trackCarry";
+import {
+  SEPARATOR,
+  audioCodec,
+  bitrate,
+  flagWords,
+  isEditionName,
+  layout,
+  resolution,
+  toldApart,
+  videoCodec,
+} from "./trackLabels";
 
 // THE PICKER MODEL (#88, design doc B1, B2.8 and B3 of the reference): what the Audio, Subtitles and Version chips say
 // and the rows each picker lists, from what is playing. Pure: no React, no storage, no clock. The banner's UI draws it
 // and calls the app's choose path with a row's `choice`; nothing here changes anything.
 //
-// A chip says WHAT is in use as data: the text of the row that plays, or a state (off, none, unknown) the UI words itself,
-// so it can tell "the item has no subtitles" from "off" from "not known". The row labels are the reference's English words
-// (design doc B2.8: language or "Unknown", flags, layout and codec; "Off"; "Server default"; "Text" and "Picture"), made of
-// fixed words, the language (a name from LanguageCodes, else its ISO code) and, for a version, the source's name, which is
-// library text: control and direction characters are dropped and it is capped. A stream's own title and display title are
-// read for flags (Commentary, SDH, Forced, Audio description) and never shown.
+// A chip says WHAT is in use as data: the words of what plays, or a state (off, none, unknown) the UI words itself,
+// so it can tell "the item has no subtitles" from "off" from "not known". The words are the Fire reference's (v1.0.0
+// StreamLabels.kt, see ./trackLabels): the language (an English name from LanguageCodes, else its ISO code in capitals,
+// "Unknown" for none), the flags ("Commentary", "With sound descriptions", "Foreign parts only"), the layout and codec;
+// "Off"; "Server default"; "Text" and "Picture". A version's name is library text: control and direction characters are
+// dropped, it is capped, and it shows only when it says more than the picture and the programme's title do. A stream's
+// own title tells twin rows apart and is otherwise never shown.
 
 /** How long a choice takes to show: `retune` pauses the picture briefly while the stream is asked for again. */
 export type SwitchCost = "instant" | "retune";
@@ -55,6 +67,8 @@ export interface PlayingTracks {
   readonly subtitle: SubtitleCarry;
   /** True when the server re-encodes the video (every stream the app plays today): a pass-through to `TrackPickers.transcoding`, for the UI to word. */
   readonly transcoding: boolean;
+  /** The programme's and the episode's titles: a version's name that only repeats one is not shown. */
+  readonly titles?: readonly string[];
 }
 
 /** What the app does when a row is chosen. */
@@ -126,58 +140,44 @@ export interface TrackPickers {
   readonly transcoding: boolean;
 }
 
-/** The longest edition name shown in a version row. */
-const MAX_ROW_TEXT = 48;
-
-const SEPARATOR = " · ";
-
 function languageName(code: string | null): string {
   const canonical = LanguageCodes.canonical(code);
   if (canonical === null) return "Unknown";
   return LanguageCodes.name(canonical) ?? canonical.toUpperCase();
 }
 
-function layoutWord(channels: number | null): string | null {
-  if (channels === null || channels < 1) return null;
-  if (channels === 1) return "Mono";
-  if (channels === 2) return "Stereo";
-  if (channels === 6) return "5.1";
-  if (channels === 8) return "7.1";
-  return `${channels} ch`;
-}
-
-function codecWord(codec: string | null): string | null {
-  return codec === null || codec.length === 0 ? null : codec.toUpperCase();
-}
-
 const join = (parts: readonly (string | null)[]): string =>
   parts.filter((part): part is string => part !== null).join(SEPARATOR);
 
+/** "English · Commentary · 5.1 · AC3": language (or Unknown), flags, layout and codec. */
 function audioLabel(stream: MediaStreamInfo): string {
-  const flags = flagsOf(stream);
   return join([
     languageName(stream.language),
-    flags.commentary ? "Commentary" : null,
-    flags.description ? "Audio description" : null,
-    layoutWord(stream.channels),
-    codecWord(stream.codec),
+    ...flagWords(flagsOf(stream)),
+    layout(stream.channels),
+    audioCodec(stream.codec),
   ]);
 }
 
-/** The subtitle's language and flags, as the chip says it. */
-function subtitleName(stream: MediaStreamInfo): string {
-  const flags = flagsOf(stream);
-  return join([
-    languageName(stream.language),
-    flags.sdh ? "SDH" : null,
-    flags.forced ? "Forced" : null,
-    flags.commentary ? "Commentary" : null,
-  ]);
-}
-
+/** "English · With sound descriptions · Text": language (or Unknown), flags, then Text or Picture (nothing for another form). */
 function subtitleLabel(stream: MediaStreamInfo): string {
-  const kind = Codecs.isTextSubtitle(stream.codec) ? "Text" : "Picture";
-  return `${subtitleName(stream)}${SEPARATOR}${kind}`;
+  const form = Codecs.isTextSubtitle(stream.codec)
+    ? "Text"
+    : Codecs.isImageSubtitle(stream.codec)
+      ? "Picture"
+      : null;
+  return join([
+    languageName(stream.language),
+    ...flagWords(flagsOf(stream)),
+    form,
+  ]);
+}
+
+/** The Audio chip's value: "English 5.1", the language and layout in use. */
+function audioInUse(stream: MediaStreamInfo): string {
+  return [languageName(stream.language), layout(stream.channels)]
+    .filter((part) => part !== null)
+    .join(" ");
 }
 
 // Control, format and direction characters: library text must not move or hide what is drawn around it.
@@ -187,35 +187,26 @@ const UNSAFE =
 function safeName(text: string | null): string | null {
   if (text === null) return null;
   const cleaned = text.replace(UNSAFE, " ").replace(/\s+/g, " ").trim();
-  if (cleaned.length === 0) return null;
-  // By code point, so a character is never cut in half, then trimmed again where the cut left a space.
-  return Array.from(cleaned).slice(0, MAX_ROW_TEXT).join("").trim();
+  // No cap: a name over 40 characters is taken for a file name and never shown (trackLabels.isEditionName).
+  return cleaned.length === 0 ? null : cleaned;
 }
 
-/** The picture of a version: resolution and codec of its first video stream; null parts are left out. */
-function pictureWords(source: MediaSource): (string | null)[] {
-  const stream = source.streams.find((s) => s.kind === "VIDEO");
-  if (stream === undefined) return [null, null];
-  return [
-    stream.height === null || stream.height < 1 ? null : `${stream.height}p`,
-    codecWord(stream.codec),
+/** What a track's own title adds to tell twins apart: library text, already cleaned and capped by the decoder. */
+const titleOf = (stream: MediaStreamInfo): string | null =>
+  stream.title?.trim() || null;
+
+/** A version's picture and name: "1080p · HEVC · Director's Cut", the name only when it says something more; "Unknown" for none. */
+function versionLabel(version: MediaSource, titles: readonly string[]): string {
+  const video = version.streams.find((s) => s.kind === "VIDEO");
+  const picture = [
+    video === undefined ? null : resolution(video.width, video.height),
+    video?.codec ? videoCodec(video.codec) : null,
   ];
-}
-
-/**
- * The labels with rows that would read alike told apart: each of a colliding set gets its place among them, "(2)", so the
- * row is all the viewer sees (a stream's own title is never shown). A label that is unique is left alone.
- */
-function distinct(labels: readonly string[]): string[] {
-  const seen = new Map<string, number>();
-  const total = new Map<string, number>();
-  for (const label of labels) total.set(label, (total.get(label) ?? 0) + 1);
-  return labels.map((label) => {
-    if ((total.get(label) ?? 0) < 2) return label;
-    const place = (seen.get(label) ?? 0) + 1;
-    seen.set(label, place);
-    return `${label} (${place})`;
-  });
+  const name = safeName(version.name);
+  const said = picture.filter((part) => part !== null);
+  const edition =
+    name !== null && isEditionName(name, said, titles) ? name : null;
+  return join([...picture, edition]) || "Unknown";
 }
 
 function row(
@@ -243,7 +234,7 @@ function audioPicker(source: MediaSource, playing: PlayingTracks): TrackPicker {
   // What plays when the app named no track is the server's default; with neither, nothing is known and no row is current.
   const wanted = playing.audioIndex ?? source.defaultAudioIndex;
   const current = tracks.find((s) => s.index === wanted)?.index ?? null;
-  const labels = distinct(tracks.map(audioLabel));
+  const labels = toldApart(tracks.map(audioLabel), tracks.map(titleOf));
   const rows = tracks.map((stream, position) =>
     row(`audio:${stream.index}`, labels[position], stream.index === current, {
       kind: "audio",
@@ -252,14 +243,14 @@ function audioPicker(source: MediaSource, playing: PlayingTracks): TrackPicker {
       language: LanguageCodes.canonical(stream.language),
     }),
   );
-  const playingRow = rows.find((r) => r.current);
+  const playingTrack = tracks.find((s) => s.index === current);
   // No audio stream at all is its own state: not "unknown", which is a track the model cannot name.
   const value: ChipValue =
     tracks.length === 0
       ? { kind: "none" }
-      : playingRow === undefined
+      : playingTrack === undefined
         ? UNKNOWN
-        : text(playingRow.label);
+        : text(audioInUse(playingTrack));
   return picker({ label: "Audio", value, focusable: rows.length > 1 }, rows);
 }
 
@@ -284,7 +275,7 @@ function subtitlePicker(
   const shown = tracks.find((s) => s.index === wanted);
   // A carried track index the version does not have is not "Off": what shows is not known.
   const stale = playing.subtitle.kind === "track" && shown === undefined;
-  const labels = distinct(tracks.map(subtitleLabel));
+  const labels = toldApart(tracks.map(subtitleLabel), tracks.map(titleOf));
   const rows: TrackPickerRow[] = [
     row("subtitle:off", "Off", !stale && shown === undefined, {
       kind: "subtitleOff",
@@ -304,12 +295,12 @@ function subtitlePicker(
       kind: "subtitleServerDefault",
     }),
   ];
-  const shownRow = rows.find((r) => r.current && r.id !== "subtitle:off");
+  // The chip says the language in use, not the whole row.
   const value: ChipValue = stale
     ? UNKNOWN
-    : shownRow === undefined
+    : shown === undefined
       ? { kind: "off" }
-      : text(shownRow.label);
+      : text(languageName(shown.language));
   return picker({ label: "Subtitles", value, focusable: true }, rows);
 }
 
@@ -317,12 +308,11 @@ function versionPicker(
   playing: PlayingTracks,
   source: MediaSource,
 ): TrackPicker {
-  const labels = distinct(
-    playing.sources.map(
-      (version, position) =>
-        join([...pictureWords(version), safeName(version.name)]) ||
-        `Version ${position + 1}`,
+  const labels = toldApart(
+    playing.sources.map((version) =>
+      versionLabel(version, playing.titles ?? []),
     ),
+    playing.sources.map((version) => bitrate(version.bitrate)),
   );
   const rows = playing.sources.map((version, position) =>
     row(

@@ -130,8 +130,8 @@ describe("the Audio picker", () => {
   it("lists every audio track of the playing version, with language, flags, layout and codec", () => {
     expect(rows.map((r) => r.label)).toEqual([
       "English · 5.1 · AC3",
-      "Spanish · Stereo · AAC",
-      "English · Commentary · Stereo · AAC",
+      "Spanish · 2.0 · AAC",
+      "English · Commentary · 2.0 · AAC",
     ]);
   });
 
@@ -181,7 +181,7 @@ describe("the Audio picker", () => {
     const chip = trackPickers(playing()).audio.chip;
     expect(chip).toEqual({
       label: "Audio",
-      value: { kind: "text", text: "English · 5.1 · AC3" },
+      value: { kind: "text", text: "English 5.1" },
       focusable: true,
     });
     const single = source("src00002", [video(0, "h264", 720), audio(1, "eng")]);
@@ -201,30 +201,32 @@ describe("the Audio picker", () => {
       playing({ sources: [odd], sourceId: odd.id, audioIndex: 1 }),
     ).audio.rows.map((r) => r.label);
     expect(labels).toEqual([
-      "Unknown · 5.1 · AC3 (1)",
+      "Unknown · 5.1 · AC3",
       "TLH · 5.1 · AC3",
-      "Unknown · 5.1 · AC3 (2)",
+      "Unknown · 5.1 · AC3 · 2",
     ]);
   });
 
-  it("layout words: mono, stereo, 5.1, 7.1, and the channel count otherwise; none when unknown", () => {
+  it("layout words: 1.0, 2.0, 2.1, 4.0, 5.0, 5.1, 6.1, 7.1, the channel count otherwise; none when unknown", () => {
     const layouts = source("src00004", [
       audio(1, "eng", { channels: 1 }),
       audio(2, "eng", { channels: 2 }),
       audio(3, "eng", { channels: 6 }),
       audio(4, "eng", { channels: 8 }),
       audio(5, "eng", { channels: 3 }),
-      audio(6, "eng", { channels: null }),
+      audio(6, "eng", { channels: 9 }),
+      audio(7, "eng", { channels: null }),
     ]);
     const labels = trackPickers(
       playing({ sources: [layouts], sourceId: layouts.id, audioIndex: 1 }),
     ).audio.rows.map((r) => r.label);
     expect(labels).toEqual([
-      "English · Mono · AC3",
-      "English · Stereo · AC3",
+      "English · 1.0 · AC3",
+      "English · 2.0 · AC3",
       "English · 5.1 · AC3",
       "English · 7.1 · AC3",
-      "English · 3 ch · AC3",
+      "English · 2.1 · AC3",
+      "English · 9ch · AC3",
       "English · AC3",
     ]);
   });
@@ -243,9 +245,9 @@ describe("the Subtitles picker", () => {
     expect(rows.map((r) => r.label)).toEqual([
       "Off",
       "English · Text",
-      "Spanish · SDH · Text",
+      "Spanish · With sound descriptions · Text",
       "English · Picture",
-      "French · Forced · Text",
+      "French · Foreign parts only · Text",
       "Server default",
     ]);
   });
@@ -294,7 +296,7 @@ describe("the Subtitles picker", () => {
     expect(rows[5].choice).toEqual({ kind: "subtitleServerDefault" });
   });
 
-  it("the chip says Off, or the language of the track that shows; it is a button only when there are tracks", () => {
+  it("the chip says Off, or the language of the track that shows (not its flags); it is a button only when there are tracks", () => {
     expect(pickers.subtitles.chip).toEqual({
       label: "Subtitles",
       value: { kind: "off" },
@@ -303,10 +305,7 @@ describe("the Subtitles picker", () => {
     const shown = trackPickers(
       playing({ subtitle: { kind: "track", index: 5 } }),
     ).subtitles.chip;
-    expect(shown.value).toEqual({
-      kind: "text",
-      text: "Spanish · SDH · Text",
-    });
+    expect(shown.value).toEqual({ kind: "text", text: "Spanish" });
     const none = source("src00005", [video(0, "h264", 720), audio(1, "eng")]);
     const empty = trackPickers(
       playing({ sources: [none], sourceId: none.id, audioIndex: 1 }),
@@ -328,6 +327,24 @@ describe("the Subtitles picker", () => {
   });
 });
 
+describe("subtitle forms and flags", () => {
+  it("a form that is neither text nor picture says nothing of it; flags come after the language in the Fire's order", () => {
+    const odd = source("src00050", [
+      video(0, "h264", 720),
+      audio(1, "eng"),
+      subtitle(2, "eng", { codec: "unknowncodec" }),
+      subtitle(3, "fre", { forced: true, hearingImpaired: true }),
+    ]);
+    const rows = trackPickers(
+      playing({ sources: [odd], sourceId: odd.id, audioIndex: 1 }),
+    ).subtitles.rows.map((r) => r.label);
+    expect(rows.slice(1, 3)).toEqual([
+      "English",
+      "French · With sound descriptions · Foreign parts only · Text",
+    ]);
+  });
+});
+
 describe("the Version picker", () => {
   const second = source(
     "src00002",
@@ -344,7 +361,7 @@ describe("the Version picker", () => {
   it("lists every version: resolution, codec and the edition name; a missing resolution or name is left out", () => {
     expect(version.rows.map((r) => r.label)).toEqual([
       "1080p · HEVC",
-      "720p · H264 · Theatrical cut",
+      "720p · H.264 · Theatrical cut",
       "HEVC",
     ]);
   });
@@ -362,7 +379,7 @@ describe("the Version picker", () => {
     const all = trackPickers(both);
     expect(all.version.chip).toEqual({
       label: "Version",
-      value: { kind: "text", text: "720p · H264 · Theatrical cut" },
+      value: { kind: "text", text: "720p · H.264 · Theatrical cut" },
       focusable: true,
     });
     expect(all.transcoding).toBe(true);
@@ -372,48 +389,47 @@ describe("the Version picker", () => {
     expect(trackPickers(playing()).version.chip.focusable).toBe(false);
   });
 
-  it("with a repeated version name or an empty one, a row still has a label", () => {
+  it("with an empty version name and no picture, a row still has a label", () => {
     const blank = source("src00006", [audio(1, "eng")], "   ");
     const labels = trackPickers(
       playing({ sources: [blank, MOVIE], sourceId: blank.id, audioIndex: 1 }),
     ).version.rows.map((r) => r.label);
-    expect(labels[0]).toBe("Version 1");
+    expect(labels[0]).toBe("Unknown");
   });
 
-  it("the edition name is library text: control characters are dropped and it is capped", () => {
-    const long = source(
+  it("the edition name is library text: control characters are dropped; one over 40 characters is a file name, not shown", () => {
+    const named = source(
       "src00007",
       [video(0, "h264", 1080), audio(1, "eng")],
-      `Cut\u0007\u202E ${"x".repeat(200)}`,
+      "Dir\u0007ector\u202E's Cut",
     );
-    const row = trackPickers(
-      playing({ sources: [long, MOVIE], sourceId: long.id, audioIndex: 1 }),
-    ).version.rows[0].label;
-    expect(row).not.toMatch(/[\u0000-\u001f\u007f\u202e]/);
-    expect(row.length).toBeLessThanOrEqual("1080p · H264 · ".length + 48);
-  });
-});
-
-describe("a long edition name is cut by character, not by code unit", () => {
-  it("never leaves half of an astral character at the end", () => {
-    const astral = String.fromCodePoint(0x1f600);
     const long = source(
-      "src00030",
+      "src00008",
       [video(0, "h264", 1080), audio(1, "eng")],
-      astral.repeat(60),
+      `Cut ${"x".repeat(200)}`,
+    );
+    const labels = trackPickers(
+      playing({ sources: [named, long], sourceId: named.id, audioIndex: 1 }),
+    ).version.rows.map((r) => r.label);
+    expect(labels[0]).toBe("1080p · H.264 · Dir ector 's Cut");
+    expect(labels[1]).toBe("1080p · H.264");
+  });
+
+  it("a name that repeats the programme's title is not shown", () => {
+    const same = source(
+      "src00009",
+      [video(0, "h264", 1080), audio(1, "eng")],
+      "The Movie",
     );
     const label = trackPickers(
-      playing({ sources: [long, MOVIE], sourceId: long.id, audioIndex: 1 }),
+      playing({ sources: [same], sourceId: same.id, titles: ["the movie!"] }),
     ).version.rows[0].label;
-    const name = label.slice("1080p · H264 · ".length);
-    expect(Array.from(name)).toHaveLength(48);
-    expect(name.endsWith(astral)).toBe(true);
-    expect(name).not.toMatch(/[\ud800-\udbff]$/);
+    expect(label).toBe("1080p · H.264");
   });
 });
 
 describe("version rows told apart", () => {
-  it("two versions that read alike get their place among them; a unique one is left alone", () => {
+  it("two versions that read alike take their bitrate, then their place; a unique one is left alone", () => {
     const a = source("src00020", [video(0, "h264", 1080), audio(1, "eng")]);
     const b = source("src00021", [video(0, "h264", 1080), audio(1, "eng")]);
     const c = source("src00022", [video(0, "hevc", 2160), audio(1, "eng")]);
@@ -421,41 +437,67 @@ describe("version rows told apart", () => {
       playing({ sources: [a, b, c], sourceId: b.id, audioIndex: 1 }),
     ).version.rows.map((r) => r.label);
     expect(labels).toEqual([
-      "1080p · H264 (1)",
-      "1080p · H264 (2)",
+      "1080p · H.264",
+      "1080p · H.264 · 2",
       "2160p · HEVC",
     ]);
-    expect(new Set(labels).size).toBe(3);
   });
 
-  it("the same goes for audio tracks and subtitle tracks that read alike (their titles are never shown)", () => {
+  it("twins with a bitrate each say it", () => {
+    const rate = (id: string, bps: number) =>
+      mediaSource(
+        mediaSourceId(id),
+        null,
+        "mkv",
+        null,
+        false,
+        false,
+        true,
+        [video(0, "h264", 1080), audio(1, "eng")],
+        null,
+        null,
+        bps,
+      );
+    const labels = trackPickers(
+      playing({
+        sources: [rate("src00024", 8_000_000), rate("src00025", 12_400_000)],
+        sourceId: mediaSourceId("src00024"),
+        audioIndex: 1,
+      }),
+    ).version.rows.map((r) => r.label);
+    expect(labels).toEqual([
+      "1080p · H.264 · 8 Mbps",
+      "1080p · H.264 · 12 Mbps",
+    ]);
+  });
+
+  it("audio and subtitle twins take their own title; untitled twins take their place", () => {
     const twins = source("src00023", [
       video(0, "h264", 1080),
       audio(1, "eng", { title: "Original mix" }),
       audio(2, "eng", { title: "Remastered" }),
       subtitle(3, "eng"),
       subtitle(4, "eng"),
-      subtitle(5, "spa"),
+      subtitle(5, "eng", { title: "7" }),
+      subtitle(6, "spa"),
     ]);
     const all = trackPickers(
       playing({ sources: [twins], sourceId: twins.id, audioIndex: 1 }),
     );
     expect(all.audio.rows.map((r) => r.label)).toEqual([
-      "English · 5.1 · AC3 (1)",
-      "English · 5.1 · AC3 (2)",
+      "English · 5.1 · AC3 · Original mix",
+      "English · 5.1 · AC3 · Remastered",
     ]);
     expect(all.subtitles.rows.map((r) => r.label)).toEqual([
       "Off",
-      "English · Text (1)",
-      "English · Text (2)",
+      "English · Text",
+      "English · Text · 2",
+      "English · Text · 3",
       "Spanish · Text",
       "Server default",
     ]);
-    // The chip says what plays, with the same place in it.
-    expect(all.audio.chip.value).toEqual({
-      kind: "text",
-      text: "English · 5.1 · AC3 (1)",
-    });
+    // The chip says the language and layout in use, with no title.
+    expect(all.audio.chip.value).toEqual({ kind: "text", text: "English 5.1" });
   });
 });
 
@@ -494,11 +536,10 @@ describe("a carried subtitle of serverDefault", () => {
         subtitle: { kind: "serverDefault" },
       }),
     ).subtitles;
-    expect(shown.rows[shown.focusRow].label).toBe("Spanish · SDH · Text");
-    expect(shown.chip.value).toEqual({
-      kind: "text",
-      text: "Spanish · SDH · Text",
-    });
+    expect(shown.rows[shown.focusRow].label).toBe(
+      "Spanish · With sound descriptions · Text",
+    );
+    expect(shown.chip.value).toEqual({ kind: "text", text: "Spanish" });
   });
 
   it("is Off when the version has no default subtitle, or its default is not a track of it", () => {
@@ -528,12 +569,12 @@ describe("states the chips word themselves", () => {
     });
   });
 
-  it("a version with no picture facts and no name reads like its position, not a made-up word", () => {
+  it("a version with no picture facts and no name reads Unknown", () => {
     const bare = source("src00041", [audio(1, "eng")]);
     const all = trackPickers(
       playing({ sources: [bare], sourceId: bare.id, audioIndex: 1 }),
     );
-    expect(all.version.chip.value).toEqual({ kind: "text", text: "Version 1" });
+    expect(all.version.chip.value).toEqual({ kind: "text", text: "Unknown" });
   });
 });
 
