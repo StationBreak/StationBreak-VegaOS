@@ -266,6 +266,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
         .map((n) => ({
           text: [n.props.children].flat(Infinity).join(""),
           style: flatStyle(n.props.style),
+          lines: n.props.numberOfLines as number | undefined,
         }));
       expect(
         texts.find((t) => t.text === "A synthetic message")?.style.color,
@@ -275,15 +276,28 @@ describe("the Channels screen takes each colour from its role in the palette", (
         c.textPrimary,
       );
       // A row's status (why a channel has nothing to air) is secondary text where it is not focused.
-      const statuses = texts.filter(
-        (t) => t.style.flexShrink === 1 && t.style.marginLeft !== undefined,
-      );
+      // (the reason is the one line that may wrap to two)
+      const statuses = texts.filter((t) => t.lines === 2);
       expect(statuses.length).toBeGreaterThan(0);
       expect(statuses.every((t) => t.style.color === c.textSecondary)).toBe(
         true,
       );
       act(() => tree.unmount());
     }
+  });
+
+  it("the list is flagged as Fire's: a rule and an upper-case group flag with its count, and a band flag where the band changes", async () => {
+    const tree = await open(KEEPER, null);
+    const words = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(words.some((w) => /^ON THE AIR \u00b7 \d+$/.test(w))).toBe(true);
+    expect(
+      words.some((w) =>
+        /^(TOTS|KIDS|TEENS|ADULTS) \u00b7 \d+(-\d+|\+)$/.test(w),
+      ),
+    ).toBe(true);
+    act(() => tree.unmount());
   });
 
   it("the question panel's focused choice keeps the card and the primary text and has the focus ring; the others have no ring", async () => {

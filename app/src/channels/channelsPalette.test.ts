@@ -13,7 +13,13 @@ describe("the Channels screen's palette", () => {
       noRing: "transparent",
       text: "#F3EEE3",
       dim: "#B3AB9D",
-      band: { tots: "#6FCF97", kids: "#5AB0E8", teens: "#A98BE8" },
+      line: "#3D3832",
+      band: {
+        tots: "#6FCF97",
+        kids: "#5AB0E8",
+        teens: "#A98BE8",
+        adults: "#B3AB9D",
+      },
     });
   });
 
@@ -26,7 +32,13 @@ describe("the Channels screen's palette", () => {
       noRing: "transparent",
       text: "#1C1B19",
       dim: "#5E5850",
-      band: { tots: "#2E8B57", kids: "#1F6FB5", teens: "#6B4FB8" },
+      line: "#D2CFC6",
+      band: {
+        tots: "#2E8B57",
+        kids: "#1F6FB5",
+        teens: "#6B4FB8",
+        adults: "#5E5850",
+      },
     });
   });
 

@@ -391,17 +391,49 @@ export function confirmText(panel: Panel | null): string {
   return "Reset";
 }
 
-/** The title over a group of rows. */
+/** The name of a group of rows (Fire `channels_group_*`). */
 export function groupTitle(group: string): string {
   switch (group) {
     case "on":
-      return "On";
+      return "On the air";
     case "shelf":
       return "More channels";
     case "off":
-      return "Off";
+      return "Switched off";
     default:
       return "";
+  }
+}
+
+/** A group's flag, in capitals with how many channels it holds (Fire `channels_group_flag`: "ON THE AIR · 12"). */
+export function groupFlagText(group: string, count: number): string {
+  return `${groupTitle(group).toUpperCase()} \u00b7 ${count}`;
+}
+
+/** The viewer's number bands (Fire `NumberBand`): the engine's Kids, Family and Teen bands are Tots, Kids and Teens; 100 and up is Adults. */
+export type NumberBand = "tots" | "kids" | "teens" | "adults";
+
+/** The band a number is in, or null for a row with no number. */
+export function numberBandOf(number: number | null): NumberBand | null {
+  if (number === null) return null;
+  const band = bandOf(number);
+  if (band === "kids") return "tots";
+  if (band === "family") return "kids";
+  if (band === "teen") return "teens";
+  return "adults";
+}
+
+/** A band's flag within a group (Fire `BandFlag`, `band_flag` and `band_range`): "TOTS \u00b7 1-33", and "ADULTS \u00b7 100+" for the open one. */
+export function bandFlagText(band: NumberBand): string {
+  switch (band) {
+    case "tots":
+      return `TOTS \u00b7 ${BAND_NUMBERS.kids.first}-${BAND_NUMBERS.kids.last}`;
+    case "kids":
+      return `KIDS \u00b7 ${BAND_NUMBERS.family.first}-${BAND_NUMBERS.family.last}`;
+    case "teens":
+      return `TEENS \u00b7 ${BAND_NUMBERS.teen.first}-${BAND_NUMBERS.teen.last}`;
+    case "adults":
+      return `ADULTS \u00b7 ${BAND_NUMBERS.general.first}+`;
   }
 }
 
@@ -412,10 +444,8 @@ export function groupTitle(group: string): string {
 export function stripeBandOf(
   number: number | null,
 ): "tots" | "kids" | "teens" | null {
-  const band = number === null ? null : bandOf(number);
-  if (band === "kids") return "tots";
-  if (band === "family") return "kids";
-  return band === "teen" ? "teens" : null;
+  const band = numberBandOf(number);
+  return band === "adults" ? null : band;
 }
 
 /** The Kids band, named as the band the numbers are actually checked against. */

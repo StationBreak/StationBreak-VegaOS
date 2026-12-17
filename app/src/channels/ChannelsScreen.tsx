@@ -22,7 +22,10 @@ import {
   channelsKey,
   choiceText,
   confirmText,
-  groupTitle,
+  bandFlagText,
+  groupFlagText,
+  numberBandOf,
+  type NumberBand,
   openChannels,
   optInText,
   panelChoices,
@@ -78,6 +81,8 @@ const STRIPE_WIDTH = 6;
 const STRIPE_INSET = 8;
 /** The height of one item of the list, before scaling: a group heading, a row, or the Reset channels row. */
 const ITEM_HEIGHT = 88;
+/** How much of a dimmed (unavailable) row's number, mark and name shows through (Fire `DIMMED_ALPHA`). */
+const DIMMED_ALPHA = 0.7;
 
 /** The design-to-screen scale, the guide's `s()`. */
 function scaleFor(width: number): (px: number) => number {
@@ -107,21 +112,34 @@ function channelKeyOf(eventType: string): ChannelKey | null {
 /** One item of the list: a group heading, a channel row, or the Reset channels row that closes it. */
 type ListItem =
   | { readonly kind: "heading"; readonly key: string; readonly title: string }
+  | {
+      readonly kind: "band";
+      readonly key: string;
+      readonly band: NumberBand;
+    }
   | { readonly kind: "channel"; readonly key: string; readonly row: ChannelRow }
   | { readonly kind: "reset"; readonly key: string };
 
-/** The list of `rows`: a heading before each group, every row, then Reset channels. */
+/** The list of `rows`: a flag before each group, a band flag where the band changes inside it (Fire `linesOf`), every row, then Reset channels. */
 function itemsOf(rows: readonly ChannelRow[]): ListItem[] {
   const items: ListItem[] = [];
   let group: string | null = null;
+  let band: NumberBand | null = null;
   for (const row of rows) {
     if (row.group !== group) {
+      const count = rows.filter((r) => r.group === row.group).length;
       items.push({
         kind: "heading",
         key: `heading:${row.group}`,
-        title: groupTitle(row.group),
+        title: groupFlagText(row.group, count),
       });
       group = row.group;
+      band = null;
+    }
+    const now = numberBandOf(row.number);
+    if (now !== null && now !== band) {
+      band = now;
+      items.push({ kind: "band", key: `band:${row.group}:${now}`, band: now });
     }
     items.push({ kind: "channel", key: `row:${row.id}`, row });
   }
@@ -180,7 +198,7 @@ function cardStyle(
   focused: boolean,
 ) {
   return {
-    height: s(ITEM_HEIGHT) - s(8),
+    minHeight: s(ITEM_HEIGHT) - s(8),
     borderRadius: s(8),
     paddingHorizontal: s(24),
     backgroundColor: palette.row,
@@ -189,7 +207,7 @@ function cardStyle(
   };
 }
 
-/** A group's heading, named as the model names the group. */
+/** A group's flag (Fire `HeadingLine`): a 1 dp rule, then the name in capitals and how many channels it holds, in the teletype. */
 const HeadingLine = React.memo(function HeadingLine(props: {
   readonly title: string;
   readonly s: (px: number) => number;
@@ -198,17 +216,62 @@ const HeadingLine = React.memo(function HeadingLine(props: {
   const { title, s } = props;
   return (
     <View
-      style={{
-        height: s(ITEM_HEIGHT),
-        justifyContent: "flex-end",
-        paddingBottom: s(8),
-      }}
+      accessibilityRole="header"
+      style={{ paddingTop: s(24), paddingBottom: s(8) }}
     >
+      <View style={{ height: 1, backgroundColor: palette.line }} />
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(30), ...guideText("700"), color: palette.dim }}
+        style={{
+          marginTop: s(12),
+          fontSize: s(24),
+          fontFamily: "SpaceMono-Bold",
+          letterSpacing: s(24) * 0.13,
+          color: palette.dim,
+        }}
       >
         {title}
+      </Text>
+    </View>
+  );
+});
+
+/** A number band's flag inside a group (Fire `BandLine`): a dot in the band's accent, then "TOTS \u00b7 1-33" in the teletype. */
+const BandLine = React.memo(function BandLine(props: {
+  readonly band: NumberBand;
+  readonly s: (px: number) => number;
+}): React.JSX.Element {
+  const palette = useChannelsPalette();
+  const { band, s } = props;
+  return (
+    <View
+      accessibilityRole="header"
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        paddingTop: s(12),
+        paddingBottom: s(4),
+      }}
+    >
+      <View
+        style={{
+          width: s(14),
+          height: s(14),
+          borderRadius: s(7),
+          backgroundColor: palette.band[band],
+          marginRight: s(14),
+        }}
+      />
+      <Text
+        numberOfLines={1}
+        style={{
+          fontSize: s(24),
+          fontFamily: "SpaceMono-Bold",
+          letterSpacing: s(24) * 0.13,
+          color: palette.dim,
+        }}
+      >
+        {bandFlagText(band)}
       </Text>
     </View>
   );
@@ -226,9 +289,12 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   const { row, focused, s } = props;
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
   const status = rowStatus(row);
+  // Only the number, the mark and the name are dimmed for a row with a reason: the reason stays at full strength so it can be read
+  // (Fire `DIMMED_ALPHA`).
+  const dim = status !== "" ? { opacity: DIMMED_ALPHA } : null;
   const stripe = stripeBandOf(row.number);
   return (
-    <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
+    <View style={{ minHeight: s(ITEM_HEIGHT), justifyContent: "center" }}>
       <View style={[styles.line, cardStyle(palette, s, focused)]}>
         {stripe !== null && (
           // Inside the ring, which is drawn round the card: the inset is measured from the card's outer edge.
@@ -244,18 +310,21 @@ const ChannelLine = React.memo(function ChannelLine(props: {
           />
         )}
         <Text
-          style={{
-            width: s(140),
-            fontSize: s(34),
-            ...guideFigures("700"),
-            color: palette.text,
-          }}
+          style={[
+            dim,
+            {
+              width: s(140),
+              fontSize: s(34),
+              ...guideFigures("700"),
+              color: palette.text,
+            },
+          ]}
         >
           {row.number === null ? "\u2014" : String(row.number)}
         </Text>
         {/* Fire's ChannelsList RowLine: the initials are markInitialsOf(row.name) per row, not the guide's unique-per-band
             assignInitials. The box is Fire's 40 by 22 dp row mark (the guide's tile is 50 by 28); 2x for density 2. */}
-        <View style={{ marginRight: s(20) }}>
+        <View style={[dim, { marginRight: s(20) }]}>
           <ChannelMark
             markKey={row.markKey}
             initials={markInitialsOf(row.name)}
@@ -265,30 +334,29 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             tint={tint}
           />
         </View>
-        <Text
-          numberOfLines={1}
-          style={{
-            flexShrink: 1,
-            fontSize: s(36),
-            ...guideText("500"),
-            color: palette.text,
-          }}
-        >
-          {row.name}
-        </Text>
-        {status !== "" && (
+        <View style={{ flexShrink: 1, paddingVertical: s(8) }}>
           <Text
             numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              marginLeft: s(24),
-              fontSize: s(30),
-              color: palette.dim,
-            }}
+            style={[
+              dim,
+              {
+                fontSize: s(36),
+                ...guideText("500"),
+                color: palette.text,
+              },
+            ]}
           >
-            {status}
+            {row.name}
           </Text>
-        )}
+          {status !== "" && (
+            <Text
+              numberOfLines={2}
+              style={{ fontSize: s(28), color: palette.dim }}
+            >
+              {status}
+            </Text>
+          )}
+        </View>
       </View>
     </View>
   );
@@ -502,6 +570,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     ({ item }: { item: ListItem }): React.JSX.Element => {
       if (item.kind === "heading")
         return <HeadingLine title={item.title} s={s} />;
+      if (item.kind === "band") return <BandLine band={item.band} s={s} />;
       if (item.kind === "reset") {
         return <ResetLine focused={focus === "reset"} s={s} />;
       }

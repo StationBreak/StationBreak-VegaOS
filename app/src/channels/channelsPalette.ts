@@ -16,6 +16,8 @@ export interface ChannelsPalette {
   readonly dim: string;
   /** The accents of the number bands (the stripe on a row). */
   readonly band: GuideColors["band"];
+  /** The 1 dp rule above a group's flag (Fire `sheetLine`). */
+  readonly line: string;
 }
 
 function build(c: GuideColors): ChannelsPalette {
@@ -28,6 +30,7 @@ function build(c: GuideColors): ChannelsPalette {
     text: c.textPrimary,
     dim: c.textSecondary,
     band: c.band,
+    line: c.line,
   };
 }
 
