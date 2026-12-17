@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 #
-# Checks docs/parity.md against the Fire TV app's main branch: the screens, flow and look this port must match.
+# Checks docs/parity.md against the Fire TV app at its v1.0.0 tag (commit 2bb2001), a fixed point and not Fire main: the screens,
+# flow and look this port must match.
 # The rules and the engine are left out on purpose: they follow REFERENCE_COMMIT and trail Fire until the UI is done.
 #
 #   scripts/parity-check.sh [fire-checkout]
 #
-# Without an argument it clones the public Fire repository (main). It fails when:
+# Without an argument it clones the public Fire repository and checks out the tag v1.0.0, and fails if the tag is missing or is not
+# commit 2bb2001 (PARITY_REPO, PARITY_TAG and PARITY_COMMIT override the three, for the test). With an argument it uses that
+# checkout as it stands. It fails when:
 #   - a Fire screen file (a file with a @Composable under the screen folders below) has no row,
 #   - a listed Fire file changed after its row's "Checked at" commit (look at the change, update the row, move the commit),
 #   - a row's status is not `same` and it names no issue,
@@ -22,12 +25,21 @@ spec="${PARITY_SPEC:-$root/docs/parity.md}"
 screen_dirs=(feature/onboarding feature/guide feature/channels feature/live feature/settings)
 statuses=" same differs missing unchecked "
 
+repo="${PARITY_REPO:-https://github.com/StationBreak/stationbreaktv.git}"
+tag="${PARITY_TAG:-v1.0.0}"
+pin="${PARITY_COMMIT:-2bb2001}"
 if [ "$#" -ge 1 ]; then
   fire="$1"
+  label="Fire (checkout)"
 else
   fire="$(mktemp -d)/fire"
   trap 'rm -rf "$(dirname "$fire")"' EXIT
-  git clone -q --filter=blob:none https://github.com/StationBreak/stationbreaktv.git "$fire"
+  git clone -q --filter=blob:none "$repo" "$fire"
+  at="$(git -C "$fire" rev-parse -q --verify "refs/tags/$tag^{commit}" || true)"
+  [ -n "$at" ] || { echo "parity: Fire has no tag $tag" >&2; exit 1; }
+  [[ "$at" == "$pin"* ]] || { echo "parity: Fire $tag is ${at:0:8}, not $pin; the parity target is fixed" >&2; exit 1; }
+  git -C "$fire" checkout -q --detach "$tag"
+  label="Fire $tag"
 fi
 head="$(git -C "$fire" rev-parse HEAD)"
 
@@ -68,7 +80,7 @@ while IFS= read -r line; do
     path="$(expand "$short")"
     echo "$path" >>"$listed"
     if ! git -C "$fire" cat-file -e "$head:$path" 2>/dev/null; then
-      problems+=("$screen: $path is not on Fire main (moved or deleted; update the row)")
+      problems+=("$screen: $path is not on $label (moved or deleted; update the row)")
     elif ! git -C "$fire" diff --quiet "$checked" "$head" -- "$path"; then
       problems+=("$screen: $path changed after ${checked:0:8} (review it, update the row, set Checked at to ${head:0:8})")
     fi
@@ -86,7 +98,7 @@ rm -f "$listed"
 
 if [ "${#problems[@]}" -gt 0 ]; then
   printf 'parity: %s\n' "${problems[@]}" >&2
-  printf 'parity: %d problem(s) against Fire main %s; see docs/parity.md\n' "${#problems[@]}" "${head:0:8}" >&2
+  printf 'parity: %d problem(s) against %s %s; see docs/parity.md\n' "${#problems[@]}" "$label" "${head:0:8}" >&2
   exit 1
 fi
-echo "parity: $rows rows match Fire main ${head:0:8}"
+echo "parity: $rows rows match $label ${head:0:8}"
