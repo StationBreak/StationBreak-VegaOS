@@ -3010,6 +3010,71 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("a paused picture's own keys (Fire v1.0.0 overlayCommand and transportCommand, `scrubbing`)", () => {
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const settle = () =>
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+    const playing = async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      return { pending };
+    };
+
+    it("OK plays a paused picture, and shows no banner of its own", async () => {
+      await playing();
+      press("playpause");
+      expect(shown()).toContain("Paused");
+      const resumes = controller().resume.mock.calls.length;
+      press("select");
+      expect(controller().resume.mock.calls.length).toBe(resumes + 1);
+    });
+
+    it("OK on a picture that is not paused is the banner, as before", async () => {
+      await playing();
+      const resumes = controller().resume.mock.calls.length;
+      press("select");
+      expect(controller().resume.mock.calls.length).toBe(resumes);
+    });
+
+    it("Left and Right step a paused picture back and ahead, as the rewind and fast-forward keys do", async () => {
+      for (const [dpad, media] of [
+        ["left", "rewind"],
+        ["right", "fastforward"],
+      ] as const) {
+        const viaMedia = await playing();
+        press("playpause");
+        press(media);
+        settle();
+        const expected = viaMedia.pending.length;
+        act(() => mounted?.unmount());
+        mockGuideProps = null;
+        const viaDpad = await playing();
+        press("playpause");
+        press(dpad);
+        settle();
+        expect(viaDpad.pending.length).toBe(expected);
+        expect(expected).toBeGreaterThan(1);
+        act(() => mounted?.unmount());
+      }
+    });
+
+    it("Left and Right do nothing on a picture that is not paused", async () => {
+      const { pending } = await playing();
+      press("left");
+      press("right");
+      settle();
+      expect(pending).toHaveLength(1);
+    });
+  });
+
   describe("the block's end is traced, so a late switch can be told apart (stick run: 15-20 s after the boundary)", () => {
     const blockEnds = () =>
       (trace as jest.Mock).mock.calls.filter((c) => c[0] === "block:end");

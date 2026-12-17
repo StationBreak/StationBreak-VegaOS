@@ -1,4 +1,4 @@
-import { digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
+import { pausedKeyOf, digitOf, eventWordOf, pictureKeyOf } from "./liveKeys";
 
 describe("pictureKeyOf", () => {
   // The Fire's TransportKeys (94c4c413, :17-21): Media Play/Pause toggles, Media Play only plays, Media Pause only pauses.
@@ -111,5 +111,16 @@ describe("digitOf (a channel number typed on the picture; a Vega addition, the F
   test("a digit is not a picture key (the flips, Menu and the rest keep their own)", () => {
     for (let n = 0; n < 10; n++)
       expect(pictureKeyOf(String(n), true)).toBeNull();
+  });
+});
+
+describe("pausedKeyOf (Fire v1.0.0 `scrubbing`)", () => {
+  it("OK plays, Left and Right step back and ahead, nothing else is its", () => {
+    expect(pausedKeyOf("select")).toBe("play");
+    expect(pausedKeyOf("left")).toBe("stepBack");
+    expect(pausedKeyOf("right")).toBe("stepAhead");
+    for (const other of ["up", "down", "menu", "info", "back", "7"]) {
+      expect(pausedKeyOf(other)).toBeNull();
+    }
   });
 });

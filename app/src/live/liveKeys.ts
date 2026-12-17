@@ -110,3 +110,22 @@ export function digitOf(eventType: string): number | null {
   );
   return match === null ? null : Number.parseInt(match[1], 10);
 }
+
+/**
+ * What OK, Left and Right mean on a picture that is paused (Fire v1.0.0 `overlayCommand` and `transportCommand`, `scrubbing`: paused
+ * with no overlay up): OK plays it, and Left and Right step it back and ahead as the rewind and fast-forward keys do. Null for any
+ * other key, and the caller asks only while paused, with nothing over the picture. The tune banner is not an overlay (Fire: "a tune
+ * banner is nothing").
+ */
+export function pausedKeyOf(eventType: string): PictureKey | null {
+  switch (eventType) {
+    case "select":
+      return "play";
+    case "left":
+      return "stepBack";
+    case "right":
+      return "stepAhead";
+    default:
+      return null;
+  }
+}

@@ -56,7 +56,14 @@ import {
   typeDigit,
   type Typed,
 } from "./digitEntry";
-import { digitOf, eventWordOf, GUIDE_KEY, pictureKeyOf } from "./liveKeys";
+import {
+  digitOf,
+  eventWordOf,
+  GUIDE_KEY,
+  pausedKeyOf,
+  pictureKeyOf,
+  type PictureKey,
+} from "./liveKeys";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
 import { useGuideColors } from "../layout/GuideThemeContext";
@@ -412,6 +419,7 @@ export function LiveScreen(props: LiveScreenProps) {
   const keyQuiet = useRef(false);
   const doorArmed = useRef({ question: true, sheet: true, pad: true });
   const overlayUp = useRef(false);
+  const pausedKeys = useRef(new Map<string, PictureKey>());
   const armTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const armDoor = useCallback((which: "question" | "sheet" | "pad") => {
     doorArmed.current[which] = false;
@@ -1892,11 +1900,23 @@ export function LiveScreen(props: LiveScreenProps) {
       return;
     }
     const now = Date.now();
-    const key = pictureKeyOf(
-      event.eventType,
-      debugBuild,
-      props.oneWayPlayPause,
-    );
+    // A paused picture's own keys (`pausedKeyOf`). The press that took one is remembered, so its release is the same key's even when the
+    // press un-paused the picture (OK plays it).
+    let key = pictureKeyOf(event.eventType, debugBuild, props.oneWayPlayPause);
+    if (event.eventKeyAction === 1) {
+      key = pausedKeys.current.get(event.eventType) ?? key;
+      pausedKeys.current.delete(event.eventType);
+    } else if (
+      transport.current?.paused === true &&
+      !overlayUp.current &&
+      !guideOpenRef.current
+    ) {
+      const paused = pausedKeyOf(event.eventType);
+      if (paused !== null) {
+        key = paused;
+        pausedKeys.current.set(event.eventType, paused);
+      }
+    }
     if (event.eventKeyAction !== 1) {
       // This screen owns the transport keys, guide open or not: the platform's echo of them is dropped.
       // Play, Pause and the toggle are one kind of command to the gate: the platform reports any of them back as a media command.
