@@ -6,6 +6,7 @@ import {
   initialState,
   backLabelOf,
   reduce,
+  menuHint,
   selectHint,
   selectOutcome,
   type GuideKey,
@@ -498,7 +499,7 @@ describe("backLabelOf: the hint says what Back will do", () => {
   it("selectHint carries it after OK", () => {
     const c = model.rows[0].cells[0];
     expect(selectHint(c, T0 + 10 * MIN, true, "To what's playing")).toBe(
-      "OK  Watch  ·  Back  To what's playing",
+      "OK  Watch  ·  Back  To what's playing  ·  Menu  Open the menu",
     );
     expect(selectHint(c, T0 + 200 * MIN, true, "Open the menu")).toBe(
       "OK  Watch channel  ·  Back  Open the menu",
@@ -669,5 +670,15 @@ describe("carriedState (a rebuilt model that only gained cells keeps the viewer 
     } as GuideNavState;
     const result = carriedState(model, lost, model, ctxNow);
     expect(result).toEqual(initialState(model, ctxNow));
+  });
+});
+
+describe("menuHint", () => {
+  it("adds the Menu pair only where Back does not already open the menu or close", () => {
+    expect(menuHint("Exit live TV")).toBe("  ·  Menu  Open the menu");
+    expect(menuHint("To what's playing")).toBe("  ·  Menu  Open the menu");
+    expect(menuHint("Back to programmes")).toBe("  ·  Menu  Open the menu");
+    for (const b of ["Open the menu", "Close the menu", "Close"] as const)
+      expect(menuHint(b)).toBe("");
   });
 });

@@ -129,17 +129,30 @@ export function selectHint(
   likeFire: boolean,
   back: BackLabel = "Close",
 ): string {
+  const menu = menuHint(back);
   switch (selectOutcome(cell, nowMs, likeFire)) {
     case "tune":
       // The Fire's hints: "Watch" on a cell on air, "Watch channel" on a programme that has not begun or is over.
       return onAirAt(cell, nowMs)
-        ? `OK  Watch  ·  Back  ${back}`
-        : `OK  Watch channel  ·  Back  ${back}`;
+        ? `OK  Watch  ·  Back  ${back}${menu}`
+        : `OK  Watch channel  ·  Back  ${back}${menu}`;
     case "info":
-      return `OK  Info  ·  Back  ${back}`;
+      return `OK  Info  ·  Back  ${back}${menu}`;
     case "none":
-      return `Back  ${back}`;
+      return `Back  ${back}${menu}`;
   }
+}
+
+/**
+ * The Menu key's pair at the end of the hint line, as the Fire's `showsMenuHint` (GuideHints.kt): not in the menu, and not when Back
+ * already says "Open the menu". "Close" is the revert's label (`GUIDE_BACK_LABEL` off), which has no Menu pair.
+ */
+export function menuHint(back: BackLabel): string {
+  return back === "Exit live TV" ||
+    back === "To what's playing" ||
+    back === "Back to programmes"
+    ? "  ·  Menu  Open the menu"
+    : "";
 }
 
 /**

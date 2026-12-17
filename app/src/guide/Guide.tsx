@@ -70,6 +70,7 @@ import {
   backLabelOf,
   GUIDE_BACK_LABEL,
   type BackLabel,
+  menuHint,
   selectHint,
   carriedState,
   initialState,
@@ -704,7 +705,7 @@ export function Guide(props: GuideProps) {
                 {(backLabels && state.menu !== null) ||
                 state.infoOpen ||
                 focusedCell === undefined
-                  ? `Back  ${backLabel}`
+                  ? `Back  ${backLabel}${state.menu === null ? menuHint(backLabel) : ""}`
                   : selectHint(focusedCell, nowMs, likeFire, backLabel)}
               </Text>
             </>
