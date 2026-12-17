@@ -29,6 +29,7 @@ import {
   rangeText,
   resetText,
   rowStatus,
+  stripeBandOf,
   swapText,
   type ChannelKey,
   type ChannelRow,
@@ -40,7 +41,11 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { paletteFor, useChannelsPalette } from "./channelsPalette";
+import {
+  paletteFor,
+  useChannelsPalette,
+  type ChannelsPalette,
+} from "./channelsPalette";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import type { ViewerChoices } from "./viewerChoices";
@@ -66,6 +71,11 @@ export interface ChannelsScreenProps {
 }
 
 const DESIGN_WIDTH = 1920;
+/** The ring of the focus: 3 dp on the Fire, 6 px at the design width (Fire `FocusStyle.OutlineWidth`). */
+const RING = 6;
+/** The stripe of a row's band: 3 dp wide, 4 dp in from the row's edge (Fire `STRIPE_WIDTH`, `STRIPE_INSET`). */
+const STRIPE_WIDTH = 6;
+const STRIPE_INSET = 8;
 /** The height of one item of the list, before scaling: a group heading, a row, or the Reset channels row. */
 const ITEM_HEIGHT = 88;
 
@@ -163,6 +173,22 @@ function panelLabels(screen: ChannelsScreenState): readonly string[] {
 
 // --- drawing the list -------------------------------------------------------------------------------------------------
 
+/** A row's card: the ring of the focus is always laid out (transparent when not focused), so a move never shifts the row (Fire `panelFocus`). */
+function cardStyle(
+  palette: ChannelsPalette,
+  s: (px: number) => number,
+  focused: boolean,
+) {
+  return {
+    height: s(ITEM_HEIGHT) - s(8),
+    borderRadius: s(8),
+    paddingHorizontal: s(24),
+    backgroundColor: palette.row,
+    borderWidth: s(RING),
+    borderColor: focused ? palette.ring : palette.noRing,
+  };
+}
+
 /** A group's heading, named as the model names the group. */
 const HeadingLine = React.memo(function HeadingLine(props: {
   readonly title: string;
@@ -200,27 +226,29 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   const { row, focused, s } = props;
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
   const status = rowStatus(row);
+  const stripe = stripeBandOf(row.number);
   return (
     <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View
-        style={[
-          styles.line,
-          {
-            height: s(ITEM_HEIGHT) - s(8),
-            borderRadius: s(8),
-            paddingHorizontal: s(24),
-            backgroundColor: focused ? palette.focus : palette.row,
-            borderWidth: focused ? s(4) : 0,
-            borderColor: palette.ring,
-          },
-        ]}
-      >
+      <View style={[styles.line, cardStyle(palette, s, focused)]}>
+        {stripe !== null && (
+          // Inside the ring, which is drawn round the card: the inset is measured from the card's outer edge.
+          <View
+            style={{
+              position: "absolute",
+              left: s(STRIPE_INSET - RING),
+              top: s(STRIPE_INSET - RING),
+              bottom: s(STRIPE_INSET - RING),
+              width: s(STRIPE_WIDTH),
+              backgroundColor: palette.band[stripe],
+            }}
+          />
+        )}
         <Text
           style={{
             width: s(140),
             fontSize: s(34),
             ...guideFigures("700"),
-            color: focused ? palette.onFocus : palette.text,
+            color: palette.text,
           }}
         >
           {row.number === null ? "\u2014" : String(row.number)}
@@ -233,7 +261,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             initials={markInitialsOf(row.name)}
             box={markBox}
             fontSize={s(24)}
-            color={focused ? palette.onFocus : palette.text}
+            color={palette.text}
             tint={tint}
           />
         </View>
@@ -242,8 +270,8 @@ const ChannelLine = React.memo(function ChannelLine(props: {
           style={{
             flexShrink: 1,
             fontSize: s(36),
-            ...guideText(focused ? "800" : "500"),
-            color: focused ? palette.onFocus : palette.text,
+            ...guideText("500"),
+            color: palette.text,
           }}
         >
           {row.name}
@@ -255,7 +283,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
               flexShrink: 1,
               marginLeft: s(24),
               fontSize: s(30),
-              color: focused ? palette.onFocus : palette.dim,
+              color: palette.dim,
             }}
           >
             {status}
@@ -276,25 +304,13 @@ const ResetLine = React.memo(function ResetLine(props: {
   const { focused, s } = props;
   return (
     <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View
-        style={[
-          styles.line,
-          {
-            height: s(ITEM_HEIGHT) - s(8),
-            borderRadius: s(8),
-            paddingHorizontal: s(24),
-            backgroundColor: focused ? palette.focus : palette.row,
-            borderWidth: focused ? s(4) : 0,
-            borderColor: palette.ring,
-          },
-        ]}
-      >
+      <View style={[styles.line, cardStyle(palette, s, focused)]}>
         <Text
           numberOfLines={1}
           style={{
             fontSize: s(36),
-            ...guideText(focused ? "800" : "500"),
-            color: focused ? palette.onFocus : palette.text,
+            ...guideText("500"),
+            color: palette.text,
           }}
         >
           Reset channels
@@ -331,7 +347,7 @@ function PanelView(props: {
           {
             padding: s(32),
             borderRadius: s(16),
-            borderWidth: s(6),
+            borderWidth: s(RING),
             borderColor: palette.ring,
           },
         ]}
@@ -367,13 +383,12 @@ function PanelView(props: {
                   paddingHorizontal: s(28),
                   paddingVertical: s(4),
                   borderRadius: s(10),
-                  backgroundColor:
-                    at === picker.at ? palette.focus : palette.row,
+                  backgroundColor: palette.row,
                   // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
                   // the digits never shift.
                   borderWidth: s(4),
                   borderColor: at === picker.at ? palette.ring : palette.noRing,
-                  color: at === picker.at ? palette.onFocus : palette.text,
+                  color: palette.text,
                 }}
               >
                 {String(digit)}
@@ -387,18 +402,17 @@ function PanelView(props: {
               numberOfLines={1}
               style={{
                 fontSize: s(38),
-                ...guideText(at === screen.choice ? "800" : "500"),
+                ...guideText("500"),
                 marginTop: s(12),
                 paddingHorizontal: s(24),
                 paddingVertical: s(16),
                 borderRadius: s(8),
-                backgroundColor:
-                  at === screen.choice ? palette.focus : palette.row,
+                backgroundColor: palette.row,
                 // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
                 borderWidth: s(4),
                 borderColor:
                   at === screen.choice ? palette.ring : palette.noRing,
-                color: at === screen.choice ? palette.onFocus : palette.text,
+                color: palette.text,
               }}
             >
               {label}

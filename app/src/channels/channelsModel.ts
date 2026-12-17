@@ -18,7 +18,10 @@ import {
 } from "@stationbreak/core/src/engine/lineup/lineupEdits";
 import { isKidChannel } from "@stationbreak/core/src/engine/lineup/kidStatus";
 import { displayName } from "@stationbreak/core/src/engine/lineup/channelDays";
-import { BAND_NUMBERS } from "@stationbreak/core/src/engine/lineup/recipe";
+import {
+  BAND_NUMBERS,
+  bandOf,
+} from "@stationbreak/core/src/engine/lineup/recipe";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import { choicesAfter, type ViewerChoices } from "./viewerChoices";
 import { markKeyOfChannel } from "../marks/markKey";
@@ -400,6 +403,19 @@ export function groupTitle(group: string): string {
     default:
       return "";
   }
+}
+
+/**
+ * The number band a row's stripe shows (Fire `bandOf(number)`): the engine's Kids, Family and Teen bands are the viewer's Tots, Kids
+ * and Teens. Null for Adults (100 and up, which has no stripe) and for a row with no number.
+ */
+export function stripeBandOf(
+  number: number | null,
+): "tots" | "kids" | "teens" | null {
+  const band = number === null ? null : bandOf(number);
+  if (band === "kids") return "tots";
+  if (band === "family") return "kids";
+  return band === "teen" ? "teens" : null;
 }
 
 /** The Kids band, named as the band the numbers are actually checked against. */

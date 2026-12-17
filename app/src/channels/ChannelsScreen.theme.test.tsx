@@ -68,6 +68,11 @@ jest.mock("../layout/guideTheme", () => {
       }),
     ),
     markTint: tint,
+    band: {
+      tots: `#${prefix}1${prefix}2${prefix}3`,
+      kids: `#${prefix}4${prefix}5${prefix}6`,
+      teens: `#${prefix}7${prefix}8${prefix}9`,
+    },
   });
   return {
     ...actual,
@@ -140,6 +145,7 @@ const allowed = (theme: GuideTheme) =>
     ...(Object.values(GUIDE_COLORS[theme]).filter(
       (v) => typeof v === "string",
     ) as string[]),
+    ...Object.values(GUIDE_COLORS[theme].band),
     "transparent",
   ]);
 const drawnColours = (tree: ReactTestRenderer) =>
@@ -179,12 +185,13 @@ describe("the Channels screen takes each colour from its role in the palette", (
       );
       // A group heading is secondary text.
       expect(texts.some((t) => t.style.color === c.textSecondary)).toBe(true);
-      // A row at rest is a card with the primary text; the focused row is the focus fill with the focus text and the ring.
+      // A row is a card with the primary text; the focused row keeps the card and the text, and gains a ring in the focus colour.
       expect(views.some((s) => s.backgroundColor === c.card)).toBe(true);
-      const focused = views.filter((s) => s.backgroundColor === c.focusFill);
-      expect(focused.length).toBeGreaterThan(0);
-      expect(focused.some((s) => s.borderColor === c.textPrimary)).toBe(true);
-      expect(texts.some((t) => t.style.color === c.focusText)).toBe(true);
+      expect(views.some((s) => s.borderColor === c.focusFill)).toBe(true);
+      expect(views.some((s) => s.backgroundColor === c.focusFill)).toBe(false);
+      expect(texts.some((t) => t.style.color === c.focusText)).toBe(false);
+      // The first rows are in the Tots band: their stripe is the band's accent.
+      expect(views.some((s) => s.backgroundColor === c.band.tots)).toBe(true);
       act(() => tree.unmount());
     }
   });
@@ -272,17 +279,14 @@ describe("the Channels screen takes each colour from its role in the palette", (
         (t) => t.style.flexShrink === 1 && t.style.marginLeft !== undefined,
       );
       expect(statuses.length).toBeGreaterThan(0);
-      expect(
-        statuses.every(
-          (t) =>
-            t.style.color === c.textSecondary || t.style.color === c.focusText,
-        ),
-      ).toBe(true);
+      expect(statuses.every((t) => t.style.color === c.textSecondary)).toBe(
+        true,
+      );
       act(() => tree.unmount());
     }
   });
 
-  it("the question panel's focused choice is the focus fill with the focus text and the ring; the others are the card, the primary text and no ring", async () => {
+  it("the question panel's focused choice keeps the card and the primary text and has the focus ring; the others have no ring", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await open(KEEPER, stored);
@@ -296,13 +300,11 @@ describe("the Channels screen takes each colour from its role in the palette", (
         )
         .map((n) => flatStyle(n.props.style));
       expect(choices.length).toBeGreaterThan(1);
-      const focused = choices.filter(
-        (st) => st.backgroundColor === c.focusFill,
-      );
+      const focused = choices.filter((st) => st.borderColor === c.focusFill);
       expect(focused).toHaveLength(1);
       expect(focused[0]).toMatchObject({
-        color: c.focusText,
-        borderColor: c.textPrimary,
+        backgroundColor: c.card,
+        color: c.textPrimary,
       });
       for (const st of choices.filter((x) => x !== focused[0])) {
         expect(st).toMatchObject({
@@ -315,7 +317,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
     }
   });
 
-  it("the number picker's focused digit is the focus fill with the focus text and the ring; the others are the card, the primary text and no ring", async () => {
+  it("the number picker's focused digit keeps the card and the primary text and has the focus ring; the others have no ring", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await open(KEEPER, stored);
@@ -332,11 +334,11 @@ describe("the Channels screen takes each colour from its role in the palette", (
         )
         .map((n) => flatStyle(n.props.style));
       expect(digits.length).toBeGreaterThan(1);
-      const focused = digits.filter((st) => st.backgroundColor === c.focusFill);
+      const focused = digits.filter((st) => st.borderColor === c.focusFill);
       expect(focused).toHaveLength(1);
       expect(focused[0]).toMatchObject({
-        color: c.focusText,
-        borderColor: c.textPrimary,
+        backgroundColor: c.card,
+        color: c.textPrimary,
       });
       for (const st of digits.filter((x) => x !== focused[0])) {
         expect(st).toMatchObject({

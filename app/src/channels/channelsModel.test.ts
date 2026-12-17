@@ -54,6 +54,7 @@ import {
   type ChannelsScreen,
   type PanelChoice,
   type Picker,
+  stripeBandOf,
 } from "./channelsModel";
 
 // Synthetic data only: made-up leftovers channel IDs and numbers, never anything from a real library. A starter channel
@@ -297,6 +298,24 @@ function askNumber(
 }
 
 // --- the rows ---------------------------------------------------------------------------------------------------------
+
+describe("stripeBandOf (Fire bandOf: Tots 1-33, Kids 34-66, Teens 67-99, Adults none)", () => {
+  it("names the band of a number, at each edge", () => {
+    expect(stripeBandOf(1)).toBe("tots");
+    expect(stripeBandOf(33)).toBe("tots");
+    expect(stripeBandOf(34)).toBe("kids");
+    expect(stripeBandOf(66)).toBe("kids");
+    expect(stripeBandOf(67)).toBe("teens");
+    expect(stripeBandOf(99)).toBe("teens");
+  });
+
+  it("has no stripe for Adults, a number below 1, or no number", () => {
+    expect(stripeBandOf(100)).toBeNull();
+    expect(stripeBandOf(512)).toBeNull();
+    expect(stripeBandOf(0)).toBeNull();
+    expect(stripeBandOf(null)).toBeNull();
+  });
+});
 
 describe("rowsOf", () => {
   it("lists the On group first, then the shelf, then the channels the viewer switched off", () => {

@@ -2,20 +2,20 @@ import { useGuideColors } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
 
 // The colours the Channels screen draws with, from the viewer's palette (Fire's GuideColors roles). The screen is opaque (the page), the
-// question panel over it is the sheet, a row is a card, the focus is the focus fill with the focus text on it and a ring round it.
+// question panel over it is the sheet, a row is a card, and the focus is a ring round the card in the focus colour (Fire's `panelFocus`:
+// the panel's ring is the focus fill), the text unchanged.
 
 export interface ChannelsPalette {
   readonly scrim: string;
   readonly panel: string;
   readonly row: string;
-  readonly focus: string;
   /** The ring round the focus: a shape, not only a colour. */
   readonly ring: string;
   readonly noRing: string;
   readonly text: string;
   readonly dim: string;
-  /** The ink on the focus colour. */
-  readonly onFocus: string;
+  /** The accents of the number bands (the stripe on a row). */
+  readonly band: GuideColors["band"];
 }
 
 function build(c: GuideColors): ChannelsPalette {
@@ -23,12 +23,11 @@ function build(c: GuideColors): ChannelsPalette {
     scrim: c.page,
     panel: c.sheet,
     row: c.card,
-    focus: c.focusFill,
-    ring: c.textPrimary,
+    ring: c.focusFill,
     noRing: "transparent",
     text: c.textPrimary,
     dim: c.textSecondary,
-    onFocus: c.focusText,
+    band: c.band,
   };
 }
 

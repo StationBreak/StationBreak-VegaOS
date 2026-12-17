@@ -9,12 +9,11 @@ describe("the Channels screen's palette", () => {
       scrim: "#1C1B19",
       panel: "#262320",
       row: "#262320",
-      focus: "#E8642C",
-      ring: "#F3EEE3",
+      ring: "#E8642C",
       noRing: "transparent",
       text: "#F3EEE3",
       dim: "#B3AB9D",
-      onFocus: "#1C1B19",
+      band: { tots: "#6FCF97", kids: "#5AB0E8", teens: "#A98BE8" },
     });
   });
 
@@ -23,12 +22,11 @@ describe("the Channels screen's palette", () => {
       scrim: "#F5F1E7",
       panel: "#FBF8F1",
       row: "#E6DFD0",
-      focus: "#AE400C",
-      ring: "#1C1B19",
+      ring: "#AE400C",
       noRing: "transparent",
       text: "#1C1B19",
       dim: "#5E5850",
-      onFocus: "#F3EEE3",
+      band: { tots: "#2E8B57", kids: "#1F6FB5", teens: "#6B4FB8" },
     });
   });
 
