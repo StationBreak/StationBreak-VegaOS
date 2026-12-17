@@ -236,7 +236,7 @@ describe("choosing an audio track", () => {
     // The second English track: the language alone would pick the default-flagged one, not this.
     const result = await choose(
       source,
-      rowChoice(source, "audio", "English · Stereo · AAC (2)"),
+      rowChoice(source, "audio", "English · 2.0 · AAC · 2"),
     );
     expect(result).toBe("applied");
     const again = await source.describe(ITEM, 0);
@@ -249,7 +249,7 @@ describe("choosing an audio track", () => {
   it("the choice is the programme's: the next programme gets the language, not the track", async () => {
     const store = new InMemoryTrackChoiceStore();
     const { source } = await started([version("src00001")], store);
-    await choose(source, rowChoice(source, "audio", "Spanish · Stereo · AAC"));
+    await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC"));
     const next = await source.describe(OTHER_ITEM, 0);
     if (next.kind !== "hlsMse") throw new Error("setup");
     // The carried language picks the Spanish track again, through the store, not through the override.
@@ -259,7 +259,7 @@ describe("choosing an audio track", () => {
       () => SESSION,
     );
     await none.describe(ITEM, 0);
-    await choose(none, rowChoice(none, "audio", "Spanish · Stereo · AAC"));
+    await choose(none, rowChoice(none, "audio", "Spanish · 2.0 · AAC"));
     const other = await none.describe(OTHER_ITEM, 0);
     if (other.kind !== "hlsMse") throw new Error("setup");
     expect(query(other.playlistUrl).get("AudioStreamIndex")).toBe("1");
@@ -270,7 +270,7 @@ describe("choosing an audio track", () => {
     const { source } = await started([version("src00001")], store);
     const result = await choose(
       source,
-      rowChoice(source, "audio", "English · Stereo · AAC (1)"),
+      rowChoice(source, "audio", "English · 2.0 · AAC"),
     );
     expect(result).toBe("unchanged");
     expect((await store.preferences(ACCOUNT)).audioLanguage).toBeNull();
@@ -371,7 +371,7 @@ describe("choosing a version", () => {
       [version("src00001"), version("src00002")],
       null,
     );
-    await choose(source, rowChoice(source, "audio", "Spanish · Stereo · AAC"));
+    await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC"));
     await choose(
       source,
       trackPickers(source.tracks.playing()!).version.rows[1].choice,
@@ -387,7 +387,7 @@ describe("choosing a version", () => {
       version("src00001"),
       version("src00002"),
     ]);
-    await choose(source, rowChoice(source, "audio", "Spanish · Stereo · AAC"));
+    await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC"));
     await choose(
       source,
       trackPickers(source.tracks.playing()!).version.rows[1].choice,
@@ -457,7 +457,7 @@ describe("a choice that is stale is refused", () => {
       store,
       () => current,
     );
-    const choice = rowChoice(source, "audio", "Spanish · Stereo · AAC");
+    const choice = rowChoice(source, "audio", "Spanish · 2.0 · AAC");
     current = null;
     expect(await choose(source, choice)).toBe("busy");
     // Another user, or the same user signed in again (another token): not this programme's session.
@@ -519,8 +519,8 @@ describe("a choice made while an earlier one is still being kept", () => {
       saveVersion: (a, i, v) => inner.saveVersion(a, i, v),
     };
     const { source } = await started([version("src00001")], slow);
-    const spanish = rowChoice(source, "audio", "Spanish · Stereo · AAC");
-    const original = rowChoice(source, "audio", "English · Stereo · AAC (1)");
+    const spanish = rowChoice(source, "audio", "Spanish · 2.0 · AAC");
+    const original = rowChoice(source, "audio", "English · 2.0 · AAC");
     const first = source.tracks.choose(spanish);
     // The viewer goes back to the first track before the device has kept the Spanish one.
     const second = source.tracks.choose(original);
@@ -536,7 +536,7 @@ describe("a choice made while an earlier one is still being kept", () => {
 
   it("choosing the same thing twice in that window is the second time unchanged", async () => {
     const { source } = await started();
-    const spanish = rowChoice(source, "audio", "Spanish · Stereo · AAC");
+    const spanish = rowChoice(source, "audio", "Spanish · 2.0 · AAC");
     const first = source.tracks.choose(spanish);
     expect(source.tracks.choose(spanish).verdict).toBe("unchanged");
     expect(first.verdict).toBe("applied");
@@ -581,7 +581,7 @@ describe("a version choice reverted before it plays", () => {
       version("src00001"),
       version("src00002"),
     ]);
-    await choose(source, rowChoice(source, "audio", "Spanish · Stereo · AAC"));
+    await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC"));
     await source.describe(ITEM, 0);
     const other = trackPickers(source.tracks.playing()!).version.rows[1].choice;
     const back = trackPickers(source.tracks.playing()!).version.rows[0].choice;
@@ -691,7 +691,7 @@ describe("the choice does not wait for the device", () => {
     jest.useFakeTimers();
     try {
       const chosen = source.tracks.choose(
-        rowChoice(source, "audio", "Spanish · Stereo · AAC"),
+        rowChoice(source, "audio", "Spanish · 2.0 · AAC"),
       );
       expect(chosen.verdict).toBe("applied");
       // No timer has run: the choice already plays.
@@ -724,7 +724,7 @@ describe("the choice does not wait for the device", () => {
     };
     const { source } = await started([version("src00001")], broken);
     const audioChoice = source.tracks.choose(
-      rowChoice(source, "audio", "Spanish · Stereo · AAC"),
+      rowChoice(source, "audio", "Spanish · 2.0 · AAC"),
     );
     expect(await audioChoice.kept).toBe(false);
     const off = source.tracks.choose({ kind: "subtitleOff" });
@@ -767,10 +767,7 @@ describe("saving", () => {
     failing.failSave = true;
     const { source } = await started([version("src00001")], failing);
     expect(
-      await choose(
-        source,
-        rowChoice(source, "audio", "Spanish · Stereo · AAC"),
-      ),
+      await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC")),
     ).toBe("appliedUnsaved");
     const again = await source.describe(ITEM, 0);
     if (again.kind !== "hlsMse") throw new Error("setup");
@@ -788,7 +785,7 @@ describe("saving", () => {
       const held = await started([version("src00001")], hanging);
       const pending = choose(
         held.source,
-        rowChoice(held.source, "audio", "Spanish · Stereo · AAC"),
+        rowChoice(held.source, "audio", "Spanish · 2.0 · AAC"),
       );
       await jest.advanceTimersByTimeAsync(5_000);
       expect(await pending).toBe("appliedUnsaved");
@@ -800,10 +797,7 @@ describe("saving", () => {
   it("without a store the choice applies for the programme and there is nothing to keep", async () => {
     const { source } = await started([version("src00001")], null);
     expect(
-      await choose(
-        source,
-        rowChoice(source, "audio", "Spanish · Stereo · AAC"),
-      ),
+      await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC")),
     ).toBe("applied");
   });
 
@@ -826,7 +820,7 @@ describe("saving", () => {
     });
     await source.describe(ITEM, 0);
     const before = [...calls];
-    await choose(source, rowChoice(source, "audio", "Spanish · Stereo · AAC"));
+    await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC"));
     expect(calls).toEqual(before);
   });
 });
