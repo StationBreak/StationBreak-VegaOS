@@ -1,5 +1,7 @@
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
 import type { ScheduleBlock } from "@stationbreak/core/src/model/schedule";
+import type { ScheduleItem } from "@stationbreak/core/src/model/types";
+import { testSettings } from "@stationbreak/core/src/testing/schedulerSupport";
 import { Day, RunPlan } from "@stationbreak/core/src/scheduler/day";
 
 // Synthetic fixtures for the live-screen tests: channel days over a real `Day`, so `whatsOn` is the engine's own.
@@ -37,6 +39,8 @@ export function dayOf(
   specs: readonly Spec[],
   hidden: ChannelDay["hidden"] = null,
   name = `Channel ${number}`,
+  /** The day's pool: what a stand-in is picked from (empty: none). */
+  pool: readonly ScheduleItem[] = [],
 ): ChannelDay {
   const blocks = blocksOf(specs);
   const day = new Day(
@@ -44,7 +48,7 @@ export function dayOf(
     blocks[0].startMs,
     blocks[blocks.length - 1].endMs,
     blocks,
-    [],
+    pool,
     new RunPlan(0, 0, 0),
   );
   return {
@@ -55,6 +59,8 @@ export function dayOf(
     },
     name,
     hidden,
+    settings: testSettings({ seed: 7n }),
+    n: 1n,
     epochStartMs: day.startMs,
     epochEndMs: day.endMs,
     day,
