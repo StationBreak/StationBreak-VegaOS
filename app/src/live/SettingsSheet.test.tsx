@@ -584,18 +584,25 @@ describe("SettingsSheet: Family Mode", () => {
     });
   });
 
-  it("with the view not read (known false) nothing is asked and the rows that could sidestep stay off", () => {
+  it("with the view not read (known false) OK on Family Mode asks the turn-off PIN, as Fire does, and the rows that could sidestep stay off", () => {
     const onFamily = jest.fn();
-    const { onRow, tree } = mount({ family: fam({ known: false }), onFamily });
+    const { onRow, tree } = mount({
+      family: fam({ known: false, enabled: true, pinSet: false }),
+      onFamily,
+    });
     expect(text(tree).split("Turn off Family Mode first")).toHaveLength(4);
     down(3);
-    press("select");
+    expect(text(tree)).toContain("OK Turn off");
     press("right");
     press("left");
+    expect(onFamily).not.toHaveBeenCalled();
+    press("select");
+    expect(onFamily).toHaveBeenCalledTimes(1);
+    expect(onFamily).toHaveBeenCalledWith({ kind: "pin", purpose: "turnOff" });
     down(1);
     press("select");
     press("right");
-    expect(onFamily).not.toHaveBeenCalled();
+    expect(onFamily).toHaveBeenCalledTimes(1);
     down(1);
     press("select");
     down(1);
