@@ -99,6 +99,11 @@ export const VISIBLE_ROWS = 5;
  */
 const COMPACT_BELOW = 96;
 
+// Fire v1.0.0 `first_visit_title` and `first_visit_body`.
+const FIRST_VISIT_TITLE = "Here are your channels";
+const FIRST_VISIT_BODY =
+  "Choose one to watch, or press OK to keep watching this one.";
+
 export interface GuideProps {
   /** Each channel's day containing the window start (`channelDays`). */
   readonly days: readonly ChannelDay[];
@@ -133,6 +138,11 @@ export interface GuideProps {
   readonly lockedMenu?: readonly MenuItem[];
   /** A question is over the guide (the sign-out question): the guide takes no key, and leaves Back to the question. */
   readonly disabled?: boolean;
+  /**
+   * The first visit's note (Fire v1.0.0 `FirstVisitNote`) stands in the details panel's place, over the channel box too, until the first
+   * key press, which dismisses it and then does its job. Read when the guide opens; `LiveScreen` sets it for the one guide it opens by itself.
+   */
+  readonly firstVisitNote?: boolean;
   /** Where today's broadcast day ends (ms). With `onNeedNextDay`: asked once when the viewport reaches past it. */
   readonly dayEndMs?: number;
   /** The viewport reaches past the end of today's day: the next day is wanted (it is slow to build, so only now). */
@@ -342,6 +352,7 @@ export function Guide(props: GuideProps) {
   const { days, nextDays, nowMs, describe, onTune, onClose, onMenu } = props;
   const lockedMenu = props.lockedMenu;
   const likeFire = props.selectLikeFire ?? GUIDE_SELECT_LIKE_FIRE;
+  const [note, setNote] = useState(props.firstVisitNote === true);
   const disabled = useRef(props.disabled === true);
   disabled.current = props.disabled === true;
   const { width } = useWindowDimensions();
@@ -522,6 +533,7 @@ export function Guide(props: GuideProps) {
     }
     const key = keyOf(event.eventType);
     if (key !== null && key !== "back" && event.eventKeyAction !== 1) {
+      setNote(false);
       press(key);
     }
   });
@@ -530,6 +542,7 @@ export function Guide(props: GuideProps) {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       // A question over the guide takes Back itself: not consumed here, so it reaches that handler.
       if (disabled.current) return false;
+      setNote(false);
       press("back");
       return true;
     });
@@ -608,7 +621,23 @@ export function Guide(props: GuideProps) {
           ]}
           aria-live="polite"
         >
-          {state.onChannel && focusedRow !== undefined ? (
+          {note ? (
+            <View style={styles.detailsBody}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: s(56),
+                  ...guideText("800"),
+                  color: palette.text,
+                }}
+              >
+                {FIRST_VISIT_TITLE}
+              </Text>
+              <Text style={{ fontSize: s(36), color: palette.text }}>
+                {FIRST_VISIT_BODY}
+              </Text>
+            </View>
+          ) : state.onChannel && focusedRow !== undefined ? (
             <ChannelBox
               row={focusedRow}
               identity={identities.get(focusedRow.channelId) ?? null}

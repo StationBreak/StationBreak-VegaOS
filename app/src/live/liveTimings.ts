@@ -84,7 +84,7 @@ export const HOLD_EARLY_FLIPS = true;
  * (`LAST_CHANNEL_READ_MS`): a read that hangs past it is not known, so no guide. Not when the viewer chose the channel, nor when a viewer's
  * action (a guide pick, a number, a flip) tuned inside the read: the opening tune then does not run. The record is per server and user and
  * sign-out leaves it, so it is once per user per server, not per launch. A lineup with no store (the demo library) never has one. Its
- * welcome note (the Fire's `FirstVisitNote`) is not here. `false` is the revert.
+ * welcome note (the Fire's `FirstVisitNote`) stands in the guide's details panel until the first key press (`Guide` `firstVisitNote`). `false` is the revert.
  */
 export const FIRST_VISIT_GUIDE = true;
 /**
