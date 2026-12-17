@@ -41,7 +41,7 @@ How to keep it:
 | Live picture | `~f/live/ui/LiveScreen.kt` `~f/live/ui/LiveDestination.kt` `~f/live/ui/VideoFrame.kt` `~f/live/ui/CaptionLayer.kt` `~f/live/ui/OffsetParts.kt` | `app/src/live/LiveScreen.tsx` | unchecked | 2bb2001c | #486 |
 | Live banner | `~f/live/ui/CableBanner.kt` `~f/live/ui/BannerActions.kt` `~f/live/ui/BannerTheme.kt` `~f/live/ui/NextLineLook.kt` `~f/live/ui/PictureLabelBar.kt` | `app/src/live/TuneBanner.tsx` `app/src/live/LiveScreen.tsx` | differs | 2bb2001c | #486 |
 | Slates and snow | `~f/live/ui/Slates.kt` `~f/live/ui/Snow.kt` | `app/src/live/StaticNoise.tsx` | unchecked | 704571c6 | #486 |
-| Transport and tracks | `~f/live/ui/TransportStrip.kt` `~f/live/ui/TrackPicker.kt` `~f/live/ui/StreamLabels.kt` | `app/src/live/LiveScreen.tsx` `packages/core/src/tracks/trackPickers.ts` `packages/core/src/tracks/trackLabels.ts` | differs | 2bb2001c | #486 |
+| Transport and tracks | `~f/live/ui/TransportStrip.kt` `~f/live/ui/TrackPicker.kt` `~f/live/ui/StreamLabels.kt` | `app/src/live/LiveScreen.tsx` `app/src/live/actionsRow.ts` `app/src/live/TrackPickerSheet.tsx` `packages/core/src/tracks/trackPickers.ts` `packages/core/src/tracks/trackLabels.ts` | differs | 2bb2001c | #486 |
 | Library settings | `~f/settings/ui/LibrariesSettingsScreen.kt` `~f/settings/ui/LibrariesDestination.kt` `~f/settings/ui/LibrariesSpeech.kt` | `app/src/libraries/LibrariesScreen.tsx` | unchecked | 704571c6 | #486 |
 | Sign out | `~f/settings/ui/SignOutDestination.kt` | `app/src/live/SignOutQuestion.tsx` | unchecked | 704571c6 | #486 |
 | Pro | `~f/settings/ui/ProDestination.kt` | - | missing | 704571c6 | #486 |
