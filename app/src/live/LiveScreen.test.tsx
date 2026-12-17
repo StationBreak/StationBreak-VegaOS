@@ -57,6 +57,7 @@ import {
   BANNER_MS,
   LAST_CHANNEL_READ_MS,
   PREPARE_DAYS_DELAY_MS,
+  MIN_SNOW_MS,
   SETTLE_MS,
 } from "./liveTimings";
 import type {
@@ -2059,6 +2060,9 @@ describe("LiveScreen", () => {
       });
       await act(async () => pending[1].answer(NEXT_TARGET));
       act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(MIN_SNOW_MS);
+      });
       // Channel 2 is tuned: its neighbour is channel 1 (item a), up and down alike.
       expect(source.prepare).toHaveBeenCalledTimes(1);
       expect(source.prepare.mock.calls[0][0]).toBe("a");
@@ -2097,6 +2101,9 @@ describe("LiveScreen", () => {
         });
         await act(async () => pending[1].answer(NEXT_TARGET));
         act(() => controller().deps.onPlaying());
+        act(() => {
+          jest.advanceTimersByTime(MIN_SNOW_MS);
+        });
         expect(callsOf(source)).toEqual([
           ["i7", true],
           ["i5", false],
@@ -2120,6 +2127,9 @@ describe("LiveScreen", () => {
         await act(async () => pending[2].answer(TARGET));
         source.prepare.mockClear();
         act(() => controller().deps.onPlaying());
+        act(() => {
+          jest.advanceTimersByTime(MIN_SNOW_MS);
+        });
         expect(callsOf(source)).toEqual([
           ["i3", true],
           ["i1", false],
@@ -2349,6 +2359,30 @@ describe("LiveScreen", () => {
       expect(controller().start).toHaveBeenLastCalledWith(TARGET);
     });
 
+    it('a picture ready sooner than MIN_SNOW_MS after a flip is asked leaves "Tuning..." up until then (Fire\'s minSnow)', async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      flip();
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
+      const tuning = () =>
+        JSON.stringify(mounted?.toJSON()).includes("Tuning...");
+      expect(tuning()).toBe(true);
+      act(() => {
+        jest.advanceTimersByTime(50);
+      });
+      expect(tuning()).toBe(true);
+      act(() => {
+        jest.advanceTimersByTime(MIN_SNOW_MS);
+      });
+      expect(tuning()).toBe(false);
+    });
+
     it('a playing event from the old player, after the flip, does not clear "Tuning..."', async () => {
       const { source, pending } = fakePlayback();
       mount(source);
@@ -2361,6 +2395,9 @@ describe("LiveScreen", () => {
       expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
       await act(async () => pending[1].answer(NEXT_TARGET));
       act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(MIN_SNOW_MS);
+      });
       expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning...");
     });
 
@@ -3514,10 +3551,19 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(SETTLE_MS + 1);
       });
       await act(async () => pending[2].answer(TARGET));
+      // The flip's banner stays over the snow until the picture, whatever the wait (the Fire's), and lingers from it.
       act(() => {
         jest.advanceTimersByTime(BANNER_MS + 1);
       });
+      expect(shown()).toContain("Channel 2");
       act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(BANNER_MS - 1);
+      });
+      expect(shown()).toContain("Channel 2");
+      act(() => {
+        jest.advanceTimersByTime(2);
+      });
       expect(shown()).not.toContain("Channel 2");
     });
 
@@ -4021,6 +4067,9 @@ describe("LiveScreen", () => {
       await act(async () => pending[pending.length - 1].answer(NEXT_TARGET));
       source.prepare.mockClear();
       act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(MIN_SNOW_MS);
+      });
       const calls = source.prepare.mock.calls.map((c) => [c[0], c[2]]);
       // Channel 5 was opened, the queued press moved to 6; after a flip up the neighbour kept ahead is the one up.
       expect(calls).toEqual([
