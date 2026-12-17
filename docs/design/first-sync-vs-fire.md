@@ -23,8 +23,10 @@ shows the real numbers.
 
 ## Differences
 
-- **Failed:** Fire's own "Your library isn't ready yet" panel is not built; a failed first load is the app's existing failed screen
-  (Retry, Back), as before. Its Stan cue (`firstSyncCue("Failed")`) is therefore unused by this screen.
+- **Failed:** a failed first load shows Fire's panel: "Your library isn't ready yet", the app's error line, Stan shrugging ("BIT OF TROUBLE"),
+  and Retry with focus, or "Sign in again" when the sign-in was refused. Vega adds Back (sign out, return to sign-in) beside Retry, as its
+  failed screen always had; Fire's only way out is the platform's Back. Fire splits the error into a message, a details line and a cause from
+  its error table; Vega shows the one line it already has (`errorText`).
 - **Number format:** Fire formats with the TV's locale; Hermes has no locale data to ask, so English grouping ("12,345") is written out.
 - **Keys:** during the cheer any key press (`useTVEventHandler`, press not release) and Back skip it, as on Fire. Fire passes volume keys
   through; Vega's handler is not given them as far as is known (not measured on a stick).

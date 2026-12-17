@@ -8,7 +8,13 @@ import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { guideText } from "../layout/typography";
-import { BodyText, DetailText, SetupScaffold } from "../setup/SetupFrame";
+import {
+  BodyText,
+  DetailText,
+  ProblemLine,
+  SetupButton,
+  SetupScaffold,
+} from "../setup/SetupFrame";
 import { firstSyncCue } from "../stan/stanCues";
 import {
   CHEER_MS,
@@ -32,12 +38,24 @@ export interface FirstSyncScreenProps {
   readonly cheering?: boolean;
   /** Called once, when the cheer ends. */
   readonly onCheered?: () => void;
+  /**
+   * The load failed (Fire's `Failed`): "Your library isn't ready yet", the error, and a button that has focus. `onRetry` is Retry, or
+   * "Sign in again" when `signIn` (a refused sign-in cannot be retried). `onBack` adds Back after Retry (a Vega addition: Fire's only way out
+   * is the platform's Back, and the failed screen here has always had Back to sign out). Ignored while `cheering`.
+   */
+  readonly failure?: {
+    readonly message: string;
+    readonly onRetry: () => void;
+    readonly signIn: boolean;
+    readonly onBack?: () => void;
+  };
 }
 
 export const FirstSyncScreen = ({
   progress,
   cheering = false,
   onCheered,
+  failure,
 }: FirstSyncScreenProps) => {
   const styles = useThemedStyles(stylesFor);
   const reported = phaseOf(progress);
@@ -88,10 +106,31 @@ export const FirstSyncScreen = ({
     if (cheering && event.eventKeyAction !== 1) finishRef.current();
   });
 
-  const cue = firstSyncCue(phase.kind);
+  const failed = cheering ? undefined : failure;
+  const cue = firstSyncCue(failed ? "Failed" : phase.kind);
   return (
     <SetupScaffold cue={cue} scrollable={false}>
-      {phase.kind === "Building" ? (
+      {failed ? (
+        <>
+          <Text style={styles.headline} role="heading">
+            Your library isn’t ready yet
+          </Text>
+          <ProblemLine message={failed.message} testID="first-sync-error" />
+          <SetupButton
+            label={failed.signIn ? "Sign in again" : "Retry"}
+            onPress={failed.onRetry}
+            preferred
+            testID="first-sync-retry"
+          />
+          {failed.onBack !== undefined && (
+            <SetupButton
+              label="Back"
+              hint="Returns to sign-in"
+              onPress={failed.onBack}
+            />
+          )}
+        </>
+      ) : phase.kind === "Building" ? (
         <>
           <Text style={styles.headline} role="heading" aria-live="polite">
             Building your channels…
