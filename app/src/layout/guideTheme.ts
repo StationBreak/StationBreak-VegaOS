@@ -54,6 +54,8 @@ export interface GuideColors {
   readonly highlight: string;
   /** DRAFT: Fire's error colour is not in the palette file; Dark keeps the colour the screens had, Light is a darker red for the paper. */
   readonly error: string;
+  /** The number bands' accents, for a stripe on a row (Fire `BandColors`: Tots green, Kids blue, Teens violet). Shapes, never text. */
+  readonly band: Readonly<Record<"tots" | "kids" | "teens", string>>;
 }
 
 /** Fire's `BrandColors` (Ink, Panel, Cream, Muted, Grey, Orange; Paper, PaperEdge, DarkGrey, DeepOrange, PaperLift) in the two themes. */
@@ -73,6 +75,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     markTint: null,
     highlight: "#FFD166",
     error: "#FF8080",
+    band: { tots: "#6FCF97", kids: "#5AB0E8", teens: "#A98BE8" },
   },
   light: {
     page: "#F5F1E7",
@@ -89,6 +92,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     markTint: "#1C1B19",
     highlight: "#7A4B00",
     error: "#B3261E",
+    band: { tots: "#2E8B57", kids: "#1F6FB5", teens: "#6B4FB8" },
   },
 };
 

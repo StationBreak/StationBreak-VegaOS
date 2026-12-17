@@ -184,6 +184,8 @@ export interface LiveScreenProps {
   readonly onUpdate?: () => void;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
+  /** The Channels screen, while it is open: drawn over the guide (which stays under it, taking no keys), the picture in the guide's corner. */
+  readonly channels?: React.ReactNode;
   /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
   readonly startChannel?: number | null;
   /**
@@ -305,6 +307,7 @@ export function LiveScreen(props: LiveScreenProps) {
     onLibraries,
     onUpdate,
     onChannels,
+    channels,
     onDebugResults,
     testStream,
     trackChooser,
@@ -2220,7 +2223,7 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (!settingsOpen && padRequest !== null) closePad?.();
   }, [settingsOpen, padRequest, closePad]);
-  overlayUp.current = askSignOut || settingsOpen;
+  overlayUp.current = askSignOut || settingsOpen || channels != null;
   // A question or the sheet left up when the guide goes away is gone with it.
   useEffect(() => {
     if (!guideOpen) {
@@ -2404,21 +2407,29 @@ export function LiveScreen(props: LiveScreenProps) {
       )}
       {guideOpen && (
         <View style={StyleSheet.absoluteFill}>
-          <Guide
-            lockedMenu={guideLocked}
-            firstVisitNote={firstVisitNote}
-            days={days}
-            nextDays={nextDays ?? undefined}
-            dayEndMs={guideDayEnd}
-            onNeedNextDay={onNeedNextDay}
-            nowMs={nowMs}
-            describe={describe}
-            currentChannel={channel}
-            onTune={onGuideTune}
-            onClose={onGuideClose}
-            onMenu={onGuideMenu}
-            disabled={askSignOut || settingsOpen}
-          />
+          <View
+            style={[StyleSheet.absoluteFill, channels != null && styles.hidden]}
+            importantForAccessibility={
+              channels != null ? "no-hide-descendants" : "auto"
+            }
+          >
+            <Guide
+              lockedMenu={guideLocked}
+              firstVisitNote={firstVisitNote}
+              days={days}
+              nextDays={nextDays ?? undefined}
+              dayEndMs={guideDayEnd}
+              onNeedNextDay={onNeedNextDay}
+              nowMs={nowMs}
+              describe={describe}
+              currentChannel={channel}
+              onTune={onGuideTune}
+              onClose={onGuideClose}
+              onMenu={onGuideMenu}
+              disabled={askSignOut || settingsOpen || channels != null}
+            />
+          </View>
+          {channels}
           {settingsOpen && (
             <SettingsSheet
               onClose={() => setSettingsOpen(false)}
@@ -2496,6 +2507,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000000" },
   video: { ...StyleSheet.absoluteFillObject },
   // The picture in the guide's hole: `pictureRect` gives the place; the fill is undone.
+  // The guide under the Channels screen: kept (its place and state), not drawn.
+  hidden: { opacity: 0 },
   videoInGuide: { right: undefined, bottom: undefined },
   // As Amazon's captions guide lays it out: the whole screen, transparent, text centred along the bottom.
   captions: {

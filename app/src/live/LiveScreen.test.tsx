@@ -6050,6 +6050,30 @@ describe("LiveScreen", () => {
       });
     });
 
+    describe("the Channels screen, a child of the live screen, is drawn over the guide", () => {
+      it("shows what it is given and takes the guide's keys; the guide has them again when it goes", async () => {
+        await mountAndOpenGuide(jest.fn());
+        expect(mockGuideProps?.disabled).toBe(false);
+        act(() => {
+          mounted?.update(
+            <LiveScreen
+              {...mountedProps}
+              channels={<Text>channels screen</Text>}
+            />,
+          );
+        });
+        expect(JSON.stringify(mounted?.toJSON())).toContain("channels screen");
+        expect(mockGuideProps?.disabled).toBe(true);
+        act(() => {
+          mounted?.update(<LiveScreen {...mountedProps} />);
+        });
+        expect(JSON.stringify(mounted?.toJSON())).not.toContain(
+          "channels screen",
+        );
+        expect(mockGuideProps?.disabled).toBe(false);
+      });
+    });
+
     describe("Settings on the guide's menu opens the sheet, whose Sign out row asks the same question", () => {
       it("Settings opens the sheet and the guide takes no key under it; Sign out on the sheet asks, and the sheet stays", async () => {
         const onSignOut = jest.fn();

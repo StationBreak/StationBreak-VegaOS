@@ -278,6 +278,7 @@ const mockLive: {
     onLibraries?: () => void;
     onUpdate?: () => void;
     onChannels?: () => void;
+    channels?: React.ReactNode;
     run?: { nowMs: bigint; channels: unknown[] };
     playback?: unknown;
   } | null;
@@ -290,7 +291,8 @@ jest.mock("./live", () => ({
     jest.requireActual("react").useEffect(() => {
       mockLive.mounts++;
     }, []);
-    return null;
+    // The Channels screen is the live screen's child (drawn over the guide).
+    return props.channels ?? null;
   },
   ServerPlaybackSource: class {},
   SyntheticPlaybackSource: class {},

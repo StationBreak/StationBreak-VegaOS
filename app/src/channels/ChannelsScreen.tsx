@@ -28,6 +28,7 @@ import {
   rangeText,
   resetText,
   rowStatus,
+  stripeBandOf,
   swapText,
   type ChannelKey,
   type ChannelRow,
@@ -35,16 +36,21 @@ import {
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
 import { useGuideColors } from "../layout/GuideThemeContext";
+import { pictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { paletteFor, useChannelsPalette } from "./channelsPalette";
+import {
+  paletteFor,
+  useChannelsPalette,
+  type ChannelsPalette,
+} from "./channelsPalette";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import type { ViewerChoices } from "./viewerChoices";
 
 // The Channels screen's view (spec 21; issue #89, part 3b-3): the pure model of app/src/channels/channelsModel.ts
-// drawn on a dark full screen, with the remote's keys fed into it. Every decision lives in the model; this file only
+// drawn in the band left of the live picture (the guide's hole, top-right), with the remote's keys fed into it. Every decision lives in the model; this file only
 // paints the screen it hands back and carries out the effects it asks for.
 //
 // Keys are model-driven, as in the guide (app/src/guide/Guide.tsx): one handler and one focused row, so the focus
@@ -64,6 +70,13 @@ export interface ChannelsScreenProps {
 }
 
 const DESIGN_WIDTH = 1920;
+/** The ring of the focus: 3 dp on the Fire, 6 px at the design width (Fire `FocusStyle.OutlineWidth`). */
+const RING = 6;
+/** The stripe of a row's band: 3 dp wide, 4 dp in from the row's edge (Fire `STRIPE_WIDTH`, `STRIPE_INSET`). */
+const STRIPE_WIDTH = 6;
+const STRIPE_INSET = 8;
+/** The gap between the list and the picture, and under the picture to the panel (Fire `PanelGap`, 16 dp). */
+const PANEL_GAP = 32;
 /** The height of one item of the list, before scaling: a group heading, a row, or the Reset channels row. */
 const ITEM_HEIGHT = 88;
 
@@ -161,6 +174,22 @@ function panelLabels(screen: ChannelsScreenState): readonly string[] {
 
 // --- drawing the list -------------------------------------------------------------------------------------------------
 
+/** A row's card: the ring of the focus is always laid out (transparent when not focused), so a move never shifts the row (Fire `panelFocus`). */
+function cardStyle(
+  palette: ChannelsPalette,
+  s: (px: number) => number,
+  focused: boolean,
+) {
+  return {
+    height: s(ITEM_HEIGHT) - s(8),
+    borderRadius: s(8),
+    paddingHorizontal: s(24),
+    backgroundColor: palette.row,
+    borderWidth: s(RING),
+    borderColor: focused ? palette.ring : palette.noRing,
+  };
+}
+
 /** A group's heading, named as the model names the group. */
 const HeadingLine = React.memo(function HeadingLine(props: {
   readonly title: string;
@@ -198,27 +227,29 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   const { row, focused, s } = props;
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
   const status = rowStatus(row);
+  const stripe = stripeBandOf(row.number);
   return (
     <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View
-        style={[
-          styles.line,
-          {
-            height: s(ITEM_HEIGHT) - s(8),
-            borderRadius: s(8),
-            paddingHorizontal: s(24),
-            backgroundColor: focused ? palette.focus : palette.row,
-            borderWidth: focused ? s(4) : 0,
-            borderColor: palette.ring,
-          },
-        ]}
-      >
+      <View style={[styles.line, cardStyle(palette, s, focused)]}>
+        {stripe !== null && (
+          // Inside the ring, which is drawn round the card: the inset is measured from the card's outer edge.
+          <View
+            style={{
+              position: "absolute",
+              left: s(STRIPE_INSET - RING),
+              top: s(STRIPE_INSET - RING),
+              bottom: s(STRIPE_INSET - RING),
+              width: s(STRIPE_WIDTH),
+              backgroundColor: palette.band[stripe],
+            }}
+          />
+        )}
         <Text
           style={{
             width: s(140),
             fontSize: s(34),
             ...guideFigures("700"),
-            color: focused ? palette.onFocus : palette.text,
+            color: palette.text,
           }}
         >
           {row.number === null ? "\u2014" : String(row.number)}
@@ -231,7 +262,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             initials={markInitialsOf(row.name)}
             box={markBox}
             fontSize={s(24)}
-            color={focused ? palette.onFocus : palette.text}
+            color={palette.text}
             tint={tint}
           />
         </View>
@@ -240,8 +271,8 @@ const ChannelLine = React.memo(function ChannelLine(props: {
           style={{
             flexShrink: 1,
             fontSize: s(36),
-            ...guideText(focused ? "800" : "500"),
-            color: focused ? palette.onFocus : palette.text,
+            ...guideText("500"),
+            color: palette.text,
           }}
         >
           {row.name}
@@ -253,7 +284,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
               flexShrink: 1,
               marginLeft: s(24),
               fontSize: s(30),
-              color: focused ? palette.onFocus : palette.dim,
+              color: palette.dim,
             }}
           >
             {status}
@@ -274,25 +305,13 @@ const ResetLine = React.memo(function ResetLine(props: {
   const { focused, s } = props;
   return (
     <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View
-        style={[
-          styles.line,
-          {
-            height: s(ITEM_HEIGHT) - s(8),
-            borderRadius: s(8),
-            paddingHorizontal: s(24),
-            backgroundColor: focused ? palette.focus : palette.row,
-            borderWidth: focused ? s(4) : 0,
-            borderColor: palette.ring,
-          },
-        ]}
-      >
+      <View style={[styles.line, cardStyle(palette, s, focused)]}>
         <Text
           numberOfLines={1}
           style={{
             fontSize: s(36),
-            ...guideText(focused ? "800" : "500"),
-            color: focused ? palette.onFocus : palette.text,
+            ...guideText("500"),
+            color: palette.text,
           }}
         >
           Reset channels
@@ -315,94 +334,97 @@ function PanelView(props: {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { screen, s } = props;
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeInsets();
+  // Below the picture, to the safe edges (Fire: the panel under the hole, as wide as the hole, no taller than the room left).
+  const hole = pictureRect(width, insets);
+  const top = hole.top + hole.height + s(PANEL_GAP);
   const picker = screen.picker;
   const showingPicker =
     screen.panel !== null && screen.panel.kind === "number" && picker !== null;
   const title = panelTitle(screen);
   return (
-    <View style={styles.overlay}>
-      <View
-        style={[
-          styles.panel,
-          {
-            width: s(1000),
-            padding: s(48),
-            borderRadius: s(16),
-            borderWidth: s(6),
-            borderColor: palette.ring,
-          },
-        ]}
-      >
-        {title !== "" && (
-          <Text
-            numberOfLines={2}
-            style={{
-              fontSize: s(40),
-              ...guideText("700"),
-              color: palette.text,
-              marginBottom: s(16),
-            }}
-          >
-            {title}
-          </Text>
-        )}
-        {showingPicker && picker !== null ? (
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "center",
-              marginTop: s(24),
-            }}
-          >
-            {picker.digits.map((digit, at) => (
-              <Text
-                key={at}
-                style={{
-                  fontSize: s(72),
-                  ...guideText("800"),
-                  marginHorizontal: s(12),
-                  paddingHorizontal: s(28),
-                  paddingVertical: s(4),
-                  borderRadius: s(10),
-                  backgroundColor:
-                    at === picker.at ? palette.focus : palette.row,
-                  // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
-                  // the digits never shift.
-                  borderWidth: s(4),
-                  borderColor: at === picker.at ? palette.ring : palette.noRing,
-                  color: at === picker.at ? palette.onFocus : palette.text,
-                }}
-              >
-                {String(digit)}
-              </Text>
-            ))}
-          </View>
-        ) : (
-          panelLabels(screen).map((label, at) => (
+    <View
+      style={[
+        styles.panel,
+        {
+          left: hole.left,
+          top,
+          width: hole.width,
+          maxHeight: Math.max(0, height - insets.bottom - top),
+          padding: s(32),
+          borderRadius: s(16),
+          borderWidth: s(RING),
+          borderColor: palette.ring,
+        },
+      ]}
+    >
+      {title !== "" && (
+        <Text
+          numberOfLines={2}
+          style={{
+            fontSize: s(40),
+            ...guideText("700"),
+            color: palette.text,
+            marginBottom: s(16),
+          }}
+        >
+          {title}
+        </Text>
+      )}
+      {showingPicker && picker !== null ? (
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "center",
+            marginTop: s(24),
+          }}
+        >
+          {picker.digits.map((digit, at) => (
             <Text
-              key={`${at}:${label}`}
-              numberOfLines={1}
+              key={at}
               style={{
-                fontSize: s(38),
-                ...guideText(at === screen.choice ? "800" : "500"),
-                marginTop: s(12),
-                paddingHorizontal: s(24),
-                paddingVertical: s(16),
-                borderRadius: s(8),
-                backgroundColor:
-                  at === screen.choice ? palette.focus : palette.row,
-                // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
+                fontSize: s(72),
+                ...guideText("800"),
+                marginHorizontal: s(12),
+                paddingHorizontal: s(28),
+                paddingVertical: s(4),
+                borderRadius: s(10),
+                backgroundColor: palette.row,
+                // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
+                // the digits never shift.
                 borderWidth: s(4),
-                borderColor:
-                  at === screen.choice ? palette.ring : palette.noRing,
-                color: at === screen.choice ? palette.onFocus : palette.text,
+                borderColor: at === picker.at ? palette.ring : palette.noRing,
+                color: palette.text,
               }}
             >
-              {label}
+              {String(digit)}
             </Text>
-          ))
-        )}
-      </View>
+          ))}
+        </View>
+      ) : (
+        panelLabels(screen).map((label, at) => (
+          <Text
+            key={`${at}:${label}`}
+            numberOfLines={1}
+            style={{
+              fontSize: s(38),
+              ...guideText("500"),
+              marginTop: s(12),
+              paddingHorizontal: s(24),
+              paddingVertical: s(16),
+              borderRadius: s(8),
+              backgroundColor: palette.row,
+              // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
+              borderWidth: s(4),
+              borderColor: at === screen.choice ? palette.ring : palette.noRing,
+              color: palette.text,
+            }}
+          >
+            {label}
+          </Text>
+        ))
+      )}
     </View>
   );
 }
@@ -495,64 +517,65 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     [focus, s],
   );
 
+  const hole = pictureRect(width, insets);
+  const column = {
+    left: insets.left,
+    top: insets.top,
+    bottom: insets.bottom,
+    // To the picture's hole, less the gap (Fire: the band left of `pictureHole`).
+    width: Math.max(0, hole.left - insets.left - s(PANEL_GAP)),
+  };
+
   return (
     <View style={styles.fill} accessible={false}>
-      <View
-        style={{
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-          paddingTop: insets.top,
-        }}
-      >
-        <Text
-          style={{ fontSize: s(56), ...guideText("800"), color: palette.text }}
-        >
-          Channels
-        </Text>
-        {/* Under the title, outside the list, so it never lands on a row (Fire's header note line: secondary text, polite live region). */}
-        {props.notice != null && (
+      <View style={[styles.column, column]}>
+        <View>
           <Text
-            accessibilityLiveRegion="polite"
+            style={{
+              fontSize: s(56),
+              ...guideText("800"),
+              color: palette.text,
+            }}
+          >
+            Channels
+          </Text>
+          {/* Under the title, outside the list, so it never lands on a row (Fire's header note line: secondary text, polite live region). */}
+          {props.notice != null && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ fontSize: s(30), color: palette.dim }}
+            >
+              {props.notice}
+            </Text>
+          )}
+        </View>
+        <FlashList
+          ref={listRef}
+          data={items}
+          keyExtractor={(item) => item.key}
+          renderItem={renderItem}
+          extraData={focus}
+          getItemType={(item) => item.kind}
+          // FlashList recycles a fixed pool of row views instead of creating and destroying them while scrolling. The
+          // draw distance keeps that pool small: fast scrolling on a 1 GB stick ran the graphics driver out of buffers
+          // when a long list kept over a hundred rows drawn (#124).
+          drawDistance={s(ITEM_HEIGHT) * LIST_DRAW_ROWS}
+          showsVerticalScrollIndicator={false}
+          style={styles.list}
+          contentContainerStyle={{
+            paddingTop: s(24),
+            paddingBottom: s(24),
+          }}
+        />
+        {screen.message !== "" && (
+          <Text
+            numberOfLines={1}
             style={{ fontSize: s(30), color: palette.dim }}
           >
-            {props.notice}
+            {screen.message}
           </Text>
         )}
       </View>
-      <FlashList
-        ref={listRef}
-        data={items}
-        keyExtractor={(item) => item.key}
-        renderItem={renderItem}
-        extraData={focus}
-        getItemType={(item) => item.kind}
-        // FlashList recycles a fixed pool of row views instead of creating and destroying them while scrolling. The
-        // draw distance keeps that pool small: fast scrolling on a 1 GB stick ran the graphics driver out of buffers
-        // when a long list kept over a hundred rows drawn (#124).
-        drawDistance={s(ITEM_HEIGHT) * LIST_DRAW_ROWS}
-        showsVerticalScrollIndicator={false}
-        style={styles.list}
-        contentContainerStyle={{
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-          paddingTop: s(24),
-          paddingBottom: Math.max(s(24), insets.bottom),
-        }}
-      />
-      {screen.message !== "" && (
-        <Text
-          numberOfLines={1}
-          style={{
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-            paddingBottom: insets.bottom,
-            fontSize: s(30),
-            color: palette.dim,
-          }}
-        >
-          {screen.message}
-        </Text>
-      )}
       {(screen.panel !== null || screen.confirmingReset) && (
         <PanelView screen={screen} s={s} />
       )}
@@ -566,14 +589,11 @@ const LIST_DRAW_ROWS = 4;
 const stylesFor = (c: GuideColors) => {
   const palette = paletteFor(c);
   return StyleSheet.create({
-    fill: { ...StyleSheet.absoluteFillObject, backgroundColor: palette.scrim },
+    // Clear, so the picture shows in its corner; the list's column and the panel carry the page colour.
+    fill: StyleSheet.absoluteFillObject,
+    column: { position: "absolute", backgroundColor: palette.scrim },
     list: { flex: 1 },
     line: { flexDirection: "row", alignItems: "center" },
-    overlay: {
-      ...StyleSheet.absoluteFillObject,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    panel: { backgroundColor: palette.panel },
+    panel: { position: "absolute", backgroundColor: palette.panel },
   });
 };
