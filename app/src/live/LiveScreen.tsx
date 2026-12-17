@@ -77,6 +77,7 @@ import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
   BANNER_MS,
+  snowLeftMs,
   BANNER_SERIES_TITLE,
   BANNER_TIME_LINE,
   BANNER_SLOT_LIKE_FIRE,
@@ -373,6 +374,8 @@ export function LiveScreen(props: LiveScreenProps) {
 
   const [channel, setChannel] = useState<number | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
+  // True while a channel change's banner waits for its picture (or a card) to start its linger.
+  const bannerWaiting = useRef(false);
   // A channel number being typed (a Vega addition, `DIGIT_ENTRY`): what was typed, whether it is no channel, and the name of the channel it is.
   const [entry, setEntry] = useState<{
     readonly text: string;
@@ -464,6 +467,16 @@ export function LiveScreen(props: LiveScreenProps) {
   // The tune whose first picture's drift was traced (`play:drift`), so a resume or a later `playing` does not trace it again.
   const driftTraced = useRef(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // When the snow of a viewer's channel change began (Fire's `began` in `tuneAndShow`): the picture is shown `MIN_SNOW_MS` after it at the
+  // soonest. Null for a straight cut.
+  const snowFrom = useRef<number | null>(null);
+  const snowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The banner goes `BANNER_MS` from now (the Fire's `bannerLinger`, which runs from the picture of a tune).
+  const armBanner = useCallback(() => {
+    if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+    bannerWaiting.current = false;
+    bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
+  }, []);
   // What shows the banner of a programme that started on its own, once its picture plays (every tune resets it).
   const bannerAtPlay = useRef<(() => void) | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
@@ -642,14 +655,27 @@ export function LiveScreen(props: LiveScreenProps) {
         // Only the current tune's player says the picture is up: a stale one (an old player still current while a describe
         // is in flight, a released one) must not clear "Tuning...".
         if (playerToken.current === tuneToken.current) {
-          setStatus({ kind: "playing" });
-          // A programme that started on its own shows its banner now, unless the viewer is choosing another channel (that banner is
-          // the flip's).
-          const atPlay = bannerAtPlay.current;
-          bannerAtPlay.current = null;
-          if (atPlay !== null && settler.current?.choosing !== true) atPlay();
-          // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
-          lookAheadRef.current();
+          const token = tuneToken.current;
+          const from = snowFrom.current;
+          snowFrom.current = null;
+          const showPicture = () => {
+            snowTimer.current = null;
+            if (tuneToken.current !== token) return;
+            setStatus({ kind: "playing" });
+            // The banner of a channel change lingers from its picture.
+            if (bannerWaiting.current) armBanner();
+            // A programme that started on its own shows its banner now, unless the viewer is choosing another channel (that banner is
+            // the flip's).
+            const atPlay = bannerAtPlay.current;
+            bannerAtPlay.current = null;
+            if (atPlay !== null && settler.current?.choosing !== true) atPlay();
+            // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
+            lookAheadRef.current();
+          };
+          // The snow shows for at least `MIN_SNOW_MS` from the start of the tune, even when the picture is ready sooner.
+          const left = snowLeftMs(from, Date.now());
+          if (left > 0) snowTimer.current = setTimeout(showPicture, left);
+          else showPicture();
         }
         // A picture that came up for a channel the lock now refuses is stopped (a describe that answered before the lock's effect ran).
         checkLockRef.current();
@@ -720,6 +746,10 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (status.kind === "card") clearEntry();
   }, [status.kind, clearEntry]);
+  // A card ends a tune that held its banner for a picture: the banner goes `BANNER_MS` later.
+  useEffect(() => {
+    if (status.kind === "card" && bannerWaiting.current) armBanner();
+  }, [status.kind, armBanner]);
   useEffect(
     () => () => {
       if (entryTimer.current !== null) clearTimeout(entryTimer.current);
@@ -935,7 +965,7 @@ export function LiveScreen(props: LiveScreenProps) {
   const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
   const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
   const showBanner = useCallback(
-    (air: OnAir) => {
+    (air: OnAir, untilPicture = false) => {
       // A channel the lock refuses never shows its name or title.
       if (!airAllowed(air)) return;
       const info =
@@ -950,10 +980,12 @@ export function LiveScreen(props: LiveScreenProps) {
           ? bannerMeta(air.blockStartMs, air.blockEndMs, Date.now(), fireSlot)
           : null;
       setBanner({ channel: air.channel, name: air.name, title, episode, meta });
+      // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
-      bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
+      bannerWaiting.current = untilPicture;
+      if (!untilPicture) armBanner();
     },
-    [seriesTitle, timeLine, fireSlot, airAllowed],
+    [armBanner, seriesTitle, timeLine, fireSlot, airAllowed],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
@@ -1145,7 +1177,8 @@ export function LiveScreen(props: LiveScreenProps) {
       history.current.moveTo(number);
       remember(number);
       setTransportLine("");
-      if (!quiet) showBanner(air);
+      snowFrom.current = channelChange ? nowTune : null;
+      if (!quiet) showBanner(air, channelChange && air.kind === "program");
 
       if (air.kind === "offAir" || air.kind === "slate") {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
@@ -1651,6 +1684,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // Nothing can step or seek from here on (crew:security on #134).
       dropTune();
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+      if (snowTimer.current !== null) clearTimeout(snowTimer.current);
       reporting.current?.close();
     },
     [dropTune],
