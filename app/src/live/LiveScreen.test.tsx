@@ -8,6 +8,7 @@ import {
   Image,
   StyleSheet,
   Text,
+  View,
   type AppStateStatus,
 } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -924,6 +925,30 @@ describe("LiveScreen", () => {
         );
         expect(flat()).toMatchObject(hole);
         expect(flat().right).toBeUndefined();
+      });
+
+      it("the Channels screen is drawn over the guide, the picture stays in the hole and the guide takes no keys", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: null,
+          channelsSlot: <View testID="channels-slot" />,
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        const slot = mounted!.root.findAll(
+          (n) => n.props.testID === "channels-slot",
+        );
+        expect(slot.length).toBeGreaterThan(0);
+        expect(mockGuideProps?.disabled).toBe(true);
+        const flat = StyleSheet.flatten(mockVideoProps?.style as object);
+        expect(flat).toMatchObject({
+          left: expect.any(Number),
+          top: expect.any(Number),
+          width: expect.any(Number),
+        });
+        expect((flat as Record<string, unknown>).right).toBeUndefined();
       });
 
       it("with no lock the guide lists every channel, and the Channels and Sign out menu items work", async () => {

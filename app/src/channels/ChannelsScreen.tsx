@@ -11,6 +11,7 @@ import {
   BackHandler,
   StyleSheet,
   useWindowDimensions,
+  type ViewStyle,
   View,
 } from "react-native";
 import { Text } from "../layout/Text";
@@ -36,6 +37,7 @@ import {
 } from "./channelsModel";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { pictureRect } from "../layout/pictureRect";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { paletteFor, useChannelsPalette } from "./channelsPalette";
@@ -311,22 +313,23 @@ const ResetLine = React.memo(function ResetLine(props: {
 function PanelView(props: {
   readonly screen: ChannelsScreenState;
   readonly s: (px: number) => number;
+  /** Where the panel stands: the column under the picture. */
+  readonly place: ViewStyle;
 }): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
-  const { screen, s } = props;
+  const { screen, s, place } = props;
   const picker = screen.picker;
   const showingPicker =
     screen.panel !== null && screen.panel.kind === "number" && picker !== null;
   const title = panelTitle(screen);
   return (
-    <View style={styles.overlay}>
+    <View style={place}>
       <View
         style={[
           styles.panel,
           {
-            width: s(1000),
-            padding: s(48),
+            padding: s(32),
             borderRadius: s(16),
             borderWidth: s(6),
             borderColor: palette.ring,
@@ -413,7 +416,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { ctx, onSave, onReset, onWatch, onClose } = props;
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   // The title, the list and the message keep to the safe area of the viewer's screen fit.
   const insets = useSafeInsets();
@@ -495,66 +498,115 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     [focus, s],
   );
 
+  // The picture keeps its place in the top-right (Fire's `pictureHole`): the list is the band to its left, the open panel is under it,
+  // and the page colour fills the rest, so the live picture shows only through the hole.
+  const hole = pictureRect(width, insets);
+  const gap = s(32);
+  const listWidth = Math.max(0, hole.left - gap);
+  const underTop = hole.top + hole.height;
+  const panelPlace: ViewStyle = {
+    position: "absolute",
+    left: hole.left,
+    top: underTop + s(16),
+    right: insets.right,
+    maxHeight: Math.max(0, height - underTop - s(16) - insets.bottom),
+  };
+
   return (
-    <View style={styles.fill} accessible={false}>
+    <View style={styles.fill} accessible={false} pointerEvents="box-none">
+      {/* The page colour round the hole: the strips above, right of and under the picture. */}
       <View
-        style={{
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-          paddingTop: insets.top,
-        }}
+        style={[
+          styles.ground,
+          { left: hole.left, top: 0, right: 0, height: hole.top },
+        ]}
+      />
+      <View
+        style={[
+          styles.ground,
+          {
+            left: hole.left + hole.width,
+            top: hole.top,
+            right: 0,
+            height: hole.height,
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.ground,
+          { left: hole.left, top: underTop, right: 0, bottom: 0 },
+        ]}
+      />
+      <View
+        style={[
+          styles.ground,
+          { left: 0, top: 0, width: listWidth, bottom: 0 },
+        ]}
       >
-        <Text
-          style={{ fontSize: s(56), ...guideText("800"), color: palette.text }}
+        <View
+          style={{
+            paddingLeft: insets.left,
+            paddingRight: s(12),
+            paddingTop: insets.top,
+          }}
         >
-          Channels
-        </Text>
-        {/* Under the title, outside the list, so it never lands on a row (Fire's header note line: secondary text, polite live region). */}
-        {props.notice != null && (
           <Text
-            accessibilityLiveRegion="polite"
-            style={{ fontSize: s(30), color: palette.dim }}
+            style={{
+              fontSize: s(56),
+              ...guideText("800"),
+              color: palette.text,
+            }}
           >
-            {props.notice}
+            Channels
+          </Text>
+          {/* Under the title, outside the list, so it never lands on a row (Fire's header note line: secondary text, polite live region). */}
+          {props.notice != null && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ fontSize: s(30), color: palette.dim }}
+            >
+              {props.notice}
+            </Text>
+          )}
+        </View>
+        <FlashList
+          ref={listRef}
+          data={items}
+          keyExtractor={(item) => item.key}
+          renderItem={renderItem}
+          extraData={focus}
+          getItemType={(item) => item.kind}
+          // FlashList recycles a fixed pool of row views instead of creating and destroying them while scrolling. The
+          // draw distance keeps that pool small: fast scrolling on a 1 GB stick ran the graphics driver out of buffers
+          // when a long list kept over a hundred rows drawn (#124).
+          drawDistance={s(ITEM_HEIGHT) * LIST_DRAW_ROWS}
+          showsVerticalScrollIndicator={false}
+          style={styles.list}
+          contentContainerStyle={{
+            paddingLeft: insets.left,
+            paddingRight: s(12),
+            paddingTop: s(24),
+            paddingBottom: Math.max(s(24), insets.bottom),
+          }}
+        />
+        {screen.message !== "" && (
+          <Text
+            numberOfLines={1}
+            style={{
+              paddingLeft: insets.left,
+              paddingRight: s(12),
+              paddingBottom: insets.bottom,
+              fontSize: s(30),
+              color: palette.dim,
+            }}
+          >
+            {screen.message}
           </Text>
         )}
       </View>
-      <FlashList
-        ref={listRef}
-        data={items}
-        keyExtractor={(item) => item.key}
-        renderItem={renderItem}
-        extraData={focus}
-        getItemType={(item) => item.kind}
-        // FlashList recycles a fixed pool of row views instead of creating and destroying them while scrolling. The
-        // draw distance keeps that pool small: fast scrolling on a 1 GB stick ran the graphics driver out of buffers
-        // when a long list kept over a hundred rows drawn (#124).
-        drawDistance={s(ITEM_HEIGHT) * LIST_DRAW_ROWS}
-        showsVerticalScrollIndicator={false}
-        style={styles.list}
-        contentContainerStyle={{
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-          paddingTop: s(24),
-          paddingBottom: Math.max(s(24), insets.bottom),
-        }}
-      />
-      {screen.message !== "" && (
-        <Text
-          numberOfLines={1}
-          style={{
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-            paddingBottom: insets.bottom,
-            fontSize: s(30),
-            color: palette.dim,
-          }}
-        >
-          {screen.message}
-        </Text>
-      )}
       {(screen.panel !== null || screen.confirmingReset) && (
-        <PanelView screen={screen} s={s} />
+        <PanelView screen={screen} s={s} place={panelPlace} />
       )}
     </View>
   );
@@ -566,14 +618,10 @@ const LIST_DRAW_ROWS = 4;
 const stylesFor = (c: GuideColors) => {
   const palette = paletteFor(c);
   return StyleSheet.create({
-    fill: { ...StyleSheet.absoluteFillObject, backgroundColor: palette.scrim },
+    fill: StyleSheet.absoluteFillObject,
+    ground: { position: "absolute", backgroundColor: palette.scrim },
     list: { flex: 1 },
     line: { flexDirection: "row", alignItems: "center" },
-    overlay: {
-      ...StyleSheet.absoluteFillObject,
-      alignItems: "center",
-      justifyContent: "center",
-    },
     panel: { backgroundColor: palette.panel },
   });
 };
