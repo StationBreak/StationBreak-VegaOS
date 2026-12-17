@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../layout/Text";
 import { guideFigures, guideText } from "../layout/typography";
@@ -8,7 +8,12 @@ import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
-import { ACTION_WORDS, type ActionKey } from "./actionsRow";
+import { ACTION_WORDS, type ChipKey, type RowView } from "./actionsRow";
+import {
+  PICKER_WIDTH_DP,
+  pickerLeft,
+  TrackPickerSheet,
+} from "./TrackPickerSheet";
 import {
   LABEL_WORDS,
   nextParts,
@@ -21,8 +26,9 @@ import {
 // The tune banner, as Fire's `CableBanner` (feature/live/.../ui/CableBanner.kt, v1.0.0): a strip along the bottom of the safe area in the
 // guide's colours inside a 1 dp border, a 2 dp progress line along its top, then one row: the channel's mark and number, the title, and
 // under it one line of the label (NOW), the episode line, the slot and the minutes left. Sizes are Fire's dp at 2x, scaled to the screen.
-// The label (Tuning in, Now, Up next, Programme change) and the "Next" line on the right are drawn (`bannerLabel.ts`). Not drawn here: the
-// Select banner's buttons and chips (the Info and Last actions) and "N min in".
+// The label (Tuning in, Now, Up next, Programme change) and the "Next" line on the right are drawn (`bannerLabel.ts`). The Select banner's
+// row under it is Fire's `ActionsRow`: the Live and Last buttons, then the Audio, Subtitles and Version chips and "Converting for this TV",
+// and over it the picker a chip opens (`TrackPickerSheet`). Not drawn here: Info (owner call) and "N min in".
 
 /** What the banner shows: the channel, and the programme on it when there is one. */
 export interface TuneBannerData {
@@ -62,15 +68,10 @@ const DESIGN_WIDTH = 1920;
 export function TuneBanner(props: {
   readonly banner: TuneBannerData;
   readonly nowMs: number;
-  /** The Select banner's row of buttons under a 1 dp rule (Fire `ActionsRow`); null for the tune banner. */
-  readonly buttons?:
-    | readonly {
-        readonly key: ActionKey;
-        readonly focused: boolean;
-      }[]
-    | null;
+  /** The Select banner's row of buttons and chips under a 1 dp rule (Fire `ActionsRow`); null for the tune banner. */
+  readonly row?: RowView | null;
 }): React.JSX.Element {
-  const { banner, nowMs, buttons = null } = props;
+  const { banner, nowMs, row = null } = props;
   // Fire's live chrome is always Dark (`ChromeTheme`), whatever the viewer's appearance.
   const colors = GUIDE_COLORS.dark;
   const insets = useSafeInsets();
@@ -80,185 +81,307 @@ export function TuneBanner(props: {
     [width],
   );
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
+  // Where each chip sits across the strip and how tall the strip is, for the picker over its chip (Fire `chipPlaced`, `onSizeChanged`).
+  const [chipX, setChipX] = useState<Partial<Record<ChipKey, number>>>({});
+  const [stripHeight, setStripHeight] = useState(0);
   const progress = bannerProgress(banner.startMs, banner.endMs, nowMs);
   const label =
     banner.label === null ? null : LABEL_WORDS[banner.label].toUpperCase();
+  const open = row?.picker ?? null;
   return (
-    <View
-      pointerEvents="none"
-      accessibilityLiveRegion="polite"
-      accessibilityLabel={`${bannerNumber(banner.channel)} ${banner.name}${banner.title !== null ? ` ${banner.title}` : ""}`}
-      style={[
-        styles.strip,
-        {
-          left: insets.left,
-          right: insets.right,
-          bottom: insets.bottom,
-          minHeight: buttons === null ? s(116) : s(204),
-          backgroundColor: colors.card,
-          borderColor: colors.line,
-          borderWidth: 1,
-        },
-      ]}
-    >
-      {/* A card for what comes next has not begun: a blank 2 dp where the line would be (Fire). */}
-      <View style={{ height: s(4), backgroundColor: colors.line }}>
-        {showsProgress(banner.label) && (
-          <View
-            style={{
-              height: s(4),
-              width: `${Math.round(progress * 100)}%`,
-              backgroundColor: colors.focusFill,
-            }}
-          />
-        )}
-      </View>
+    <>
       <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          minHeight: s(108),
-          paddingHorizontal: s(32),
-        }}
+        pointerEvents="none"
+        accessibilityLiveRegion="polite"
+        onLayout={(e) => setStripHeight(e.nativeEvent.layout.height)}
+        accessibilityLabel={`${bannerNumber(banner.channel)} ${banner.name}${banner.title !== null ? ` ${banner.title}` : ""}`}
+        style={[
+          styles.strip,
+          {
+            left: insets.left,
+            right: insets.right,
+            bottom: insets.bottom,
+            minHeight: row === null ? s(116) : s(204),
+            backgroundColor: colors.card,
+            borderColor: colors.line,
+            borderWidth: 1,
+          },
+        ]}
       >
-        <ChannelMark
-          markKey={banner.markKey}
-          initials={markInitialsOf(banner.name)}
-          box={markBox}
-          fontSize={s(24)}
-          color={colors.textPrimary}
-          tint={colors.markTint}
-        />
-        <Text
+        {/* A card for what comes next has not begun: a blank 2 dp where the line would be (Fire). */}
+        <View style={{ height: s(4), backgroundColor: colors.line }}>
+          {showsProgress(banner.label) && (
+            <View
+              style={{
+                height: s(4),
+                width: `${Math.round(progress * 100)}%`,
+                backgroundColor: colors.focusFill,
+              }}
+            />
+          )}
+        </View>
+        <View
           style={{
-            marginLeft: s(20),
-            fontSize: s(26),
-            ...guideFigures("500"),
-            color: colors.textSecondary,
+            flexDirection: "row",
+            alignItems: "center",
+            minHeight: s(108),
+            paddingHorizontal: s(32),
           }}
         >
-          {bannerNumber(banner.channel)}
-        </Text>
-        {/* With no mark to say which channel this is, the name follows the number (Fire: so it is not initials alone). */}
-        {banner.markKey === null && (
+          <ChannelMark
+            markKey={banner.markKey}
+            initials={markInitialsOf(banner.name)}
+            box={markBox}
+            fontSize={s(24)}
+            color={colors.textPrimary}
+            tint={colors.markTint}
+          />
           <Text
-            numberOfLines={1}
             style={{
-              marginLeft: s(16),
-              maxWidth: s(280),
+              marginLeft: s(20),
               fontSize: s(26),
-              ...guideText("500"),
+              ...guideFigures("500"),
               color: colors.textSecondary,
             }}
           >
-            {banner.name}
+            {bannerNumber(banner.channel)}
           </Text>
-        )}
-        <View style={{ flex: 1, marginLeft: s(28), justifyContent: "center" }}>
-          {banner.title !== null && (
+          {/* With no mark to say which channel this is, the name follows the number (Fire: so it is not initials alone). */}
+          {banner.markKey === null && (
             <Text
               numberOfLines={1}
               style={{
-                fontSize: s(36),
-                ...guideText("bold"),
-                color: colors.textPrimary,
+                marginLeft: s(16),
+                maxWidth: s(280),
+                fontSize: s(26),
+                ...guideText("500"),
+                color: colors.textSecondary,
               }}
             >
-              {banner.title}
+              {banner.name}
             </Text>
           )}
-          {(label !== null ||
-            banner.episode !== null ||
-            banner.meta !== null) && (
-            <View style={{ flexDirection: "row", marginTop: s(6) }}>
-              {label !== null && (
+          <View
+            style={{ flex: 1, marginLeft: s(28), justifyContent: "center" }}
+          >
+            {banner.title !== null && (
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: s(36),
+                  ...guideText("bold"),
+                  color: colors.textPrimary,
+                }}
+              >
+                {banner.title}
+              </Text>
+            )}
+            {(label !== null ||
+              banner.episode !== null ||
+              banner.meta !== null) && (
+              <View style={{ flexDirection: "row", marginTop: s(6) }}>
+                {label !== null && (
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: s(20),
+                      fontFamily: "SpaceMono-Bold",
+                      letterSpacing: s(20) * 0.13,
+                      color: colors.focusFill,
+                    }}
+                  >
+                    {label}
+                  </Text>
+                )}
+                {banner.episode !== null && <Separator />}
+                {banner.episode !== null && (
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.meta,
+                      {
+                        fontSize: s(22),
+                        color: colors.textSecondary,
+                        flexShrink: 1,
+                      },
+                    ]}
+                  >
+                    {banner.episode}
+                  </Text>
+                )}
+                {banner.meta !== null && <Separator />}
+                {banner.meta !== null && (
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.meta,
+                      { fontSize: s(22), color: colors.textSecondary },
+                    ]}
+                  >
+                    {banner.meta}
+                  </Text>
+                )}
+              </View>
+            )}
+          </View>
+          {banner.next !== null && <NextLine next={banner.next} s={s} />}
+        </View>
+        {row !== null && (
+          <>
+            <View style={{ height: 1, backgroundColor: colors.line }} />
+            <View
+              accessibilityLabel="Channel actions"
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                minHeight: s(86),
+                paddingHorizontal: s(32),
+              }}
+            >
+              {row.buttons.map(({ key, focused }) => (
+                <ActionButton key={key} focused={focused} s={s}>
+                  {ACTION_WORDS[key]}
+                </ActionButton>
+              ))}
+              {row.chips.length > 0 && (
+                <View
+                  style={{
+                    width: 1,
+                    height: s(32),
+                    marginRight: s(16),
+                    backgroundColor: colors.line,
+                  }}
+                />
+              )}
+              {row.chips.map((chip) => (
+                <View
+                  key={chip.key}
+                  onLayout={(e) => {
+                    const x = e.nativeEvent.layout.x;
+                    setChipX((was) =>
+                      was[chip.key] === x ? was : { ...was, [chip.key]: x },
+                    );
+                  }}
+                >
+                  <ActionButton
+                    focused={chip.focused}
+                    s={s}
+                    button={chip.focusable}
+                    description={`${chip.name}: ${chip.value}`}
+                    value={chip.value}
+                  >
+                    {chip.name}
+                  </ActionButton>
+                </View>
+              ))}
+              {row.transcoding && (
                 <Text
                   numberOfLines={1}
                   style={{
-                    fontSize: s(20),
-                    fontFamily: "SpaceMono-Bold",
-                    letterSpacing: s(20) * 0.13,
-                    color: colors.focusFill,
+                    flex: 1,
+                    textAlign: "right",
+                    fontSize: s(22),
+                    ...guideText("400"),
+                    color: colors.textSecondary,
                   }}
                 >
-                  {label}
-                </Text>
-              )}
-              {banner.episode !== null && <Separator />}
-              {banner.episode !== null && (
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.meta,
-                    {
-                      fontSize: s(22),
-                      color: colors.textSecondary,
-                      flexShrink: 1,
-                    },
-                  ]}
-                >
-                  {banner.episode}
-                </Text>
-              )}
-              {banner.meta !== null && <Separator />}
-              {banner.meta !== null && (
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.meta,
-                    { fontSize: s(22), color: colors.textSecondary },
-                  ]}
-                >
-                  {banner.meta}
+                  Converting for this TV
                 </Text>
               )}
             </View>
-          )}
-        </View>
-        {banner.next !== null && <NextLine next={banner.next} s={s} />}
+          </>
+        )}
       </View>
-      {buttons !== null && (
-        <>
-          <View style={{ height: 1, backgroundColor: colors.line }} />
-          <View
-            accessibilityLabel="Channel actions"
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              minHeight: s(86),
-              paddingHorizontal: s(32),
-            }}
-          >
-            {buttons.map(({ key, focused }) => (
-              <View
-                key={key}
-                accessible
-                accessibilityRole="button"
-                accessibilityState={{ selected: focused }}
-                style={{
-                  minHeight: s(56),
-                  minWidth: s(88),
-                  marginRight: s(16),
-                  paddingHorizontal: s(24),
-                  borderRadius: 4,
-                  justifyContent: "center",
-                  backgroundColor: focused ? colors.focusFill : colors.card,
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: s(24),
-                    ...guideText("500"),
-                    color: focused ? colors.focusText : colors.textPrimary,
-                  }}
-                >
-                  {ACTION_WORDS[key]}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </>
+      {open !== null && (
+        <TrackPickerSheet
+          picker={open}
+          s={s}
+          left={pickerLeft(
+            insets.left + 1 + (chipX[open.kind] ?? 0),
+            insets.left,
+            width - insets.right,
+            s(PICKER_WIDTH_DP * 2),
+          )}
+          bottom={insets.bottom + stripHeight + s(8)}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * A button of the row (Fire `ActionButton`): the `card` fill, and focused the accent fill with the focus text. A chip adds its value after
+ * its name and a chevron when it opens a picker; one with nothing to choose from (`button` false) is dim text and takes no focus (Fire `Chip`).
+ */
+function ActionButton(props: {
+  readonly children: string;
+  readonly focused: boolean;
+  readonly s: (px: number) => number;
+  readonly button?: boolean;
+  readonly value?: string;
+  readonly description?: string;
+}): React.JSX.Element {
+  const { children, focused, s, button = true, value, description } = props;
+  const colors = GUIDE_COLORS.dark;
+  const ink = !button
+    ? colors.textSecondary
+    : focused
+      ? colors.focusText
+      : colors.textPrimary;
+  return (
+    <View
+      accessible
+      accessibilityRole={button ? "button" : undefined}
+      accessibilityLabel={description}
+      accessibilityState={{ selected: focused }}
+      style={{
+        minHeight: s(56),
+        minWidth: button ? s(88) : undefined,
+        marginRight: s(16),
+        paddingHorizontal: s(24),
+        borderRadius: 4,
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: !button
+          ? "transparent"
+          : focused
+            ? colors.focusFill
+            : colors.card,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{ fontSize: s(24), ...guideText("500"), color: ink }}
+      >
+        {children}
+      </Text>
+      {value !== undefined && (
+        <Text
+          numberOfLines={1}
+          style={{
+            marginLeft: s(12),
+            fontSize: s(24),
+            ...guideText("400"),
+            color: ink,
+          }}
+        >
+          {value}
+        </Text>
+      )}
+      {value !== undefined && button && (
+        // Fire's "⌃": drawn, so no font has to have the glyph.
+        <View
+          style={{
+            width: s(12),
+            height: s(12),
+            marginLeft: s(12),
+            marginTop: s(6),
+            borderTopWidth: 2,
+            borderLeftWidth: 2,
+            borderColor: ink,
+            transform: [{ rotate: "45deg" }],
+          }}
+        />
       )}
     </View>
   );

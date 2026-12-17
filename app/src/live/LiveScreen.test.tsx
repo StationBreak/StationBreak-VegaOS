@@ -52,6 +52,10 @@ import { Visiting } from "./report/visiting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { ChooseVerdict } from "./playbackSource";
 import {
+  playing as playingTracks,
+  playingPlain as playingPlainTracks,
+} from "./trackPickerFixtures";
+import {
   mediaSourceId,
   type PlayingTracks,
   type TrackPickerChoice,
@@ -7499,6 +7503,293 @@ describe("LiveScreen", () => {
       press("left");
       expect(buttons()).toEqual([]);
       expect(shown()).not.toContain("Channel actions");
+    });
+  });
+  describe("the Audio, Subtitles and Version chips and the picker they open (Fire BannerActions.kt, TrackPicker.kt, v1.0.0)", () => {
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    const wait = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    const texts = (role: "chips" | "rows") =>
+      mounted!.root
+        .findAll(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            typeof n.props.accessibilityLabel === "string" &&
+            (role === "chips"
+              ? /^(Audio|Subtitles|Version): /.test(n.props.accessibilityLabel)
+              : n.props.accessibilityRole === "button" &&
+                !/^(Live|Last)$/.test(n.props.accessibilityLabel) &&
+                !/^(Audio|Subtitles|Version): /.test(
+                  n.props.accessibilityLabel,
+                )),
+        )
+        .map((n) => ({
+          label: n.props.accessibilityLabel as string,
+          focused: n.props.accessibilityState?.selected === true,
+        }));
+    const chips = () => texts("chips");
+    // The picker's rows are drawn in the sheet: its Views with a button role that are not the row's own.
+    const pickerRows = () =>
+      mounted!.root
+        .findAll(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            n.props.accessibilityRole === "button" &&
+            typeof n.props.accessibilityLabel === "string" &&
+            n.props.accessibilityLabel !== undefined &&
+            n.props.accessibilityState?.selected !== undefined &&
+            !/^(Audio|Subtitles|Version): /.test(n.props.accessibilityLabel),
+        )
+        .map((n) => n.props.accessibilityLabel as string);
+    let backs: Array<() => boolean> = [];
+    const open = async (
+      verdict: ChooseVerdict = "applied",
+      tracksPlaying: PlayingTracks = playingTracks(),
+    ) => {
+      backs = [];
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_e, h) => {
+          backs.push(h as () => boolean);
+          return { remove: jest.fn() } as never;
+        });
+      const base = fakePlayback();
+      const tracks = {
+        playing: jest.fn(() => tracksPlaying),
+        choose: jest.fn(() => ({
+          verdict,
+          kept: Promise.resolve(true),
+        })),
+      };
+      const source = Object.assign(base.source, { tracks });
+      mount(source);
+      await act(async () => base.pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(2 * BANNER_MS);
+      return { pending: base.pending, tracks };
+    };
+    const back = () => {
+      let handled = false;
+      act(() => {
+        handled = backs[backs.length - 1]();
+      });
+      return handled;
+    };
+
+    it("Select shows the chips with what plays, 'Converting for this TV', and the first chip with a choice has the focus", async () => {
+      await open();
+      press("select");
+      expect(chips()).toEqual([
+        { label: "Audio: English 5.1", focused: true },
+        { label: "Subtitles: Off", focused: false },
+        { label: "Version: 1080p · HEVC", focused: false },
+      ]);
+      expect(shown()).toContain("Converting for this TV");
+      // The chip's name and value are drawn.
+      expect(shown()).toContain("English 5.1");
+    });
+
+    it("Left and Right move across the chips and stop at the ends; the banner stays another ACTIONS_MS", async () => {
+      await open();
+      press("select");
+      press("right");
+      expect(chips().map((c) => c.focused)).toEqual([false, true, false]);
+      press("right");
+      press("right");
+      expect(chips().map((c) => c.focused)).toEqual([false, true, false]);
+      press("left");
+      press("left");
+      expect(chips().map((c) => c.focused)).toEqual([true, false, false]);
+      await wait(ACTIONS_MS - 1000);
+      press("right");
+      await wait(ACTIONS_MS - 1000);
+      expect(chips()).toHaveLength(3);
+      await wait(1001);
+      expect(chips()).toEqual([]);
+    });
+
+    it("an item with nothing to choose from shows its chips and none takes the focus: they go after ACTIONS_MS", async () => {
+      await open("applied", playingPlainTracks());
+      press("select");
+      expect(chips().map((c) => [c.label, c.focused])).toEqual([
+        ["Audio: English 2.0", false],
+        ["Subtitles: None", false],
+        ["Version: 1080p · HEVC", false],
+      ]);
+      press("select");
+      expect(chips()).toHaveLength(3);
+      await wait(ACTIONS_MS + 1);
+      expect(chips()).toEqual([]);
+    });
+
+    it("a source with no tracks to name has no chips", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("select");
+      expect(shown()).not.toContain("Converting for this TV");
+      expect(chips()).toEqual([]);
+    });
+
+    it("Select on a chip opens its picker on the row that plays, and the banner's clock is suspended while it is up", async () => {
+      await open();
+      press("select");
+      press("select");
+      expect(pickerRows()).toEqual([
+        "English · 5.1 · AC3, playing now, brief pause",
+        "Spanish · 2.0 · AAC, brief pause",
+      ]);
+      await wait(3 * ACTIONS_MS);
+      expect(pickerRows()).toHaveLength(2);
+    });
+
+    it("Up and Down move in the picker and never flip the channel; every other key is the picker's and does nothing", async () => {
+      const { pending, tracks } = await open();
+      press("select");
+      press("select");
+      const before = pending.length;
+      const focusAt = () =>
+        mounted!.root
+          .findAll(
+            (n) =>
+              (n.type as unknown) === "View" &&
+              n.props.accessibilityRole === "button" &&
+              /brief pause/.test(String(n.props.accessibilityLabel)),
+          )
+          .findIndex(
+            (n) =>
+              n.props.style?.backgroundColor === GUIDE_COLORS.dark.focusFill,
+          );
+      expect(focusAt()).toBe(0);
+      press("down");
+      expect(focusAt()).toBe(1);
+      press("down");
+      expect(focusAt()).toBe(1);
+      press("up");
+      press("up");
+      expect(focusAt()).toBe(0);
+      for (const key of [
+        "left",
+        "right",
+        "info",
+        "menu",
+        "playpause",
+        "rewind",
+        "fastforward",
+        "channel_up",
+      ]) {
+        press(key);
+      }
+      await wait(SETTLE_MS + 1);
+      expect(pending.length).toBe(before);
+      expect(tracks.choose).not.toHaveBeenCalled();
+      expect(pickerRows()).toHaveLength(2);
+      expect(shown()).toContain("Channel 1");
+    });
+
+    it("Select chooses the row under the D-pad: it is handed to the source, and the screen describes the stream again", async () => {
+      const { pending, tracks } = await open("applied");
+      press("select");
+      press("select");
+      press("down");
+      press("select");
+      expect(tracks.choose).toHaveBeenCalledTimes(1);
+      expect(tracks.choose).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "audio", index: 2 }),
+      );
+      expect(pending.map((p) => p.id)).toEqual(["a", "a"]);
+      expect(pickerRows()).toEqual([]);
+    });
+
+    it("a held Select chooses once, and the release of the Select that opened the picker chooses nothing", async () => {
+      const { tracks } = await open("busy");
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));
+      // The first press opens the chips, the second the picker; the release of that second press arrives with the picker up.
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));
+      expect(tracks.choose).not.toHaveBeenCalled();
+      // A held Select: one press and two repeats.
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));
+      expect(tracks.choose).toHaveBeenCalledTimes(1);
+    });
+
+    it("the playing row chosen again changes nothing and closes the picker to its chip", async () => {
+      const { pending } = await open("unchanged");
+      press("select");
+      press("select");
+      press("select");
+      expect(pickerRows()).toEqual([]);
+      expect(chips()[0].focused).toBe(true);
+      expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+
+    it("a busy source leaves the picker up; a stale row reads what plays again and closes it", async () => {
+      const busy = await open("busy");
+      press("select");
+      press("select");
+      press("select");
+      expect(pickerRows()).toHaveLength(2);
+      expect(busy.tracks.playing).toHaveBeenCalledTimes(1);
+      act(() => mounted?.unmount());
+      mounted = null;
+      const stale = await open("stale");
+      press("select");
+      press("select");
+      press("select");
+      expect(pickerRows()).toEqual([]);
+      expect(stale.tracks.playing).toHaveBeenCalledTimes(2);
+      expect(chips()).toHaveLength(3);
+    });
+
+    it("Back closes the picker to its chip, then the banner; the next Back is the guide's", async () => {
+      await open();
+      press("select");
+      press("right");
+      press("select");
+      expect(pickerRows().length).toBeGreaterThan(0);
+      expect(back()).toBe(true);
+      expect(pickerRows()).toEqual([]);
+      expect(chips().map((c) => c.focused)).toEqual([false, true, false]);
+      // Its clock runs again from the close.
+      await wait(ACTIONS_MS - 1000);
+      expect(chips()).toHaveLength(3);
+      expect(back()).toBe(true);
+      expect(chips()).toEqual([]);
+      expect(back()).toBe(true);
+      expect(mockGuideProps).not.toBeNull();
+    });
+
+    it("the Subtitles picker lists Off, the tracks and Server default, with what plays marked", async () => {
+      const { tracks } = await open();
+      press("select");
+      press("right");
+      press("select");
+      expect(pickerRows()).toEqual(
+        [
+          "Off, playing now",
+          "English · Text",
+          "Spanish · Text",
+          "Server default",
+        ].map((l) => `${l}, brief pause`),
+      );
+      press("down");
+      press("down");
+      press("down");
+      press("select");
+      expect(tracks.choose).toHaveBeenCalledWith({
+        kind: "subtitleServerDefault",
+      });
     });
   });
 });

@@ -26,7 +26,7 @@ import {
   KeplerVideoSurfaceView,
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
-import type { TrackPickerChoice } from "@stationbreak/core";
+import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
@@ -48,11 +48,15 @@ import { HeldFlip } from "./heldFlip";
 import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
 import {
-  actionsOf,
-  buttonsOf,
+  itemsOf,
   focusedOf,
   moveFocus,
-  type ActionKey,
+  movePicker,
+  openPicker,
+  pickedRow,
+  rowViewOf,
+  type RowKey,
+  type RowState,
 } from "./actionsRow";
 import {
   commitTyped,
@@ -309,8 +313,8 @@ interface Banner {
   readonly label: BannerLabel | null;
   /** The programme that follows, for the "Next" line; null when none is named. */
   readonly next: NextProgram | null;
-  /** The Select banner's buttons: whether a previous channel exists and which button has the focus; null for a banner without them. */
-  readonly row: { readonly hasLast: boolean; readonly focus: ActionKey } | null;
+  /** The Select banner's buttons and chips: the focus, and the picker open over a chip; null for a banner without them. */
+  readonly row: RowState | null;
 }
 
 /** A block of a programme, the only kind of air the transport runs on. */
@@ -540,7 +544,7 @@ export function LiveScreen(props: LiveScreenProps) {
   const snowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The banner goes `BANNER_MS` from now (the Fire's `bannerLinger`, which runs from the picture of a tune).
   // The Select banner's buttons stay `ACTIONS_MS` after the last key (Fire's `actionsLinger`).
-  const rowFocus = useRef<ActionKey | null>(null);
+  const rowFocus = useRef<RowKey | null>(null);
   const clearBanner = useCallback(() => {
     rowFocus.current = null;
     setBanner(null);
@@ -2256,21 +2260,35 @@ export function LiveScreen(props: LiveScreenProps) {
   }
   applyTypedRef.current = applyTyped;
 
-  // The Select banner's row: the buttons now (Live only while paused or behind, Last only with a previous channel) and the focus.
-  function rowItems(hasLast: boolean): ActionKey[] {
-    return actionsOf(transport.current?.behind === true, hasLast);
+  // The Select banner's row: the buttons now (Live only while paused or behind, Last only with a previous channel), then the chips that have
+  // something to choose between (Fire `canPick`), and the focus.
+  function rowItems(row: RowState): RowKey[] {
+    return itemsOf(
+      transport.current?.behind === true,
+      row.hasLast,
+      row.pickers,
+    );
   }
-  function rowOf(focus: ActionKey) {
-    const hasLast = bannerRef.current?.row?.hasLast ?? false;
-    return { hasLast, focus };
+  function setRow(change: (row: RowState) => RowState): void {
+    setBanner((b) =>
+      b === null || b.row === null ? b : { ...b, row: change(b.row) },
+    );
+  }
+  // What plays now, read when the row comes up (the source is pull only): the chips and the rows of their pickers.
+  function lookAtTracks() {
+    const playing = latest.current.playback.tracks?.playing() ?? null;
+    return playing === null ? null : trackPickers(playing);
   }
   function openRow(now: number): void {
     const hasLast = recallTarget(history.current, refreshDays(now)) !== null;
-    const first = rowItems(hasLast)[0];
-    if (first === undefined) return;
+    const pickers = lookAtTracks();
+    const row: RowState = { hasLast, focus: null, pickers, picker: null };
+    const first = rowItems(row)[0] ?? null;
+    // Nothing on the row: the plain banner. Chips with nothing to choose from are shown, and nothing holds the focus.
+    if (first === null && pickers === null) return;
     rowFocus.current = first;
     setBanner((b) =>
-      b === null ? b : { ...b, row: { hasLast, focus: first } },
+      b === null ? b : { ...b, row: { ...row, focus: first } },
     );
     armBanner(ACTIONS_MS);
   }
@@ -2278,21 +2296,28 @@ export function LiveScreen(props: LiveScreenProps) {
     const row = bannerRef.current?.row;
     const focus = rowFocus.current;
     if (row == null || focus === null) return;
-    const to = moveFocus(rowItems(row.hasLast), focus, direction);
+    const to = moveFocus(rowItems(row), focus, direction);
     if (to === null) return;
     rowFocus.current = to;
-    setBanner((b) =>
-      b === null || b.row === null ? b : { ...b, row: { ...b.row, focus: to } },
-    );
+    setRow((r) => ({ ...r, focus: to }));
     armBanner(ACTIONS_MS);
   }
-  // Select on the focused button: Live goes back to the schedule's place, Last tunes the channel before this one (Menu's own).
+  // Select on the focused button: Live goes back to the schedule's place, Last tunes the channel before this one (Menu's own), a chip
+  // opens its picker over the banner (Fire `OpenPicker`: the banner's clock is suspended while one is open).
   function pressRowButton(now: number): void {
     const row = bannerRef.current?.row;
     const focus = rowFocus.current;
     if (row == null || focus === null) return;
-    const pressed = focusedOf(rowItems(row.hasLast), focus);
+    const pressed = focusedOf(rowItems(row), focus);
     if (pressed === null) return;
+    if (pressed !== "live" && pressed !== "last") {
+      const picker = openPicker(row.pickers, pressed);
+      if (picker === null) return;
+      if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+      bannerTimer.current = null;
+      setRow((r) => ({ ...r, picker }));
+      return;
+    }
     clearBanner();
     if (pressed === "live") {
       if (transport.current !== null)
@@ -2302,6 +2327,58 @@ export function LiveScreen(props: LiveScreenProps) {
       if (wanted !== null) {
         settler.current?.cancel();
         tune(wanted);
+      }
+    }
+  }
+  // Back, or a choice, closes the picker to its chip, and the banner's clock starts again (Fire `closePicker`).
+  const closePicker = useCallback(() => {
+    setBanner((b) =>
+      b === null || b.row === null
+        ? b
+        : { ...b, row: { ...b.row, picker: null } },
+    );
+    armBanner(ACTIONS_MS);
+  }, [armBanner]);
+  // A key while a picker is open (Fire `pickerCommand`: Up and Down move in it and never flip, Select chooses, Back closes; every other
+  // key is the focus's and does nothing). The press is judged once: a repeat of Select or of a key that opened it chooses nothing.
+  function handlePickerKey(event: RemoteKeyEvent, open: RowState): void {
+    if (event.eventKeyAction === 1) {
+      if (keyDown.current === event.eventType) keyDown.current = null;
+      return;
+    }
+    const repeat = keyDown.current === event.eventType;
+    keyDown.current = event.eventType;
+    const key = pictureKeyOf(
+      event.eventType,
+      debugBuild,
+      props.oneWayPlayPause,
+    );
+    const picker = open.picker;
+    if (picker === null || open.pickers === null) return;
+    if (key === "flipUp" || key === "flipDown") {
+      const count = open.pickers[picker.kind].rows.length;
+      setRow((r) => ({
+        ...r,
+        picker:
+          r.picker === null
+            ? null
+            : movePicker(r.picker, count, key === "flipUp" ? "up" : "down"),
+      }));
+    } else if (key === "actions" && !repeat) {
+      const row = pickedRow(open.pickers, picker);
+      if (row === null) return;
+      const chosen = chooseTrack(row.choice);
+      // `busy`: nothing is chosen on right now, and the row is not stale: the picker stays. `stale`: the pickers were built from an old
+      // look at what plays; they are read again.
+      if (chosen.result === "busy" || chosen.result === "ignored") return;
+      if (chosen.result === "stale") {
+        setRow((r) => ({ ...r, pickers: lookAtTracks(), picker: null }));
+        armBanner(ACTIONS_MS);
+      } else if (chosen.result === "unchanged") {
+        closePicker();
+      } else {
+        // The stream is described again: the screen is tuning, and the banner has nothing more to say yet.
+        clearBanner();
       }
     }
   }
@@ -2375,6 +2452,12 @@ export function LiveScreen(props: LiveScreenProps) {
       if (key === "flipUp" || key === "flipDown") {
         if (!keyQuiet.current) trace("flip:guide");
       }
+      return;
+    }
+    // A picker open over the Select banner's chips has every key (`handlePickerKey`).
+    const open = bannerRef.current?.row;
+    if (open?.picker != null) {
+      handlePickerKey(event, open);
       return;
     }
     // A digit key (a Vega addition): a press types it; a press of a key that is down, soon after its last press, is the remote repeating it
@@ -2518,10 +2601,11 @@ export function LiveScreen(props: LiveScreenProps) {
           const air = onAirAt(current, shown, now);
           // A flip keeps the Select banner's buttons up and re-arms their time (Fire `Overlays.keepActions`).
           const keep = rowFocus.current;
-          const hadRow = keep !== null ? rowOf(keep) : null;
+          const hadRow =
+            keep !== null ? (bannerRef.current?.row ?? null) : null;
           if (air !== null) showBanner(air, false, true);
           if (air !== null && hadRow !== null) {
-            rowFocus.current = hadRow.focus;
+            rowFocus.current = keep;
             setBanner((b) => (b === null ? b : { ...b, row: hadRow }));
             armBanner(ACTIONS_MS);
           }
@@ -2569,7 +2653,11 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (guideOpen) return undefined;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      // Back closes the Select banner's buttons first (Fire: Back closes an overlay; with none up it opens the guide).
+      // Back closes an open picker to its chip, then the Select banner's buttons (Fire: Back closes an overlay; with none up it opens the guide).
+      if (bannerRef.current?.row?.picker != null) {
+        closePicker();
+        return true;
+      }
       if (rowFocus.current !== null) {
         clearBanner();
         return true;
@@ -2588,7 +2676,7 @@ export function LiveScreen(props: LiveScreenProps) {
       sub.remove();
       trace("back:handler", "removed");
     };
-  }, [guideOpen, openGuide, clearBanner]);
+  }, [guideOpen, openGuide, clearBanner, closePicker]);
 
   // The day after, for a guide window that crosses the boundary. It is the engine's whole schedule for every channel, and it
   // runs on the JS thread, where no key is handled until it is done: built at open (#284) or just after (#285) it froze the
@@ -2821,7 +2909,7 @@ export function LiveScreen(props: LiveScreenProps) {
         <TuneBanner
           banner={banner}
           nowMs={vnow()}
-          buttons={buttonsOf(transport.current?.behind === true, banner.row)}
+          row={rowViewOf(transport.current?.behind === true, banner.row)}
         />
       )}
       {transportLine !== "" && !guideOpen && (
