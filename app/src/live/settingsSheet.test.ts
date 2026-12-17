@@ -23,6 +23,7 @@ import {
   pressSheet,
   rowsOf,
 } from "./settingsSheet";
+import { familyViewOf } from "../kids/useFamilyMode";
 
 // The Settings sheet's logic (Fire: GuideSettings.kt `SettingsRow` / `SettingsGroup`): Vega has the Library group's Libraries link and the
 // Account group's Sign out so far. Libraries is there only where there is a server whose libraries can be changed.
@@ -115,6 +116,12 @@ describe("the Family Mode rows", () => {
     cap: "kids",
     ...over,
   });
+  const unread: FamilyView = {
+    known: false,
+    enabled: true,
+    pinSet: false,
+    cap: "kids",
+  };
 
   it("have no group without a lock; with one, a Family Mode group between Playback and Library", () => {
     expect(groupsFor({ libraries: true }).map((g) => g.flag)).toEqual([
@@ -151,7 +158,8 @@ describe("the Family Mode rows", () => {
     expect(familyOkHint(view({ pinSet: false }))).toBe("Set a PIN");
     expect(familyOkHint(view())).toBe("Turn on");
     expect(familyOkHint(view({ enabled: true }))).toBe("Turn off");
-    expect(familyOkHint(view({ known: false }))).toBeNull();
+    // Unread counts as on, as in Fire: OK asks the PIN to turn it off.
+    expect(familyOkHint(unread)).toBe("Turn off");
   });
 
   it("OK on Family Mode: no PIN asks for one, a PIN with it off turns it on at once, on asks the PIN to turn it off", () => {
@@ -168,7 +176,28 @@ describe("the Family Mode rows", () => {
       kind: "pin",
       purpose: "change",
     });
-    expect(familySelect("familyMode", view({ known: false }))).toBeNull();
+    // Unread (Fire: kidsOn true, kidsKnown false, whatever the PIN): the turn-off PIN pad, never "set" or "turn on".
+    expect(familySelect("familyMode", unread)).toEqual({
+      kind: "pin",
+      purpose: "turnOff",
+    });
+    expect(
+      familySelect("familyMode", { ...unread, enabled: false, pinSet: true }),
+    ).toEqual({ kind: "pin", purpose: "turnOff" });
+    expect(familyArrow("familyMode", "left", unread)).toBeNull();
+    expect(familyArrow("familyMode", "right", unread)).toBeNull();
+  });
+
+  it("an unread lock keeps Libraries, Update library and Sign out closed, and only Family Mode's OK acts", () => {
+    for (const r of ["libraries", "update", "signOut"] as const) {
+      expect(isInert(r, unread)).toBe(true);
+      expect(hintsOf(r, unread)).toEqual(["Back Close"]);
+    }
+    expect(isInert("appearance", unread)).toBe(false);
+    for (const r of ["familyCap", "changePin"] as const) {
+      expect(familySelect(r, unread)).toBeNull();
+    }
+    expect(familyViewOf({ kind: "unknown" })).toEqual(unread);
   });
 
   it("OK on Change PIN asks only where the row is offered: a PIN set and the mode off", () => {
@@ -307,11 +336,19 @@ describe("the Family Mode rows", () => {
       "OK Set a PIN",
       "Back Close",
     ]);
-    expect(hintsOf("familyMode", view({ known: false }))).toEqual([
-      "OK Choose",
+    // Unread: no Change arrows, OK turns it off (Fire `settingsHintOf`).
+    expect(hintsOf("familyMode", unread)).toEqual([
+      "OK Turn off",
       "Back Close",
     ]);
     expect(hintsOf("signOut", view({ enabled: true }))).toEqual(["Back Close"]);
+  });
+
+  it("Update library's help is Fire's full line, spoken too", () => {
+    const line =
+      "Looks for new and changed titles. StationBreak also does this on its own.";
+    expect(helpOf("update", undefined)).toEqual({ text: line, locked: false });
+    expect(spokenHelp("update", undefined)).toBe(`Update library, ${line}`);
   });
 
   it("choiceArrow steps back and on and stops at the ends", () => {

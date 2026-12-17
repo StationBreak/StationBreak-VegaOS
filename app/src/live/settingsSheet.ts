@@ -60,7 +60,7 @@ export interface SheetOptions {
 
 /**
  * What the Family Mode rows show (Fire `SettingsValues.kidsOn`, `kidsPinSet`, `kidsCap`, `kidsKnown`). `known` is false until the
- * stored lock has been read: the value shows a dash, nothing steps, and the lock counts as on (closed).
+ * stored lock has been read: the value shows a dash, only OK on Family Mode acts (the turn-off PIN pad), and the lock counts as on (closed).
  */
 export interface FamilyView {
   readonly known: boolean;
@@ -195,8 +195,8 @@ export function capOptions(family: FamilyView) {
 
 /** What OK does on the Family Mode row, in the hint row (Fire `guide_hint_kids_*`). */
 export function familyOkHint(family: FamilyView): string | null {
-  if (!family.known) return null;
-  if (family.enabled) return "Turn off";
+  // Unread counts as on (Fire `kidsOn` true until `kidsKnown`): OK asks for the PIN to turn it off.
+  if (!family.known || family.enabled) return "Turn off";
   return family.pinSet ? "Turn on" : "Set a PIN";
 }
 
@@ -210,11 +210,12 @@ export type FamilyIntent =
   | { readonly kind: "cap"; readonly cap: KidsCap }
   | { readonly kind: "capWithPin"; readonly cap: KidsCap };
 
+// Fire `kidsModeStep`: on (and unread, which counts as on) asks the PIN to turn off; off with a PIN turns on; off without one asks to set it.
 const modeStep = (family: FamilyView): FamilyIntent =>
-  !family.pinSet
-    ? { kind: "pin", purpose: "set" }
-    : family.enabled
-      ? { kind: "pin", purpose: "turnOff" }
+  !family.known || family.enabled
+    ? { kind: "pin", purpose: "turnOff" }
+    : !family.pinSet
+      ? { kind: "pin", purpose: "set" }
       : { kind: "turnOn" };
 
 /** OK on a Family Mode row (Fire: the sheet's own step): Family Mode does what the hint says, the cap goes round, Change PIN asks for the PIN. */
@@ -222,8 +223,8 @@ export function familySelect(
   row: SettingsRow,
   family: FamilyView,
 ): FamilyIntent | null {
-  if (!family.known) return null;
   if (row === "familyMode") return modeStep(family);
+  if (!family.known) return null;
   // Change PIN is only on the sheet with a PIN set and the mode off (`groupsFor`); a key for it with the sheet changed under it asks nothing.
   if (row === "changePin") {
     return family.pinSet && !family.enabled
@@ -272,8 +273,8 @@ const HELP_CAP = "Changing the cap while Family Mode is on needs your PIN.";
 const HELP_CHANGE_PIN =
   "Change the PIN that guards Family Mode. You need the old one.";
 
-// The help well's words for the rows that are not Family Mode's (Fire `guide_help_*`). Update library's lacks Fire's "StationBreak also does this
-// on its own": Vega does not update the library by itself, so the sentence would be untrue here.
+// The help well's words for the rows that are not Family Mode's (Fire `guide_help_*`). Update library's second sentence is true here too: the
+// live screen refreshes the lineup from the server on its own (`refreshBehind`).
 const HELP_PLAIN: Readonly<Partial<Record<SettingsRow, string>>> = {
   appearance: "Dark for a dim room, Light for a bright one.",
   screenFit:
@@ -281,7 +282,8 @@ const HELP_PLAIN: Readonly<Partial<Record<SettingsRow, string>>> = {
   channelChange:
     "What you see between channels: Stan's stand-by card, or static like an old set.",
   libraries: "Choose which of your libraries make channels.",
-  update: "Looks for new and changed titles.",
+  update:
+    "Looks for new and changed titles. StationBreak also does this on its own.",
   signOut: "Signs this TV out of your server. Your channels are kept.",
 };
 
