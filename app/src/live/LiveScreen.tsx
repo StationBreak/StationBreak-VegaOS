@@ -48,6 +48,13 @@ import { HeldFlip } from "./heldFlip";
 import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
 import {
+  actionsOf,
+  buttonsOf,
+  focusedOf,
+  moveFocus,
+  type ActionKey,
+} from "./actionsRow";
+import {
   commitTyped,
   DIGIT_COMMIT_MS,
   DIGIT_ENTRY,
@@ -76,6 +83,7 @@ import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
+  ACTIONS_MS,
   BANNER_MS,
   snowLeftMs,
   BANNER_SERIES_TITLE,
@@ -301,6 +309,8 @@ interface Banner {
   readonly label: BannerLabel | null;
   /** The programme that follows, for the "Next" line; null when none is named. */
   readonly next: NextProgram | null;
+  /** The Select banner's buttons: whether a previous channel exists and which button has the focus; null for a banner without them. */
+  readonly row: { readonly hasLast: boolean; readonly focus: ActionKey } | null;
 }
 
 /** A block of a programme, the only kind of air the transport runs on. */
@@ -403,6 +413,9 @@ export function LiveScreen(props: LiveScreenProps) {
 
   const [channel, setChannel] = useState<number | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
+  // The banner as the last render drew it, for the key handler (it reads the row's state, never the picture's).
+  const bannerRef = useRef<Banner | null>(null);
+  bannerRef.current = banner;
   // True while a channel change's banner waits for its picture (or a card) to start its linger.
   const bannerWaiting = useRef(false);
   // A channel number being typed (a Vega addition, `DIGIT_ENTRY`): what was typed, whether it is no channel, and the name of the channel it is.
@@ -526,11 +539,20 @@ export function LiveScreen(props: LiveScreenProps) {
   const snowFrom = useRef<number | null>(null);
   const snowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The banner goes `BANNER_MS` from now (the Fire's `bannerLinger`, which runs from the picture of a tune).
-  const armBanner = useCallback(() => {
-    if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
-    bannerWaiting.current = false;
-    bannerTimer.current = setTimeout(() => setBanner(null), BANNER_MS);
+  // The Select banner's buttons stay `ACTIONS_MS` after the last key (Fire's `actionsLinger`).
+  const rowFocus = useRef<ActionKey | null>(null);
+  const clearBanner = useCallback(() => {
+    rowFocus.current = null;
+    setBanner(null);
   }, []);
+  const armBanner = useCallback(
+    (ms = BANNER_MS) => {
+      if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+      bannerWaiting.current = false;
+      bannerTimer.current = setTimeout(clearBanner, ms);
+    },
+    [clearBanner],
+  );
   // What shows the banner of a programme that started on its own, once its picture plays (every tune resets it).
   const bannerAtPlay = useRef<(() => void) | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
@@ -827,12 +849,12 @@ export function LiveScreen(props: LiveScreenProps) {
     // Debug builds only: the guide was asked for; the guide's own "guide:open mounted" and "guide:shown layout" follow.
     trace("guide:open", "requested");
     clearEntry();
-    setBanner(null);
+    clearBanner();
     earlyFlips.current = [];
     // The keys read the open state from here until the next render, so a key right after the request is the guide's, not the picture's.
     guideOpenRef.current = true;
     setGuideOpen(true);
-  }, [clearEntry]);
+  }, [clearEntry, clearBanner]);
 
   // The file ended before its block did (the player's `ended`): the ident card to the block's end, as the Fire does (`Sitting.kt` Held.Ended
   // and EndedInBlock -> `holdIdent`, which stops the player and shows the ident until the block's end; REFERENCE_COMMIT 9bac16f). The same
@@ -904,11 +926,11 @@ export function LiveScreen(props: LiveScreenProps) {
     heldByLock.current = true;
     dropTune();
     latest.current.playback.release?.();
-    setBanner(null);
+    clearBanner();
     if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
     setTransportLine("");
     setStatus({ kind: "card", text: CARD_TEXT.locked });
-  }, [dropTune]);
+  }, [dropTune, clearBanner]);
 
   checkLockRef.current = () => {
     const on = onAirNow.current;
@@ -1106,7 +1128,9 @@ export function LiveScreen(props: LiveScreenProps) {
         endMs: shown.kind === "program" ? shown.blockEndMs : null,
         label,
         next,
+        row: null,
       });
+      rowFocus.current = null;
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerWaiting.current = untilPicture;
@@ -1307,6 +1331,11 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       // Any tune ends a number being typed (this one may be its own), and the flips queued before the screen's first tune.
       clearEntry();
+      // A tune ends the Select banner's buttons (Fire: a tune writes the next state in their place).
+      if (rowFocus.current !== null) {
+        rowFocus.current = null;
+        setBanner((b) => (b === null ? b : { ...b, row: null }));
+      }
       earlyFlips.current = [];
       // A viewer's change from the channel that is playing to another (a flip, a number, the guide), as against a restart of
       // the same channel (the block ending, going live, the retry): only that lets the old player go at the ask.
@@ -2227,6 +2256,56 @@ export function LiveScreen(props: LiveScreenProps) {
   }
   applyTypedRef.current = applyTyped;
 
+  // The Select banner's row: the buttons now (Live only while paused or behind, Last only with a previous channel) and the focus.
+  function rowItems(hasLast: boolean): ActionKey[] {
+    return actionsOf(transport.current?.behind === true, hasLast);
+  }
+  function rowOf(focus: ActionKey) {
+    const hasLast = bannerRef.current?.row?.hasLast ?? false;
+    return { hasLast, focus };
+  }
+  function openRow(now: number): void {
+    const hasLast = recallTarget(history.current, refreshDays(now)) !== null;
+    const first = rowItems(hasLast)[0];
+    if (first === undefined) return;
+    rowFocus.current = first;
+    setBanner((b) =>
+      b === null ? b : { ...b, row: { hasLast, focus: first } },
+    );
+    armBanner(ACTIONS_MS);
+  }
+  function moveRowFocus(direction: "left" | "right"): void {
+    const row = bannerRef.current?.row;
+    const focus = rowFocus.current;
+    if (row == null || focus === null) return;
+    const to = moveFocus(rowItems(row.hasLast), focus, direction);
+    if (to === null) return;
+    rowFocus.current = to;
+    setBanner((b) =>
+      b === null || b.row === null ? b : { ...b, row: { ...b.row, focus: to } },
+    );
+    armBanner(ACTIONS_MS);
+  }
+  // Select on the focused button: Live goes back to the schedule's place, Last tunes the channel before this one (Menu's own).
+  function pressRowButton(now: number): void {
+    const row = bannerRef.current?.row;
+    const focus = rowFocus.current;
+    if (row == null || focus === null) return;
+    const pressed = focusedOf(rowItems(row.hasLast), focus);
+    if (pressed === null) return;
+    clearBanner();
+    if (pressed === "live") {
+      if (transport.current !== null)
+        applyTransport(transport.current.goLive());
+    } else {
+      const wanted = recallTarget(history.current, refreshDays(now));
+      if (wanted !== null) {
+        settler.current?.cancel();
+        tune(wanted);
+      }
+    }
+  }
+
   function handleKey(event: RemoteKeyEvent): void {
     // While the pad is up every key is a PIN's and the picture's keys are moot (the guide is open under it); its release still lets go of what it held.
     if (padKeys.current !== null) {
@@ -2246,7 +2325,8 @@ export function LiveScreen(props: LiveScreenProps) {
     } else if (
       transport.current?.paused === true &&
       !overlayUp.current &&
-      !guideOpenRef.current
+      !guideOpenRef.current &&
+      rowFocus.current === null
     ) {
       const paused = pausedKeyOf(event.eventType);
       if (paused !== null) {
@@ -2436,7 +2516,15 @@ export function LiveScreen(props: LiveScreenProps) {
           );
         if (shown !== null && shown !== undefined) {
           const air = onAirAt(current, shown, now);
+          // A flip keeps the Select banner's buttons up and re-arms their time (Fire `Overlays.keepActions`).
+          const keep = rowFocus.current;
+          const hadRow = keep !== null ? rowOf(keep) : null;
           if (air !== null) showBanner(air, false, true);
+          if (air !== null && hadRow !== null) {
+            rowFocus.current = hadRow.focus;
+            setBanner((b) => (b === null ? b : { ...b, row: hadRow }));
+            armBanner(ACTIONS_MS);
+          }
         }
       } else if (key === "recall" && tuned !== null) {
         const wanted = recallTarget(history.current, refreshDays(now));
@@ -2452,7 +2540,15 @@ export function LiveScreen(props: LiveScreenProps) {
           settler.current?.cancel();
           tune(wanted);
         }
-      } else if (key === "banner" && tuned !== null) {
+      } else if (
+        (key === "left" || key === "right") &&
+        rowFocus.current !== null
+      ) {
+        // Left and Right move the focus between the Select banner's buttons; the banner stays for another `ACTIONS_MS`.
+        if (!repeat) moveRowFocus(key);
+      } else if (key === "actions" && rowFocus.current !== null) {
+        if (!repeat) pressRowButton(now);
+      } else if ((key === "banner" || key === "actions") && tuned !== null) {
         const air = onAirAt(refreshDays(now), tuned, now);
         // On a stand-in the banner is the piece's, not the dead programme's (as a guide Select of this channel shows it).
         if (air !== null)
@@ -2461,6 +2557,8 @@ export function LiveScreen(props: LiveScreenProps) {
               ? onAirNow.current
               : air,
           );
+        // Select adds the buttons when there are any; with none (live, nothing to go back to) it is the plain banner.
+        if (key === "actions" && air !== null) openRow(now);
       } else if (key === "results") {
         onDebugResults?.();
       }
@@ -2471,6 +2569,11 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (guideOpen) return undefined;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      // Back closes the Select banner's buttons first (Fire: Back closes an overlay; with none up it opens the guide).
+      if (rowFocus.current !== null) {
+        clearBanner();
+        return true;
+      }
       // Debug builds only: whether the platform's Back reaches the picture's handler at all, and what it does.
       if (backFromLive({ guideOpen: false }).kind !== "openGuide") {
         trace("back:press", "ignored");
@@ -2485,7 +2588,7 @@ export function LiveScreen(props: LiveScreenProps) {
       sub.remove();
       trace("back:handler", "removed");
     };
-  }, [guideOpen, openGuide]);
+  }, [guideOpen, openGuide, clearBanner]);
 
   // The day after, for a guide window that crosses the boundary. It is the engine's whole schedule for every channel, and it
   // runs on the JS thread, where no key is handled until it is done: built at open (#284) or just after (#285) it froze the
@@ -2715,7 +2818,11 @@ export function LiveScreen(props: LiveScreenProps) {
         </View>
       )}
       {banner !== null && entry === null && !guideOpen && (
-        <TuneBanner banner={banner} nowMs={vnow()} />
+        <TuneBanner
+          banner={banner}
+          nowMs={vnow()}
+          buttons={buttonsOf(transport.current?.behind === true, banner.row)}
+        />
       )}
       {transportLine !== "" && !guideOpen && (
         <Text style={[styles.testLabel, styles.transportLine]}>

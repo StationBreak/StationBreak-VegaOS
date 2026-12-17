@@ -96,6 +96,15 @@ export class LiveTransport {
     return this.pausedNow ? [] : this.toggle(nowMs, playerMs);
   }
 
+  /** The Live button (Fire `TransportOp.GoLive`): back to the schedule's place at once, dropping steps not yet settled. Nothing while live. */
+  goLive(): TransportAction[] {
+    if (this.mode === "live" && !this.pausedNow) return [];
+    this.settle.take();
+    this.mode = "live";
+    this.pausedNow = false;
+    return [{ kind: "goLive" }];
+  }
+
   /** A Back or Ahead press (`repeat` for a held key's repeat). Ahead while live and playing does nothing. */
   stepKey(
     direction: SeekDirection,

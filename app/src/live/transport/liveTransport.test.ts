@@ -16,6 +16,17 @@ const kinds = (actions: TransportAction[]) => actions.map((a) => a.kind);
 const now = T0 + 20 * MIN;
 
 describe("LiveTransport", () => {
+  // The Live button (Fire TransportOp.GoLive): live from paused or behind, nothing while live.
+  it("goLive returns a paused or behind viewer to live, and does nothing while live", () => {
+    const t = new LiveTransport(block());
+    expect(kinds(t.goLive())).toEqual([]);
+    t.pause(now, 20 * MIN);
+    expect(kinds(t.goLive())).toEqual(["goLive"]);
+    expect(t.paused).toBe(false);
+    expect(t.behind).toBe(false);
+    expect(kinds(t.goLive())).toEqual([]);
+  });
+
   // The Fire's BehindPlay.act: Toggle flips, Play only resumes a paused picture, Pause only pauses a playing one.
   it("play resumes only a paused picture, and pause pauses only a playing one", () => {
     const t = new LiveTransport(block());

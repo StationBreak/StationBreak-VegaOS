@@ -38,8 +38,11 @@ describe("pictureKeyOf", () => {
     expect(pictureKeyOf("channel_up", false)).toBe("flipUp");
     expect(pictureKeyOf("down", false)).toBe("flipDown");
     expect(pictureKeyOf("channel_down", false)).toBe("flipDown");
-    expect(pictureKeyOf("select", false)).toBe("banner");
+    // Select opens the Select banner's buttons; Info keeps the plain banner (the Info overlay is not built).
+    expect(pictureKeyOf("select", false)).toBe("actions");
     expect(pictureKeyOf("info", false)).toBe("banner");
+    expect(pictureKeyOf("left", false)).toBe("left");
+    expect(pictureKeyOf("right", false)).toBe("right");
     // Menu is the previous-channel toggle (the reference: the picture's Menu key), not the banner.
     expect(pictureKeyOf("menu", false)).toBe("recall");
   });

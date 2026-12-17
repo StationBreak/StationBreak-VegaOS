@@ -5,6 +5,11 @@ export type PictureKey =
   | "flipUp"
   | "flipDown"
   | "banner"
+  /** Select: the Select banner with its buttons (Live, Last), or the plain banner when it has none (`actionsRow.ts`). */
+  | "actions"
+  /** Left and Right: move between the Select banner's buttons while it is up (the screen asks; they do nothing else). */
+  | "left"
+  | "right"
   /** Menu: the channel before this one, at once (and back again on the next press). */
   | "recall"
   | "playPause"
@@ -70,8 +75,13 @@ export function pictureKeyOf(
     case "channel_down":
       return "flipDown";
     case "select":
+      return "actions";
     case "info":
       return "banner";
+    case "left":
+      return "left";
+    case "right":
+      return "right";
     case "menu":
       return "recall";
     case "guide":

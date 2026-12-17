@@ -58,6 +58,7 @@ import {
 } from "@stationbreak/core";
 import {
   DESCRIBE_TIMEOUT_MS,
+  ACTIONS_MS,
   BANNER_MS,
   LAST_CHANNEL_READ_MS,
   PREPARE_DAYS_DELAY_MS,
@@ -7317,6 +7318,187 @@ describe("LiveScreen", () => {
         act(() => controller().deps.onPlaying());
         expect(unpaused).toHaveBeenCalledTimes(1);
       });
+    });
+  });
+
+  describe("Select opens the banner's buttons, Live and Last (Fire's actions banner, v1.0.0)", () => {
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    const wait = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    // The buttons as drawn: their words, and which one has the focus.
+    const buttons = () =>
+      mounted!.root
+        .findAll(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            n.props.accessibilityRole === "button",
+        )
+        .map((n) => ({
+          word: n.findAll((t) => (t.type as unknown) === "Text")[0].props
+            .children as string,
+          focused: n.props.accessibilityState.selected === true,
+        }));
+    let backs: Array<() => boolean> = [];
+    // Channel 1 playing, no banner. With `last`, the viewer came from channel 2 (a flip down then up would also do): channel 1 is on and
+    // channel 2 is the one before it. `behind` steps back so that Live shows.
+    const open = async (last: boolean, behind = false) => {
+      backs = [];
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_e, h) => {
+          backs.push(h as () => boolean);
+          return { remove: jest.fn() } as never;
+        });
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(2 * BANNER_MS);
+      if (last) {
+        press("up");
+        await wait(SETTLE_MS + 1);
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        await wait(2 * BANNER_MS);
+      }
+      if (behind) {
+        press("rewind");
+        await wait(5000);
+        await act(async () => pending[pending.length - 1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        await wait(2 * BANNER_MS);
+      }
+      return { pending };
+    };
+
+    it("with nothing to show (live, no previous channel) Select is the plain banner, as before", async () => {
+      await open(false);
+      press("select");
+      expect(shown()).toContain("Channel 1");
+      expect(buttons()).toEqual([]);
+    });
+
+    it("Info is the plain banner even with buttons to show: the Info overlay is held back", async () => {
+      await open(true);
+      press("info");
+      expect(shown()).toContain("Channel 2");
+      expect(buttons()).toEqual([]);
+    });
+
+    it("shows Last alone when live with a previous channel, focused; Left and Right stay on it", async () => {
+      await open(true);
+      press("select");
+      expect(buttons()).toEqual([{ word: "Last", focused: true }]);
+      press("left");
+      press("right");
+      expect(buttons()).toEqual([{ word: "Last", focused: true }]);
+    });
+
+    it("Select on Last tunes the channel before this one and ends the buttons", async () => {
+      const { pending } = await open(true);
+      const before = pending.length;
+      press("select");
+      press("select");
+      expect(pending.length).toBe(before + 1);
+      expect(shown()).not.toContain("Channel actions");
+      expect(shown()).toContain("Channel 1");
+    });
+
+    it("shows Live first while behind, focused; Right moves to Last, Left back, and neither goes past the ends", async () => {
+      await open(true, true);
+      press("select");
+      expect(buttons()).toEqual([
+        { word: "Live", focused: true },
+        { word: "Last", focused: false },
+      ]);
+      press("left");
+      expect(buttons()[0].focused).toBe(true);
+      press("right");
+      press("right");
+      expect(buttons()).toEqual([
+        { word: "Live", focused: false },
+        { word: "Last", focused: true },
+      ]);
+      press("left");
+      expect(buttons()[0].focused).toBe(true);
+    });
+
+    it("Select on Live goes back to the schedule's place: the block is tuned again, and the viewer is live", async () => {
+      const { pending } = await open(false, true);
+      const before = pending.length;
+      press("select");
+      expect(buttons()).toEqual([{ word: "Live", focused: true }]);
+      press("select");
+      expect(pending.length).toBe(before + 1);
+      expect(buttons()).toEqual([]);
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("select");
+      expect(buttons()).toEqual([]);
+    });
+
+    it("Back closes the buttons and the banner, and is the buttons' alone; the next Back is the guide's", async () => {
+      await open(true);
+      press("select");
+      let handled = false;
+      act(() => {
+        handled = backs[backs.length - 1]();
+      });
+      expect(handled).toBe(true);
+      expect(buttons()).toEqual([]);
+      expect(shown()).not.toContain("Channel 1");
+      act(() => {
+        handled = backs[backs.length - 1]();
+      });
+      expect(handled).toBe(true);
+      expect(mockGuideProps).not.toBeNull();
+    });
+
+    it("the buttons stay ACTIONS_MS after the last key: Left and Right start the time again", async () => {
+      await open(true, true);
+      press("select");
+      await wait(ACTIONS_MS - 1000);
+      press("right");
+      await wait(ACTIONS_MS - 1000);
+      expect(buttons()).toHaveLength(2);
+      await wait(1001);
+      expect(buttons()).toEqual([]);
+      expect(shown()).not.toContain("Channel 1");
+    });
+
+    it("a flip press keeps the buttons up (the tune it settles into then ends them)", async () => {
+      await open(true);
+      press("select");
+      await wait(ACTIONS_MS - 1000);
+      press("up");
+      expect(buttons()).toEqual([{ word: "Last", focused: true }]);
+    });
+
+    it("a tune that lands ends the buttons", async () => {
+      const { pending } = await open(true);
+      press("select");
+      press("up");
+      await wait(SETTLE_MS + 1);
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+      expect(buttons()).toEqual([]);
+    });
+
+    it("the keys are not taken while the buttons are not up: Select on a paused picture plays it, and Left steps it back", async () => {
+      await open(true);
+      press("playpause");
+      press("select");
+      expect(buttons()).toEqual([]);
+      press("playpause");
+      press("right");
+      press("left");
+      expect(buttons()).toEqual([]);
+      expect(shown()).not.toContain("Channel actions");
     });
   });
 });
