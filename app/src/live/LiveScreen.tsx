@@ -1419,7 +1419,7 @@ export function LiveScreen(props: LiveScreenProps) {
       applyTransport([{ kind: "seek", toMs: at }]);
       return { result: "applied", retuned: true, kept: chosen.kept };
     },
-    [applyTransport],
+    [applyTransport, vnow],
   );
 
   // What the picker UI calls (#88).
@@ -1924,7 +1924,7 @@ export function LiveScreen(props: LiveScreenProps) {
       applyTransport(t.tick(vnow(), controller.current?.positionMs() ?? null));
     }, TRANSPORT_TICK_MS);
     return () => clearInterval(timer);
-  }, [applyTransport]);
+  }, [applyTransport, vnow]);
 
   // Flip, banner, the transport keys and the debug screen, from the picture only: the guide takes its own keys.
   // A media control command (a remote transport key the platform also saw, or a voice command): the same live rules as
