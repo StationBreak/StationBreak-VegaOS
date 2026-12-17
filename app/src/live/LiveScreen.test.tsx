@@ -48,6 +48,7 @@ import type { PinPadHost } from "../kids/useFamilyMode";
 import type { PadAnswer } from "../kids/pinPad";
 import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
 import { LiveReporting } from "./report/liveReporting";
+import { Visiting } from "./report/visiting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { ChooseVerdict } from "./playbackSource";
 import {
@@ -3907,7 +3908,7 @@ describe("LiveScreen", () => {
       act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 0 }));
       act(() => mockKeyHandler?.({ eventType: name, eventKeyAction: 1 }));
     };
-    const poolIds = [1, 2, 3].map((n) =>
+    const poolIds = [1, 2, 3, 4].map((n) =>
       canonicalId(n.toString(16).padStart(32, "0")),
     );
     const pool = poolIds.map((id) =>
@@ -3930,10 +3931,15 @@ describe("LiveScreen", () => {
       [60, 24 * 60, "b", 0],
     ];
     // Channel 1: item a to minute 60, then b. Channel 2: c all day. The clock is set before the screen opens.
-    const open = (minute: number, specs: readonly Spec[] = AB) => {
+    const open = (
+      minute: number,
+      specs: readonly Spec[] = AB,
+      items = pool,
+      over: Partial<LiveScreenProps> = {},
+    ) => {
       jest.setSystemTime(DAY_START + minute * MIN);
       const days = [
-        dayOf(1, specs, null, undefined, pool),
+        dayOf(1, specs, null, undefined, items),
         dayOf(2, [[0, 24 * 60, "c", 0]]),
       ];
       const run = {
@@ -3943,9 +3949,14 @@ describe("LiveScreen", () => {
         lineup: { catalogVersion: 12 },
       } as unknown as LineupResult;
       const { source, pending } = fakePlayback();
-      mount(source, { run });
+      mount(source, { run, ...over });
       return { source, pending };
     };
+    const pool30 = [1, 2, 3, 4].map((n) =>
+      testItem(canonicalId(n.toString(16).padStart(32, "0")), {
+        runtimeMs: BigInt(30 * MIN),
+      }),
+    );
     const kill = async (
       pending: ReturnType<typeof fakePlayback>["pending"],
     ) => {
@@ -4032,13 +4043,104 @@ describe("LiveScreen", () => {
       expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
     });
 
-    it("leaves no timer behind when the screen goes during the hold or a stand-in", async () => {
+    it("leaves no timer behind when the screen goes during the hold", async () => {
       const { pending } = open(10);
       await kill(pending);
       act(() => mounted?.unmount());
       mounted = null;
       await wait(10 * SLATE_HOLD_MS);
       expect(pending).toHaveLength(1);
+    });
+
+    it("leaves no timer behind when the screen goes during a stand-in", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => mounted?.unmount());
+      mounted = null;
+      await wait(2 * 60 * MIN);
+      expect(pending).toHaveLength(2);
+    });
+
+    it("a stand-in is not reported as the dead programme: the reporter's visit is never opened for it", async () => {
+      const playing = jest.spyOn(Visiting.prototype, "playing");
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      const facts = {
+        sourceId: "s",
+        playSessionId: null,
+        playMethod: "DirectPlay",
+        runtime: 60 * MIN,
+      };
+      await act(async () =>
+        pending[1].answer({ ...TARGET, report: facts } as never),
+      );
+      act(() => controller().deps.onPlaying());
+      expect(playing).not.toHaveBeenCalled();
+    });
+
+    // Fire: a stand-in can be paused and stepped like a program; once it ends behind (or catches up) the piece on at the sitting's time follows.
+    const rewindOnPiece = async (
+      pending: { id: string; answer: (t: PlaybackTarget) => void }[],
+    ) => {
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("rewind");
+      await wait(5000);
+      await act(async () => pending[2].answer(TARGET));
+    };
+
+    it("a seek on a stand-in keeps the fill-in: at the piece's end the next piece plays, not the dead programme", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await rewindOnPiece(pending);
+      expect(pending.map((p) => p.id).filter((id) => id === "a")).toHaveLength(
+        1,
+      );
+      await wait(21 * MIN);
+      const ids = pending.map((p) => p.id);
+      expect(ids.filter((id) => id === "a")).toHaveLength(1);
+      expect(ids.length).toBeGreaterThan(3);
+      expect(poolIds).toContain(ids[ids.length - 1]);
+    });
+
+    it("Go live on a stand-in plays the piece on at the sitting's time, and never replays the dead programme", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await rewindOnPiece(pending);
+      const before = pending.length;
+      press("fastforward");
+      await wait(5000);
+      expect(pending.length).toBeGreaterThan(before);
+      expect(pending.map((p) => p.id).filter((id) => id === "a")).toHaveLength(
+        1,
+      );
+      expect(poolIds).toContain(pending[pending.length - 1].id);
+    });
+
+    it("a guide Select of the channel on the first stand-in shows the piece's banner, not the dead programme's", async () => {
+      let pressBack: () => boolean = () => false;
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_e, h) => {
+          pressBack = h as () => boolean;
+          return { remove: jest.fn() } as never;
+        });
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(2 * BANNER_MS);
+      expect(shown()).not.toContain("Stand-in");
+      act(() => void pressBack());
+      act(() => mockGuideProps?.onTune?.(1));
+      act(() => mockGuideProps?.onClose());
+      expect(shown()).toContain("Stand-in");
     });
   });
 
