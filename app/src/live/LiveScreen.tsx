@@ -1078,7 +1078,7 @@ export function LiveScreen(props: LiveScreenProps) {
   const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
   const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
   const showBanner = useCallback(
-    (air: OnAir, untilPicture = false, tuning = false) => {
+    (air: OnAir, untilPicture = false, tuning = false, dead = false) => {
       // A channel the lock refuses never shows its name or title.
       if (!airAllowed(air)) return;
       const { describe } = latest.current;
@@ -1099,7 +1099,7 @@ export function LiveScreen(props: LiveScreenProps) {
         );
       // A stand-in plays for a dead block (Fire `fillIn`): "Programme change", and the "Next" is what follows the dead block.
       const f = fill.current;
-      const dead =
+      const deadBlock =
         f !== null &&
         f.token === tuneToken.current &&
         air.kind === "program" &&
@@ -1107,38 +1107,46 @@ export function LiveScreen(props: LiveScreenProps) {
         air.itemId !== f.dead.itemId
           ? f.dead
           : null;
-      // A slate with a program coming up is a card for it ("Up next", Fire `upNext`): the program's names and slot, none of its minutes.
-      const upNext = air.kind === "slate" ? follows(air) : null;
-      const shown = upNext ?? air;
+      // A slate, or a dead programme's "Technical difficulties" hold (`dead`), with a program coming up is a card for it ("Up next", Fire
+      // `upNext`): the program's names and slot, none of its minutes. A dead programme with none coming up shows the channel only.
+      const upNext = air.kind === "slate" || dead ? follows(air) : null;
+      const shown = upNext ?? (dead ? null : air);
       const label: BannerLabel | null =
         upNext !== null
           ? "upNext"
-          : air.kind !== "program"
+          : air.kind !== "program" || dead
             ? null
-            : dead !== null
+            : deadBlock !== null
               ? "fillingIn"
               : tuning
                 ? "tuningIn"
                 : "now";
-      const following = air.kind === "program" ? follows(dead ?? air) : null;
+      const following =
+        air.kind === "program" && !dead ? follows(deadBlock ?? air) : null;
       const nextTitle = nameOf(following);
       const next =
         following === null || nextTitle === null
           ? null
           : { title: nextTitle, startMs: following.blockStartMs };
-      const info = shown.kind === "program" ? describe(shown.itemId) : null;
+      const info = shown?.kind === "program" ? describe(shown.itemId) : null;
       const title = nameOf(shown);
       // The episode's own title and numbers go on a line of their own, so an episode's banner never says less than before the title
       // became the series name (it is what the Fire's banner line shows).
       const episode = seriesTitle && info !== null ? episodeLine(info) : null;
+      // How far in the viewer joined, on a tune and on a stand-in's banner (Fire `joined`, Sitting.kt:466, DeadItems.kt:67); not a cut at the start.
+      const joinedMs =
+        (tuning || deadBlock !== null) && shown?.kind === "program"
+          ? Math.max(0, vnow() - shown.blockStartMs)
+          : null;
       const meta =
-        timeLine && shown.kind === "program"
+        timeLine && shown?.kind === "program"
           ? bannerMeta(
               shown.blockStartMs,
               shown.blockEndMs,
               vnow(),
               fireSlot,
               showsProgress(label),
+              joinedMs,
             )
           : null;
       const channelOf = rawDaysRef.current.find(
@@ -1151,8 +1159,8 @@ export function LiveScreen(props: LiveScreenProps) {
         episode,
         meta,
         markKey: channelOf === undefined ? null : markKeyOfChannel(channelOf),
-        startMs: shown.kind === "program" ? shown.blockStartMs : null,
-        endMs: shown.kind === "program" ? shown.blockEndMs : null,
+        startMs: shown?.kind === "program" ? shown.blockStartMs : null,
+        endMs: shown?.kind === "program" ? shown.blockEndMs : null,
         label,
         next,
         row: null,
@@ -2042,6 +2050,8 @@ export function LiveScreen(props: LiveScreenProps) {
       return;
     }
     cancelDead();
+    // The slate's hold shows the card for what comes next (Fire `deadItem`: `TechnicalDifficulties(upNext(onAir))`).
+    if (air.blockEndMs > vnow()) showBanner(air, false, false, true);
     afterDeadItem(
       air.blockEndMs - vnow(),
       (ms) =>

@@ -34,7 +34,7 @@ import {
 // under it one line of the label (NOW), the episode line, the slot and the minutes left. Sizes are Fire's dp at 2x, scaled to the screen.
 // The label (Tuning in, Now, Up next, Programme change) and the "Next" line on the right are drawn (`bannerLabel.ts`). The Select banner's
 // row under it is Fire's `ActionsRow`: the Live and Last buttons, then the Audio, Subtitles and Version chips and "Converting for this TV",
-// and over it the picker a chip opens (`TrackPickerSheet`). Not drawn here: Info (owner call) and "N min in".
+// and over it the picker a chip opens (`TrackPickerSheet`). Not drawn here: Info (owner call).
 
 /** What the banner shows: the channel, and the programme on it when there is one. */
 export interface TuneBannerData {

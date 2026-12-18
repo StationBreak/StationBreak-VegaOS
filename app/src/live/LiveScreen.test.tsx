@@ -3489,7 +3489,7 @@ describe("LiveScreen", () => {
       mount(source);
       // The clock is at minute 10 of item a's block (minute 0 to 60).
       expect(shown()).toContain(
-        `${slotOf(DAY_START, DAY_START + 60 * MIN)} · 50 min left`,
+        `${slotOf(DAY_START, DAY_START + 60 * MIN)} · 10 min in · 50 min left`,
       );
       expect(shown()).toContain(" – ");
     });
@@ -3498,7 +3498,7 @@ describe("LiveScreen", () => {
       const { source } = fakePlayback();
       mount(source, { bannerSlotLikeFire: false });
       expect(shown()).toContain(
-        `${formatRange(DAY_START, DAY_START + 60 * MIN)} · 50 min left`,
+        `${formatRange(DAY_START, DAY_START + 60 * MIN)} · 10 min in · 50 min left`,
       );
     });
 
@@ -3668,7 +3668,9 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onError("timeout"));
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
       act(() => controller().deps.onPlaying());
-      expect(shown()).not.toContain("Channel 1");
+      // The card's own banner (the channel, `deadItem`) stays; a later picture adds no NOW banner for the dead programme.
+      expect(shown()).not.toContain("NOW");
+      expect(shown()).not.toContain("Show a");
     });
 
     it("a block that ends into a slate shows its card and no banner", async () => {
@@ -4183,6 +4185,32 @@ describe("LiveScreen", () => {
       );
       expect(shown()).not.toContain("min left");
       expect(shown()).not.toContain("Up next: ");
+    });
+
+    it("the slate's hold shows UP NEXT for the show after the dead block (Fire deadItem: upNext), no minutes left, not the dead title", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).toContain("Show b");
+      expect(shown()).not.toContain("Show a");
+      expect(shown()).not.toContain("min left");
+    });
+
+    it("with nothing coming up the slate's banner names the channel only", async () => {
+      const { pending } = open(10, [[0, 24 * 60, "a", 0]]);
+      await kill(pending);
+      expect(shown()).toContain("Channel 1");
+      expect(shown()).not.toContain("UP NEXT");
+      expect(shown()).not.toContain("Show a");
+    });
+
+    it("a stand-in's banner says how far in it joined, as well as the minutes left (Fire DeadItems:67)", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      expect(shown()).toMatch(/\d+ min in · \d+ min left/);
     });
 
     it("the banner key on a stand-in brings the piece's label back", async () => {
