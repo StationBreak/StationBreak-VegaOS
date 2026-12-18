@@ -24,8 +24,6 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "stan/stanStyle.ts": "Stan's own colours: Fire's StanPalette, Dark and Paper",
   "live/LiveScreen.tsx":
     "the ground behind the picture: black in every appearance (a literal black)",
-  "live/StaticNoise.tsx":
-    "the static's ground behind its tiles: black in every appearance",
   "live/DebugMarker.tsx":
     "debug builds only, not viewer-facing: a yellow chip over black",
 };

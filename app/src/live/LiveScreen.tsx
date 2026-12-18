@@ -86,6 +86,7 @@ import { SettingsSheet } from "./SettingsSheet";
 import { KidsPinPad } from "../kids/KidsPinPad";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
+import { STAN_COLORS, STAN_DETAIL_GREY } from "../stan/stanStyle";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
@@ -291,7 +292,7 @@ const CARD_TEXT = {
 
 // A tune that is dead (a failed play with no retry left, a timeout, a stream that could not be described): the Fire's
 // "Technical difficulties" slate (feature/live strings live_stan_trouble_status and live_stan_spoken_trouble_status, verbatim).
-// Its headline and "playing something else shortly" detail are not shown (not built). After the slate's hold (`afterDeadItem`) the screen
+// Its headline and "playing something else shortly" detail are drawn with it (`TROUBLE_LINES`). After the slate's hold (`afterDeadItem`) the screen
 // does what the Fire does: with 30 minutes or less left it moves on to the next show from its start (the clock then runs ahead, `driftRef`),
 // else it plays stand-ins until the block ends (`fillStep`), and holds the ident card after two failures.
 const TROUBLE: Status = {
@@ -299,6 +300,13 @@ const TROUBLE: Status = {
   text: "TECHNICAL DIFFICULTIES",
   spoken: "Technical difficulties.",
 };
+
+// The rest of Fire's difficulties screen (`difficultiesSpec`): its two-line headline and the grey detail, in capitals. Stan's art, the
+// Ranchers and Space Mono faces and the sign-off and clock are not drawn here.
+const TROUBLE_LINES = {
+  headline: ["WELL, THAT'S", "NOT RIGHT"],
+  detail: "PLAYING SOMETHING ELSE SHORTLY",
+} as const;
 
 interface Banner {
   readonly channel: number;
@@ -2987,7 +2995,7 @@ export function LiveScreen(props: LiveScreenProps) {
           caption style. Above the picture, below everything the app draws; it takes no input. */}
       <KeplerCaptionsView
         style={styles.captions}
-        show
+        show={!guideOpen && channelsSlot == null}
         onCaptionViewCreated={(handle: string) =>
           controller.current?.attachCaptions(handle)
         }
@@ -3015,9 +3023,25 @@ export function LiveScreen(props: LiveScreenProps) {
       {status.kind === "card" && !guideOpen && (
         <View style={styles.center} pointerEvents="none">
           <View style={styles.card} role="alert">
-            <Text style={styles.cardText} aria-label={status.spoken}>
+            {status === TROUBLE && (
+              <Text style={styles.stationHeadline} aria-hidden>
+                {TROUBLE_LINES.headline.join("\n")}
+              </Text>
+            )}
+            <Text
+              style={[
+                styles.cardText,
+                status === TROUBLE && styles.stationStatus,
+              ]}
+              aria-label={status.spoken}
+            >
               {status.text}
             </Text>
+            {status === TROUBLE && (
+              <Text style={styles.stationDetail} aria-hidden>
+                {TROUBLE_LINES.detail}
+              </Text>
+            )}
           </View>
         </View>
       )}
@@ -3174,6 +3198,20 @@ const styles = StyleSheet.create({
     maxWidth: 900,
   },
   cardText: { color: LIVE.textPrimary, fontSize: 32, textAlign: "center" },
+  // Fire's station screen colours (`StanPalette.Dark`): cream headline, orange status, grey detail.
+  stationHeadline: {
+    color: STAN_COLORS.dark.cream,
+    fontSize: 64,
+    textAlign: "center",
+    marginBottom: 16,
+  },
+  stationStatus: { color: STAN_COLORS.dark.accent, fontWeight: "bold" },
+  stationDetail: {
+    color: STAN_DETAIL_GREY,
+    fontSize: 28,
+    textAlign: "center",
+    marginTop: 12,
+  },
   banner: {
     position: "absolute",
     flexDirection: "row",

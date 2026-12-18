@@ -22,3 +22,6 @@ export const STAN_VOICE = {
   /** The bubble's size, in the screens' own pixels (Fire's 22 sp). */
   bubbleFontSize: 30,
 };
+
+/** The grey of a station screen's detail line on the Dark ground (Fire `BrandColors.Grey`, `StanPalette.Dark.grey`). */
+export const STAN_DETAIL_GREY = "#CFCBC2";

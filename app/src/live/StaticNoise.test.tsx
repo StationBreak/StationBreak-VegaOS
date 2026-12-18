@@ -1,13 +1,17 @@
 import React from "react";
 import { Image } from "react-native";
 import { act, create } from "react-test-renderer";
-import { STATIC_SWAPS_PER_SECOND, StaticNoise } from "./StaticNoise";
+import {
+  STATIC_OPACITY,
+  STATIC_SWAPS_PER_SECOND,
+  StaticNoise,
+} from "./StaticNoise";
 import { TILE_COUNT, tileUris } from "./staticNoiseTiles";
 import { flatStyle } from "../layout/testing";
 
-// The static never flashes faster than the Fire's (14 tile swaps a second), swaps without ever loading an image, and stops when it goes.
+// The static never flashes faster than the Fire's (one frame every 80 ms), swaps without ever loading an image, and stops when it goes.
 
-const FIRE_SWAPS_PER_SECOND = 14;
+const FIRE_SWAPS_PER_SECOND = 1000 / 80;
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -19,11 +23,11 @@ const mount = (onError = jest.fn()) => {
   });
   return { tree, onError };
 };
-/** The tiles in view: those at full opacity. */
+/** The tiles in view: those at Fire's noise opacity. */
 const visible = (tree: ReturnType<typeof create>) =>
   tree.root
     .findAllByType(Image)
-    .filter((i) => flatStyle(i.props.style).opacity === 1)
+    .filter((i) => flatStyle(i.props.style).opacity === STATIC_OPACITY)
     .map((i) => (i.props.source as { uri: string }).uri);
 
 describe("the static", () => {
@@ -42,7 +46,7 @@ describe("the static", () => {
     expect(STATIC_SWAPS_PER_SECOND).toBeLessThanOrEqual(FIRE_SWAPS_PER_SECOND);
     const { tree } = mount();
     const seen = [visible(tree)[0]];
-    for (let i = 0; i < STATIC_SWAPS_PER_SECOND; i++) {
+    for (let i = 0; i < Math.round(STATIC_SWAPS_PER_SECOND); i++) {
       act(() => {
         jest.advanceTimersByTime(Math.round(1000 / STATIC_SWAPS_PER_SECOND));
       });
@@ -53,7 +57,7 @@ describe("the static", () => {
     const uris = tileUris();
     expect(seen).toEqual(
       Array.from(
-        { length: STATIC_SWAPS_PER_SECOND + 1 },
+        { length: Math.round(STATIC_SWAPS_PER_SECOND) + 1 },
         (_, i) => uris[i % TILE_COUNT],
       ),
     );
@@ -71,7 +75,17 @@ describe("the static", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it("is stretched images over a black ground that takes no key, with a label for a screen reader", () => {
+  it("draws dim noise over Fire's ink ground: Fire's 0.28 opacity, and no tile has a ground of its own", () => {
+    const { tree } = mount();
+    expect(STATIC_OPACITY).toBe(0.28);
+    expect(JSON.stringify(tree.toJSON())).toContain("#1C1B19");
+    for (const image of tree.root.findAllByType(Image)) {
+      expect(flatStyle(image.props.style).backgroundColor).toBeUndefined();
+    }
+    act(() => tree.unmount());
+  });
+
+  it("is stretched images over a ground that takes no key, with a label for a screen reader", () => {
     const { tree } = mount();
     for (const image of tree.root.findAllByType(Image)) {
       expect(image.props.resizeMode).toBe("stretch");
