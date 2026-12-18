@@ -1,3 +1,4 @@
+import { cellBox, COMPACT_BELOW } from "./guideCells";
 import React, {
   useCallback,
   useEffect,
@@ -94,11 +95,6 @@ import { LOCKED_NOTE } from "../live/settingsSheet";
 // now-line and the status text. Sizes are written for a 1920-wide screen and scaled by the real width.
 
 export const VISIBLE_ROWS = 5;
-/**
- * The width, in design pixels, below which a cell shows no label: the reference's `CompactBelow` (48 dp, which is
- * 96 px on a 1920-pixel-wide screen). A break narrower than it is not a focus stop either (`narrowBreakBelowMs`).
- */
-const COMPACT_BELOW = 96;
 
 // Fire v1.0.0 `first_visit_title` and `first_visit_body`.
 const FIRST_VISIT_TITLE = "Here are your channels";
@@ -292,11 +288,14 @@ function CellView(props: {
   const styles = useThemedStyles(stylesFor);
   const { cell, focused, viewportStartMs, spanMs, layout, wording } = props;
   const { s, gridWidth, rowHeight } = layout;
-  const from = Math.max(cell.startMs, viewportStartMs);
-  const to = Math.min(cell.endMs, viewportStartMs + spanMs);
-  const left = ((from - viewportStartMs) / spanMs) * gridWidth;
-  const width = ((to - from) / spanMs) * gridWidth - s(6);
-  const compact = width < s(COMPACT_BELOW);
+  const { left, width, compact } = cellBox(
+    cell.startMs,
+    cell.endMs,
+    viewportStartMs,
+    spanMs,
+    gridWidth,
+    s,
+  );
   const label = compact
     ? ""
     : cell.kind === "slate"
@@ -316,7 +315,7 @@ function CellView(props: {
         styles.cell,
         {
           left,
-          width: Math.max(width, s(8)),
+          width,
           height: rowHeight - s(8),
           borderRadius: s(8),
           borderWidth: focused ? s(6) : s(1),
