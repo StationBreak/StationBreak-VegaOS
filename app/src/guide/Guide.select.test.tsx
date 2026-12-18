@@ -369,6 +369,7 @@ describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide
           style: StyleSheet.flatten(n.props.style) ?? {},
         }));
     const entry = (name: string) => texts().find((t) => t.text === name);
+    key("down");
     expect(entry("Channels")?.style).toMatchObject({
       backgroundColor: c.focusFill,
       color: c.focusText,
@@ -401,5 +402,33 @@ describe("the menu row's items", () => {
     const rowOff = lines(off.tree).join("|");
     expect(rowOff).toContain("Sign out");
     expect(rowOff).not.toContain("Settings");
+  });
+});
+
+describe("the About entry and its sheet (Fire: About <channel>, first in the menu)", () => {
+  it("is the first entry, named for the focused channel, and Select opens a sheet that Back closes", () => {
+    let backPress: () => boolean = () => false;
+    jest
+      .spyOn(ReactNative.BackHandler, "addEventListener")
+      .mockImplementation((_event, handler) => {
+        backPress = handler as () => boolean;
+        return { remove: jest.fn() } as unknown as ReturnType<
+          typeof ReactNative.BackHandler.addEventListener
+        >;
+      });
+    const onMenu = jest.fn();
+    const { tree } = mount({ onMenu });
+    key("menu");
+    const row = lines(tree).join("|");
+    expect(row).toMatch(/About \S/);
+    expect(row.indexOf("About")).toBeLessThan(row.indexOf("Channels"));
+    key("select");
+    expect(lines(tree).join("|")).toContain("Return to the guide");
+    expect(onMenu).not.toHaveBeenCalled();
+    act(() => {
+      backPress();
+    });
+    expect(lines(tree).join("|")).not.toContain("Return to the guide");
+    expect(lines(tree).join("|")).toContain("Channels");
   });
 });

@@ -20,7 +20,7 @@ export type GuideKey =
   "up" | "down" | "left" | "right" | "select" | "back" | "menu";
 
 /** An item of the menu above the grid. */
-export type MenuItem = "channels" | "settings" | "signOut" | "exit";
+export type MenuItem = "about" | "channels" | "settings" | "signOut" | "exit";
 
 /**
  * Whether the menu is the Fire's Channels / Settings / Exit (Settings opens the sheet whose Account row holds Sign out: `GuideMenuEntry` and
@@ -29,10 +29,15 @@ export type MenuItem = "channels" | "settings" | "signOut" | "exit";
 export const GUIDE_SETTINGS_MENU = true;
 
 /** The menu's items, left to right, for the switch's value. */
-export function menuItemsOf(settingsMenu: boolean): readonly MenuItem[] {
-  return settingsMenu
+export function menuItemsOf(
+  settingsMenu: boolean,
+  withAbout: boolean = false,
+): readonly MenuItem[] {
+  const items: readonly MenuItem[] = settingsMenu
     ? ["channels", "settings", "exit"]
     : ["channels", "signOut", "exit"];
+  // The focused channel's own properties come first, with a grid only (Fire `GuideMenuEntry.About`).
+  return withAbout ? ["about", ...items] : items;
 }
 
 /** The menu's items, left to right. */

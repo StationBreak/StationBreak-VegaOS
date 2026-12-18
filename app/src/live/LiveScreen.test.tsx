@@ -997,7 +997,11 @@ describe("LiveScreen", () => {
         });
         await act(async () => pending[0].answer(TARGET));
         openGuideNow();
-        expect(mockGuideProps?.lockedMenu).toEqual(["channels", "signOut"]);
+        expect(mockGuideProps?.lockedMenu).toEqual([
+          "about",
+          "channels",
+          "signOut",
+        ]);
         act(() => {
           mockGuideProps?.onMenu("channels");
         });
@@ -1052,7 +1056,11 @@ describe("LiveScreen", () => {
         });
         expect(pending).toHaveLength(0);
         openGuideNow();
-        expect(mockGuideProps?.lockedMenu).toEqual(["channels", "signOut"]);
+        expect(mockGuideProps?.lockedMenu).toEqual([
+          "about",
+          "channels",
+          "signOut",
+        ]);
         act(() => {
           mockGuideProps?.onMenu("channels");
         });
