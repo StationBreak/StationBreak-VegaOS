@@ -1078,7 +1078,13 @@ export function LiveScreen(props: LiveScreenProps) {
   const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
   const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
   const showBanner = useCallback(
-    (air: OnAir, untilPicture = false, tuning = false, dead = false) => {
+    (
+      air: OnAir,
+      untilPicture = false,
+      tuning = false,
+      dead = false,
+      joinedAt: number | null = null,
+    ) => {
       // A channel the lock refuses never shows its name or title.
       if (!airAllowed(air)) return;
       const { describe } = latest.current;
@@ -1134,10 +1140,14 @@ export function LiveScreen(props: LiveScreenProps) {
       // became the series name (it is what the Fire's banner line shows).
       const episode = seriesTitle && info !== null ? episodeLine(info) : null;
       // How far in the viewer joined, on a tune and on a stand-in's banner (Fire `joined`, Sitting.kt:466, DeadItems.kt:67); not a cut at the start.
+      // A switch's retune joins at the media position it was made at (Fire `retuneAt`: `mediaMs`), whatever the clock says.
       const joinedMs =
-        (tuning || deadBlock !== null) && shown?.kind === "program"
-          ? Math.max(0, vnow() - shown.blockStartMs)
-          : null;
+        shown?.kind !== "program"
+          ? null
+          : (joinedAt ??
+            (tuning || deadBlock !== null
+              ? Math.max(0, vnow() - shown.blockStartMs)
+              : null));
       const meta =
         timeLine && shown?.kind === "program"
           ? bannerMeta(
@@ -1602,7 +1612,7 @@ export function LiveScreen(props: LiveScreenProps) {
       applyTransport([{ kind: "seek", toMs: at }]);
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
       if (air !== null) {
-        showBanner(air, true);
+        showBanner(air, true, false, false, at);
         setBanner((b) => (b === null ? b : { ...b, label }));
       }
       const kept = new Promise<boolean>((resolve) => {
