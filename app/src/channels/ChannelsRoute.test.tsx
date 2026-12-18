@@ -202,4 +202,17 @@ describe("ChannelsRoute opening read", () => {
     });
     expect(write).toHaveBeenCalledTimes(1);
   });
+
+  it("paints no ground of its own, loading or loaded: the live picture shows through its hole (#473)", async () => {
+    open({
+      read: () => Promise.resolve(ON),
+      write: () => Promise.resolve(true),
+      forget: () => Promise.resolve(true),
+    });
+    expect(JSON.stringify(tree?.toJSON())).not.toContain("backgroundColor");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(JSON.stringify(tree?.toJSON())).not.toContain("backgroundColor");
+  });
 });
