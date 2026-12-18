@@ -7889,6 +7889,13 @@ describe("LiveScreen", () => {
         expect(chosen.revert).not.toHaveBeenCalled();
       });
 
+      it("the Switching banner says how far in the switch was made, as well as the minutes left (Fire retuneAt: joined at the place)", async () => {
+        await open();
+        choose(0, 1);
+        expect(labelNow()).toBe("SWITCHING AUDIO");
+        expect(shown()).toMatch(/\d+ min in · \d+ min left/);
+      });
+
       it("a subtitle choice says Switching subtitles, and a version choice Switching version", async () => {
         const first = await open();
         choose(1, 1);
