@@ -1175,13 +1175,11 @@ export class ServerPlaybackSource implements PlaybackSource {
     let write: Promise<boolean> | null = null;
     try {
       if (choice.kind === "audio") {
-        // A track with no language leaves nothing to carry: the one the viewer has kept stays.
-        if (carries && choice.language !== null) {
-          write = store.saveAudioLanguage(account, choice.language);
-        }
+        // Fire `planAudio`: a track with no language forgets the carried one (null), unless it never carries (commentary and the like).
+        if (carries) write = store.saveAudioLanguage(account, choice.language);
       } else if (choice.kind === "subtitle") {
-        // Only a track with a language that is text carries: a picture track is burned in, which turns nothing it needs.
-        if (carries && choice.text && choice.language !== null) {
+        // Fire `planSubtitles`: any track with a language that carries, a picture one too; one with no language leaves the stored choice.
+        if (carries && choice.language !== null) {
           write = store.saveSubtitles(
             account,
             subtitlesOn(choice.language, choice.hearingImpaired),

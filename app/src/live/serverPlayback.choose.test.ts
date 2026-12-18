@@ -316,7 +316,7 @@ describe("choosing a subtitle", () => {
     expect((await store.preferences(ACCOUNT)).subtitles).toBeNull();
   });
 
-  it("a track that is not a separate text file is burned in by the transcode, and is not kept as a preference", async () => {
+  it("a track that is not a separate text file is burned in by the transcode, and its language is kept as a preference (Fire keeps a picture track)", async () => {
     const store = new InMemoryTrackChoiceStore();
     const { source } = await started([version("src00001")], store);
     await choose(source, rowChoice(source, "subtitles", "German · Picture"));
@@ -325,7 +325,9 @@ describe("choosing a subtitle", () => {
     expect(picture.subtitle).toBeUndefined();
     expect(query(picture.playlistUrl).get("SubtitleStreamIndex")).toBe("7");
     expect(query(picture.playlistUrl).get("SubtitleMethod")).toBe("Encode");
-    expect((await store.preferences(ACCOUNT)).subtitles).toBeNull();
+    expect((await store.preferences(ACCOUNT)).subtitles).toEqual(
+      subtitlesOn("de"),
+    );
     await choose(source, rowChoice(source, "subtitles", "French · Text"));
     const embedded = await source.describe(ITEM, 0);
     if (embedded.kind !== "hlsMse") throw new Error("setup");
@@ -603,7 +605,7 @@ describe("a version choice reverted before it plays", () => {
 });
 
 describe("an audio track with no language", () => {
-  it("plays for this programme and leaves the carried language as it was", async () => {
+  it("plays for this programme and forgets the carried language (Fire keeps null)", async () => {
     const store = new InMemoryTrackChoiceStore();
     await store.saveAudioLanguage(ACCOUNT, "es");
     const unlabelled = mediaSource(
@@ -638,7 +640,7 @@ describe("an audio track with no language", () => {
       r.label.startsWith("Unknown"),
     )!.choice;
     expect(await choose(source, choice)).toBe("applied");
-    expect((await store.preferences(ACCOUNT)).audioLanguage).toBe("es");
+    expect((await store.preferences(ACCOUNT)).audioLanguage).toBeNull();
     const again = await source.describe(ITEM, 0);
     if (again.kind !== "hlsMse") throw new Error("setup");
     expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("2");
@@ -657,7 +659,7 @@ describe("what is kept comes from the stream, not from the caller", () => {
       language: "fr",
     });
     expect((await store.preferences(ACCOUNT)).audioLanguage).toBe("es");
-    // Index 7 is a picture subtitle; the caller says it is text, Spanish, SDH: nothing is kept.
+    // Index 7 is a German picture subtitle; the caller says it is text, Spanish, SDH: it is kept as the stream is.
     await choose(source, {
       kind: "subtitle",
       sourceId: mediaSourceId("src00001"),
@@ -666,7 +668,9 @@ describe("what is kept comes from the stream, not from the caller", () => {
       hearingImpaired: true,
       text: true,
     });
-    expect((await store.preferences(ACCOUNT)).subtitles).toBeNull();
+    expect((await store.preferences(ACCOUNT)).subtitles).toEqual(
+      subtitlesOn("de"),
+    );
     // Index 5 is Spanish text; the caller says picture and French: kept as Spanish.
     await choose(source, {
       kind: "subtitle",
