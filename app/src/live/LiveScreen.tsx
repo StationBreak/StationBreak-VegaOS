@@ -55,6 +55,8 @@ import {
   openPicker,
   pickedRow,
   rowViewOf,
+  switchOf,
+  type ChipKey,
   type RowKey,
   type RowState,
 } from "./actionsRow";
@@ -151,6 +153,7 @@ import { LiveTransport, type TransportAction } from "./transport/liveTransport";
 import { AudioFocusPolicy } from "./audioFocus";
 import { BackgroundGate } from "./backgroundGate";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
+import type { Chosen } from "./playbackSource";
 import { watchBackground } from "./watchBackground";
 import { ChannelFloors } from "@stationbreak/core/src/engine/lineup/channelFloors";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
@@ -545,6 +548,21 @@ export function LiveScreen(props: LiveScreenProps) {
   // The banner goes `BANNER_MS` from now (the Fire's `bannerLinger`, which runs from the picture of a tune).
   // The Select banner's buttons stay `ACTIONS_MS` after the last key (Fire's `actionsLinger`).
   const rowFocus = useRef<RowKey | null>(null);
+  // A switch of audio, subtitles or version whose new stream is being described or has not played yet (Fire `Switching.kt`): the tune it
+  // is, the place it re-tunes at, the chip it came from, its choice (kept when it plays, undone when it does not) and what `kept` waits
+  // for. `phase` "back" is the previous choice tuned again after the new one did not play. At most one at a time.
+  const switching = useRef<{
+    token: number;
+    readonly atMs: number;
+    readonly chip: ChipKey;
+    phase: "new" | "back";
+    readonly chosen: Chosen;
+    readonly settle: (kept: boolean) => void;
+  } | null>(null);
+  // Called where a tune fails: true when it was a switch's new choice and the previous one is tuned again instead; set below.
+  const retreatRef = useRef<(token: number) => boolean>(() => false);
+  // Called when the picture of tune `token` plays: ends a switch that was waiting for it; set below.
+  const landedRef = useRef<(token: number) => void>(() => undefined);
   const clearBanner = useCallback(() => {
     rowFocus.current = null;
     setBanner(null);
@@ -606,6 +624,8 @@ export function LiveScreen(props: LiveScreenProps) {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      // A switch still waiting for its picture keeps nothing: the screen is gone.
+      switching.current?.settle(false);
     };
   }, []);
 
@@ -666,6 +686,8 @@ export function LiveScreen(props: LiveScreenProps) {
         // timeout, a 401 or a 403 (the session's), so those go on to the retry below like any other failure.
         if (fallbackRef.current({ kind: "error", failure: kind, httpStatus }))
           return;
+        // A switch's new choice that did not play: the previous one is tuned again, not the block retried (Fire `retuneTo`).
+        if (retreatRef.current(tuneToken.current)) return;
         // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
         // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
         if (kind !== "timeout" && retryRef.current()) return;
@@ -752,6 +774,7 @@ export function LiveScreen(props: LiveScreenProps) {
                 : b,
             );
             if (bannerWaiting.current) armBanner();
+            landedRef.current(token);
             // A programme that started on its own shows its banner now, unless the viewer is choosing another channel (that banner is
             // the flip's).
             const atPlay = bannerAtPlay.current;
@@ -1167,6 +1190,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
       // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
       const failed = () => {
+        // A switch's new choice that did not play is undone and the previous one tuned again (Fire `Switched.FellBack`).
+        if (retreatRef.current(token)) return;
         airing.current = null;
         transport.current = null;
         pendingSeek.current = null;
@@ -1203,6 +1228,7 @@ export function LiveScreen(props: LiveScreenProps) {
             return;
           }
           if (target.kind === "none") {
+            if (retreatRef.current(token)) return;
             // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
             // tell a "not available" card from a dead tune's slate by.
             trace("play:none", target.reason.toLowerCase());
@@ -1554,13 +1580,39 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       const chosen = tracks.choose(choice);
       if (chosen.verdict !== "applied") {
-        return { result: chosen.verdict, retuned: false, kept: chosen.kept };
+        return {
+          result: chosen.verdict,
+          retuned: false,
+          kept: Promise.resolve(true),
+        };
       }
       const at = t.mediaAt(vnow(), controller.current?.positionMs() ?? null);
+      // A switch still waiting for its picture is over: its choice stays as made, and nothing of it is kept.
+      switching.current?.settle(false);
+      const { chip, label } = switchOf(choice.kind);
+      const air = onAirNow.current;
       applyTransport([{ kind: "seek", toMs: at }]);
-      return { result: "applied", retuned: true, kept: chosen.kept };
+      // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
+      if (air !== null) {
+        showBanner(air, true);
+        setBanner((b) => (b === null ? b : { ...b, label }));
+      }
+      const kept = new Promise<boolean>((resolve) => {
+        switching.current = {
+          token: tuneToken.current,
+          atMs: at,
+          chip,
+          phase: "new",
+          chosen,
+          settle: (saved) => {
+            if (switching.current?.chosen === chosen) switching.current = null;
+            resolve(saved);
+          },
+        };
+      });
+      return { result: "applied", retuned: true, kept };
     },
-    [applyTransport, vnow],
+    [applyTransport, vnow, showBanner],
   );
 
   // What the picker UI calls (#88).
@@ -1813,6 +1865,62 @@ export function LiveScreen(props: LiveScreenProps) {
     controller.current?.dropEngine();
     startAt(was.air, was.offsetMs, was.token, decision);
     return true;
+  };
+
+  // A switch's new choice did not play (the describe failed or found nothing, the player failed or timed out, even after the tune's one
+  // fallback): the choice is undone and the previous one is tuned again at the same place (Fire `Switching.kt` `retuneTo`). If that does not
+  // play either the play is lost, as any failed tune is: nothing is left waiting, and the screen's own failure path runs.
+  retreatRef.current = (token) => {
+    const sw = switching.current;
+    if (sw === null || sw.token !== token) return false;
+    if (sw.phase === "back") {
+      sw.settle(false);
+      return false;
+    }
+    if (onAirNow.current === null) {
+      sw.settle(false);
+      return false;
+    }
+    sw.chosen.revert();
+    sw.phase = "back";
+    controller.current?.stop();
+    applyTransport([{ kind: "seek", toMs: sw.atMs }]);
+    sw.token = tuneToken.current;
+    return true;
+  };
+
+  // The picture of a switch's tune plays (Fire `Switching.kt`): a new choice that took is kept on the device; the Select banner reopens
+  // on the chip used (Fire `showWatching`), reading "Couldn't switch" when the previous choice is what plays. A switch whose tune was
+  // overtaken (another tune, a flip) is over and keeps nothing.
+  landedRef.current = (token) => {
+    const sw = switching.current;
+    if (sw === null) return;
+    if (sw.token !== token) {
+      sw.settle(false);
+      return;
+    }
+    const failed = sw.phase === "back";
+    if (failed) sw.settle(false);
+    else void sw.chosen.keep().then(sw.settle);
+    switching.current = null;
+    const pickers = lookAtTracks();
+    const hasLast =
+      recallTarget(history.current, refreshDays(Date.now())) !== null;
+    const row: RowState = {
+      hasLast,
+      focus: null,
+      pickers,
+      picker: null,
+      failed: failed ? sw.chip : null,
+    };
+    const focus = itemsOf(transport.current?.behind === true, hasLast, pickers);
+    const first = focus.includes(sw.chip) ? sw.chip : (focus[0] ?? null);
+    if (first === null && pickers === null) return;
+    rowFocus.current = first;
+    setBanner((b) =>
+      b === null ? b : { ...b, row: { ...row, focus: first } },
+    );
+    armBanner(ACTIONS_MS);
   };
 
   // The block's one retry (see `retried`): the same block again from the clock, under the snow.
@@ -2376,10 +2484,8 @@ export function LiveScreen(props: LiveScreenProps) {
         armBanner(ACTIONS_MS);
       } else if (chosen.result === "unchanged") {
         closePicker();
-      } else {
-        // The stream is described again: the screen is tuning, and the banner has nothing more to say yet.
-        clearBanner();
       }
+      // `applied`: the stream is described again, and `chooseTrack` has put the switch's own banner up in place of the picker.
     }
   }
 

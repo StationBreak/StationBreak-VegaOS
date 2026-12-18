@@ -1,6 +1,9 @@
 import { trackPickers } from "@stationbreak/core";
 import {
   actionsOf,
+  chipShown,
+  chipSpoken,
+  switchOf,
   chipsShown,
   focusedOf,
   itemsOf,
@@ -221,5 +224,46 @@ describe("the picker (Fire TrackPicker.kt)", () => {
       kind: "audio",
       index: 2,
     });
+  });
+});
+
+describe("a switch that did not take (Fire Switching.kt, BannerActions.kt `Chip`)", () => {
+  const rich = trackPickers(playing());
+
+  it("names the chip and the label of each kind of choice", () => {
+    expect(switchOf("audio")).toEqual({
+      chip: "audio",
+      label: "switchingAudio",
+    });
+    for (const kind of [
+      "subtitle",
+      "subtitleOff",
+      "subtitleServerDefault",
+    ] as const) {
+      expect(switchOf(kind)).toEqual({
+        chip: "subtitles",
+        label: "switchingSubtitles",
+      });
+    }
+    expect(switchOf("version")).toEqual({
+      chip: "version",
+      label: "switchingVersion",
+    });
+  });
+
+  it("the failed chip says Couldn't switch, and a screen reader still hears what plays", () => {
+    const row = rowViewOf(false, {
+      hasLast: false,
+      focus: "audio",
+      pickers: rich,
+      picker: null,
+      failed: "audio",
+    });
+    const [audio, subtitles] = row?.chips ?? [];
+    expect(chipShown(audio)).toBe("Couldn't switch");
+    expect(chipSpoken(audio)).toBe("Audio, couldn't switch, still English 5.1");
+    expect(audio.failed).toBe(true);
+    expect(chipShown(subtitles)).toBe("Off");
+    expect(chipSpoken(subtitles)).toBe("Subtitles: Off");
   });
 });

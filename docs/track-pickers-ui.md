@@ -16,9 +16,9 @@ live screen. The chips, the overlay, the keys and the look are the UI's. This no
       chosen on right now: a stream is being described or none plays; not a stale row, so do not rebuild or close the
       picker for it), `ignored` (the screen could not act: in the background, signing out, the guide open).
     - `retuned`: true only for `applied`: the stream was described again at the current position.
-    - `kept`: a promise that settles within a few seconds, true when the device kept the choice for the next programme and
-      false when it could not (the choice still plays for this programme). The choice does not wait for it: show "could not
-      be saved" from it if you want to say so. It never rejects.
+    - `kept`: a promise that settles once the new choice has played and the device has been asked, true when the device kept
+      the choice for the next programme and false when it could not, or the choice did not play (it still plays for this
+      programme if it did). The choice does not wait for it. It never rejects.
 
 ## What it does not do (the UI's job, or open)
 
@@ -28,10 +28,13 @@ live screen. The chips, the overlay, the keys and the look are the UI's. This no
   that reads it during render sees null on the first render.
 - **No overlay-open flag.** The screen does not know a picker is open: the keys, the banner linger and the flip keys are
   the UI's to suspend while one is (the reference's B2.4: Up and Down move in the picker and never flip channels).
-- **Switching label and "Couldn't switch".** `applied` says the stream is being described again, not that the new one
-  plays. A re-describe that fails shows the screen's usual failure card (`startAt`'s reject branch), not a fallback to the
-  previous choice; the reference's "Couldn't switch, still English 5.1" chip state is the UI's to build on `kept` and the
-  next `playing()`.
+- **Switching label and "Couldn't switch" (built).** A choice that applies puts the tune banner up with "Switching audio",
+  "Switching subtitles" or "Switching version" over the snow. When the picture plays the label becomes "Now" and the Select banner
+  reopens on the chip used. If the new choice does not play (the describe fails or finds nothing, or the player fails or times
+  out, after the tune's one fallback), the choice is undone (`Chosen.revert`) and the previous one is tuned again at the same place;
+  its chip reads "Couldn't switch" and still names what plays. If that does not play either, the play is lost as any failed tune is.
+- **A choice is kept only after it plays** (Fire `remember`): `Chosen.keep()` runs when the picture of the new choice plays, so
+  `ChooseOutcome.kept` settles then (false for a switch that did not play, was overtaken, or ended with the screen).
 
 ## The re-describe is a seek (checked)
 

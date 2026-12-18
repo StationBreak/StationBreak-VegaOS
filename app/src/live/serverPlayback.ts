@@ -1,4 +1,5 @@
 import {
+  flagsOf,
   itemId,
   ok,
   type PlaybackInfo,
@@ -1112,10 +1113,14 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   private chooseNow(choice: TrackPickerChoice): Chosen {
-    const kept = Promise.resolve(true);
+    const idle: Chosen = {
+      verdict: "busy",
+      keep: () => Promise.resolve(true),
+      revert: () => undefined,
+    };
     const now = this.programmeNow();
     // Nothing is chosen on while a stream is being described or none plays: not a stale row.
-    if (now === null) return { verdict: "busy", kept };
+    if (now === null) return idle;
     // Judged against what the programme is turning into: an earlier choice not yet played counts, so a revert is not lost.
     const own =
       this.chosen !== null &&
@@ -1125,11 +1130,11 @@ export class ServerPlaybackSource implements PlaybackSource {
         : null;
     const effective = effectiveOf(now, own);
     const verdict = judge(choice, effective);
-    if (verdict !== "go") return { verdict, kept };
+    if (verdict !== "go") return { ...idle, verdict };
     // What is kept is what the stream is, never what the caller says it is.
     const exact = exactChoice(choice, effective.source);
-    // From here on the next describe of this item plays it, whatever the device manages to keep, and the caller does not
-    // wait for the device: `kept` settles when it has.
+    // From here on the next describe of this item plays it, and what the device keeps waits for the caller (`keep`): a choice that
+    // does not play is not kept (Fire `Switching.kt`: `remember` runs only after the switch took).
     const base =
       own !== null && own.sourceId.value === effective.source.id.value
         ? own
@@ -1138,16 +1143,29 @@ export class ServerPlaybackSource implements PlaybackSource {
             session: now.session,
             sourceId: effective.source.id,
           };
-    this.chosen = choiceOf(exact, base);
+    const before = this.chosen;
+    const applied = choiceOf(exact, base);
+    this.chosen = applied;
+    // Fire `neverCarries`: a commentary, forced or described track leaves nothing for the next programme.
+    const stream =
+      exact.kind === "audio" || exact.kind === "subtitle"
+        ? effective.source.streams.find((s) => s.index === exact.index)
+        : undefined;
+    const carries = stream === undefined || !flagsOf(stream).neverCarries;
+    let kept: Promise<boolean> | null = null;
     return {
       verdict: "applied",
-      kept: this.keep(exact, now.session, now.item),
+      keep: () => (kept ??= this.keep(exact, carries, now.session, now.item)),
+      revert: () => {
+        if (this.chosen === applied) this.chosen = before;
+      },
     };
   }
 
   /** Keeps what the choice carries to the next programme on the device; true when it did (or there was nothing to keep). */
   private async keep(
     choice: TrackPickerChoice,
+    carries: boolean,
     session: Session,
     item: ItemId,
   ): Promise<boolean> {
@@ -1158,12 +1176,12 @@ export class ServerPlaybackSource implements PlaybackSource {
     try {
       if (choice.kind === "audio") {
         // A track with no language leaves nothing to carry: the one the viewer has kept stays.
-        if (choice.language !== null) {
+        if (carries && choice.language !== null) {
           write = store.saveAudioLanguage(account, choice.language);
         }
       } else if (choice.kind === "subtitle") {
         // Only a track with a language that is text carries: a picture track is burned in, which turns nothing it needs.
-        if (choice.text && choice.language !== null) {
+        if (carries && choice.text && choice.language !== null) {
           write = store.saveSubtitles(
             account,
             subtitlesOn(choice.language, choice.hearingImpaired),

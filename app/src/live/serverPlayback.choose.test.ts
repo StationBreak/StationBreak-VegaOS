@@ -168,7 +168,7 @@ async function choose(
   choice: TrackPickerChoice,
 ): Promise<string> {
   const chosen = source.tracks.choose(choice);
-  const kept = await chosen.kept;
+  const kept = await chosen.keep();
   return chosen.verdict === "applied" && !kept
     ? "appliedUnsaved"
     : chosen.verdict;
@@ -498,7 +498,9 @@ describe("busy is not stale", () => {
     const pending = source.describe(ITEM, 0);
     expect(source.tracks.choose(off).verdict).toBe("busy");
     await pending;
-    expect(source.tracks.choose(off).verdict).toBe("applied");
+    const chosen = source.tracks.choose(off);
+    expect(chosen.verdict).toBe("applied");
+    await chosen.keep();
     expect((await store.preferences(ACCOUNT)).subtitles).toEqual(SUBTITLES_OFF);
   });
 });
@@ -526,9 +528,12 @@ describe("a choice made while an earlier one is still being kept", () => {
     const second = source.tracks.choose(original);
     expect(first.verdict).toBe("applied");
     expect(second.verdict).toBe("applied");
+    // Both played: the device is asked for each.
+    const firstKept = first.keep();
+    const secondKept = second.keep();
     releases.forEach((release) => release());
-    expect(await first.kept).toBe(true);
-    expect(await second.kept).toBe(true);
+    expect(await firstKept).toBe(true);
+    expect(await secondKept).toBe(true);
     const again = await source.describe(ITEM, 0);
     if (again.kind !== "hlsMse") throw new Error("setup");
     expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("1");
@@ -540,7 +545,7 @@ describe("a choice made while an earlier one is still being kept", () => {
     const first = source.tracks.choose(spanish);
     expect(source.tracks.choose(spanish).verdict).toBe("unchanged");
     expect(first.verdict).toBe("applied");
-    await first.kept;
+    await first.keep();
   });
 });
 
@@ -699,7 +704,7 @@ describe("the choice does not wait for the device", () => {
       if (again.kind !== "hlsMse") throw new Error("setup");
       expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("3");
       let settled: boolean | null = null;
-      void chosen.kept.then((saved) => {
+      void chosen.keep().then((saved) => {
         settled = saved;
       });
       await jest.advanceTimersByTimeAsync(CHOICE_SAVE_LIMIT_MS - 1);
@@ -726,9 +731,9 @@ describe("the choice does not wait for the device", () => {
     const audioChoice = source.tracks.choose(
       rowChoice(source, "audio", "Spanish · 2.0 · AAC"),
     );
-    expect(await audioChoice.kept).toBe(false);
+    expect(await audioChoice.keep()).toBe(false);
     const off = source.tracks.choose({ kind: "subtitleOff" });
-    expect(await off.kept).toBe(false);
+    expect(await off.keep()).toBe(false);
   });
 });
 
@@ -822,5 +827,123 @@ describe("saving", () => {
     const before = [...calls];
     await choose(source, rowChoice(source, "audio", "Spanish · 2.0 · AAC"));
     expect(calls).toEqual(before);
+  });
+});
+
+describe("a choice is kept only once it has played (Fire Switching.kt `remember`)", () => {
+  it("writes nothing until keep() is called, and keeps what the stream is, once however often it is called", async () => {
+    const store = new InMemoryTrackChoiceStore();
+    const save = jest.spyOn(store, "saveAudioLanguage");
+    const { source } = await started([version("src00001")], store);
+    const chosen = source.tracks.choose(
+      rowChoice(source, "audio", "Spanish · 2.0 · AAC"),
+    );
+    expect(chosen.verdict).toBe("applied");
+    // The next describe already plays it, but the device has not been asked.
+    expect(save).not.toHaveBeenCalled();
+    expect((await store.preferences(ACCOUNT)).audioLanguage).toBeNull();
+    expect(await chosen.keep()).toBe(true);
+    expect(await chosen.keep()).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((await store.preferences(ACCOUNT)).audioLanguage).toBe("es");
+  });
+
+  it("a choice that did not play is undone: the next describe plays what played before, and nothing is kept", async () => {
+    const store = new InMemoryTrackChoiceStore();
+    const { source } = await started([version("src00001")], store);
+    const chosen = source.tracks.choose(
+      rowChoice(source, "audio", "Spanish · 2.0 · AAC"),
+    );
+    chosen.revert();
+    const again = await source.describe(ITEM, 0);
+    if (again.kind !== "hlsMse") throw new Error("setup");
+    expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("1");
+    expect((await store.preferences(ACCOUNT)).audioLanguage).toBeNull();
+  });
+
+  it("an undone choice brings back the choice made before it, not the first", async () => {
+    const { source } = await started([version("src00001")]);
+    const first = source.tracks.choose(
+      rowChoice(source, "audio", "Spanish · 2.0 · AAC"),
+    );
+    expect(first.verdict).toBe("applied");
+    await first.keep();
+    const second = source.tracks.choose({ kind: "subtitleOff" });
+    second.revert();
+    const again = await source.describe(ITEM, 0);
+    if (again.kind !== "hlsMse") throw new Error("setup");
+    expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("3");
+  });
+
+  it("reverting an older choice once a newer one has replaced it changes nothing", async () => {
+    const { source } = await started([version("src00001")]);
+    const first = source.tracks.choose(
+      rowChoice(source, "audio", "Spanish · 2.0 · AAC"),
+    );
+    const second = source.tracks.choose({ kind: "subtitleOff" });
+    expect(second.verdict).toBe("applied");
+    first.revert();
+    const again = await source.describe(ITEM, 0);
+    if (again.kind !== "hlsMse") throw new Error("setup");
+    expect(query(again.playlistUrl).get("AudioStreamIndex")).toBe("3");
+  });
+
+  it("a verdict that is not applied has nothing to keep or to undo", async () => {
+    const store = new InMemoryTrackChoiceStore();
+    const { source } = await started([version("src00001")], store);
+    const busyStore = jest.spyOn(store, "saveSubtitles");
+    source.release();
+    const busy = source.tracks.choose({ kind: "subtitleOff" });
+    expect(busy.verdict).toBe("busy");
+    busy.revert();
+    expect(await busy.keep()).toBe(true);
+    expect(busyStore).not.toHaveBeenCalled();
+  });
+
+  it("a commentary track is never kept for the next programme, as Fire's neverCarries says", async () => {
+    const commentary = mediaStreamInfo(
+      9,
+      "AUDIO",
+      "aac",
+      "eng",
+      2,
+      null,
+      null,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "Director commentary",
+    );
+    const base = version("src00001");
+    const withCommentary = mediaSource(
+      mediaSourceId("src00001"),
+      null,
+      "mkv",
+      null,
+      false,
+      false,
+      true,
+      [...base.streams, commentary],
+      1,
+      4,
+    );
+    const store = new InMemoryTrackChoiceStore();
+    const save = jest.spyOn(store, "saveAudioLanguage");
+    const { source } = await started([withCommentary], store);
+    const playing = source.tracks.playing();
+    if (playing === null) throw new Error("nothing plays");
+    const row = trackPickers(playing).audio.rows.find((r) =>
+      r.label.includes("Commentary"),
+    );
+    if (row === undefined) throw new Error("no commentary row");
+    const chosen = source.tracks.choose(row.choice);
+    expect(chosen.verdict).toBe("applied");
+    expect(await chosen.keep()).toBe(true);
+    expect(save).not.toHaveBeenCalled();
   });
 });

@@ -55,8 +55,7 @@ export type PlaybackTarget =
   | { readonly kind: "none"; readonly reason: NoPlaybackReason };
 
 /**
- * What a choice from the pickers came to: `applied` (it plays from the next `describe`, and its language or version is
- * being kept on the device), `unchanged` (it is what already plays: nothing to do), `stale` (the row was built from an old
+ * What a choice from the pickers came to: `applied` (it plays from the next `describe`), `unchanged` (it is what already plays: nothing to do), `stale` (the row was built from an old
  * render: it names a version or a stream that is not what plays now, so the pickers should be rebuilt from `playing()`),
  * or `busy` (nothing is chosen on right now: a stream is being described, or there is none: not a stale row, so nothing
  * to rebuild, and the choice can be made again when something plays).
@@ -64,14 +63,22 @@ export type PlaybackTarget =
 export type ChooseVerdict = "applied" | "unchanged" | "stale" | "busy";
 
 /**
- * A choice's verdict, at once, and whether the device kept it. The choice applies (and the caller re-describes) without
- * waiting for the device to write it: `kept` settles later, true when the device kept it for the next programme (or there
- * was nothing to keep, or no store) and false when it could not (the choice still plays for this programme). It never
- * rejects and settles within a few seconds.
+ * A choice's verdict, at once, and what the caller does once it knows whether the choice played (Fire `Switching.kt`: a choice is
+ * kept for the next programmes only after the switch took, and a switch that did not play is undone).
  */
 export interface Chosen {
   readonly verdict: ChooseVerdict;
-  readonly kept: Promise<boolean>;
+  /**
+   * The choice played: keeps what it carries (its language or version) on the device for the next programme. True when the device kept
+   * it (or there was nothing to keep, or no store), false when it could not (the choice still holds for this programme). Never rejects,
+   * settles within a few seconds, and asks the device once however often it is called. For any verdict but `applied`: true, at once.
+   */
+  keep(): Promise<boolean>;
+  /**
+   * The choice did not play: the programme's choice goes back to what it was before this one, so the next `describe` of the item plays
+   * that, and nothing is kept. Does nothing for any verdict but `applied`, or once a later choice has replaced this one.
+   */
+  revert(): void;
 }
 
 /** What a source offers the pickers: what plays now, and choosing a row. Both or neither (a source has `tracks` or not). */
@@ -80,8 +87,8 @@ export interface TrackChoosing {
   playing(): PlayingTracks | null;
   /**
    * Chooses a row of a picker for the programme on air (#88): the exact track or version applies to the next `describe` of
-   * this item, and its language or version is kept on the device for the next programme. Never written to the server. The
-   * caller re-describes at the current position to make it play.
+   * this item. Never written to the server. The caller re-describes at the current position to make it play, then `keep`s it (its
+   * language or version stays on the device for the next programme) when it did, or `revert`s it when it did not.
    */
   choose(choice: TrackPickerChoice): Chosen;
 }

@@ -8,7 +8,13 @@ import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
-import { ACTION_WORDS, type ChipKey, type RowView } from "./actionsRow";
+import {
+  ACTION_WORDS,
+  chipShown,
+  chipSpoken,
+  type ChipKey,
+  type RowView,
+} from "./actionsRow";
 import {
   PICKER_WIDTH_DP,
   pickerLeft,
@@ -267,8 +273,8 @@ export function TuneBanner(props: {
                     focused={chip.focused}
                     s={s}
                     button={chip.focusable}
-                    description={`${chip.name}: ${chip.value}`}
-                    value={chip.value}
+                    description={chipSpoken(chip)}
+                    value={chipShown(chip)}
                   >
                     {chip.name}
                   </ActionButton>

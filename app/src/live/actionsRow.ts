@@ -7,10 +7,12 @@
 
 import type {
   ChipValue,
+  TrackPickerChoice,
   TrackPicker,
   TrackPickerRow,
   TrackPickers,
 } from "@stationbreak/core";
+import type { BannerLabel } from "./bannerLabel";
 
 export type ActionKey = "live" | "last";
 /** The chips, by the key `trackPickers` names its pickers with. */
@@ -116,6 +118,8 @@ export interface PickerOpen {
 
 /** The Select banner's row: the buttons, the chips' pickers as they were when it opened, the focus and the picker open over it, if any. */
 export interface RowState {
+  /** The chip whose last switch did not take (Fire `switchFailed`): it reads "Couldn't switch" while this row is up. */
+  readonly failed?: ChipKey | null;
   readonly hasLast: boolean;
   /** Null when nothing on the row can take it (the chips shown have nothing to choose from). */
   readonly focus: RowKey | null;
@@ -168,7 +172,10 @@ export function pickedRow(
 export interface ChipView {
   readonly key: ChipKey;
   readonly name: string;
+  /** What plays; after a switch that did not take, still the previous choice's. */
   readonly value: string;
+  /** The last switch from this chip did not take: it says "Couldn't switch" and still names `value` to a screen reader. */
+  readonly failed: boolean;
   /** A button with a picker over it; else the chip is text and takes no focus. */
   readonly focusable: boolean;
   readonly focused: boolean;
@@ -232,6 +239,7 @@ export function rowViewOf(
     key,
     name: CHIP_NAMES[key],
     value: chipText(pickers?.[key].chip.value ?? { kind: "unknown" }),
+    failed: row.failed === key,
     focusable: items.includes(key),
     focused: key === focus,
   }));
@@ -244,4 +252,31 @@ export function rowViewOf(
         ? null
         : pickerViewOf(pickers[row.picker.kind], row.picker),
   };
+}
+
+/** The banner label of a switch from `choice`'s chip (Fire `SwitchPlan.label`: audio, subtitles or version), and the chip it reopens on (`chipOf`). */
+export function switchOf(kind: TrackPickerChoice["kind"]): {
+  readonly chip: ChipKey;
+  readonly label: BannerLabel;
+} {
+  switch (kind) {
+    case "audio":
+      return { chip: "audio", label: "switchingAudio" };
+    case "version":
+      return { chip: "version", label: "switchingVersion" };
+    default:
+      return { chip: "subtitles", label: "switchingSubtitles" };
+  }
+}
+
+/** What a chip says: "Couldn't switch" after a switch that did not take (Fire `live_switch_failed`), else its value. */
+export function chipShown(chip: ChipView): string {
+  return chip.failed ? "Couldn't switch" : chip.value;
+}
+
+/** What a screen reader says of a chip (Fire `live_chip_description`, `live_chip_description_failed`). */
+export function chipSpoken(chip: ChipView): string {
+  return chip.failed
+    ? `${chip.name}, couldn't switch, still ${chip.value}`
+    : `${chip.name}: ${chip.value}`;
 }
