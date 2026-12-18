@@ -106,6 +106,7 @@ jest.mock("../debugTrace", () => ({
 }));
 // The props the video surface was last drawn with (the picture's place is asserted on its style).
 let mockVideoProps: { style: unknown } | undefined;
+let mockCaptionProps: { show?: boolean } | undefined;
 jest.mock(
   "@amazon-devices/react-native-w3cmedia",
   () => ({
@@ -114,7 +115,10 @@ jest.mock(
       mockVideoProps = props as { style: unknown };
       return null;
     },
-    KeplerCaptionsView: () => null,
+    KeplerCaptionsView: (props: unknown) => {
+      mockCaptionProps = props as { show?: boolean };
+      return null;
+    },
   }),
   { virtual: true },
 );
@@ -924,7 +928,10 @@ describe("LiveScreen", () => {
             unknown
           >;
         expect(flat()).toMatchObject({ left: 0, top: 0, right: 0, bottom: 0 });
+        expect(mockCaptionProps?.show).toBe(true);
         openGuideNow();
+        // Fire hides the captions in the corner (`captionsHidden = guideOpen`): they would sit along the screen's bottom, over the guide.
+        expect(mockCaptionProps?.show).toBe(false);
         const hole = pictureRect(
           Dimensions.get("window").width,
           safeInsets(
@@ -3871,15 +3878,16 @@ describe("LiveScreen", () => {
   describe("the slate for a dead tune (Fire's deadItem: TechnicalDifficulties)", () => {
     const shown = () => JSON.stringify(mounted?.toJSON());
 
-    it("shows Fire's status line, and none of the other lines, for a failure with no retry left", async () => {
+    it("shows Fire's whole station screen copy, headline, status and detail, for a failure with no retry left", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onError("timeout"));
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
-      // The headline and the detail belong to the move-on, which is not built: nothing promises something else shortly.
-      expect(shown()).not.toContain("SOMETHING ELSE");
-      expect(shown()).not.toContain("NOT RIGHT");
+      // The headline and the detail, as Fire's `difficultiesSpec` words them: the move-on they promise is built (`afterDeadItem`).
+      expect(shown()).toContain("WELL, THAT'S");
+      expect(shown()).toContain("NOT RIGHT");
+      expect(shown()).toContain("PLAYING SOMETHING ELSE SHORTLY");
       // The card's old invented words are gone.
       expect(shown()).not.toContain("can't be played");
       expect(shown()).not.toContain("Try another channel");

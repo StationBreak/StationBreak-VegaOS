@@ -48,10 +48,25 @@ describe("LiveTransport", () => {
     expect(kinds(t.toggle(now, 20 * MIN))).toEqual(["pause"]);
     const later = now + 5 * MIN;
     expect(t.behindMs(later, null)).toBe(5 * MIN);
-    expect(t.line(later, null)).toBe("Paused · 5 min behind");
+    expect(t.line(later, null)).toBe("Paused, 5 minutes behind");
     expect(kinds(t.toggle(later, 20 * MIN))).toEqual(["resume"]);
     expect(t.behindMs(later + MIN, null)).toBe(5 * MIN);
-    expect(t.line(later, null)).toBe("Behind live · 5 min behind");
+    expect(t.line(later, null)).toBe("5 minutes behind");
+  });
+
+  it("words the offset as Fire does: hours, minutes and seconds, each shown only when not zero, and nothing under a second", () => {
+    const t = new LiveTransport(block());
+    t.toggle(now, 20 * MIN);
+    const line = (ms: number) => t.line(now + ms, null);
+    expect(line(0)).toBe("Paused");
+    expect(line(999)).toBe("Paused");
+    expect(line(1000)).toBe("Paused, 1 second behind");
+    expect(line(1_499)).toBe("Paused, 1 second behind");
+    expect(line(20_000)).toBe("Paused, 20 seconds behind");
+    expect(line(70_000)).toBe("Paused, 1 minute 10 seconds behind");
+    expect(line(3_790_000)).toBe("Paused, 1 hour 3 minutes 10 seconds behind");
+    t.toggle(now + 20_000, 20 * MIN);
+    expect(t.line(now + 20_000, null)).toBe("20 seconds behind");
   });
 
   it("adds two back presses into one seek on release, and stops at the in-point", () => {

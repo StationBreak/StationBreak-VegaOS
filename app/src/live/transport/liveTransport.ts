@@ -23,6 +23,22 @@ export type TransportAction =
   | { readonly kind: "goLive" }
   | { readonly kind: "catchUp" };
 
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+/** An offset in whole seconds (rounded to the nearest) as "1 hour 2 minutes 10 seconds", a unit only when not zero; "" under a second (Fire `OffsetParts`, `SHOWN_AFTER_MS`). */
+export function offsetText(offsetMs: number): string {
+  if (offsetMs < 1000) return "";
+  const total = Math.round(offsetMs / 1000);
+  return [
+    [Math.floor(total / 3600), "hour"],
+    [Math.floor((total % 3600) / 60), "minute"],
+    [total % 60, "second"],
+  ]
+    .filter(([n]) => n !== 0)
+    .map(([n, unit]) => plural(n as number, unit as string))
+    .join(" ");
+}
+
 export class LiveTransport {
   private mode: "live" | "behind" = "live";
 
@@ -160,12 +176,12 @@ export class LiveTransport {
     return [];
   }
 
-  /** "Paused · N min behind" or "Behind live · N min behind" while behind; "" while live. */
+  /** Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind"; "" while live or caught up and playing. */
   line(nowMs: number, playerMs: number | null): string {
     if (this.mode !== "behind") return "";
-    const minutes = Math.floor(this.behindMs(nowMs, playerMs) / 60_000);
-    const text = this.pausedNow ? "Paused" : "Behind live";
-    return minutes >= 1 ? `${text} · ${minutes} min behind` : text;
+    const behind = offsetText(this.behindMs(nowMs, playerMs));
+    if (behind === "") return this.pausedNow ? "Paused" : "";
+    return this.pausedNow ? `Paused, ${behind} behind` : `${behind} behind`;
   }
 
   private settleNow(nowMs: number): TransportAction[] {
