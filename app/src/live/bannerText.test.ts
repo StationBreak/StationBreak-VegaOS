@@ -1,5 +1,5 @@
 import { formatRange } from "../guide/guideDetails";
-import { bannerMeta, minutesLeft } from "./bannerText";
+import { bannerMeta, joinedText, minutesLeft } from "./bannerText";
 
 // The banner's second line, as the Fire's banner writes it (94c4c413: `ProgramText.slot`, `BannerText.minutesLeft`,
 // `ProgramText.minutesUntil`): the slot and the minutes left, the minutes counted as the clock and the slot read.
@@ -65,6 +65,37 @@ describe("bannerMeta", () => {
   it("with the slot switch off it is the guide's earlier form (both meridiems, a hyphen)", () => {
     expect(bannerMeta(local(20, 0), local(20, 30), local(20, 8), false)).toBe(
       `${formatRange(local(20, 0), local(20, 30))} · 22 min left`,
+    );
+  });
+});
+
+describe("joinedText (the Fire's BannerText.joined: whole minutes, 'Just started' under one)", () => {
+  it("is null when there is no join", () => {
+    expect(joinedText(null)).toBeNull();
+  });
+
+  it("says Just started under a minute, and N min in from a whole minute, rounding down", () => {
+    expect(joinedText(0)).toBe("Just started");
+    expect(joinedText(59_999)).toBe("Just started");
+    expect(joinedText(MIN)).toBe("1 min in");
+    expect(joinedText(12 * MIN + 59_000)).toBe("12 min in");
+  });
+
+  it("sits between the slot and the minutes left, and neither is lost", () => {
+    const meta = bannerMeta(
+      T,
+      T + 30 * MIN,
+      T + 12 * MIN,
+      true,
+      true,
+      12 * MIN,
+    );
+    expect(meta).toMatch(/ · 12 min in · 18 min left$/);
+    expect(bannerMeta(T, T + 30 * MIN, T, true, true, null)).toMatch(
+      / · 30 min left$/,
+    );
+    expect(bannerMeta(T, T + 30 * MIN, T, true, false, 5 * MIN)).toMatch(
+      / · 5 min in$/,
     );
   });
 });
