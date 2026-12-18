@@ -127,7 +127,7 @@ export interface GuideProps {
   readonly onTune: (channelNumber: number) => void;
   readonly onClose: () => void;
   /** Select on the menu row's Channels, Settings or (the switch off) Sign out. Exit there is `onClose`, the same as the Back ladder's end. */
-  readonly onMenu?: (item: Exclude<MenuItem, "exit">) => void;
+  readonly onMenu?: (item: Exclude<MenuItem, "exit" | "about">) => void;
   /**
    * Menu items Family Mode has switched off (Fire `KIDS_LOCKED_ROWS`, the menu's Channels row): Select does nothing, and the focused one has
    * a line under it, "Turn off Family Mode first". Settings, where it is turned off, is never in it.
@@ -164,6 +164,7 @@ const MARK_FONT = 24;
 
 // The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
+  about: "About",
   channels: "Channels",
   settings: "Settings",
   signOut: "Sign out",
@@ -415,8 +416,12 @@ export function Guide(props: GuideProps) {
     [layout],
   );
   const menuItems = useMemo(
-    () => menuItemsOf(props.settingsMenu ?? GUIDE_SETTINGS_MENU),
-    [props.settingsMenu],
+    () =>
+      menuItemsOf(
+        props.settingsMenu ?? GUIDE_SETTINGS_MENU,
+        model.rows.length > 0,
+      ),
+    [props.settingsMenu, model.rows.length],
   );
   const ctx: GuideNavContext = useMemo(
     () => ({
@@ -454,9 +459,19 @@ export function Guide(props: GuideProps) {
   const latestCtx = useRef(ctx);
   latestCtx.current = ctx;
 
+  // The focused channel's properties sheet is open over the menu (Fire `ChannelPropertiesSheet`): it has the keys until Back.
+  const [aboutRow, setAboutRow] = useState<GuideRow | null>(null);
+  const aboutOpen = useRef(false);
+  aboutOpen.current = aboutRow !== null;
+
   const press = useCallback(
     (key: GuideKey) => {
       if (disabled.current) return;
+      // The sheet takes Back and ignores the rest; the guide under it keeps its place.
+      if (aboutOpen.current) {
+        if (key === "back" || key === "menu") setAboutRow(null);
+        return;
+      }
       const { model: m, state } = latest.current;
       const result = reduce(m, state, key, latestCtx.current);
       latest.current = { model: m, state: result.state };
@@ -466,9 +481,14 @@ export function Guide(props: GuideProps) {
       } else if (result.effect?.type === "close") {
         onClose();
       } else if (result.effect?.type === "menu") {
-        if (result.effect.item === "exit") onClose();
-        else if (lockedMenu?.includes(result.effect.item) !== true)
-          onMenu?.(result.effect.item);
+        const item = result.effect.item;
+        if (item === "exit") onClose();
+        else if (lockedMenu?.includes(item) !== true) {
+          if (item === "about") {
+            const at = state.focus?.row;
+            setAboutRow(at === undefined ? null : (m.rows[at] ?? null));
+          } else onMenu?.(item);
+        }
       }
     },
     [onTune, onClose, onMenu, lockedMenu],
@@ -938,6 +958,66 @@ export function Guide(props: GuideProps) {
           />
         </View>
       )}
+      {aboutRow !== null && (
+        <View
+          style={styles.menuScrim}
+          pointerEvents="none"
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+        >
+          {/* Fire's `ChannelPropertiesSheet` (380 dp, a right sheet): who the channel is and that it is on the air. The "What it plays" and
+              "How it runs" blocks and the actions need the engine's rules description (#94), so they are not here yet. */}
+          <View
+            accessible
+            accessibilityLabel={`${aboutRow.channelName}, channel ${aboutRow.channelNumber}, on the air`}
+            style={[
+              styles.aboutSheet,
+              {
+                width: s(760) + insets.right,
+                paddingRight: insets.right + s(32),
+                paddingLeft: s(32),
+                paddingTop: insets.top,
+                paddingBottom: insets.bottom,
+              },
+            ]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <ChannelMark
+                markKey={aboutRow.markKey}
+                initials={initials.get(aboutRow.channelId) ?? ""}
+                box={{ width: s(100), height: s(56) }}
+                fontSize={s(24)}
+                color={palette.text}
+                tint={colors.markTint}
+              />
+              <View style={{ marginLeft: s(24), flexShrink: 1 }}>
+                <Text style={{ fontSize: s(28), color: palette.dim }}>
+                  {`Channel ${String(aboutRow.channelNumber).padStart(2, "0")}`}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: s(40),
+                    ...guideText("700"),
+                    color: palette.text,
+                  }}
+                >
+                  {aboutRow.channelName}
+                </Text>
+              </View>
+            </View>
+            <Text
+              style={{ marginTop: s(32), fontSize: s(32), color: palette.text }}
+            >
+              On the air
+            </Text>
+            <View style={{ flex: 1 }} />
+            <Text style={{ fontSize: s(24), color: palette.dim }}>
+              Back Return to the guide
+            </Text>
+          </View>
+        </View>
+      )}
       {state.menu !== null && (
         <View
           style={styles.menuScrim}
@@ -981,7 +1061,9 @@ export function Guide(props: GuideProps) {
                       },
                     ]}
                   >
-                    {MENU_LABELS[item]}
+                    {item === "about" && focusedRow !== undefined
+                      ? `About ${focusedRow.channelName}`
+                      : MENU_LABELS[item]}
                   </Text>
                   {focused && lockedMenu?.includes(item) === true && (
                     <Text
@@ -1028,6 +1110,16 @@ const stylesFor = (c: GuideColors) => {
     grid: { backgroundColor: palette.scrim },
     header: { flexDirection: "row" },
     // A scrim of black at 55% over the guide (Fire `SHEET_SCRIM_ALPHA`), and the sheet on its left edge with the 1 dp line facing the screen.
+    // The properties sheet sits on the right edge, with the 1 dp line facing the screen.
+    aboutSheet: {
+      position: "absolute",
+      right: 0,
+      top: 0,
+      bottom: 0,
+      backgroundColor: c.sheet,
+      borderLeftWidth: 1,
+      borderLeftColor: c.line,
+    },
     menuScrim: {
       ...StyleSheet.absoluteFillObject,
       backgroundColor: SHEET_SCRIM,

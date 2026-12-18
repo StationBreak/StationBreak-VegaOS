@@ -57,6 +57,7 @@ describe("Guide with menu items Family Mode has switched off", () => {
   it("Select on a locked Channels does nothing and the note shows under it", () => {
     const { tree, onMenu } = mount(["channels"]);
     key("menu");
+    key("down");
     expect(text(tree)).toContain("Turn off Family Mode first");
     key("select");
     expect(onMenu).not.toHaveBeenCalled();
@@ -66,6 +67,7 @@ describe("Guide with menu items Family Mode has switched off", () => {
     const { tree, onMenu } = mount(["channels"]);
     key("menu");
     key("down");
+    key("down");
     expect(text(tree)).not.toContain("Turn off Family Mode first");
     key("select");
     expect(onMenu).toHaveBeenCalledWith("settings");
@@ -74,6 +76,7 @@ describe("Guide with menu items Family Mode has switched off", () => {
   it("with nothing locked, Channels works and there is no note", () => {
     const { tree, onMenu } = mount();
     key("menu");
+    key("down");
     expect(text(tree)).not.toContain("Turn off Family Mode first");
     key("select");
     expect(onMenu).toHaveBeenCalledWith("channels");

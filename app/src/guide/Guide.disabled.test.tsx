@@ -70,6 +70,7 @@ describe("Guide with a question over it", () => {
   it("takes keys and Back normally when not disabled", () => {
     const { onMenu, onClose } = mount(false);
     key("menu");
+    key("down");
     key("select");
     expect(onMenu).toHaveBeenCalledWith("channels");
     let consumed = false;
@@ -109,6 +110,7 @@ describe("Select on the menu row's Exit leaves the guide, however the row was op
   it("on a row the Menu key opened", () => {
     const { onClose, onMenu } = mount(false);
     key("menu");
+    key("down");
     key("down");
     key("down");
     key("select");

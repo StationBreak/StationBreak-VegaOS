@@ -2822,7 +2822,9 @@ export function LiveScreen(props: LiveScreenProps) {
   // The menu items Family Mode switches off (the Channels screen lists every channel; Sign out ends the session the lock protects).
   const guideLocked = useMemo(
     () =>
-      kidsLockActive(kidsLock) ? (["channels", "signOut"] as const) : undefined,
+      kidsLockActive(kidsLock)
+        ? (["about", "channels", "signOut"] as const)
+        : undefined,
     [kidsLock],
   );
   const guideDayEnd = useMemo(() => dayEndMs(days), [days]);
