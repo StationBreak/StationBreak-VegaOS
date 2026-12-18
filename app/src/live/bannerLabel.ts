@@ -3,11 +3,17 @@ import { formatClock } from "../guide/guideDetails";
 import type { OnAir } from "./onAir";
 
 // The words and the decisions of the Fire's banner label and "Next" line (feature/live Banners.kt, LiveState.kt `BannerLabel`, Sitting.kt
-// `showWatching`, ui/CableBanner.kt `labelText`, core/ui `program_next`; tag v1.0.0). Not built here: the Switching audio, subtitles and
-// version labels (they belong to the chips of the Select banner). No React or Vega imports.
+// `showWatching`, ui/CableBanner.kt `labelText`, core/ui `program_next`; tag v1.0.0). No React or Vega imports.
 
 /** What a banner says about its show (Fire `BannerLabel`, the ones this screen can reach). */
-export type BannerLabel = "tuningIn" | "now" | "upNext" | "fillingIn";
+export type BannerLabel =
+  | "tuningIn"
+  | "now"
+  | "upNext"
+  | "fillingIn"
+  | "switchingAudio"
+  | "switchingSubtitles"
+  | "switchingVersion";
 
 /** The label's words (Fire strings `live_label_*`); the banner draws them in capitals. A stand-in's is "Programme change". */
 export const LABEL_WORDS: Readonly<Record<BannerLabel, string>> = {
@@ -15,11 +21,19 @@ export const LABEL_WORDS: Readonly<Record<BannerLabel, string>> = {
   now: "Now",
   upNext: "Up next",
   fillingIn: "Programme change",
+  switchingAudio: "Switching audio",
+  switchingSubtitles: "Switching subtitles",
+  switchingVersion: "Switching version",
 };
 
-/** Once the picture plays, "Tuning in" becomes "Now" and the rest stay (Fire `showWatching`: "Programme change stays"). */
+/** Once the picture plays, "Tuning in" and a switch's "Switching ..." become "Now" and the rest stay (Fire `showWatching`: "Programme change stays"). */
 export function labelAtPicture(label: BannerLabel): BannerLabel {
-  return label === "tuningIn" ? "now" : label;
+  return label === "tuningIn" ||
+    label === "switchingAudio" ||
+    label === "switchingSubtitles" ||
+    label === "switchingVersion"
+    ? "now"
+    : label;
 }
 
 /** A card for what comes next has not begun: no progress line and no minutes left (Fire `CableBanner`). */

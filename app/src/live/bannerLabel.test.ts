@@ -39,17 +39,23 @@ const chain = (blocks: OnAir[]) => (air: OnAir) =>
   blocks[blocks.indexOf(air) + 1] ?? null;
 
 describe("the banner's labels are Fire's words (strings.xml live_label_*, v1.0.0)", () => {
-  it("names the four states, the stand-in's as Programme change", () => {
+  it("names the seven states, the stand-in's as Programme change and a switch's by what it switches", () => {
     expect(LABEL_WORDS).toEqual({
       tuningIn: "Tuning in",
       now: "Now",
       upNext: "Up next",
       fillingIn: "Programme change",
+      switchingAudio: "Switching audio",
+      switchingSubtitles: "Switching subtitles",
+      switchingVersion: "Switching version",
     });
   });
 
-  it("Tuning in becomes Now once the picture plays; the others stay", () => {
+  it("Tuning in and a switch's Switching ... become Now once the picture plays; the others stay", () => {
     expect(labelAtPicture("tuningIn")).toBe("now");
+    expect(labelAtPicture("switchingAudio")).toBe("now");
+    expect(labelAtPicture("switchingSubtitles")).toBe("now");
+    expect(labelAtPicture("switchingVersion")).toBe("now");
     expect(labelAtPicture("now")).toBe("now");
     expect(labelAtPicture("upNext")).toBe("upNext");
     expect(labelAtPicture("fillingIn")).toBe("fillingIn");

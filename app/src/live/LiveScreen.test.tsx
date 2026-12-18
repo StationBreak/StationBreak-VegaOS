@@ -7149,7 +7149,11 @@ describe("LiveScreen", () => {
       const base = fakePlayback();
       const tracks = {
         playing: jest.fn(() => PLAYING),
-        choose: jest.fn(() => ({ verdict, kept })),
+        choose: jest.fn(() => ({
+          verdict,
+          keep: jest.fn(() => kept),
+          revert: jest.fn(),
+        })),
       };
       const source = Object.assign(base.source, { tracks });
       return { ...base, source, tracks };
@@ -7196,12 +7200,12 @@ describe("LiveScreen", () => {
       expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
     });
 
-    it("does not wait for the device: it plays while the save is still pending, and `kept` says how it went later", async () => {
+    it("does not wait for the device: it plays while the save is still pending, and `kept` says how it went once the picture plays", async () => {
       let keep!: (saved: boolean) => void;
       const device = new Promise<boolean>((resolve) => {
         keep = resolve;
       });
-      const { source, pending } = choosable("applied", device);
+      const { source, pending, tracks } = choosable("applied", device);
       mountChoosing(source);
       await act(async () => pending[0].answer(TARGET));
       let outcome: ChooseOutcome | undefined;
@@ -7213,7 +7217,14 @@ describe("LiveScreen", () => {
       void outcome?.kept.then((value) => {
         saved = value;
       });
+      // The device is asked only once the new choice plays (Fire `Switching.kt`: `remember` after the switch took).
+      const asked = () =>
+        (tracks.choose.mock.results[0].value as { keep: jest.Mock }).keep;
+      expect(asked()).not.toHaveBeenCalled();
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      act(() => controller().deps.onPlaying());
       await act(async () => undefined);
+      expect(asked()).toHaveBeenCalledTimes(1);
       expect(saved).toBeNull();
       await act(async () => {
         keep(false);
@@ -7522,10 +7533,12 @@ describe("LiveScreen", () => {
             (n.type as unknown) === "View" &&
             typeof n.props.accessibilityLabel === "string" &&
             (role === "chips"
-              ? /^(Audio|Subtitles|Version): /.test(n.props.accessibilityLabel)
+              ? /^(Audio|Subtitles|Version)(: |, couldn't)/.test(
+                  n.props.accessibilityLabel,
+                )
               : n.props.accessibilityRole === "button" &&
                 !/^(Live|Last)$/.test(n.props.accessibilityLabel) &&
-                !/^(Audio|Subtitles|Version): /.test(
+                !/^(Audio|Subtitles|Version)(: |, couldn't)/.test(
                   n.props.accessibilityLabel,
                 )),
         )
@@ -7544,7 +7557,9 @@ describe("LiveScreen", () => {
             typeof n.props.accessibilityLabel === "string" &&
             n.props.accessibilityLabel !== undefined &&
             n.props.accessibilityState?.selected !== undefined &&
-            !/^(Audio|Subtitles|Version): /.test(n.props.accessibilityLabel),
+            !/^(Audio|Subtitles|Version)(: |, couldn't)/.test(
+              n.props.accessibilityLabel,
+            ),
         )
         .map((n) => n.props.accessibilityLabel as string);
     let backs: Array<() => boolean> = [];
@@ -7560,19 +7575,21 @@ describe("LiveScreen", () => {
           return { remove: jest.fn() } as never;
         });
       const base = fakePlayback();
+      const chosen = {
+        verdict,
+        keep: jest.fn(() => Promise.resolve(true)),
+        revert: jest.fn(),
+      };
       const tracks = {
         playing: jest.fn(() => tracksPlaying),
-        choose: jest.fn(() => ({
-          verdict,
-          kept: Promise.resolve(true),
-        })),
+        choose: jest.fn(() => chosen),
       };
       const source = Object.assign(base.source, { tracks });
       mount(source);
       await act(async () => base.pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
       await wait(2 * BANNER_MS);
-      return { pending: base.pending, tracks };
+      return { pending: base.pending, tracks, chosen };
     };
     const back = () => {
       let handled = false;
@@ -7789,6 +7806,165 @@ describe("LiveScreen", () => {
       press("select");
       expect(tracks.choose).toHaveBeenCalledWith({
         kind: "subtitleServerDefault",
+      });
+    });
+
+    describe("a switch re-tunes under 'Switching ...' and ends on Now, or on the previous choice (Fire Switching.kt)", () => {
+      const STREAM_TARGET = {
+        kind: "hlsMse",
+        tag: "copy",
+        route: "stream",
+        pin: "src00002",
+        sessionKey: 7,
+      } as unknown as PlaybackTarget;
+      const TRANSCODE_TARGET = {
+        kind: "hlsMse",
+        tag: "enc",
+        route: "transcode",
+      } as unknown as PlaybackTarget;
+      // Opens the picker of the chip `rights` places along, moves `downs` rows and chooses.
+      const choose = (rights: number, downs: number) => {
+        press("select");
+        for (let i = 0; i < rights; i++) press("right");
+        press("select");
+        for (let i = 0; i < downs; i++) press("down");
+        press("select");
+      };
+      const labelNow = () =>
+        /"(SWITCHING [A-Z]+|NOW|TUNING IN)"/.exec(shown())?.[1] ?? null;
+      const picture = async (
+        pending: { answer: (t: never) => void }[],
+        at: number,
+      ) => {
+        await act(async () => pending[at].answer(NEXT_TARGET as never));
+        act(() => controller().deps.onPlaying());
+        await wait(MIN_SNOW_MS + 1);
+      };
+
+      it("says what is switched while the stream is described again, and Now once the picture plays; the choice is kept only then", async () => {
+        const { pending, chosen } = await open();
+        choose(0, 1);
+        expect(labelNow()).toBe("SWITCHING AUDIO");
+        expect(pickerRows()).toEqual([]);
+        expect(chosen.keep).not.toHaveBeenCalled();
+        await picture(pending, 1);
+        expect(labelNow()).toBe("NOW");
+        expect(chosen.keep).toHaveBeenCalledTimes(1);
+        expect(chosen.revert).not.toHaveBeenCalled();
+      });
+
+      it("a subtitle choice says Switching subtitles, and a version choice Switching version", async () => {
+        const first = await open();
+        choose(1, 1);
+        expect(labelNow()).toBe("SWITCHING SUBTITLES");
+        await picture(first.pending, 1);
+        act(() => mounted?.unmount());
+        mounted = null;
+        await open();
+        choose(2, 0);
+        // The playing version chosen again is unchanged, a verdict the screen leaves alone: no label.
+        expect(labelNow()).not.toBe("SWITCHING VERSION");
+      });
+
+      it("the Select banner reopens on the chip used when the picture is back, and goes after ACTIONS_MS", async () => {
+        const { pending } = await open();
+        choose(1, 1);
+        await picture(pending, 1);
+        expect(chips().map((c) => c.focused)).toEqual([false, true, false]);
+        expect(chips()[1].label).toBe("Subtitles: Off");
+        await wait(ACTIONS_MS + 1);
+        expect(chips()).toEqual([]);
+      });
+
+      it("a new choice that does not describe is undone, the previous one is tuned again at the same place, and the chip says Couldn't switch", async () => {
+        const { pending, chosen } = await open();
+        choose(0, 1);
+        const place = pending[1].offsetMs;
+        await act(async () => pending[1].reject());
+        expect(chosen.revert).toHaveBeenCalledTimes(1);
+        // Tuned again, same item, same place, under the same label.
+        expect(pending.map((p) => p.id)).toEqual(["a", "a", "a"]);
+        expect(pending[2].offsetMs).toBe(place);
+        expect(labelNow()).toBe("SWITCHING AUDIO");
+        await picture(pending, 2);
+        expect(labelNow()).toBe("NOW");
+        expect(chips()[0]).toEqual({
+          label: "Audio, couldn't switch, still English 5.1",
+          focused: true,
+        });
+        expect(shown()).toContain("Couldn't switch");
+        expect(chosen.keep).not.toHaveBeenCalled();
+        // A later look at the banner has no failure on it.
+        await wait(ACTIONS_MS + 1);
+        press("select");
+        expect(shown()).not.toContain("Couldn't switch");
+      });
+
+      it("a new choice that finds nothing to play, or whose player times out, is undone the same way", async () => {
+        const none = await open();
+        choose(0, 1);
+        await act(async () =>
+          none.pending[1].answer({ kind: "none", reason: "NoStream" } as never),
+        );
+        expect(none.chosen.revert).toHaveBeenCalledTimes(1);
+        expect(none.pending).toHaveLength(3);
+        act(() => mounted?.unmount());
+        mounted = null;
+        const timeout = await open();
+        choose(0, 1);
+        await act(async () => timeout.pending[1].answer(NEXT_TARGET as never));
+        act(() => controller().deps.onError("timeout"));
+        expect(timeout.chosen.revert).toHaveBeenCalledTimes(1);
+        expect(timeout.pending).toHaveLength(3);
+      });
+
+      it("a new choice whose player fails is tried once more as a transcode, as any tune, and only then undone", async () => {
+        const { pending, chosen } = await open();
+        choose(0, 1);
+        await act(async () => pending[1].answer(STREAM_TARGET as never));
+        act(() => controller().deps.onError("player"));
+        expect(pending).toHaveLength(3);
+        expect(pending[2].options?.forceTranscode).toBe(true);
+        expect(chosen.revert).not.toHaveBeenCalled();
+        await act(async () => pending[2].answer(TRANSCODE_TARGET as never));
+        act(() => controller().deps.onError("player"));
+        expect(chosen.revert).toHaveBeenCalledTimes(1);
+        expect(pending).toHaveLength(4);
+      });
+
+      it("when the previous choice does not play either the play is lost, nothing is left waiting, and nothing more is tuned", async () => {
+        const { pending, chosen } = await open();
+        choose(0, 1);
+        await act(async () => pending[1].reject());
+        await act(async () => pending[2].reject());
+        expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+        expect(pending).toHaveLength(3);
+        expect(chosen.revert).toHaveBeenCalledTimes(1);
+        expect(chosen.keep).not.toHaveBeenCalled();
+        await wait(60_000);
+        expect(pending.length).toBeLessThanOrEqual(4);
+      });
+
+      it("a failure after the switch took is the tune's own: the choice is not undone", async () => {
+        const { pending, chosen } = await open();
+        choose(0, 1);
+        await picture(pending, 1);
+        act(() => controller().deps.onError("player"));
+        expect(chosen.revert).not.toHaveBeenCalled();
+      });
+
+      it("a tune that overtakes a switch ends it: nothing is kept, and the overtaking tune is not mistaken for it", async () => {
+        const { pending, chosen } = await open();
+        choose(0, 1);
+        press("up");
+        await wait(SETTLE_MS + 1);
+        await act(async () => pending[pending.length - 1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        await wait(MIN_SNOW_MS + 1);
+        expect(chosen.keep).not.toHaveBeenCalled();
+        // The first switch's own describe lands late and is dropped: it neither keeps nor undoes anything.
+        await act(async () => pending[1].reject());
+        expect(chosen.revert).not.toHaveBeenCalled();
       });
     });
   });
