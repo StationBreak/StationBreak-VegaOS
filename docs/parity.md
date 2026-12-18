@@ -14,6 +14,8 @@ How to keep it:
 - `~f/<feature>/` is `feature/<feature>/src/main/kotlin/tv/stationbreak/feature/<feature>/`; `~ui/` is
   `core/ui/src/main/kotlin/tv/stationbreak/core/ui/`.
 
+Known non-fits: the remote's Guide key goes to Amazon's guide and never reaches the app (`docs/spikes/vega-guide-key.md`, #520).
+
 | Screen | Fire files | Port files | Status | Checked at | Issue |
 | --- | --- | --- | --- | --- | --- |
 | Setup frame | `~f/onboarding/SetupScaffold.kt` `~f/onboarding/SetupColumn.kt` `~f/onboarding/StepHeadline.kt` `~f/onboarding/SafeArea.kt` `~f/onboarding/DialogInitialFocus.kt` | `app/src/setup/SetupFrame.tsx` | unchecked | 704571c6 | #474 |
