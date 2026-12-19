@@ -124,16 +124,15 @@ describe("the Signed in screen", () => {
           ),
         );
       });
-      const root = tree.root.find(
-        (n) =>
-          typeof n.type === "string" &&
-          n.props.style !== undefined &&
-          flatStyle(n.props.style).paddingLeft !== undefined,
+      const scroll = tree.root.find(
+        (n) => n.props.contentContainerStyle !== undefined,
       );
-      const style = flatStyle(root.props.style);
+      const style = flatStyle(scroll.props.contentContainerStyle);
       const [side, edge] = marginsAt(share);
-      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
-      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      expect(style.paddingLeft).toBe(side);
+      // Stan's host (320) and a 24 gap, beyond the safe area on the right.
+      expect(style.paddingRight).toBe(side + 344);
+      expect(style.paddingBottom).toBe(edge);
       act(() => tree.unmount());
     }
   });

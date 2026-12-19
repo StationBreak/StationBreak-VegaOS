@@ -24,6 +24,7 @@ import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
 import { errorText, refusalText } from "./session/errorText";
+import { copyFor } from "./setup/errorCopy";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices, type AppServices } from "./composition";
@@ -367,6 +368,8 @@ type Screen =
   | {
       readonly kind: "failed";
       readonly message: string;
+      /** The details line under the message (a first sync's failure: Fire's error table has one for every error). */
+      readonly details?: string;
       readonly source: LineupKind;
       /** Loads the same lineup again; only for a server load whose session is still held (never after a refused or foreign token). */
       readonly retry?: () => void;
@@ -906,9 +909,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           ) {
             service.signOut();
           } else if (await restoreLive(result.error)) return;
+          // A first sync says it in Fire's error table: a sentence and a details line.
+          const copy = firstSync ? copyFor(result.error) : null;
           setScreen({
             kind: "failed",
-            message: errorText(result.error),
+            message: copy?.message ?? errorText(result.error),
+            details: copy?.details,
             source: source.kind,
             firstSync,
             // A refused or foreign token signs out: nothing to retry with.
@@ -957,9 +963,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         // No detail: a thrown value could hold something that must not be shown.
         trace("load:failed", "thrown");
         if (current() && !(await restoreLive(null))) {
+          const unknown: MediaServerError = { kind: "Unknown", causes: [] };
+          const copy = firstSync ? copyFor(unknown) : null;
           setScreen({
             kind: "failed",
-            message: errorText({ kind: "Unknown", causes: [] }),
+            message: copy?.message ?? errorText(unknown),
+            details: copy?.details,
             source: source.kind,
             firstSync,
             retry: retryOf(),
@@ -1267,7 +1276,6 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             ids,
           )) || !hasDeviceStore()
         }
-        serverName={held.server.name}
         readCollections={() =>
           collectionsStartOf(
             deviceLineups(),
@@ -1434,6 +1442,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         progress={null}
         failure={{
           message: screen.message,
+          details: screen.details,
           onRetry: screen.retry ?? (() => leave(screen.source)),
           signIn: screen.retry === undefined,
           onBack:

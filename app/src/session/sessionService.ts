@@ -168,7 +168,7 @@ const QUICK_CONNECT_EXPIRED =
 const QUICK_CONNECT_DENIED =
   "The sign-in was declined on the other device. Choose Quick Connect to get a new code.";
 /** Quick Connect is off and no typed sign-in is offered, or the answer came over plain http (so the text must not point to one). */
-const QUICK_CONNECT_OFF = "Quick Connect is turned off on this server.";
+export const QUICK_CONNECT_OFF = "Quick Connect is turned off on this server.";
 const ENTER_ADDRESS = "Enter the server address.";
 const ENTER_ADDRESS_FIRST =
   "Enter the server address to see how you can sign in.";

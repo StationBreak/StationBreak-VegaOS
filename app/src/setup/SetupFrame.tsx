@@ -162,6 +162,7 @@ export const SetupButton = (props: {
         styles.button,
         props.emphasis === true && styles.emphasis,
         focused && styles.buttonFocused,
+        props.disabled === true && styles.disabled,
       ]}
     >
       <Text style={[styles.buttonText, focused && styles.buttonTextFocused]}>
@@ -214,6 +215,40 @@ export const SetupField = (props: {
       onBlur={() => setFocused(false)}
       style={[styles.input, focused && styles.focused]}
     />
+  );
+};
+
+/**
+ * A row you toggle (Fire's `ClickableSurface` in the library picker and the collections row): the card colour, a thin edge, and the same
+ * accent ring as a field when focused. It carries the role and the state itself; what is drawn inside is decoration.
+ */
+export const SetupRow = (props: {
+  readonly role: "checkbox" | "switch";
+  readonly label: string;
+  readonly checked: boolean;
+  readonly hint: string;
+  readonly onPress: () => void;
+  readonly preferred?: boolean;
+  readonly testID?: string;
+  readonly children: React.ReactNode;
+}) => {
+  const styles = useThemedStyles(stylesFor);
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      role={props.role}
+      aria-label={props.label}
+      aria-checked={props.checked}
+      accessibilityHint={props.hint}
+      testID={props.testID}
+      onPress={props.onPress}
+      hasTVPreferredFocus={props.preferred === true}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.row, focused && styles.rowFocused]}
+    >
+      {props.children}
+    </Pressable>
   );
 };
 
@@ -324,6 +359,25 @@ const stylesFor = (c: GuideColors) =>
       paddingHorizontal: 28,
     },
     buttonTextFocused: { color: c.focusText },
+    disabled: { opacity: 0.4 },
+    row: {
+      minHeight: 64,
+      paddingVertical: 8,
+      paddingHorizontal: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 24,
+      backgroundColor: c.card,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: c.line,
+    },
+    rowFocused: {
+      borderWidth: 4,
+      borderColor: c.focusFill,
+      paddingVertical: 5,
+      paddingHorizontal: 13,
+    },
     // A field keeps its fill and gets the accent ring (Fire `surfaceBorder`: 4 against a 1 resting), a ring and not only a colour.
     focused: {
       borderWidth: 4,

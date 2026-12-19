@@ -24,11 +24,11 @@ Known non-fits: the remote's Guide key goes to Amazon's guide and never reaches 
 | Server | `~f/onboarding/server/ServerScreen.kt` `~f/onboarding/server/ServerPanels.kt` `~f/onboarding/server/ServerStyle.kt` `~f/onboarding/server/ProgressSpinner.kt` | `app/src/setup/ServerScreen.tsx` | differs | 2bb2001c | #474 |
 | Cleartext question | `~f/onboarding/server/CleartextDialog.kt` | `app/src/setup/CleartextDialog.tsx` | differs | 2bb2001c | #474 |
 | Trust | `~f/onboarding/trust/TrustScreen.kt` | - | missing | 704571c6 | #468 |
-| Sign in | `~f/onboarding/signin/SignInScreen.kt` `~f/onboarding/signin/SignInPanels.kt` `~f/onboarding/TvTextField.kt` | `app/src/signin/SignInScreen.tsx` | unchecked | 704571c6 | #474 |
-| Signed in | `~f/onboarding/libraries/SignedInScreen.kt` | `app/src/libraries/SignedInScreen.tsx` | unchecked | 704571c6 | #468 |
-| Libraries | `~f/onboarding/libraries/LibrariesScreen.kt` `~f/onboarding/libraries/LibrariesCue.kt` | `app/src/libraries/LibrariesScreen.tsx` | unchecked | 704571c6 | #474 |
-| Use my collections | `~f/onboarding/libraries/CollectionsRow.kt` | `app/src/libraries/CollectionsRow.tsx` | unchecked | 704571c6 | #474 |
-| First sync | `~f/onboarding/firstsync/FirstSyncScreen.kt` `~f/onboarding/firstsync/FirstSyncCheer.kt` | `app/src/firstsync/FirstSyncScreen.tsx` | unchecked | 704571c6 | #474 |
+| Sign in | `~f/onboarding/signin/SignInScreen.kt` `~f/onboarding/signin/SignInPanels.kt` `~f/onboarding/TvTextField.kt` | `app/src/signin/SignInScreen.tsx` | differs | 2bb2001c | #474 |
+| Signed in | `~f/onboarding/libraries/SignedInScreen.kt` | `app/src/libraries/SignedInScreen.tsx` | differs | 2bb2001c | #474 |
+| Libraries | `~f/onboarding/libraries/LibrariesScreen.kt` `~f/onboarding/libraries/LibrariesCue.kt` | `app/src/libraries/LibrariesScreen.tsx` | differs | 2bb2001c | #474 |
+| Use my collections | `~f/onboarding/libraries/CollectionsRow.kt` | `app/src/libraries/CollectionsRow.tsx` | same | 2bb2001c | - |
+| First sync | `~f/onboarding/firstsync/FirstSyncScreen.kt` `~f/onboarding/firstsync/FirstSyncCheer.kt` | `app/src/firstsync/FirstSyncScreen.tsx` | differs | 2bb2001c | #474 |
 | Theme and type | `~ui/StationBreakTheme.kt` `~ui/StationBreakTypography.kt` `~ui/BrandColors.kt` `~ui/GuideColors.kt` `~ui/GuideType.kt` | `app/src/layout/typography.ts` `app/src/layout/Text.tsx` | unchecked | 704571c6 | #474 |
 | Stan | `~ui/stan/StanHost.kt` `~ui/stan/StanStage.kt` `~ui/stan/StanScenes.kt` `~ui/stan/StanMoods.kt` `~ui/stan/StanPoses.kt` `~ui/stan/StanTime.kt` `~f/live/ui/StanScreen.kt` `~f/live/ui/StanAdapter.kt` | `app/src/stan/StanHost.tsx` `app/src/stan/Stan.tsx` `app/src/stan/StanScene.tsx` `app/src/stan/stanMotion.ts` `app/src/stan/useLoop.ts` | differs | 2bb2001c | #486 |
 | Guide grid | `~f/guide/ui/GuideScreen.kt` `~f/guide/ui/GuideDestination.kt` `~f/guide/ui/GuideGrid.kt` `~f/guide/ui/GuideCells.kt` `~f/guide/ui/CellLabels.kt` `~f/guide/ui/GuideBands.kt` `~f/guide/ui/GuideHours.kt` `~f/guide/ui/HoursLine.kt` `~f/guide/ui/GuideChannelLine.kt` `~f/guide/ui/ChannelBoxText.kt` `~f/guide/ui/GuideChrome.kt` `~f/guide/ui/GuideText.kt` `~f/guide/ui/ShortRuns.kt` `~f/guide/ui/GuideStationBug.kt` `~f/guide/ui/GuideTopPanel.kt` | `app/src/guide/Guide.tsx` | differs | 2bb2001c | #472 |
