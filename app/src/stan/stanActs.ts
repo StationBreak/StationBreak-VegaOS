@@ -41,6 +41,8 @@ export interface Act {
   readonly look: Look;
   /** By layer id. */
   readonly moves: Readonly<Record<string, Move>>;
+  /** How much static is on his screen, 0 to 1 (and how far his face is faded out by it). */
+  readonly snow?: Drive;
 }
 
 /** Everything Stan can be: a host's mood or a station card's scene. */
@@ -75,6 +77,36 @@ const stepped = (
     ),
   };
 };
+/** The seconds in (from, to) at which `sin(rate * s)` crosses zero: where a flicker of the static flips. */
+const flips = (from: number, to: number, rate: number): number[] => {
+  const at: number[] = [];
+  for (
+    let k = Math.ceil((from * rate) / Math.PI);
+    (k * Math.PI) / rate < to;
+    k++
+  ) {
+    at.push((k * Math.PI) / rate);
+  }
+  return at;
+};
+
+/** The static's tile changes every 1/14 s through six, and its bar rolls down his screen every 1/.9 s (Fire `tile`, `roll`). Tile `i` is shown (1) or not (0). */
+const TILES = 6;
+const TILE_PERIOD_MS = Math.round((TILES / 14) * 1000);
+export const SNOW_TILES: readonly Channel[] = Array.from(
+  { length: TILES },
+  (_, i) =>
+    stepped(
+      TILE_PERIOD_MS,
+      (s) => (Math.min(TILES - 1, Math.floor(s * 14)) === i ? 1 : 0),
+      Array.from({ length: TILES - 1 }, (_, k) => (k + 1) / 14),
+    ),
+);
+export const SNOW_ROLL: Channel = {
+  periodMs: Math.round(1000 / 0.9),
+  keys: keys((v) => v),
+};
+
 const drive = (...terms: Channel[]): Drive => ({ terms });
 const scaled = (d: Drive, by: number): Drive => ({
   ...d,
@@ -97,12 +129,15 @@ export function reach(d: Drive): number {
 
 /** The loops an act runs on, each once. */
 export function periodsOf(act: Act): number[] {
-  const all = Object.values(act.moves).flatMap((m) =>
-    Object.values(m).flatMap((d: Drive) => [
-      ...d.terms,
-      ...(d.gate ? [d.gate] : []),
-    ]),
-  );
+  const drives = [
+    ...Object.values(act.moves).flatMap((m) => Object.values(m) as Drive[]),
+    ...(act.snow ? [act.snow] : []),
+  ];
+  const all = [
+    ...drives.flatMap((d) => [...d.terms, ...(d.gate ? [d.gate] : [])]),
+    // The static's own two loops: the tile in turn, and the bar rolling down.
+    ...(act.snow ? [SNOW_ROLL, ...SNOW_TILES] : []),
+  ];
   return [...new Set(all.map((c) => c.periodMs))];
 }
 
@@ -196,7 +231,20 @@ const standby = (): Act => {
     (s) => (s >= 1.68 && s < 3.9 ? 0.25 : 1),
     [1.68, 3.9],
   );
+  // The picture comes in: snow all over, clearing from 1.3 to 1.7 s, clean until 3.9, flickering to 4.4, then thick again.
+  const snow = stepped(
+    5200,
+    (p) => {
+      if (p < 1.3) return 1;
+      if (p < 1.7) return 1 - (p - 1.3) / 0.4;
+      if (p < 3.9) return 0;
+      if (p < 4.4) return Math.sin(p * 70) > 0 ? 0.85 : 0.25;
+      return 1;
+    },
+    [1.3, 1.7, 3.9, 4.4, ...flips(3.9, 4.4, 70)],
+  );
   return {
+    snow: drive(snow),
     look: {
       legs: "stand",
       ears: "rabbit",
@@ -217,6 +265,13 @@ const standby = (): Act => {
 };
 
 const noSignal = (): Act => ({
+  // His screen flickers for the last 0.7 s of every 6.
+  snow: drive(
+    stepped(6000, (p) => (p > 5.3 ? (Math.sin(p * 60) > 0 ? 0.7 : 0.2) : 0), [
+      5.3,
+      ...flips(5.3, 6, 60),
+    ]),
+  ),
   look: { ...SHRUG, question: true },
   moves: {
     ...shrugging(),
@@ -241,6 +296,14 @@ const trouble = (): Act => {
     };
   };
   return {
+    // Static for the first 0.25 s of every 3.2, and a flash at 1.4 s.
+    snow: drive(
+      stepped(
+        3200,
+        (p) => (p < 0.25 ? 0.8 : p > 1.4 && p < 1.55 ? 0.5 : 0),
+        [0.25, 1.4, 1.55],
+      ),
+    ),
     look: {
       legs: "kick",
       ears: "zig",

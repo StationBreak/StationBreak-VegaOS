@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useMemo, useRef } from "react";
-import { Animated, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  Animated,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 import {
   Circle,
   ClipPath,
@@ -14,10 +19,13 @@ import {
   Text,
 } from "@amazon-devices/react-native-svg";
 import { useGuideTheme } from "../layout/GuideThemeContext";
+import { tileUris } from "../live/staticNoiseTiles";
 import {
   actOf,
   periodsOf,
   reach,
+  SNOW_ROLL,
+  SNOW_TILES,
   type Drive,
   type Move,
   type StanPose,
@@ -209,24 +217,97 @@ export interface Group {
   readonly id: string;
   readonly parts: readonly StanPart[];
   readonly move?: Move;
+  /** Part of his face, which the static on his screen fades out. */
+  readonly face: boolean;
 }
+
+const isFace = (id: string) =>
+  ["eyes", "pupils", "brows", "cheeks"].includes(id) || id.startsWith("mouth.");
 
 /** `layers` with every run of layers that do not move joined into one, so only what moves costs a view of its own. */
 export function groupsOf(
   layers: readonly Layer[],
   moves: Readonly<Record<string, Move>>,
+  /** Keep his face apart from the rest, so the static can fade it. */
+  apart = false,
 ): Group[] {
   const out: Group[] = [];
   for (const l of layers) {
     const move = moves[l.id];
+    const face = isFace(l.id);
     const last = out[out.length - 1];
-    if (move === undefined && last && last.move === undefined) {
+    if (
+      move === undefined &&
+      last &&
+      last.move === undefined &&
+      (!apart || last.face === face)
+    ) {
       out[out.length - 1] = { ...last, parts: [...last.parts, ...l.parts] };
     } else {
-      out.push({ id: l.id, parts: l.parts, move });
+      out.push({ id: l.id, parts: l.parts, move, face });
     }
   }
   return out;
+}
+
+/**
+ * The static on his screen (Fire `drawSnow`): the noise tile in turn, stretched over the screen (144 x 136 at -100, -70, rounded 30), and a cream bar
+ * rolling down it at 22% opacity, all faded by `alpha`. Every tile is mounted and one is shown at a time, so a swap is an opacity and waits on no image.
+ */
+function Snow({
+  alpha,
+  u,
+  clock,
+  cream,
+}: {
+  readonly alpha: Drive;
+  readonly u: number;
+  readonly clock: Clocks;
+  readonly cream: string;
+}) {
+  const [w, h] = [144 * u, 136 * u];
+  const roll = clock(SNOW_ROLL.periodMs).interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, h],
+  });
+  return (
+    <Animated.View
+      style={{
+        position: "absolute",
+        left: (-100 - STAN_VIEW_BOX.x) * u,
+        top: (-70 - STAN_VIEW_BOX.y) * u,
+        width: w,
+        height: h,
+        borderRadius: 30 * u,
+        overflow: "hidden",
+        opacity: nodeOf(alpha, clock, (n) => n),
+      }}
+    >
+      {tileUris().map((uri, i) => (
+        <Animated.Image
+          key={uri}
+          source={{ uri }}
+          resizeMode="stretch"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              opacity: nodeOf({ terms: [SNOW_TILES[i]] }, clock, (n) => n),
+            },
+          ]}
+        />
+      ))}
+      <Animated.View
+        style={{
+          position: "absolute",
+          width: w,
+          height: 22 * u,
+          backgroundColor: cream,
+          opacity: 0.22,
+          transform: [{ translateY: roll }],
+        }}
+      />
+    </Animated.View>
+  );
 }
 
 export const Stan = ({
@@ -241,7 +322,10 @@ export const Stan = ({
   const height = (width * vh) / vw;
   const u = width / vw;
   const act = useMemo(() => actOf(pose, talking), [pose, talking]);
-  const groups = useMemo(() => groupsOf(layersOf(act.look), act.moves), [act]);
+  const groups = useMemo(
+    () => groupsOf(layersOf(act.look), act.moves, act.snow !== undefined),
+    [act],
+  );
   const periods = useMemo(() => periodsOf(act), [act]);
   // One value to a period, kept for as long as he is up, so gaining a loop (a line to say) does not restart the ones running.
   const bank = useRef(new Map<number, Animated.Value>()).current;
@@ -253,33 +337,55 @@ export const Stan = ({
     }
     return v;
   };
+  // His body, in front of or behind the face: with static on his screen the face is faded by it, and the static is drawn over the face.
+  const first = groups.findIndex((g) => g.face);
+  const last =
+    groups.length - 1 - [...groups].reverse().findIndex((g) => g.face);
+  const draw = (all: readonly Group[]) =>
+    all.map((g) => {
+      const svg = (
+        <Svg width={width} height={height} viewBox={`${x} ${y} ${vw} ${vh}`}>
+          {g.parts.map((p, i) => part(p, i, paint))}
+        </Svg>
+      );
+      return g.move === undefined ? (
+        <View key={g.id} style={StyleSheet.absoluteFill}>
+          {svg}
+        </View>
+      ) : (
+        <Animated.View
+          key={g.id}
+          style={[
+            StyleSheet.absoluteFill,
+            styleOf(g.move, ORIGINS[g.id] ?? [0, 0], u, clock),
+          ]}
+        >
+          {svg}
+        </Animated.View>
+      );
+    });
   return (
     <View style={{ width, height }}>
       {periods.map((ms) => (
         <Clock key={ms} value={clock(ms)} periodMs={ms} still={still} />
       ))}
-      {groups.map((g) => {
-        const svg = (
-          <Svg width={width} height={height} viewBox={`${x} ${y} ${vw} ${vh}`}>
-            {g.parts.map((p, i) => part(p, i, paint))}
-          </Svg>
-        );
-        return g.move === undefined ? (
-          <View key={g.id} style={StyleSheet.absoluteFill}>
-            {svg}
-          </View>
-        ) : (
+      {act.snow === undefined ? (
+        draw(groups)
+      ) : (
+        <>
+          {draw(groups.slice(0, first))}
           <Animated.View
-            key={g.id}
             style={[
               StyleSheet.absoluteFill,
-              styleOf(g.move, ORIGINS[g.id] ?? [0, 0], u, clock),
+              { opacity: nodeOf(act.snow, clock, (n) => 1 - n) },
             ]}
           >
-            {svg}
+            {draw(groups.slice(first, last + 1))}
           </Animated.View>
-        );
-      })}
+          <Snow alpha={act.snow} u={u} clock={clock} cream={paint.cream} />
+          {draw(groups.slice(last + 1))}
+        </>
+      )}
     </View>
   );
 };

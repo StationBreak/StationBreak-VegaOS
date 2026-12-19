@@ -22,7 +22,7 @@ import type { StationSpec } from "./stationCards";
 // A station card as the Fire draws it (`StanScreen.kt`, v1.0.0): an opaque full-screen Ink ground with Stan, and at x = 1000 of its 1920 x 1080
 // stage the headline in Ranchers (cream), the wave rule (orange), the status in Space Mono Bold (orange) and the detail in Space Mono Bold (grey).
 // Sizes and baselines are the Fire's stage units, scaled to the window. Stan moves as the Fire's scene does (`StanScene`). Not drawn: the ground's
-// lift and halftone, the snow on his screen, and the cable banner's clearing of the bottom corners (it sits over them).
+// lift and halftone, and the cable banner's clearing of the bottom corners (it sits over them).
 
 const STAGE_WIDTH = 1920;
 const COLUMN_X = 1000;

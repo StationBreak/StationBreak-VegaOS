@@ -34,6 +34,7 @@ import {
 import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import { StaticNoise } from "./StaticNoise";
 import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
 import { channelId } from "@stationbreak/core/src/model/channelId";
 import {
@@ -3236,7 +3237,7 @@ describe("LiveScreen", () => {
 
   describe("what shows while the channel changes follows the viewer's choice (S4)", () => {
     const hasNoise = (tree: ReactTestRenderer) =>
-      tree.root.findAllByType(Image).length > 0;
+      tree.root.findAllByType(StaticNoise).length > 0;
     const tuning = (tree: ReactTestRenderer) =>
       JSON.stringify(tree.toJSON()).includes("TUNING CHANNEL");
     let back: () => boolean = () => false;
@@ -3315,7 +3316,7 @@ describe("LiveScreen", () => {
 
     it("a tile that cannot be decoded falls back to the stand-by card, and the static does not come back for the run", async () => {
       const { tree } = await chosen("snow");
-      const first = tree.root.findAllByType(Image)[0];
+      const first = tree.root.findByType(StaticNoise).findAllByType(Image)[0];
       act(() => first.props.onError());
       expect(hasNoise(tree)).toBe(false);
       expect(tuning(tree)).toBe(true);
@@ -3718,7 +3719,8 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
       act(() => controller().deps.onPlaying());
       // The card's own banner (the channel, `deadItem`) stays; a later picture adds no NOW banner for the dead programme.
-      expect(shown()).not.toContain("NOW");
+      // A word, not a substring: Stan's static is base64 pictures.
+      expect(shown()).not.toMatch(/\bNOW\b/);
       expect(shown()).not.toContain("Show a");
     });
 
@@ -4246,7 +4248,8 @@ describe("LiveScreen", () => {
       // It stays over the picture (Fire: "Programme change stays"), then goes with the banner's time.
       act(() => controller().deps.onPlaying());
       expect(shown()).toContain("PROGRAMME CHANGE");
-      expect(shown()).not.toContain("NOW");
+      // A word, not a substring: Stan's static is base64 pictures.
+      expect(shown()).not.toMatch(/\bNOW\b/);
       await wait(2 * BANNER_MS);
       expect(shown()).not.toContain("PROGRAMME CHANGE");
     });
