@@ -1784,7 +1784,7 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
-        it("a change stores the choice and builds from it in the background; live TV keeps playing until Back, then takes the new lineup", async () => {
+        it("a change stores the choice and builds from it in the background; live TV keeps playing until Back, then takes the new lineup without a new screen", async () => {
           const tree = await asked();
           const mounts = mockLive.mounts;
           await ticked();
@@ -1799,7 +1799,7 @@ describe("App launch", () => {
           expect(mockLive.mounts).toBe(mounts);
           await act(async () => mockPanel.props.onDone());
           expect(mockLive.props?.run?.nowMs).toBe(5n);
-          expect(mockLive.mounts).toBe(mounts + 1);
+          expect(mockLive.mounts).toBe(mounts);
           act(() => tree.unmount());
         });
 
@@ -1808,8 +1808,10 @@ describe("App launch", () => {
           await ticked();
           await act(async () => mockPanel.props.onDone());
           expect(mockLive.props?.run?.nowMs).toBe(0n);
+          const mounts = mockLive.mounts;
           await act(async () => mockLoads[1].settle(built(9n)));
           expect(mockLive.props?.run?.nowMs).toBe(9n);
+          expect(mockLive.mounts).toBe(mounts);
           act(() => tree.unmount());
         });
 

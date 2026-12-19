@@ -812,6 +812,16 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("Not available in Family Mode.");
     });
 
+    // A library change swaps a new lineup in under the screen (Fire: the guide reloads in place, the sitting plays on).
+    it("a new lineup that still has the playing channel keeps playing; one without it tunes another", async () => {
+      const { source } = await openWatched(null, KRUN, 41);
+      const asked = source.describe.mock.calls.length;
+      rerender(null, runOf([own(41, "PG"), own(50, "PG-13")]));
+      expect(source.describe.mock.calls.length).toBe(asked);
+      rerender(null, runOf([own(50, "PG-13"), own(70, "PG-13")]));
+      expect(source.describe.mock.calls.length).toBeGreaterThan(asked);
+    });
+
     it("a lineup with every channel refused and none to open says Not available; an empty one says No channels", async () => {
       const refused = fakePlayback();
       mount(refused.source, {

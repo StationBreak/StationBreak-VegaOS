@@ -442,18 +442,23 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   // The lineup the last change in Settings, Libraries built, while the panel is up: the live screen under it keeps playing the old one
   // until the panel closes (`leaveLibraries`), as Channels does.
   const rebuilt = useRef<LineupResult | null>(null);
-  // Live TV on a lineup a change built: a new live screen, which re-tunes, as after any change of lineup.
-  const rebuiltScreen = (run: LineupResult): Screen => ({
-    kind: "channels",
+  // Live TV on a lineup a change built: the same live screen, which swaps the lineup in and keeps playing (Fire's guide reloads in place).
+  const rebuiltScreen = (
+    now: Extract<Screen, { kind: "channels" }>,
+    run: LineupResult,
+  ): Screen => ({
+    ...now,
     run,
     view: "live",
-    liveKey: `libraries:${Date.now()}`,
+    liveKey: now.liveKey ?? String(now.run.nowMs),
   });
   // The panel is closed (Back, or Family Mode turning on): back to live TV, on the rebuilt lineup when a change built one.
   const leaveLibraries = (now: Extract<Screen, { kind: "channels" }>) => {
     const run = rebuilt.current;
     rebuilt.current = null;
-    setScreen(run === null ? { ...now, view: "live" } : rebuiltScreen(run));
+    setScreen(
+      run === null ? { ...now, view: "live" } : rebuiltScreen(now, run),
+    );
   };
   // Debug builds: which screen is shown, so a device test can see the guide replace "Loading...".
   useEffect(() => {
@@ -809,7 +814,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     const now = screenNow.current;
     if (now.kind !== "channels") return;
     if (now.view === "libraries") rebuilt.current = run;
-    else if (now.view === "live") setScreen(rebuiltScreen(run));
+    else if (now.view === "live") setScreen(rebuiltScreen(now, run));
   };
 
   // Libraries: the Settings sheet's row opens the panel over live TV (the live screen keeps its key, so nothing is re-tuned). A choice that

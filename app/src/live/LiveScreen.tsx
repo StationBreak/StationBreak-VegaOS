@@ -2134,10 +2134,34 @@ export function LiveScreen(props: LiveScreenProps) {
     else openChannel();
   };
 
-  // Tune the first channel when the screen opens.
+  // Tune the first channel when the screen opens: once. A new `run` (a library change) changes `openChannel` too, and must not re-open.
+  const opened = useRef(false);
   useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
     openChannel();
   }, [openChannel]);
+
+  // A lineup built by a library change replaces the days under the screen (Fire: the guide reloads in place and the sitting plays on, the
+  // Settings sheet stays up): the channel is tuned again only when the new lineup has none by its number. shortcut: by number, as `channel`
+  // is; a lineup that moved another channel onto it keeps the picture until the next tune.
+  const shownRun = useRef(run);
+  useEffect(() => {
+    if (shownRun.current === run) return;
+    shownRun.current = run;
+    rawDaysRef.current = run.days;
+    latest.current.days = visibleOf(run.days);
+    setRawDays(run.days);
+    const number = latest.current.channel;
+    if (
+      number !== null &&
+      dayOfChannel(latest.current.days, number) === undefined
+    ) {
+      // Away, nothing is tuned: with no channel on, the return opens one.
+      if (gate.current?.inBackground) latest.current.channel = null;
+      else openChannel();
+    }
+  }, [run, visibleOf, openChannel]);
 
   // The lock changed (turned on, its cap moved, the hours put the TV off the air): the channel on is asked again. Refused, it is stopped
   // and its source released; a lock that lets it back tunes it again (or opens a channel, when none was open).
@@ -3133,7 +3157,9 @@ export function LiveScreen(props: LiveScreenProps) {
               family={family}
               onFamily={onFamily}
               keys={settingsKeys}
-              covered={askSignOut || padRequest !== null || channelsSlot != null}
+              covered={
+                askSignOut || padRequest !== null || channelsSlot != null
+              }
             />
           )}
           {settingsOpen && pinPad !== undefined && padRequest !== null && (
