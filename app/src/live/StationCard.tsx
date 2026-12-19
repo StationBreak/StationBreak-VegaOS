@@ -8,21 +8,23 @@ import {
 import { Path, Svg } from "@amazon-devices/react-native-svg";
 import { formatClock } from "../guide/guideDetails";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { StanGround } from "../stan/Ground";
 import { StanScene } from "../stan/StanScene";
 import { BLOCKS, blocksLit, STILL_SECONDS } from "../stan/stanMotion";
 import {
   STAN_COLORS,
   STAN_DETAIL_GREY,
   STAN_FONTS,
+  STAN_GROUND,
   STAN_SHADOW,
 } from "../stan/stanStyle";
 import { useReducedMotion } from "../stan/useLoop";
 import type { StationSpec } from "./stationCards";
 
-// A station card as the Fire draws it (`StanScreen.kt`, v1.0.0): an opaque full-screen Ink ground with Stan, and at x = 1000 of its 1920 x 1080
+// A station card as the Fire draws it (`StanScreen.kt`, v1.0.0): Fire's ground (a lift and the halftone) with Stan, and at x = 1000 of its 1920 x 1080
 // stage the headline in Ranchers (cream), the wave rule (orange), the status in Space Mono Bold (orange) and the detail in Space Mono Bold (grey).
-// Sizes and baselines are the Fire's stage units, scaled to the window. Stan moves as the Fire's scene does (`StanScene`). Not drawn: the ground's
-// lift and halftone, and the cable banner's clearing of the bottom corners (it sits over them).
+// Sizes and baselines are the Fire's stage units, scaled to the window. Stan moves as the Fire's scene does (`StanScene`). Not drawn: the cable
+// banner's clearing of the bottom corners (it sits over them).
 
 const STAGE_WIDTH = 1920;
 const COLUMN_X = 1000;
@@ -101,6 +103,7 @@ export function StationCard({
       aria-label={spoken ?? undefined}
       aria-hidden={spoken === null ? true : undefined}
     >
+      <StanGround kind="left" k={k} />
       <View
         style={{
           position: "absolute",
@@ -294,6 +297,6 @@ const teletype = (size: number, spacingEm: number, color: string) => ({
 const styles = StyleSheet.create({
   ground: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: STAN_COLORS.dark.ink,
+    backgroundColor: STAN_GROUND.edge,
   },
 });

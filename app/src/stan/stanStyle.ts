@@ -41,3 +41,13 @@ export const STAN_FONTS = {
 
 /** The shadow under Stan's feet on the Dark ground (Fire `StanPalette.Dark`: black at 40%). */
 export const STAN_SHADOW = { color: "#000000", alpha: 0.4 } as const;
+
+/**
+ * The ground on the Dark appearance (Fire `StanPalette.Dark`: `groundLift` is `BrandColors.ScreenLiftTop`, `groundEdge` `ScreenLiftBottom`): the lift
+ * in the middle, falling off to the edge, and the cream (as RGB) of the halftone dots on it.
+ */
+export const STAN_GROUND = {
+  lift: "#2E2A25",
+  edge: "#151412",
+  dots: [0xf3, 0xee, 0xe3],
+} as const;

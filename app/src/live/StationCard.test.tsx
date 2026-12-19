@@ -3,7 +3,7 @@ import { AccessibilityInfo, Animated, StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { StationCard, headlineFit } from "./StationCard";
 import { offAirSpec, TROUBLE_SPEC, tuningSpec } from "./stationCards";
-import { STAN_COLORS, STAN_DETAIL_GREY } from "../stan/stanStyle";
+import { STAN_COLORS, STAN_DETAIL_GREY, STAN_GROUND } from "../stan/stanStyle";
 
 const json = (element: React.ReactElement) => {
   let tree!: ReturnType<typeof create>;
@@ -16,11 +16,13 @@ const json = (element: React.ReactElement) => {
 };
 
 describe("StationCard", () => {
-  it("is an opaque full-screen Ink ground with the Fire's faces and colours", () => {
+  it("is an opaque full-screen ground, lifted at the left and dotted, with the Fire's faces and colours", () => {
     const out = json(
       <StationCard spec={tuningSpec(7, "The Show")} bannerShown={true} />,
     );
-    expect(out).toContain(`"backgroundColor":"${STAN_COLORS.dark.ink}"`);
+    expect(out).toContain(`"backgroundColor":"${STAN_GROUND.edge}"`);
+    expect(out).toContain(`"stopColor":"${STAN_GROUND.lift}"`);
+    expect(out).toContain('"resizeMode":"repeat"');
     expect(out).toContain('"fontFamily":"Ranchers-Regular"');
     expect(out).toContain('"fontFamily":"SpaceMono-Bold"');
     expect(out).toContain(STAN_COLORS.dark.accent);
