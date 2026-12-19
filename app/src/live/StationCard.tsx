@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   StyleSheet,
   Text as NativeText,
@@ -6,16 +6,23 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { Path, Svg } from "@amazon-devices/react-native-svg";
-import { GuideThemeProvider } from "../layout/GuideThemeContext";
+import { formatClock } from "../guide/guideDetails";
 import { useSafeInsets } from "../layout/ScreenFitContext";
-import { Stan } from "../stan/Stan";
-import { STAN_COLORS, STAN_DETAIL_GREY, STAN_FONTS } from "../stan/stanStyle";
+import { StanScene } from "../stan/StanScene";
+import { BLOCKS, blocksLit, STILL_SECONDS } from "../stan/stanMotion";
+import {
+  STAN_COLORS,
+  STAN_DETAIL_GREY,
+  STAN_FONTS,
+  STAN_SHADOW,
+} from "../stan/stanStyle";
+import { useReducedMotion } from "../stan/useLoop";
 import type { StationSpec } from "./stationCards";
 
 // A station card as the Fire draws it (`StanScreen.kt`, v1.0.0): an opaque full-screen Ink ground with Stan, and at x = 1000 of its 1920 x 1080
 // stage the headline in Ranchers (cream), the wave rule (orange), the status in Space Mono Bold (orange) and the detail in Space Mono Bold (grey).
-// Sizes and baselines are the Fire's stage units, scaled to the window. Not drawn: the standby block counter, the "StationBreak" sign-off and the
-// clock (the banner sits over those corners), Stan's animation, and the Fire's measured shrink of a wide headline (estimated here).
+// Sizes and baselines are the Fire's stage units, scaled to the window. Stan moves as the Fire's scene does (`StanScene`). Not drawn: the ground's
+// lift and halftone, the snow on his screen, his limbs' own motion, and the cable banner's clearing of the bottom corners (it sits over them).
 
 const STAGE_WIDTH = 1920;
 const COLUMN_X = 1000;
@@ -30,32 +37,53 @@ const STATUS_SPACING_EM = 0.125;
 const DETAIL_DROP = 168;
 const DETAIL_SIZE = 28;
 const DETAIL_SPACING_EM = 0.07;
-/** Ranchers' capitals are about this wide in ems: the headline shrinks to fit the column by this estimate. */
+/** Ranchers' capitals are about this wide in ems: the headline shrinks by this estimate until its lines are measured. */
 const HEADLINE_EM_WIDTH = 0.55;
+const BLOCKS_DROP = 196;
+const BLOCK_STEP = 50;
+const BLOCK_SIZE = 30;
+const BLOCK_STROKE = 3;
+const SIGN_OFF_SIZE = 46;
+const SIGN_OFF_TEXT = "StationBreak";
+/** The sign-off and the clock stand this far above the safe area's bottom edge. */
+const SIGN_OFF_RISE = 26;
+const CLOCK_SIZE = 28;
+const CLOCK_TICK_MS = 10_000;
+const SHADOW = { x: 560, y: 862, rx: 330, ry: 34 };
 const ASCENT = 0.8;
 const WAVES = 6;
 const WAVE_PATH = `M0 20${Array.from({ length: WAVES }, (_, i) => ` q 18 ${i % 2 === 0 ? -20 : 20} 36 0`).join("")}`;
 
+/** How much to shrink the headline so its widest line (`emWidth` ems) fits `columnWidth` stage units: 1 when it fits. */
+export const headlineFit = (emWidth: number, columnWidth: number): number =>
+  Math.min(1, columnWidth / (emWidth * HEADLINE_SIZE));
+
 export function StationCard({
   spec,
   bannerShown,
+  nowMs = Date.now,
 }: {
   readonly spec: StationSpec;
   readonly bannerShown: boolean;
+  /** The clock's time. */
+  readonly nowMs?: () => number;
 }) {
-  const { width } = useWindowDimensions();
-  const { right } = useSafeInsets();
+  const { width, height } = useWindowDimensions();
+  const { left, right, bottom } = useSafeInsets();
   const k = width / STAGE_WIDTH;
   const spoken = bannerShown ? spec.spokenUnderBanner : spec.spoken;
   const columnWidth = STAGE_WIDTH - COLUMN_X - right / k;
   const lines = spec.headline;
   const top = lines.length === 2 ? TWO_LINE_Y : ONE_LINE_Y;
   const last = top + (lines.length - 1) * LINE_STEP;
-  const widest = Math.max(...lines.map((l) => l.length));
-  const fit = Math.min(
-    1,
-    columnWidth / (widest * HEADLINE_EM_WIDTH * HEADLINE_SIZE),
+  // Each line's width in ems, as the text engine measured it (Fire measures); the estimate stands in until it has.
+  const [measured, setMeasured] = useState<Readonly<Record<string, number>>>(
+    {},
   );
+  const emWidth = Math.max(
+    ...lines.map((l) => measured[l] ?? l.length * HEADLINE_EM_WIDTH),
+  );
+  const fit = headlineFit(emWidth, columnWidth);
   const headlineSize = HEADLINE_SIZE * fit;
   // A line is placed by its baseline: its top is the baseline less the font's ascent.
   const at = (baseline: number, size: number) => ({
@@ -64,6 +92,7 @@ export function StationCard({
     top: (baseline - size * ASCENT) * k,
     width: columnWidth * k,
   });
+  const signOffBaseline = height / k - bottom / k - SIGN_OFF_RISE;
   return (
     <View
       style={styles.ground}
@@ -75,23 +104,35 @@ export function StationCard({
       <View
         style={{
           position: "absolute",
-          left: 120 * k,
-          top: 270 * k,
-          width: 640 * k,
+          left: (SHADOW.x - SHADOW.rx) * k,
+          top: (SHADOW.y - SHADOW.ry) * k,
+          width: SHADOW.rx * 2 * k,
+          height: SHADOW.ry * 2 * k,
+          borderRadius: SHADOW.rx * k,
+          backgroundColor: STAN_SHADOW.color,
+          opacity: STAN_SHADOW.alpha,
         }}
         aria-hidden
-      >
-        <GuideThemeProvider theme="dark" setTheme={noop}>
-          <Stan pose={spec.pose} width={640 * k} />
-        </GuideThemeProvider>
-      </View>
+      />
+      <StanScene key={spec.scene} scene={spec.scene} k={k} />
       {lines.map((line, i) => (
         <NativeText
           key={line}
           aria-hidden
           numberOfLines={1}
+          // Wide enough never to cut the line, so its measured width is its own.
+          onTextLayout={(e) => {
+            const w = e.nativeEvent.lines[0]?.width ?? 0;
+            const em = w / (headlineSize * k);
+            if (em > 0 && Math.abs(em - (measured[line] ?? 0)) > 0.001) {
+              setMeasured((m) => ({ ...m, [line]: em }));
+            }
+          }}
           style={[
-            at(top + i * LINE_STEP, headlineSize),
+            {
+              ...at(top + i * LINE_STEP, headlineSize),
+              width: STAGE_WIDTH * k,
+            },
             {
               color: STAN_COLORS.dark.cream,
               fontFamily: STAN_FONTS.voice,
@@ -144,11 +185,103 @@ export function StationCard({
           {spec.detail}
         </NativeText>
       )}
+      {spec.scene === "standby" && (
+        <StandbyBlocks k={k} top={last + BLOCKS_DROP} />
+      )}
+      <NativeText
+        aria-hidden
+        numberOfLines={1}
+        style={{
+          position: "absolute",
+          left,
+          top: (signOffBaseline - SIGN_OFF_SIZE * ASCENT) * k,
+          color: STAN_COLORS.dark.cream,
+          fontFamily: STAN_FONTS.voice,
+          fontSize: SIGN_OFF_SIZE * k,
+          lineHeight: SIGN_OFF_SIZE * k,
+        }}
+      >
+        {SIGN_OFF_TEXT}
+      </NativeText>
+      <Clock
+        nowMs={nowMs}
+        style={{
+          position: "absolute",
+          right,
+          width: 400 * k,
+          textAlign: "right",
+          top: (signOffBaseline - CLOCK_SIZE * ASCENT) * k,
+          ...teletype(CLOCK_SIZE * k, 0, STAN_DETAIL_GREY),
+        }}
+      />
     </View>
   );
 }
 
-const noop = () => undefined;
+/** The time of day at the safe area's bottom right, kept up to date while the card is up. */
+function Clock({
+  nowMs,
+  style,
+}: {
+  readonly nowMs: () => number;
+  readonly style: object;
+}) {
+  const [text, setText] = useState(() => formatClock(nowMs()));
+  useEffect(() => {
+    const tick = setInterval(
+      () => setText(formatClock(nowMs())),
+      CLOCK_TICK_MS,
+    );
+    return () => clearInterval(tick);
+  }, [nowMs]);
+  return (
+    <NativeText aria-hidden numberOfLines={1} style={style}>
+      {text}
+    </NativeText>
+  );
+}
+
+/** The stand-by counter: seven squares outlined in grey, one more lit in orange every beat, then dark again (Fire `StanArt`, `blocks`). */
+function StandbyBlocks({
+  k,
+  top,
+}: {
+  readonly k: number;
+  readonly top: number;
+}) {
+  const reduced = useReducedMotion();
+  const [beat, setBeat] = useState(0);
+  useEffect(() => {
+    if (reduced) return undefined;
+    setBeat(0);
+    const tick = setInterval(() => setBeat((b) => b + 1), BLOCKS.beatMs);
+    return () => clearInterval(tick);
+  }, [reduced]);
+  // Reduced motion holds Fire's still frame (t = 3 s).
+  const lit = blocksLit(
+    reduced ? Math.floor((STILL_SECONDS * 1000) / BLOCKS.beatMs) : beat,
+  );
+  return (
+    <>
+      {Array.from({ length: BLOCKS.count }, (_, i) => (
+        <View
+          key={i}
+          aria-hidden
+          style={{
+            position: "absolute",
+            left: (COLUMN_X + 4 + BLOCK_STEP * i) * k,
+            top: top * k,
+            width: BLOCK_SIZE * k,
+            height: BLOCK_SIZE * k,
+            borderWidth: BLOCK_STROKE * k,
+            borderColor: STAN_DETAIL_GREY,
+            backgroundColor: i < lit ? STAN_COLORS.dark.accent : undefined,
+          }}
+        />
+      ))}
+    </>
+  );
+}
 
 const teletype = (size: number, spacingEm: number, color: string) => ({
   color,

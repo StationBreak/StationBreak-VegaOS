@@ -9,6 +9,14 @@ import {
 
 // The Fire's `StanSpecs.kt` (v1.0.0) and its feature/live strings: which words each card carries.
 describe("station cards", () => {
+  it("each card names the Fire's scene it plays", () => {
+    expect(tuningSpec(1, null).scene).toBe("standby");
+    expect(STARTING_SPEC.scene).toBe("standby");
+    expect(NO_CHANNELS_SPEC.scene).toBe("noSignal");
+    expect(TROUBLE_SPEC.scene).toBe("trouble");
+    expect(offAirSpec(null).scene).toBe("offAir");
+  });
+
   it("the stand-by card names the channel and, when known, the programme", () => {
     expect(tuningSpec(7, "The Show")).toMatchObject({
       headline: ["PLEASE", "STAND BY"],

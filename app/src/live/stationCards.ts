@@ -1,13 +1,13 @@
 import { formatClock } from "../guide/guideDetails";
-import type { StanPose } from "../stan/stanArt";
+import type { StanScene } from "../stan/stanMotion";
 
 // The live screen's station cards, as the Fire app's `StanSpecs.kt` (v1.0.0) words them: a headline in capitals (two lines are two entries), a
 // status, a grey detail, and what a screen reader is told. Copy is the Fire's `feature/live` strings, verbatim. No React or Vega imports.
-// Not carried: the Fire's NotInLibrary / OffTheAir notes, its Building and NoLibraries cards (no such states here), and the stand-by block counter.
+// Not carried: the Fire's NotInLibrary / OffTheAir notes and its Building and NoLibraries cards (no such live states here: the app shows its own screens).
 
 export interface StationSpec {
-  /** Stan's pose here (the Fire's scene: Standby tunes, OffAir sleeps, NoSignal and Trouble shrug). There is no asleep pose, so off air is awake. */
-  readonly pose: StanPose;
+  /** The Fire's scene (Standby tunes, OffAir sleeps, NoSignal shrugs, Trouble wobbles): his pose and how he moves. */
+  readonly scene: StanScene;
   readonly headline: readonly string[];
   readonly status: string;
   readonly detail: string | null;
@@ -23,7 +23,7 @@ const STAND_BY = ["PLEASE", "STAND BY"] as const;
 export function tuningSpec(number: number, title: string | null): StationSpec {
   const detail = title !== null && title.trim() !== "" ? title : null;
   return {
-    pose: "tuning",
+    scene: "standby",
     headline: STAND_BY,
     status: `TUNING CHANNEL ${number}`,
     detail,
@@ -34,7 +34,7 @@ export function tuningSpec(number: number, title: string | null): StationSpec {
 
 /** The stand-by card before any channel is chosen (Fire `startingSpec`). */
 export const STARTING_SPEC: StationSpec = {
-  pose: "tuning",
+  scene: "standby",
   headline: STAND_BY,
   status: "WARMING UP",
   detail: null,
@@ -43,7 +43,7 @@ export const STARTING_SPEC: StationSpec = {
 };
 
 export const NO_CHANNELS_SPEC: StationSpec = {
-  pose: "lost",
+  scene: "noSignal",
   headline: ["NOTHING ON", "THE AIR"],
   status: "NO CHANNELS YET",
   detail: "BACK, THEN MENU › CHANNELS",
@@ -55,7 +55,7 @@ export const NO_CHANNELS_SPEC: StationSpec = {
 
 /** A show that is missing or will not play (Fire `difficultiesSpec`): in full when no banner is over it, the plain status when one is. */
 export const TROUBLE_SPEC: StationSpec = {
-  pose: "lost",
+  scene: "trouble",
   headline: ["WELL, THAT'S", "NOT RIGHT"],
   status: "TECHNICAL DIFFICULTIES",
   detail: "PLAYING SOMETHING ELSE SHORTLY",
@@ -73,7 +73,7 @@ export interface Returns {
 export function offAirSpec(returns: Returns | null): StationSpec {
   const time = returns === null ? null : formatClock(returns.startMs);
   return {
-    pose: "awake",
+    scene: "offAir",
     headline: ["GONE TO BED"],
     status: "OFF THE AIR",
     detail:
