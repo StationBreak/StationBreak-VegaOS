@@ -1,6 +1,7 @@
 import { formatClock } from "../guide/guideDetails";
 import {
   NO_CHANNELS_SPEC,
+  NO_LIBRARIES_SPEC,
   offAirSpec,
   STARTING_SPEC,
   TROUBLE_SPEC,
@@ -57,6 +58,16 @@ describe("station cards", () => {
       headline: ["NOTHING ON", "THE AIR"],
       status: "NO CHANNELS YET",
       detail: "BACK, THEN MENU › CHANNELS",
+    });
+  });
+
+  it("no libraries is the Fire's NoLibraries card", () => {
+    expect(NO_LIBRARIES_SPEC).toMatchObject({
+      scene: "noSignal",
+      headline: ["NOTHING ON", "THE SHELF"],
+      status: "NO LIBRARIES",
+      detail: "PRESS OK TO CHOOSE LIBRARIES",
+      spoken: "No libraries available. Press OK to choose libraries.",
     });
   });
 
