@@ -91,8 +91,18 @@ export interface LiveData {
   readonly nextDays: () => readonly ChannelDay[];
   /** The next broadcast day's start after the moment the lineup was planned for; the channel edits need it. */
   readonly boundaryMs: bigint;
-  /** The same snapshot planned again at `nowMs` with `choices` applied: what the Channels screen asks for on close. */
-  readonly replan: (choices: ViewerChoices, nowMs: bigint) => Planned;
+  /**
+   * The same snapshot planned again at `nowMs` with `choices` applied: what the Channels screen asks for on close. `useMyCollections`
+   * is the household switch the viewer changed there (as at setup: a finalised lineup takes it at the next boundary); the later
+   * replans of this run keep it, and none given leaves the run's flag as it is. `fromNothing` says whether this is Reset channels (plan from nothing); left out, no choices
+   * and no switch is a reset, and no choices with a switch is not.
+   */
+  readonly replan: (
+    choices: ViewerChoices,
+    nowMs: bigint,
+    useMyCollections?: boolean,
+    fromNothing?: boolean,
+  ) => Planned;
 }
 
 export interface Planned extends LiveData {
@@ -387,12 +397,20 @@ function assemble(
     boundaryMs,
     // The snapshot and the names are already in hand, so a replan is engine work only. It plans from the stored lineup again
     // with the full set of choices; with none (Reset channels) from nothing. The saver is told what it made.
-    replan: (choices, atMs) => {
+    replan: (choices, atMs, household, fromNothing) => {
+      args =
+        household === undefined
+          ? args
+          : { ...args, useMyCollections: household };
       const replanned = planAndBuild(snapshot, names, {
         ...args,
         choices,
         nowMs: atMs,
-        stored: choices.length === 0 ? null : args.stored,
+        // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
+        stored:
+          (fromNothing ?? (choices.length === 0 && household === undefined))
+            ? null
+            : args.stored,
       });
       args.onReplanned?.(replanned.lineup, replanned.meta);
       return replanned;

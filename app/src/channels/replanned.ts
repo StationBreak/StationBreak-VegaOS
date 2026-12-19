@@ -8,13 +8,15 @@ import type { ViewerChoices } from "./viewerChoices";
 // viewer's choices (no second look at the library), and everything else about the load kept. Pure, so it is tested
 // without React.
 
-/** `run` planned again with `choices` at `nowMs`. */
+/** `run` planned again with `choices` at `nowMs`, and the "Use my collections" switch when the viewer turned it. */
 export function replanned(
   run: LineupResult,
   choices: ViewerChoices,
   nowMs: bigint,
+  household?: boolean,
+  reset?: boolean,
 ): LineupResult {
-  const planned = run.replan(choices, nowMs);
+  const planned = run.replan(choices, nowMs, household, reset);
   return {
     ...run,
     nowMs,

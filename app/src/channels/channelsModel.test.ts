@@ -742,7 +742,11 @@ describe("channelsKey in the list", () => {
 
   it("moves the focus and clamps at both ends", () => {
     const { ctx, screen } = threeRows();
-    expect(channelsKey(screen, "up", ctx).screen.focus).toBe("leftovers:one");
+    // The "Use my collections" switch stands above the first row.
+    const top = channelsKey(screen, "up", ctx).screen;
+    expect(top.focus).toBe("household");
+    expect(channelsKey(top, "up", ctx).screen.focus).toBe("household");
+    expect(channelsKey(top, "down", ctx).screen.focus).toBe("leftovers:one");
     let moved = channelsKey(screen, "down", ctx).screen;
     expect(moved.focus).toBe("leftovers:two");
     moved = channelsKey(moved, "down", ctx).screen;
@@ -751,6 +755,18 @@ describe("channelsKey in the list", () => {
     expect(moved.focus).toBe("reset");
     expect(channelsKey(moved, "down", ctx).screen.focus).toBe("reset");
     expect(channelsKey(moved, "up", ctx).screen.focus).toBe("leftovers:three");
+  });
+
+  it("turns the switch on OK, which asks the caller to store it, and OK again turns it back", () => {
+    const { ctx, screen } = threeRows();
+    const top = channelsKey(screen, "up", ctx).screen;
+    expect(top.household).toBe(ctx.lineup.useMyCollections);
+    const off = channelsKey(top, "OK", ctx);
+    expect(off.screen.household).toBe(!top.household);
+    expect(off.effects).toEqual([{ kind: "household", on: !top.household }]);
+    const back = channelsKey(off.screen, "OK", ctx);
+    expect(back.screen.household).toBe(top.household);
+    expect(back.effects).toEqual([{ kind: "household", on: top.household }]);
   });
 
   it("leaves the screen on Back", () => {

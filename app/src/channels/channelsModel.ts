@@ -101,7 +101,9 @@ export type Effect =
   | { readonly kind: "save"; readonly choices: ViewerChoices }
   | { readonly kind: "watch"; readonly channelId: string }
   | { readonly kind: "close" }
-  | { readonly kind: "reset" };
+  | { readonly kind: "reset" }
+  /** The "Use my collections" switch was turned to `on` (Fire `HouseholdLine`): the caller stores it and plans with it. */
+  | { readonly kind: "household"; readonly on: boolean };
 
 /** One key press: the screen it leaves behind and what the caller must do about it. */
 export interface KeyOutcome {
@@ -109,7 +111,13 @@ export interface KeyOutcome {
   readonly effects: readonly Effect[];
 }
 
-/** The screen's own state. `focus` is a row ID, or "reset" for the Reset channels row that stands after the rows. */
+/** The focus stop of the "Use my collections" switch, ahead of the rows (Fire `ChannelsFocus.Household`). */
+export const HOUSEHOLD_FOCUS = "household";
+
+/**
+ * The screen's own state. `focus` is a row ID, "household" for the switch that stands before the rows, or "reset" for the
+ * Reset channels row that stands after them.
+ */
 export interface ChannelsScreen {
   readonly lineup: Lineup;
   readonly rows: readonly ChannelRow[];
@@ -118,6 +126,8 @@ export interface ChannelsScreen {
   /** The viewer's choices the screen was opened over, and the ones to store after each applied edit. */
   readonly choices: ViewerChoices;
   readonly focus: string;
+  /** The "Use my collections" switch as the viewer has it now (the lineup's flag until they turn it). */
+  readonly household: boolean;
   readonly panel: Panel | null;
   /** The focused choice of the open panel (or of the reset question). */
   readonly choice: number;
@@ -596,12 +606,13 @@ function rowIndexOf(rows: readonly ChannelRow[]): ReadonlyMap<string, number> {
   return index;
 }
 
-/** Where the focus stands in the list of rows plus the Reset channels row. */
+/** Where the focus stands among the stops: the switch, the rows, then Reset channels. */
 function focusIndex(screen: ChannelsScreen): number {
-  if (screen.focus === "reset") return screen.rows.length;
+  if (screen.focus === HOUSEHOLD_FOCUS) return 0;
+  if (screen.focus === "reset") return screen.rows.length + 1;
   const at = screen.rowIndex.get(screen.focus);
-  if (at !== undefined && at >= 0 && at < screen.rows.length) return at;
-  return 0;
+  if (at !== undefined && at >= 0 && at < screen.rows.length) return at + 1;
+  return 1;
 }
 
 /** The screen over `choices`: the rows of `ctx.lineup`, with the focus on the first row (or on Reset when there is none). */
@@ -617,6 +628,7 @@ export function openChannels(
     rowIndex: rowIndexOf(rows),
     choices,
     focus: first === undefined ? "reset" : first.id,
+    household: ctx.lineup.useMyCollections,
     panel: null,
     choice: 0,
     picker: null,
@@ -641,15 +653,16 @@ export function panelChoices(screen: ChannelsScreen): readonly PanelChoice[] {
 
 /** The focus one row up or down, clamped at both ends: the list does not wrap. */
 function focusMoved(screen: ChannelsScreen, key: ChannelKey): string {
-  const total = screen.rows.length + 1;
+  const total = screen.rows.length + 2;
   let index = focusIndex(screen);
   if (key === "down") {
     if (index < total - 1) index += 1;
   } else if (index > 0) {
     index -= 1;
   }
-  if (index >= screen.rows.length) return "reset";
-  const row = screen.rows[index];
+  if (index === 0) return HOUSEHOLD_FOCUS;
+  if (index > screen.rows.length) return "reset";
+  const row = screen.rows[index - 1];
   return row === undefined ? "reset" : row.id;
 }
 
@@ -698,6 +711,12 @@ function listKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
     return unchanged({ ...screen, focus: focusMoved(screen, key) });
   }
   if (key === "OK") {
+    if (screen.focus === HOUSEHOLD_FOCUS) {
+      const on = !screen.household;
+      return unchanged({ ...screen, household: on }, [
+        { kind: "household", on },
+      ]);
+    }
     if (screen.focus === "reset") {
       return unchanged({ ...screen, confirmingReset: true, choice: 1 });
     }

@@ -24,6 +24,7 @@ import {
   confirmText,
   bandFlagText,
   groupFlagText,
+  HOUSEHOLD_FOCUS,
   numberBandOf,
   type NumberBand,
   openChannels,
@@ -39,6 +40,7 @@ import {
   type ChannelsContext,
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
+import { formatClock } from "../guide/guideDetails";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
@@ -67,6 +69,8 @@ export interface ChannelsScreenProps {
   readonly choices: ViewerChoices;
   readonly onSave: (choices: ViewerChoices) => void;
   readonly onReset: () => void;
+  /** The "Use my collections" switch was turned (Fire `HouseholdLine`). */
+  readonly onHousehold: (on: boolean) => void;
   readonly onWatch: (channelId: string) => void;
   readonly onClose: () => void;
   /** A line under the title (Fire's note line: the could-not-be-saved warning), in the secondary text colour; none when null. */
@@ -118,11 +122,12 @@ type ListItem =
       readonly band: NumberBand;
     }
   | { readonly kind: "channel"; readonly key: string; readonly row: ChannelRow }
-  | { readonly kind: "reset"; readonly key: string };
+  | { readonly kind: "reset"; readonly key: string }
+  | { readonly kind: "household"; readonly key: string };
 
 /** The list of `rows`: a flag before each group, a band flag where the band changes inside it (Fire `linesOf`), every row, then Reset channels. */
 function itemsOf(rows: readonly ChannelRow[]): ListItem[] {
-  const items: ListItem[] = [];
+  const items: ListItem[] = [{ kind: "household", key: "household" }];
   let group: string | null = null;
   let band: NumberBand | null = null;
   for (const row of rows) {
@@ -151,6 +156,7 @@ function itemsOf(rows: readonly ChannelRow[]): ListItem[] {
 function indexOfFocus(items: readonly ListItem[], focus: string): number {
   const at = items.findIndex((item) => {
     if (focus === "reset") return item.kind === "reset";
+    if (focus === HOUSEHOLD_FOCUS) return item.kind === "household";
     return item.kind === "channel" && item.row.id === focus;
   });
   return at < 0 ? 0 : at;
@@ -362,6 +368,51 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   );
 });
 
+/**
+ * "Use my collections", the switch at the top of the list (Fire `HouseholdLine`): the label, the state at the row's end, and the
+ * hint with the time a change starts.
+ */
+const HouseholdLine = React.memo(function HouseholdLine(props: {
+  readonly on: boolean;
+  readonly changesAtMs: number;
+  readonly focused: boolean;
+  readonly s: (px: number) => number;
+}): React.JSX.Element {
+  const palette = useChannelsPalette();
+  const styles = useThemedStyles(stylesFor);
+  const { on, changesAtMs, focused, s } = props;
+  return (
+    <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
+      <View style={[styles.line, cardStyle(palette, s, focused)]}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: s(36),
+              ...guideText("500"),
+              color: palette.text,
+            }}
+          >
+            Use my collections
+          </Text>
+          <Text
+            style={{
+              fontSize: s(36),
+              ...guideText("600"),
+              color: palette.text,
+            }}
+          >
+            {on ? "On" : "Off"}
+          </Text>
+        </View>
+        <Text numberOfLines={1} style={{ fontSize: s(28), color: palette.dim }}>
+          {`Built-in channels can use collections you made. Changes start at ${formatClock(changesAtMs)} tomorrow.`}
+        </Text>
+      </View>
+    </View>
+  );
+});
+
 /** The Reset channels row that stands after the rows. */
 const ResetLine = React.memo(function ResetLine(props: {
   readonly focused: boolean;
@@ -497,7 +548,7 @@ function PanelView(props: {
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
-  const { ctx, onSave, onReset, onWatch, onClose } = props;
+  const { ctx, onSave, onReset, onHousehold, onWatch, onClose } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   // The title, the list and the message keep to the safe area of the viewer's screen fit.
@@ -518,11 +569,12 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       for (const effect of out.effects) {
         if (effect.kind === "save") onSave(effect.choices);
         else if (effect.kind === "reset") onReset();
+        else if (effect.kind === "household") onHousehold(effect.on);
         else if (effect.kind === "watch") onWatch(effect.channelId);
         else onClose();
       }
     },
-    [ctx, onSave, onReset, onWatch, onClose],
+    [ctx, onSave, onReset, onHousehold, onWatch, onClose],
   );
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
@@ -571,6 +623,16 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       if (item.kind === "heading")
         return <HeadingLine title={item.title} s={s} />;
       if (item.kind === "band") return <BandLine band={item.band} s={s} />;
+      if (item.kind === "household") {
+        return (
+          <HouseholdLine
+            on={screen.household}
+            changesAtMs={Number(ctx.boundaryMs)}
+            focused={focus === HOUSEHOLD_FOCUS}
+            s={s}
+          />
+        );
+      }
       if (item.kind === "reset") {
         return <ResetLine focused={focus === "reset"} s={s} />;
       }
@@ -578,7 +640,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         <ChannelLine row={item.row} focused={item.row.id === focus} s={s} />
       );
     },
-    [focus, s],
+    [focus, s, screen.household, ctx.boundaryMs],
   );
 
   // The picture keeps its place in the top-right (Fire's `pictureHole`): the list is the band to its left, the open panel is under it,
@@ -658,7 +720,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           data={items}
           keyExtractor={(item) => item.key}
           renderItem={renderItem}
-          extraData={focus}
+          extraData={[focus, screen.household]}
           getItemType={(item) => item.kind}
           // FlashList recycles a fixed pool of row views instead of creating and destroying them while scrolling. The
           // draw distance keeps that pool small: fast scrolling on a 1 GB stick ran the graphics driver out of buffers
