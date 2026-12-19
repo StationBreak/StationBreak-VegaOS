@@ -85,4 +85,6 @@ export const QUICK_CONNECT_TEXT = {
 
 export const LAUNCH_TEXT = {
   checking: "Checking your server…",
+  unavailable: "Can’t connect to your server",
+  changeServer: "Change server",
 } as const;

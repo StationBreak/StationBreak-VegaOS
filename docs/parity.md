@@ -18,11 +18,11 @@ Known non-fits: the remote's Guide key goes to Amazon's guide and never reaches 
 
 | Screen | Fire files | Port files | Status | Checked at | Issue |
 | --- | --- | --- | --- | --- | --- |
-| Setup frame | `~f/onboarding/SetupScaffold.kt` `~f/onboarding/SetupColumn.kt` `~f/onboarding/StepHeadline.kt` `~f/onboarding/SafeArea.kt` `~f/onboarding/DialogInitialFocus.kt` | `app/src/setup/SetupFrame.tsx` | unchecked | 704571c6 | #474 |
-| Launch | `~f/onboarding/launch/LaunchScreen.kt` | `app/src/App.tsx` | unchecked | 704571c6 | #468 |
-| Welcome | `~f/onboarding/welcome/WelcomeScreen.kt` | `app/src/setup/WelcomeScreen.tsx` | unchecked | 704571c6 | #474 |
-| Server | `~f/onboarding/server/ServerScreen.kt` `~f/onboarding/server/ServerPanels.kt` `~f/onboarding/server/ServerStyle.kt` `~f/onboarding/server/ProgressSpinner.kt` | `app/src/setup/ServerScreen.tsx` | unchecked | 704571c6 | #474 |
-| Cleartext question | `~f/onboarding/server/CleartextDialog.kt` | `app/src/setup/CleartextDialog.tsx` | unchecked | 704571c6 | #474 |
+| Setup frame | `~f/onboarding/SetupScaffold.kt` `~f/onboarding/SetupColumn.kt` `~f/onboarding/StepHeadline.kt` `~f/onboarding/SafeArea.kt` `~f/onboarding/DialogInitialFocus.kt` | `app/src/setup/SetupFrame.tsx` | differs | 2bb2001c | #474 |
+| Launch | `~f/onboarding/launch/LaunchScreen.kt` | `app/src/App.tsx` `app/src/setup/LaunchScreens.tsx` | differs | 2bb2001c | #468 |
+| Welcome | `~f/onboarding/welcome/WelcomeScreen.kt` | `app/src/setup/WelcomeScreen.tsx` | same | 2bb2001c | - |
+| Server | `~f/onboarding/server/ServerScreen.kt` `~f/onboarding/server/ServerPanels.kt` `~f/onboarding/server/ServerStyle.kt` `~f/onboarding/server/ProgressSpinner.kt` | `app/src/setup/ServerScreen.tsx` | differs | 2bb2001c | #474 |
+| Cleartext question | `~f/onboarding/server/CleartextDialog.kt` | `app/src/setup/CleartextDialog.tsx` | differs | 2bb2001c | #474 |
 | Trust | `~f/onboarding/trust/TrustScreen.kt` | - | missing | 704571c6 | #468 |
 | Sign in | `~f/onboarding/signin/SignInScreen.kt` `~f/onboarding/signin/SignInPanels.kt` `~f/onboarding/TvTextField.kt` | `app/src/signin/SignInScreen.tsx` | unchecked | 704571c6 | #474 |
 | Signed in | `~f/onboarding/libraries/SignedInScreen.kt` | `app/src/libraries/SignedInScreen.tsx` | unchecked | 704571c6 | #468 |

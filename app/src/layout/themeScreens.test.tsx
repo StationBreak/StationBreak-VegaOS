@@ -177,9 +177,10 @@ describe("each screen takes each colour from its role in the palette", () => {
       );
       expect(flatStyle(button.props.style).backgroundColor).toBe(c.card);
       act(() => button.props.onFocus());
+      // Fire's focused button: the accent fill (the field's ring is the accent too).
       expect(flatStyle(button.props.style)).toMatchObject({
         borderColor: c.focusFill,
-        backgroundColor: c.page,
+        backgroundColor: c.focusFill,
       });
       act(() => tree.unmount());
     }

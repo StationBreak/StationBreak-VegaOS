@@ -31,7 +31,7 @@ export const WelcomeScreen = ({
     <SetupScaffold cue={cue}>
       <StepHeadline headline={WELCOME_TEXT.title} step={null} />
       <Text style={styles.tagline}>{WELCOME_TEXT.tagline}</Text>
-      <BodyText>{WELCOME_TEXT.body}</BodyText>
+      <BodyText muted>{WELCOME_TEXT.body}</BodyText>
       <SetupButton
         label={WELCOME_TEXT.getStarted}
         onPress={onGetStarted}

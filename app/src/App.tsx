@@ -32,7 +32,12 @@ import { useSafeInsets, useScreenPadding } from "./layout/ScreenFitContext";
 import { ViewerPreferencesHost } from "./layout/ViewerPreferencesHost";
 import { useThemedStyles } from "./layout/useThemedStyles";
 import { FirstSyncScreen } from "./firstsync/FirstSyncScreen";
-import { SetupFlow, type SetupStart } from "./setup";
+import {
+  LaunchChecking,
+  LaunchUnavailable,
+  SetupFlow,
+  type SetupStart,
+} from "./setup";
 import {
   LibrariesPanel,
   LibrariesScreen,
@@ -1190,28 +1195,17 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
 
   if (screen.kind === "unavailable") {
     return (
-      <View style={[styles.screen, pad]}>
-        <Text style={styles.title}>StationBreak</Text>
-        <Text style={styles.text}>Can’t connect to your server</Text>
-        <Text style={styles.error} aria-live="polite">
-          {errorText(screen.error)}
-        </Text>
-        <View style={styles.actions}>
-          <Action
-            label="Retry"
-            hint="Checks your server again"
-            onPress={() => {
-              setScreen(RESTORING);
-              runRestore();
-            }}
-            preferred
-          />
-          {/* Family Mode keeps the sign-in out of reach: a new session has no stored choice and lands on the gated picker for good. */}
-          {!lockOn && (
-            <Action
-              label="Change server"
-              hint="Goes to sign-in with the server address filled in"
-              onPress={() => {
+      <LaunchUnavailable
+        error={screen.error}
+        onRetry={() => {
+          setScreen(RESTORING);
+          runRestore();
+        }}
+        // Family Mode keeps the sign-in out of reach: a new session has no stored choice and lands on the gated picker for good.
+        onChangeServer={
+          lockOn
+            ? null
+            : () => {
                 // The address is read first, so sign-in opens with it already in the field.
                 service.storedAddress().then(
                   (stored) => {
@@ -1223,13 +1217,14 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
                   },
                   () => undefined,
                 );
-              }}
-            />
-          )}
-        </View>
-      </View>
+              }
+        }
+      />
     );
   }
+
+  // The launch line: the same frame as the unavailable screen, with no title above it (Fire's `LaunchScreen`).
+  if (screen === RESTORING) return <LaunchChecking />;
 
   if (screen.kind === "signin") {
     return (

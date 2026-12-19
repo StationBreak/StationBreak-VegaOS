@@ -5,10 +5,9 @@ import { BackHandler } from "react-native";
 import type { ProbeOutcome } from "../session";
 import { SignInScreen, type SignInScreenProps } from "../signin/SignInScreen";
 import type { DebugPreset } from "../signin/debugPreset";
-import { BodyText, SetupScaffold } from "./SetupFrame";
+import { LaunchChecking } from "./LaunchScreens";
 import { ServerScreen, type ConnectedServer } from "./ServerScreen";
 import { phaseForProbe, displayName, type ServerPhase } from "./serverPhase";
-import { LAUNCH_TEXT } from "./setupText";
 import { WelcomeScreen } from "./WelcomeScreen";
 
 // The steps before the library picker, as the Fire app's navigation graph has them (`AppNavHost`): Welcome, then the server step, then
@@ -116,11 +115,7 @@ export const SetupFlow = (props: SetupFlowProps) => {
 
   switch (step.kind) {
     case "checking":
-      return (
-        <SetupScaffold cue={null}>
-          <BodyText>{LAUNCH_TEXT.checking}</BodyText>
-        </SetupScaffold>
-      );
+      return <LaunchChecking />;
     case "welcome":
       return (
         <WelcomeScreen

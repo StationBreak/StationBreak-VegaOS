@@ -51,7 +51,7 @@ any other failure on Edit address; Back is the server step, or stops a Quick Con
 | Error details line         | message, then details and the cause's class name    | message and details; the cause words of the Vega client ("dns", "other") say nothing more, so they are not shown                 |
 | Dozing Stan                | asleep after a minute with no key                   | not yet (#467 draws him awake)                                                                                                   |
 | Remote-app tip             | amazon flavour: "type with your phone"              | not shown: Vega has no phone keyboard                                                                                            |
-| Launch check failing       | "Can't connect to your server" screen               | the server step with the address and the error panel (Retry, Edit address)                                                       |
+| Launch check failing       | "Can’t connect to your server" screen               | the same screen (`setup/LaunchScreens.tsx`): Fire's error and details line, Retry, Change server |
 | Buttons on sign-in         | Sign in and Quick Connect in a row                  | one above the other (the D-pad's nearest-control rule skipped Sign in in a row on a stick; device check)                         |
 
 ### Why there is no trust screen

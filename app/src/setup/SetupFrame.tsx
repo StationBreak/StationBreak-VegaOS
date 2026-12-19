@@ -47,6 +47,8 @@ export interface SetupScaffoldProps {
   /** Where the content starts, as a fraction of the screen's height (Fire `TOP_OFFSET`: 0.1). */
   readonly topOffset?: number;
   readonly scrollable?: boolean;
+  /** Only with no cue: the content spans the screen, so a plain line is centred on it (Fire `fullWidth`). */
+  readonly fullWidth?: boolean;
   readonly children: React.ReactNode;
 }
 
@@ -54,6 +56,7 @@ export const SetupScaffold = ({
   cue,
   topOffset = 0.1,
   scrollable = true,
+  fullWidth = false,
   children,
 }: SetupScaffoldProps) => {
   const styles = useThemedStyles(stylesFor);
@@ -63,7 +66,7 @@ export const SetupScaffold = ({
     paddingLeft: insets.left,
     paddingTop: height * topOffset,
     paddingBottom: insets.bottom,
-    paddingRight: insets.right + STAN_COLUMN,
+    paddingRight: insets.right + (fullWidth && cue === null ? 0 : STAN_COLUMN),
   };
   const column = <View style={styles.column}>{children}</View>;
   return (
@@ -108,9 +111,16 @@ export const StepHeadline = ({
   );
 };
 
-export const BodyText = ({ children }: { readonly children: string }) => {
+/** Reading text; `muted` for the help and body lines under a headline (Fire `onSurfaceVariant`), the plain colour for a result. */
+export const BodyText = ({
+  children,
+  muted = false,
+}: {
+  readonly children: string;
+  readonly muted?: boolean;
+}) => {
   const styles = useThemedStyles(stylesFor);
-  return <Text style={styles.body}>{children}</Text>;
+  return <Text style={[styles.body, muted && styles.muted]}>{children}</Text>;
 };
 
 export const DetailText = ({ children }: { readonly children: string }) => {
@@ -151,10 +161,12 @@ export const SetupButton = (props: {
       style={[
         styles.button,
         props.emphasis === true && styles.emphasis,
-        focused && styles.focused,
+        focused && styles.buttonFocused,
       ]}
     >
-      <Text style={styles.buttonText}>{props.label}</Text>
+      <Text style={[styles.buttonText, focused && styles.buttonTextFocused]}>
+        {props.label}
+      </Text>
     </Pressable>
   );
 };
@@ -209,7 +221,7 @@ export const SetupField = (props: {
 export const ProblemIcon = () => {
   const colors = useGuideColors();
   return (
-    <Svg width={28} height={28} viewBox="0 0 24 24" aria-label="Problem">
+    <Svg width={32} height={32} viewBox="0 0 24 24" aria-label="Problem">
       <Circle
         cx={12}
         cy={12}
@@ -273,6 +285,7 @@ const stylesFor = (c: GuideColors) =>
     detail: { color: c.textSecondary, fontSize: 22 },
     errorDetail: { color: c.error, fontSize: 22 },
     body: { color: c.textPrimary, fontSize: 26 },
+    muted: { color: c.textSecondary },
     problem: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
     problemText: { flex: 1, gap: 8 },
     input: {
@@ -282,19 +295,40 @@ const stylesFor = (c: GuideColors) =>
       paddingVertical: 8,
       paddingHorizontal: 16,
       backgroundColor: c.card,
-      borderWidth: 3,
-      borderColor: "transparent",
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: c.line,
     },
+    // Fire's `FocusStyle`: a resting edge (a thin line; the screen's main button a heavier cream one), and a focused button fills with
+    // the accent and takes ink text. The padding takes up what a heavier border adds, so nothing moves when the edge changes.
     button: {
       alignSelf: "flex-start",
+      paddingVertical: 13,
+      paddingHorizontal: 29,
+      backgroundColor: c.card,
+      borderWidth: 1,
+      borderColor: c.line,
+    },
+    emphasis: {
+      borderWidth: 2,
+      borderColor: c.textPrimary,
       paddingVertical: 12,
       paddingHorizontal: 28,
-      backgroundColor: c.card,
-      borderWidth: 3,
-      borderColor: "transparent",
     },
-    emphasis: { borderColor: c.textSecondary },
     buttonText: { color: c.textPrimary, fontSize: 26 },
-    // A ring marks the focus, not only a colour.
-    focused: { borderColor: c.focusFill, backgroundColor: c.page },
+    buttonFocused: {
+      backgroundColor: c.focusFill,
+      borderWidth: 2,
+      borderColor: c.focusFill,
+      paddingVertical: 12,
+      paddingHorizontal: 28,
+    },
+    buttonTextFocused: { color: c.focusText },
+    // A field keeps its fill and gets the accent ring (Fire `surfaceBorder`: 4 against a 1 resting), a ring and not only a colour.
+    focused: {
+      borderWidth: 4,
+      borderColor: c.focusFill,
+      paddingVertical: 5,
+      paddingHorizontal: 13,
+    },
   });
