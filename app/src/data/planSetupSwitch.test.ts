@@ -97,4 +97,19 @@ describe("the setup switch in the plan", () => {
     const again = planned.replan([], NOW);
     expect(again.lineup.useMyCollections).toBe(false);
   });
+
+  it("a replan given the switch applies it as at setup, and the next replan keeps it", () => {
+    const first = planAndBuild(snapshot, names, ARGS);
+    const planned = planAndBuild(snapshot, names, {
+      ...ARGS,
+      stored: { lineup: first.lineup, meta: first.meta },
+    });
+    const off = planned.replan([], NOW, false);
+    expect(off.lineup.useMyCollections).toBe(false);
+    expect(householdFor(off.lineup, NOW)).toBe(true);
+    expect(householdFor(off.lineup, planned.boundaryMs)).toBe(false);
+    expect(off.meta.replanFromMs).toBe(planned.boundaryMs);
+    expect(off.replan([], NOW).lineup.useMyCollections).toBe(false);
+    expect(off.replan([], NOW, true).lineup.useMyCollections).toBe(true);
+  });
 });

@@ -53,6 +53,15 @@ describe("replanned", () => {
     ).toBe("on");
   });
 
+  it("carries the Use my collections switch the viewer turned on the screen", async () => {
+    const run = await load();
+    expect(run.lineup.useMyCollections).toBe(true);
+    const off = replanned(run, [], NOW_MS, false);
+    expect(off.lineup.useMyCollections).toBe(false);
+    // The next replan of that run keeps it.
+    expect(replanned(off, [], NOW_MS).lineup.useMyCollections).toBe(false);
+  });
+
   it("gives the number a channel ends up at, or null for one it does not hold", async () => {
     const run = await load();
     const first = run.lineup.channels.find((c) => c.state === "on");

@@ -49,6 +49,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const [opened, setOpened] = useState<ViewerChoices | null>(null);
   const latest = useRef<ViewerChoices>([]);
   const changed = useRef(false);
+  // The "Use my collections" switch once the viewer has turned it on this screen; undefined while they have not.
+  const household = useRef<boolean | undefined>(undefined);
+  // Reset channels was chosen and no change has been stored since: the plan starts from nothing, whatever the switch says.
+  const reset = useRef(false);
   const watchId = useRef<string | null>(null);
   // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing is written
   // over it ("unread"). Null while all is well.
@@ -111,13 +115,20 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const onSave = useCallback((choices: ViewerChoices) => {
     latest.current = choices;
     changed.current = true;
+    reset.current = false;
     writer.current?.save(choices);
   }, []);
 
   const onReset = useCallback(() => {
     latest.current = [];
     changed.current = true;
+    reset.current = true;
     writer.current?.reset();
+  }, []);
+
+  const onHousehold = useCallback((on: boolean) => {
+    household.current = on;
+    changed.current = true;
   }, []);
 
   const onWatch = useCallback((channelId: string) => {
@@ -126,7 +137,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const onClose = useCallback(() => {
     const next = changed.current
-      ? replanned(run, latest.current, BigInt(Date.now()))
+      ? replanned(
+          run,
+          latest.current,
+          BigInt(Date.now()),
+          household.current,
+          reset.current,
+        )
       : run;
     const id = watchId.current;
     onDone(next, id === null ? null : numberOfChannel(next, id));
@@ -163,6 +180,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         choices={opened}
         onSave={onSave}
         onReset={onReset}
+        onHousehold={onHousehold}
         onWatch={onWatch}
         onClose={onClose}
         notice={
