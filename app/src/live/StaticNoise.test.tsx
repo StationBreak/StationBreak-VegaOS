@@ -96,6 +96,15 @@ describe("the static", () => {
     act(() => tree.unmount());
   });
 
+  it("has Fire's vignette over the tiles: clear at 0.4, black at 0.7 alpha at the edge", () => {
+    const { tree } = mount();
+    const json = JSON.stringify(tree.toJSON());
+    expect(json).toContain("vignette");
+    expect(json).toContain('"offset":0.4');
+    expect(json).toContain('"stopOpacity":0.7');
+    act(() => tree.unmount());
+  });
+
   it("tells its caller when a tile cannot be decoded", () => {
     const { tree, onError } = mount();
     act(() => tree.root.findAllByType(Image)[3].props.onError());

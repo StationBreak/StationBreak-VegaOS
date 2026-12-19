@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { STAN_COLORS } from "../stan/stanStyle";
 import React from "react";
 import {
   AppState,
@@ -399,7 +400,7 @@ describe("LiveScreen", () => {
       act(() => {
         jest.advanceTimersByTime(DESCRIBE_TIMEOUT_MS - 1);
       });
-      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      expect(JSON.stringify(mounted?.toJSON())).toContain("TUNING CHANNEL");
       expect(source.release).not.toHaveBeenCalled();
       act(() => {
         jest.advanceTimersByTime(2);
@@ -2017,13 +2018,13 @@ describe("LiveScreen", () => {
       mount(source, { run, startChannel: 5 });
       await act(async () => pending[0].answer(TARGET));
       press("7");
-      expect(shown()).toContain("Station break");
+      expect(shown()).toContain("GONE TO BED");
       expect(shown()).not.toContain("Enter a channel number");
       expect(shown()).not.toContain("No such channel");
       act(() => {
         jest.advanceTimersByTime(2 * DIGIT_COMMIT_MS);
       });
-      expect(shown()).toContain("Station break");
+      expect(shown()).toContain("GONE TO BED");
       expect(shown()).not.toContain("Enter a channel number");
     });
 
@@ -2247,7 +2248,7 @@ describe("LiveScreen", () => {
         orderOf(source.describe, 1),
       );
       expect(controller().start).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      expect(JSON.stringify(mounted?.toJSON())).toContain("TUNING CHANNEL");
       await act(async () => pending[1].answer(NEXT_TARGET));
       expect(controller().start).toHaveBeenCalledTimes(2);
       expect(controller().start).toHaveBeenLastCalledWith(NEXT_TARGET);
@@ -2334,7 +2335,7 @@ describe("LiveScreen", () => {
         "TECHNICAL DIFFICULTIES",
       );
       expect(controller().start).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning...");
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("TUNING CHANNEL");
     });
 
     it("a block that ends into the next one, in the foreground, is not an early release (the slate between them stops the player once, as before)", async () => {
@@ -2408,7 +2409,7 @@ describe("LiveScreen", () => {
       expect(controller().start).toHaveBeenLastCalledWith(TARGET);
     });
 
-    it('a picture ready sooner than MIN_SNOW_MS after a flip is asked leaves "Tuning..." up until then (Fire\'s minSnow)', async () => {
+    it('a picture ready sooner than MIN_SNOW_MS after a flip is asked leaves "TUNING CHANNEL" up until then (Fire\'s minSnow)', async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
@@ -2420,7 +2421,7 @@ describe("LiveScreen", () => {
       await act(async () => pending[1].answer(NEXT_TARGET));
       act(() => controller().deps.onPlaying());
       const tuning = () =>
-        JSON.stringify(mounted?.toJSON()).includes("Tuning...");
+        JSON.stringify(mounted?.toJSON()).includes("TUNING CHANNEL");
       expect(tuning()).toBe(true);
       act(() => {
         jest.advanceTimersByTime(50);
@@ -2432,22 +2433,22 @@ describe("LiveScreen", () => {
       expect(tuning()).toBe(false);
     });
 
-    it('a playing event from the old player, after the flip, does not clear "Tuning..."', async () => {
+    it('a playing event from the old player, after the flip, does not clear "TUNING CHANNEL"', async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
-      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning...");
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("TUNING CHANNEL");
       flip();
-      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      expect(JSON.stringify(mounted?.toJSON())).toContain("TUNING CHANNEL");
       act(() => controller().deps.onPlaying());
-      expect(JSON.stringify(mounted?.toJSON())).toContain("Tuning...");
+      expect(JSON.stringify(mounted?.toJSON())).toContain("TUNING CHANNEL");
       await act(async () => pending[1].answer(NEXT_TARGET));
       act(() => controller().deps.onPlaying());
       act(() => {
         jest.advanceTimersByTime(MIN_SNOW_MS);
       });
-      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning...");
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("TUNING CHANNEL");
     });
 
     it("a screen that goes during the release leaves nothing running: the player is stopped once more and no new one starts", async () => {
@@ -3001,13 +3002,13 @@ describe("LiveScreen", () => {
     it("ended before the block's end stops the player, frees the source ONCE, leaves the reporting visit and shows the card, as a slate does", async () => {
       const leave = jest.spyOn(LiveReporting.prototype, "leave");
       const { source } = await playing();
-      expect(shown()).not.toContain("Station break");
+      expect(shown()).not.toContain("GONE TO BED");
       const leaves = leave.mock.calls.length;
       act(() => ended());
       expect(controller().stop).toHaveBeenCalled();
       expect(source.release).toHaveBeenCalledTimes(1);
       expect(leave.mock.calls.length).toBe(leaves + 1);
-      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).toContain("GONE TO BED");
       // A second ended (the on-air state is cleared) does nothing more.
       act(() => ended());
       expect(source.release).toHaveBeenCalledTimes(1);
@@ -3019,13 +3020,13 @@ describe("LiveScreen", () => {
       act(() => {
         jest.advanceTimersByTime(49 * MIN);
       });
-      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).toContain("GONE TO BED");
       expect(pending.map((p) => p.id)).toEqual(["a"]);
       act(() => {
         jest.advanceTimersByTime(MIN + 1_000);
       });
       expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
-      expect(shown()).not.toContain("Station break");
+      expect(shown()).not.toContain("GONE TO BED");
       // `release` is safe to repeat (it clears the programme, bumps the epoch, stops what is held), and here it is called once: a
       // same-channel programme tune does not release, a slate tune or a retry would.
       expect(source.release).toHaveBeenCalledTimes(1);
@@ -3038,7 +3039,7 @@ describe("LiveScreen", () => {
       act(() => ended());
       expect(controller().stop.mock.calls.length).toBe(stops);
       expect(source.release).not.toHaveBeenCalled();
-      expect(shown()).not.toContain("Station break");
+      expect(shown()).not.toContain("GONE TO BED");
     });
 
     it("an old tune's ended, after a newer tune began, changes nothing", async () => {
@@ -3049,20 +3050,20 @@ describe("LiveScreen", () => {
       });
       expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
       act(() => ended());
-      expect(shown()).not.toContain("Station break");
+      expect(shown()).not.toContain("GONE TO BED");
     });
 
     it("a later tune clears the card", async () => {
       const { pending } = await playing();
       act(() => ended());
-      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).toContain("GONE TO BED");
       press("up");
       act(() => {
         jest.advanceTimersByTime(SETTLE_MS + 1);
       });
       expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
-      expect(shown()).not.toContain("Station break");
-      expect(shown()).toContain("Tuning...");
+      expect(shown()).not.toContain("GONE TO BED");
+      expect(shown()).toContain("TUNING CHANNEL");
     });
 
     it("a viewer who is behind (paused, then the file ends) loses the Paused label, gets the card, keys do nothing on it, and the timer moves on", async () => {
@@ -3073,7 +3074,7 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("Paused");
       const leaves = leave.mock.calls.length;
       act(() => ended());
-      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).toContain("GONE TO BED");
       expect(shown()).not.toContain("Paused");
       expect(leave.mock.calls.length).toBe(leaves + 1);
       expect(source.release).toHaveBeenCalledTimes(1);
@@ -3088,7 +3089,7 @@ describe("LiveScreen", () => {
       expect(controller().pause.mock.calls.length).toBe(pauses);
       expect(controller().resume.mock.calls.length).toBe(resumes);
       expect(pending.map((p) => p.id)).toEqual(["a"]);
-      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).toContain("GONE TO BED");
       act(() => {
         jest.advanceTimersByTime(51 * MIN);
       });
@@ -3198,7 +3199,7 @@ describe("LiveScreen", () => {
     const hasNoise = (tree: ReactTestRenderer) =>
       tree.root.findAllByType(Image).length > 0;
     const tuning = (tree: ReactTestRenderer) =>
-      JSON.stringify(tree.toJSON()).includes("Tuning...");
+      JSON.stringify(tree.toJSON()).includes("TUNING CHANNEL");
     let back: () => boolean = () => false;
     beforeEach(() => {
       jest
@@ -3330,7 +3331,9 @@ describe("LiveScreen", () => {
     it("the Tuning card and the channel banner are Fire's Dark tokens, in the Dark and in the Light appearance alike", async () => {
       for (const stored of [null, "light"]) {
         const tree = await open(stored);
-        expect(textColour(tree, "Tuning...")).toBe(dark.textPrimary);
+        expect(textColour(tree, "TUNING CHANNEL 1")).toBe(
+          STAN_COLORS.dark.accent,
+        );
         const banner = tree.root.find(
           (n) =>
             (n.type as unknown) === "View" &&
@@ -3437,7 +3440,7 @@ describe("LiveScreen", () => {
         lines.findIndex((l) => l === needle || l.includes(needle));
       const order = [
         at("Channel 1"),
-        lines.findIndex((l) => l === "The Show"),
+        lines.lastIndexOf("The Show"),
         lines.findIndex((l) => l === "S2 E5 · Pilot"),
         at("min left"),
       ];
@@ -3680,6 +3683,33 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Show a");
     });
 
+    it("the slate's card says when the channel returns: its name and the start of the next named programme (Fire offAirSpec)", async () => {
+      const named = {
+        days: DAYS,
+        daysAt: () => DAYS,
+        describe: () => ({
+          title: "Show b",
+          seriesName: null,
+          kind: "Movie",
+          seasonNumber: null,
+          episodeNumber: null,
+          productionYear: null,
+          runtimeMs: null,
+        }),
+      } as unknown as LineupResult;
+      const { source, pending } = fakePlayback();
+      mount(source, { run: named });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(51 * MIN);
+      });
+      expect(shown()).toContain(
+        `RETURNS AT ${formatClock(DAY_START + 90 * MIN)}`,
+      );
+      expect(shown()).toContain("CHANNEL 1 RETURNS AT ");
+    });
+
     it("a block that ends into a slate shows its card and no banner", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
@@ -3689,7 +3719,7 @@ describe("LiveScreen", () => {
       act(() => {
         jest.advanceTimersByTime(51 * MIN);
       });
-      expect(shown()).toContain("Station break");
+      expect(shown()).toContain("GONE TO BED");
       act(() => controller().deps.onPlaying());
       expect(shown()).not.toContain("Channel 1");
     });
@@ -3900,7 +3930,9 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onError("timeout"));
-      expect(shown()).toContain("Technical difficulties.");
+      // A banner is over the card: the plain status (Fire `difficultiesSpec` with `bannerShown`).
+      expect(shown()).toContain('"aria-label":"Technical difficulties."');
+      expect(shown()).not.toContain("Playing something else shortly.");
     });
 
     it("also covers a stream that could not be described at all", async () => {
@@ -3932,7 +3964,7 @@ describe("LiveScreen", () => {
       await act(async () => {
         jest.advanceTimersByTime(1);
       });
-      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).toContain("GONE TO BED");
       // Past the block's end (item a ends at 60 min; the slate block and then item b from 90 min, asked just after it).
       act(() => {
         jest.advanceTimersByTime(80 * MIN);
@@ -4056,7 +4088,7 @@ describe("LiveScreen", () => {
       await act(async () => pending[2].answer(TARGET));
       act(() => controller().deps.onError("timeout"));
       expect(pending).toHaveLength(3);
-      expect(shown()).toContain("Station break. Back soon.");
+      expect(shown()).toContain("GONE TO BED");
       await wait(50 * MIN);
       expect(pending[3].id).toBe("b");
     });
@@ -5786,7 +5818,7 @@ describe("LiveScreen", () => {
     expect(source.release).toHaveBeenCalledTimes(1);
     // The duplicate left the retry as it was: still tuning, not the failure card (#183).
     const shown = JSON.stringify(mounted?.toJSON());
-    expect(shown).toContain("Tuning...");
+    expect(shown).toContain("TUNING CHANNEL");
     expect(shown).not.toContain("TECHNICAL DIFFICULTIES");
   });
 
