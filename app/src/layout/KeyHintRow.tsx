@@ -1,0 +1,79 @@
+import React, { useMemo } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text } from "./Text";
+import { scaleFor } from "./designScale";
+import { useGuideColors } from "./GuideThemeContext";
+import type { GuideColors } from "./guideTheme";
+import { spokenHint, type KeyHintPair } from "./keyHints";
+import { guideText } from "./typography";
+
+// Fire's hint row (core/ui KeyHint.kt at v1.0.0, DESIGN.md "Key Hints"): each pair is a key cap, the key's name in a 1 dp outline with 3 dp
+// corners, then what it does in the quieter text colour; OK is the one round cap. Fire's dp are drawn at its density of 2 (design pixels).
+// The cap is the key's name drawn in an outline, so it is a View with a border, not an SVG.
+
+/** A sheet's hint row, read out as one line. An empty row draws nothing. */
+export function KeyHintRow({ pairs }: { pairs: readonly KeyHintPair[] }) {
+  const colors = useGuideColors();
+  const { width } = useWindowDimensions();
+  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
+  if (pairs.length === 0) return null;
+  return (
+    <View
+      accessible
+      aria-label={spokenHint(pairs)}
+      style={styles.row}
+      testID="key-hint-row"
+    >
+      {pairs.map((p) => (
+        <View key={p.key} style={styles.pair} testID="key-hint">
+          <Text
+            style={[
+              styles.cap,
+              p.round === true ? styles.round : styles.square,
+            ]}
+            numberOfLines={1}
+          >
+            {p.key}
+          </Text>
+          <Text style={styles.action} numberOfLines={1}>
+            {p.action}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function stylesFor(width: number, colors: GuideColors) {
+  const s = scaleFor(width);
+  return StyleSheet.create({
+    // Fire: HintMinHeight 20 dp, HintPairGap 20 dp.
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: s(40),
+      columnGap: s(40),
+    },
+    pair: { flexDirection: "row", alignItems: "center" },
+    // Fire: 10 sp SemiBold, a 16 dp minimum, a 1 dp outline; the text is centred in the cap.
+    cap: {
+      ...guideText("600"),
+      color: colors.textPrimary,
+      fontSize: s(20),
+      minHeight: s(32),
+      lineHeight: s(30),
+      textAlign: "center",
+      borderWidth: s(2),
+      borderColor: colors.keyCapStroke,
+    },
+    square: { borderRadius: s(6), paddingHorizontal: s(12) },
+    // A circle on Fire's compose (CircleShape) is a pill on a cap wider than it is tall.
+    round: { borderRadius: s(100), paddingHorizontal: s(8) },
+    action: {
+      ...guideText("400"),
+      color: colors.textSecondary,
+      fontSize: s(20),
+      marginLeft: s(12),
+    },
+  });
+}

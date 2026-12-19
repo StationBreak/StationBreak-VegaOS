@@ -1,3 +1,4 @@
+import { spokenHint } from "../layout/keyHints";
 import {
   LOCKED_NOTE,
   SETTINGS_KINDS,
@@ -8,6 +9,7 @@ import {
   familyValue,
   isInert,
   type FamilyView,
+  type SettingsRow,
   SETTINGS_LABELS,
   groupsFor,
   helpOf,
@@ -191,7 +193,7 @@ describe("the Family Mode rows", () => {
   it("an unread lock keeps Libraries, Update library and Sign out closed, and only Family Mode's OK acts", () => {
     for (const r of ["libraries", "update", "signOut"] as const) {
       expect(isInert(r, unread)).toBe(true);
-      expect(hintsOf(r, unread)).toEqual(["Back Close"]);
+      expect(spokenHint(hintsOf(r, unread))).toBe("Back Close");
     }
     expect(isInert("appearance", unread)).toBe(false);
     for (const r of ["familyCap", "changePin"] as const) {
@@ -316,32 +318,27 @@ describe("the Family Mode rows", () => {
   });
 
   it("hints: Change only on a choice (and Family Mode once read), OK in the row's verb, only Back on a locked row (Fire `settingsHintOf`)", () => {
-    const change = "\u25C2 \u25B8 Change";
-    expect(hintsOf("appearance", undefined)).toEqual([
-      change,
-      "OK Next",
-      "Back Close",
-    ]);
-    expect(hintsOf("familyCap", view())).toEqual([
-      change,
-      "OK Next",
-      "Back Close",
-    ]);
-    expect(hintsOf("libraries", undefined)).toEqual(["OK Open", "Back Close"]);
-    expect(hintsOf("update", undefined)).toEqual(["OK Update", "Back Close"]);
-    expect(hintsOf("signOut", view())).toEqual(["OK Sign out", "Back Close"]);
-    expect(hintsOf("changePin", view())).toEqual(["OK Change", "Back Close"]);
-    expect(hintsOf("familyMode", view({ pinSet: false }))).toEqual([
-      change,
-      "OK Set a PIN",
-      "Back Close",
-    ]);
+    const said = (row: SettingsRow, f: FamilyView | undefined) =>
+      spokenHint(hintsOf(row, f));
+    const change = "Left or right Change   OK Next   Back Close";
+    expect(said("appearance", undefined)).toBe(change);
+    expect(said("familyCap", view())).toBe(change);
+    expect(said("libraries", undefined)).toBe("OK Open   Back Close");
+    expect(said("update", undefined)).toBe("OK Update   Back Close");
+    expect(said("signOut", view())).toBe("OK Sign out   Back Close");
+    expect(said("changePin", view())).toBe("OK Change   Back Close");
+    expect(said("familyMode", view({ pinSet: false }))).toBe(
+      "Left or right Change   OK Set a PIN   Back Close",
+    );
     // Unread: no Change arrows, OK turns it off (Fire `settingsHintOf`).
-    expect(hintsOf("familyMode", unread)).toEqual([
-      "OK Turn off",
-      "Back Close",
+    expect(said("familyMode", unread)).toBe("OK Turn off   Back Close");
+    expect(said("signOut", view({ enabled: true }))).toBe("Back Close");
+    // The cap on a pair: OK is the round one, the arrows say their words.
+    expect(hintsOf("appearance", undefined).map((p) => !!p.round)).toEqual([
+      false,
+      true,
+      false,
     ]);
-    expect(hintsOf("signOut", view({ enabled: true }))).toEqual(["Back Close"]);
   });
 
   it("Update library's help is Fire's full line, spoken too", () => {

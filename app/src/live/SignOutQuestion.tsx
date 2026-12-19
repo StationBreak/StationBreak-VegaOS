@@ -6,6 +6,8 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { KeyHintRow } from "../layout/KeyHintRow";
+import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { monotonicMs } from "../input/quietGate";
@@ -185,13 +187,15 @@ export function SignOutQuestion({
       </View>
       {!busy && (
         <View style={styles.hints}>
-          <Text style={styles.hint}>OK Choose</Text>
-          <Text style={styles.hint}>Back Stay signed in</Text>
+          <KeyHintRow pairs={HINTS} />
         </View>
       )}
     </View>
   );
 }
+
+// What the keys do while it asks (Fire `signOutHint`, Asking): OK chooses, Back stays.
+const HINTS = [okHint("Choose"), backHint("Stay signed in")];
 
 // Sized like the guide: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
 function stylesFor(width: number, insets: Insets, colors: GuideColors) {
@@ -222,6 +226,5 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     hints: { marginTop: "auto" },
-    hint: { color: colors.textSecondary, fontSize: s(24), marginTop: s(6) },
   });
 }
