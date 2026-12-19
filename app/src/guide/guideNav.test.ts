@@ -1,3 +1,4 @@
+import { backHint, okHint } from "../layout/keyHints";
 import { buildGuideModel, SLOT_MS, type GuideCell } from "./guideModel";
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
@@ -338,10 +339,10 @@ describe("what OK does on a cell: one rule for the key and its hint", () => {
   const HINT = {
     tune: (when: When) =>
       when === "onAir"
-        ? "OK  Watch  ·  Back  Close"
-        : "OK  Watch channel  ·  Back  Close",
-    info: () => "OK  Info  ·  Back  Close",
-    none: () => "Back  Close",
+        ? [okHint("Watch"), backHint("Close")]
+        : [okHint("Watch channel"), backHint("Close")],
+    info: () => [okHint("Info"), backHint("Close")],
+    none: () => [backHint("Close")],
   } as const;
 
   it.each(
@@ -357,7 +358,7 @@ describe("what OK does on a cell: one rule for the key and its hint", () => {
       const expected = likeFire ? FIRE(kind, when) : EARLIER(kind, when);
       const outcome = selectOutcome(c, NOW, likeFire);
       expect(outcome).toBe(expected);
-      expect(selectHint(c, NOW, likeFire)).toBe(HINT[outcome](when));
+      expect(selectHint(c, NOW, likeFire)).toEqual(HINT[outcome](when));
     },
   );
 
@@ -498,12 +499,15 @@ describe("backLabelOf: the hint says what Back will do", () => {
 
   it("selectHint carries it after OK", () => {
     const c = model.rows[0].cells[0];
-    expect(selectHint(c, T0 + 10 * MIN, true, "To what's playing")).toBe(
-      "OK  Watch  ·  Back  To what's playing  ·  Menu  Open the menu",
-    );
-    expect(selectHint(c, T0 + 200 * MIN, true, "Open the menu")).toBe(
-      "OK  Watch channel  ·  Back  Open the menu",
-    );
+    expect(selectHint(c, T0 + 10 * MIN, true, "To what's playing")).toEqual([
+      okHint("Watch"),
+      backHint("To what's playing"),
+      { key: "Menu", action: "Open the menu" },
+    ]);
+    expect(selectHint(c, T0 + 200 * MIN, true, "Open the menu")).toEqual([
+      okHint("Watch channel"),
+      backHint("Open the menu"),
+    ]);
   });
 });
 
@@ -675,10 +679,16 @@ describe("carriedState (a rebuilt model that only gained cells keeps the viewer 
 
 describe("menuHint", () => {
   it("adds the Menu pair only where Back does not already open the menu or close", () => {
-    expect(menuHint("Exit live TV")).toBe("  ·  Menu  Open the menu");
-    expect(menuHint("To what's playing")).toBe("  ·  Menu  Open the menu");
-    expect(menuHint("Back to programmes")).toBe("  ·  Menu  Open the menu");
+    expect(menuHint("Exit live TV")).toEqual([
+      { key: "Menu", action: "Open the menu" },
+    ]);
+    expect(menuHint("To what's playing")).toEqual([
+      { key: "Menu", action: "Open the menu" },
+    ]);
+    expect(menuHint("Back to programmes")).toEqual([
+      { key: "Menu", action: "Open the menu" },
+    ]);
     for (const b of ["Open the menu", "Close the menu", "Close"] as const)
-      expect(menuHint(b)).toBe("");
+      expect(menuHint(b)).toEqual([]);
   });
 });
