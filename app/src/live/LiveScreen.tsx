@@ -86,7 +86,16 @@ import { SettingsSheet } from "./SettingsSheet";
 import { KidsPinPad } from "../kids/KidsPinPad";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
-import { STAN_COLORS, STAN_DETAIL_GREY } from "../stan/stanStyle";
+import { StationCard } from "./StationCard";
+import {
+  NO_CHANNELS_SPEC,
+  offAirSpec,
+  STARTING_SPEC,
+  TROUBLE_SPEC,
+  tuningSpec,
+  type Returns,
+  type StationSpec,
+} from "./stationCards";
 import { StaticNoise } from "./StaticNoise";
 import { SignOutQuestion, type SignOutStart } from "./SignOutQuestion";
 import {
@@ -276,37 +285,29 @@ type Status =
       readonly text: string;
       /** What a screen reader says instead of `text`, when it differs. */
       readonly spoken?: string;
+      /** The Fire's station card for it (Stan, headline, status, detail), full screen; none for a card the Fire has no screen for. */
+      readonly station?: StationSpec;
     };
 
 const CARD_TEXT = {
   none: "Playback isn't available for this channel yet.",
-  offAir: "Off air.",
-  // No channel is on the air at all: the Fire's NoChannels screen text (live_stan_spoken_no_channels), words only.
-  noChannels:
-    "No channels on the air yet. Press Back for the guide, then Menu, then Channels.",
-  slate: "Station break. Back soon.",
   audioLost: "Another app took the sound. Pick a channel to tune again.",
   // DRAFT copy for Phil: no Fire equivalent (in Fire a channel the lock refuses is not in the lineup at all).
   locked: "Not available in Family Mode.",
 } as const;
 
 // A tune that is dead (a failed play with no retry left, a timeout, a stream that could not be described): the Fire's
-// "Technical difficulties" slate (feature/live strings live_stan_trouble_status and live_stan_spoken_trouble_status, verbatim).
-// Its headline and "playing something else shortly" detail are drawn with it (`TROUBLE_LINES`). After the slate's hold (`afterDeadItem`) the screen
+// "Technical difficulties" screen (`difficultiesSpec`, drawn by `StationCard`). After the slate's hold (`afterDeadItem`) the screen
 // does what the Fire does: with 30 minutes or less left it moves on to the next show from its start (the clock then runs ahead, `driftRef`),
 // else it plays stand-ins until the block ends (`fillStep`), and holds the ident card after two failures.
-const TROUBLE: Status = {
+const stationCard = (station: StationSpec): Status => ({
   kind: "card",
-  text: "TECHNICAL DIFFICULTIES",
-  spoken: "Technical difficulties.",
-};
+  text: station.status,
+  station,
+});
 
-// The rest of Fire's difficulties screen (`difficultiesSpec`): its two-line headline and the grey detail, in capitals. Stan's art, the
-// Ranchers and Space Mono faces and the sign-off and clock are not drawn here.
-const TROUBLE_LINES = {
-  headline: ["WELL, THAT'S", "NOT RIGHT"],
-  detail: "PLAYING SOMETHING ELSE SHORTLY",
-} as const;
+const TROUBLE = stationCard(TROUBLE_SPEC);
+const NO_CHANNELS = stationCard(NO_CHANNELS_SPEC);
 
 interface Banner {
   readonly channel: number;
@@ -444,6 +445,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const digitsDown = useRef(new Map<string, number>());
   const entryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
+  // The channel the stand-by card names (Fire `Tuning(banner.number)`); null before the first tune (Fire `Starting`).
+  const [tuningChannel, setTuningChannel] = useState<number | null>(null);
   // Debug builds only: the screen's own fields for the periodic `live:tick` line, and the stamps for the first-frame line.
   const statusCode = useRef(0);
   statusCode.current =
@@ -897,6 +900,35 @@ export function LiveScreen(props: LiveScreenProps) {
   // or after the block's end, or for a tune that is over, changes nothing.
   const endedRef = useRef<() => void>(() => undefined);
 
+  // The next named program after `from`, for the banner's "Up next" and the ident card's "returns at" (Fire `upNextBlock`).
+  const followsOf = useCallback(
+    (from: OnAir) =>
+      nextProgram(
+        from,
+        (a) =>
+          afterBlock(
+            latest.current.days,
+            a,
+            a.kind === "offAir" ? vnow() : a.blockEndMs,
+          ),
+        (id) => latest.current.describe(id) !== null,
+      ),
+    [vnow],
+  );
+
+  // The Fire's ident card for a gap or a show that ended (`offAirSpec`): it says when the channel returns, from the same lookup as the banner.
+  const identOf = useCallback(
+    (air: OnAir): Status => {
+      const up = followsOf(air);
+      const returns: Returns | null =
+        up === null
+          ? null
+          : { channelName: air.name, startMs: up.blockStartMs };
+      return stationCard(offAirSpec(returns));
+    },
+    [followsOf],
+  );
+
   // Ends what is on the air: the air, its transport and reporting visit, and the player. The off-air and slate branch of
   // `playAir` ends only this and releases the source itself; `dropTune` adds the rest.
   const endAir = useCallback(() => {
@@ -926,7 +958,7 @@ export function LiveScreen(props: LiveScreenProps) {
     latest.current.playback.release?.();
     // The transport is gone, so nothing recomputes its line: a "Paused" or "behind" label would stay over the card (the slate branch clears it too).
     setTransportLine("");
-    setStatus({ kind: "card", text: CARD_TEXT.slate });
+    setStatus(identOf(air));
   };
 
   // Ends the tune the screen is on: nothing more is started or fed from it. The one copy of that teardown, used when the
@@ -1100,17 +1132,7 @@ export function LiveScreen(props: LiveScreenProps) {
         const i = a?.kind === "program" ? describe(a.itemId) : null;
         return i === null ? null : seriesTitle ? displayTitle(i) : i.title;
       };
-      const follows = (from: OnAir) =>
-        nextProgram(
-          from,
-          (a) =>
-            afterBlock(
-              latest.current.days,
-              a,
-              a.kind === "offAir" ? vnow() : a.blockEndMs,
-            ),
-          (id) => describe(id) !== null,
-        );
+      const follows = followsOf;
       // A stand-in plays for a dead block (Fire `fillIn`): "Programme change", and the "Next" is what follows the dead block.
       const f = fill.current;
       const deadBlock =
@@ -1189,7 +1211,7 @@ export function LiveScreen(props: LiveScreenProps) {
       bannerWaiting.current = untilPicture;
       if (!untilPicture) armBanner();
     },
-    [armBanner, seriesTitle, timeLine, fireSlot, airAllowed, vnow],
+    [armBanner, seriesTitle, timeLine, fireSlot, airAllowed, vnow, followsOf],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
@@ -1414,6 +1436,7 @@ export function LiveScreen(props: LiveScreenProps) {
       setChannel(number);
       // The key handler reads the channel from here, not from state: a press between this tune and React's commit is a normal press.
       latest.current = { ...latest.current, channel: number };
+      setTuningChannel(number);
       history.current.moveTo(number);
       remember(number);
       setTransportLine("");
@@ -1428,10 +1451,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Nothing plays here, so the source frees what it holds elsewhere (the last stream's transcode) and overtakes a
         // describe in flight.
         latest.current.playback.release?.();
-        setStatus({
-          kind: "card",
-          text: air.kind === "slate" ? CARD_TEXT.slate : CARD_TEXT.offAir,
-        });
+        setStatus(identOf(air));
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
         onAirNow.current = air;
@@ -1502,6 +1522,7 @@ export function LiveScreen(props: LiveScreenProps) {
     },
     [
       showBanner,
+      identOf,
       refreshDays,
       startAt,
       endAir,
@@ -1764,10 +1785,9 @@ export function LiveScreen(props: LiveScreenProps) {
           kidsLockRef.current !== null &&
           firstChannel(rawDaysRef.current) !== null;
         heldByLock.current = locked;
-        setStatus({
-          kind: "card",
-          text: locked ? CARD_TEXT.locked : CARD_TEXT.noChannels,
-        });
+        setStatus(
+          locked ? { kind: "card", text: CARD_TEXT.locked } : NO_CHANNELS,
+        );
       }
     };
     const openFrom = (saved: SavedChannel | null, readOk: boolean) => {
@@ -2016,7 +2036,7 @@ export function LiveScreen(props: LiveScreenProps) {
       fill.current = null;
       endAir();
       latest.current.playback.release?.();
-      setStatus({ kind: "card", text: CARD_TEXT.slate });
+      setStatus(identOf(f.dead));
       return "ident";
     }
     const { piece, positionMs } = step;
@@ -2051,7 +2071,7 @@ export function LiveScreen(props: LiveScreenProps) {
       }
     }, piece.endMs - at);
     return "play";
-  }, [vnow, endAir, showBanner, startAt]);
+  }, [vnow, endAir, identOf, showBanner, startAt]);
   fillStepRef.current = fillStep;
 
   // A tune is dead (Fire `deadItem`, and `fillIn` when a stand-in is): after the slate's hold, move on to the next show when 30 minutes or
@@ -3009,39 +3029,37 @@ export function LiveScreen(props: LiveScreenProps) {
           keyAgeMs={() => (keyAt.current > 0 ? Date.now() - keyAt.current : -1)}
         />
       )}
-      {/* While the channel changes (and the guide is not up): the static if it was chosen and its tiles decode, else the stand-by card (here
-          the "Tuning..." card, until Stan's art is supplied). */}
+      {/* While the channel changes (and the guide is not up): the static if it was chosen and its tiles decode, else the stand-by card (Fire
+          `tuningSpec`; `startingSpec` before any channel is chosen). */}
       {status.kind === "loading" &&
         !guideOpen &&
         (changeStyle === "snow" && !noiseFailed ? (
           <StaticNoise onError={() => setNoiseFailed(true)} />
         ) : (
-          <View style={styles.center} pointerEvents="none">
-            <Text style={styles.loading}>Tuning...</Text>
-          </View>
+          <StationCard
+            spec={
+              tuningChannel === null
+                ? STARTING_SPEC
+                : tuningSpec(
+                    tuningChannel,
+                    banner?.channel === tuningChannel ? banner.title : null,
+                  )
+            }
+            bannerShown={banner !== null}
+          />
         ))}
-      {status.kind === "card" && !guideOpen && (
+      {status.kind === "card" && !guideOpen && status.station !== undefined && (
+        <StationCard
+          spec={status.station}
+          bannerShown={banner !== null && entry === null}
+        />
+      )}
+      {status.kind === "card" && !guideOpen && status.station === undefined && (
         <View style={styles.center} pointerEvents="none">
           <View style={styles.card} role="alert">
-            {status === TROUBLE && (
-              <Text style={styles.stationHeadline} aria-hidden>
-                {TROUBLE_LINES.headline.join("\n")}
-              </Text>
-            )}
-            <Text
-              style={[
-                styles.cardText,
-                status === TROUBLE && styles.stationStatus,
-              ]}
-              aria-label={status.spoken}
-            >
+            <Text style={styles.cardText} aria-label={status.spoken}>
               {status.text}
             </Text>
-            {status === TROUBLE && (
-              <Text style={styles.stationDetail} aria-hidden>
-                {TROUBLE_LINES.detail}
-              </Text>
-            )}
           </View>
         </View>
       )}
@@ -3189,7 +3207,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  loading: { color: LIVE.textPrimary, fontSize: 32 },
   card: {
     backgroundColor: LIVE.card,
     borderRadius: 12,
@@ -3198,20 +3215,6 @@ const styles = StyleSheet.create({
     maxWidth: 900,
   },
   cardText: { color: LIVE.textPrimary, fontSize: 32, textAlign: "center" },
-  // Fire's station screen colours (`StanPalette.Dark`): cream headline, orange status, grey detail.
-  stationHeadline: {
-    color: STAN_COLORS.dark.cream,
-    fontSize: 64,
-    textAlign: "center",
-    marginBottom: 16,
-  },
-  stationStatus: { color: STAN_COLORS.dark.accent, fontWeight: "bold" },
-  stationDetail: {
-    color: STAN_DETAIL_GREY,
-    fontSize: 28,
-    textAlign: "center",
-    marginTop: 12,
-  },
   banner: {
     position: "absolute",
     flexDirection: "row",

@@ -25,3 +25,9 @@ export const STAN_VOICE = {
 
 /** The grey of a station screen's detail line on the Dark ground (Fire `BrandColors.Grey`, `StanPalette.Dark.grey`). */
 export const STAN_DETAIL_GREY = "#CFCBC2";
+
+/** The faces of a station screen (Fire `BroadcastType.Voice` and `.Mono`): Ranchers for the headline, Space Mono Bold for the status and detail. */
+export const STAN_FONTS = {
+  voice: "Ranchers-Regular",
+  teletype: "SpaceMono-Bold",
+} as const;
