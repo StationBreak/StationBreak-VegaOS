@@ -36,6 +36,8 @@ export interface FirstSyncScreenProps {
   readonly progress: LoadProgress | null;
   /** The lineup is built: show the cheer, and call `onCheered` after it (or at once, on a key). */
   readonly cheering?: boolean;
+  /** The cheer held over live TV (`CheerCover`): the same screen with no timer, key, Back or focus of its own. */
+  readonly still?: boolean;
   /** Called once, when the cheer ends. */
   readonly onCheered?: () => void;
   /**
@@ -56,6 +58,7 @@ export interface FirstSyncScreenProps {
 export const FirstSyncScreen = ({
   progress,
   cheering = false,
+  still = false,
   onCheered,
   failure,
 }: FirstSyncScreenProps) => {
@@ -91,8 +94,9 @@ export const FirstSyncScreen = ({
   };
   const finishRef = useRef(finish);
   finishRef.current = finish;
+  const active = cheering && !still;
   useEffect(() => {
-    if (!cheering) return;
+    if (!active) return;
     const id = setTimeout(() => finishRef.current(), CHEER_MS);
     const sub = addBackListener(() => {
       finishRef.current();
@@ -102,11 +106,11 @@ export const FirstSyncScreen = ({
       clearTimeout(id);
       sub.remove();
     };
-  }, [cheering]);
+  }, [active]);
   // Any key but a release skips the cheer (the remote's volume is the platform's, not this screen's).
   useTVEventHandler(
     unlessOpening((event) => {
-      if (cheering && event.eventKeyAction !== 1) finishRef.current();
+      if (active && event.eventKeyAction !== 1) finishRef.current();
     }),
   );
 
@@ -150,7 +154,8 @@ export const FirstSyncScreen = ({
           <Pressable
             role="heading"
             aria-label="Your library is ready"
-            hasTVPreferredFocus
+            hasTVPreferredFocus={!still}
+            focusable={!still}
             onPress={finish}
           >
             <Text style={styles.headline}>Your library is ready</Text>

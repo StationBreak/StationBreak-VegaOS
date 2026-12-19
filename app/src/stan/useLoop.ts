@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing } from "react-native";
 import { stillValue } from "./stanMotion";
+
+/** Inside it Stan holds his still frame whatever the viewer's setting (the cheer held over live TV: Fire's `freezeAt`). */
+export const StanFrozen = createContext(false);
 
 /**
  * The viewer's "reduce motion" (React Native's `AccessibilityInfo`), as Fire reads "Remove animations" (`LocalMotionReduced`). Motion is on until
  * the system answers; if Vega OS never answers, Stan keeps moving.
  */
 export function useReducedMotion(): boolean {
+  const frozen = useContext(StanFrozen);
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     let live = true;
@@ -24,7 +28,7 @@ export function useReducedMotion(): boolean {
       sub.remove();
     };
   }, []);
-  return reduced;
+  return reduced || frozen;
 }
 
 /** Runs `value` 0 to 1 over `periodMs`, again and again, on the native driver; returns what stops it. With `still` it holds Fire's t = 3 s frame instead. */

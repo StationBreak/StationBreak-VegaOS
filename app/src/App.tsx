@@ -35,6 +35,7 @@ import type { GuideColors } from "./layout/guideTheme";
 import { useSafeInsets, useScreenPadding } from "./layout/ScreenFitContext";
 import { ViewerPreferencesHost } from "./layout/ViewerPreferencesHost";
 import { useThemedStyles } from "./layout/useThemedStyles";
+import { CheerCover } from "./firstsync/CheerCover";
 import { FirstSyncScreen } from "./firstsync/FirstSyncScreen";
 import {
   LaunchChecking,
@@ -226,6 +227,9 @@ const LiveRoute = (props: {
   /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
   onSessionExpired: () => void;
   onExit: () => void;
+  /** The first sync's cheer, held over live TV until it stops standing by (`CheerCover`); `onPicture` is that. */
+  cover?: React.ReactNode;
+  onPicture?: () => void;
   onChannels: () => void;
   /** The Channels screen, over the guide while it is open (`LiveScreen`'s `channelsSlot`). */
   channelsSlot?: React.ReactNode;
@@ -271,27 +275,31 @@ const LiveRoute = (props: {
     [run.source, holder],
   );
   return (
-    <LiveScreen
-      run={run}
-      // The lock as the stored one reads (`kidsLockStateOf`): while it has not been read, or cannot be, the narrowest lock. Never `null`.
-      kidsLock={props.kidsLock}
-      family={props.familyMode.family}
-      onFamily={props.familyMode.onFamily}
-      pinPad={props.familyMode.pinPad}
-      playback={playback}
-      reporter={reporter}
-      testStream={run.source === "synthetic" && DEBUG_BUILD}
-      onExit={props.onExit}
-      onSignOut={props.onSignOut}
-      serverName={serverName}
-      onChannels={props.onChannels}
-      channelsSlot={props.channelsSlot}
-      onLibraries={props.onLibraries}
-      onUpdate={props.onUpdate}
-      startChannel={props.startChannel}
-      lastChannel={lastChannel}
-      onDebugResults={props.onDebugResults}
-    />
+    <>
+      <LiveScreen
+        onPicture={props.onPicture}
+        run={run}
+        // The lock as the stored one reads (`kidsLockStateOf`): while it has not been read, or cannot be, the narrowest lock. Never `null`.
+        kidsLock={props.kidsLock}
+        family={props.familyMode.family}
+        onFamily={props.familyMode.onFamily}
+        pinPad={props.familyMode.pinPad}
+        playback={playback}
+        reporter={reporter}
+        testStream={run.source === "synthetic" && DEBUG_BUILD}
+        onExit={props.onExit}
+        onSignOut={props.onSignOut}
+        serverName={serverName}
+        onChannels={props.onChannels}
+        channelsSlot={props.channelsSlot}
+        onLibraries={props.onLibraries}
+        onUpdate={props.onUpdate}
+        startChannel={props.startChannel}
+        lastChannel={lastChannel}
+        onDebugResults={props.onDebugResults}
+      />
+      {props.cover}
+    </>
   );
 };
 
@@ -445,6 +453,8 @@ const AppScreens = ({
   const styles = useThemedStyles(stylesFor);
   // A launch first tries the stored session; sign-in shows only once that has settled without one.
   const [screen, setScreen] = useState<Screen>(RESTORING);
+  // The cheer is held over live TV after the first sync (`CheerCover`), until it lifts.
+  const [cheerCover, setCheerCover] = useState(false);
   const screenNow = useRef<Screen>(screen);
   screenNow.current = screen;
   useEffect(() => {
@@ -1380,6 +1390,12 @@ const AppScreens = ({
     return (
       <>
         <LiveRoute
+          cover={
+            cheerCover ? (
+              <CheerCover onLift={() => setCheerCover(false)} />
+            ) : null
+          }
+          onPicture={() => setCheerCover(false)}
           key={`${screen.liveKey ?? String(run.nowMs)}:${screen.startChannel ?? ""}`}
           onChannels={() => {
             // The Channels screen lists every channel: switched off while Family Mode is on.
@@ -1483,7 +1499,9 @@ const AppScreens = ({
         cheering
         onCheered={() => {
           // Only if nothing has moved the screen on since (sign-out, Back).
-          if (screenNow.current === cheer) setScreen(cheer.then);
+          if (screenNow.current !== cheer) return;
+          setScreen(cheer.then);
+          setCheerCover(cheer.then.kind === "channels");
         }}
       />
     );

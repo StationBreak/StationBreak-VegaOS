@@ -3283,6 +3283,31 @@ describe("LiveScreen", () => {
       }
     });
 
+    it("says once, and only when, it stops standing by (the cheer held over it lifts)", async () => {
+      const pending = fakePlayback();
+      const onPicture = jest.fn();
+      let tree!: ReactTestRenderer;
+      await act(async () => {
+        tree = create(
+          withChannelChange(
+            <LiveScreen
+              kidsLock={null}
+              run={RUN}
+              playback={pending.source}
+              onExit={jest.fn()}
+              onPicture={onPicture}
+            />,
+            null,
+          ),
+        );
+      });
+      expect(onPicture).not.toHaveBeenCalled();
+      await act(async () => pending.pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(onPicture).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
     it("the static is gone once the picture plays", async () => {
       const { tree, pending } = await chosen("snow");
       expect(hasNoise(tree)).toBe(true);
