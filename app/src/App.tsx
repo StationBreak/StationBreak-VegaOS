@@ -9,7 +9,6 @@ import React, {
 import { addBackListener } from "./stan/openingGate";
 import { LogBox, BackHandler, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./layout/Text";
-import { guideText } from "./layout/typography";
 import { FlashList } from "@shopify/flash-list";
 import {
   type KidsLockState,
@@ -1751,7 +1750,7 @@ const Row = (props: {
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.page },
-    title: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
+    title: { color: c.textPrimary, fontSize: 40 },
     text: { color: c.textSecondary, fontSize: 24, marginVertical: 16 },
     error: { color: c.error, fontSize: 24, marginVertical: 16 },
     liveNotice: {

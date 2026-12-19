@@ -15,8 +15,9 @@ import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
-import { useThemedStyles } from "../layout/useThemedStyles";
-import { guideText } from "../layout/typography";
+import { dpFor } from "../layout/designScale";
+import { useScaledStyles } from "../layout/useScaledStyles";
+import { useSetupType } from "../layout/useSetupType";
 import { StanCorner, STAN_WIDTH } from "../stan/StanHost";
 import type { StanCue } from "../stan/stanCues";
 import { stepMarker } from "./setupText";
@@ -59,14 +60,16 @@ export const SetupScaffold = ({
   fullWidth = false,
   children,
 }: SetupScaffoldProps) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const insets = useSafeInsets();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const dp = dpFor(width);
   const padding = {
     paddingLeft: insets.left,
     paddingTop: height * topOffset,
     paddingBottom: insets.bottom,
-    paddingRight: insets.right + (fullWidth && cue === null ? 0 : STAN_COLUMN),
+    paddingRight:
+      insets.right + (fullWidth && cue === null ? 0 : dp(STAN_COLUMN)),
   };
   const column = <View style={styles.column}>{children}</View>;
   return (
@@ -84,9 +87,21 @@ export const SetupScaffold = ({
           {column}
         </View>
       )}
-      <StanCorner cue={height >= MIN_HOST_HEIGHT ? cue : null} />
+      <StanCorner cue={height >= dp(MIN_HOST_HEIGHT) ? cue : null} />
     </View>
   );
+};
+
+/** The gaps the setup screens share: a panel's stack, a row of buttons, a tight stack, a list of rows and a row's two lines, in the window's scale. */
+export const useSetupLayout = () => {
+  const s = useScaledStyles(stylesFor);
+  return {
+    panel: s.panel,
+    buttonRow: s.buttonRow,
+    tight: s.headline,
+    list: s.list,
+    rowTexts: s.rowTexts,
+  };
 };
 
 /** A screen's headline, a heading for a screen reader, with "Step n of 3" above it in the first-run flow. */
@@ -97,7 +112,8 @@ export const StepHeadline = ({
   readonly headline: string;
   readonly step: number | null;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
   return (
     <View
       role="heading"
@@ -105,8 +121,10 @@ export const StepHeadline = ({
       aria-label={step === null ? headline : `${stepMarker(step)}, ${headline}`}
       style={styles.headline}
     >
-      {step !== null && <Text style={styles.detail}>{stepMarker(step)}</Text>}
-      <Text style={styles.headlineText}>{headline}</Text>
+      {step !== null && (
+        <Text style={[styles.detail, type.detail]}>{stepMarker(step)}</Text>
+      )}
+      <Text style={[styles.headlineText, type.headline]}>{headline}</Text>
     </View>
   );
 };
@@ -119,13 +137,19 @@ export const BodyText = ({
   readonly children: string;
   readonly muted?: boolean;
 }) => {
-  const styles = useThemedStyles(stylesFor);
-  return <Text style={[styles.body, muted && styles.muted]}>{children}</Text>;
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
+  return (
+    <Text style={[styles.body, type.body, muted && styles.muted]}>
+      {children}
+    </Text>
+  );
 };
 
 export const DetailText = ({ children }: { readonly children: string }) => {
-  const styles = useThemedStyles(stylesFor);
-  return <Text style={styles.detail}>{children}</Text>;
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
+  return <Text style={[styles.detail, type.detail]}>{children}</Text>;
 };
 
 export const SetupButton = (props: {
@@ -138,7 +162,8 @@ export const SetupButton = (props: {
   readonly disabled?: boolean;
   readonly testID?: string;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -165,7 +190,13 @@ export const SetupButton = (props: {
         props.disabled === true && styles.disabled,
       ]}
     >
-      <Text style={[styles.buttonText, focused && styles.buttonTextFocused]}>
+      <Text
+        style={[
+          styles.buttonText,
+          type.body,
+          focused && styles.buttonTextFocused,
+        ]}
+      >
         {props.label}
       </Text>
     </Pressable>
@@ -186,7 +217,8 @@ export const SetupField = (props: {
   readonly inputRef?: React.Ref<TextInput>;
   readonly testID?: string;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
   const colors = useGuideColors();
   const [focused, setFocused] = useState(false);
   return (
@@ -213,7 +245,7 @@ export const SetupField = (props: {
         trace("focus", `field-${slug(props.label)}`);
       }}
       onBlur={() => setFocused(false)}
-      style={[styles.input, focused && styles.focused]}
+      style={[styles.input, type.body, focused && styles.focused]}
     />
   );
 };
@@ -232,7 +264,7 @@ export const SetupRow = (props: {
   readonly testID?: string;
   readonly children: React.ReactNode;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -255,8 +287,10 @@ export const SetupRow = (props: {
 /** Fire's problem icon: colour is never the only signal of an error. */
 export const ProblemIcon = () => {
   const colors = useGuideColors();
+  const { width } = useWindowDimensions();
+  const size = dpFor(width)(32);
   return (
-    <Svg width={32} height={32} viewBox="0 0 24 24" aria-label="Problem">
+    <Svg width={size} height={size} viewBox="0 0 24 24" aria-label="Problem">
       <Circle
         cx={12}
         cy={12}
@@ -281,14 +315,15 @@ export const ProblemLine = (props: {
   readonly details?: string;
   readonly testID?: string;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
   return (
     <View style={styles.problem} aria-live="polite" testID={props.testID}>
       <ProblemIcon />
       <View style={styles.problemText}>
-        <Text style={styles.body}>{props.message}</Text>
+        <Text style={[styles.body, type.body]}>{props.message}</Text>
         {props.details !== undefined && (
-          <Text style={styles.detail}>{props.details}</Text>
+          <Text style={[styles.detail, type.detail]}>{props.details}</Text>
         )}
       </View>
     </View>
@@ -297,92 +332,96 @@ export const ProblemLine = (props: {
 
 /** "Not encrypted (http)": shown wherever the viewer has accepted an unencrypted connection (Fire `NotEncryptedNotice`). */
 export const NotEncryptedNotice = ({ text }: { readonly text: string }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
   return (
     <View style={styles.problem} testID="not-encrypted">
       <ProblemIcon />
-      <Text style={styles.errorDetail}>{text}</Text>
+      <Text style={[styles.errorDetail, type.detail]}>{text}</Text>
     </View>
   );
 };
 
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: c.page },
     column: {
       width: "100%",
-      maxWidth: CONTENT_WIDTH,
+      maxWidth: dp(CONTENT_WIDTH),
       alignSelf: "center",
-      gap: GAP,
+      gap: dp(GAP),
     },
-    headline: { gap: 4 },
-    headlineText: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
-    detail: { color: c.textSecondary, fontSize: 22 },
-    errorDetail: { color: c.error, fontSize: 22 },
-    body: { color: c.textPrimary, fontSize: 26 },
+    headline: { gap: dp(4) },
+    panel: { gap: dp(GAP) },
+    list: { gap: dp(12) },
+    rowTexts: { flexShrink: 1, gap: dp(2) },
+    buttonRow: { flexDirection: "row", gap: dp(GAP) },
+    headlineText: { color: c.textPrimary },
+    detail: { color: c.textSecondary },
+    errorDetail: { color: c.error },
+    body: { color: c.textPrimary },
     muted: { color: c.textSecondary },
-    problem: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-    problemText: { flex: 1, gap: 8 },
+    problem: { flexDirection: "row", alignItems: "flex-start", gap: dp(12) },
+    problemText: { flex: 1, gap: dp(8) },
     input: {
       color: c.textPrimary,
-      fontSize: 26,
-      minHeight: 56,
-      paddingVertical: 8,
-      paddingHorizontal: 16,
+      minHeight: dp(56),
+      paddingVertical: dp(8),
+      paddingHorizontal: dp(16),
       backgroundColor: c.card,
-      borderRadius: 8,
-      borderWidth: 1,
+      borderRadius: dp(8),
+      borderWidth: dp(1),
       borderColor: c.line,
     },
     // Fire's `FocusStyle`: a resting edge (a thin line; the screen's main button a heavier cream one), and a focused button fills with
     // the accent and takes ink text. The padding takes up what a heavier border adds, so nothing moves when the edge changes.
     button: {
       alignSelf: "flex-start",
-      paddingVertical: 13,
-      paddingHorizontal: 29,
+      paddingVertical: dp(13),
+      paddingHorizontal: dp(29),
       backgroundColor: c.card,
-      borderWidth: 1,
+      borderWidth: dp(1),
       borderColor: c.line,
     },
     emphasis: {
-      borderWidth: 2,
+      borderWidth: dp(2),
       borderColor: c.textPrimary,
-      paddingVertical: 12,
-      paddingHorizontal: 28,
+      paddingVertical: dp(12),
+      paddingHorizontal: dp(28),
     },
-    buttonText: { color: c.textPrimary, fontSize: 26 },
+    buttonText: { color: c.textPrimary },
     buttonFocused: {
       backgroundColor: c.focusFill,
-      borderWidth: 2,
+      borderWidth: dp(2),
       borderColor: c.focusFill,
-      paddingVertical: 12,
-      paddingHorizontal: 28,
+      paddingVertical: dp(12),
+      paddingHorizontal: dp(28),
     },
     buttonTextFocused: { color: c.focusText },
     disabled: { opacity: 0.4 },
     row: {
-      minHeight: 64,
-      paddingVertical: 8,
-      paddingHorizontal: 16,
+      minHeight: dp(64),
+      paddingVertical: dp(8),
+      paddingHorizontal: dp(16),
       flexDirection: "row",
       alignItems: "center",
-      gap: 24,
+      gap: dp(24),
       backgroundColor: c.card,
-      borderRadius: 8,
-      borderWidth: 1,
+      borderRadius: dp(8),
+      borderWidth: dp(1),
       borderColor: c.line,
     },
     rowFocused: {
-      borderWidth: 4,
+      borderWidth: dp(4),
       borderColor: c.focusFill,
-      paddingVertical: 5,
-      paddingHorizontal: 13,
+      paddingVertical: dp(5),
+      paddingHorizontal: dp(13),
     },
     // A field keeps its fill and gets the accent ring (Fire `surfaceBorder`: 4 against a 1 resting), a ring and not only a colour.
     focused: {
-      borderWidth: 4,
+      borderWidth: dp(4),
       borderColor: c.focusFill,
-      paddingVertical: 5,
-      paddingHorizontal: 13,
+      paddingVertical: dp(5),
+      paddingHorizontal: dp(13),
     },
   });

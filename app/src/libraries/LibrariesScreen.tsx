@@ -1,6 +1,7 @@
 import React, { useEffect, useReducer, useRef, useState } from "react";
 import { addBackListener } from "../stan/openingGate";
-import { StyleSheet, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
+import { dpFor } from "../layout/designScale";
 import type {
   Library,
   MediaServerError,
@@ -16,6 +17,7 @@ import {
   SetupRow,
   SetupScaffold,
   StepHeadline,
+  useSetupLayout,
 } from "../setup/SetupFrame";
 import { PRODUCT_NAME } from "../setup/setupText";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
@@ -92,6 +94,7 @@ export const LibrariesScreen = ({
   onSessionLost,
   onBack,
 }: LibrariesScreenProps) => {
+  const layout = useSetupLayout();
   const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
   const mounted = useRef(true);
   const stateRef = useRef<PickerState>(state);
@@ -199,7 +202,7 @@ export const LibrariesScreen = ({
         />
       )}
       {editable && (
-        <View style={styles.list}>
+        <View style={layout.list}>
           {state.libraries.map((library, index) => (
             <Row
               key={library.id}
@@ -256,20 +259,23 @@ const Problem = (props: {
   readonly message: string;
   readonly details: string;
   readonly onRetry?: () => void;
-}) => (
-  <View style={styles.problem}>
-    <ProblemLine message={props.message} details={props.details} />
-    {props.onRetry !== undefined && (
-      <SetupButton
-        label={LIBRARIES_TEXT.retry}
-        hint="Asks the server for your libraries again"
-        onPress={props.onRetry}
-        preferred
-        testID="libraries-retry"
-      />
-    )}
-  </View>
-);
+}) => {
+  const layout = useSetupLayout();
+  return (
+    <View style={layout.panel}>
+      <ProblemLine message={props.message} details={props.details} />
+      {props.onRetry !== undefined && (
+        <SetupButton
+          label={LIBRARIES_TEXT.retry}
+          hint="Asks the server for your libraries again"
+          onPress={props.onRetry}
+          preferred
+          testID="libraries-retry"
+        />
+      )}
+    </View>
+  );
+};
 
 const Row = (props: {
   name: string;
@@ -277,25 +283,23 @@ const Row = (props: {
   checked: boolean;
   preferred: boolean;
   onPress: () => void;
-}) => (
-  <SetupRow
-    role="checkbox"
-    label={props.kind === null ? props.name : `${props.name}, ${props.kind}`}
-    checked={props.checked}
-    hint="Selects or clears this library"
-    onPress={props.onPress}
-    preferred={props.preferred}
-  >
-    <TickBox ticked={props.checked} />
-    <View style={styles.rowTexts}>
-      <BodyText>{props.name}</BodyText>
-      {props.kind !== null && <DetailText>{props.kind}</DetailText>}
-    </View>
-  </SetupRow>
-);
-
-const styles = StyleSheet.create({
-  list: { gap: 12 },
-  problem: { gap: 24 },
-  rowTexts: { flexShrink: 1, gap: 2 },
-});
+}) => {
+  const layout = useSetupLayout();
+  const { width } = useWindowDimensions();
+  return (
+    <SetupRow
+      role="checkbox"
+      label={props.kind === null ? props.name : `${props.name}, ${props.kind}`}
+      checked={props.checked}
+      hint="Selects or clears this library"
+      onPress={props.onPress}
+      preferred={props.preferred}
+    >
+      <TickBox ticked={props.checked} dp={dpFor(width)} />
+      <View style={layout.rowTexts}>
+        <BodyText>{props.name}</BodyText>
+        {props.kind !== null && <DetailText>{props.kind}</DetailText>}
+      </View>
+    </SetupRow>
+  );
+};

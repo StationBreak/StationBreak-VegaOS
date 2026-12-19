@@ -15,12 +15,28 @@ export const TICK_BOX_SIZE = 36;
 // Fire's tick: two round-capped strokes from (22, 52) down to (42, 72) and up to (78, 30) of a 100-wide box.
 export const TICK_PATH = "M22 52 L42 72 L78 30";
 
-export const TickBox = ({ ticked }: { readonly ticked: boolean }) => {
+/** `dp` draws it at Fire's 28 dp box, 3 dp outline and 4 dp corners in the window's scale; without it, at `TICK_BOX_SIZE` (the panel's). */
+export const TickBox = ({
+  ticked,
+  dp,
+}: {
+  readonly ticked: boolean;
+  readonly dp?: (n: number) => number;
+}) => {
   const styles = useThemedStyles(stylesFor);
   const colors = useGuideColors();
   return (
     <View
-      style={[styles.box, ticked && styles.boxTicked]}
+      style={[
+        styles.box,
+        dp !== undefined && {
+          width: dp(28),
+          height: dp(28),
+          borderWidth: dp(3),
+          borderRadius: dp(4),
+        },
+        ticked && styles.boxTicked,
+      ]}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
     >

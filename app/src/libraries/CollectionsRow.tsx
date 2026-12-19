@@ -4,7 +4,8 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "../layout/Text";
 import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useSetupType } from "../layout/useSetupType";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { SetupRow } from "../setup/SetupFrame";
 
 // The "Use my collections" switch row above Continue (Fire `CollectionsRow`): the label and what collections are on the left, a drawn
@@ -17,15 +18,17 @@ export const COLLECTIONS_TEXT = {
   tomorrow: "Takes effect tomorrow.",
 } as const;
 
-const TRACK_W = 64;
-const TRACK_H = 36;
+// Fire `TrackWidth`, `TrackSize`, in dp.
+const TRACK_W = 52;
+const TRACK_H = 28;
 
 export const CollectionsRow = (props: {
   readonly on: boolean;
   readonly tomorrow: boolean;
   readonly onPress: () => void;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
   return (
     <>
       <SetupRow
@@ -37,8 +40,12 @@ export const CollectionsRow = (props: {
         testID="libraries-collections"
       >
         <View style={styles.texts}>
-          <Text style={styles.label}>{COLLECTIONS_TEXT.label}</Text>
-          <Text style={styles.body}>{COLLECTIONS_TEXT.body}</Text>
+          <Text style={[styles.label, type.body]}>
+            {COLLECTIONS_TEXT.label}
+          </Text>
+          <Text style={[styles.body, type.detail]}>
+            {COLLECTIONS_TEXT.body}
+          </Text>
         </View>
         <View
           style={[styles.track, props.on && styles.trackOn]}
@@ -51,7 +58,7 @@ export const CollectionsRow = (props: {
         </View>
       </SetupRow>
       {props.tomorrow && (
-        <Text style={styles.tomorrow} aria-live="polite">
+        <Text style={[styles.tomorrow, type.detail]} aria-live="polite">
           {COLLECTIONS_TEXT.tomorrow}
         </Text>
       )}
@@ -60,16 +67,16 @@ export const CollectionsRow = (props: {
 };
 
 const THUMB = Math.round(TRACK_H * 0.6);
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
-    texts: { flex: 1, gap: 2 },
-    label: { color: c.textPrimary, fontSize: 26 },
-    body: { color: c.textSecondary, fontSize: 22 },
+    texts: { flex: 1, gap: dp(2) },
+    label: { color: c.textPrimary },
+    body: { color: c.textSecondary },
     track: {
-      width: TRACK_W,
-      height: TRACK_H,
-      borderRadius: TRACK_H / 2,
-      borderWidth: 3,
+      width: dp(TRACK_W),
+      height: dp(TRACK_H),
+      borderRadius: dp(TRACK_H / 2),
+      borderWidth: dp(3),
       borderColor: c.textPrimary,
       backgroundColor: "transparent",
       justifyContent: "center",
@@ -78,18 +85,18 @@ const stylesFor = (c: GuideColors) =>
     // The thumb sits at the left end when off and the right end when on, inside the track's border.
     thumb: {
       position: "absolute",
-      width: THUMB,
-      height: THUMB,
-      borderRadius: THUMB / 2,
-      top: (TRACK_H - 6 - THUMB) / 2,
+      width: dp(THUMB),
+      height: dp(THUMB),
+      borderRadius: dp(THUMB / 2),
+      top: dp((TRACK_H - 6 - THUMB) / 2),
     },
     thumbOff: {
-      left: (TRACK_H - 6 - THUMB) / 2,
+      left: dp((TRACK_H - 6 - THUMB) / 2),
       backgroundColor: c.textPrimary,
     },
     thumbOn: {
-      right: (TRACK_H - 6 - THUMB) / 2,
+      right: dp((TRACK_H - 6 - THUMB) / 2),
       backgroundColor: c.focusText,
     },
-    tomorrow: { color: c.textSecondary, fontSize: 22 },
+    tomorrow: { color: c.textSecondary },
   });

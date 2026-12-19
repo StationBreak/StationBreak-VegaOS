@@ -3,8 +3,9 @@
 // The library picker screen: Fire's states and words (libraries_* in strings.xml), the checklist, Continue, Retry, Back.
 // Synthetic values only.
 
+import { dpFor } from "../layout/designScale";
 import React from "react";
-import { BackHandler } from "react-native";
+import { BackHandler, Dimensions } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type {
   Library,
@@ -467,8 +468,10 @@ describe("the library picker screen", () => {
       const style = flatStyle(scroll.props.contentContainerStyle);
       const [side, edge] = marginsAt(share);
       expect(style.paddingLeft).toBe(side);
-      // Stan's host (320) and a 24 gap, beyond the safe area on the right; the top at 8% of the height (Fire's `TOP_OFFSET`).
-      expect(style.paddingRight).toBe(side + 344);
+      // Stan's host (320 dp) and a 24 dp gap, in the window's scale, beyond the safe area on the right; the top at 8% of the height (Fire's `TOP_OFFSET`).
+      expect(style.paddingRight).toBe(
+        side + dpFor(Dimensions.get("window").width)(344),
+      );
       expect([style.paddingTop, style.paddingBottom]).toEqual([
         TEST_WINDOW.height * 0.08,
         edge,
