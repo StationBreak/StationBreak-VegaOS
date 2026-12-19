@@ -5,6 +5,7 @@ import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { scaleFor } from "../layout/designScale";
@@ -93,6 +94,16 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   const list = useRef<FlashListRef<LibraryRow>>(null);
   const focused = state.rows[state.focus];
   useEffect(() => {
+    traceFields("libraries:state", {
+      loading: state.phase === "Loading" ? 1 : 0,
+      unavailable: state.phase === "Unavailable" ? 1 : 0,
+      rows: state.rows.length,
+      focus: state.focus,
+      panelw: Math.round(panel.width),
+      panelh: Math.round(panel.height),
+    });
+  }, [state.phase, state.rows.length, state.focus, panel.width, panel.height]);
+  useEffect(() => {
     if (state.rows.length === 0) return;
     try {
       list.current
@@ -155,6 +166,12 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
           )}
           showsVerticalScrollIndicator={false}
           style={styles.list}
+          onLayout={(e) =>
+            traceFields("libraries:list", {
+              listw: Math.round(e.nativeEvent.layout.width),
+              listh: Math.round(e.nativeEvent.layout.height),
+            })
+          }
         />
       </View>
     </View>

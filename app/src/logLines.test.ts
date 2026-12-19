@@ -28,6 +28,10 @@ const REVIEWED: Record<string, string> = {
     "a fixed word: which of three fixed app-state sources (change, focus, rn) brought the app back",
   '"settings:lay", { row: rows.indexOf(row), inner: n(measured.inner), title: n(measured.title), foot: n(measured.foot), rows: n(rowsHeight), off: n(offset), view: n(rowsHeight), ch: n(contentHeight), gy: n(g?.y), ry: n(r?.y), rh: n(r?.h)}':
     "fixed field names; every value is a whole number of layout pixels the sheet measured (-1 when not measured) or the focused row's index",
+  '"libraries:state", { loading: state.phase === "Loading" ? 1 : 0, unavailable: state.phase === "Unavailable" ? 1 : 0, rows: state.rows.length, focus: state.focus, panelw: Math.round(panel.width), panelh: Math.round(panel.height)}':
+    "fixed field names; a 0 or 1 for the phase, the row count, the focused row's index and the panel's size in whole layout pixels",
+  '"libraries:list", { listw: Math.round(e.nativeEvent.layout.width), listh: Math.round(e.nativeEvent.layout.height)}':
+    "fixed field names; the list's measured width and height in whole layout pixels",
   '"play:create"': "a fixed word",
   '"play:reuse"': "a fixed word",
   '"tune:release"': "a fixed word",
