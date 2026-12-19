@@ -2337,7 +2337,7 @@ describe("App launch", () => {
     });
 
     it("on the no-libraries card, Back opens the library picker as OK does, and is not left to exit the app", async () => {
-      const backs: Array<() => boolean> = [];
+      const backs: Array<() => boolean | null | undefined> = [];
       jest
         .spyOn(BackHandler, "addEventListener")
         .mockImplementation((_event, handler) => {
@@ -2357,7 +2357,7 @@ describe("App launch", () => {
           },
         });
       });
-      let handled = false;
+      let handled: boolean | null | undefined = false;
       await act(async () => {
         handled = backs[backs.length - 1]();
       });
