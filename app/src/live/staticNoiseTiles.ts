@@ -89,20 +89,24 @@ export function zlibStored(raw: Uint8Array): Uint8Array {
   return zlib;
 }
 
-/** Tile `index` as a PNG: 8-bit RGB, the pixels in one stored (uncompressed) zlib block. */
-export function tilePng(index: number): Uint8Array {
-  const pixels = tilePixels(index);
-  const row = TILE_WIDTH * 3;
-  const raw = new Uint8Array(TILE_HEIGHT * (row + 1));
-  for (let y = 0; y < TILE_HEIGHT; y++) {
+/** `pixels` (rows of `channels` bytes a pixel, 3 for RGB or 4 for RGBA) as an 8-bit PNG, in one stored (uncompressed) zlib block. */
+export function encodePng(
+  width: number,
+  height: number,
+  channels: 3 | 4,
+  pixels: Uint8Array,
+): Uint8Array {
+  const row = width * channels;
+  const raw = new Uint8Array(height * (row + 1));
+  for (let y = 0; y < height; y++) {
     raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
   }
   const zlib = zlibStored(raw);
   const header = new Uint8Array([
-    ...be32(TILE_WIDTH),
-    ...be32(TILE_HEIGHT),
+    ...be32(width),
+    ...be32(height),
     8,
-    2,
+    channels === 3 ? 2 : 6,
     0,
     0,
     0,
@@ -121,6 +125,10 @@ export function tilePng(index: number): Uint8Array {
     ...chunk("IEND", new Uint8Array(0)),
   ]);
 }
+
+/** Tile `index` as a PNG: 8-bit RGB. */
+export const tilePng = (index: number): Uint8Array =>
+  encodePng(TILE_WIDTH, TILE_HEIGHT, 3, tilePixels(index));
 
 let uris: string[] | null = null;
 /** The six tiles as `data:image/png;base64,...`, built once per process. */

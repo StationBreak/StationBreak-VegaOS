@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { STAN_COLORS } from "../stan/stanStyle";
+import { STAN_COLORS, STAN_GROUND } from "../stan/stanStyle";
 import React from "react";
 import {
   AppState,
@@ -3331,6 +3331,8 @@ describe("LiveScreen", () => {
       withAlpha(dark.card, 0.85),
       "#000000",
       "transparent",
+      // The station card's ground (Fire's, not the guide's): its edge colour, behind the lift.
+      STAN_GROUND.edge,
     ]);
     const drawn = (tree: ReactTestRenderer) =>
       [
