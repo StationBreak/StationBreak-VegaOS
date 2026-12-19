@@ -1,3 +1,5 @@
+import { dpFor } from "../layout/designScale";
+import { Dimensions } from "react-native";
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The sign-in step against Fire's `SignInScreen`: its copy, step marker, focus order and Stan cues. The address was found on the server
@@ -558,8 +560,10 @@ describe("the sign-in step", () => {
       const style = flatStyle(scroll.props.contentContainerStyle);
       const [side, edge] = marginsAt(share);
       expect(style.paddingLeft).toBe(side);
-      // Stan's host (320) and a 24 gap, beyond the safe area on the right.
-      expect(style.paddingRight).toBe(side + 344);
+      // Stan's host (320 dp) and a 24 dp gap, in the window's scale, beyond the safe area on the right.
+      expect(style.paddingRight).toBe(
+        side + dpFor(Dimensions.get("window").width)(344),
+      );
       expect(style.paddingBottom).toBe(edge);
       act(() => tree.unmount());
     }

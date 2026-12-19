@@ -11,5 +11,7 @@ export function useSetupType(): Record<
     headline: setupType("headline", width),
     body: setupType("body", width),
     detail: setupType("detail", width),
+    subhead: setupType("subhead", width),
+    tagline: setupType("tagline", width),
   };
 }

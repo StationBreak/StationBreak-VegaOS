@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { trace } from "../debugTrace";
 import { serverCue } from "../stan/stanCues";
 import type { CleartextPending, ProbeOutcome } from "../session";
@@ -15,6 +15,7 @@ import {
   SetupField,
   SetupScaffold,
   StepHeadline,
+  useSetupLayout,
 } from "./SetupFrame";
 import { SPINNER_DELAY_MS, StatusLine } from "./ProgressSpinner";
 import {
@@ -60,6 +61,7 @@ export const ServerScreen = ({
   onContinue,
   initialPhase,
 }: ServerScreenProps) => {
+  const layout = useSetupLayout();
   const [input, setInput] = useState(initialAddress ?? "");
   const [phase, setPhase] = useState<ServerPhase>(
     initialPhase ?? { kind: "Idle" },
@@ -209,12 +211,12 @@ export const ServerScreen = ({
         />
       )}
       {phase.kind === "Failed" && (
-        <View style={styles.panel} testID="server-error-panel">
+        <View style={layout.panel} testID="server-error-panel">
           <ProblemLine
             message={phase.copy.message}
             details={phase.copy.details}
           />
-          <View style={styles.row}>
+          <View style={layout.buttonRow}>
             <ErrorAction
               action={phase.copy.primary}
               first
@@ -243,21 +245,24 @@ const ConnectedPanel = ({
   readonly found: FoundServer;
   readonly acknowledged: boolean;
   readonly onContinue: () => void;
-}) => (
-  <View style={styles.panel} testID="server-connected">
-    <View style={styles.found}>
-      <BodyText>{SERVER_TEXT.found(displayName(found.name))}</BodyText>
-      <DetailText>{SERVER_TEXT.foundVersion(found.version)}</DetailText>
-      {acknowledged && <NotEncryptedNotice text={SERVER_TEXT.notEncrypted} />}
+}) => {
+  const layout = useSetupLayout();
+  return (
+    <View style={layout.panel} testID="server-connected">
+      <View style={layout.tight}>
+        <BodyText>{SERVER_TEXT.found(displayName(found.name))}</BodyText>
+        <DetailText>{SERVER_TEXT.foundVersion(found.version)}</DetailText>
+        {acknowledged && <NotEncryptedNotice text={SERVER_TEXT.notEncrypted} />}
+      </View>
+      <SetupButton
+        label={SERVER_TEXT.continue}
+        onPress={onContinue}
+        preferred
+        testID="server-continue"
+      />
     </View>
-    <SetupButton
-      label={SERVER_TEXT.continue}
-      onPress={onContinue}
-      preferred
-      testID="server-continue"
-    />
-  </View>
-);
+  );
+};
 
 const ErrorAction = ({
   action,
@@ -277,9 +282,3 @@ const ErrorAction = ({
     testID={action === "Retry" ? "server-retry" : "server-edit-address"}
   />
 );
-
-const styles = StyleSheet.create({
-  panel: { gap: 24 },
-  row: { flexDirection: "row", gap: 24 },
-  found: { gap: 4 },
-});

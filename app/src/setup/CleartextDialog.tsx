@@ -5,8 +5,8 @@ import React, { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
-import { useThemedStyles } from "../layout/useThemedStyles";
-import { guideText } from "../layout/typography";
+import { useScaledStyles } from "../layout/useScaledStyles";
+import { useSetupType } from "../layout/useSetupType";
 import { BodyText, SetupButton } from "./SetupFrame";
 import { CLEARTEXT_TEXT } from "./setupText";
 
@@ -23,7 +23,8 @@ export const CleartextDialog = ({
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
+  const type = useSetupType();
   useEffect(() => {
     const sub = addBackListener(() => {
       onCancel();
@@ -34,7 +35,7 @@ export const CleartextDialog = ({
   return (
     <View style={styles.page} testID="cleartext-dialog">
       <View style={styles.card}>
-        <Text style={styles.title} role="heading">
+        <Text style={[styles.title, type.subhead]} role="heading">
           {CLEARTEXT_TEXT.title}
         </Text>
         <BodyText>
@@ -58,7 +59,7 @@ export const CleartextDialog = ({
   );
 };
 
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     page: {
       flex: 1,
@@ -68,13 +69,13 @@ const stylesFor = (c: GuideColors) =>
     },
     card: {
       width: "100%",
-      maxWidth: 720,
-      padding: 32,
-      gap: 24,
+      maxWidth: dp(720),
+      padding: dp(32),
+      gap: dp(24),
       backgroundColor: c.sheet,
-      borderWidth: 2,
+      borderWidth: dp(2),
       borderColor: c.line,
     },
-    title: { color: c.textPrimary, fontSize: 34, ...guideText("bold") },
-    buttons: { flexDirection: "row", gap: 24 },
+    title: { color: c.textPrimary },
+    buttons: { flexDirection: "row", gap: dp(24) },
   });

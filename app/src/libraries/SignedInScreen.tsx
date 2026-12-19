@@ -2,9 +2,14 @@
 
 import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { StatusLine } from "../setup/ProgressSpinner";
-import { SetupButton, SetupScaffold, StepHeadline } from "../setup/SetupFrame";
+import {
+  SetupButton,
+  SetupScaffold,
+  StepHeadline,
+  useSetupLayout,
+} from "../setup/SetupFrame";
 import { signedInCue } from "../stan/stanCues";
 
 // "Signed in as", reached by Back from the library picker (the Fire app's `SignedInScreen`, feature/onboarding). The words are
@@ -34,6 +39,7 @@ export const SignedInScreen = ({
   onContinue,
   onSwitchUser,
 }: SignedInScreenProps) => {
+  const layout = useSetupLayout();
   const [switching, setSwitching] = useState(false);
   // Fire: Continue does nothing while the sign-out runs (the screen is about to be replaced), and a repeat of Switch user is ignored.
   const switchingRef = useRef(false);
@@ -56,7 +62,7 @@ export const SignedInScreen = ({
         headline={name === "" ? SIGNED_IN_TEXT.plain : SIGNED_IN_TEXT.to(name)}
         step={null}
       />
-      <View style={styles.buttons}>
+      <View style={layout.buttonRow}>
         <SetupButton
           label={SIGNED_IN_TEXT.continue}
           hint="Goes back to choosing your libraries"
@@ -81,7 +87,3 @@ export const SignedInScreen = ({
     </SetupScaffold>
   );
 };
-
-const styles = StyleSheet.create({
-  buttons: { flexDirection: "row", gap: 24 },
-});

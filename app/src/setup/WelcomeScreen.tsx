@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { StyleSheet } from "react-native";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
+import { useSetupType } from "../layout/useSetupType";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { welcomeCueFor } from "../stan/stanCues";
 import {
@@ -26,11 +27,12 @@ export const WelcomeScreen = ({
   readonly hourOfDay?: () => number;
 }) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   const [cue] = useState(() => welcomeCueFor(hourOfDay()));
   return (
     <SetupScaffold cue={cue}>
       <StepHeadline headline={WELCOME_TEXT.title} step={null} />
-      <Text style={styles.tagline}>{WELCOME_TEXT.tagline}</Text>
+      <Text style={[styles.tagline, type.tagline]}>{WELCOME_TEXT.tagline}</Text>
       <BodyText muted>{WELCOME_TEXT.body}</BodyText>
       <SetupButton
         label={WELCOME_TEXT.getStarted}
@@ -44,4 +46,4 @@ export const WelcomeScreen = ({
 };
 
 const stylesFor = (c: GuideColors) =>
-  StyleSheet.create({ tagline: { color: c.textPrimary, fontSize: 32 } });
+  StyleSheet.create({ tagline: { color: c.textPrimary } });

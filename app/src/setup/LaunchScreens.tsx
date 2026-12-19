@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import type { MediaServerError } from "@stationbreak/core";
 import { launchCue } from "../stan/stanCues";
 import { copyFor } from "./errorCopy";
@@ -10,6 +10,7 @@ import {
   ProblemLine,
   SetupButton,
   SetupScaffold,
+  useSetupLayout,
   StepHeadline,
 } from "./SetupFrame";
 import { LAUNCH_TEXT, SERVER_TEXT } from "./setupText";
@@ -37,6 +38,7 @@ export const LaunchUnavailable = ({
   readonly onChangeServer: (() => void) | null;
 }) => {
   const copy = copyFor(error);
+  const layout = useSetupLayout();
   return (
     <SetupScaffold cue={launchCue("Unavailable")}>
       <StepHeadline headline={LAUNCH_TEXT.unavailable} step={null} />
@@ -45,7 +47,7 @@ export const LaunchUnavailable = ({
         details={copy.details}
         testID="launch-error-panel"
       />
-      <View style={styles.row}>
+      <View style={layout.buttonRow}>
         <SetupButton
           label={SERVER_TEXT.retry}
           hint="Checks your server again"
@@ -65,5 +67,3 @@ export const LaunchUnavailable = ({
     </SetupScaffold>
   );
 };
-
-const styles = StyleSheet.create({ row: { flexDirection: "row", gap: 24 } });

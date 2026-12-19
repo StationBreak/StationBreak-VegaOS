@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { Dimensions } from "react-native";
+import { dpFor } from "../layout/designScale";
 import React from "react";
 import { AccessibilityInfo, Animated } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -62,10 +64,13 @@ describe("ProgressSpinner (Fire's ProgressSpinner)", () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  it("is 28 square with a 4 wide round 270 degree arc", async () => {
+  it("is 28 dp square with a 4 wide round 270 degree arc", async () => {
     const tree = await mount(<ProgressSpinner />);
     const svg = tree.root.find((n) => (n.type as unknown) === "Svg");
-    expect(svg.props).toMatchObject({ width: 28, height: 28 });
+    expect(svg.props).toMatchObject({
+      width: dpFor(Dimensions.get("window").width)(28),
+      height: dpFor(Dimensions.get("window").width)(28),
+    });
     const arc = tree.root.find((n) => (n.type as unknown) === "Circle");
     expect(arc.props).toMatchObject({
       r: 12,

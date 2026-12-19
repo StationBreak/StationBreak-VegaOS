@@ -1,3 +1,4 @@
+import { dpFor, dpUnit } from "./designScale";
 import { setupType } from "./typography";
 import { GUIDE_COLORS } from "./guideTheme";
 
@@ -44,5 +45,14 @@ describe("setupType", () => {
 describe("Dark error", () => {
   it("is tv-material's dark error, as Fire's setup draws it", () => {
     expect(GUIDE_COLORS.dark.error).toBe("#F2B8B5");
+  });
+});
+
+describe("Fire dp", () => {
+  it("are two design px each, scaled by the window width", () => {
+    expect(dpFor(1920)(640)).toBe(1280);
+    expect(dpFor(960)(640)).toBe(640);
+    expect(dpUnit(1920)).toBe(2);
+    expect(dpUnit(960)).toBe(1);
   });
 });

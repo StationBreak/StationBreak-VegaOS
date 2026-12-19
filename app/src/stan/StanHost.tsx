@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import {
+  Animated,
+  Easing,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { Path, Svg } from "@amazon-devices/react-native-svg";
+import { dpUnit } from "../layout/designScale";
 import { useGuideTheme } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { Stan } from "./Stan";
@@ -233,9 +241,23 @@ function MoodFigure({
  */
 export const StanCorner = ({ cue }: { readonly cue: StanCue | null }) => {
   const { right, bottom } = useSafeInsets();
+  const { width } = useWindowDimensions();
   if (cue === null) return null;
+  // Drawn in Fire's dp, then grown about the corner to the window (dp at density 2, as everything else is), so he stays in his column.
+  const k = dpUnit(width);
   return (
-    <View style={[styles.corner, { right, bottom }]} pointerEvents="none">
+    <View
+      style={[
+        styles.corner,
+        {
+          right,
+          bottom,
+          transform: [{ scale: k }],
+          transformOrigin: "100% 100%",
+        },
+      ]}
+      pointerEvents="none"
+    >
       <StanHost cue={cue} />
     </View>
   );

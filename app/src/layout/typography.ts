@@ -4,7 +4,7 @@
 // family and a weight is a family choice. The files are in assets/fonts (see FONTS.md there); the family name is the file
 // name, as @amazon-devices/expo-font asks.
 import type { TextStyle } from "react-native";
-import { DESIGN_WIDTH } from "./designScale";
+import { dpFor, dpUnit } from "./designScale";
 
 export const FONT_FILES = {
   "Manrope-Regular": require("../../assets/fonts/Manrope-Regular.ttf"),
@@ -53,6 +53,9 @@ export function guideFigures(weight: GuideWeight = "400"): TextStyle {
 // (`scaleFor`'s 1920-wide design) and is scaled by the real window width, like the guide's.
 const SETUP_TYPE_SP = {
   headline: { size: 40, lineHeight: 40, tracking: 0 },
+  // headlineMedium (the cleartext dialog's title) and titleLarge (the welcome tagline), tv-material's.
+  subhead: { size: 28, lineHeight: 36, tracking: 0 },
+  tagline: { size: 22, lineHeight: 28, tracking: 0 },
   body: { size: 20, lineHeight: 24, tracking: 0.5 },
   detail: { size: 18, lineHeight: 24, tracking: 0.5 },
 } as const;
@@ -65,10 +68,10 @@ export function setupType(
   width: number,
 ): Pick<TextStyle, "fontSize" | "lineHeight" | "letterSpacing"> {
   const sp = SETUP_TYPE_SP[slot];
-  const px = (v: number) => (v * 2 * width) / DESIGN_WIDTH;
+  const dp = dpFor(width);
   return {
-    fontSize: Math.round(px(sp.size)),
-    lineHeight: Math.round(px(sp.lineHeight)),
-    letterSpacing: px(sp.tracking),
+    fontSize: dp(sp.size),
+    lineHeight: dp(sp.lineHeight),
+    letterSpacing: sp.tracking * dpUnit(width),
   };
 }

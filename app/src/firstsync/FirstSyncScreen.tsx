@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { LoadProgress } from "../data";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { useSetupType } from "../layout/useSetupType";
 import {
   BodyText,
@@ -62,7 +62,7 @@ export const FirstSyncScreen = ({
   onCheered,
   failure,
 }: FirstSyncScreenProps) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const type = useSetupType();
   const reported = phaseOf(progress);
   // Nothing has come for a while: the line says it is waiting. Any progress takes it back.
@@ -205,7 +205,7 @@ const Bar = ({
   readonly fraction: number | null;
   readonly description: string;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const percent = fraction === null ? undefined : Math.round(fraction * 100);
   return (
     <View
@@ -226,13 +226,13 @@ const Bar = ({
 
 const BAR_HEIGHT = 12;
 
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     headline: { color: c.textPrimary },
     track: {
       width: "100%",
-      height: BAR_HEIGHT,
-      borderRadius: BAR_HEIGHT / 2,
+      height: dp(BAR_HEIGHT),
+      borderRadius: dp(BAR_HEIGHT / 2),
       overflow: "hidden",
       backgroundColor: c.card,
     },

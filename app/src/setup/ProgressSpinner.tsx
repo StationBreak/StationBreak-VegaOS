@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useEffect, useState } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { Animated, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Circle, Svg } from "@amazon-devices/react-native-svg";
+import { dpFor } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useLoop, useReducedMotion } from "../stan/useLoop";
 import { BodyText } from "./SetupFrame";
@@ -22,10 +23,11 @@ const GAP = 12;
 /** A small indeterminate spinner. `label` is for a spinner with no text beside it; otherwise leave it off so it is read out once. */
 export const ProgressSpinner = ({ label }: { readonly label?: string }) => {
   const color = useGuideColors().textPrimary;
+  const size = dpFor(useWindowDimensions().width)(SIZE);
   const reduced = useReducedMotion();
   const turn = useLoop(TURN_MS, reduced);
   const arc = (
-    <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
+    <Svg width={size} height={size} viewBox={`0 0 ${SIZE} ${SIZE}`}>
       <Circle
         cx={SIZE / 2}
         cy={SIZE / 2}
@@ -82,6 +84,7 @@ export const StatusLine = ({
   readonly label?: string;
   readonly testID?: string;
 }) => {
+  const gap = dpFor(useWindowDimensions().width)(GAP);
   const [spinning, setSpinning] = useState(delayMs === 0);
   useEffect(() => {
     if (delayMs === 0) return undefined;
@@ -89,7 +92,7 @@ export const StatusLine = ({
     return () => clearTimeout(id);
   }, [delayMs]);
   return (
-    <View aria-live="polite" style={styles.row} testID={testID}>
+    <View aria-live="polite" style={[styles.row, { gap }]} testID={testID}>
       {spinning && <ProgressSpinner label={label} />}
       <BodyText muted={muted}>{text}</BodyText>
     </View>
@@ -97,5 +100,5 @@ export const StatusLine = ({
 };
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: GAP },
+  row: { flexDirection: "row", alignItems: "center" },
 });

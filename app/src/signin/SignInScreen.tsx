@@ -7,7 +7,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import { trace } from "../debugTrace";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import type {
   QuickConnectRun,
   QuickConnectView,
@@ -123,7 +123,7 @@ export const SignInScreen = ({
   notice = null,
   showStep,
 }: SignInScreenProps) => {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const presetHere = preset !== null && preset.address === server.address;
   const [username, setUsername] = useState(presetHere ? preset.username : "");
   const [password, setPassword] = useState(presetHere ? preset.password : "");
@@ -461,16 +461,16 @@ export const SignInScreen = ({
 };
 
 // Fire sets the Quick Connect code in large type, mono, bold, spaced.
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     code: {
       color: c.textPrimary,
-      fontSize: 72,
-      letterSpacing: 8,
+      fontSize: dp(72),
+      letterSpacing: dp(8),
       fontFamily: "SpaceMono-Bold",
     },
-    passwordRow: { flexDirection: "row", alignItems: "center", gap: 24 },
+    passwordRow: { flexDirection: "row", alignItems: "center", gap: dp(24) },
     passwordField: { flex: 1 },
-    buttons: { flexDirection: "column", alignItems: "flex-start", gap: 16 },
-    panel: { gap: 24 },
+    buttons: { flexDirection: "column", alignItems: "flex-start", gap: dp(16) },
+    panel: { gap: dp(24) },
   });
