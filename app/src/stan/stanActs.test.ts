@@ -131,13 +131,58 @@ describe("Stan's acts", () => {
 
   it("only the no-signal scene has the '?', bobbing 4 sin 3t and 5% larger and smaller", () => {
     for (const p of POSES) {
-      expect(actOf(p).look.question === true).toBe(
-        p === "noSignal" || p === "trouble",
-      );
+      expect(actOf(p).look.question === true).toBe(p === "noSignal");
     }
     const q = move("noSignal", "question");
     expect(at(q.y!, Math.PI / 6)).toBeCloseTo(4, 0);
     expect(at(q.scale!, Math.PI / 6)).toBeCloseTo(1.05, 2);
+  });
+
+  it("trouble: the leg kicks 43 + 8 sin 5t degrees, arms flail by 8 sin 6t, the mouth is 12 cos 8t high", () => {
+    const s = 0.1;
+    // A bigger kick angle swings the foot to the right, which is a turn the other way.
+    expect(at(move("trouble", "legR").rot!, s)).toBeCloseTo(
+      -8 * Math.sin(5 * s),
+      0,
+    );
+    expect(at(move("trouble", "earL").rot!, s)).toBeCloseTo(
+      3 * Math.sin(5 * s),
+      0,
+    );
+    expect(at(move("trouble", "armL").y!, s)).toBeCloseTo(
+      8 * Math.sin(6 * s),
+      0,
+    );
+    expect(at(move("trouble", "armR").y!, s)).toBeCloseTo(
+      -8 * Math.sin(6 * s),
+      0,
+    );
+    expect(at(move("trouble", "mouth.wavy").sy!, s)).toBeCloseTo(
+      Math.cos(8 * s),
+      1,
+    );
+    expect(actOf("trouble").look).toMatchObject({
+      legs: "kick",
+      ears: "zig",
+      arms: "flail",
+      eyes: "x",
+      bandage: true,
+    });
+  });
+
+  it("three puffs of smoke share one 2.4 s loop a third apart: up 90, wider, and faded out as they reach the top", () => {
+    for (const i of [0, 1, 2]) {
+      const m = move("trouble", `smoke${i}`);
+      // The puff that starts at the bottom of its climb at s = 2.4 (1 - i/3) mod 2.4.
+      const start = (2.4 * (1 - i / 3)) % 2.4;
+      const ph = (s: number) => ((((s - start) / 2.4) % 1) + 1) % 1;
+      for (const s of [0.3, 1.1, 2.0]) {
+        const p = ph(s);
+        expect(at(m.y!, s)).toBeCloseTo(-p * 90, 0);
+        expect(at(m.alpha!, s)).toBeCloseTo(0.5 * (1 - p), 1);
+        expect(at(m.scale!, s)).toBeCloseTo((12 + p * 18) / 12, 1);
+      }
+    }
   });
 
   it("Cheer bounces both arms and ears on 6 sin 8t and 4 sin 8t", () => {

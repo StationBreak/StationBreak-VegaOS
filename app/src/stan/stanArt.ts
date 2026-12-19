@@ -42,6 +42,8 @@ export type StanPart =
       readonly h: number;
       readonly rx: number;
       readonly color: StanToken;
+      /** Outlined in this colour at this width. */
+      readonly edge?: { readonly color: StanToken; readonly width: number };
     }
   | {
       readonly kind: "glyph";
@@ -103,7 +105,8 @@ const box = (
   h: number,
   rx: number,
   color: StanToken,
-): StanPart => ({ kind: "box", x, y, w, h, rx, color });
+  edge?: { color: StanToken; width: number },
+): StanPart => ({ kind: "box", x, y, w, h, rx, color, edge });
 const turn = (
   deg: number,
   px: number,
@@ -116,20 +119,26 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** What Stan is made of at rest (Fire's `StanState`, less what moves: that is `stanActs.ts`). */
 export interface Look {
-  readonly legs: "stand" | "sit";
-  readonly ears: "rabbit" | "droop";
-  readonly arms: "rest" | "bear" | "tune" | "shrug" | "cheer";
-  readonly eyes: "open" | "happy" | "sleep";
+  readonly legs: "stand" | "sit" | "kick";
+  readonly ears: "rabbit" | "droop" | "zig";
+  readonly arms: "rest" | "bear" | "tune" | "shrug" | "cheer" | "flail";
+  readonly eyes: "open" | "happy" | "sleep" | "x";
   /** Where the pupils rest from the middle of the eyes: up and to the right, at the aerial. */
   readonly gaze?: readonly [number, number];
   /** Each is a layer of its own (`mouth.<kind>`), so a scene can swap them; "talk" is the O of a line being said, "o" the sleeper's. */
-  readonly mouths: readonly ("smile" | "tongue" | "flat" | "o" | "talk")[];
+  readonly mouths: readonly (
+    "smile" | "tongue" | "flat" | "o" | "talk" | "wavy"
+  )[];
   readonly brows?: boolean;
   readonly cheeks?: boolean;
   readonly cap?: boolean;
   readonly bear?: boolean;
   /** The orange "?" over his head (the no-signal scene). */
   readonly question?: boolean;
+  /** The plaster across the corner of his cabinet. */
+  readonly bandage?: boolean;
+  /** Three puffs of smoke rising off his bent ear. */
+  readonly smoke?: boolean;
 }
 
 export interface Layer {
@@ -148,6 +157,11 @@ export const ORIGINS: Readonly<Record<string, readonly [number, number]>> = {
   eyes: [-28, -14],
   "mouth.o": [-28, 28],
   question: [0, -150],
+  legR: [55, 86],
+  "mouth.wavy": [-27, 30],
+  smoke0: [92, -214],
+  smoke1: [92, -214],
+  smoke2: [92, -214],
 };
 
 // Ears: Fire's `earTipX/Y` (a base on the cabinet's top edge, so many degrees from upright, so long).
@@ -180,6 +194,19 @@ const arm = (d: string, x: number, y: number): StanPart[] => [
 ];
 
 function ears(look: Look): Layer[] {
+  if (look.ears === "zig") {
+    // The right ear is bent, and does not move (Fire `Ears.Zig`); the left is the rabbit's.
+    return [
+      ears({ ...look, ears: "rabbit" })[0],
+      {
+        id: "earR",
+        parts: [
+          stroke("M6 -96 L42 -138 L20 -156 L60 -188", "cream", 9),
+          disc(60, -188, 9, "accent"),
+        ],
+      },
+    ];
+  }
   if (look.ears === "droop") {
     return [
       {
@@ -282,6 +309,11 @@ function arms(look: Look): Layer[] {
         { id: "armL", parts: arm("M-116 0 Q-160 -4 -176 -46", -177, -50) },
         { id: "armR", parts: arm("M116 0 Q160 -4 176 -46", 177, -50) },
       ];
+    case "flail":
+      return [
+        { id: "armL", parts: arm("M-116 0 Q-170 -30 -160 -82", -160, -86) },
+        { id: "armR", parts: arm("M116 10 Q160 44 178 2", 179, -2) },
+      ];
     case "cheer":
       return [
         { id: "armL", parts: arm("M-116 0 Q-156 -36 -150 -98", -150, -102) },
@@ -290,7 +322,23 @@ function arms(look: Look): Layer[] {
   }
 }
 
+/** The right leg, kicking: Fire's `Legs.Kick` at its mean angle (43 degrees), which swings about the hip, shoe and all. */
+const KICK = (() => {
+  const a = (43 * Math.PI) / 180;
+  const [ex, ey] = [r1(55 + 63 * Math.sin(a)), r1(86 + 63 * Math.cos(a))];
+  return [
+    stroke(`M55 86 L${ex} ${ey}`, "cream"),
+    turn(-38, ex + 9, ey + 4, box(ex - 14, ey - 6, 46, 20, 10, "accent")),
+  ];
+})();
+
 function legs(look: Look): StanPart[] {
+  if (look.legs === "kick") {
+    return [
+      stroke("M-55 86 L-55 150", "cream"),
+      box(-91, 146, 46, 20, 10, "accent"),
+    ];
+  }
   if (look.legs === "sit") {
     return [
       stroke("M-30 86 L-33 116", "cream"),
@@ -322,6 +370,20 @@ const CABINET: readonly StanPart[] = [
 const EYE_XS = [-58, 2] as const;
 
 function eyes(look: Look): Layer[] {
+  if (look.eyes === "x") {
+    return [
+      {
+        id: "eyes",
+        parts: EYE_XS.map((x) =>
+          stroke(
+            `M${x - 11} -25 L${x + 11} -3 M${x + 11} -25 L${x - 11} -3`,
+            "cream",
+            7,
+          ),
+        ),
+      },
+    ];
+  }
   if (look.eyes === "open") {
     return [
       { id: "eyes", parts: EYE_XS.map((x) => oval(x, -14, 12, 16, "cream")) },
@@ -360,6 +422,10 @@ const MOUTHS: Readonly<Record<Look["mouths"][number], readonly StanPart[]>> = {
   // The sleeper's O is drawn at his mean size (6.5) and breathes by scale; a line being said is 9.
   o: [disc(-28, 28, 6.5, "cream", 6)],
   talk: [disc(-28, 28, 9, "cream", 6)],
+  // Drawn at its widest (Fire's `wob` of 12); the wobble squeezes it by scale, through flat to the other way up.
+  wavy: [
+    stroke("M-54 30 Q-45 18 -36 30 Q-27 42 -18 30 Q-9 18 0 30", "cream", 7),
+  ],
 };
 
 /** The teddy under his arm, in front of the cabinet, and the arm that holds it. */
@@ -419,7 +485,20 @@ export function layersOf(look: Look): Layer[] {
     id: "cheeks",
     parts: [disc(-86, 12, 9, "accent"), disc(30, 12, 9, "accent")],
   };
+  const bandage = (deg: number) =>
+    turn(
+      deg,
+      -104,
+      -76,
+      box(-128, -84, 48, 16, 5, "grey", { color: "ink", width: 3 }),
+    );
+  // A puff rises 90 units as it grows from 12 to 30 across (Fire's smoke); its moves are in `stanActs.ts`.
+  const smoke = [0, 1, 2].map((i): Layer => ({
+    id: `smoke${i}`,
+    parts: [disc(92, -214, 12, "grey")],
+  }));
   return [
+    ...(look.legs === "kick" ? [{ id: "legR", parts: KICK }] : []),
     ...ears(look),
     ...(look.cap ? [cap] : []),
     ...arms(look),
@@ -429,6 +508,10 @@ export function layersOf(look: Look): Layer[] {
     ...look.mouths.map((m) => ({ id: `mouth.${m}`, parts: MOUTHS[m] })),
     ...(look.cheeks ? [cheeks] : []),
     ...(look.bear ? [bear()] : []),
+    ...(look.bandage
+      ? [{ id: "bandage", parts: [bandage(45), bandage(-45)] }]
+      : []),
     ...(look.question ? [question] : []),
+    ...(look.smoke ? smoke : []),
   ];
 }

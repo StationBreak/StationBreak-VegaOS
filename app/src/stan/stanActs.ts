@@ -5,6 +5,7 @@ import type { StanMood } from "./stanCues";
 import {
   keys,
   periodOf,
+  sawKeys,
   sineKeys,
   type Keys,
   type StanScene,
@@ -226,6 +227,44 @@ const noSignal = (): Act => ({
   },
 });
 
+/** Technical difficulties (Fire `trouble`): kicking, X eyes, a wavy mouth, flailing arms, a bandage and smoke off his bent ear. */
+const trouble = (): Act => {
+  // Three puffs climb 90 units over 2.4 s, a third of a loop apart, growing from 12 to 30 across as they fade.
+  const puff = (i: number): Move => {
+    const at = (f: (ph: number) => number): Drive =>
+      drive({ periodMs: 2400, keys: sawKeys(f, i / 3) });
+    return {
+      x: at((ph) => 10 * Math.sin(ph * 6)),
+      y: at((ph) => -ph * 90),
+      scale: at((ph) => (12 + ph * 18) / 12),
+      alpha: at((ph) => 0.5 * (1 - ph)),
+    };
+  };
+  return {
+    look: {
+      legs: "kick",
+      ears: "zig",
+      arms: "flail",
+      eyes: "x",
+      mouths: ["wavy"],
+      bandage: true,
+      smoke: true,
+    },
+    moves: {
+      // `kick` is 43 + 8 sin 5t degrees from straight down, which is the other way round to a turn clockwise.
+      legR: { rot: drive(sine(5, -8)) },
+      earL: { rot: drive(sine(5, 3)) },
+      armL: { y: drive(sine(6, 8)) },
+      armR: { y: drive(sine(6, -8)) },
+      // The wave's height is `12 cos 8t`: drawn at 12, squeezed to flat and through.
+      "mouth.wavy": { sy: drive(sine(8, 1, TAU / 4)) },
+      smoke0: puff(0),
+      smoke1: puff(1),
+      smoke2: puff(2),
+    },
+  };
+};
+
 const ACTS: Readonly<Record<StanPose, () => Act>> = {
   idle: () => ({
     look: STANDING,
@@ -259,8 +298,7 @@ const ACTS: Readonly<Record<StanPose, () => Act>> = {
     moves: breathing,
   }),
   noSignal,
-  // Not yet his own body (Fire's has X eyes, a bandage, flailing arms and smoke): the shrug, holding still.
-  trouble: () => ({ look: { ...SHRUG, question: true }, moves: {} }),
+  trouble,
 };
 
 /** Busy is busy with the aerial and Dozing is asleep: neither moves his mouth for a line (Fire `talks`). */
