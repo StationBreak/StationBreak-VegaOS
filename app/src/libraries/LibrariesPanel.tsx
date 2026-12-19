@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  BackHandler,
+  FlatList,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import { Text } from "../layout/Text";
+import { guideText } from "../layout/typography";
+import { scaleFor } from "../layout/designScale";
+import { useSafeInsets } from "../layout/ScreenFitContext";
+import { pictureRect } from "../layout/pictureRect";
+import type { GuideColors } from "../layout/guideTheme";
+import { useThemedStyles } from "../layout/useThemedStyles";
+import type { LibraryChoices } from "./libraryChoices";
+import {
+  LIBRARIES_PANEL_TEXT,
+  noticeText,
+  rowName,
+  rowStatusText,
+  spokenOf,
+  tickText,
+  type LibraryRow,
+} from "./libraryRows";
+import { TickBox } from "./TickBox";
+
+// Settings, Libraries (Fire `LibrariesSettingsScreen`, `LibrariesDestination`): a left panel over live TV, inside the safe area, with the
+// picture's hole kept clear. The title, "Signed in to <server>", one line for what is happening or why nothing can be changed, and a
+// row per library. Keys are model-driven, as in the guide: Up and Down move, Select ticks or unticks at once, Back closes once, Left and
+// Right do nothing. The panel is transparent: the live screen under it paints the page round the picture. Names and ticks only.
+
+export interface LibrariesPanelProps {
+  readonly choices: LibraryChoices;
+  /** The stored choice the visit opens over (null: none to show). Read once, when the panel opens. */
+  readonly stored: ReadonlySet<string> | null;
+  /** The signed-in server's name; none when it has none. */
+  readonly serverName: string | null;
+  /** Back: the panel is done (called once). */
+  readonly onDone: () => void;
+}
+
+/** The height of one row before scaling: the name and, under it, its line. Fixed, so the list can scroll to a row it has not drawn. */
+const ROW_HEIGHT = 88;
+/** The gap between the panel and the picture's hole, before scaling (Fire `PanelGap`). */
+const PANEL_GAP = 32;
+
+export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
+  const { choices, serverName, onDone } = props;
+  const styles = useThemedStyles(stylesFor);
+  const { width, height } = useWindowDimensions();
+  const s = useMemo(() => scaleFor(width), [width]);
+  const insets = useSafeInsets();
+  const opening = useRef(props.stored);
+  const state = useSyncExternalStore(choices.subscribe, choices.getState);
+
+  // A clean visit each time the panel shows; what is pressed and still out belongs to `choices`, not to the visit.
+  useEffect(() => {
+    choices.open(opening.current);
+    return () => choices.close();
+  }, [choices]);
+
+  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1). Left and Right are not read.
+  useTVEventHandler((event) => {
+    if (event.eventKeyAction === 1) return;
+    if (event.eventType === "up") choices.move(true);
+    else if (event.eventType === "down") choices.move(false);
+    else if (event.eventType === "select") choices.select();
+  });
+  // Back goes through the platform's back handler, which this consumes so the app does not exit under the panel; it closes once.
+  const finished = useRef(false);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!finished.current) {
+        finished.current = true;
+        onDone();
+      }
+      return true;
+    });
+    return () => sub.remove();
+  }, [onDone]);
+
+  const hole = pictureRect(width, insets);
+  const panel = {
+    left: insets.left,
+    top: insets.top,
+    width: Math.max(0, hole.left - insets.left - s(PANEL_GAP)),
+    height: Math.max(0, height - insets.top - insets.bottom),
+  };
+
+  // The focused row, kept in the middle of the list so a move never lands off the edge of what is drawn.
+  const list = useRef<FlatList<LibraryRow>>(null);
+  const focused = state.rows[state.focus];
+  useEffect(() => {
+    if (state.rows.length === 0) return;
+    try {
+      list.current?.scrollToIndex({
+        index: state.focus,
+        viewPosition: 0.5,
+        animated: false,
+      });
+    } catch {
+      // Not laid out yet; the next move scrolls to it.
+    }
+  }, [state.focus, state.rows.length]);
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      {/* The screen reader's one voice for the focus: the focused row's words and its tick, as a polite live region (Fire `announcingFocus`). */}
+      {focused !== undefined && (
+        <View
+          accessible
+          aria-live="polite"
+          aria-label={spokenOf(focused)}
+          accessibilityValue={{ text: tickText(focused) }}
+          style={styles.voice}
+        />
+      )}
+      <View style={[styles.panel, panel]}>
+        <View style={{ paddingHorizontal: s(12), paddingVertical: s(4) }}>
+          <Text style={[styles.title, { fontSize: s(56) }]}>
+            {LIBRARIES_PANEL_TEXT.title}
+          </Text>
+          {serverName !== null && (
+            <Text style={[styles.note, { fontSize: s(30) }]}>
+              {LIBRARIES_PANEL_TEXT.signedIn(serverName)}
+            </Text>
+          )}
+          {state.phase === "Loading" && (
+            <Note size={s(30)}>{LIBRARIES_PANEL_TEXT.loading}</Note>
+          )}
+          {state.phase === "Unavailable" && (
+            <Note size={s(30)}>{LIBRARIES_PANEL_TEXT.unavailable}</Note>
+          )}
+          {state.notice !== null && (
+            <Note size={s(30)}>{noticeText(state.notice)}</Note>
+          )}
+        </View>
+        <FlatList
+          ref={list}
+          data={state.rows}
+          keyExtractor={(row) => row.id}
+          getItemLayout={(_, index) => ({
+            length: s(ROW_HEIGHT),
+            offset: s(ROW_HEIGHT) * index,
+            index,
+          })}
+          extraData={state.focus}
+          renderItem={({ item, index }) => (
+            <Line
+              row={item}
+              focused={index === state.focus}
+              height={s(ROW_HEIGHT)}
+              s={s}
+            />
+          )}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews
+          style={styles.list}
+        />
+      </View>
+    </View>
+  );
+}
+
+// A line under the title: polite, so a screen reader says it when it changes (Fire `NoteLine`).
+const Note = ({
+  size,
+  children,
+}: {
+  readonly size: number;
+  readonly children: string;
+}) => {
+  const styles = useThemedStyles(stylesFor);
+  return (
+    <Text aria-live="polite" style={[styles.note, { fontSize: size }]}>
+      {children}
+    </Text>
+  );
+};
+
+const Line = React.memo(function Line(props: {
+  readonly row: LibraryRow;
+  readonly focused: boolean;
+  readonly height: number;
+  readonly s: (px: number) => number;
+}) {
+  const { row, focused, height, s } = props;
+  const styles = useThemedStyles(stylesFor);
+  const status = rowStatusText(row);
+  return (
+    <View
+      accessible
+      role="checkbox"
+      aria-label={spokenOf(row)}
+      aria-checked={row.ticked}
+      aria-selected={focused}
+      accessibilityHint="Selects or clears this library"
+      accessibilityValue={{ text: tickText(row) }}
+      style={[styles.line, { height }, focused && styles.focused]}
+    >
+      <TickBox ticked={row.ticked} />
+      <View style={[styles.texts, { marginLeft: s(24) }]}>
+        <Text numberOfLines={1} style={[styles.name, { fontSize: s(34) }]}>
+          {rowName(row)}
+        </Text>
+        {status !== null && (
+          <Text style={[styles.note, { fontSize: s(26) }]}>{status}</Text>
+        )}
+      </View>
+    </View>
+  );
+});
+
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({
+    panel: { position: "absolute", backgroundColor: c.sheet },
+    voice: { position: "absolute", width: 1, height: 1, opacity: 0 },
+    title: { color: c.textPrimary, ...guideText("800") },
+    note: { color: c.textSecondary },
+    name: { color: c.textPrimary },
+    texts: { flexShrink: 1 },
+    list: { flex: 1 },
+    // The ring is always laid out (transparent when not focused), so a move never shifts the row.
+    line: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 12,
+      borderWidth: 3,
+      borderColor: "transparent",
+    },
+    focused: { borderColor: c.focusFill },
+  });

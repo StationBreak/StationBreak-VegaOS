@@ -34,10 +34,12 @@ import { useThemedStyles } from "./layout/useThemedStyles";
 import { FirstSyncScreen } from "./firstsync/FirstSyncScreen";
 import { SetupFlow, type SetupStart } from "./setup";
 import {
+  LibrariesPanel,
   LibrariesScreen,
+  LibraryChoices,
   SignedInScreen,
   UNREADABLE,
-  sameIds,
+  type ChangeResult,
 } from "./libraries";
 import {
   updatedLine,
@@ -205,8 +207,6 @@ const CLEAR_WAIT_MS = 2000;
 const LIBRARIES_UNREADABLE = "Couldn’t read your saved libraries. Try again.";
 // DRAFT copy for Phil: the line when Update library finds no stored choice to build from.
 const LIBRARIES_NONE_CHOSEN = "No libraries chosen. Choose them in Libraries.";
-// Fire's own line for a change of libraries that did not go through (the libraries screen's notice at 94c4c413).
-const LIBRARIES_CHANGE_FAILED = "Couldn’t change your libraries. Try again.";
 
 // The live screen with what it plays, made once per lineup.
 const LiveRoute = (props: {
@@ -316,19 +316,9 @@ const RESTORING = {
 type Screen =
   | { readonly kind: "signin"; readonly start?: SetupStart }
   // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
-  // `change`: opened from live TV's Settings sheet, replacing the live screen (live TV re-tunes on return), with the stored choice (null:
-  // none was stored) to start from. `run` is the lineup that was playing: Back, an unchanged Continue and a rebuild that fails all return to
-  // it, signed in.
-  | {
-      readonly kind: "libraries";
-      readonly session: Session;
-      readonly change?: {
-        readonly run: LineupResult;
-        readonly stored: ReadonlySet<string> | null;
-      };
-    }
+  | { readonly kind: "libraries"; readonly session: Session }
   // "Signed in as" (the Fire app's SignedInRoute): Back from the first-run or sign-in picker. Continue and Back return to the picker; only
-  // Switch user signs out. Not reached from the Settings row's picker (`change`), whose Back is live TV, as in Fire.
+  // Switch user signs out. Not reached from the Settings row's Libraries panel (`view: "libraries"`), whose Back is live TV, as in Fire.
   | { readonly kind: "signedIn"; readonly session: Session }
   // A stored selection whose libraries are all gone from the server: nothing was loaded, the choice is kept.
   // `noneListed`: the server lists no library at all (not "the ones you chose are gone").
@@ -356,8 +346,10 @@ type Screen =
   | {
       readonly kind: "channels";
       readonly run: LineupResult;
-      // `manage` is the Channels screen (#89), opened from the guide's menu row.
-      readonly view: "live" | "results" | "manage";
+      // `manage` is the Channels screen (#89), opened from the guide's menu row. `libraries` is Settings, Libraries (a panel over live
+      // TV, in the same slot): `stored` is the choice it opened over (null: none to show).
+      readonly view: "live" | "results" | "manage" | "libraries";
+      readonly stored?: ReadonlySet<string> | null;
       /** The channel the live screen tunes first: Watch on the Channels screen. */
       readonly startChannel?: number | null;
       /**
@@ -437,6 +429,22 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   // The fully drawn marker (#164): once a screen the viewer can use is up (not while restoring or loading), and again
   // on each return from the background.
   useFullyDrawn(screen.kind !== "loading");
+  // The lineup the last change in Settings, Libraries built, while the panel is up: the live screen under it keeps playing the old one
+  // until the panel closes (`leaveLibraries`), as Channels does.
+  const rebuilt = useRef<LineupResult | null>(null);
+  // Live TV on a lineup a change built: a new live screen, which re-tunes, as after any change of lineup.
+  const rebuiltScreen = (run: LineupResult): Screen => ({
+    kind: "channels",
+    run,
+    view: "live",
+    liveKey: `libraries:${Date.now()}`,
+  });
+  // The panel is closed (Back, or Family Mode turning on): back to live TV, on the rebuilt lineup when a change built one.
+  const leaveLibraries = (now: Extract<Screen, { kind: "channels" }>) => {
+    const run = rebuilt.current;
+    rebuilt.current = null;
+    setScreen(run === null ? { ...now, view: "live" } : rebuiltScreen(run));
+  };
   // Debug builds: which screen is shown, so a device test can see the guide replace "Loading...".
   useEffect(() => {
     trace("screen", screen.kind);
@@ -465,9 +473,11 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       (now.view === "manage" || now.view === "results")
     ) {
       setScreen({ kind: "channels", run: now.run, view: "live" });
-    } else if (now.kind === "libraries" && now.change !== undefined) {
-      setScreen({ kind: "channels", run: now.change.run, view: "live" });
+    } else if (now.kind === "channels" && now.view === "libraries") {
+      leaveLibraries(now);
     }
+    // Reads the committed screen and refs only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockOn]);
   // The debug timings screen (Menu key, debug builds): Back closes it, back to the live TV it came from.
   const resultsRun =
@@ -642,6 +652,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     then: (
       session: Session,
       chosen: ReadonlySet<string> | null | typeof UNREADABLE,
+      now: Extract<Screen, { kind: "channels" }>,
     ) => void,
   ) => {
     const session = holder.current();
@@ -668,7 +679,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         ) {
           return;
         }
-        then(session, chosen);
+        then(session, chosen, now);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -676,23 +687,126 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       });
   };
 
-  // Libraries: shows the picker, replacing the live screen. A choice that cannot be read is never answered with wide defaults (as at launch,
-  // `beginWith`): live TV stays, with a line saying so. No device store keeps nothing, so the picker then starts from the defaults.
+  // The signed-in session's Settings, Libraries state: what is pressed and still out belongs to it, across visits (Fire's ViewModel). One per
+  // session. Its calls read only refs and stable functions, so the render that made it is never stale.
+  const libraryChoices = useRef<{
+    readonly session: Session;
+    readonly choices: LibraryChoices;
+  } | null>(null);
+  const choicesFor = (session: Session): LibraryChoices => {
+    if (libraryChoices.current?.session !== session) {
+      libraryChoices.current = {
+        session,
+        choices: new LibraryChoices({
+          list: () => service.server.libraries(session),
+          change: (ticked, previous) => changeChoice(session, ticked, previous),
+          onSessionLost: (error) => {
+            // A refused session: signed out (cleared), and sign-in says why, as for the first-run picker.
+            showNotice(refusalText(error));
+            service.signOut();
+            setScreen({ kind: "signin" });
+          },
+        }),
+      };
+    }
+    return libraryChoices.current.choices;
+  };
+
+  // One change in Settings, Libraries: the choice is stored and the lineup is built from it behind live TV, which keeps playing. A build
+  // that cannot be made (it fails, hangs, or finds none of the chosen libraries) stores the previous choice again. A refused session signs
+  // out, as for any load. Signed out meanwhile: nothing more is stored or shown.
+  const changeChoice = async (
+    session: Session,
+    ticked: ReadonlySet<string>,
+    previous: ReadonlySet<string> | null,
+  ): Promise<ChangeResult> => {
+    const held = () => mounted.current && holder.current() === session;
+    const keep = (ids: ReadonlySet<string>) =>
+      within(
+        () =>
+          selection.save(session.server.id.value, session.userId.value, ids),
+        RESTORE_SAVE_WAIT_MS,
+        false,
+      );
+    const revert = async () => {
+      if (previous !== null && held()) await keep(previous);
+    };
+    if (!held()) return "Failed";
+    // A device with no store keeps nothing: the choice then applies to this run only.
+    if (!(await keep(ticked)) && hasDeviceStore()) return "Failed";
+    let hung = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const source = serverSourceFor(session, ticked);
+    try {
+      const result = await Promise.race([
+        loadFrom(source, undefined, () => held() && !hung, true),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => {
+            hung = true;
+            resolve(null);
+          }, LOAD_WATCHDOG_MS);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      if (!held()) return "Failed";
+      if (result === null) {
+        await revert();
+        return "Failed";
+      }
+      if (result.kind === "failure") {
+        if (
+          result.error.kind === "SessionExpired" ||
+          result.error.kind === "ServerMismatch"
+        ) {
+          service.signOut();
+        } else await revert();
+        return "Failed";
+      }
+      if (
+        result.value.counts.selectionEmpty ||
+        result.value.counts.listedLibraries === 0
+      ) {
+        await revert();
+        return "NotListed";
+      }
+      adopt(result.value);
+      // The library kept for the next start is written once the lineup is in use.
+      setTimeout(() => {
+        if (held()) source.afterShown?.(held).catch(() => undefined);
+      }, 2000);
+      return "Saved";
+    } catch {
+      // No detail: a thrown value could hold something that must not be shown.
+      await revert();
+      return "Failed";
+    }
+  };
+
+  // A lineup built by a change: kept for when the panel closes; once it has closed, it replaces the lineup in use at once.
+  const adopt = (run: LineupResult) => {
+    const now = screenNow.current;
+    if (now.kind !== "channels") return;
+    if (now.view === "libraries") rebuilt.current = run;
+    else if (now.view === "live") setScreen(rebuiltScreen(run));
+  };
+
+  // Libraries: the Settings sheet's row opens the panel over live TV (the live screen keeps its key, so nothing is re-tuned). A choice that
+  // cannot be read is never answered with wide defaults (as at launch, `beginWith`): live TV stays, with a line saying so. No device store
+  // keeps nothing, so the panel then has no choice to show and is read-only.
   const changeLibraries = (run: LineupResult) =>
-    withStoredChoice(run, (session, chosen) => {
+    withStoredChoice(run, (_session, chosen, now) => {
       if (chosen === UNREADABLE && hasDeviceStore()) {
         setLiveNotice(LIBRARIES_UNREADABLE);
         return;
       }
+      rebuilt.current = null;
       setScreen({
-        kind: "libraries",
-        session,
-        change: { run, stored: typeof chosen === "string" ? null : chosen },
+        ...now,
+        view: "libraries",
+        stored: typeof chosen === "string" ? null : chosen,
       });
     });
 
-  // Update library (Fire's Sync now): the lineup is built again from the server for the stored choice, which is not touched (`stored: null`:
-  // nothing to store again). A failure leaves the lineup that was playing. With no choice to build from, a line says so.
+  // Update library (Fire's Sync now): the lineup is built again from the server for the stored choice, which is not touched. A failure leaves the lineup that was playing. With no choice to build from, a line says so.
   const updateLibrary = (run: LineupResult) =>
     withStoredChoice(run, (session, chosen) => {
       if (chosen === UNREADABLE && hasDeviceStore()) {
@@ -704,25 +818,15 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         setLiveNotice(LIBRARIES_NONE_CHOSEN);
         return;
       }
-      load(serverSourceFor(session, chosen), session, {
-        run,
-        stored: null,
-        update: true,
-      });
+      load(serverSourceFor(session, chosen), session, { run });
     });
 
-  // `restore`: a rebuild after a changed choice, or an Update library (the picker replaced the live screen, and its save has already replaced the stored choice).
-  // One that cannot be built must not cost the viewer live TV: the previous choice is stored again and the lineup that was playing is back,
-  // with a line saying so. A refused session still signs out, as for any load.
+  // `restore`: an Update library (nothing was changed): one that cannot be built must not cost the viewer live TV. The lineup that was playing
+  // is back, with a line saying so, and a finished one says when. A refused session still signs out, as for any load.
   const load = (
     source: LineupSource,
     session?: Session,
-    restore?: {
-      readonly run: LineupResult;
-      readonly stored: ReadonlySet<string> | null;
-      /** An Update library (nothing was changed): the lines are the update's, and a finished one says when. */
-      readonly update?: boolean;
-    },
+    restore?: { readonly run: LineupResult },
   ) => {
     const mine = ++loadId.current;
     // This load is still wanted (mounted, not replaced); `current` also says it has not been given up by the watchdog, which takes effect at
@@ -731,31 +835,11 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     const alive = () => mounted.current && loadId.current === mine;
     const current = () => alive() && !gaveUp;
     const restoreLive = async (why: UpdateWhy): Promise<boolean> => {
-      if (restore === undefined || session === undefined) return false;
-      const stored = restore.stored;
-      if (stored !== null) {
-        // A store that fails again, throws, or does not answer leaves the new choice stored: the next launch builds it. Nothing more can be done
-        // here. Accepted limit: a save that timed out can still land LATE, and then reverts a choice the viewer has changed since (the store has
-        // no way to cancel it); the window is a store that is slow for two seconds and a viewer who changes libraries again in that time.
-        await within(
-          () =>
-            selection.save(
-              session.server.id.value,
-              session.userId.value,
-              stored,
-            ),
-          RESTORE_SAVE_WAIT_MS,
-          false,
-        );
-      }
+      if (restore === undefined) return false;
       if (!alive()) return true;
       setScreen({ kind: "channels", run: restore.run, view: "live" });
       // Family Mode switches Libraries off (an unread lock counts as on): a line about changing or updating them would point at what is not there.
-      if (!lockOnRef.current) {
-        setLiveNotice(
-          restore.update ? updateFailedLine(why) : LIBRARIES_CHANGE_FAILED,
-        );
-      }
+      if (!lockOnRef.current) setLiveNotice(updateFailedLine(why));
       return true;
     };
     // Loads the same source again, for a failed screen: a server load with a session still held.
@@ -854,7 +938,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         };
         // Fire's first sync ends with Stan's cheer, then live TV.
         setScreen(firstSync ? { kind: "cheer", then: shown } : shown);
-        if (restore?.update)
+        if (restore !== undefined)
           setLiveNotice(updatedLine(Number(result.value.nowMs)));
         // After the guide has had a chance to paint.
         setTimeout(() => {
@@ -1062,7 +1146,9 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       screen.kind === "signedIn" ||
       screen.kind === "failed" ||
       (screen.kind === "channels" &&
-        (screen.view === "manage" || screen.view === "results")));
+        (screen.view === "manage" ||
+          screen.view === "results" ||
+          screen.view === "libraries")));
   if (gatedScreen || unreadLive) {
     // Retry that only reloads: reads the stored choice again for a held session (anything but a readable choice lands on the gated picker,
     // which opens nothing), else restores. It never signs out and never touches the lock.
@@ -1194,38 +1280,17 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             held.userId.value,
           )
         }
-        initial={screen.change?.stored}
-        showStep={screen.change === undefined}
-        onFinished={(ids, collections) => {
-          const change = screen.change;
-          // The same choice as the one stored, and the switch left alone, builds nothing: back to the lineup that is playing.
-          if (
-            collections === undefined &&
-            change?.stored != null &&
-            sameIds(change.stored, ids)
-          ) {
-            setScreen({ kind: "channels", run: change.run, view: "live" });
-          } else {
-            load(
-              serverSourceFor(held, ids, collections),
-              held,
-              change && { run: change.run, stored: change.stored },
-            );
-          }
-        }}
+        showStep
+        onFinished={(ids, collections) =>
+          load(serverSourceFor(held, ids, collections), held)
+        }
         onSessionLost={(error) => {
           // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
           showNotice(refusalText(error));
           service.signOut();
           setScreen({ kind: "signin" });
         }}
-        onBack={() => {
-          const change = screen.change;
-          // Changing libraries from live TV: Back is back to live TV, still signed in.
-          if (change !== undefined) {
-            setScreen({ kind: "channels", run: change.run, view: "live" });
-          } else setScreen({ kind: "signedIn", session: held });
-        }}
+        onBack={() => setScreen({ kind: "signedIn", session: held })}
       />
     );
   }
@@ -1263,10 +1328,13 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
 
   if (
     screen.kind === "channels" &&
-    (screen.view === "live" || screen.view === "manage")
+    (screen.view === "live" ||
+      screen.view === "manage" ||
+      screen.view === "libraries")
   ) {
     const live = screen;
     const run = screen.run;
+    const signedIn = holder.current();
     return (
       <>
         <LiveRoute
@@ -1296,6 +1364,15 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
                         },
                   )
                 }
+              />
+            ) : live.view === "libraries" && signedIn !== null ? (
+              <LibrariesPanel
+                choices={choicesFor(signedIn)}
+                stored={live.stored ?? null}
+                serverName={
+                  signedIn.server.name.length > 0 ? signedIn.server.name : null
+                }
+                onDone={() => leaveLibraries(live)}
               />
             ) : undefined
           }

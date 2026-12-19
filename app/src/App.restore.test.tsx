@@ -10,6 +10,7 @@ import { StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
+import type { LibraryChoices } from "./libraries/libraryChoices";
 import { GUIDE_COLORS } from "./layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
@@ -25,8 +26,12 @@ const mockSignOutResult: { value: "complete" | "incomplete" } = {
 };
 const mockRestore = jest.fn<Promise<RestoreResult>, []>();
 const mockStoredAddress = jest.fn<Promise<string | null>, []>(async () => null);
+// What the server lists for Settings, Libraries: the one the viewer has stored, and one more.
+const LIST_A = "a".repeat(32);
+const LIST_B = "b".repeat(32);
+const mockListLibraries = jest.fn();
 const mockService = {
-  server: {},
+  server: { libraries: (session: unknown) => mockListLibraries(session) },
   restore: () => mockRestore(),
   storedAddress: () => mockStoredAddress(),
   reopen: jest.fn(),
@@ -280,11 +285,27 @@ const mockSigned: {
     onSwitchUser?: () => void;
   };
 } = { props: {} };
+// Settings, Libraries: the panel's props are kept so a test can drive what the App hands it (its own keys and layout have their own tests).
+const mockPanel: {
+  count: number;
+  props: {
+    choices: LibraryChoices;
+    stored: ReadonlySet<string> | null;
+    serverName: string | null;
+    onDone: () => void;
+  };
+} = { count: 0, props: null as never };
 jest.mock("./libraries", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
     UNREADABLE: jest.requireActual("./libraries/librarySelection").UNREADABLE,
-    sameIds: jest.requireActual("./libraries/librarySelection").sameIds,
+    LibraryChoices: jest.requireActual("./libraries/libraryChoices")
+      .LibraryChoices,
+    LibrariesPanel: (props: typeof mockPanel.props) => {
+      mockPanel.count++;
+      mockPanel.props = props;
+      return <T>libraries panel</T>;
+    },
     SignedInScreen: (props: typeof mockSigned.props) => {
       mockSigned.props = props;
       return <T>signed-in screen</T>;
@@ -413,6 +434,15 @@ describe("App launch", () => {
     mockScreenFit.load.mockResolvedValue("safe");
     mockLibraries.count = 0;
     mockLibraries.props = {};
+    mockPanel.count = 0;
+    mockListLibraries.mockReset();
+    mockListLibraries.mockResolvedValue({
+      kind: "ok",
+      value: [
+        { id: LIST_A, name: "Films", kind: "Movies" },
+        { id: LIST_B, name: "Shows", kind: "TvShows" },
+      ],
+    });
     mockStore.present = false;
     mockService.signOut.mockClear();
     mockSignOutResult.value = "complete";
@@ -1507,7 +1537,7 @@ describe("App launch", () => {
             mockLive.props?.onUpdate?.();
           });
           expect(mockSelection.load.mock.calls.length).toBe(reads);
-          expect(texts(tree)).not.toContain("libraries screen");
+          expect(texts(tree)).not.toContain("libraries panel");
           act(() => tree.unmount());
         });
 
@@ -1568,7 +1598,7 @@ describe("App launch", () => {
           await act(async () => answer(CHOSEN));
           // The lock then lets go: a picker that had been opened behind the card would show now. The re-check after the read is what keeps it away.
           await act(async () => mockLock.set(OFF));
-          expect(texts(tree)).not.toContain("libraries screen");
+          expect(texts(tree)).not.toContain("libraries panel");
           expect(mockLive.props).not.toBeNull();
           act(() => tree.unmount());
         });
@@ -1592,97 +1622,21 @@ describe("App launch", () => {
           expect(mockLive.props).not.toBeNull();
           act(() => tree.unmount());
         });
-
-        it("the picker opened from Settings goes back to live TV when the lock turns on", async () => {
-          const tree = await live();
-          await open();
-          expect(texts(tree)).toContain("libraries screen");
-          mockLive.props = null;
-          await act(async () => mockLock.set(ON_TEEN));
-          expect(texts(tree)).not.toContain("libraries screen");
-          expect(mockLive.props).not.toBeNull();
-          act(() => tree.unmount());
-        });
-      });
-
-      it("the live screen of a server lineup has the change, and the picker opens pre-ticked with the stored choice", async () => {
-        const tree = await live();
-        expect(mockLive.props?.onLibraries).toBeDefined();
-        const loadsBefore = mockSelection.load.mock.calls.length;
-        await open();
-        expect(texts(tree)).toContain("libraries screen");
-        expect(mockSelection.load.mock.calls.length).toBe(loadsBefore + 1);
-        expect(mockLibraries.props.initial).toBe(CHOSEN);
-        act(() => tree.unmount());
-      });
-
-      it("Back from it returns to live TV and does NOT sign out", async () => {
-        const tree = await live();
-        await open();
-        mockLive.props = null;
-        await act(async () => {
-          mockLibraries.props.onBack?.();
-        });
-        expect(mockService.signOut).not.toHaveBeenCalled();
-        expect(texts(tree)).not.toContain("libraries screen");
-        expect(texts(tree)).not.toContain("sign-in screen");
-        expect(mockLive.props).not.toBeNull();
-        act(() => tree.unmount());
-      });
-
-      it("Continue with another choice is the existing rebuild from it; with the same choice it just returns to live TV", async () => {
-        const tree = await live();
-        const loadsBefore = mockLoads.length;
-        await open();
-        await act(async () => {
-          mockLibraries.props.onFinished?.(new Set(["b".repeat(32)]));
-        });
-        await startLoads();
-        expect(mockLoads.length).toBe(loadsBefore + 1);
-        expect(mockLoads[loadsBefore].chosen).toEqual(
-          new Set(["b".repeat(32)]),
-        );
-        // A rebuild behind a lineup that is playing is not a first sync: the plain line, and no cheer afterwards.
-        expect(texts(tree)).not.toContain("Getting your library ready");
-        expect(texts(tree)).toContain("Loading...");
-        act(() => tree.unmount());
-      });
-
-      it("Continue with the same choice builds nothing and returns to live TV", async () => {
-        const tree = await live();
-        const loadsBefore = mockLoads.length;
-        await open();
-        mockLive.props = null;
-        await act(async () => {
-          mockLibraries.props.onFinished?.(new Set(CHOSEN));
-        });
-        expect(mockLoads.length).toBe(loadsBefore);
-        expect(mockLive.props).not.toBeNull();
-        act(() => tree.unmount());
       });
 
       it("a stored choice that cannot be read (with a device store) does NOT open the picker on defaults: live TV stays, with a line saying so", async () => {
         const tree = await live();
         mockStore.present = true;
         mockSelection.load.mockResolvedValueOnce("unreadable");
-        mockLibraries.count = 0;
+        mockPanel.count = 0;
         await open();
-        expect(texts(tree)).not.toContain("libraries screen");
-        expect(mockLibraries.count).toBe(0);
+        expect(texts(tree)).not.toContain("libraries panel");
+        expect(mockPanel.count).toBe(0);
         expect(mockLive.props).not.toBeNull();
         expect(texts(tree)).toContain(
           "Couldn’t read your saved libraries. Try again.",
         );
         expect(mockSelection.save).not.toHaveBeenCalled();
-        act(() => tree.unmount());
-      });
-
-      it("with no device store nothing is kept, so there is no choice to protect: the picker opens on the defaults", async () => {
-        const tree = await live();
-        mockSelection.load.mockResolvedValueOnce("unreadable");
-        await open();
-        expect(texts(tree)).toContain("libraries screen");
-        expect(mockLibraries.props.initial ?? null).toBeNull();
         act(() => tree.unmount());
       });
 
@@ -1693,14 +1647,14 @@ describe("App launch", () => {
         mockSelection.load.mockImplementationOnce(
           () => new Promise((resolve) => (answer = resolve)),
         );
-        mockLibraries.count = 0;
+        mockPanel.count = 0;
         await act(async () => {
           mockLive.props?.onLibraries?.();
           mockLive.props?.onLibraries?.();
         });
         await act(async () => answer(CHOSEN));
         expect(mockSelection.load.mock.calls.length).toBe(reads + 1);
-        expect(texts(tree)).toContain("libraries screen");
+        expect(texts(tree)).toContain("libraries panel");
         act(() => tree.unmount());
       });
 
@@ -1716,9 +1670,9 @@ describe("App launch", () => {
         await act(async () => {
           mockLive.props?.onChannels?.();
         });
-        mockLibraries.count = 0;
+        mockPanel.count = 0;
         await act(async () => answer(CHOSEN));
-        expect(mockLibraries.count).toBe(0);
+        expect(mockPanel.count).toBe(0);
         act(() => tree.unmount());
       });
 
@@ -1746,9 +1700,9 @@ describe("App launch", () => {
           );
         });
         expect(mockLive.props).not.toBeNull();
-        mockLibraries.count = 0;
+        mockPanel.count = 0;
         await act(async () => answer(CHOSEN));
-        expect(mockLibraries.count).toBe(0);
+        expect(mockPanel.count).toBe(0);
         act(() => tree.unmount());
       });
 
@@ -1764,10 +1718,265 @@ describe("App launch", () => {
         await act(async () => {
           mockLive.props?.onSignOut?.();
         });
-        mockLibraries.count = 0;
+        mockPanel.count = 0;
         await act(async () => answer(CHOSEN));
-        expect(mockLibraries.count).toBe(0);
+        expect(mockPanel.count).toBe(0);
         act(() => tree.unmount());
+      });
+
+      describe("the Libraries panel (a change at once)", () => {
+        const BOTH = new Set([LIST_A, LIST_B]);
+        const built = (nowMs: bigint, extra = {}) => ({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: false, listedLibraries: 2, ...extra },
+            channels: [],
+            source: "server",
+            nowMs,
+          },
+        });
+        /** The panel is up over the live screen. */
+        const asked = async () => {
+          const tree = await live();
+          await open();
+          return tree;
+        };
+        /** The viewer's visit, as the panel makes it, then Select on Shows: the change is under way. */
+        const ticked = async () => {
+          const { choices, stored } = mockPanel.props;
+          await act(async () => {
+            choices.open(stored);
+          });
+          await act(async () => {
+            choices.move(false);
+            choices.select();
+          });
+        };
+        const notice = () => mockPanel.props.choices.getState().notice;
+        const saved = () => mockSelection.save.mock.calls.map((c) => c[2]);
+
+        it("opens over the same live screen (nothing re-tunes) with the stored choice and the server's name; Back closes it, still signed in", async () => {
+          const tree = await live();
+          const mounts = mockLive.mounts;
+          await open();
+          expect(texts(tree)).toContain("libraries panel");
+          expect(texts(tree)).not.toContain("libraries screen");
+          expect(mockPanel.props.stored).toBe(CHOSEN);
+          expect(mockPanel.props.serverName).toBe("Synthetic");
+          expect(mockLive.mounts).toBe(mounts);
+          await act(async () => mockPanel.props.onDone());
+          expect(texts(tree)).not.toContain("libraries panel");
+          expect(mockLive.mounts).toBe(mounts);
+          expect(mockService.signOut).not.toHaveBeenCalled();
+          expect(mockLoads).toHaveLength(1);
+          act(() => tree.unmount());
+        });
+
+        it("with no device store nothing is kept: the panel opens with no choice to show", async () => {
+          const tree = await live();
+          mockSelection.load.mockResolvedValueOnce("unreadable");
+          await open();
+          expect(texts(tree)).toContain("libraries panel");
+          expect(mockPanel.props.stored).toBeNull();
+          act(() => tree.unmount());
+        });
+
+        it("a change stores the choice and builds from it in the background; live TV keeps playing until Back, then takes the new lineup", async () => {
+          const tree = await asked();
+          const mounts = mockLive.mounts;
+          await ticked();
+          expect(saved()).toEqual([BOTH]);
+          expect(mockLoads).toHaveLength(2);
+          expect(mockLoads[1].chosen).toEqual(BOTH);
+          expect(mockLoads[1].background).toBe(true);
+          expect(texts(tree)).not.toContain("Loading...");
+          await act(async () => mockLoads[1].settle(built(5n)));
+          expect(notice()).toBe("Saved");
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          expect(mockLive.mounts).toBe(mounts);
+          await act(async () => mockPanel.props.onDone());
+          expect(mockLive.props?.run?.nowMs).toBe(5n);
+          expect(mockLive.mounts).toBe(mounts + 1);
+          act(() => tree.unmount());
+        });
+
+        it("a lineup built after the panel closed replaces the one in use at once", async () => {
+          const tree = await asked();
+          await ticked();
+          await act(async () => mockPanel.props.onDone());
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          await act(async () => mockLoads[1].settle(built(9n)));
+          expect(mockLive.props?.run?.nowMs).toBe(9n);
+          act(() => tree.unmount());
+        });
+
+        it("the library is kept for the next start once the lineup is in use", async () => {
+          const tree = await asked();
+          // The first lineup's own write goes first.
+          await act(async () => {
+            jest.advanceTimersByTime(2100);
+          });
+          await ticked();
+          mockStored.afterShown.mockClear();
+          await act(async () => mockLoads[1].settle(built(5n)));
+          await act(async () => {
+            jest.advanceTimersByTime(2100);
+          });
+          expect(mockStored.afterShown).toHaveBeenCalledTimes(1);
+          act(() => tree.unmount());
+        });
+
+        it("a build that fails stores the previous choice again, says so, and live TV is as it was", async () => {
+          const tree = await asked();
+          await ticked();
+          mockSelection.save.mockClear();
+          await act(async () =>
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Unavailable", causes: [] },
+            }),
+          );
+          expect(saved()).toEqual([CHOSEN]);
+          expect(notice()).toBe("Failed");
+          await act(async () => mockPanel.props.onDone());
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          expect(mockService.signOut).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("a build that finds none of the chosen libraries says the server isn't showing them, and stores the previous choice again", async () => {
+          const tree = await asked();
+          await ticked();
+          mockSelection.save.mockClear();
+          await act(async () =>
+            mockLoads[1].settle(built(1n, { selectionEmpty: true })),
+          );
+          expect(saved()).toEqual([CHOSEN]);
+          expect(notice()).toBe("NotListed");
+          act(() => tree.unmount());
+        });
+
+        it("a build that throws is a failed change", async () => {
+          const tree = await asked();
+          await ticked();
+          mockSelection.save.mockClear();
+          await act(async () =>
+            mockLoads[1].settle(Promise.reject(new Error("synthetic"))),
+          );
+          expect(saved()).toEqual([CHOSEN]);
+          expect(notice()).toBe("Failed");
+          act(() => tree.unmount());
+        });
+
+        it("a choice that could not be stored builds nothing and says so", async () => {
+          const tree = await asked();
+          mockStore.present = true;
+          mockSelection.save.mockResolvedValueOnce(false);
+          await ticked();
+          expect(mockLoads).toHaveLength(1);
+          expect(notice()).toBe("Failed");
+          act(() => tree.unmount());
+        });
+
+        it("a refused session signs out, as for any load, and does not store the previous choice again", async () => {
+          const tree = await asked();
+          await ticked();
+          mockSelection.save.mockClear();
+          await act(async () =>
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "SessionExpired", causes: [] },
+            }),
+          );
+          expect(mockService.signOut).toHaveBeenCalledTimes(1);
+          expect(mockSelection.save).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("a build that hangs is given up when the watchdog fires: the previous choice is stored again, and a late answer is ignored", async () => {
+          const tree = await asked();
+          await ticked();
+          mockSelection.save.mockClear();
+          await act(async () => {
+            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
+          });
+          expect(saved()).toEqual([CHOSEN]);
+          expect(notice()).toBe("Failed");
+          await act(async () => mockLoads[1].settle(built(7n)));
+          await act(async () => mockPanel.props.onDone());
+          expect(mockLive.props?.run?.nowMs).toBe(0n);
+          act(() => tree.unmount());
+        });
+
+        it("a build that ends clears its ten-minute timer", async () => {
+          const tree = await asked();
+          const set = jest.spyOn(globalThis, "setTimeout");
+          const clear = jest.spyOn(globalThis, "clearTimeout");
+          try {
+            await ticked();
+            await act(async () => mockLoads[1].settle(built(5n)));
+            const at = set.mock.calls.findIndex(
+              (c) => c[1] === LOAD_WATCHDOG_MS,
+            );
+            expect(at).toBeGreaterThanOrEqual(0);
+            expect(clear).toHaveBeenCalledWith(set.mock.results[at]?.value);
+          } finally {
+            set.mockRestore();
+            clear.mockRestore();
+          }
+          act(() => tree.unmount());
+        });
+
+        it("signing out while the build runs stores and shows nothing more", async () => {
+          const tree = await asked();
+          await ticked();
+          await act(async () => {
+            mockLive.props?.onSignOut?.();
+          });
+          mockSelection.save.mockClear();
+          await act(async () => mockLoads[1].settle(built(5n)));
+          expect(mockSelection.save).not.toHaveBeenCalled();
+          expect(texts(tree)).toContain("sign-in screen");
+          act(() => tree.unmount());
+        });
+
+        it("a session the listing refuses signs out and says so on sign-in, as at setup", async () => {
+          const tree = await asked();
+          mockListLibraries.mockResolvedValue({
+            kind: "failure",
+            error: { kind: "SessionExpired", causes: [] },
+          });
+          await act(async () => {
+            mockPanel.props.choices.open(mockPanel.props.stored);
+          });
+          expect(mockService.signOut).toHaveBeenCalledTimes(1);
+          expect(texts(tree)).toContain("sign-in screen");
+          act(() => tree.unmount());
+        });
+
+        it("Family Mode turning on closes the panel, back to live TV on the lineup a change built", async () => {
+          const tree = await asked();
+          await ticked();
+          await act(async () => mockLoads[1].settle(built(5n)));
+          await act(async () =>
+            mockLock.set({
+              kind: "known",
+              state: { enabled: true, cap: "teen", pinSet: true },
+            }),
+          );
+          expect(texts(tree)).not.toContain("libraries panel");
+          expect(mockLive.props?.run?.nowMs).toBe(5n);
+          act(() => tree.unmount());
+        });
+
+        it("the panel keeps its choices for the session: a second visit is the same object", async () => {
+          const tree = await asked();
+          const first = mockPanel.props.choices;
+          await act(async () => mockPanel.props.onDone());
+          await open();
+          expect(mockPanel.props.choices).toBe(first);
+          act(() => tree.unmount());
+        });
       });
 
       describe("Update library (the sheet's second Library row)", () => {
@@ -1993,419 +2202,6 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
       });
-
-      describe("a rebuild after a changed choice that cannot be built", () => {
-        const CHANGE_FAILED = "Couldn’t change your libraries. Try again.";
-        const other = new Set(["b".repeat(32)]);
-        /** Continue with another choice, the load started and not yet answered. */
-        const changed = async () => {
-          const tree = await live();
-          await open();
-          mockLive.props = null;
-          await act(async () => {
-            mockLibraries.props.onFinished?.(other);
-          });
-          await startLoads();
-          mockSelection.save.mockClear();
-          return tree;
-        };
-        const backOnLive = (tree: ReturnType<typeof create>) => {
-          expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(CHANGE_FAILED);
-          expect(mockSelection.save).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.anything(),
-            CHOSEN,
-          );
-          expect(mockService.signOut).not.toHaveBeenCalled();
-        };
-
-        it("a failed build stores the previous choice again and returns to the lineup that was playing, with the line", async () => {
-          const tree = await changed();
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Unavailable", causes: [] },
-            });
-          });
-          backOnLive(tree);
-          expect(texts(tree)).not.toContain("failed screen");
-          act(() => tree.unmount());
-        });
-
-        it('a build that finds none of the chosen libraries does the same, not the "gone" screen', async () => {
-          const tree = await changed();
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "ok",
-              value: {
-                counts: { selectionEmpty: true, listedLibraries: 2 },
-                channels: [],
-                source: "server",
-                nowMs: 1n,
-              },
-            });
-          });
-          backOnLive(tree);
-          act(() => tree.unmount());
-        });
-
-        it("a build that throws does the same", async () => {
-          const tree = await changed();
-          await act(async () => {
-            mockLoads[1].settle(Promise.reject(new Error("synthetic")));
-          });
-          backOnLive(tree);
-          act(() => tree.unmount());
-        });
-
-        const lateSuccess = {
-          kind: "ok",
-          value: {
-            counts: { selectionEmpty: false, listedLibraries: 2 },
-            channels: [],
-            source: "server",
-            nowMs: 7n,
-          },
-        };
-
-        it("a rebuild that hangs goes back to the lineup that was playing, with the line, and stores the previous choice again (#185)", async () => {
-          const tree = await changed();
-          await act(async () => {
-            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
-          });
-          backOnLive(tree);
-          expect(mockLive.props?.run?.nowMs).toBe(0n);
-          expect(texts(tree)).not.toContain(LOAD_HUNG);
-          act(() => tree.unmount());
-        });
-
-        it("a hung rebuild that answers with a SUCCESS while the previous choice is being stored is ignored: the stored choice and the screen agree", async () => {
-          const tree = await changed();
-          let storeAnswers: () => void = () => undefined;
-          mockSelection.save.mockImplementationOnce(
-            () =>
-              new Promise<boolean>((resolve) => {
-                storeAnswers = () => resolve(true);
-              }),
-          );
-          await act(async () => {
-            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
-          });
-          // The watchdog gave up at once; the save is pending and nothing is on screen yet.
-          expect(mockLive.props).toBeNull();
-          await act(async () => {
-            mockLoads[1].settle(lateSuccess);
-          });
-          expect(mockLive.props).toBeNull();
-          await act(async () => storeAnswers());
-          backOnLive(tree);
-          // The lineup that was playing (built at 0), not the late one (7); the previous choice was stored once, and no new one after it.
-          expect(mockLive.props?.run?.nowMs).toBe(0n);
-          expect(mockSelection.save).toHaveBeenCalledTimes(1);
-          act(() => tree.unmount());
-        });
-
-        it("a hung rebuild that fails late while the previous choice is being stored restores once, not twice", async () => {
-          const tree = await changed();
-          let storeAnswers: () => void = () => undefined;
-          mockSelection.save.mockImplementationOnce(
-            () =>
-              new Promise<boolean>((resolve) => {
-                storeAnswers = () => resolve(true);
-              }),
-          );
-          await act(async () => {
-            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
-          });
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Timeout", causes: [] },
-            });
-          });
-          await act(async () => storeAnswers());
-          backOnLive(tree);
-          expect(mockSelection.save).toHaveBeenCalledTimes(1);
-          act(() => tree.unmount());
-        });
-
-        it("a store that never answers does not keep the viewer on Loading: after the wait the lineup that was playing is back, with the line", async () => {
-          const tree = await changed();
-          mockSelection.save.mockImplementationOnce(
-            () => new Promise<boolean>(() => undefined),
-          );
-          await act(async () => {
-            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
-          });
-          expect(mockLive.props).toBeNull();
-          await act(async () => {
-            jest.advanceTimersByTime(2500);
-          });
-          expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(CHANGE_FAILED);
-          expect(mockLive.props?.run?.nowMs).toBe(0n);
-          expect(texts(tree)).not.toContain(LOAD_HUNG);
-          act(() => tree.unmount());
-        });
-
-        it("a rebuild that fails just before the watchdog's time, with the store slow, is not given up again by the watchdog", async () => {
-          const tree = await changed();
-          mockSelection.save.mockImplementationOnce(
-            () => new Promise<boolean>(() => undefined),
-          );
-          await act(async () => {
-            jest.advanceTimersByTime(LOAD_WATCHDOG_MS - 1000);
-          });
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Unavailable", causes: [] },
-            });
-          });
-          await act(async () => {
-            jest.advanceTimersByTime(3000);
-          });
-          expect(mockSelection.save).toHaveBeenCalledTimes(1);
-          expect(texts(tree)).toContain(CHANGE_FAILED);
-          act(() => tree.unmount());
-        });
-
-        it("a failed (not hung) rebuild whose store never answers also comes back to live TV", async () => {
-          const tree = await changed();
-          mockSelection.save.mockImplementationOnce(
-            () => new Promise<boolean>(() => undefined),
-          );
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Unavailable", causes: [] },
-            });
-          });
-          await act(async () => {
-            jest.advanceTimersByTime(2500);
-          });
-          expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(CHANGE_FAILED);
-          act(() => tree.unmount());
-        });
-
-        const LOCK_ON: MockLockStatus = {
-          kind: "known",
-          state: { enabled: true, cap: "kids", pinSet: true },
-        };
-
-        it("the lock turning on during a failed rebuild: the lineup comes back, with no libraries line (Libraries is switched off)", async () => {
-          const tree = await changed();
-          await act(async () => mockLock.set(LOCK_ON));
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Unavailable", causes: [] },
-            });
-          });
-          expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).not.toContain(CHANGE_FAILED);
-          expect(mockService.signOut).not.toHaveBeenCalled();
-          act(() => tree.unmount());
-        });
-
-        it("the lock turning on during a hung rebuild: the same, from the watchdog", async () => {
-          const tree = await changed();
-          await act(async () => mockLock.set(LOCK_ON));
-          await act(async () => {
-            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
-          });
-          expect(mockLive.props).not.toBeNull();
-          expect(mockLive.props?.run?.nowMs).toBe(0n);
-          expect(texts(tree)).not.toContain(CHANGE_FAILED);
-          act(() => tree.unmount());
-        });
-
-        describe.each(["failed", "hung"] as const)(
-          "a store whose save throws at once (not a rejected promise), the rebuild %s",
-          (how) => {
-            it("does not strand the viewer or leave an unhandled rejection", async () => {
-              const unhandled: unknown[] = [];
-              const onUnhandled = (reason: unknown) => unhandled.push(reason);
-              const proc = jest.requireActual<{
-                on(e: string, f: (r: unknown) => void): void;
-                off(e: string, f: (r: unknown) => void): void;
-              }>("process");
-              proc.on("unhandledRejection", onUnhandled);
-              try {
-                const tree = await changed();
-                mockSelection.save.mockImplementationOnce(() => {
-                  throw new Error("synthetic");
-                });
-                await act(async () => {
-                  if (how === "failed") {
-                    mockLoads[1].settle({
-                      kind: "failure",
-                      error: { kind: "Unavailable", causes: [] },
-                    });
-                  } else {
-                    jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
-                  }
-                });
-                expect(mockLive.props).not.toBeNull();
-                expect(texts(tree)).toContain(CHANGE_FAILED);
-                expect(texts(tree)).not.toContain(LOAD_HUNG);
-                act(() => tree.unmount());
-                for (let i = 0; i < 5; i++) await Promise.resolve();
-                expect(unhandled).toEqual([]);
-              } finally {
-                proc.off("unhandledRejection", onUnhandled);
-              }
-            });
-          },
-        );
-
-        it("signing out while the hung rebuild's previous choice is being stored paints nothing and shows no failed screen", async () => {
-          const tree = await changed();
-          let storeAnswers: () => void = () => undefined;
-          mockSelection.save.mockImplementationOnce(
-            () =>
-              new Promise<boolean>((resolve) => {
-                storeAnswers = () => resolve(true);
-              }),
-          );
-          await act(async () => {
-            jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
-          });
-          await act(async () => {
-            mockHolder.current.clear();
-          });
-          expect(texts(tree)).toContain("sign-in screen");
-          mockLive.props = null;
-          await act(async () => storeAnswers());
-          expect(mockLive.props).toBeNull();
-          expect(texts(tree)).toContain("sign-in screen");
-          expect(texts(tree)).not.toContain(LOAD_HUNG);
-          act(() => tree.unmount());
-        });
-
-        it("a refused session still signs out (nothing to restore to)", async () => {
-          await changed();
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "SessionExpired", causes: [] },
-            });
-          });
-          expect(mockService.signOut).toHaveBeenCalledTimes(1);
-          expect(mockSelection.save).not.toHaveBeenCalled();
-        });
-
-        it("the line goes after a few seconds", async () => {
-          const tree = await changed();
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Unavailable", causes: [] },
-            });
-          });
-          expect(texts(tree)).toContain(CHANGE_FAILED);
-          await act(async () => {
-            jest.advanceTimersByTime(9000);
-          });
-          expect(texts(tree)).not.toContain(CHANGE_FAILED);
-          act(() => tree.unmount());
-        });
-
-        it("the line is gone once live TV is left (Channels), and does not come back with the live screen", async () => {
-          const tree = await changed();
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Unavailable", causes: [] },
-            });
-          });
-          expect(texts(tree)).toContain(CHANGE_FAILED);
-          await act(async () => {
-            mockLive.props?.onChannels?.();
-          });
-          await act(async () => {
-            mockChannels.props?.onDone?.(
-              {
-                counts: { selectionEmpty: false, listedLibraries: 2 },
-                channels: [],
-                source: "server",
-                nowMs: 0n,
-              },
-              null,
-            );
-          });
-          expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).not.toContain(CHANGE_FAILED);
-          act(() => tree.unmount());
-        });
-
-        it("the line sits at the top, in the safe area of the fit (it was at the bottom, over the channel banner)", async () => {
-          const tree = await changed();
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "failure",
-              error: { kind: "Unavailable", causes: [] },
-            });
-          });
-          const line = tree.root.find(
-            (n) =>
-              (n.type as unknown) === "View" &&
-              flatStyle(n.props.style).position === "absolute" &&
-              n
-                .findAllByType(Text)
-                .some((t) =>
-                  [t.props.children]
-                    .flat()
-                    .join("")
-                    .includes("Couldn’t change"),
-                ),
-          );
-          const style = flatStyle(line.props.style);
-          const [side, edge] = marginsAt(0.05);
-          expect([style.left, style.right, style.top]).toEqual([
-            side,
-            side,
-            edge,
-          ]);
-          expect(style.bottom).toBeUndefined();
-          act(() => tree.unmount());
-        });
-
-        it("a build that works replaces the lineup and says nothing", async () => {
-          const tree = await changed();
-          await act(async () => {
-            mockLoads[1].settle({
-              kind: "ok",
-              value: {
-                counts: { selectionEmpty: false, listedLibraries: 2 },
-                channels: [],
-                source: "server",
-                nowMs: 1n,
-              },
-            });
-          });
-          expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).not.toContain(CHANGE_FAILED);
-          expect(mockSelection.save).not.toHaveBeenCalled();
-          act(() => tree.unmount());
-        });
-      });
-
-      it("a session the listing refuses signs out and says so on sign-in, as at setup", async () => {
-        const tree = await live();
-        await open();
-        await act(async () => {
-          mockLibraries.props.onSessionLost?.({
-            kind: "SessionExpired",
-            causes: [],
-          } satisfies MediaServerError);
-        });
-        expect(mockService.signOut).toHaveBeenCalledTimes(1);
-        expect(texts(tree)).toContain("sign-in screen");
-        act(() => tree.unmount());
-      });
     });
 
     /** Switch user on Signed in as, reached by Back from the picker: the sign-out the "not told" answers below belong to. */
@@ -2542,7 +2338,7 @@ describe("App launch", () => {
       expect(texts(tree)).toContain(
         "Couldn’t read your saved libraries on this TV. Choose Retry to try again.",
       );
-      expect(mockLibraries.count).toBe(0);
+      expect(mockPanel.count).toBe(0);
       expect(mockLoads).toHaveLength(0);
       await pressedLabel(tree, "Retry");
       await startLoads();
@@ -2560,7 +2356,7 @@ describe("App launch", () => {
       expect(texts(tree)).toContain(
         "Couldn’t read your saved libraries on this TV. Choose Retry to try again.",
       );
-      expect(mockLibraries.count).toBe(0);
+      expect(mockPanel.count).toBe(0);
       act(() => tree.unmount());
     });
 
@@ -2666,7 +2462,7 @@ describe("App launch", () => {
       });
       await startLoads();
       expect(mockLoads).toHaveLength(0);
-      expect(mockLibraries.count).toBe(0);
+      expect(mockPanel.count).toBe(0);
       act(() => tree.unmount());
     });
   });

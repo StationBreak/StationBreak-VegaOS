@@ -968,6 +968,31 @@ describe("LiveScreen", () => {
         expect((flat as Record<string, unknown>).right).toBeUndefined();
       });
 
+      it("a screen opened over the guide from the Settings sheet (Libraries) takes the sheet's place: the sheet closes and takes no keys under it", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, { run: KRUN, startChannel: 41, kidsLock: null });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        expect(mockSheetProps).not.toBeNull();
+        act(() => {
+          mounted!.update(
+            <LiveScreen
+              run={KRUN}
+              playback={source}
+              onExit={jest.fn()}
+              kidsLock={null}
+              startChannel={41}
+              channelsSlot={<View testID="libraries-slot" />}
+            />,
+          );
+        });
+        expect(mockSheetProps).toBeNull();
+        expect(mockGuideProps?.disabled).toBe(true);
+      });
+
       it("with no lock the guide lists every channel, and the Channels and Sign out menu items work", async () => {
         const onChannels = jest.fn();
         const { source, pending } = fakePlayback();
