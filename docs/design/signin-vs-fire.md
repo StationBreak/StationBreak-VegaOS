@@ -42,6 +42,11 @@ error, Test after Cancel or the dialog's Cancel, the field after Edit address). 
 Cancel first and focused, then "Connect anyway"; Back is Cancel. Sign-in opens on Username; a wrong password puts the focus on the password,
 any other failure on Edit address; Back is the server step, or stops a Quick Connect that is waiting (its panel has Cancel focused).
 
+Progress: the Fire spinner (`ProgressSpinner.kt`: 28 dp, 4 dp round arc of 270 degrees in the text colour, 1100 ms a turn, still under reduced
+motion) is `app/src/setup/ProgressSpinner.tsx`, beside "Checking your server…", "Testing…" and "Signing in…" (both after 400 ms), "Loading your
+libraries…", "Signing out…" and Quick Connect's "Waiting for approval…". A Quick Connect that ends on a server error shows Fire's error table
+(message and details line), as the password path does; the one change is the plain-http "turned off" line above.
+
 | Item                       | Fire                                                | Vega                                                                                                                             |
 | -------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Trust screen (fingerprint) | self-signed or changed certificate: "Trust this..." | **None.** See below. Every certificate error is the error panel with Edit address only (Fire's own panel for a non-pinnable one) |

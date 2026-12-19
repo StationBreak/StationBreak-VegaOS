@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
+import { StatusLine } from "../setup/ProgressSpinner";
 import {
-  BodyText,
   SetupButton,
   SetupScaffold,
   StepHeadline,
@@ -80,11 +80,7 @@ export const SignedInScreen = ({
           testID="signed-in-switch-user"
         />
       </View>
-      {switching && (
-        <View aria-live="polite">
-          <BodyText>{SIGNED_IN_TEXT.switching}</BodyText>
-        </View>
-      )}
+      {switching && <StatusLine text={SIGNED_IN_TEXT.switching} />}
     </SetupScaffold>
   );
 };

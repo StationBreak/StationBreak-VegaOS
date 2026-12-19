@@ -149,6 +149,8 @@ export type QuickConnectView =
   | {
       readonly kind: "Ended";
       readonly message: string;
+      /** Present when the attempt ended on a server error: the screen shows the Fire error table's text for it, not `message`. */
+      readonly error?: MediaServerError;
       readonly needsCleartextConfirmation: boolean;
       /** Present when `needsCleartextConfirmation`: what the yes would be for. Hand it back as `cleartextConfirmation`. */
       readonly cleartext?: CleartextPending;
@@ -349,9 +351,11 @@ export class SessionService {
     const ended = (
       message: string,
       cleartext?: CleartextPending,
+      error?: MediaServerError,
     ): QuickConnectView => ({
       kind: "Ended",
       message,
+      ...(error === undefined ? {} : { error }),
       needsCleartextConfirmation: cleartext !== undefined,
       ...(cleartext === undefined ? {} : { cleartext }),
     });
@@ -368,7 +372,7 @@ export class SessionService {
       const reached = await this.server.discover(input.address);
       if (cancelled) return;
       if (reached.kind === "failure") {
-        emit(ended(errorText(reached.error)));
+        emit(ended(errorText(reached.error), undefined, reached.error));
         return;
       }
       const { address } = reached.value;
@@ -380,12 +384,11 @@ export class SessionService {
         given !== undefined &&
         !serverAddressesEqual(given.address, address)
       ) {
-        emit(
-          ended(
-            errorText({ kind: "CleartextNotConfirmed", causes: [] }),
-            pendingFor(address),
-          ),
-        );
+        const error: MediaServerError = {
+          kind: "CleartextNotConfirmed",
+          causes: [],
+        };
+        emit(ended(errorText(error), pendingFor(address), error));
         return;
       }
       const states = this.server.quickConnect(
@@ -421,12 +424,11 @@ export class SessionService {
               return;
             }
             if (!this.store(state.session, attempt)) {
+              const error: MediaServerError = { kind: "Unknown", causes: [] };
               emit(
-                ended(
-                  this.isCurrent(attempt)
-                    ? errorText({ kind: "Unknown", causes: [] })
-                    : SUPERSEDED,
-                ),
+                this.isCurrent(attempt)
+                  ? ended(errorText(error), undefined, error)
+                  : ended(SUPERSEDED),
               );
               return;
             }
@@ -450,6 +452,7 @@ export class SessionService {
                 state.error.kind === "CleartextNotConfirmed"
                   ? pendingFor(address)
                   : undefined,
+                state.error,
               ),
             );
             return;
@@ -458,7 +461,8 @@ export class SessionService {
     };
     const finished = run().catch(() => {
       // No detail: a thrown value could hold something that must not be shown.
-      emit(ended(errorText({ kind: "Unknown", causes: [] })));
+      const error: MediaServerError = { kind: "Unknown", causes: [] };
+      emit(ended(errorText(error), undefined, error));
     });
     return {
       cancel: () => {
