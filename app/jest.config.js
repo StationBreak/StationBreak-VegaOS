@@ -1,6 +1,7 @@
 module.exports = {
   preset: "react-native",
   roots: ["<rootDir>/src"],
+  setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
   // Files of the engine live outside the app folder but their babel helpers come from the app's node_modules.
   modulePaths: ["<rootDir>/node_modules"],
   testRegex: "/src/.*\\.test\\.(ts|tsx)$",
