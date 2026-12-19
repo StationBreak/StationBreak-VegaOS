@@ -38,10 +38,10 @@ const json = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
 // no signal: droop, arms, eyes and the "?"; off the air: his breath); for the sleeper, three Zs and five stars; for trouble, a second turn and four sparks.
 describe("StanScene", () => {
   it.each([
-    ["standby", 1 + 3],
-    ["noSignal", 1 + 4],
+    ["standby", 1 + 3 + 2],
+    ["noSignal", 1 + 4 + 3],
     ["offAir", 1 + 1 + 3 + 5],
-    ["trouble", 2 + 4 + 4],
+    ["trouble", 2 + 4 + 4 + 3],
   ] as const)(
     "%s starts %i native loops on mount and stops every one on unmount",
     async (scene, count) => {
@@ -86,11 +86,11 @@ describe("StanScene", () => {
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
     const tree = await mount("trouble");
-    // The first render began its ten loops before the system answered; the answer stops every one, and none starts again.
-    expect(start).toHaveBeenCalledTimes(10);
-    expect(stop).toHaveBeenCalledTimes(10);
+    // The first render began its thirteen loops before the system answered; the answer stops every one, and none starts again.
+    expect(start).toHaveBeenCalledTimes(13);
+    expect(stop).toHaveBeenCalledTimes(13);
     act(() => tree.unmount());
-    expect(start).toHaveBeenCalledTimes(10);
+    expect(start).toHaveBeenCalledTimes(13);
   });
 
   it("the standby scene starts moving again if reduce motion is switched off", async () => {
@@ -106,9 +106,9 @@ describe("StanScene", () => {
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
     await mount("standby");
-    expect(loops).toHaveBeenCalledTimes(4); // the first, before the answer
+    expect(loops).toHaveBeenCalledTimes(6); // the first, before the answer
     start.mockClear();
     await act(async () => listeners.forEach((fn) => fn(false)));
-    expect(start).toHaveBeenCalledTimes(4);
+    expect(start).toHaveBeenCalledTimes(6);
   });
 });

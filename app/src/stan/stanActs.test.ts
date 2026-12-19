@@ -2,6 +2,8 @@ import {
   actOf,
   periodsOf,
   reach,
+  SNOW_ROLL,
+  SNOW_TILES,
   type Channel,
   type Drive,
   type StanPose,
@@ -183,6 +185,41 @@ describe("Stan's acts", () => {
         expect(at(m.scale!, s)).toBeCloseTo((12 + p * 18) / 12, 1);
       }
     }
+  });
+
+  it("the static on his screen follows Fire's frames, and is gone at t = 3 s", () => {
+    const snow = (pose: StanPose, s: number) => at(actOf(pose).snow!, s);
+    // Standby: thick, clearing from 1.3 to 1.7, clean, flickering .85 / .25 from 3.9 to 4.4, thick again.
+    expect(snow("standby", 0.5)).toBe(1);
+    expect(snow("standby", 1.5)).toBeCloseTo(0.5, 1);
+    expect(snow("standby", 3)).toBe(0);
+    const flicker = [3.95, 3.97, 4.0, 4.02, 4.05, 4.07, 4.1].map((s) =>
+      snow("standby", s),
+    );
+    expect(new Set(flicker.map((n) => Math.round(n * 100)))).toEqual(
+      new Set([85, 25]),
+    );
+    expect(snow("standby", 4.6)).toBe(1);
+    // No signal: clean until 5.3 s, then .7 / .2.
+    expect(snow("noSignal", 2)).toBe(0);
+    const nsFlick = [5.31, 5.35, 5.4, 5.45, 5.5].map((s) =>
+      Math.round(snow("noSignal", s) * 10),
+    );
+    expect(new Set(nsFlick)).toEqual(new Set([7, 2]));
+    // Trouble: .8 for the first .25 s, .5 from 1.4 to 1.55, clean between.
+    expect(snow("trouble", 0.1)).toBe(0.8);
+    expect(snow("trouble", 1.45)).toBe(0.5);
+    expect(snow("trouble", 2)).toBe(0);
+    expect(snow("trouble", 3.2 + 0.1)).toBe(0.8);
+  });
+
+  it("the tile changes every 1/14 s through six, one shown at a time", () => {
+    const shown = (s: number) => SNOW_TILES.map((c) => read(c, s)).join("");
+    expect(shown(0.01)).toBe("100000");
+    expect(shown(1 / 14 + 0.01)).toBe("010000");
+    expect(shown(5 / 14 + 0.01)).toBe("000001");
+    expect(SNOW_TILES[0].periodMs).toBe(429);
+    expect(SNOW_ROLL.periodMs).toBe(1111);
   });
 
   it("Cheer bounces both arms and ears on 6 sin 8t and 4 sin 8t", () => {

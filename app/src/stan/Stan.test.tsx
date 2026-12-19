@@ -57,7 +57,7 @@ describe("Stan, made of parts", () => {
       const tree = mount(stan(pose));
       const { look, moves } = actOf(pose);
       const layers = layersOf(look);
-      const groups = groupsOf(layers, moves);
+      const groups = groupsOf(layers, moves, actOf(pose).snow !== undefined);
       const svgs = tree.root.findAllByType(Svg);
       expect(svgs).toHaveLength(groups.length);
       for (const svg of svgs) {
@@ -186,6 +186,55 @@ describe("Stan, made of parts", () => {
   });
 });
 
+describe("the static on his screen", () => {
+  const tiles = (pose: StanPose) =>
+    mount(stan(pose)).root.findAll(
+      (n) => n.props.source?.uri?.startsWith("data:image/png") === true,
+    );
+
+  it("is on his screen in the three scenes that have it, six tiles each, and nowhere else", () => {
+    for (const pose of POSES) {
+      const has = ["standby", "noSignal", "trouble"].includes(pose);
+      expect(actOf(pose).snow !== undefined).toBe(has);
+      // `Animated.Image` shows as a host element and its component: count by uri.
+      expect(new Set(tiles(pose).map((n) => n.props.source.uri)).size).toBe(
+        has ? 6 : 0,
+      );
+    }
+  });
+
+  it("fades his face by it, and draws it over his face and under his bandage", () => {
+    const groups = groupsOf(
+      layersOf(actOf("trouble").look),
+      actOf("trouble").moves,
+      true,
+    );
+    const ids = groups.map((g) => g.id);
+    expect(groups.filter((g) => g.face).map((g) => g.id)).toEqual([
+      "eyes",
+      "mouth.wavy",
+    ]);
+    // His body does not join his face when they are both still.
+    expect(ids.indexOf("body")).toBeLessThan(ids.indexOf("eyes"));
+    expect(groups.find((g) => g.id === "body")?.face).toBe(false);
+    // The bandage is after the face, so it stays in front of the static.
+    expect(ids.indexOf("bandage")).toBeGreaterThan(ids.indexOf("mouth.wavy"));
+  });
+
+  it("with reduce motion every scene holds Fire's t = 3 s frame, which is clean", () => {
+    for (const pose of ["standby", "noSignal", "trouble"] as const) {
+      const { snow } = actOf(pose);
+      const c = snow!.terms[0];
+      const v = stillValue(c.periodMs);
+      const { inputRange: x, outputRange: y } = c.keys;
+      const i = x.findIndex((k) => k >= v);
+      const at =
+        y[i - 1] + ((y[i] - y[i - 1]) * (v - x[i - 1])) / (x[i] - x[i - 1]);
+      expect(at).toBe(0);
+    }
+  });
+});
+
 describe("Stan's loops", () => {
   it.each(POSES)(
     "%s starts one native loop for each period his parts keep and stops every one when he goes",
@@ -206,9 +255,10 @@ describe("Stan's loops", () => {
     },
   );
 
-  it("parts that keep the same time share a loop: standby's ears, arm and eyes run on three, not seven", () => {
+  it("parts that keep the same time share a loop: standby's ears, arm, eyes and snow run on five, not twelve", () => {
     mount(stan("standby"));
-    expect(start).toHaveBeenCalledTimes(3);
+    // The ears' two jiggles, the 5.2 s picture, the tile in turn and the bar rolling.
+    expect(start).toHaveBeenCalledTimes(5);
   });
 
   it("with reduce motion nothing runs and every loop holds Fire's t = 3 s frame", () => {

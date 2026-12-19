@@ -31,7 +31,7 @@ import { useLoop, useReducedMotion } from "./useLoop";
 
 // A station card's Stan, moving as the Fire's scene does (`StanScenes.kt`): the whole figure sways, breathes or shakes, the Zs drift off the
 // sleeper, the moon's stars twinkle, the sparks pulse. Everything is a transform or an opacity on the native driver, driven by one looping
-// value per movement. His own parts (ears, arms, face) move in `Stan`; the trouble scene's kick, flail and smoke do too. Not moved: the snow on his screen.
+// value per movement. His own parts (ears, arms, face) move in `Stan`; the trouble scene's kick, flail and smoke do too, and the snow on his screen comes and goes with its face.
 
 const PAINT = STAN_COLORS.dark;
 
