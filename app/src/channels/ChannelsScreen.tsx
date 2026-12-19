@@ -382,12 +382,14 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
   const styles = useThemedStyles(stylesFor);
   const { on, changesAtMs, focused, s } = props;
   return (
-    <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
+    <View style={{ minHeight: s(ITEM_HEIGHT), justifyContent: "center" }}>
       <View style={[styles.line, cardStyle(palette, s, focused)]}>
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          {/* The label takes the room the state leaves, so the two never run together. */}
           <Text
             numberOfLines={1}
             style={{
+              flex: 1,
               fontSize: s(36),
               ...guideText("500"),
               color: palette.text,
@@ -397,6 +399,7 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
           </Text>
           <Text
             style={{
+              marginLeft: s(24),
               fontSize: s(36),
               ...guideText("600"),
               color: palette.text,
@@ -405,7 +408,8 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
             {on ? "On" : "Off"}
           </Text>
         </View>
-        <Text numberOfLines={1} style={{ fontSize: s(28), color: palette.dim }}>
+        {/* The hint wraps inside the card (Fire's own wraps): it is longer than the list is wide. */}
+        <Text style={{ fontSize: s(28), color: palette.dim }}>
           {`Built-in channels can use collections you made. Changes start at ${formatClock(changesAtMs)} tomorrow.`}
         </Text>
       </View>

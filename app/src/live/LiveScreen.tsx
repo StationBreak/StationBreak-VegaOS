@@ -3114,7 +3114,10 @@ export function LiveScreen(props: LiveScreenProps) {
         />
       )}
       {transportLine !== "" && !guideOpen && (
-        <Text style={[styles.testLabel, styles.transportLine]}>
+        // Fire's transport strip: top-left inside the safe area, on a dark chip, clear of the Select overlay and the captions at the bottom.
+        <Text
+          style={[styles.transportLine, { left: insets.left, top: insets.top }]}
+        >
           {transportLine}
         </Text>
       )}
@@ -3273,9 +3276,12 @@ const styles = StyleSheet.create({
     fontSize: 20,
   },
   transportLine: {
-    top: "auto",
-    right: "auto",
-    left: 60,
-    bottom: 24,
+    position: "absolute",
+    backgroundColor: withAlpha(LIVE.card, BANNER_ALPHA),
+    borderRadius: 8,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    color: LIVE.textPrimary,
+    fontSize: 24,
   },
 });
