@@ -28,6 +28,28 @@ jest.mock(
   { virtual: true },
 );
 
+// The list is the library's: here it draws every item through the panel's own `renderItem`, so the rows themselves are looked at.
+jest.mock("@shopify/flash-list", () => {
+  const { Fragment, createElement } = jest.requireActual("react");
+  return {
+    FlashList: (props: {
+      data: readonly unknown[];
+      renderItem: (info: { item: unknown; index: number }) => unknown;
+    }) =>
+      createElement(
+        Fragment,
+        null,
+        props.data.map((item, index) =>
+          createElement(
+            Fragment,
+            { key: index },
+            props.renderItem({ item, index }) as never,
+          ),
+        ),
+      ),
+  };
+});
+
 const A = "a".repeat(32);
 const B = "b".repeat(32);
 const C = "c".repeat(32);

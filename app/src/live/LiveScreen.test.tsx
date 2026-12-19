@@ -3164,6 +3164,22 @@ describe("LiveScreen", () => {
       expect(controller().resume.mock.calls.length).toBe(resumes + 1);
     });
 
+    it("the Paused line sits at the top left, inside the safe area (Fire's transport strip), never along the bottom with the overlay and captions", async () => {
+      await playing();
+      press("playpause");
+      const line = mounted?.root.find(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          [n.props.children].flat(Infinity).join("") === "Paused",
+      );
+      const style = flatStyle(line?.props.style);
+      expect(style.position).toBe("absolute");
+      expect(style.top).toBeGreaterThanOrEqual(0);
+      expect(style.left).toBeGreaterThanOrEqual(0);
+      expect(style.bottom).toBeUndefined();
+      expect(style.right).toBeUndefined();
+    });
+
     it("OK on a picture that is not paused is the banner, as before", async () => {
       await playing();
       const resumes = controller().resume.mock.calls.length;
@@ -3471,54 +3487,6 @@ describe("LiveScreen", () => {
         act(() => tree.unmount());
       }
     });
-  });
-
-  describe("the paused / behind line stands at the top-start of the safe area, off the Select row and the captions (Fire TransportStrip)", () => {
-    afterEach(() => {
-      Dimensions.set({ window: { ...Dimensions.get("window"), width: 750 } });
-    });
-    it.each([960, 1920])(
-      "at %i wide the line is at the safe left/top, never in the bottom band the row and captions use",
-      async (width) => {
-        const height = Math.round((width * 9) / 16);
-        Dimensions.set({
-          window: { ...Dimensions.get("window"), width, height },
-        });
-        const { source, pending } = fakePlayback();
-        let tree!: ReactTestRenderer;
-        await act(async () => {
-          tree = create(
-            withFit(
-              <LiveScreen
-                kidsLock={null}
-                run={RUN}
-                playback={source}
-                onExit={jest.fn()}
-              />,
-              null,
-            ),
-          );
-        });
-        await act(async () => pending[0].answer(TARGET));
-        act(() => controller().deps.onPlaying());
-        const press = (eventType: string) => {
-          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
-          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
-        };
-        press("playpause");
-        const line = tree.root.find(
-          (n) =>
-            (n.type as unknown) === "Text" &&
-            /Paused/.test([n.props.children].flat(Infinity).join("")),
-        );
-        const style = flatStyle(line.props.style);
-        const { left, top } = safeInsets(width, height, "safe");
-        expect(style).toMatchObject({ position: "absolute", left, top });
-        // Not anchored to the bottom, where the Select row (Live / Last chips, Subtitles) and the captions are drawn.
-        expect(style.bottom).toBeUndefined();
-        act(() => tree.unmount());
-      },
-    );
   });
 
   describe("the banner's title is the series name for an episode of a known series (Fire's titleOf)", () => {

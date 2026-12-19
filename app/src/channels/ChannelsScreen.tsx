@@ -372,7 +372,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
  * "Use my collections", the switch at the top of the list (Fire `HouseholdLine`): the label, the state at the row's end, and the
  * hint with the time a change starts.
  */
-export const HouseholdLine = React.memo(function HouseholdLine(props: {
+const HouseholdLine = React.memo(function HouseholdLine(props: {
   readonly on: boolean;
   readonly changesAtMs: number;
   readonly focused: boolean;
@@ -382,56 +382,36 @@ export const HouseholdLine = React.memo(function HouseholdLine(props: {
   const styles = useThemedStyles(stylesFor);
   const { on, changesAtMs, focused, s } = props;
   return (
-    // minHeight, not height: the hint wraps under the label (Fire's column), so the row grows with it.
     <View style={{ minHeight: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View
-        testID="household-line"
-        style={[
-          styles.line,
-          cardStyle(palette, s, focused),
-          { paddingVertical: s(8) },
-        ]}
-      >
-        <View style={{ flex: 1 }}>
-          <View
-            testID="household-top"
+      <View style={[styles.line, cardStyle(palette, s, focused)]}>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          {/* The label takes the room the state leaves, so the two never run together. */}
+          <Text
+            numberOfLines={1}
             style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: s(16),
+              flex: 1,
+              fontSize: s(36),
+              ...guideText("500"),
+              color: palette.text,
             }}
           >
-            <Text
-              numberOfLines={1}
-              style={{
-                flex: 1,
-                flexShrink: 1,
-                fontSize: s(36),
-                ...guideText("500"),
-                color: palette.text,
-              }}
-            >
-              Use my collections
-            </Text>
-            <Text
-              testID="household-state"
-              style={{
-                fontSize: s(36),
-                ...guideText("600"),
-                color: palette.text,
-                textAlign: "right",
-              }}
-            >
-              {on ? "On" : "Off"}
-            </Text>
-          </View>
+            Use my collections
+          </Text>
           <Text
-            testID="household-hint"
-            style={{ flexShrink: 1, fontSize: s(28), color: palette.dim }}
+            style={{
+              marginLeft: s(24),
+              fontSize: s(36),
+              ...guideText("600"),
+              color: palette.text,
+            }}
           >
-            {`Built-in channels can use collections you made. Changes start at ${formatClock(changesAtMs)} tomorrow.`}
+            {on ? "On" : "Off"}
           </Text>
         </View>
+        {/* The hint wraps inside the card (Fire's own wraps): it is longer than the list is wide. */}
+        <Text style={{ fontSize: s(28), color: palette.dim }}>
+          {`Built-in channels can use collections you made. Changes start at ${formatClock(changesAtMs)} tomorrow.`}
+        </Text>
       </View>
     </View>
   );
