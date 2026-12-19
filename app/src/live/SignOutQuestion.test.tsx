@@ -121,6 +121,22 @@ describe("SignOutQuestion", () => {
     ).toHaveLength(1);
   });
 
+  it("speaks the question, the note and the focused answer on open, then the answer alone once the viewer moves (Fire's root description)", () => {
+    const clock = { t: 0 };
+    const { tree } = mount(clock);
+    const label = () =>
+      tree.root.findAll(
+        (n) => typeof n.type === "string" && n.props.accessible === true,
+      )[0].props["aria-label"];
+    expect(label()).toBe(
+      "Sign out? You'll need to sign in again on this TV. Stay signed in",
+    );
+    press("down");
+    expect(label()).toBe("Sign out");
+    press("up");
+    expect(label()).toBe("Stay signed in");
+  });
+
   it("keys that are not Up, Down or Select do nothing (releases never arrive: the screen passes presses only)", () => {
     const { onStay, onSignOut } = mount({ t: 0 });
     press("left");

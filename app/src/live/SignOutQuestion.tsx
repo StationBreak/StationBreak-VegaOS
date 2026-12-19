@@ -26,7 +26,8 @@ import {
 // again on this TV.", "Stay signed in", "Sign out", "Signing out…", and the hint row "OK Choose", "Back Stay signed in". The
 // focus starts on "Stay signed in"; Up and Down move; Select chooses; Back stays. What a key does is `signOutAnswer.ts`.
 // Also the Fire's "Signed in to <server>" line (the server's name, never its address) and its "Something went wrong. Try again." step. Its
-// "server couldn't be told" step is the sign-in screen's notice here (the question has gone by then: see the PR).
+// "server couldn't be told" step is the sign-in screen's notice here (the question has gone by then: `App.tsx` `leave` drops the holder, and with
+// it the live screen, before the server answers). The panel's spoken description is the Fire's root one (`SignOutScreen`).
 
 const KEYS: Readonly<Record<string, QuestionKey>> = {
   up: "up",
@@ -75,6 +76,8 @@ export function SignOutQuestion({
   const [busy, setBusy] = useState(false);
   // The last sign-out threw: the question asks again and says so until the next key (Fire `failed`).
   const [failed, setFailed] = useState(false);
+  // Whether the viewer has moved since it opened (Fire `moved`): only then is the spoken description the answer alone.
+  const [moved, setMoved] = useState(false);
   const { width } = useWindowDimensions();
   const insets = useSafeInsets();
   const colors = useGuideColors();
@@ -96,6 +99,7 @@ export function SignOutQuestion({
     setFocus(result.state.focus);
     // The note goes with the next key, whichever it is.
     setFailed(false);
+    if (key === "up" || key === "down") setMoved(true);
     if (result.answer === "stay") stay.current();
     else if (result.answer === "signOut") {
       const started = out.current();
@@ -105,6 +109,7 @@ export function SignOutQuestion({
         state.current = openQuestion(clock.current());
         setFocus(state.current.focus);
         setFailed(true);
+        setMoved(false);
       } else stay.current();
     }
   };
@@ -130,8 +135,14 @@ export function SignOutQuestion({
     return () => sub.remove();
   }, []);
 
+  // Fire's root description: the question, the note and the answer under the D-pad until the viewer moves (a screen reader says all of it on
+  // open), then the answer alone.
+  const answer = focus === "stay" ? "Stay signed in" : "Sign out";
+  const described = moved
+    ? answer
+    : `Sign out? You'll need to sign in again on this TV. ${answer}`;
   return (
-    <View style={styles.panel}>
+    <View style={styles.panel} accessible aria-label={described}>
       <Text style={styles.title} role="heading">
         Sign out?
       </Text>
