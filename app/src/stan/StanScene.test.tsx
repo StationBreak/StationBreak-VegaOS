@@ -34,12 +34,13 @@ const mount = async (scene: Scene): Promise<ReactTestRenderer> => {
 };
 const json = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
 
-// One loop per movement: the figure's sway and, for the sleeper, three Zs and five stars; for trouble, a second turn and four sparks.
+// One loop per movement and per period of his parts: the figure's sway; the loops his parts share (standby: the ears' two jiggles and the 5.2 s picture;
+// no signal: droop, arms, eyes and the "?"; off the air: his breath); for the sleeper, three Zs and five stars; for trouble, a second turn and four sparks.
 describe("StanScene", () => {
   it.each([
-    ["standby", 1],
-    ["noSignal", 1],
-    ["offAir", 1 + 3 + 5],
+    ["standby", 1 + 3],
+    ["noSignal", 1 + 4],
+    ["offAir", 1 + 1 + 3 + 5],
     ["trouble", 2 + 4],
   ] as const)(
     "%s starts %i native loops on mount and stops every one on unmount",
@@ -105,9 +106,9 @@ describe("StanScene", () => {
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
     await mount("standby");
-    expect(loops).toHaveBeenCalledTimes(1); // the first, before the answer
+    expect(loops).toHaveBeenCalledTimes(4); // the first, before the answer
     start.mockClear();
     await act(async () => listeners.forEach((fn) => fn(false)));
-    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(4);
   });
 });

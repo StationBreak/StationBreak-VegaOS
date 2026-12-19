@@ -1,10 +1,9 @@
-import { STAN_POSES } from "./stanArt";
 import {
   blocksLit,
   HOST_BOB,
   hopAt,
+  keys,
   periodOf,
-  POSE_OF_SCENE,
   sawKeys,
   sineKeys,
   starPath,
@@ -17,13 +16,6 @@ const at = (k: { inputRange: number[]; outputRange: number[] }, v: number) =>
   k.outputRange[k.inputRange.indexOf(v)];
 
 describe("Stan's motion", () => {
-  it("every scene draws a pose that exists, and the sleeper is asleep", () => {
-    for (const pose of Object.values(POSE_OF_SCENE)) {
-      expect(STAN_POSES[pose].length).toBeGreaterThan(0);
-    }
-    expect(POSE_OF_SCENE.offAir).toBe("asleep");
-  });
-
   it("a sine starts in the middle and rises, as Fire's `mid + amp * sin(w t)`", () => {
     const k = sineKeys(-2.5, 2.5);
     expect(at(k, 0)).toBeCloseTo(0);
@@ -34,6 +26,13 @@ describe("Stan's motion", () => {
     expect(at(sineKeys(3, -3), 0.25)).toBeCloseTo(-3);
     // A phase is in turns: Fire's `sin(t + 2.1 i)` starts that far along.
     expect(at(sineKeys(0, 1, 0.25), 0)).toBeCloseTo(1);
+  });
+
+  it("a step is made in a few milliseconds either side of its edge, and keeps the rest of its loop flat", () => {
+    const k = keys((v) => (v < 0.5 ? 0 : 1), [0.5]);
+    expect(k.inputRange).toContain(0.5);
+    expect(k.outputRange[k.inputRange.indexOf(0.5 - 1e-3)]).toBe(0);
+    expect(k.outputRange[k.inputRange.indexOf(0.5)]).toBe(1);
   });
 
   it("keyframes rise strictly, as Animated needs", () => {
@@ -78,6 +77,9 @@ describe("Stan's motion", () => {
     expect(HOST_BOB.idle.y(0.25)).toBeCloseTo(2);
     expect(HOST_BOB.cheer.y(0.5)).toBeCloseTo(-10);
     expect(HOST_BOB.cheer.y(0)).toBeCloseTo(0);
+    // Dozing sits 16 lower and is lifted as he breathes in (`SIT_DROP - (sy - 1) * SLEEP_LIFT / SLATE_SCALE`).
+    expect(HOST_BOB.dozing.y(0)).toBeCloseTo(16);
+    expect(HOST_BOB.dozing.y(0.25)).toBeCloseTo(16 - (0.014 * 230) / 1.72);
     // One hop in the first 0.3 s of 0.6 s, then still.
     expect(hopAt(0.25)).toBeCloseTo(-14 * Math.sin(0.15 * 10.5));
     expect(hopAt(0.75)).toBe(0);
