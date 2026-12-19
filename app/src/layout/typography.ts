@@ -4,6 +4,7 @@
 // family and a weight is a family choice. The files are in assets/fonts (see FONTS.md there); the family name is the file
 // name, as @amazon-devices/expo-font asks.
 import type { TextStyle } from "react-native";
+import { DESIGN_WIDTH } from "./designScale";
 
 export const FONT_FILES = {
   "Manrope-Regular": require("../../assets/fonts/Manrope-Regular.ttf"),
@@ -44,4 +45,30 @@ export function guideText(weight: GuideWeight = "400"): TextStyle {
  */
 export function guideFigures(weight: GuideWeight = "400"): TextStyle {
   return { ...guideText(weight), fontVariant: ["tabular-nums"] };
+}
+
+// Fire's setup type (StationBreakTypography.kt: headlineLarge 40 sp, `screenBody` 20 sp, `screenDetail` 18 sp). Fire's body styles are
+// tv-material's bodyLarge with only the size changed, so they keep its 24 sp line height and 0.5 sp letter spacing; the headline is
+// headlineLarge's 40 sp line height, no tracking, Regular weight. Fire's sp are drawn at its density of 2, so each is two design pixels
+// (`scaleFor`'s 1920-wide design) and is scaled by the real window width, like the guide's.
+const SETUP_TYPE_SP = {
+  headline: { size: 40, lineHeight: 40, tracking: 0 },
+  body: { size: 20, lineHeight: 24, tracking: 0.5 },
+  detail: { size: 18, lineHeight: 24, tracking: 0.5 },
+} as const;
+
+export type SetupTypeSlot = keyof typeof SETUP_TYPE_SP;
+
+/** The text style of a setup slot at a window `width` wide (size, line height and letter spacing; the weight is Regular, `Text`'s own). */
+export function setupType(
+  slot: SetupTypeSlot,
+  width: number,
+): Pick<TextStyle, "fontSize" | "lineHeight" | "letterSpacing"> {
+  const sp = SETUP_TYPE_SP[slot];
+  const px = (v: number) => (v * 2 * width) / DESIGN_WIDTH;
+  return {
+    fontSize: Math.round(px(sp.size)),
+    lineHeight: Math.round(px(sp.lineHeight)),
+    letterSpacing: px(sp.tracking),
+  };
 }

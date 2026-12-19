@@ -4,6 +4,7 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "../layout/Text";
 import type { GuideColors } from "../layout/guideTheme";
+import { useSetupType } from "../layout/useSetupType";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { SetupRow } from "../setup/SetupFrame";
 
@@ -26,6 +27,7 @@ export const CollectionsRow = (props: {
   readonly onPress: () => void;
 }) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   return (
     <>
       <SetupRow
@@ -37,8 +39,12 @@ export const CollectionsRow = (props: {
         testID="libraries-collections"
       >
         <View style={styles.texts}>
-          <Text style={styles.label}>{COLLECTIONS_TEXT.label}</Text>
-          <Text style={styles.body}>{COLLECTIONS_TEXT.body}</Text>
+          <Text style={[styles.label, type.body]}>
+            {COLLECTIONS_TEXT.label}
+          </Text>
+          <Text style={[styles.body, type.detail]}>
+            {COLLECTIONS_TEXT.body}
+          </Text>
         </View>
         <View
           style={[styles.track, props.on && styles.trackOn]}
@@ -51,7 +57,7 @@ export const CollectionsRow = (props: {
         </View>
       </SetupRow>
       {props.tomorrow && (
-        <Text style={styles.tomorrow} aria-live="polite">
+        <Text style={[styles.tomorrow, type.detail]} aria-live="polite">
           {COLLECTIONS_TEXT.tomorrow}
         </Text>
       )}
@@ -63,8 +69,8 @@ const THUMB = Math.round(TRACK_H * 0.6);
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     texts: { flex: 1, gap: 2 },
-    label: { color: c.textPrimary, fontSize: 26 },
-    body: { color: c.textSecondary, fontSize: 22 },
+    label: { color: c.textPrimary },
+    body: { color: c.textSecondary },
     track: {
       width: TRACK_W,
       height: TRACK_H,
@@ -91,5 +97,5 @@ const stylesFor = (c: GuideColors) =>
       right: (TRACK_H - 6 - THUMB) / 2,
       backgroundColor: c.focusText,
     },
-    tomorrow: { color: c.textSecondary, fontSize: 22 },
+    tomorrow: { color: c.textSecondary },
   });

@@ -8,7 +8,7 @@ import type { LoadProgress } from "../data";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { guideText } from "../layout/typography";
+import { useSetupType } from "../layout/useSetupType";
 import {
   BodyText,
   ProblemLine,
@@ -63,6 +63,7 @@ export const FirstSyncScreen = ({
   failure,
 }: FirstSyncScreenProps) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   const reported = phaseOf(progress);
   // Nothing has come for a while: the line says it is waiting. Any progress takes it back.
   const [waited, setWaited] = useState(false);
@@ -120,7 +121,7 @@ export const FirstSyncScreen = ({
     <SetupScaffold cue={cue} scrollable={failed !== undefined}>
       {failed ? (
         <>
-          <Text style={styles.headline} role="heading">
+          <Text style={[styles.headline, type.headline]} role="heading">
             Your library isn’t ready yet
           </Text>
           <ProblemLine
@@ -144,7 +145,11 @@ export const FirstSyncScreen = ({
         </>
       ) : phase.kind === "Building" ? (
         <>
-          <Text style={styles.headline} role="heading" aria-live="polite">
+          <Text
+            style={[styles.headline, type.headline]}
+            role="heading"
+            aria-live="polite"
+          >
             Building your channels…
           </Text>
           <Bar fraction={null} description="Building your channels…" />
@@ -158,14 +163,16 @@ export const FirstSyncScreen = ({
             focusable={!still}
             onPress={finish}
           >
-            <Text style={styles.headline}>Your library is ready</Text>
+            <Text style={[styles.headline, type.headline]}>
+              Your library is ready
+            </Text>
           </Pressable>
           <BodyText muted>Tuning in…</BodyText>
           <Bar fraction={1} description="100 percent" />
         </>
       ) : (
         <>
-          <Text style={styles.headline} role="heading">
+          <Text style={[styles.headline, type.headline]} role="heading">
             Getting your library ready
           </Text>
           <BodyText muted>
@@ -221,7 +228,7 @@ const BAR_HEIGHT = 12;
 
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
-    headline: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
+    headline: { color: c.textPrimary },
     track: {
       width: "100%",
       height: BAR_HEIGHT,

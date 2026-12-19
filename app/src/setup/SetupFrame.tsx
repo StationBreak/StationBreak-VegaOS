@@ -16,7 +16,7 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { guideText } from "../layout/typography";
+import { useSetupType } from "../layout/useSetupType";
 import { StanCorner, STAN_WIDTH } from "../stan/StanHost";
 import type { StanCue } from "../stan/stanCues";
 import { stepMarker } from "./setupText";
@@ -98,6 +98,7 @@ export const StepHeadline = ({
   readonly step: number | null;
 }) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   return (
     <View
       role="heading"
@@ -105,8 +106,10 @@ export const StepHeadline = ({
       aria-label={step === null ? headline : `${stepMarker(step)}, ${headline}`}
       style={styles.headline}
     >
-      {step !== null && <Text style={styles.detail}>{stepMarker(step)}</Text>}
-      <Text style={styles.headlineText}>{headline}</Text>
+      {step !== null && (
+        <Text style={[styles.detail, type.detail]}>{stepMarker(step)}</Text>
+      )}
+      <Text style={[styles.headlineText, type.headline]}>{headline}</Text>
     </View>
   );
 };
@@ -120,12 +123,18 @@ export const BodyText = ({
   readonly muted?: boolean;
 }) => {
   const styles = useThemedStyles(stylesFor);
-  return <Text style={[styles.body, muted && styles.muted]}>{children}</Text>;
+  const type = useSetupType();
+  return (
+    <Text style={[styles.body, type.body, muted && styles.muted]}>
+      {children}
+    </Text>
+  );
 };
 
 export const DetailText = ({ children }: { readonly children: string }) => {
   const styles = useThemedStyles(stylesFor);
-  return <Text style={styles.detail}>{children}</Text>;
+  const type = useSetupType();
+  return <Text style={[styles.detail, type.detail]}>{children}</Text>;
 };
 
 export const SetupButton = (props: {
@@ -139,6 +148,7 @@ export const SetupButton = (props: {
   readonly testID?: string;
 }) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
@@ -165,7 +175,13 @@ export const SetupButton = (props: {
         props.disabled === true && styles.disabled,
       ]}
     >
-      <Text style={[styles.buttonText, focused && styles.buttonTextFocused]}>
+      <Text
+        style={[
+          styles.buttonText,
+          type.body,
+          focused && styles.buttonTextFocused,
+        ]}
+      >
         {props.label}
       </Text>
     </Pressable>
@@ -187,6 +203,7 @@ export const SetupField = (props: {
   readonly testID?: string;
 }) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   const colors = useGuideColors();
   const [focused, setFocused] = useState(false);
   return (
@@ -213,7 +230,7 @@ export const SetupField = (props: {
         trace("focus", `field-${slug(props.label)}`);
       }}
       onBlur={() => setFocused(false)}
-      style={[styles.input, focused && styles.focused]}
+      style={[styles.input, type.body, focused && styles.focused]}
     />
   );
 };
@@ -282,13 +299,14 @@ export const ProblemLine = (props: {
   readonly testID?: string;
 }) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   return (
     <View style={styles.problem} aria-live="polite" testID={props.testID}>
       <ProblemIcon />
       <View style={styles.problemText}>
-        <Text style={styles.body}>{props.message}</Text>
+        <Text style={[styles.body, type.body]}>{props.message}</Text>
         {props.details !== undefined && (
-          <Text style={styles.detail}>{props.details}</Text>
+          <Text style={[styles.detail, type.detail]}>{props.details}</Text>
         )}
       </View>
     </View>
@@ -298,10 +316,11 @@ export const ProblemLine = (props: {
 /** "Not encrypted (http)": shown wherever the viewer has accepted an unencrypted connection (Fire `NotEncryptedNotice`). */
 export const NotEncryptedNotice = ({ text }: { readonly text: string }) => {
   const styles = useThemedStyles(stylesFor);
+  const type = useSetupType();
   return (
     <View style={styles.problem} testID="not-encrypted">
       <ProblemIcon />
-      <Text style={styles.errorDetail}>{text}</Text>
+      <Text style={[styles.errorDetail, type.detail]}>{text}</Text>
     </View>
   );
 };
@@ -316,16 +335,15 @@ const stylesFor = (c: GuideColors) =>
       gap: GAP,
     },
     headline: { gap: 4 },
-    headlineText: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
-    detail: { color: c.textSecondary, fontSize: 22 },
-    errorDetail: { color: c.error, fontSize: 22 },
-    body: { color: c.textPrimary, fontSize: 26 },
+    headlineText: { color: c.textPrimary },
+    detail: { color: c.textSecondary },
+    errorDetail: { color: c.error },
+    body: { color: c.textPrimary },
     muted: { color: c.textSecondary },
     problem: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
     problemText: { flex: 1, gap: 8 },
     input: {
       color: c.textPrimary,
-      fontSize: 26,
       minHeight: 56,
       paddingVertical: 8,
       paddingHorizontal: 16,
@@ -350,7 +368,7 @@ const stylesFor = (c: GuideColors) =>
       paddingVertical: 12,
       paddingHorizontal: 28,
     },
-    buttonText: { color: c.textPrimary, fontSize: 26 },
+    buttonText: { color: c.textPrimary },
     buttonFocused: {
       backgroundColor: c.focusFill,
       borderWidth: 2,
