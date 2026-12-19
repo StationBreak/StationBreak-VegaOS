@@ -54,7 +54,7 @@ export interface GuideColors {
   readonly highlight: string;
   /** A hint's key cap outline (Fire `PanelColors.keyCapStroke`: Grey in Dark, PaperLine in Light). */
   readonly keyCapStroke: string;
-  /** DRAFT: Fire's error colour is not in the palette file; Dark keeps the colour the screens had, Light is a darker red for the paper. */
+  /** Dark is tv-material's dark error (Fire's `colorScheme.error`, Error80); Light is a darker red, since that one is lost on the paper (Fire's setup is always Dark). */
   readonly error: string;
   /** The number bands' accents, for a stripe on a row (Fire `BandColors`: Tots green, Kids blue, Teens violet, Adults the muted grey, which has no row stripe). Shapes, never text. */
   readonly band: Readonly<Record<"tots" | "kids" | "teens" | "adults", string>>;
@@ -77,7 +77,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     markTint: null,
     highlight: "#FFD166",
     keyCapStroke: "#CFCBC2",
-    error: "#FF8080",
+    error: "#F2B8B5",
     band: {
       tots: "#6FCF97",
       kids: "#5AB0E8",
