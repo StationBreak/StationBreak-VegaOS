@@ -369,6 +369,23 @@ jest.mock("./live/report/playbackReporter", () => ({
 }));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 jest.mock("./debugTrace", () => ({ trace: jest.fn(), traceError: jest.fn() }));
+// Stan's opening is drawn over the launch screen in the app. These tests are about the screens under it, so it is stood in for (the app is handed to
+// the screens at once) except in its own tests below (`mockOpening.real`).
+const mockOpening = { real: false };
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
+jest.mock("./stan/OpeningHost", () => {
+  const actual = jest.requireActual("./stan/OpeningHost");
+  const react = jest.requireActual("react");
+  return {
+    ...actual,
+    OpeningHost: (props: { children: (f: () => void) => unknown }) =>
+      mockOpening.real
+        ? react.createElement(actual.OpeningHost, props)
+        : props.children(() => undefined),
+  };
+});
 
 import { App } from "./App";
 
@@ -461,6 +478,46 @@ describe("App launch", () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+    mockOpening.real = false;
+  });
+
+  it("Stan's opening covers the launch screen until launch has a screen, then lets the app through (on a screen with a problem, at once)", async () => {
+    mockOpening.real = true;
+    const opening = (tree: ReactTestRenderer) =>
+      tree.root.findAll(
+        (n) =>
+          typeof n.type === "string" &&
+          n.props["aria-label"] === "StationBreak",
+      ).length;
+    const covered = (tree: ReactTestRenderer) =>
+      tree.root.findAll(
+        (n) => n.props.importantForAccessibility === "no-hide-descendants",
+      ).length > 0;
+    jest.useFakeTimers();
+    const restore = deferred<RestoreResult>();
+    mockRestore.mockReturnValue(restore.promise);
+    const tree = await mount(<App />);
+    expect(opening(tree)).toBe(1);
+    expect(covered(tree)).toBe(true);
+    // Still checking: it plays on, however long.
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(covered(tree)).toBe(true);
+    await act(async () => {
+      restore.resolve({ kind: "signedOut" });
+    });
+    expect(texts(tree)).toContain("sign-in screen");
+    // Ready late (30 s in): handed over at once, and gone after its dissolve.
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(covered(tree)).toBe(false);
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(opening(tree)).toBe(0);
+    act(() => tree.unmount());
   });
 
   it("draws the launch screen in the palette of the viewer's appearance (Dark by default, Light when chosen)", async () => {

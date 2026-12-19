@@ -1,5 +1,5 @@
 import { formatClock } from "../guide/guideDetails";
-import type { StanScene } from "../stan/stanMotion";
+import type { CardScene } from "../stan/stanMotion";
 
 // The live screen's station cards, as the Fire app's `StanSpecs.kt` (v1.0.0) words them: a headline in capitals (two lines are two entries), a
 // status, a grey detail, and what a screen reader is told. Copy is the Fire's `feature/live` strings, verbatim. No React or Vega imports.
@@ -7,7 +7,7 @@ import type { StanScene } from "../stan/stanMotion";
 
 export interface StationSpec {
   /** The Fire's scene (Standby tunes, OffAir sleeps, NoSignal shrugs, Trouble wobbles): his pose and how he moves. */
-  readonly scene: StanScene;
+  readonly scene: CardScene;
   readonly headline: readonly string[];
   readonly status: string;
   readonly detail: string | null;

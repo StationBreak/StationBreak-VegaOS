@@ -119,15 +119,19 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** What Stan is made of at rest (Fire's `StanState`, less what moves: that is `stanActs.ts`). */
 export interface Look {
-  readonly legs: "stand" | "sit" | "kick";
+  /** "rise" is "stand" with the legs and the feet as layers of their own, for the opening's legs that grow. */
+  readonly legs: "stand" | "sit" | "kick" | "rise";
   readonly ears: "rabbit" | "droop" | "zig";
-  readonly arms: "rest" | "bear" | "tune" | "shrug" | "cheer" | "flail";
+  readonly arms:
+    "rest" | "bear" | "tune" | "shrug" | "cheer" | "flail" | "wave";
   readonly eyes: "open" | "happy" | "sleep" | "x";
+  /** More eyes, each a layer of its own (`eyes.<kind>`) for a scene to swap in: the opening's sleeping, waking and happy faces. */
+  readonly eyesAlso?: readonly ("happy" | "sleep")[];
   /** Where the pupils rest from the middle of the eyes: up and to the right, at the aerial. */
   readonly gaze?: readonly [number, number];
   /** Each is a layer of its own (`mouth.<kind>`), so a scene can swap them; "talk" is the O of a line being said, "o" the sleeper's. */
   readonly mouths: readonly (
-    "smile" | "tongue" | "flat" | "o" | "talk" | "wavy"
+    "smile" | "small" | "tongue" | "flat" | "o" | "talk" | "wavy"
   )[];
   readonly brows?: boolean;
   readonly cheeks?: boolean;
@@ -156,6 +160,7 @@ export const ORIGINS: Readonly<Record<string, readonly [number, number]>> = {
   armR: [116, -10],
   eyes: [-28, -14],
   "mouth.o": [-28, 28],
+  legs: [0, 86],
   question: [0, -150],
   legR: [55, 86],
   "mouth.wavy": [-27, 30],
@@ -314,6 +319,29 @@ function arms(look: Look): Layer[] {
         { id: "armL", parts: arm("M-116 0 Q-170 -30 -160 -82", -160, -86) },
         { id: "armR", parts: arm("M116 10 Q160 44 178 2", 179, -2) },
       ];
+    case "wave": {
+      // The right hand raised, at the middle of its wave (Fire `wave`: x 170 + 14 sin w, y -74 + 5 cos 2w), with its two motion strokes.
+      const [hx, hy] = [170, -69];
+      return [
+        { id: "armL", parts: arm("M-116 10 Q-160 30 -150 70", -150, 72) },
+        {
+          id: "armR",
+          parts: [
+            ...arm(`M116 0 Q165 -20 ${hx} ${hy + 4}`, hx, hy),
+            stroke(
+              `M${hx + 20} ${hy - 30} Q${hx + 30} ${hy - 18} ${hx + 26} ${hy - 4}`,
+              "accent",
+              6,
+            ),
+            stroke(
+              `M${hx - 22} ${hy - 34} Q${hx - 30} ${hy - 22} ${hx - 24} ${hy - 8}`,
+              "accent",
+              6,
+            ),
+          ],
+        },
+      ];
+    }
     case "cheer":
       return [
         { id: "armL", parts: arm("M-116 0 Q-156 -36 -150 -98", -150, -102) },
@@ -332,7 +360,18 @@ const KICK = (() => {
   ];
 })();
 
+/** The standing legs, apart from the feet: the opening's grow by a stretch about the hip. */
+const RISE_LEGS: readonly StanPart[] = [
+  stroke("M-55 86 L-55 150", "cream"),
+  stroke("M55 86 L55 150", "cream"),
+];
+const RISE_FEET: readonly StanPart[] = [
+  box(-91, 146, 46, 20, 10, "accent"),
+  box(45, 146, 46, 20, 10, "accent"),
+];
+
 function legs(look: Look): StanPart[] {
+  if (look.legs === "rise") return [];
   if (look.legs === "kick") {
     return [
       stroke("M-55 86 L-55 150", "cream"),
@@ -414,6 +453,7 @@ function eyes(look: Look): Layer[] {
 
 const MOUTHS: Readonly<Record<Look["mouths"][number], readonly StanPart[]>> = {
   smile: [stroke("M-52 18 Q-28 44 -4 18", "cream", 7)],
+  small: [stroke("M-48 22 Q-28 40 -8 22", "cream", 7)],
   tongue: [
     stroke("M-46 24 Q-28 36 -10 24", "cream", 7),
     disc(-11, 31, 7, "accent"),
@@ -502,8 +542,20 @@ export function layersOf(look: Look): Layer[] {
     ...ears(look),
     ...(look.cap ? [cap] : []),
     ...arms(look),
+    ...(look.legs === "rise"
+      ? [
+          { id: "legs", parts: RISE_LEGS },
+          { id: "feet", parts: RISE_FEET },
+        ]
+      : []),
     { id: "body", parts: [...legs(look), ...CABINET] },
     ...eyes(look),
+    ...(look.eyesAlso ?? []).flatMap((kind) =>
+      eyes({ ...look, eyes: kind }).map((l) => ({
+        ...l,
+        id: `${l.id}.${kind}`,
+      })),
+    ),
     ...(look.brows ? [brows] : []),
     ...look.mouths.map((m) => ({ id: `mouth.${m}`, parts: MOUTHS[m] })),
     ...(look.cheeks ? [cheeks] : []),

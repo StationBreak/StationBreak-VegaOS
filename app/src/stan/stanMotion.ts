@@ -7,12 +7,15 @@ import type { StanMood } from "./stanCues";
 // JavaScript per frame. No React or react-native imports.
 
 /** A station card's scene (Fire `StanScene`: Standby, OffAir, NoSignal, Trouble). */
-export type StanScene = "standby" | "offAir" | "noSignal" | "trouble";
+export type CardScene = "standby" | "offAir" | "noSignal" | "trouble";
+
+/** Everything Fire's `StanScene` has: the cards' scenes and the opening (the launch screen, `stanOpening.ts`). */
+export type StanScene = CardScene | "opening";
 
 /** Where Stan stands on the slates, in the 1920 x 1080 stage (Fire `SLATE_X`, `SLATE_SCALE`, and each scene's `y`) and how far he is turned. */
 export const SLATE = { x: 560, scale: 1.72 } as const;
 export const SCENE_REST: Readonly<
-  Record<StanScene, { readonly y: number; readonly rotDeg: number }>
+  Record<CardScene, { readonly y: number; readonly rotDeg: number }>
 > = {
   standby: { y: 580, rotDeg: 0 },
   offAir: { y: 606, rotDeg: 4 },
@@ -45,6 +48,22 @@ export function keys(
 }
 const BREAK_GAP = 1e-3;
 const TAU = 2 * Math.PI;
+
+/**
+ * `f(seconds)` over a loop of `seconds`, for a movement that is not a sine: a ramp, an overshoot. Sampled every 1/32 s and at each of `corners` (seconds), where a
+ * ramp starts or ends, so the keyframes' straight lines meet Fire's ramps exactly.
+ */
+export function sampled(
+  f: (s: number) => number,
+  seconds: number,
+  corners: readonly number[] = [],
+): Keys {
+  const at = new Set<number>([0, 1]);
+  for (let i = 1; i < seconds * 32; i++) at.add(i / (seconds * 32));
+  for (const c of corners) if (c > 0 && c < seconds) at.add(c / seconds);
+  const inputRange = [...at].sort((a, b) => a - b);
+  return { inputRange, outputRange: inputRange.map((v) => f(v * seconds)) };
+}
 
 /** `lo` to `hi` and back once, as a sine that starts at the middle going up: Fire's `mid + amp * sin(w t + phase)`. `phase` is in turns. */
 export const sineKeys = (lo: number, hi: number, phase = 0): Keys =>

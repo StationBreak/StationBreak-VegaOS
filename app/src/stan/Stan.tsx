@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useMemo, useRef } from "react";
-import {
-  Animated,
-  StyleSheet,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { Animated, StyleSheet, View, type ViewStyle } from "react-native";
 import {
   Circle,
   ClipPath,
@@ -19,6 +14,7 @@ import {
   Text,
 } from "@amazon-devices/react-native-svg";
 import { useGuideTheme } from "../layout/GuideThemeContext";
+import type { GuideTheme } from "../layout/guideTheme";
 import { tileUris } from "../live/staticNoiseTiles";
 import {
   actOf,
@@ -53,6 +49,11 @@ export interface StanProps {
   readonly still?: boolean;
   /** A new line is up: his mouth flips between a smile and an O (not while he is busy or asleep). */
   readonly talking?: boolean;
+  /**
+   * The ground he stands on, when it is not the viewer's: Fire draws the live screen's Stan, the cards' and the opening's, on the Dark ground
+   * whatever the appearance (`StanPalette.Dark`), so those say "dark".
+   */
+  readonly ground?: GuideTheme;
 }
 
 const stroked = { strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -222,7 +223,9 @@ export interface Group {
 }
 
 const isFace = (id: string) =>
-  ["eyes", "pupils", "brows", "cheeks"].includes(id) || id.startsWith("mouth.");
+  ["eyes", "pupils", "brows", "cheeks"].includes(id) ||
+  id.startsWith("eyes.") ||
+  id.startsWith("mouth.");
 
 /** `layers` with every run of layers that do not move joined into one, so only what moves costs a view of its own. */
 export function groupsOf(
@@ -315,9 +318,10 @@ export const Stan = ({
   width,
   still = false,
   talking = false,
+  ground,
 }: StanProps) => {
   const { theme } = useGuideTheme();
-  const paint = STAN_COLORS[theme];
+  const paint = STAN_COLORS[ground ?? theme];
   const { x, y, width: vw, height: vh } = STAN_VIEW_BOX;
   const height = (width * vh) / vw;
   const u = width / vw;
@@ -364,8 +368,8 @@ export const Stan = ({
         </Animated.View>
       );
     });
-  return (
-    <View style={{ width, height }}>
+  const body = (
+    <>
       {periods.map((ms) => (
         <Clock key={ms} value={clock(ms)} periodMs={ms} still={still} />
       ))}
@@ -386,6 +390,15 @@ export const Stan = ({
           {draw(groups.slice(last + 1))}
         </>
       )}
-    </View>
+    </>
+  );
+  return act.lift === undefined ? (
+    <View style={{ width, height }}>{body}</View>
+  ) : (
+    <Animated.View
+      style={[{ width, height }, styleOf(act.lift, [0, 0], u, clock)]}
+    >
+      {body}
+    </Animated.View>
   );
 };

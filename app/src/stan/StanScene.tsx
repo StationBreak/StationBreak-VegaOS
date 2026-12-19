@@ -24,7 +24,7 @@ import {
   TWINKLE,
   twinklePhase,
   type Keys,
-  type StanScene as Scene,
+  type CardScene as Scene,
 } from "./stanMotion";
 import { STAN_COLORS } from "./stanStyle";
 import { useLoop, useReducedMotion } from "./useLoop";
@@ -204,7 +204,10 @@ export function StanScene({
   const { x, y, width, height } = STAN_VIEW_BOX;
   const origin = [-x * u, -y * u] as const;
   const g: Geometry = { u, origin, still };
-  const art = <Stan pose={scene} width={width * u} still={still} />;
+  // Dark whatever the appearance: Fire's cards are always drawn on `StanPalette.Dark`.
+  const art = (
+    <Stan pose={scene} width={width * u} still={still} ground="dark" />
+  );
   const rest = SCENE_REST[scene];
   return (
     <>

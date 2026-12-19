@@ -14,6 +14,7 @@ import { ARM_FOLLOWS_EAR, layersOf } from "./stanArt";
 // would draw them.
 
 const POSES: readonly StanPose[] = [
+  "opening",
   "idle",
   "busy",
   "pleased",
@@ -260,5 +261,54 @@ describe("Stan's acts", () => {
   it("gates and sums reach as far as their parts can", () => {
     expect(reach(move("standby", "earR").rot!)).toBeCloseTo(9);
     expect(reach(move("idle", "earL").rot!)).toBeCloseTo(2);
+  });
+
+  it("the opening: his legs grow and he rises on them, and his feet stay where they are", () => {
+    const act = actOf("opening");
+    // Fire: y = 650 - (102 + h) * 1.5 at a scale of 1.5, so he is 64 - h units lower than when standing; the legs are h long; the feet are at 82 + h.
+    expect(at(act.lift!.y!, 0)).toBeCloseTo(64, 5);
+    expect(at(act.lift!.y!, 3)).toBeCloseTo(0, 5);
+    expect(at(act.moves.legs.sy!, 0)).toBeCloseTo(0, 5);
+    expect(at(act.moves.legs.sy!, 3)).toBeCloseTo(1, 5);
+    for (const s of [0, 0.5, 1.2, 1.3, 2, 5]) {
+      expect(at(act.lift!.y!, s) + at(act.moves.feet.y!, s)).toBeCloseTo(0, 5);
+    }
+    expect(at(act.lift!.y!, 1.3)).toBeLessThan(0);
+  });
+
+  it("the opening's face: asleep to .6 s, eyes opening to .8 s, then happy from 1.3 s, with the mouth to match", () => {
+    const act = actOf("opening");
+    const shown = (id: string, s: number) => at(act.moves[id].alpha!, s);
+    expect([0.3, 0.9, 2].map((s) => shown("eyes.sleep", s))).toEqual([1, 0, 0]);
+    expect([0.3, 0.9, 2].map((s) => shown("eyes", s))).toEqual([0, 1, 0]);
+    expect([0.3, 0.9, 2].map((s) => shown("eyes.happy", s))).toEqual([0, 0, 1]);
+    expect([0.3, 0.9, 2].map((s) => shown("mouth.o", s))).toEqual([1, 0, 0]);
+    expect([0.3, 0.9, 2].map((s) => shown("mouth.small", s))).toEqual([
+      0, 1, 0,
+    ]);
+    expect([0.3, 0.9, 2].map((s) => shown("mouth.smile", s))).toEqual([
+      0, 0, 1,
+    ]);
+    // The pupils are drawn once the eyes are more than half open (.7 s).
+    expect([0.65, 0.75, 1.4].map((s) => shown("pupils", s))).toEqual([0, 1, 0]);
+    const eyes = act.moves.eyes.sy!;
+    expect(at(eyes, 0.6)).toBeCloseTo(1.5 / 16, 5);
+    expect(at(eyes, 0.7)).toBeCloseTo(0.5, 2);
+    expect(at(eyes, 0.8)).toBeCloseTo(1, 5);
+  });
+
+  it("the opening waves from 1.25 s with 4 sin 5t ears from 1 s, the ears settling in by 1.4 s", () => {
+    const act = actOf("opening");
+    expect([1, 1.2, 1.3, 3].map((s) => at(act.moves.armR.alpha!, s))).toEqual([
+      0, 0, 1, 1,
+    ]);
+    expect(at(act.moves.armL.alpha!, 1.1)).toBe(0);
+    expect(at(act.moves.armL.alpha!, 1.3)).toBe(1);
+    // A quarter into the third sway (2 pi / 5 s each), past the ramp: the full 4 degrees, one each way.
+    const quarter = (2 * 2 * Math.PI) / 5 + Math.PI / 2 / 5;
+    expect(at(act.moves.earL.rot!, quarter)).toBeCloseTo(4, 1);
+    expect(at(act.moves.earR.rot!, quarter)).toBeCloseTo(-4, 1);
+    expect(at(act.moves.earL.rot!, 0.5)).toBe(0);
+    expect(Math.abs(at(act.moves.earL.rot!, 1.2))).toBeLessThan(2.1);
   });
 });
