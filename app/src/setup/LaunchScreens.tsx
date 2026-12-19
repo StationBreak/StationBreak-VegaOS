@@ -5,8 +5,8 @@ import { StyleSheet, View } from "react-native";
 import type { MediaServerError } from "@stationbreak/core";
 import { launchCue } from "../stan/stanCues";
 import { copyFor } from "./errorCopy";
+import { StatusLine } from "./ProgressSpinner";
 import {
-  BodyText,
   ProblemLine,
   SetupButton,
   SetupScaffold,
@@ -16,14 +16,12 @@ import { LAUNCH_TEXT, SERVER_TEXT } from "./setupText";
 
 // The launch screens (the Fire app's `LaunchScreen`): a plain line while the stored setup is checked, and the stored server that could not
 // be asked, with the error and Retry (focused) beside Change server. Both sit in the setup frame, with no "StationBreak" title above
-// them. Fire's spinner beside the line is not here (Vega has no spinner yet).
+// them.
 
 /** "Checking your server…", centred on the whole screen with no Stan, as Fire's `Progress`. */
 export const LaunchChecking = () => (
   <SetupScaffold cue={launchCue("Routing")} fullWidth>
-    <View aria-live="polite">
-      <BodyText>{LAUNCH_TEXT.checking}</BodyText>
-    </View>
+    <StatusLine text={LAUNCH_TEXT.checking} />
   </SetupScaffold>
 );
 

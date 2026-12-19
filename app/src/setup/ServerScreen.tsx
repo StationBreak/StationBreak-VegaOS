@@ -16,6 +16,7 @@ import {
   SetupScaffold,
   StepHeadline,
 } from "./SetupFrame";
+import { SPINNER_DELAY_MS, StatusLine } from "./ProgressSpinner";
 import {
   BLANK_ADDRESS,
   displayName,
@@ -185,7 +186,7 @@ export const ServerScreen = ({
       />
       {phase.kind === "Testing" && (
         <>
-          <BodyText>{SERVER_TEXT.testing}</BodyText>
+          <StatusLine text={SERVER_TEXT.testing} delayMs={SPINNER_DELAY_MS} />
           <SetupButton
             label={SERVER_TEXT.cancel}
             onPress={cancelTest}

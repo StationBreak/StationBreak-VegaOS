@@ -5,6 +5,7 @@ import type {
   MediaServerError,
   ServerResult,
 } from "@stationbreak/core";
+import { StatusLine } from "../setup/ProgressSpinner";
 import { copyFor } from "../setup/errorCopy";
 import {
   BodyText,
@@ -181,11 +182,7 @@ export const LibrariesScreen = ({
     <SetupScaffold cue={librariesCue(phase, arrived)} topOffset={0.08}>
       <StepHeadline headline={LIBRARIES_TEXT.headline} step={3} />
       <BodyText muted>{LIBRARIES_TEXT.subtitle}</BodyText>
-      {phase === "Loading" && (
-        <View aria-live="polite">
-          <BodyText>{LIBRARIES_TEXT.loading}</BodyText>
-        </View>
-      )}
+      {phase === "Loading" && <StatusLine text={LIBRARIES_TEXT.loading} />}
       {phase === "LoadFailed" && state.error !== null && (
         <Problem
           message={copyFor(state.error).message}

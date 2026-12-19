@@ -486,6 +486,7 @@ describe("Quick Connect from the screen", () => {
       kind: "Ended",
       message:
         "Quick Connect is turned off on this server. Sign in with your username and password instead.",
+      error: { kind: "QuickConnectDisabled", causes: [] },
       needsCleartextConfirmation: false,
     });
   });

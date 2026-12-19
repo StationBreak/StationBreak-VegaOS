@@ -14,6 +14,8 @@ import type {
   SignInInput,
   SignInOutcome,
 } from "../session";
+import { QUICK_CONNECT_OFF } from "../session/sessionService";
+import { copyFor } from "../setup/errorCopy";
 import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 import type { ConnectedServer } from "../setup/ServerScreen";
 import {
@@ -433,6 +435,48 @@ describe("the sign-in step", () => {
         act(() => tree.unmount());
       },
     );
+
+    it.each([
+      [{ kind: "Timeout", causes: [] }],
+      [{ kind: "DnsFailure", causes: [] }],
+      [{ kind: "NotJellyfin", causes: [] }],
+      [{ kind: "ServerError", causes: [] }],
+      [{ kind: "Unknown", causes: [] }],
+    ] as const)(
+      "a server error ends with Fire's error table text and details line %#",
+      (error) => {
+        const q = quick();
+        const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+        press(tree, "Quick Connect");
+        q.emit({
+          kind: "Ended",
+          message: "older wording",
+          error,
+          needsCleartextConfirmation: false,
+        });
+        const copy = copyFor(error);
+        expect(drawn(tree)).toContain(copy.message);
+        expect(drawn(tree)).toContain(copy.details);
+        expect(drawn(tree)).not.toContain("older wording");
+        act(() => tree.unmount());
+      },
+    );
+
+    it("Quick Connect off over plain http keeps the line that does not point to a password", () => {
+      const q = quick();
+      const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+      press(tree, "Quick Connect");
+      q.emit({
+        kind: "Ended",
+        message: QUICK_CONNECT_OFF,
+        error: { kind: "QuickConnectDisabled", causes: [] },
+        needsCleartextConfirmation: false,
+      });
+      expect(drawn(tree)).toContain(QUICK_CONNECT_OFF);
+      expect(drawn(tree)).not.toContain("username and password instead");
+      expect(drawn(tree)).toContain("Quick Connect disabled");
+      act(() => tree.unmount());
+    });
 
     it("a server with Quick Connect off says so with Fire's details line, and the focus goes to the password", () => {
       const q = quick();

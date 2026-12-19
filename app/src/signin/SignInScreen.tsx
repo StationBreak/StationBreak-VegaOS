@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useEffect, useRef, useState } from "react";
+import type { MediaServerError } from "@stationbreak/core";
 import { BackHandler, StyleSheet, TextInput, View } from "react-native";
 import { trace } from "../debugTrace";
 import type { GuideColors } from "../layout/guideTheme";
@@ -23,6 +24,7 @@ import {
   SetupScaffold,
   StepHeadline,
 } from "../setup/SetupFrame";
+import { SPINNER_DELAY_MS, StatusLine } from "../setup/ProgressSpinner";
 import { blankCopy, copyFor, copyForKind } from "../setup/errorCopy";
 import type { ConnectedServer } from "../setup/ServerScreen";
 import {
@@ -92,6 +94,15 @@ const quickEndDetails = (message: string): string | undefined =>
       : message === quickOff.message || message === QUICK_CONNECT_OFF
         ? quickOff.details
         : undefined;
+
+/** What a Quick Connect that ended says: Fire's error table for a server error (the sign-in's own line when Quick Connect is off over plain http), else Fire's outcome copy. */
+const quickEndCopy = (view: {
+  readonly message: string;
+  readonly error?: MediaServerError;
+}): { readonly message: string; readonly details: string | undefined } =>
+  view.error !== undefined && view.message !== QUICK_CONNECT_OFF
+    ? copyFor(view.error)
+    : { message: view.message, details: quickEndDetails(view.message) };
 
 /** The details line under the launch's refusal line (Fire's `SessionEnded` copy); other notices have none. */
 const noticeDetails = (message: string): string | undefined =>
@@ -182,7 +193,7 @@ export const SignInScreen = ({
           quickRun.current = null;
           // A server with Quick Connect off sends the viewer to the password; any other end back to its button (Fire `focusTarget`).
           refocus(
-            quickEndDetails(view.message) === quickOff.details
+            quickEndCopy(view).details === quickOff.details
               ? "password"
               : "quickConnect",
           );
@@ -300,7 +311,7 @@ export const SignInScreen = ({
             >
               {quick.code}
             </Text>
-            <BodyText muted>{QUICK_CONNECT_TEXT.waiting}</BodyText>
+            <StatusLine text={QUICK_CONNECT_TEXT.waiting} muted />
           </>
         )}
         <SetupButton
@@ -314,7 +325,7 @@ export const SignInScreen = ({
   }
 
   const notKept = notKeptLine(server.cleartext);
-  const quickEnd = quick?.kind === "Ended" ? quick : null;
+  const quickEnd = quick?.kind === "Ended" ? quickEndCopy(quick) : null;
   return (
     <SetupScaffold cue={cue}>
       <StepHeadline
@@ -411,9 +422,11 @@ export const SignInScreen = ({
             )}
           </View>
           {busy && (
-            <View aria-live="polite" testID="signin-signing-in">
-              <BodyText>{SIGNIN_TEXT.signingIn}</BodyText>
-            </View>
+            <StatusLine
+              text={SIGNIN_TEXT.signingIn}
+              delayMs={SPINNER_DELAY_MS}
+              testID="signin-signing-in"
+            />
           )}
           {notice !== null && (
             <ProblemLine message={notice} details={noticeDetails(notice)} />
@@ -421,7 +434,7 @@ export const SignInScreen = ({
           {quickEnd !== null && (
             <ProblemLine
               message={quickEnd.message}
-              details={quickEndDetails(quickEnd.message)}
+              details={quickEnd.details}
             />
           )}
           {problem !== null && (
