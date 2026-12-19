@@ -1,10 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  BackHandler,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { addBackListener } from "../stan/openingGate";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
@@ -299,7 +295,7 @@ export function SettingsSheet({
     };
   }, [keys]);
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       // What is over the sheet takes Back itself: not consumed here, so it reaches that handler.
       if (isCovered.current) return false;
       pressRef.current("back");

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
 import type { MediaServerError } from "@stationbreak/core";
-import { BackHandler, StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput, View } from "react-native";
 import { trace } from "../debugTrace";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
@@ -171,7 +172,7 @@ export const SignInScreen = ({
   const backRef = useRef(() => undefined as void);
   backRef.current = waitingForCode ? cancelQuickConnect : onEditAddress;
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       backRef.current();
       return true;
     });

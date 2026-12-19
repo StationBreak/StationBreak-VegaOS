@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { addBackListener } from "../stan/openingGate";
 import React, {
   useCallback,
   useEffect,
@@ -7,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Text } from "../layout/Text";
 import type { LineupResult } from "../data/lineupSource";
 import { hiddenReasons } from "../data/plan";
@@ -152,7 +153,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {
     if (opened !== null) return undefined;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       onDone(run, null);
       return true;
     });

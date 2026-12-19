@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, Pressable, StyleSheet, View } from "react-native";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import { addBackListener, unlessOpening } from "../stan/openingGate";
+import React, { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { LoadProgress } from "../data";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
@@ -93,7 +94,7 @@ export const FirstSyncScreen = ({
   useEffect(() => {
     if (!cheering) return;
     const id = setTimeout(() => finishRef.current(), CHEER_MS);
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       finishRef.current();
       return true;
     });
@@ -103,9 +104,11 @@ export const FirstSyncScreen = ({
     };
   }, [cheering]);
   // Any key but a release skips the cheer (the remote's volume is the platform's, not this screen's).
-  useTVEventHandler((event) => {
-    if (cheering && event.eventKeyAction !== 1) finishRef.current();
-  });
+  useTVEventHandler(
+    unlessOpening((event) => {
+      if (cheering && event.eventKeyAction !== 1) finishRef.current();
+    }),
+  );
 
   const failed = cheering ? undefined : failure;
   const cue = firstSyncCue(failed ? "Failed" : phase.kind);

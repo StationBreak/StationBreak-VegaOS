@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  BackHandler,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
@@ -144,7 +140,7 @@ export function KidsPinPad({
   }, [keys]);
   // Back cancels, at any time (also while an answer is awaited), and is always consumed.
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       closed.current = true;
       close.current();
       return true;

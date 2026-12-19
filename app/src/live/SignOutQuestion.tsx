@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { addBackListener } from "../stan/openingGate";
 import {
   AccessibilityInfo,
-  BackHandler,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -130,7 +130,7 @@ export function SignOutQuestion({
     };
   }, [keys]);
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       pressRef.current("back");
       return true;
     });

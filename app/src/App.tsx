@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { addBackListener } from "./stan/openingGate";
 import { LogBox, BackHandler, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./layout/Text";
 import { guideText } from "./layout/typography";
@@ -520,7 +521,7 @@ const AppScreens = ({
       : null;
   useEffect(() => {
     if (goneSession === null) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       setScreen({ kind: "libraries", session: goneSession });
       return true;
     });
@@ -531,7 +532,7 @@ const AppScreens = ({
     screen.kind === "channels" && screen.view === "results" ? screen.run : null;
   useEffect(() => {
     if (resultsRun === null) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       setScreen({ kind: "channels", run: resultsRun, view: "live" });
       return true;
     });

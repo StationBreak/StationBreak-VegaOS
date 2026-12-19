@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useCallback, useEffect, useState } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import React, { useCallback, useLayoutEffect, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { StanOpening } from "./StanOpening";
+import { openingSawKey, setOpeningCover } from "./openingGate";
 
 // Stan's opening over the app's first screen (the Fire app's `AppNavGraph`, `OpeningCover`): the app starts and routes underneath, and the opening is
 // drawn over it until it has somewhere to go and the name is in, then dissolves away. It plays once per start of the app: a lost session that brings
@@ -41,18 +42,18 @@ export function OpeningHost({
   }, []);
   const covering = phase === "playing";
 
-  // shortcut: the Back listener is made again when `ready` changes, which is when a destination has just mounted and registered its own; a
-  // destination that mounts later while covered (the load moving on) could rank above it, for the few seconds it takes to hand over.
-  useEffect(() => {
-    if (!covering) return undefined;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+  // The screens beneath hear no key and no Back while it covers (`openingGate.ts`), and Back is this one's: nothing before there is a screen to go
+  // to, so an accidental press never leaves the app, then a skip.
+  useLayoutEffect(() => {
+    setOpeningCover(covering, () => {
       if (ready) setSkip(true);
       return true;
     });
-    return () => sub.remove();
+    return () => setOpeningCover(false);
   }, [covering, ready]);
-  // Any key but a release skips it (Back is the handler above's; the remote's volume is the platform's).
+  // Any key but a release skips it (Back is the gate's; the remote's volume is the platform's).
   useTVEventHandler((event) => {
+    openingSawKey(event);
     if (covering && event.eventKeyAction !== 1 && event.eventType !== "back") {
       setSkip(true);
     }

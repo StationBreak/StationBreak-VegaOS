@@ -1,4 +1,6 @@
 import { cellBox, COMPACT_BELOW } from "./guideCells";
+import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, {
   useCallback,
   useEffect,
@@ -6,17 +8,11 @@ import React, {
   useRef,
   useState,
 } from "react";
-import {
-  BackHandler,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../layout/Text";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint } from "../layout/keyHints";
 import { guideFigures, guideText } from "../layout/typography";
-import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
 import type { StarterCatalogView } from "@stationbreak/core/src/engine/lineup/recipe";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
@@ -527,41 +523,43 @@ export function Guide(props: GuideProps) {
   }, []);
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
-  useTVEventHandler((event) => {
-    // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
-    // next day on demand, through the same `onNeedNextDay` the viewport crossing calls and at most once with it, so the real
-    // build and its traces run (#287). The colour key "red" never reached the stick's handler (run 5); these are names the Vega
-    // docs list for useTVEventHandler: `info` and `page_down` from the Fire TV remote's set, `num_5` from a universal remote.
-    // A press that is ignored says which guard held.
-    if (
-      __DEV__ &&
-      ["info", "page_down", "num_5"].includes(event.eventType) &&
-      event.eventKeyAction !== 1
-    ) {
-      if (disabled.current) {
-        // Under an overlay (the sign-out question, the Settings sheet and the PIN pad over it) this key is not the guide's, and says nothing: a
-        // `num_5` here may be a digit of a PIN, and no PIN ever reaches a trace.
+  useTVEventHandler(
+    unlessOpening((event) => {
+      // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
+      // next day on demand, through the same `onNeedNextDay` the viewport crossing calls and at most once with it, so the real
+      // build and its traces run (#287). The colour key "red" never reached the stick's handler (run 5); these are names the Vega
+      // docs list for useTVEventHandler: `info` and `page_down` from the Fire TV remote's set, `num_5` from a universal remote.
+      // A press that is ignored says which guard held.
+      if (
+        __DEV__ &&
+        ["info", "page_down", "num_5"].includes(event.eventType) &&
+        event.eventKeyAction !== 1
+      ) {
+        if (disabled.current) {
+          // Under an overlay (the sign-out question, the Settings sheet and the PIN pad over it) this key is not the guide's, and says nothing: a
+          // `num_5` here may be a digit of a PIN, and no PIN ever reaches a trace.
+          return;
+        } else if (askedNextDay.current) {
+          trace("guide:nextday", "ignored-asked");
+        } else if (onNeedNextDay === undefined) {
+          trace("guide:nextday", "ignored-unwired");
+        } else {
+          askedNextDay.current = true;
+          trace("guide:nextday", "forced");
+          onNeedNextDay();
+        }
         return;
-      } else if (askedNextDay.current) {
-        trace("guide:nextday", "ignored-asked");
-      } else if (onNeedNextDay === undefined) {
-        trace("guide:nextday", "ignored-unwired");
-      } else {
-        askedNextDay.current = true;
-        trace("guide:nextday", "forced");
-        onNeedNextDay();
       }
-      return;
-    }
-    const key = keyOf(event.eventType);
-    if (key !== null && key !== "back" && event.eventKeyAction !== 1) {
-      setNote(false);
-      press(key);
-    }
-  });
+      const key = keyOf(event.eventType);
+      if (key !== null && key !== "back" && event.eventKeyAction !== 1) {
+        setNote(false);
+        press(key);
+      }
+    }),
+  );
   // Back goes through the platform's back handler, which this consumes so the app does not exit under the guide.
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       // A question over the guide takes Back itself: not consumed here, so it reaches that handler.
       if (disabled.current) return false;
       setNote(false);

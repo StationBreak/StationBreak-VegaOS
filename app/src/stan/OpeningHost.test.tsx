@@ -3,39 +3,64 @@ import { AccessibilityInfo, BackHandler, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { OpeningHost, type LaunchState } from "./OpeningHost";
 import { OPENING_ANNOUNCEMENT } from "./StanOpening";
+import { addBackListener, unlessOpening } from "./openingGate";
+import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 
 // Stan's opening over the app's first screen: it plays until the app has somewhere to go and the name is in, then hands over and dissolves; a key skips
 // it once there is somewhere to go; Back does nothing until then; a screen with a problem lets it go at once.
 
-const mockKey: {
-  current: ((e: { eventKeyAction: number; eventType: string }) => void) | null;
-} = { current: null };
-jest.mock("@amazon-devices/react-native-kepler", () => ({
-  useTVEventHandler: (handler: typeof mockKey.current) => {
-    mockKey.current = handler;
-  },
-}));
+type KeyEvent = { eventKeyAction?: number; eventType: string };
+const mockKeys = new Set<{ current: (e: KeyEvent) => void }>();
+jest.mock("@amazon-devices/react-native-kepler", () => {
+  const react = jest.requireActual("react");
+  return {
+    useTVEventHandler: (handler: (e: KeyEvent) => void) => {
+      const ref = react.useRef(handler);
+      ref.current = handler;
+      react.useEffect(() => {
+        mockKeys.add(ref);
+        return () => mockKeys.delete(ref);
+      }, []);
+    },
+  };
+});
 
 let launch!: (state: LaunchState) => void;
-const back: { current: (() => boolean) | null } = { current: null };
+// What the screen under the opening hears: its keys and its Backs.
+const heard: string[] = [];
+const backs: string[] = [];
+const listeners: (() => boolean | null | undefined)[] = [];
+// The platform asks the last added first.
+const pressBack = () => listeners[listeners.length - 1]();
+const Screen = () => {
+  useTVEventHandler(
+    unlessOpening((e: KeyEvent) => {
+      heard.push(`${e.eventType}:${e.eventKeyAction}`);
+    }),
+  );
+  React.useEffect(() => {
+    const sub = addBackListener(() => {
+      backs.push("back");
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
+  return <Text>the app</Text>;
+};
 
 beforeEach(() => {
   jest.useFakeTimers();
-  mockKey.current = null;
-  back.current = null;
+  heard.length = 0;
+  mockKeys.clear();
+  backs.length = 0;
+  listeners.length = 0;
+  jest.spyOn(BackHandler, "addEventListener").mockImplementation((_, h) => {
+    listeners.push(h);
+    return { remove: () => listeners.splice(listeners.indexOf(h), 1) } as never;
+  });
   jest
     .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
     .mockResolvedValue(false);
-  jest
-    .spyOn(BackHandler, "addEventListener")
-    .mockImplementation((_, handler) => {
-      back.current = handler as () => boolean;
-      return {
-        remove: () => {
-          back.current = null;
-        },
-      };
-    });
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -49,7 +74,7 @@ const mount = async (): Promise<ReactTestRenderer> => {
       <OpeningHost>
         {(onLaunch) => {
           launch = onLaunch;
-          return <Text>the app</Text>;
+          return <Screen />;
         }}
       </OpeningHost>,
     );
@@ -73,7 +98,9 @@ const wait = (ms: number) =>
     jest.advanceTimersByTime(ms);
   });
 const press = (eventType = "select", eventKeyAction = 0) =>
-  act(async () => mockKey.current?.({ eventType, eventKeyAction }));
+  act(async () => {
+    for (const k of mockKeys) k.current({ eventType, eventKeyAction });
+  });
 
 describe("OpeningHost", () => {
   it("draws the opening over the app, which a screen reader does not read, and says the name once", async () => {
@@ -140,19 +167,52 @@ describe("OpeningHost", () => {
     expect(covered(tree)).toBe(true);
   });
 
-  it("Back does nothing before there is a screen to go to, and skips after", async () => {
+  it("Back does nothing before there is a screen to go to, and skips after, and never reaches the screen under it", async () => {
     const tree = await mount();
-    expect(back.current!()).toBe(true);
+    expect(pressBack()).toBe(true);
     await wait(100);
     expect(opening(tree)).toHaveLength(1);
     act(() => launch("ready"));
     await wait(100);
     expect(covered(tree)).toBe(true);
     await act(async () => {
-      expect(back.current!()).toBe(true);
+      expect(pressBack()).toBe(true);
     });
     await wait(1);
     expect(covered(tree)).toBe(false);
+    expect(backs).toEqual([]);
+  });
+
+  it("gives Back back to the screen once the opening has handed over", async () => {
+    await mount();
+    act(() => launch("needsScreen"));
+    await wait(1);
+    await press("back", 1);
+    await wait(1);
+    pressBack();
+    expect(backs).toEqual(["back"]);
+  });
+
+  it("a key that skips the opening does not reach the screen under it: not its press, its repeats or its release; the next key does", async () => {
+    const tree = await mount();
+    act(() => launch("ready"));
+    await press("select");
+    await wait(1);
+    expect(covered(tree)).toBe(false);
+    await press("select");
+    await press("select", 1);
+    await wait(1);
+    expect(heard).toEqual([]);
+    await press("up");
+    expect(heard).toEqual(["up:0"]);
+  });
+
+  it("keys before the app is ready are the opening's too", async () => {
+    await mount();
+    await press("down");
+    await press("down", 1);
+    await wait(1);
+    expect(heard).toEqual([]);
   });
 
   it("a screen with something to say lets the opening go at once", async () => {
@@ -162,13 +222,6 @@ describe("OpeningHost", () => {
     expect(covered(tree)).toBe(false);
     await wait(400);
     expect(opening(tree)).toHaveLength(0);
-  });
-
-  it("gives Back back to the app once it has handed over", async () => {
-    await mount();
-    act(() => launch("needsScreen"));
-    await wait(1);
-    expect(back.current).toBeNull();
   });
 
   it("with reduced motion, one second on the still frame, then straight away, with no dissolve", async () => {
