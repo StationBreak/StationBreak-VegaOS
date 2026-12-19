@@ -346,7 +346,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
               },
             ]}
           >
-            {row.name}
+            {row.labels === "" ? row.name : `${row.name}  ${row.labels}`}
           </Text>
           {status !== "" && (
             <Text

@@ -217,6 +217,7 @@ function rowFor(input: {
     name: "Example",
     group: input.group ?? "on",
     kid: false,
+    labels: "",
     optIn: false,
     reason: input.reason ?? null,
     shelfReason: input.shelfReason ?? null,
@@ -1198,5 +1199,20 @@ describe("a row's mark key", () => {
     const row = rowsOf(lineup, context(lineup))[0];
     expect(row.group).toBe("off");
     expect(row.markKey).toBe(recipe.key);
+  });
+});
+
+describe("a row's labels (Fire labelsOf)", () => {
+  it("says Tots for a kids channel and Everything else for leftovers, in brackets", () => {
+    const recipe = kidRecipe();
+    const lineup = lineupOf([
+      starterChannel(recipe),
+      leftoversChannel("leftovers:example", 100),
+    ]);
+    const rows = rowsOf(lineup, context(lineup));
+    const kid = rowById(rows, starterId(recipe));
+    expect(kid.kid).toBe(true);
+    expect(kid.labels).toBe("(Tots)");
+    expect(rowById(rows, "leftovers:example").labels).toBe("(Everything else)");
   });
 });

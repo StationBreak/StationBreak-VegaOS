@@ -60,6 +60,8 @@ export interface ChannelRow {
   readonly name: string;
   readonly group: ChannelGroup;
   readonly kid: boolean;
+  /** Fire's `labelsOf`: "(Tots, Custom)" after the name, "" when there is nothing to say. */
+  readonly labels: string;
   readonly optIn: boolean;
   /** The hidden reason code of an "on" row with nothing to air; null otherwise. */
   readonly reason: string | null;
@@ -176,6 +178,23 @@ function optInOf(channel: LineupChannel): boolean {
   return StarterCatalog.recipe(source.recipeKey)?.optIn ?? false;
 }
 
+/** Fire `labelsOf` (channels_label_*): Tots for a kids channel, then the kind when it is not a starter. "Custom" is left out: the app holds no custom channel until the builder (#487). */
+function labelsOf(channel: LineupChannel): string {
+  const parts: string[] = [];
+  if (isKidChannel(channel)) parts.push("Tots");
+  switch (channel.source.kind) {
+    case "leftovers":
+      parts.push("Everything else");
+      break;
+    case "unusable":
+      parts.push("Can't be read");
+      break;
+    default:
+      break;
+  }
+  return parts.length === 0 ? "" : `(${parts.join(", ")})`;
+}
+
 /**
  * One row, straight from its lineup channel. The name is cleaned before it can reach any copy on the screen (the row,
  * the consent question, the swap question), and a name with nothing left of it falls back to the channel's ID text.
@@ -194,6 +213,7 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     name: cleaned === "" ? id : cleaned,
     group,
     kid: isKidChannel(channel),
+    labels: labelsOf(channel),
     optIn: optInOf(channel),
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
     shelfReason: group === "off" ? null : channel.shelfReason,
