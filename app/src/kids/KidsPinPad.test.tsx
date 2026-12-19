@@ -3,7 +3,13 @@
 import React from "react";
 import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
+import {
+  FIT_CASES,
+  flatStyle,
+  hintLine,
+  marginsAt,
+  withFit,
+} from "../layout/testing";
 import { KidsPinPad, type KidsPinPadProps } from "./KidsPinPad";
 import type { PadAnswer, PinSubmit } from "./pinPad";
 
@@ -77,11 +83,11 @@ const answer = (answers: ((a: PadAnswer) => void)[], a: PadAnswer) =>
 
 describe("the PIN pad", () => {
   it("says the title and what it asks for, in Fire's words, with the hint row", () => {
-    const t = text(mount().tree);
+    const { tree } = mount();
+    const t = text(tree);
     expect(t).toContain("Turn off Family Mode");
     expect(t).toContain("Enter your PIN");
-    expect(t).toContain("OK Type");
-    expect(t).toContain("Back Cancel");
+    expect(hintLine(tree)).toBe("OK Type   Back Cancel");
     const set = text(mount({ purpose: "set" }).tree);
     expect(set).toContain("Set a PIN");
     expect(set).toContain("Choose a 4-digit PIN");

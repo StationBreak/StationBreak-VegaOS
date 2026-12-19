@@ -52,6 +52,8 @@ export interface GuideColors {
   readonly markTint: string | null;
   /** A number or a debug line that should stand out (Fire's rating-badge colour: pale gold on Dark, dark amber on Light). */
   readonly highlight: string;
+  /** A hint's key cap outline (Fire `PanelColors.keyCapStroke`: Grey in Dark, PaperLine in Light). */
+  readonly keyCapStroke: string;
   /** DRAFT: Fire's error colour is not in the palette file; Dark keeps the colour the screens had, Light is a darker red for the paper. */
   readonly error: string;
   /** The number bands' accents, for a stripe on a row (Fire `BandColors`: Tots green, Kids blue, Teens violet, Adults the muted grey, which has no row stripe). Shapes, never text. */
@@ -74,6 +76,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     nowRailAlpha: 0.35,
     markTint: null,
     highlight: "#FFD166",
+    keyCapStroke: "#CFCBC2",
     error: "#FF8080",
     band: {
       tots: "#6FCF97",
@@ -96,6 +99,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     nowRailAlpha: 0.6,
     markTint: "#1C1B19",
     highlight: "#7A4B00",
+    keyCapStroke: "#D2CFC6",
     error: "#B3261E",
     band: {
       tots: "#2E8B57",

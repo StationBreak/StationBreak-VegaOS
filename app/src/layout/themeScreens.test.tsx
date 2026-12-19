@@ -208,14 +208,22 @@ describe("each screen takes each colour from its role in the palette", () => {
       expect(flatStyle(panel.props.style).backgroundColor).toBe(c.sheet);
       expect(textStyle(tree, "Sign out?").color).toBe(c.textPrimary);
       expect(textStyle(tree, /^You'll need/).color).toBe(c.textSecondary);
-      expect(textStyle(tree, "OK Choose").color).toBe(c.textSecondary);
+      // The hint row: the key cap and its outline in the palette, then what it does in the quieter text.
+      expect(textStyle(tree, "OK")).toMatchObject({
+        color: c.textPrimary,
+        borderColor: c.keyCapStroke,
+      });
+      expect(textStyle(tree, "Choose").color).toBe(c.textSecondary);
       // The focus starts on "Stay signed in": a ring in the accent over the page colour; the other answer has none.
-      expect(textStyle(tree, "Stay signed in")).toMatchObject({
+      const answers = tree.root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.role === "button",
+      );
+      expect(flatStyle(answers[0].props.style)).toMatchObject({
         color: c.textPrimary,
         borderColor: c.focusFill,
         backgroundColor: c.page,
       });
-      expect(textStyle(tree, "Sign out").borderColor).toBe("transparent");
+      expect(flatStyle(answers[1].props.style).borderColor).toBe("transparent");
       act(() => tree.unmount());
     }
   });
@@ -244,7 +252,7 @@ describe("each screen takes each colour from its role in the palette", () => {
       expect(textStyle(tree, theme === "dark" ? "Dark" : "Light").color).toBe(
         c.textSecondary,
       );
-      expect(textStyle(tree, "OK Next").color).toBe(c.textSecondary);
+      expect(textStyle(tree, "Next").color).toBe(c.textSecondary);
       // The first row is focused: the ring and the page colour.
       const rows = tree.root.findAll(
         (n) =>

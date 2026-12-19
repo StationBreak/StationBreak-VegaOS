@@ -7,6 +7,8 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { KeyHintRow } from "../layout/KeyHintRow";
+import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { FAMILY_CAP_CHANNELS } from "@stationbreak/core/src/kids/familyMode";
@@ -221,10 +223,12 @@ export function KidsPinPad({
         ))}
       </View>
       <View style={styles.hints}>
-        <Text style={styles.hint}>
-          {entry.stage === "turnOn" ? "OK Try again" : "OK Type"}
-        </Text>
-        <Text style={styles.hint}>Back Cancel</Text>
+        <KeyHintRow
+          pairs={[
+            okHint(entry.stage === "turnOn" ? "Try again" : "Type"),
+            backHint("Cancel"),
+          ]}
+        />
       </View>
     </View>
   );
@@ -299,6 +303,5 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     hints: { marginTop: "auto" },
-    hint: { color: colors.textSecondary, fontSize: s(24), marginTop: s(6) },
   });
 }

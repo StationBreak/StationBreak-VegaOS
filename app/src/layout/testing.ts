@@ -1,4 +1,5 @@
 import React from "react";
+import type { ReactTestRenderer } from "react-test-renderer";
 import { ChannelChangeSetting } from "./channelChange";
 import { GuideThemeSetting } from "./guideTheme";
 import { ScreenFitSetting } from "./screenFit";
@@ -65,3 +66,11 @@ export const withChannelChange = (
   node: React.ReactNode,
   stored: string | null,
 ) => withPreferences(node, { change: reading(stored) });
+
+/** The hint row as a screen reader says it (its one `aria-label`), or null when none is drawn. */
+export function hintLine(tree: ReactTestRenderer): string | null {
+  const row = tree.root.findAll(
+    (n) => typeof n.type === "string" && n.props.testID === "key-hint-row",
+  )[0];
+  return row === undefined ? null : (row.props["aria-label"] as string);
+}

@@ -5,6 +5,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { traceFields } from "../debugTrace";
@@ -399,13 +400,7 @@ export function SettingsSheet({
             choice={choiceValues[row]}
             styles={styles}
           />
-          <View>
-            {hintsOf(row, family).map((line) => (
-              <Text key={line} style={styles.hint}>
-                {line}
-              </Text>
-            ))}
-          </View>
+          <KeyHintRow pairs={hintsOf(row, family)} />
         </View>
       </View>
     </View>
@@ -577,6 +572,5 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       fontSize: s(32),
       lineHeight: s(40),
     },
-    hint: { color: colors.textSecondary, fontSize: s(24), marginTop: s(6) },
   });
 }

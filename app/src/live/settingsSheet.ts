@@ -7,6 +7,12 @@
 // Family Mode (Fire: Kids Mode, renamed) switches the rows that could sidestep it off (`KIDS_LOCKED_ROWS`): see `isInert`.
 
 import {
+  backHint,
+  changeHint,
+  okHint,
+  type KeyHintPair,
+} from "../layout/keyHints";
+import {
   FAMILY_CAPS,
   FAMILY_CAP_CHANNELS,
   FAMILY_CAP_WORDS,
@@ -343,14 +349,14 @@ export function spokenHelp(
 }
 
 /**
- * The hint row's lines for the focused row (Fire `settingsHintOf`): `◂ ▸ Change` on a choice (and on Family Mode once read), what OK does in
+ * The hint row's pairs for the focused row (Fire `settingsHintOf`): `◂ ▸ Change` on a choice (and on Family Mode once read), what OK does in
  * the row's own verb, Back last. A row Family Mode has switched off has no OK: only Back.
  */
 export function hintsOf(
   row: SettingsRow,
   family: FamilyView | undefined,
-): readonly string[] {
-  const back = "Back Close";
+): readonly KeyHintPair[] {
+  const back = backHint("Close");
   if (isInert(row, family)) return [back];
   const kind = SETTINGS_KINDS[row];
   const ok =
@@ -370,9 +376,7 @@ export function hintsOf(
   const change =
     kind === "choice" ||
     (row === "familyMode" && family !== undefined && family.known);
-  return change
-    ? ["\u25C2 \u25B8 Change", `OK ${ok}`, back]
-    : [`OK ${ok}`, back];
+  return change ? [changeHint("Change"), okHint(ok), back] : [okHint(ok), back];
 }
 
 /**

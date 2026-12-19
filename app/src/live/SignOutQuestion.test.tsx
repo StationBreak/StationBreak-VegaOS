@@ -138,9 +138,12 @@ describe("SignOutQuestion", () => {
     clock.t = YES_ARM_MS + 1;
     press("select");
     expect(announce.mock.calls).toEqual([[said], [said]]);
-    expect(tree.root.findAll((n) => n.props.accessible === true)).toHaveLength(
-      0,
-    );
+    // Only the hint row is a group (one spoken line, as Fire's is); the panel is not, so the answers keep their roles.
+    expect(
+      tree.root.findAll(
+        (n) => n.props.accessible === true && n.props.testID !== "key-hint-row",
+      ),
+    ).toHaveLength(0);
     expect(
       tree.root
         .findAll((n) => typeof n.type === "string" && n.props.role === "button")

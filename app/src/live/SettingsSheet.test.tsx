@@ -12,6 +12,7 @@ import {
   marginsAt,
   withFit,
   withPreferences,
+  hintLine,
 } from "../layout/testing";
 
 jest.mock("../debugTrace", () => ({ traceFields: jest.fn() }));
@@ -84,9 +85,8 @@ describe("SettingsSheet", () => {
     expect(t).toContain("Update library");
     expect(t).toContain("Sign out");
     // The first row is a choice: Fire's hint row is "◂ ▸ Change", "OK Next", "Back Close".
-    expect(t).toContain("\u25C2 \u25B8 Change");
-    expect(t).toContain("OK Next");
-    expect(t).toContain("Back Close");
+    expect(hintLine(tree)).toBe("Left or right Change   OK Next   Back Close");
+    expect(t).toContain("\u25C2 \u25B8");
   });
 
   it("hint row follows the row under the D-pad: a link says Open, Update library Update, Sign out Sign out", () => {
@@ -94,12 +94,12 @@ describe("SettingsSheet", () => {
     press("down");
     press("down");
     press("down");
-    expect(text(tree)).toContain("OK Open");
-    expect(text(tree)).not.toContain("Change");
+    expect(hintLine(tree)).toContain("OK Open");
+    expect(hintLine(tree)).not.toContain("Change");
     press("down");
-    expect(text(tree)).toContain("OK Update");
+    expect(hintLine(tree)).toContain("OK Update");
     press("down");
-    expect(text(tree)).toContain("OK Sign out");
+    expect(hintLine(tree)).toContain("OK Sign out");
   });
 
   it("Left and Right step a choice back and on and stop at the ends (Fire), without asking the screen; they do nothing on a link", async () => {
@@ -476,7 +476,7 @@ describe("SettingsSheet: Family Mode", () => {
     expect(t).toContain("Off");
     expect(t).not.toContain("Change PIN");
     down(3);
-    expect(text(tree)).toContain("OK Set a PIN");
+    expect(hintLine(tree)).toContain("OK Set a PIN");
   });
 
   it("OK on Family Mode and a cap step with Left and Right ask the app, and nothing else changes", () => {
@@ -592,7 +592,7 @@ describe("SettingsSheet: Family Mode", () => {
     });
     expect(text(tree).split("Turn off Family Mode first")).toHaveLength(4);
     down(3);
-    expect(text(tree)).toContain("OK Turn off");
+    expect(hintLine(tree)).toContain("OK Turn off");
     press("right");
     press("left");
     expect(onFamily).not.toHaveBeenCalled();
@@ -688,7 +688,7 @@ describe("SettingsSheet: Family Mode", () => {
             (n.type as unknown) === "Text" && n.children.join("") === label,
         ).length;
     expect(inside("settings-rows", "Sign out")).toBe(1);
-    expect(inside("settings-rows", "Back Close")).toBe(0);
+    expect(inside("settings-rows", "Close")).toBe(0);
     expect(
       flatStyle(
         tree.root.find((n) => n.props.testID === "settings-rows").props.style,
