@@ -55,8 +55,6 @@ function mount(props: {
   readCollections?: () => Promise<CollectionsStart>;
   onSessionLost?: (error: MediaServerError) => void;
   onBack?: () => void;
-  initial?: ReadonlySet<string> | null;
-  showStep?: boolean;
 }) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -71,8 +69,6 @@ function mount(props: {
         onFinished={props.onFinished ?? (() => undefined)}
         onSessionLost={props.onSessionLost ?? (() => undefined)}
         onBack={props.onBack ?? (() => undefined)}
-        initial={props.initial}
-        showStep={props.showStep}
       />,
     );
   });
@@ -156,16 +152,10 @@ describe("the library picker screen", () => {
     expect(lines(other)).toBe(2);
   });
 
-  it("shows Step 3 of 3 above the headline in the first-run flow only", async () => {
-    const first = mount({
-      list: () => Promise.resolve(ok(LIBS)),
-      showStep: true,
-    });
+  it("shows Step 3 of 3 above the headline", async () => {
+    const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
     await settled();
-    expect(text(first)).toContain("Step 3 of 3");
-    const later = mount({ list: () => Promise.resolve(ok(LIBS)) });
-    await settled();
-    expect(text(later)).not.toContain("Step 3 of 3");
+    expect(text(tree)).toContain("Step 3 of 3");
   });
 
   it("Continue stores exactly the ticked ids, then goes on with them", async () => {
@@ -189,29 +179,6 @@ describe("the library picker screen", () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]).toEqual(new Set([A, B]));
     expect(finished[0]).toEqual(new Set([A, B]));
-  });
-
-  it("Continue on the stored choice left as it was writes nothing (a failing store cannot hold it back) and goes on; a changed one is written", async () => {
-    const save = jest.fn(() => Promise.resolve(false));
-    const finished: ReadonlySet<string>[] = [];
-    const tree = mount({
-      list: () => Promise.resolve(ok(LIBS)),
-      save,
-      onFinished: (ids) => finished.push(ids),
-      initial: new Set([B, C]),
-    });
-    await settled();
-    expect(rows(tree)[1].props["aria-checked"]).toBe(true);
-    await press(tree, "Continue");
-    expect(save).not.toHaveBeenCalled();
-    expect(finished).toEqual([new Set([B, C])]);
-    // Another tick: now it is written (and this store fails, so the checklist says so and stays).
-    await act(async () => {
-      (rows(tree)[0].props.onPress as () => void)();
-    });
-    await press(tree, "Continue");
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(finished).toHaveLength(1);
   });
 
   describe("the Use my collections switch (Fire LibrariesViewModelTest, #94)", () => {
@@ -324,23 +291,6 @@ describe("the library picker screen", () => {
       expect(finished).not.toHaveBeenCalled();
       expect(row(tree).props["aria-checked"]).toBe(false);
       await press(tree, "Continue");
-      expect(finished).toHaveBeenCalledWith(new Set([A, C]), false);
-    });
-
-    it("with the libraries left as stored, a changed switch is still handed on (nothing to write for the libraries)", async () => {
-      const save = jest.fn(() => Promise.resolve(false));
-      const finished = jest.fn();
-      const tree = mount({
-        list: () => Promise.resolve(ok(LIBS)),
-        save,
-        onFinished: finished,
-        initial: new Set([A, C]),
-        readCollections: () => Promise.resolve({ on: true, finalised: true }),
-      });
-      await settled();
-      await flip(tree);
-      await press(tree, "Continue");
-      expect(save).not.toHaveBeenCalled();
       expect(finished).toHaveBeenCalledWith(new Set([A, C]), false);
     });
 

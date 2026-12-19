@@ -3,6 +3,8 @@ export {
   LIBRARIES_TEXT,
   type LibrariesScreenProps,
 } from "./LibrariesScreen";
+export { LibrariesPanel, type LibrariesPanelProps } from "./LibrariesPanel";
+export { LibraryChoices, type ChangeResult } from "./libraryChoices";
 export {
   SignedInScreen,
   SIGNED_IN_TEXT,
@@ -11,7 +13,6 @@ export {
 export {
   LIBRARY_SELECTION_KEY,
   UNREADABLE,
-  sameIds,
   ALL_LIBRARIES,
   type LibrarySelection,
   LibrarySelectionSetting,

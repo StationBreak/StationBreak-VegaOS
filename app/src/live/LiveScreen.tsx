@@ -3133,7 +3133,7 @@ export function LiveScreen(props: LiveScreenProps) {
               family={family}
               onFamily={onFamily}
               keys={settingsKeys}
-              covered={askSignOut || padRequest !== null}
+              covered={askSignOut || padRequest !== null || channelsSlot != null}
             />
           )}
           {settingsOpen && pinPad !== undefined && padRequest !== null && (

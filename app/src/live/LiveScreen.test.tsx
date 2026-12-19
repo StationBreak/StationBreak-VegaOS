@@ -969,6 +969,35 @@ describe("LiveScreen", () => {
         expect((flat as Record<string, unknown>).right).toBeUndefined();
       });
 
+      it("a screen opened over the guide from the Settings sheet (Libraries) leaves the sheet open under it, taking no keys or Back, and gives them back when it closes", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source, { run: KRUN, startChannel: 41, kidsLock: null });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        act(() => {
+          mockGuideProps?.onMenu("settings");
+        });
+        const withSlot = (slot?: React.ReactNode) =>
+          act(() => {
+            mounted!.update(
+              <LiveScreen
+                run={KRUN}
+                playback={source}
+                onExit={jest.fn()}
+                kidsLock={null}
+                startChannel={41}
+                channelsSlot={slot}
+              />,
+            );
+          });
+        expect(mockSheetProps?.covered).toBe(false);
+        withSlot(<View testID="libraries-slot" />);
+        expect(mockSheetProps).not.toBeNull();
+        expect(mockSheetProps?.covered).toBe(true);
+        withSlot(undefined);
+        expect(mockSheetProps?.covered).toBe(false);
+      });
+
       it("with no lock the guide lists every channel, and the Channels and Sign out menu items work", async () => {
         const onChannels = jest.fn();
         const { source, pending } = fakePlayback();
