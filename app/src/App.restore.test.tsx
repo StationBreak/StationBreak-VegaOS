@@ -16,6 +16,8 @@ import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
 import { MAX_LOAD_MS } from "./data/serverSource";
+import { StationCard } from "./live/StationCard";
+import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 
 const LOAD_HUNG = "Loading is taking too long. Choose Retry to try again.";
 
@@ -2323,10 +2325,13 @@ describe("App launch", () => {
           },
         });
       });
-      expect(texts(tree)).toContain(
-        "None of the libraries you chose are on this server any more.",
-      );
-      await pressedLabel(tree, "Choose libraries");
+      const card = tree.root.findByType(StationCard);
+      expect(card.props.spec).toBe(NO_LIBRARIES_SPEC);
+      await act(async () => {
+        tree.root
+          .findByProps({ "aria-label": "Choose libraries" })
+          .props.onPress();
+      });
       expect(texts(tree)).toContain("libraries screen");
       act(() => tree.unmount());
     });
@@ -2440,9 +2445,7 @@ describe("App launch", () => {
       expect(texts(tree)).toContain(
         "This server has no libraries StationBreak can use. Add a movie or TV library in Synthetic, then choose Retry.",
       );
-      expect(texts(tree)).not.toContain(
-        "None of the libraries you chose are on this server any more.",
-      );
+      expect(tree.root.findAllByType(StationCard)).toHaveLength(0);
       act(() => tree.unmount());
     });
 

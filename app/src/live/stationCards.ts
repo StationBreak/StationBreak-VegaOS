@@ -3,7 +3,7 @@ import type { StanScene } from "../stan/stanMotion";
 
 // The live screen's station cards, as the Fire app's `StanSpecs.kt` (v1.0.0) words them: a headline in capitals (two lines are two entries), a
 // status, a grey detail, and what a screen reader is told. Copy is the Fire's `feature/live` strings, verbatim. No React or Vega imports.
-// Not carried: the Fire's NotInLibrary / OffTheAir notes and its Building and NoLibraries cards (no such live states here: the app shows its own screens).
+// Not carried: the Fire's NotInLibrary / OffTheAir notes and its Building card (no such live state here: the first build is the first-sync screen).
 
 export interface StationSpec {
   /** The Fire's scene (Standby tunes, OffAir sleeps, NoSignal shrugs, Trouble wobbles): his pose and how he moves. */
@@ -51,6 +51,18 @@ export const NO_CHANNELS_SPEC: StationSpec = {
     "No channels on the air yet. Press Back for the guide, then Menu, then Channels.",
   spokenUnderBanner:
     "No channels on the air yet. Press Back for the guide, then Menu, then Channels.",
+};
+
+/** None of this TV's libraries is on the server (Fire `noLibrariesSpec`, spec 26). */
+export const NO_LIBRARIES_SPEC: StationSpec = {
+  scene: "noSignal",
+  headline: ["NOTHING ON", "THE SHELF"],
+  status: "NO LIBRARIES",
+  detail: "BACK, THEN MENU › SETTINGS › LIBRARIES",
+  spoken:
+    "No libraries available. Press Back for the guide, then Menu, then Settings, then Libraries.",
+  spokenUnderBanner:
+    "No libraries available. Press Back for the guide, then Menu, then Settings, then Libraries.",
 };
 
 /** A show that is missing or will not play (Fire `difficultiesSpec`): in full when no banner is over it, the plain status when one is. */
