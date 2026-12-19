@@ -1,5 +1,5 @@
 import React from "react";
-import { BackHandler } from "react-native";
+import { AccessibilityInfo, BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { YES_ARM_MS } from "../input/quietGate";
 import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
@@ -119,6 +119,33 @@ describe("SignOutQuestion", () => {
         (n) => typeof n.type === "string" && n.props.role === "heading",
       ),
     ).toHaveLength(1);
+  });
+
+  it("announces the question, the note and the focused answer on open, and again when a failed sign-out asks again; the answers keep their roles", () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => undefined);
+    // The RN jest setup's own mock keeps the calls of the tests before this one.
+    announce.mockClear();
+    const clock = { t: 0 };
+    const onSignOut: jest.Mock<SignOutStart, []> = jest.fn(() => "threw");
+    const { tree } = mount(clock, jest.fn(), onSignOut);
+    const said =
+      "Sign out? You'll need to sign in again on this TV. Stay signed in";
+    expect(announce.mock.calls).toEqual([[said]]);
+    press("down");
+    expect(announce).toHaveBeenCalledTimes(1);
+    clock.t = YES_ARM_MS + 1;
+    press("select");
+    expect(announce.mock.calls).toEqual([[said], [said]]);
+    expect(tree.root.findAll((n) => n.props.accessible === true)).toHaveLength(
+      0,
+    );
+    expect(
+      tree.root
+        .findAll((n) => typeof n.type === "string" && n.props.role === "button")
+        .map((b) => b.props["aria-selected"]),
+    ).toEqual([true, false]);
   });
 
   it("keys that are not Up, Down or Select do nothing (releases never arrive: the screen passes presses only)", () => {

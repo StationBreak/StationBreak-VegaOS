@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   BackHandler,
   StyleSheet,
   useWindowDimensions,
@@ -26,7 +27,8 @@ import {
 // again on this TV.", "Stay signed in", "Sign out", "Signing out…", and the hint row "OK Choose", "Back Stay signed in". The
 // focus starts on "Stay signed in"; Up and Down move; Select chooses; Back stays. What a key does is `signOutAnswer.ts`.
 // Also the Fire's "Signed in to <server>" line (the server's name, never its address) and its "Something went wrong. Try again." step. Its
-// "server couldn't be told" step is the sign-in screen's notice here (the question has gone by then: see the PR).
+// "server couldn't be told" step is the sign-in screen's notice here (the question has gone by then: `App.tsx` `leave` drops the holder, and with
+// it the live screen, before the server answers). Its spoken opening is Fire's root description (`SignOutScreen`), announced.
 
 const KEYS: Readonly<Record<string, QuestionKey>> = {
   up: "up",
@@ -75,6 +77,8 @@ export function SignOutQuestion({
   const [busy, setBusy] = useState(false);
   // The last sign-out threw: the question asks again and says so until the next key (Fire `failed`).
   const [failed, setFailed] = useState(false);
+  // How many times the question has asked (1 on open, +1 each time a failed sign-out has it ask again): each asking is spoken once.
+  const [asked, setAsked] = useState(1);
   const { width } = useWindowDimensions();
   const insets = useSafeInsets();
   const colors = useGuideColors();
@@ -105,6 +109,7 @@ export function SignOutQuestion({
         state.current = openQuestion(clock.current());
         setFocus(state.current.focus);
         setFailed(true);
+        setAsked((n) => n + 1);
       } else stay.current();
     }
   };
@@ -130,6 +135,14 @@ export function SignOutQuestion({
     return () => sub.remove();
   }, []);
 
+  // Fire's root description, spoken on each asking (it opens, or asks again after a failure): the question, the note and the answer under the
+  // D-pad. Announced, not put on the panel: `accessible` there would group the answers and hide their own roles and selected state, which
+  // are what is read once the viewer moves (Fire's description is the focused answer alone then).
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(
+      "Sign out? You'll need to sign in again on this TV. Stay signed in",
+    );
+  }, [asked]);
   return (
     <View style={styles.panel}>
       <Text style={styles.title} role="heading">

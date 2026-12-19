@@ -16,6 +16,8 @@ How to keep it:
 
 Known non-fits: the remote's Guide key goes to Amazon's guide and never reaches the app (`docs/spikes/vega-guide-key.md`, #520).
 
+Sign out differs (#486): the panel is the settings sheet's, and the question, note and answer are announced on open as Fire's root reads them. Still open: "server couldn't be told" shows on the sign-in screen, not as a step in the question (the session is dropped and the live screen left before the server answers), and the hint row is text, as everywhere in this app, not Fire's round-key glyphs.
+
 | Screen | Fire files | Port files | Status | Checked at | Issue |
 | --- | --- | --- | --- | --- | --- |
 | Setup frame | `~f/onboarding/SetupScaffold.kt` `~f/onboarding/SetupColumn.kt` `~f/onboarding/StepHeadline.kt` `~f/onboarding/SafeArea.kt` `~f/onboarding/DialogInitialFocus.kt` | `app/src/setup/SetupFrame.tsx` | differs | 2bb2001c | #474 |
