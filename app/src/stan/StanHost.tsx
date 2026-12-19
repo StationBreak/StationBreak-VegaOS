@@ -1,31 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, Text, View } from "react-native";
 import { Path, Svg } from "@amazon-devices/react-native-svg";
 import { useGuideTheme } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { Stan } from "./Stan";
 import { STAN_VIEW_BOX } from "./stanArt";
-import { POSE_OF_MOOD, type StanCue, type StanMood } from "./stanCues";
-import { HOP, HOST_BOB, hopAt, keys, POP } from "./stanMotion";
-import { useLoop, useReducedMotion } from "./useLoop";
+import { SleepZs } from "./SleepZs";
+import { type StanCue, type StanMood } from "./stanCues";
+import {
+  FADE,
+  HOP,
+  HOST_BOB,
+  hopAt,
+  keys,
+  POP,
+  SLEEP,
+  sineKeys,
+  TALK,
+} from "./stanMotion";
 import { STAN_COLORS, STAN_VOICE } from "./stanStyle";
+import { useLoop, useReducedMotion } from "./useLoop";
 
-// Stan as a host (the Fire app's `StanHost`): his pose for the cue's mood, bobbing as the mood does (Pleased hops once first), and the cue's line
-// in a speech bubble above him that pops in, none for a null or blank line. Decoration, never the message: no accessibility, no focus, no touches;
-// the screen's own text says everything. Not ported: his blink, ears and talking mouth (one picture per pose), the cross-fade between moods
-// (a mood change cuts), Dozing.
+// Stan as a host (the Fire app's `StanHost`): his mood, made of parts that move as Fire's do (ears, arms, a blink, eyes that look about, a mouth that
+// talks while a new line is up), bobbing as the mood does (Pleased hops once first), cross-fading when the mood changes, and the cue's line in a
+// speech bubble above him that pops in: none for a null or blank line, nor while he dozes. Decoration, never the message: no accessibility, no focus,
+// no touches; the screen's own text says everything.
 
 export const STAN_WIDTH = 320;
 const BUBBLE_MAX_WIDTH = 320;
 const TAIL = { width: 20, height: 10 } as const;
 
-/** Whether the bubble has anything to say: not for a null or blank line. */
+/** Whether the bubble has anything to say: not for a null or blank line, and never while he dozes. */
 export const hasLine = (cue: StanCue): boolean =>
-  cue.line !== null && cue.line.trim() !== "";
+  cue.mood !== "dozing" && cue.line !== null && cue.line.trim() !== "";
 
 export const StanHost = ({ cue }: { readonly cue: StanCue }) => {
+  const reduced = useReducedMotion();
+  const says = hasLine(cue) ? (cue.line ?? "") : null;
+  // A new line has him talk for a moment, in whatever mood he is in (not with reduce motion).
+  const [talking, setTalking] = useState(false);
+  useEffect(() => {
+    setTalking(says !== null && !reduced);
+    if (says === null || reduced) return undefined;
+    const id = setTimeout(() => setTalking(false), TALK.ms);
+    return () => clearTimeout(id);
+  }, [says, reduced]);
   return (
     <View
       style={styles.host}
@@ -34,8 +55,8 @@ export const StanHost = ({ cue }: { readonly cue: StanCue }) => {
       importantForAccessibility="no-hide-descendants"
       accessible={false}
     >
-      {hasLine(cue) && <Bubble line={cue.line ?? ""} />}
-      <Figure mood={cue.mood} />
+      {says !== null && <Bubble line={says} />}
+      <Figure mood={cue.mood} talking={talking} still={reduced} />
     </View>
   );
 };
@@ -90,10 +111,68 @@ function Bubble({ line }: { readonly line: string }) {
   );
 }
 
-/** Stan in his mood's pose, lifted and lowered as Fire's host is (`bob`), in his own units scaled to `STAN_WIDTH`. */
-function Figure({ mood }: { readonly mood: StanMood }) {
-  const still = useReducedMotion();
-  const unit = STAN_WIDTH / STAN_VIEW_BOX.width;
+const HEIGHT = (STAN_WIDTH * STAN_VIEW_BOX.height) / STAN_VIEW_BOX.width;
+const UNIT = STAN_WIDTH / STAN_VIEW_BOX.width;
+
+/** Stan in `mood`, cross-fading from the one before it (Fire `Crossfade`, 200 ms; a cut with reduce motion). */
+function Figure({
+  mood,
+  talking,
+  still,
+}: {
+  readonly mood: StanMood;
+  readonly talking: boolean;
+  readonly still: boolean;
+}) {
+  const [shown, setShown] = useState(mood);
+  const [leaving, setLeaving] = useState<StanMood | null>(null);
+  const fade = useRef(new Animated.Value(1)).current;
+  if (shown !== mood) {
+    setLeaving(still ? null : shown);
+    setShown(mood);
+  }
+  useEffect(() => {
+    if (leaving === null) return undefined;
+    fade.setValue(0);
+    const run = Animated.timing(fade, {
+      toValue: 1,
+      duration: FADE.ms,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    });
+    run.start(({ finished }) => finished && setLeaving(null));
+    return () => run.stop();
+  }, [fade, leaving]);
+  const out = fade.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+  return (
+    <View style={{ width: STAN_WIDTH, height: HEIGHT }}>
+      {leaving !== null && (
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: out }]}>
+          <MoodFigure mood={leaving} talking={false} still={still} />
+        </Animated.View>
+      )}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { opacity: leaving === null ? 1 : fade },
+        ]}
+      >
+        <MoodFigure mood={shown} talking={talking} still={still} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/** Stan in his mood, lifted and lowered as Fire's host is (`bob`), in his own units scaled to `STAN_WIDTH`; a dozing one breathes and has his Zs. */
+function MoodFigure({
+  mood,
+  talking,
+  still,
+}: {
+  readonly mood: StanMood;
+  readonly talking: boolean;
+  readonly still: boolean;
+}) {
   const bob = HOST_BOB[mood];
   const loop = useLoop(bob.periodMs, still);
   const hop = useRef(new Animated.Value(1)).current;
@@ -115,19 +194,35 @@ function Figure({ mood }: { readonly mood: StanMood }) {
     const k = keys(f);
     return {
       inputRange: k.inputRange,
-      outputRange: k.outputRange.map((n) => n * unit),
+      outputRange: k.outputRange.map((n) => n * UNIT),
     };
   };
+  const dozing = mood === "dozing";
+  const origin = [-STAN_VIEW_BOX.x * UNIT, -STAN_VIEW_BOX.y * UNIT] as const;
   return (
     <Animated.View
       style={{
+        width: STAN_WIDTH,
+        height: HEIGHT,
         transform: [
           { translateY: hop.interpolate(lift(hopAt)) },
           { translateY: loop.interpolate(lift(bob.y)) },
+          ...(dozing
+            ? [
+                {
+                  scaleY: loop.interpolate(
+                    sineKeys(1 - SLEEP.squash, 1 + SLEEP.squash),
+                  ),
+                },
+              ]
+            : []),
         ],
+        // Stretched from his middle, as Fire's `sy` is.
+        transformOrigin: [origin[0], origin[1], 0],
       }}
     >
-      <Stan pose={POSE_OF_MOOD[mood]} width={STAN_WIDTH} />
+      <Stan pose={mood} width={STAN_WIDTH} still={still} talking={talking} />
+      {dozing && <SleepZs u={UNIT} origin={origin} still={still} />}
     </Animated.View>
   );
 }

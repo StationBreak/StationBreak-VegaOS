@@ -6,7 +6,6 @@ import {
   firstSyncCue,
   launchCue,
   librariesCue,
-  POSE_OF_MOOD,
   serverCue,
   signedInCue,
   signInCue,
@@ -126,15 +125,5 @@ describe("Stan's cues", () => {
     for (const [phase, want] of Object.entries(expected)) {
       expect(firstSyncCue(phase as FirstSyncPhase)).toEqual(want);
     }
-  });
-
-  it("draws each mood in Fire's pose", () => {
-    expect(POSE_OF_MOOD).toEqual({
-      idle: "awake",
-      busy: "tuning",
-      pleased: "content",
-      shrug: "lost",
-      cheer: "content",
-    });
   });
 });

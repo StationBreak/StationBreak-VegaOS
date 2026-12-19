@@ -1,30 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { PickerPhase } from "../libraries/libraryPicker";
-import type { StanPose } from "./stanArt";
 
 // What Stan does and says at each step of setup: the Fire app's cue tables (feature/onboarding `StanCue.kt`, `welcome/WelcomeCue.kt`,
 // `server/ServerCue.kt`, `signin/SignInCue.kt`, `launch/LaunchCue.kt`, `libraries/LibrariesCue.kt`, `libraries/SignedInCue.kt`,
 // `firstsync/FirstSyncCue.kt`), with the words of its `stan_*` strings. A cue is a mood and a
 // line; null is no bubble (Stan says nothing rather than something untrue). The phase names are Fire's; the screens that do not exist
-// here yet (welcome, server, trust, first sync: #468 to #471) will pass theirs. Fire also has Dozing (asleep after a minute with no key),
-// which is not here yet.
+// here yet (welcome, server, trust, first sync: #468 to #471) will pass theirs. Fire also has Dozing (asleep after a minute with no key): the host draws it, but no screen
+// asks for it yet.
 
-export type StanMood = "idle" | "busy" | "pleased" | "shrug" | "cheer";
+export type StanMood =
+  "idle" | "busy" | "pleased" | "shrug" | "cheer" | "dozing";
 
 export interface StanCue {
   readonly mood: StanMood;
   readonly line: string | null;
 }
-
-/** Fire has no still for Cheer (both arms up, bouncing) or Pleased (a hop): both draw the content pose here. */
-export const POSE_OF_MOOD: Readonly<Record<StanMood, StanPose>> = {
-  idle: "awake",
-  busy: "tuning",
-  pleased: "content",
-  shrug: "lost",
-  cheer: "content",
-};
 
 /** A phase that a dialog covers: Stan is not drawn over it, but stands by. */
 export const standingBy: StanCue = { mood: "idle", line: null };

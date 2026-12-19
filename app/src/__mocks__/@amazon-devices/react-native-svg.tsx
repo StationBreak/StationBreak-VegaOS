@@ -21,3 +21,5 @@ export const Text = element("SvgText");
 export const Defs = element("Defs");
 export const RadialGradient = element("RadialGradient");
 export const Stop = element("Stop");
+export const G = element("G");
+export const ClipPath = element("ClipPath");

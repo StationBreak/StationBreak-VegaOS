@@ -1,0 +1,182 @@
+import {
+  actOf,
+  periodsOf,
+  reach,
+  type Channel,
+  type Drive,
+  type StanPose,
+} from "./stanActs";
+import { ARM_FOLLOWS_EAR, layersOf } from "./stanArt";
+
+// What each mood and scene does with his parts, held to Fire's formulas (`StanMoods.kt`, `StanScenes.kt`, `StanPoses.kt`, v1.0.0) at the times Fire
+// would draw them.
+
+const POSES: readonly StanPose[] = [
+  "idle",
+  "busy",
+  "pleased",
+  "shrug",
+  "cheer",
+  "dozing",
+  "standby",
+  "offAir",
+  "noSignal",
+  "trouble",
+];
+
+/** A channel read `seconds` into its loop, as `Animated`'s linear interpolation reads it. */
+function read(c: Channel, seconds: number): number {
+  const v = ((seconds * 1000) % c.periodMs) / c.periodMs;
+  const { inputRange: x, outputRange: y } = c.keys;
+  const i = x.findIndex((k) => k >= v);
+  if (i <= 0) return y[0];
+  return y[i - 1] + ((y[i] - y[i - 1]) * (v - x[i - 1])) / (x[i] - x[i - 1]);
+}
+const at = (d: Drive, seconds: number): number =>
+  (d.gate ? read(d.gate, seconds) : 1) *
+  d.terms.reduce((sum, t) => sum + read(t, seconds), 0);
+const move = (pose: StanPose, id: string, talking = false) =>
+  actOf(pose, talking).moves[id];
+
+describe("Stan's acts", () => {
+  it.each(POSES)(
+    "%s moves only parts he has, and every loop it needs is listed once",
+    (pose) => {
+      const act = actOf(pose);
+      const ids = layersOf(act.look).map((l) => l.id);
+      for (const id of Object.keys(act.moves)) expect(ids).toContain(id);
+      const periods = periodsOf(act);
+      expect(new Set(periods).size).toBe(periods.length);
+    },
+  );
+
+  it("the host's ears sway by 2 sin(1.3 t) degrees, one each way", () => {
+    // Idle's period is 2 pi / 1.3 s; a quarter of it is the top of the sway.
+    const quarter = Math.PI / 2 / 1.3;
+    expect(at(move("idle", "earL").rot!, quarter)).toBeCloseTo(2, 1);
+    expect(at(move("idle", "earR").rot!, quarter)).toBeCloseTo(-2, 1);
+    expect(at(move("pleased", "earL").rot!, quarter)).toBeCloseTo(2, 1);
+  });
+
+  it("he blinks for 0.12 s every 3.7 s, pupils and all, and is open for the rest", () => {
+    const eyes = move("idle", "eyes").sy!;
+    const pupils = move("idle", "pupils").alpha!;
+    expect(at(eyes, 0.05)).toBeCloseTo(0.1);
+    expect(at(pupils, 0.05)).toBe(0);
+    for (const s of [0.2, 1.5, 3.6]) {
+      expect(at(eyes, s)).toBe(1);
+      expect(at(pupils, s)).toBe(1);
+    }
+    // The same blink every loop.
+    expect(at(eyes, 3.7 + 0.05)).toBeCloseTo(0.1);
+  });
+
+  it("Busy jiggles his ears 6 sin 9t + 3 sin 2.3t and the hand on the right ear's tip follows", () => {
+    const right = move("busy", "earR").rot!;
+    const arm = move("busy", "armR").rot!;
+    for (const s of [0.1, 0.3, 1.1]) {
+      const want = 6 * Math.sin(9 * s) + 3 * Math.sin(2.3 * s);
+      expect(at(right, s)).toBeCloseTo(want, 0);
+      expect(at(arm, s)).toBeCloseTo(want * ARM_FOLLOWS_EAR, 0);
+    }
+    expect(at(move("busy", "earL").rot!, 0.2)).toBeCloseTo(
+      3.5 * Math.sin(9 * 0.2 + 1.4),
+      0,
+    );
+    // The hand holds the tip, which is some 180 units from the shoulder: a degree of ear is about half a degree of arm.
+    expect(ARM_FOLLOWS_EAR).toBeCloseTo(0.43, 2);
+  });
+
+  it("standby: busy ears while the picture comes in, calm ears for the clean one, and a pleased look from 2.3 s to 3.5 s", () => {
+    const right = move("standby", "earR").rot!;
+    // p = 1 s: busy 1. p = 3 s: busy .25.
+    expect(right.gate && read(right.gate, 1)).toBe(1);
+    expect(right.gate && read(right.gate, 3)).toBe(0.25);
+    expect(right.gate && read(right.gate, 4)).toBe(1);
+    expect(at(right, 3)).toBeCloseTo(
+      0.25 * (6 * Math.sin(27) + 3 * Math.sin(6.9)),
+      0,
+    );
+    const m = (id: string, s: number) => at(move("standby", id).alpha!, s);
+    expect([m("mouth.tongue", 1), m("mouth.smile", 1), m("cheeks", 1)]).toEqual(
+      [1, 0, 0],
+    );
+    expect([m("mouth.tongue", 3), m("mouth.smile", 3), m("cheeks", 3)]).toEqual(
+      [0, 1, 1],
+    );
+    // His eyes: at the aerial (4, -8), or ahead (0, 1) while he looks.
+    const gaze = (s: number) => [
+      at(move("standby", "pupils").x!, s),
+      at(move("standby", "pupils").y!, s),
+    ];
+    expect(gaze(1)).toEqual([0, 0]);
+    expect(gaze(3)).toEqual([-4, 9]);
+    expect(actOf("standby").look.gaze).toEqual([4, -8]);
+  });
+
+  it("the shrug: ears droop and lift, arms bob 5 sin 2.2t, eyes look about 6 sin 1.1t", () => {
+    const s = 0.5;
+    const droop = 3 * Math.sin(1.6 * s);
+    expect(at(move("shrug", "earL").rot!, s)).toBeCloseTo(-0.55 * droop, 1);
+    expect(at(move("shrug", "earR").rot!, s)).toBeCloseTo(0.55 * droop, 1);
+    expect(at(move("shrug", "armL").y!, s)).toBeCloseTo(
+      5 * Math.sin(2.2 * s),
+      0,
+    );
+    expect(at(move("shrug", "pupils").x!, s)).toBeCloseTo(
+      6 * Math.sin(1.1 * s),
+      0,
+    );
+  });
+
+  it("only the no-signal scene has the '?', bobbing 4 sin 3t and 5% larger and smaller", () => {
+    for (const p of POSES) {
+      expect(actOf(p).look.question === true).toBe(
+        p === "noSignal" || p === "trouble",
+      );
+    }
+    const q = move("noSignal", "question");
+    expect(at(q.y!, Math.PI / 6)).toBeCloseTo(4, 0);
+    expect(at(q.scale!, Math.PI / 6)).toBeCloseTo(1.05, 2);
+  });
+
+  it("Cheer bounces both arms and ears on 6 sin 8t and 4 sin 8t", () => {
+    const s = Math.PI / 16;
+    expect(at(move("cheer", "armL").y!, s)).toBeCloseTo(6, 0);
+    expect(at(move("cheer", "armR").y!, s)).toBeCloseTo(6, 0);
+    expect(at(move("cheer", "earL").rot!, s)).toBeCloseTo(4, 0);
+    expect(at(move("cheer", "earR").rot!, s)).toBeCloseTo(-4, 0);
+  });
+
+  it("a sleeper breathes: cap 3 b degrees, right ear 1.5 b, the O of his mouth 6.5 + 1.5 b", () => {
+    const top = Math.PI / 2 / 1.5;
+    for (const pose of ["dozing", "offAir"] as const) {
+      expect(at(move(pose, "cap").rot!, top)).toBeCloseTo(3, 1);
+      expect(at(move(pose, "earR").rot!, top)).toBeCloseTo(1.5, 1);
+      expect(at(move(pose, "mouth.o").scale!, top)).toBeCloseTo(8 / 6.5, 2);
+    }
+    // Only the off-air sleeper has his teddy; the dozing one's arms rest.
+    expect(actOf("offAir").look).toMatchObject({ bear: true, arms: "bear" });
+    expect(actOf("dozing").look).toMatchObject({ arms: "rest" });
+  });
+
+  it("a line being said flips his mouth between a smile and an O every 0.1 s, but not when busy or asleep", () => {
+    for (const pose of ["idle", "pleased", "shrug", "cheer"] as const) {
+      const act = actOf(pose, true);
+      expect(act.look.mouths).toEqual(["smile", "talk"]);
+      const smile = act.moves["mouth.smile"].alpha!;
+      const o = act.moves["mouth.talk"].alpha!;
+      expect([at(smile, 0.05), at(o, 0.05)]).toEqual([1, 0]);
+      expect([at(smile, 0.15), at(o, 0.15)]).toEqual([0, 1]);
+      expect([at(smile, 0.25), at(o, 0.25)]).toEqual([1, 0]);
+    }
+    for (const pose of ["busy", "dozing", "standby", "offAir"] as const) {
+      expect(actOf(pose, true)).toEqual(actOf(pose, false));
+    }
+  });
+
+  it("gates and sums reach as far as their parts can", () => {
+    expect(reach(move("standby", "earR").rot!)).toBeCloseTo(9);
+    expect(reach(move("idle", "earL").rot!)).toBeCloseTo(2);
+  });
+});

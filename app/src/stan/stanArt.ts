@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// Stan's five still poses, in the Fire app's own art (`art/brand/stan-awake.svg`, `stan-tuning.svg`, `stan-content.svg`, `stan-lost.svg`, `stan-asleep.svg`),
-// as data for react-native-svg: its Svg has no SVG-file loader here, and only Path, Rect, Circle, Ellipse and Text are used (no Polygon,
-// which Vega's react-native-svg lacks). Coordinates are the art's own, in a 600 x 520 box starting at (-290, -320). Colours are tokens
-// (`StanToken`), resolved by `stanStyle.ts`, so Stan follows the viewer's appearance. The art's ground rectangle is not here: the screen is his ground.
+// Stan's body in parts, as the Fire app draws it (`StanShapes.kt`, `StanPoses.kt`, v1.0.0): a `Look` (which legs, ears, arms, eyes and mouths he has)
+// becomes `Layer`s, back to front, each one a list of shapes for react-native-svg. A layer is what moves as one thing (an ear, an arm, the eyes, the
+// pupils, a mouth, the cap), so `Stan.tsx` can give it its own native-driver view. Coordinates are Fire's own, in a 600 x 520 box starting at
+// (-290, -320); his cabinet is 240 x 180 centred on 0,0. Colours are tokens (`StanToken`), resolved by `stanStyle.ts`. Only Svg, Path, Circle, Ellipse,
+// Rect, Text, G and ClipPath are used: Amazon's list of what Vega's react-native-svg lacks is Polygon, Polyline, TextPath, Symbol, Pattern, Marker and
+// ForeignObject. Not in a layer: the ground (the screen is his ground).
 
 export type StanToken = "cream" | "ink" | "accent" | "grey";
 
@@ -21,6 +23,8 @@ export type StanPart =
       readonly cy: number;
       readonly r: number;
       readonly color: StanToken;
+      /** Outlined at this width instead of filled. */
+      readonly ring?: number;
     }
   | {
       readonly kind: "oval";
@@ -47,12 +51,27 @@ export type StanPart =
       readonly size: number;
       readonly color: StanToken;
       readonly anchor: "start" | "middle";
+    }
+  /** The parts turned `deg` degrees about (px, py): Fire's `StanPush`. */
+  | {
+      readonly kind: "turn";
+      readonly deg: number;
+      readonly px: number;
+      readonly py: number;
+      readonly parts: readonly StanPart[];
+    }
+  /** The parts clipped to the path `d`: Fire's `StanClip`. */
+  | {
+      readonly kind: "clip";
+      readonly id: string;
+      readonly d: string;
+      readonly parts: readonly StanPart[];
     };
 
 /** The art's view box: x, y, width, height. */
 export const STAN_VIEW_BOX = { x: -290, y: -320, width: 600, height: 520 };
 
-const stroke = (d: string, color: StanToken, width: number): StanPart => ({
+const stroke = (d: string, color: StanToken, width = 10): StanPart => ({
   kind: "stroke",
   d,
   color,
@@ -68,7 +87,8 @@ const disc = (
   cy: number,
   r: number,
   color: StanToken,
-): StanPart => ({ kind: "disc", cx, cy, r, color });
+  ring?: number,
+): StanPart => ({ kind: "disc", cx, cy, r, color, ring });
 const oval = (
   cx: number,
   cy: number,
@@ -84,155 +104,212 @@ const box = (
   rx: number,
   color: StanToken,
 ): StanPart => ({ kind: "box", x, y, w, h, rx, color });
-const glyph = (
-  text: string,
-  x: number,
-  y: number,
-  size: number,
-  color: StanToken,
-  anchor: "start" | "middle",
-): StanPart => ({ kind: "glyph", text, x, y, size, color, anchor });
+const turn = (
+  deg: number,
+  px: number,
+  py: number,
+  ...parts: StanPart[]
+): StanPart => ({ kind: "turn", deg, px, py, parts });
 
-const awake: readonly StanPart[] = [
-  stroke("M-55 86 L-55 150", "cream", 10),
-  stroke("M55 86 L55 150", "cream", 10),
-  box(-91, 146, 46, 20, 10, "accent"),
-  box(45, 146, 46, 20, 10, "accent"),
-  stroke("M-6 -96 L-62 -178", "cream", 9),
-  stroke("M6 -96 L58 -186", "cream", 9),
-  disc(-62, -178, 9, "accent"),
-  disc(58, -186, 9, "accent"),
-  shape("M-22 -88 A22 22 0 0 1 22 -88 Z", "cream"),
-  stroke("M-116 20 Q-150 55 -140 92", "cream", 10),
-  disc(-140, 94, 12, "cream"),
-  stroke("M116 20 Q150 55 140 92", "cream", 10),
-  disc(140, 94, 12, "cream"),
-  box(-120, -90, 240, 180, 36, "cream"),
-  box(-100, -70, 144, 136, 30, "ink"),
-  disc(82, -42, 13, "accent"),
-  disc(82, -4, 13, "ink"),
-  stroke("M68 34 L96 34", "ink", 5),
-  stroke("M68 46 L96 46", "ink", 5),
-  stroke("M68 58 L96 58", "ink", 5),
-  oval(-58, -14, 12, 16, "cream"),
-  disc(-58, -13, 6, "ink"),
-  oval(2, -14, 12, 16, "cream"),
-  disc(2, -13, 6, "ink"),
-  stroke("M-48 22 Q-28 40 -8 22", "cream", 7),
-  disc(-86, 12, 9, "accent"),
-  disc(30, 12, 9, "accent"),
+/** Fire's `r1`: to one decimal. */
+const r1 = (v: number) => Math.round(v * 10) / 10;
+
+/** What Stan is made of at rest (Fire's `StanState`, less what moves: that is `stanActs.ts`). */
+export interface Look {
+  readonly legs: "stand" | "sit";
+  readonly ears: "rabbit" | "droop";
+  readonly arms: "rest" | "bear" | "tune" | "shrug" | "cheer";
+  readonly eyes: "open" | "happy" | "sleep";
+  /** Where the pupils rest from the middle of the eyes: up and to the right, at the aerial. */
+  readonly gaze?: readonly [number, number];
+  /** Each is a layer of its own (`mouth.<kind>`), so a scene can swap them; "talk" is the O of a line being said, "o" the sleeper's. */
+  readonly mouths: readonly ("smile" | "tongue" | "flat" | "o" | "talk")[];
+  readonly brows?: boolean;
+  readonly cheeks?: boolean;
+  readonly cap?: boolean;
+  readonly bear?: boolean;
+  /** The orange "?" over his head (the no-signal scene). */
+  readonly question?: boolean;
+}
+
+export interface Layer {
+  /** What a move is addressed to: earL, earR, cap, armL, armR, body, eyes, pupils, brows, mouth.<kind>, cheeks, bear, question. */
+  readonly id: string;
+  readonly parts: readonly StanPart[];
+}
+
+/** Where each layer turns or scales from, in the art's units. */
+export const ORIGINS: Readonly<Record<string, readonly [number, number]>> = {
+  earL: [-6, -96],
+  earR: [6, -96],
+  cap: [-86, -78],
+  armL: [-116, 0],
+  armR: [116, -10],
+  eyes: [-28, -14],
+  "mouth.o": [-28, 28],
+  question: [0, -150],
+};
+
+// Ears: Fire's `earTipX/Y` (a base on the cabinet's top edge, so many degrees from upright, so long).
+const EARS = {
+  left: { bx: -6, deg: -34.3, len: 99.3 },
+  right: { bx: 6, deg: 30, len: 104 },
+} as const;
+const tip = (e: { bx: number; deg: number; len: number }) =>
+  [
+    r1(e.bx + e.len * Math.sin((e.deg * Math.PI) / 180)),
+    r1(-96 - e.len * Math.cos((e.deg * Math.PI) / 180)),
+  ] as const;
+const TIP_L = tip(EARS.left);
+const TIP_R = tip(EARS.right);
+
+/**
+ * How many degrees the tuning arm turns about its shoulder for each degree the right ear turns: the hand holds the ear's tip, so it goes where
+ * the tip goes (Fire redraws the arm to the tip; here the arm turns whole, which is close for the few degrees the ear jiggles).
+ */
+export const ARM_FOLLOWS_EAR = (() => {
+  const a = (EARS.right.deg * Math.PI) / 180;
+  const [sx, sy] = [TIP_R[0] + 20 - 116, TIP_R[1] + 10];
+  const [dx, dy] = [EARS.right.len * Math.cos(a), EARS.right.len * Math.sin(a)];
+  return (sx * dy - sy * dx) / (sx * sx + sy * sy);
+})();
+
+const arm = (d: string, x: number, y: number): StanPart[] => [
+  stroke(d, "cream"),
+  disc(x, y, 12, "cream"),
 ];
 
-const tuning: readonly StanPart[] = [
-  stroke("M-55 86 L-55 150", "cream", 10),
-  stroke("M55 86 L55 150", "cream", 10),
-  box(-91, 146, 46, 20, 10, "accent"),
-  box(45, 146, 46, 20, 10, "accent"),
-  stroke("M-6 -96 L-62 -178", "cream", 9),
-  stroke("M6 -96 L58 -186", "cream", 9),
-  disc(-62, -178, 9, "accent"),
-  disc(58, -186, 9, "accent"),
-  shape("M-22 -88 A22 22 0 0 1 22 -88 Z", "cream"),
-  stroke("M-116 10 Q-166 22 -130 52", "cream", 10),
-  disc(-128, 54, 12, "cream"),
-  stroke("M116 -10 Q190 -60 152 -140 Q132 -176 80 -186", "cream", 10),
-  disc(78, -186, 12, "cream"),
-  box(-120, -90, 240, 180, 36, "cream"),
-  box(-100, -70, 144, 136, 30, "ink"),
-  disc(82, -42, 13, "accent"),
-  disc(82, -4, 13, "ink"),
-  stroke("M68 34 L96 34", "ink", 5),
-  stroke("M68 46 L96 46", "ink", 5),
-  stroke("M68 58 L96 58", "ink", 5),
-  oval(-58, -14, 12, 16, "cream"),
-  disc(-54, -22, 6, "ink"),
-  oval(2, -14, 12, 16, "cream"),
-  disc(6, -22, 6, "ink"),
-  stroke("M-46 24 Q-28 36 -10 24", "cream", 7),
-  disc(-11, 31, 7, "accent"),
-  stroke("M34 -212 Q46 -224 60 -220", "accent", 6),
-  stroke("M28 -196 Q24 -210 32 -220", "accent", 6),
-];
+function ears(look: Look): Layer[] {
+  if (look.ears === "droop") {
+    return [
+      {
+        id: "earL",
+        parts: [
+          stroke("M-6 -96 Q-58 -152 -104 -120", "cream", 9),
+          disc(-104, -120, 9, "accent"),
+        ],
+      },
+      {
+        id: "earR",
+        parts: [
+          stroke("M6 -96 Q58 -152 104 -118", "cream", 9),
+          disc(104, -118, 9, "accent"),
+        ],
+      },
+    ];
+  }
+  return [
+    {
+      id: "earL",
+      parts: [
+        stroke(`M-6 -96 L${TIP_L[0]} ${TIP_L[1]}`, "cream", 9),
+        disc(TIP_L[0], TIP_L[1], 9, "accent"),
+      ],
+    },
+    {
+      id: "earR",
+      parts: [
+        stroke(`M6 -96 L${TIP_R[0]} ${TIP_R[1]}`, "cream", 9),
+        disc(TIP_R[0], TIP_R[1], 9, "accent"),
+      ],
+    },
+  ];
+}
 
-const content: readonly StanPart[] = [
-  stroke("M-55 86 L-55 150", "cream", 10),
-  stroke("M55 86 L55 150", "cream", 10),
-  box(-91, 146, 46, 20, 10, "accent"),
-  box(45, 146, 46, 20, 10, "accent"),
-  stroke("M-6 -96 L-62 -178", "cream", 9),
-  stroke("M6 -96 L58 -186", "cream", 9),
-  disc(-62, -178, 9, "accent"),
-  disc(58, -186, 9, "accent"),
-  shape("M-22 -88 A22 22 0 0 1 22 -88 Z", "cream"),
-  stroke("M-116 10 Q-160 30 -150 70", "cream", 10),
-  disc(-150, 72, 12, "cream"),
-  stroke("M116 0 Q165 -20 170 -70", "cream", 10),
-  disc(170, -74, 12, "cream"),
-  box(-120, -90, 240, 180, 36, "cream"),
-  box(-100, -70, 144, 136, 30, "ink"),
-  disc(82, -42, 13, "accent"),
-  disc(82, -4, 13, "ink"),
-  stroke("M68 34 L96 34", "ink", 5),
-  stroke("M68 46 L96 46", "ink", 5),
-  stroke("M68 58 L96 58", "ink", 5),
-  stroke("M-72 -8 Q-58 -28 -44 -8", "cream", 7),
-  stroke("M-12 -8 Q2 -28 16 -8", "cream", 7),
-  stroke("M-52 18 Q-28 44 -4 18", "cream", 7),
-  disc(-86, 12, 9, "accent"),
-  disc(30, 12, 9, "accent"),
-  stroke("M190 -104 Q200 -92 196 -78", "accent", 6),
-  stroke("M148 -108 Q140 -96 146 -82", "accent", 6),
-];
-
-const lost: readonly StanPart[] = [
-  stroke("M-55 86 L-55 150", "cream", 10),
-  stroke("M55 86 L55 150", "cream", 10),
-  box(-91, 146, 46, 20, 10, "accent"),
-  box(45, 146, 46, 20, 10, "accent"),
-  stroke("M-6 -96 Q-58 -152 -104 -120", "cream", 9),
-  stroke("M6 -96 Q58 -152 104 -118", "cream", 9),
-  disc(-104, -120, 9, "accent"),
-  disc(104, -118, 9, "accent"),
-  shape("M-22 -88 A22 22 0 0 1 22 -88 Z", "cream"),
-  stroke("M-116 0 Q-160 -4 -176 -46", "cream", 10),
-  disc(-177, -50, 12, "cream"),
-  stroke("M116 0 Q160 -4 176 -46", "cream", 10),
-  disc(177, -50, 12, "cream"),
-  box(-120, -90, 240, 180, 36, "cream"),
-  box(-100, -70, 144, 136, 30, "ink"),
-  disc(82, -42, 13, "accent"),
-  disc(82, -4, 13, "ink"),
-  stroke("M68 34 L96 34", "ink", 5),
-  stroke("M68 46 L96 46", "ink", 5),
-  stroke("M68 58 L96 58", "ink", 5),
-  oval(-58, -14, 12, 16, "cream"),
-  disc(-64, -14, 6, "ink"),
-  oval(2, -14, 12, 16, "cream"),
-  disc(-4, -14, 6, "ink"),
-  stroke("M-72 -42 L-46 -46", "cream", 6),
-  stroke("M-10 -52 L16 -42", "cream", 6),
-  stroke("M-46 32 L-12 26", "cream", 7),
-  glyph("?", 0, -150, 96, "accent", "middle"),
-];
-
-// Asleep (Fire `stan-asleep.svg`) without its Zs, which drift up on their own (SleepZs). Two approximations of the art, as Vega's react-native-svg
-// has no clip and the parts have no rotation: the nightcap has no stripes, and each slipper is the art's turned 34 x 46 box drawn as a round stroke.
 const CAP =
   "M-42 -100 C-44 -142 -100 -178 -150 -152 C-172 -140 -184 -108 -184 -76 C-172 -104 -160 -122 -142 -120 C-130 -118 -128 -88 -130 -56 Z";
-const asleep: readonly StanPart[] = [
-  stroke("M-30 86 L-33 116", "cream", 10),
-  stroke("M30 86 L33 116", "cream", 10),
-  stroke("M-35.8 121.1 L-34.2 132.9", "accent", 34),
-  stroke("M35.8 121.1 L34.2 132.9", "accent", 34),
-  stroke("M-6 -96 L-62 -178", "cream", 9),
-  stroke("M6 -96 L58 -186", "cream", 9),
-  disc(-62, -178, 9, "accent"),
-  disc(58, -186, 9, "accent"),
-  shape("M-22 -88 A22 22 0 0 1 22 -88 Z", "cream"),
-  shape(CAP, "accent"),
-  disc(-184, -62, 16, "cream"),
-  stroke("M-116 10 Q-150 40 -128 76", "cream", 10),
-  disc(-126, 78, 12, "cream"),
+
+const cap: Layer = {
+  id: "cap",
+  parts: [
+    shape(CAP, "accent"),
+    {
+      kind: "clip",
+      id: "stanCap",
+      d: CAP,
+      parts: [
+        stroke("M-150 -74 L-30 -132", "cream", 11),
+        stroke("M-160 -110 L-50 -162", "cream", 11),
+        stroke("M-200 -112 L-150 -160", "cream", 11),
+      ],
+    },
+    disc(-184, -62, 16, "cream"),
+  ],
+};
+
+function arms(look: Look): Layer[] {
+  switch (look.arms) {
+    case "rest":
+      return [
+        { id: "armL", parts: arm("M-116 10 Q-150 40 -128 76", -126, 78) },
+        { id: "armR", parts: arm("M116 10 Q150 40 128 76", 126, 78) },
+      ];
+    case "bear":
+      // The right arm holds the teddy, in front of the cabinet (see `bear`).
+      return [
+        { id: "armL", parts: arm("M-116 10 Q-150 40 -128 76", -126, 78) },
+      ];
+    case "tune": {
+      const [rx, ry] = TIP_R;
+      const [hx, hy] = [rx + 20, ry];
+      return [
+        { id: "armL", parts: arm("M-116 10 Q-166 22 -130 52", -128, 54) },
+        {
+          id: "armR",
+          parts: [
+            ...arm(
+              `M116 -10 Q190 -60 ${r1(hx + 74)} ${r1(hy + 46)} Q${r1(hx + 54)} ${r1(hy + 10)} ${hx} ${hy}`,
+              hx,
+              hy,
+            ),
+            // The two tuning marks by the tip.
+            stroke(
+              `M${rx - 24} ${ry - 26} Q${rx - 12} ${ry - 38} ${rx + 2} ${ry - 34}`,
+              "accent",
+              6,
+            ),
+            stroke(
+              `M${rx - 30} ${ry - 10} Q${rx - 34} ${ry - 24} ${rx - 26} ${ry - 34}`,
+              "accent",
+              6,
+            ),
+          ],
+        },
+      ];
+    }
+    case "shrug":
+      return [
+        { id: "armL", parts: arm("M-116 0 Q-160 -4 -176 -46", -177, -50) },
+        { id: "armR", parts: arm("M116 0 Q160 -4 176 -46", 177, -50) },
+      ];
+    case "cheer":
+      return [
+        { id: "armL", parts: arm("M-116 0 Q-156 -36 -150 -98", -150, -102) },
+        { id: "armR", parts: arm("M116 0 Q156 -36 150 -98", 150, -102) },
+      ];
+  }
+}
+
+function legs(look: Look): StanPart[] {
+  if (look.legs === "sit") {
+    return [
+      stroke("M-30 86 L-33 116", "cream"),
+      stroke("M30 86 L33 116", "cream"),
+      turn(-8, -35, 127, box(-52, 104, 34, 46, 15, "accent")),
+      turn(8, 35, 127, box(18, 104, 34, 46, 15, "accent")),
+    ];
+  }
+  return [
+    stroke("M-55 86 L-55 150", "cream"),
+    stroke("M55 86 L55 150", "cream"),
+    box(-91, 146, 46, 20, 10, "accent"),
+    box(45, 146, 46, 20, 10, "accent"),
+  ];
+}
+
+/** The head's knob, the cabinet, the screen, the knobs and the speaker lines. */
+const CABINET: readonly StanPart[] = [
+  disc(0, -88, 22, "cream"),
   box(-120, -90, 240, 180, 36, "cream"),
   box(-100, -70, 144, 136, 30, "ink"),
   disc(82, -42, 13, "accent"),
@@ -240,36 +317,118 @@ const asleep: readonly StanPart[] = [
   stroke("M68 34 L96 34", "ink", 5),
   stroke("M68 46 L96 46", "ink", 5),
   stroke("M68 58 L96 58", "ink", 5),
-  stroke("M-72 -16 Q-58 2 -44 -16", "cream", 7),
-  stroke("M-12 -16 Q2 2 16 -16", "cream", 7),
-  stroke("M-35 28 A7 7 0 1 1 -21 28 A7 7 0 1 1 -35 28", "cream", 6),
-  disc(-86, 12, 9, "accent"),
-  disc(30, 12, 9, "accent"),
-  // The teddy.
-  disc(127, 36, 9, "grey"),
-  disc(157, 36, 9, "grey"),
-  disc(142, 52, 21, "grey"),
-  disc(122, 92, 9, "grey"),
-  disc(162, 92, 9, "grey"),
-  disc(127, 120, 10, "grey"),
-  disc(157, 120, 10, "grey"),
-  oval(142, 98, 22, 26, "grey"),
-  oval(142, 59, 9, 7, "cream"),
-  disc(142, 56, 3, "ink"),
-  disc(134, 47, 2.6, "ink"),
-  disc(150, 47, 2.6, "ink"),
-  shape("M142 75 l-12 -7 v14 Z M142 75 l12 -7 v14 Z", "accent"),
-  stroke("M116 2 Q186 14 184 70 Q182 102 160 104", "cream", 10),
-  disc(158, 104, 12, "cream"),
 ];
 
-/** The pose each look draws (Fire's moods: Idle is awake, Busy is tuning the aerial, Pleased and Cheer are content, Shrug is lost; off the air he is asleep). */
-export type StanPose = "awake" | "tuning" | "content" | "lost" | "asleep";
+const EYE_XS = [-58, 2] as const;
 
-export const STAN_POSES: Readonly<Record<StanPose, readonly StanPart[]>> = {
-  awake,
-  tuning,
-  content,
-  lost,
-  asleep,
+function eyes(look: Look): Layer[] {
+  if (look.eyes === "open") {
+    return [
+      { id: "eyes", parts: EYE_XS.map((x) => oval(x, -14, 12, 16, "cream")) },
+      {
+        id: "pupils",
+        parts: EYE_XS.map((x) =>
+          disc(
+            x + (look.gaze?.[0] ?? 0),
+            -14 + (look.gaze?.[1] ?? 0),
+            6,
+            "ink",
+          ),
+        ),
+      },
+    ];
+  }
+  // Happy arches up, asleep arches down.
+  const [dip, y] = look.eyes === "happy" ? [-28, -8] : [2, -16];
+  return [
+    {
+      id: "eyes",
+      parts: EYE_XS.map((x) =>
+        stroke(`M${x - 14} ${y} Q${x} ${dip} ${x + 14} ${y}`, "cream", 7),
+      ),
+    },
+  ];
+}
+
+const MOUTHS: Readonly<Record<Look["mouths"][number], readonly StanPart[]>> = {
+  smile: [stroke("M-52 18 Q-28 44 -4 18", "cream", 7)],
+  tongue: [
+    stroke("M-46 24 Q-28 36 -10 24", "cream", 7),
+    disc(-11, 31, 7, "accent"),
+  ],
+  flat: [stroke("M-46 32 L-12 26", "cream", 7)],
+  // The sleeper's O is drawn at his mean size (6.5) and breathes by scale; a line being said is 9.
+  o: [disc(-28, 28, 6.5, "cream", 6)],
+  talk: [disc(-28, 28, 9, "cream", 6)],
 };
+
+/** The teddy under his arm, in front of the cabinet, and the arm that holds it. */
+function bear(): Layer {
+  const [bx, by] = [142, 92];
+  const limbs = [
+    [-15, -56, 9],
+    [15, -56, 9],
+    [0, -40, 21],
+    [-20, 0, 9],
+    [20, 0, 9],
+    [-15, 28, 10],
+    [15, 28, 10],
+  ].map(([dx, dy, r]) => disc(bx + dx, by + dy, r, "grey"));
+  return {
+    id: "bear",
+    parts: [
+      ...limbs,
+      oval(bx, by + 6, 22, 26, "grey"),
+      oval(bx, by - 33, 9, 7, "cream"),
+      disc(bx, by - 36, 3, "ink"),
+      disc(bx - 8, by - 45, 2.6, "ink"),
+      disc(bx + 8, by - 45, 2.6, "ink"),
+      shape(
+        `M${bx} ${by - 17} L${bx - 12} ${by - 24} L${bx - 12} ${by - 10} Z M${bx} ${by - 17} L${bx + 12} ${by - 24} L${bx + 12} ${by - 10} Z`,
+        "accent",
+      ),
+      ...arm("M116 2 Q186 14 184 70 Q182 102 160 104", 158, 104),
+    ],
+  };
+}
+
+/** Stan's layers for `look`, back to front: ears, cap, arms, the cabinet (with the legs), eyes, pupils, brows, mouths, cheeks, the teddy, the "?". */
+export function layersOf(look: Look): Layer[] {
+  const question: Layer = {
+    id: "question",
+    parts: [
+      {
+        kind: "glyph",
+        text: "?",
+        x: 0,
+        y: -150,
+        size: 96,
+        color: "accent",
+        anchor: "middle",
+      },
+    ],
+  };
+  const brows: Layer = {
+    id: "brows",
+    parts: [
+      stroke("M-72 -42 L-46 -46", "cream", 6),
+      stroke("M-10 -52 L16 -42", "cream", 6),
+    ],
+  };
+  const cheeks: Layer = {
+    id: "cheeks",
+    parts: [disc(-86, 12, 9, "accent"), disc(30, 12, 9, "accent")],
+  };
+  return [
+    ...ears(look),
+    ...(look.cap ? [cap] : []),
+    ...arms(look),
+    { id: "body", parts: [...legs(look), ...CABINET] },
+    ...eyes(look),
+    ...(look.brows ? [brows] : []),
+    ...look.mouths.map((m) => ({ id: `mouth.${m}`, parts: MOUTHS[m] })),
+    ...(look.cheeks ? [cheeks] : []),
+    ...(look.bear ? [bear()] : []),
+    ...(look.question ? [question] : []),
+  ];
+}

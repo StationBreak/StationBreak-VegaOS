@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import type { StanPose } from "./stanArt";
 import type { StanMood } from "./stanCues";
 
 // How Stan moves, as data: the Fire app's scenes (`StanScenes.kt`, `StanMoods.kt`, v1.0.0) are functions of a clock; here each movement is a
@@ -9,14 +8,6 @@ import type { StanMood } from "./stanCues";
 
 /** A station card's scene (Fire `StanScene`: Standby, OffAir, NoSignal, Trouble). */
 export type StanScene = "standby" | "offAir" | "noSignal" | "trouble";
-
-/** The pose each scene draws. Fire's NoSignal and Trouble have their own bodies; Vega has one lost pose for both. */
-export const POSE_OF_SCENE: Readonly<Record<StanScene, StanPose>> = {
-  standby: "tuning",
-  offAir: "asleep",
-  noSignal: "lost",
-  trouble: "lost",
-};
 
 /** Where Stan stands on the slates, in the 1920 x 1080 stage (Fire `SLATE_X`, `SLATE_SCALE`, and each scene's `y`) and how far he is turned. */
 export const SLATE = { x: 560, scale: 1.72 } as const;
@@ -40,11 +31,14 @@ export interface Keys {
 
 const STEPS = 24;
 
-/** `f(v)` for v in 0..1, sampled at STEPS + 1 points; `breakAt` adds the pair either side of a jump (a sawtooth's wrap). */
-export function keys(f: (v: number) => number, breakAt?: number): Keys {
+/** `f(v)` for v in 0..1, sampled at STEPS + 1 points; each of `breaks` adds the pair either side of a jump (a sawtooth's wrap, a step). */
+export function keys(
+  f: (v: number) => number,
+  breaks: readonly number[] = [],
+): Keys {
   const at = Array.from({ length: STEPS + 1 }, (_, i) => i / STEPS);
-  if (breakAt !== undefined && breakAt > 0 && breakAt < 1) {
-    at.push(breakAt - BREAK_GAP, breakAt);
+  for (const b of breaks) {
+    if (b > 0 && b < 1) at.push(b - BREAK_GAP, b);
   }
   const inputRange = [...new Set(at)].sort((a, b) => a - b);
   return { inputRange, outputRange: inputRange.map(f) };
@@ -64,7 +58,7 @@ export const sawKeys = (f: (ph: number) => number, offset = 0): Keys => {
   const wrap = offset > 0 ? 1 - offset : undefined;
   return keys(
     (v) => f(wrap !== undefined && v >= wrap ? v + offset - 1 : v + offset),
-    wrap,
+    wrap === undefined ? [] : [wrap],
   );
 };
 
@@ -156,6 +150,7 @@ const sine = (amp: number, rate: number): HostBob => ({
   periodMs: periodOf(rate),
   y: (v) => amp * Math.sin(TAU * v),
 });
+const SIT_DROP = 16;
 export const HOST_BOB: Readonly<Record<StanMood, HostBob>> = {
   idle: sine(2, 2),
   busy: sine(2.5, 3),
@@ -165,6 +160,13 @@ export const HOST_BOB: Readonly<Record<StanMood, HostBob>> = {
     periodMs: periodOf(5) / 2,
     y: (v) => -10 * Math.abs(Math.sin(Math.PI * v)),
   },
+  // Sitting 16 lower than he stands, and lifted as he breathes in so he stays on his shadow (off-air's lift, in his units).
+  dozing: {
+    periodMs: SLEEP.periodMs,
+    y: (v) =>
+      SIT_DROP -
+      ((SLEEP.squash * SLEEP.lift) / SLATE.scale) * Math.sin(TAU * v),
+  },
 };
 /** Pleased: one hop, -14 sin(10.5 t) for the first 0.3 s, then still. */
 export const HOP = { totalMs: 600, height: 14, rate: 10.5 } as const;
@@ -172,6 +174,12 @@ export const hopAt = (v: number): number => {
   const t = (v * HOP.totalMs) / 1000;
   return t < Math.PI / HOP.rate ? -HOP.height * Math.sin(t * HOP.rate) : 0;
 };
+
+/** A new mood fades in over 200 ms as the old one fades out (Fire `FADE_MILLIS`). */
+export const FADE = { ms: 200 } as const;
+
+/** A new line has his mouth flip every 0.1 s for 1.2 s (Fire `TALK_MILLIS`, `FLAP_EVERY`). */
+export const TALK = { ms: 1200 } as const;
 
 /** The bubble pops in from 90% over 160 ms. */
 export const POP = { from: 0.9, ms: 160 } as const;
