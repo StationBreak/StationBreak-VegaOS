@@ -41,7 +41,7 @@ describe("StanScene", () => {
     ["standby", 1 + 3],
     ["noSignal", 1 + 4],
     ["offAir", 1 + 1 + 3 + 5],
-    ["trouble", 2 + 4],
+    ["trouble", 2 + 4 + 4],
   ] as const)(
     "%s starts %i native loops on mount and stops every one on unmount",
     async (scene, count) => {
@@ -86,11 +86,11 @@ describe("StanScene", () => {
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
     const tree = await mount("trouble");
-    // The first render began its six loops before the system answered; the answer stops every one, and none starts again.
-    expect(start).toHaveBeenCalledTimes(6);
-    expect(stop).toHaveBeenCalledTimes(6);
+    // The first render began its ten loops before the system answered; the answer stops every one, and none starts again.
+    expect(start).toHaveBeenCalledTimes(10);
+    expect(stop).toHaveBeenCalledTimes(10);
     act(() => tree.unmount());
-    expect(start).toHaveBeenCalledTimes(6);
+    expect(start).toHaveBeenCalledTimes(10);
   });
 
   it("the standby scene starts moving again if reduce motion is switched off", async () => {

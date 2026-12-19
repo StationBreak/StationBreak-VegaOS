@@ -125,6 +125,20 @@ describe("Stan, made of parts", () => {
       "cheeks",
       "bear",
     ]);
+    expect(ids("trouble")).toEqual([
+      "legR",
+      "earL",
+      "earR",
+      "armL",
+      "armR",
+      "body",
+      "eyes",
+      "mouth.wavy",
+      "bandage",
+      "smoke0",
+      "smoke1",
+      "smoke2",
+    ]);
     expect(ids("dozing")).not.toContain("bear");
     expect(ids("cheer")).toContain("cheeks");
     expect(ids("shrug")).not.toContain("question");

@@ -99,6 +99,8 @@ function part(p: StanPart, key: number, paint: Paint): React.ReactElement {
           height={p.h}
           rx={p.rx}
           fill={paint[p.color]}
+          stroke={p.edge ? paint[p.edge.color] : undefined}
+          strokeWidth={p.edge?.width}
         />
       );
     case "glyph":
