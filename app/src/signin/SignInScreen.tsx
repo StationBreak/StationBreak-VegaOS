@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import { BackHandler, StyleSheet, TextInput, View } from "react-native";
 import { trace } from "../debugTrace";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
@@ -23,7 +23,7 @@ import {
   SetupScaffold,
   StepHeadline,
 } from "../setup/SetupFrame";
-import { copyForKind, blankCopy } from "../setup/errorCopy";
+import { blankCopy, copyFor, copyForKind } from "../setup/errorCopy";
 import type { ConnectedServer } from "../setup/ServerScreen";
 import {
   QUICK_CONNECT_TEXT,
@@ -33,6 +33,7 @@ import {
 import { signInCue, type SignInPhase } from "../stan/stanCues";
 import type { DebugPreset } from "./debugPreset";
 import { notKeptLine } from "./attempt";
+import { QUICK_CONNECT_OFF } from "../session/sessionService";
 
 // The sign-in step (the Fire app's `SignInScreen`): "Sign in to <server>", Username, Password (with Show), Sign in, then Quick Connect.
 // The server was found on the step before, so there is no address field here; its text goes with every attempt, and so does the
@@ -80,12 +81,24 @@ interface Problem {
   readonly invalid: boolean;
 }
 
+const quickOff = copyFor({ kind: "QuickConnectDisabled", causes: [] });
+
+/** The details line of a Quick Connect that ended: Fire's `quick_connect_*_details`, or the table's for a server with it turned off. */
 const quickEndDetails = (message: string): string | undefined =>
   message === QUICK_CONNECT_TEXT.expired
     ? QUICK_CONNECT_TEXT.expiredDetails
     : message === QUICK_CONNECT_TEXT.denied
       ? QUICK_CONNECT_TEXT.deniedDetails
-      : undefined;
+      : message === quickOff.message || message === QUICK_CONNECT_OFF
+        ? quickOff.details
+        : undefined;
+
+/** The details line under the launch's refusal line (Fire's `SessionEnded` copy); other notices have none. */
+const noticeDetails = (message: string): string | undefined =>
+  [
+    copyFor({ kind: "SessionExpired", causes: [] }),
+    copyFor({ kind: "ServerMismatch", causes: [] }),
+  ].find((copy) => copy.message === message)?.details;
 
 export const SignInScreen = ({
   server,
@@ -108,6 +121,7 @@ export const SignInScreen = ({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [quick, setQuick] = useState<QuickConnectView | null>(null);
   const quickRun = useRef<QuickConnectRun | null>(null);
+  const passwordInput = useRef<TextInput>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -119,11 +133,11 @@ export const SignInScreen = ({
   }, []);
   // Which field takes the focus when it is mounted, and how often it has been asked to take it again (a field that is there already is
   // mounted again, with a new key, so it takes the focus: Fire `FocusFollowsPhase`).
-  const [focusOn, setFocusOn] = useState<"username" | "password" | null>(
-    "username",
-  );
+  const [focusOn, setFocusOn] = useState<
+    "username" | "password" | "quickConnect" | null
+  >("username");
   const [epoch, setEpoch] = useState(0);
-  const refocus = (to: "username" | "password") => {
+  const refocus = (to: "username" | "password" | "quickConnect") => {
     setFocusOn(to);
     setEpoch((n) => n + 1);
   };
@@ -136,9 +150,15 @@ export const SignInScreen = ({
     setQuick(null);
   };
 
+  // Cancel and Back stop a Quick Connect that is waiting, and the focus goes back to its button (Fire `focusTarget`).
+  const cancelQuickConnect = () => {
+    stopQuickConnect();
+    refocus("quickConnect");
+  };
+
   // Back stops a Quick Connect that is waiting; otherwise it is the step before.
   const backRef = useRef(() => undefined as void);
-  backRef.current = waitingForCode ? stopQuickConnect : onEditAddress;
+  backRef.current = waitingForCode ? cancelQuickConnect : onEditAddress;
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       backRef.current();
@@ -158,7 +178,15 @@ export const SignInScreen = ({
       (view) => {
         if (quickRun.current !== run) return;
         setQuick(view);
-        if (view.kind === "Ended") quickRun.current = null;
+        if (view.kind === "Ended") {
+          quickRun.current = null;
+          // A server with Quick Connect off sends the viewer to the password; any other end back to its button (Fire `focusTarget`).
+          refocus(
+            quickEndDetails(view.message) === quickOff.details
+              ? "password"
+              : "quickConnect",
+          );
+        }
         if (view.kind === "SignedIn") setSignedIn(true);
       },
     );
@@ -261,7 +289,7 @@ export const SignInScreen = ({
         )}
         <BodyText>{QUICK_CONNECT_TEXT.instructions}</BodyText>
         {quick.code === "" ? (
-          <DetailText>{QUICK_CONNECT_TEXT.gettingCode}</DetailText>
+          <BodyText muted>{QUICK_CONNECT_TEXT.gettingCode}</BodyText>
         ) : (
           <>
             <Text
@@ -272,12 +300,12 @@ export const SignInScreen = ({
             >
               {quick.code}
             </Text>
-            <DetailText>{QUICK_CONNECT_TEXT.waiting}</DetailText>
+            <BodyText muted>{QUICK_CONNECT_TEXT.waiting}</BodyText>
           </>
         )}
         <SetupButton
           label={QUICK_CONNECT_TEXT.cancel}
-          onPress={stopQuickConnect}
+          onPress={cancelQuickConnect}
           preferred
           testID="quick-connect-cancel"
         />
@@ -301,7 +329,7 @@ export const SignInScreen = ({
         <BodyText>{SIGNIN_TEXT.signedIn}</BodyText>
       ) : (
         <>
-          <BodyText>{SIGNIN_TEXT.help}</BodyText>
+          <BodyText muted>{SIGNIN_TEXT.help}</BodyText>
           {available.password && (
             <>
               <SetupField
@@ -310,6 +338,7 @@ export const SignInScreen = ({
                 hint={SIGNIN_TEXT.usernameHint}
                 value={username}
                 onChangeText={setUsername}
+                onSubmit={() => passwordInput.current?.focus()}
                 preferred={focusOn === "username"}
                 editable={!busy}
                 testID="signin-username"
@@ -321,6 +350,7 @@ export const SignInScreen = ({
                     label={SIGNIN_TEXT.password}
                     hint={SIGNIN_TEXT.passwordHint}
                     value={password}
+                    inputRef={passwordInput}
                     onChangeText={setPassword}
                     onSubmit={() => {
                       submit().catch(() => undefined);
@@ -352,7 +382,7 @@ export const SignInScreen = ({
           <View style={styles.buttons}>
             {available.password && (
               <SetupButton
-                label={busy ? SIGNIN_TEXT.signingIn : SIGNIN_TEXT.signIn}
+                label={SIGNIN_TEXT.signIn}
                 hint="Signs in to the server"
                 onPress={() => {
                   submit().catch(() => undefined);
@@ -363,9 +393,11 @@ export const SignInScreen = ({
             )}
             {available.quickConnect && (
               <SetupButton
+                key={`quick-${epoch}`}
                 label={SIGNIN_TEXT.quickConnect}
                 hint="Shows a code to approve from a device that is signed in"
                 onPress={startQuickConnect}
+                preferred={focusOn === "quickConnect"}
                 testID="signin-quick-connect"
               />
             )}
@@ -378,7 +410,14 @@ export const SignInScreen = ({
               />
             )}
           </View>
-          {notice !== null && <ProblemLine message={notice} />}
+          {busy && (
+            <View aria-live="polite" testID="signin-signing-in">
+              <BodyText>{SIGNIN_TEXT.signingIn}</BodyText>
+            </View>
+          )}
+          {notice !== null && (
+            <ProblemLine message={notice} details={noticeDetails(notice)} />
+          )}
           {quickEnd !== null && (
             <ProblemLine
               message={quickEnd.message}

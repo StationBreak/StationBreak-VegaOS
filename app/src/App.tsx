@@ -20,10 +20,13 @@ import { createKidsLock, kidsLockKeyValueStore } from "./kids/kidsLockPlatform";
 import { PRO_ENTITLED } from "./kids/proGate";
 import { useEffectiveLock, useHoursPeriod } from "./kids/useHoursPeriod";
 import { LOCKED_NOTE } from "./live/settingsSheet";
+import { StationCard } from "./live/StationCard";
+import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
 import { errorText, refusalText } from "./session/errorText";
+import { copyFor } from "./setup/errorCopy";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
 import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
 import { createAppServices, type AppServices } from "./composition";
@@ -367,6 +370,8 @@ type Screen =
   | {
       readonly kind: "failed";
       readonly message: string;
+      /** The details line under the message (a first sync's failure: Fire's error table has one for every error). */
+      readonly details?: string;
       readonly source: LineupKind;
       /** Loads the same lineup again; only for a server load whose session is still held (never after a refused or foreign token). */
       readonly retry?: () => void;
@@ -489,6 +494,19 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     // Reads the committed screen and refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockOn]);
+  // The gone-libraries card: Back opens the picker, as OK does (there is no guide to go back to, and Back would exit the app).
+  const goneSession =
+    screen.kind === "selectionGone" && !screen.noneListed
+      ? screen.session
+      : null;
+  useEffect(() => {
+    if (goneSession === null) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setScreen({ kind: "libraries", session: goneSession });
+      return true;
+    });
+    return () => sub.remove();
+  }, [goneSession]);
   // The debug timings screen (Menu key, debug builds): Back closes it, back to the live TV it came from.
   const resultsRun =
     screen.kind === "channels" && screen.view === "results" ? screen.run : null;
@@ -911,9 +929,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           ) {
             service.signOut();
           } else if (await restoreLive(result.error)) return;
+          // A first sync says it in Fire's error table: a sentence and a details line.
+          const copy = firstSync ? copyFor(result.error) : null;
           setScreen({
             kind: "failed",
-            message: errorText(result.error),
+            message: copy?.message ?? errorText(result.error),
+            details: copy?.details,
             source: source.kind,
             firstSync,
             // A refused or foreign token signs out: nothing to retry with.
@@ -962,9 +983,12 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         // No detail: a thrown value could hold something that must not be shown.
         trace("load:failed", "thrown");
         if (current() && !(await restoreLive(null))) {
+          const unknown: MediaServerError = { kind: "Unknown", causes: [] };
+          const copy = firstSync ? copyFor(unknown) : null;
           setScreen({
             kind: "failed",
-            message: errorText({ kind: "Unknown", causes: [] }),
+            message: copy?.message ?? errorText(unknown),
+            details: copy?.details,
             source: source.kind,
             firstSync,
             retry: retryOf(),
@@ -1272,7 +1296,6 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             ids,
           )) || !hasDeviceStore()
         }
-        serverName={held.server.name}
         readCollections={() =>
           collectionsStartOf(
             deviceLineups(),
@@ -1415,6 +1438,23 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     );
   }
 
+  // Fire's NoLibraries card. Its Back-then-Menu path has no guide to open here, so OK and Back go straight to the picker.
+  if (screen.kind === "selectionGone" && !screen.noneListed) {
+    const { session } = screen;
+    return (
+      <View style={styles.screen}>
+        <StationCard spec={NO_LIBRARIES_SPEC} bannerShown={false} />
+        <Pressable
+          role="button"
+          aria-label="Choose libraries"
+          hasTVPreferredFocus
+          onPress={() => setScreen({ kind: "libraries", session })}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+    );
+  }
+
   if (screen.kind === "cheer") {
     const cheer = screen;
     return (
@@ -1439,6 +1479,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
         progress={null}
         failure={{
           message: screen.message,
+          details: screen.details,
           onRetry: screen.retry ?? (() => leave(screen.source)),
           signIn: screen.retry === undefined,
           onBack:
@@ -1456,15 +1497,13 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
           {screen.label ?? loadingText(screen.progress)}
         </Text>
       )}
-      {screen.kind === "selectionGone" && (
+      {screen.kind === "selectionGone" && screen.noneListed && (
         <>
           <Text style={styles.error}>
-            {screen.noneListed
-              ? `This server has no libraries StationBreak can use. Add a movie or TV library in ${screen.session.server.name}, then choose Retry.`
-              : "None of the libraries you chose are on this server any more."}
+            {`This server has no libraries StationBreak can use. Add a movie or TV library in ${screen.session.server.name}, then choose Retry.`}
           </Text>
           <Action
-            label={screen.noneListed ? "Retry" : "Choose libraries"}
+            label="Retry"
             hint="Shows the libraries on this server"
             onPress={() =>
               setScreen({ kind: "libraries", session: screen.session })

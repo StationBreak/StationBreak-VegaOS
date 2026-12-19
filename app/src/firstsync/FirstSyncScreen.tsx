@@ -10,7 +10,6 @@ import { useThemedStyles } from "../layout/useThemedStyles";
 import { guideText } from "../layout/typography";
 import {
   BodyText,
-  DetailText,
   ProblemLine,
   SetupButton,
   SetupScaffold,
@@ -45,6 +44,8 @@ export interface FirstSyncScreenProps {
    */
   readonly failure?: {
     readonly message: string;
+    /** The details line under the message (Fire's error table). */
+    readonly details?: string;
     readonly onRetry: () => void;
     readonly signIn: boolean;
     readonly onBack?: () => void;
@@ -109,13 +110,17 @@ export const FirstSyncScreen = ({
   const failed = cheering ? undefined : failure;
   const cue = firstSyncCue(failed ? "Failed" : phase.kind);
   return (
-    <SetupScaffold cue={cue} scrollable={false}>
+    <SetupScaffold cue={cue} scrollable={failed !== undefined}>
       {failed ? (
         <>
           <Text style={styles.headline} role="heading">
             Your library isn’t ready yet
           </Text>
-          <ProblemLine message={failed.message} testID="first-sync-error" />
+          <ProblemLine
+            message={failed.message}
+            details={failed.details}
+            testID="first-sync-error"
+          />
           <SetupButton
             label={failed.signIn ? "Sign in again" : "Retry"}
             onPress={failed.onRetry}
@@ -147,7 +152,7 @@ export const FirstSyncScreen = ({
           >
             <Text style={styles.headline}>Your library is ready</Text>
           </Pressable>
-          <BodyText>Tuning in…</BodyText>
+          <BodyText muted>Tuning in…</BodyText>
           <Bar fraction={1} description="100 percent" />
         </>
       ) : (
@@ -155,13 +160,22 @@ export const FirstSyncScreen = ({
           <Text style={styles.headline} role="heading">
             Getting your library ready
           </Text>
-          <DetailText>
+          <BodyText muted>
             This only happens once and can take a few minutes.
-          </DetailText>
+          </BodyText>
           <Bar fraction={fraction} description={progressDescription(phase)} />
           <View aria-hidden>
             <BodyText>{countLine(phase)}</BodyText>
           </View>
+          {fraction !== null && Math.floor(fraction * 4) > 0 && (
+            // Said at each quarter (Fire `Announcement`): 25, 50, 75 and 100 percent, by a polite region that draws nothing.
+            <View
+              aria-live="polite"
+              aria-label={`${Math.floor(fraction * 4) * 25} percent`}
+              style={styles.announce}
+              testID="first-sync-announce"
+            />
+          )}
         </>
       )}
     </SetupScaffold>
@@ -208,4 +222,5 @@ const stylesFor = (c: GuideColors) =>
       backgroundColor: c.card,
     },
     fill: { height: "100%", backgroundColor: c.focusFill },
+    announce: { width: 0, height: 0 },
   });

@@ -88,7 +88,6 @@ const librariesElement = (list: () => Promise<never>) => (
   <LibrariesScreen
     list={list}
     save={() => Promise.resolve(true)}
-    serverName="Synthetic Server"
     readCollections={() => Promise.resolve(COLLECTIONS_DEFAULT)}
     onFinished={() => undefined}
     onSessionLost={() => undefined}
@@ -107,19 +106,22 @@ describe("each screen takes each colour from its role in the palette", () => {
         tree.root.find((n) => (n.type as unknown) === "RCTScrollView").props
           .style,
       ).toMatchObject({ backgroundColor: c.page });
-      expect(textStyle(tree, "StationBreak").color).toBe(c.textPrimary);
+      expect(textStyle(tree, "Choose your libraries").color).toBe(
+        c.textPrimary,
+      );
       expect(textStyle(tree, /^StationBreak will only/).color).toBe(
         c.textSecondary,
       );
       const row = host(tree, (p) => p.role === "checkbox");
       expect(flatStyle(row.props.style)).toMatchObject({
         backgroundColor: c.card,
-        borderColor: "transparent",
+        borderColor: c.line,
       });
       act(() => row.props.onFocus());
+      // Fire's focused row keeps its fill and takes the accent ring.
       expect(flatStyle(row.props.style)).toMatchObject({
         borderColor: c.focusFill,
-        backgroundColor: c.page,
+        backgroundColor: c.card,
       });
       expect(withRole(tree, "button", "Continue").backgroundColor).toBe(c.card);
       act(() => tree.unmount());
@@ -127,10 +129,10 @@ describe("each screen takes each colour from its role in the palette", () => {
         librariesElement(() => Promise.reject(new Error("x"))),
         stored,
       );
-      const errors = failed.root
-        .findAll((n) => (n.type as unknown) === "Text")
-        .filter((n) => flatStyle(n.props.style).color === c.error);
-      expect(errors.length).toBeGreaterThan(0);
+      // The error is a line with the problem icon (in the error colour) and its words in the text colour.
+      expect(textStyle(failed, /^Something unexpected/).color).toBe(
+        c.textPrimary,
+      );
       act(() => failed.unmount());
     }
   });

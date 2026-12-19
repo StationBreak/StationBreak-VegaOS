@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React from "react";
+import { StyleSheet, View } from "react-native";
 import { Text } from "../layout/Text";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
+import { SetupRow } from "../setup/SetupFrame";
 
 // The "Use my collections" switch row above Continue (Fire `CollectionsRow`): the label and what collections are on the left, a drawn
 // switch on the right, and "Takes effect tomorrow." under it when the viewer changed it on an account that already has a lineup. The words
@@ -25,18 +26,15 @@ export const CollectionsRow = (props: {
   readonly onPress: () => void;
 }) => {
   const styles = useThemedStyles(stylesFor);
-  const [focused, setFocused] = useState(false);
   return (
     <>
-      <Pressable
+      <SetupRow
         role="switch"
-        aria-label={COLLECTIONS_TEXT.label}
-        aria-checked={props.on}
-        accessibilityHint="Turns collections on or off"
+        label={COLLECTIONS_TEXT.label}
+        checked={props.on}
+        hint="Turns collections on or off"
         onPress={props.onPress}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={[styles.row, focused && styles.focused]}
+        testID="libraries-collections"
       >
         <View style={styles.texts}>
           <Text style={styles.label}>{COLLECTIONS_TEXT.label}</Text>
@@ -51,7 +49,7 @@ export const CollectionsRow = (props: {
             style={[styles.thumb, props.on ? styles.thumbOn : styles.thumbOff]}
           />
         </View>
-      </Pressable>
+      </SetupRow>
       {props.tomorrow && (
         <Text style={styles.tomorrow} aria-live="polite">
           {COLLECTIONS_TEXT.tomorrow}
@@ -64,21 +62,9 @@ export const CollectionsRow = (props: {
 const THUMB = Math.round(TRACK_H * 0.6);
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
-    row: {
-      flexDirection: "row",
-      alignItems: "center",
-      minHeight: 72,
-      paddingVertical: 10,
-      paddingHorizontal: 16,
-      marginBottom: 8,
-      maxWidth: 900,
-      backgroundColor: c.card,
-      borderWidth: 3,
-      borderColor: "transparent",
-    },
-    texts: { flex: 1, marginRight: 20 },
+    texts: { flex: 1, gap: 2 },
     label: { color: c.textPrimary, fontSize: 26 },
-    body: { color: c.textSecondary, fontSize: 20, marginTop: 2 },
+    body: { color: c.textSecondary, fontSize: 22 },
     track: {
       width: TRACK_W,
       height: TRACK_H,
@@ -105,12 +91,5 @@ const stylesFor = (c: GuideColors) =>
       right: (TRACK_H - 6 - THUMB) / 2,
       backgroundColor: c.focusText,
     },
-    tomorrow: {
-      color: c.textSecondary,
-      fontSize: 20,
-      marginBottom: 12,
-      maxWidth: 900,
-    },
-    // A ring marks the focus, not only a colour.
-    focused: { borderColor: c.focusFill, backgroundColor: c.page },
+    tomorrow: { color: c.textSecondary, fontSize: 22 },
   });
