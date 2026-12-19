@@ -12,7 +12,7 @@ import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
 import type { LibraryChoices } from "./libraries/libraryChoices";
 import { GUIDE_COLORS } from "./layout/guideTheme";
-import { FIT_CASES, flatStyle, marginsAt } from "./layout/testing";
+import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
 import { MAX_LOAD_MS } from "./data/serverSource";
@@ -254,6 +254,7 @@ const mockSignInRenders: {
 jest.mock("./setup", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
+    ...jest.requireActual("./setup"),
     SetupFlow: (props: {
       initialAddress?: string | null;
       notice?: string | null;
@@ -484,15 +485,16 @@ describe("App launch", () => {
       mockRestore.mockReturnValue(deferred<RestoreResult>().promise);
       const tree = await mount(<App />);
       expect(texts(tree)).toContain("Checking your server…");
-      const screen = tree.root.find(
-        (n) =>
-          (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).backgroundColor === GUIDE_COLORS.dark.page,
-      );
-      const style = flatStyle(screen.props.style);
+      // The setup frame's padding, on its scroll content: the safe area at the sides and the foot, the top at a tenth of the height (Fire's
+      // `TOP_OFFSET`), and nothing reserved for Stan on a line with no cue.
+      const content = tree.root.find((n) => n.props.testID === "setup-content");
+      const style = flatStyle(content.props.contentContainerStyle);
       const [side, edge] = marginsAt(share);
       expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
-      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([
+        TEST_WINDOW.height * 0.1,
+        edge,
+      ]);
       act(() => tree.unmount());
     }
   });

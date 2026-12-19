@@ -157,7 +157,7 @@ export const ServerScreen = ({
         headline={SERVER_TEXT.headline}
         step={showStep ? 1 : null}
       />
-      <BodyText>{SERVER_TEXT.help}</BodyText>
+      <BodyText muted>{SERVER_TEXT.help}</BodyText>
       <SetupField
         key={`field-${epoch}`}
         label={SERVER_TEXT.addressLabel}
