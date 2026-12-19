@@ -198,6 +198,8 @@ type RemoteKeyEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
 
 export interface LiveScreenProps {
   readonly run: LineupResult;
+  /** Called when live TV stops standing by (a picture, or a card that says why not): lifts the cheer held over it (`CheerCover`). */
+  readonly onPicture?: () => void;
   /**
    * Family Mode's state for the Settings sheet's Family Mode group, and what its keys ask of the app (turning it on, a cap, the PIN pad:
    * the lock's part). Absent (no lock yet): the sheet has no such group.
@@ -441,6 +443,11 @@ export function LiveScreen(props: LiveScreenProps) {
   const digitsDown = useRef(new Map<string, number>());
   const entryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const standingBy = status.kind === "loading";
+  const { onPicture } = props;
+  useEffect(() => {
+    if (!standingBy) onPicture?.();
+  }, [standingBy, onPicture]);
   // The channel the stand-by card names (Fire `Tuning(banner.number)`); null before the first tune (Fire `Starting`).
   const [tuningChannel, setTuningChannel] = useState<number | null>(null);
   // Debug builds only: the screen's own fields for the periodic `live:tick` line, and the stamps for the first-frame line.
