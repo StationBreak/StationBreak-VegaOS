@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
+import { AccessibilityInfo, Animated } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Svg } from "@amazon-devices/react-native-svg";
 import { Stan } from "./Stan";
@@ -37,7 +38,7 @@ describe("Stan", () => {
   );
 
   it("paints with Fire's colours, and trades cream and ink on Light", () => {
-    const dark = mount(<Stan pose="awake" width={300} />);
+    const dark = mount(<Stan pose="asleep" width={300} />);
     for (const hex of Object.values(STAN_COLORS.dark)) {
       expect(json(dark)).toContain(hex);
     }
@@ -86,5 +87,65 @@ describe("the Stan host", () => {
     expect(mount(<StanCorner cue={null} />).toJSON()).toBeNull();
     const cue: StanCue = { mood: "idle", line: "HI" };
     expect(json(mount(<StanCorner cue={cue} />))).toContain("HI");
+  });
+});
+
+describe("the Stan host's motion", () => {
+  const stop = jest.fn();
+  const start = jest.fn();
+  beforeEach(() => {
+    stop.mockClear();
+    start.mockClear();
+    jest
+      .spyOn(Animated, "loop")
+      .mockImplementation(
+        () => ({ start, stop }) as unknown as Animated.CompositeAnimation,
+      );
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(false);
+  });
+  afterEach(() => jest.restoreAllMocks());
+  const mountNow = async (cue: StanCue) => {
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(<StanHost cue={cue} />);
+    });
+    return tree;
+  };
+  const durations = (spy: jest.SpyInstance) =>
+    spy.mock.calls.map(([, c]) => c.duration);
+
+  it("bobs on one native loop for as long as he is up", async () => {
+    const tree = await mountNow({ mood: "idle", line: null });
+    expect(start).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("pops the bubble in over 160 ms on the native driver, and says it in Ranchers", async () => {
+    const timing = jest.spyOn(Animated, "timing");
+    const tree = await mountNow({ mood: "idle", line: "HELLO" });
+    expect(durations(timing)).toContain(160);
+    for (const [, c] of timing.mock.calls) expect(c.useNativeDriver).toBe(true);
+    expect(json(tree)).toContain('"fontFamily":"Ranchers-Regular"');
+  });
+
+  it("hops once when he is pleased, and not otherwise", async () => {
+    const timing = jest.spyOn(Animated, "timing");
+    await mountNow({ mood: "pleased", line: null });
+    expect(durations(timing)).toContain(600);
+    timing.mockClear();
+    await mountNow({ mood: "shrug", line: null });
+    expect(durations(timing)).not.toContain(600);
+  });
+
+  it("with reduce motion on the bubble just appears and he does not hop", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(true);
+    await mountNow({ mood: "pleased", line: "YAY" });
+    // Whatever began before the system answered is stopped; nothing is left running.
+    expect(stop.mock.calls.length).toBe(start.mock.calls.length);
   });
 });

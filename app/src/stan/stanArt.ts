@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// Stan's four still poses, in the Fire app's own art (`art/brand/stan-awake.svg`, `stan-tuning.svg`, `stan-content.svg`, `stan-lost.svg`),
+// Stan's five still poses, in the Fire app's own art (`art/brand/stan-awake.svg`, `stan-tuning.svg`, `stan-content.svg`, `stan-lost.svg`, `stan-asleep.svg`),
 // as data for react-native-svg: its Svg has no SVG-file loader here, and only Path, Rect, Circle, Ellipse and Text are used (no Polygon,
 // which Vega's react-native-svg lacks). Coordinates are the art's own, in a 600 x 520 box starting at (-290, -320). Colours are tokens
 // (`StanToken`), resolved by `stanStyle.ts`, so Stan follows the viewer's appearance. The art's ground rectangle is not here: the screen is his ground.
 
-export type StanToken = "cream" | "ink" | "accent";
+export type StanToken = "cream" | "ink" | "accent" | "grey";
 
 export type StanPart =
   | {
@@ -215,12 +215,61 @@ const lost: readonly StanPart[] = [
   glyph("?", 0, -150, 96, "accent", "middle"),
 ];
 
-/** The pose each look draws (Fire's moods: Idle is awake, Busy is tuning the aerial, Pleased and Cheer are content, Shrug is lost). */
-export type StanPose = "awake" | "tuning" | "content" | "lost";
+// Asleep (Fire `stan-asleep.svg`) without its Zs, which drift up on their own (SleepZs). Two approximations of the art, as Vega's react-native-svg
+// has no clip and the parts have no rotation: the nightcap has no stripes, and each slipper is the art's turned 34 x 46 box drawn as a round stroke.
+const CAP =
+  "M-42 -100 C-44 -142 -100 -178 -150 -152 C-172 -140 -184 -108 -184 -76 C-172 -104 -160 -122 -142 -120 C-130 -118 -128 -88 -130 -56 Z";
+const asleep: readonly StanPart[] = [
+  stroke("M-30 86 L-33 116", "cream", 10),
+  stroke("M30 86 L33 116", "cream", 10),
+  stroke("M-35.8 121.1 L-34.2 132.9", "accent", 34),
+  stroke("M35.8 121.1 L34.2 132.9", "accent", 34),
+  stroke("M-6 -96 L-62 -178", "cream", 9),
+  stroke("M6 -96 L58 -186", "cream", 9),
+  disc(-62, -178, 9, "accent"),
+  disc(58, -186, 9, "accent"),
+  shape("M-22 -88 A22 22 0 0 1 22 -88 Z", "cream"),
+  shape(CAP, "accent"),
+  disc(-184, -62, 16, "cream"),
+  stroke("M-116 10 Q-150 40 -128 76", "cream", 10),
+  disc(-126, 78, 12, "cream"),
+  box(-120, -90, 240, 180, 36, "cream"),
+  box(-100, -70, 144, 136, 30, "ink"),
+  disc(82, -42, 13, "accent"),
+  disc(82, -4, 13, "ink"),
+  stroke("M68 34 L96 34", "ink", 5),
+  stroke("M68 46 L96 46", "ink", 5),
+  stroke("M68 58 L96 58", "ink", 5),
+  stroke("M-72 -16 Q-58 2 -44 -16", "cream", 7),
+  stroke("M-12 -16 Q2 2 16 -16", "cream", 7),
+  stroke("M-35 28 A7 7 0 1 1 -21 28 A7 7 0 1 1 -35 28", "cream", 6),
+  disc(-86, 12, 9, "accent"),
+  disc(30, 12, 9, "accent"),
+  // The teddy.
+  disc(127, 36, 9, "grey"),
+  disc(157, 36, 9, "grey"),
+  disc(142, 52, 21, "grey"),
+  disc(122, 92, 9, "grey"),
+  disc(162, 92, 9, "grey"),
+  disc(127, 120, 10, "grey"),
+  disc(157, 120, 10, "grey"),
+  oval(142, 98, 22, 26, "grey"),
+  oval(142, 59, 9, 7, "cream"),
+  disc(142, 56, 3, "ink"),
+  disc(134, 47, 2.6, "ink"),
+  disc(150, 47, 2.6, "ink"),
+  shape("M142 75 l-12 -7 v14 Z M142 75 l12 -7 v14 Z", "accent"),
+  stroke("M116 2 Q186 14 184 70 Q182 102 160 104", "cream", 10),
+  disc(158, 104, 12, "cream"),
+];
+
+/** The pose each look draws (Fire's moods: Idle is awake, Busy is tuning the aerial, Pleased and Cheer are content, Shrug is lost; off the air he is asleep). */
+export type StanPose = "awake" | "tuning" | "content" | "lost" | "asleep";
 
 export const STAN_POSES: Readonly<Record<StanPose, readonly StanPart[]>> = {
   awake,
   tuning,
   content,
   lost,
+  asleep,
 };
