@@ -274,7 +274,6 @@ const mockLibraries: {
     onFinished?: (ids: ReadonlySet<string>) => void;
     onSessionLost?: (error: MediaServerError) => void;
     onBack?: () => void;
-    initial?: ReadonlySet<string> | null;
   };
 } = { count: 0, props: {} };
 // "Signed in as": its props are kept so a test can press its buttons.

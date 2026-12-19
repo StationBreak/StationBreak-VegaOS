@@ -65,8 +65,6 @@ export type PickerAction =
   | {
       readonly kind: "Listed";
       readonly libraries: readonly Library[];
-      /** The stored choice, when changing libraries after setup: what to tick (those still listed) instead of the defaults. */
-      readonly initial?: ReadonlySet<string> | null;
       /** Where the "Use my collections" switch starts; the default when omitted. */
       readonly collections?: CollectionsStart;
     }
@@ -109,16 +107,6 @@ export function collectionsChange(state: PickerState): boolean | undefined {
     : state.collections;
 }
 
-function startingSelection(
-  libraries: readonly Library[],
-  initial: ReadonlySet<string> | null | undefined,
-): ReadonlySet<string> {
-  const kept = libraries.filter((l) => initial?.has(l.id) === true);
-  return kept.length > 0
-    ? new Set(kept.map((l) => l.id))
-    : defaultSelection(libraries);
-}
-
 export function pickerReduce(
   state: PickerState,
   action: PickerAction,
@@ -132,7 +120,7 @@ export function pickerReduce(
       return {
         phase: "Choosing",
         libraries: action.libraries,
-        selected: startingSelection(action.libraries, action.initial),
+        selected: defaultSelection(action.libraries),
         error: null,
         collections: start.on,
         collectionsAtStart: start.on,

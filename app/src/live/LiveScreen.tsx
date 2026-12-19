@@ -2891,15 +2891,13 @@ export function LiveScreen(props: LiveScreenProps) {
     if (!settingsOpen && padRequest !== null) closePad?.();
   }, [settingsOpen, padRequest, closePad]);
   overlayUp.current = askSignOut || settingsOpen;
-  // A question or the sheet left up when the guide goes away is gone with it, and the sheet when a screen opens over the guide (Libraries
-  // opens from it): the sheet must not take the keys under that screen.
-  const slotUp = channelsSlot != null;
+  // A question or the sheet left up when the guide goes away is gone with it.
   useEffect(() => {
-    if (!guideOpen || slotUp) {
+    if (!guideOpen) {
       setAskSignOut(false);
       setSettingsOpen(false);
     }
-  }, [guideOpen, slotUp]);
+  }, [guideOpen]);
 
   // How a Select on Sign out went (`SignOutStart`): "started" (the sign-out runs), "none" (no handler, or one already running: the question falls
   // back to Stay), "threw" (the first step threw, nothing was signed out and the guard is released: the question asks again and says so).
@@ -3117,7 +3115,7 @@ export function LiveScreen(props: LiveScreenProps) {
               family={family}
               onFamily={onFamily}
               keys={settingsKeys}
-              covered={askSignOut || padRequest !== null}
+              covered={askSignOut || padRequest !== null || channelsSlot != null}
             />
           )}
           {settingsOpen && pinPad !== undefined && padRequest !== null && (

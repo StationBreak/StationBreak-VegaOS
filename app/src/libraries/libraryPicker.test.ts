@@ -120,36 +120,6 @@ describe("the library picker's states", () => {
     expect(tooManyTicked(fewer)).toBe(false);
     expect(canFinish(fewer)).toBe(true);
   });
-
-  describe("a stored selection to start from (changing libraries after setup)", () => {
-    const a = lib("a".repeat(32), "Movies");
-    const b = lib("b".repeat(32), "TvShows");
-    const home = lib("c".repeat(32), "HomeVideos");
-
-    it("ticks exactly the stored libraries the server still lists", () => {
-      const state = pickerReduce(PICKER_START, {
-        kind: "Listed",
-        libraries: [a, b, home],
-        initial: new Set([b.id, "d".repeat(32)]),
-      });
-      expect([...state.selected]).toEqual([b.id]);
-      expect(state.phase).toBe("Choosing");
-    });
-
-    it("falls back to the defaults when none of the stored ones is listed any more, or none is given", () => {
-      const gone = pickerReduce(PICKER_START, {
-        kind: "Listed",
-        libraries: [a, b, home],
-        initial: new Set(["d".repeat(32)]),
-      });
-      expect([...gone.selected].sort()).toEqual([a.id, b.id].sort());
-      const none = pickerReduce(PICKER_START, {
-        kind: "Listed",
-        libraries: [a, b, home],
-      });
-      expect([...none.selected].sort()).toEqual([a.id, b.id].sort());
-    });
-  });
 });
 
 describe("the line under a library's name (Fire LibraryRow)", () => {

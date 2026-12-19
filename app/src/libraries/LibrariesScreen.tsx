@@ -34,7 +34,6 @@ import {
   tooManyTicked,
   type PickerState,
 } from "./libraryPicker";
-import { sameIds } from "./librarySelection";
 import { TickBox } from "./TickBox";
 
 // The library picker (the Fire app's `LibrariesScreen`, `LibrariesViewModel`): the server's libraries as a checklist, every one
@@ -84,10 +83,6 @@ export interface LibrariesScreenProps {
   readonly onSessionLost: (error: MediaServerError) => void;
   /** Back (not while the choice is being stored). */
   readonly onBack: () => void;
-  /** The stored choice, when changing libraries after setup: ticked instead of the defaults. */
-  readonly initial?: ReadonlySet<string> | null;
-  /** The first-run flow: "Step 3 of 3" sits above the headline (Fire `showStep`). Not when changing libraries from Settings. */
-  readonly showStep?: boolean;
 }
 
 export const LibrariesScreen = ({
@@ -98,8 +93,6 @@ export const LibrariesScreen = ({
   onFinished,
   onSessionLost,
   onBack,
-  initial,
-  showStep,
 }: LibrariesScreenProps) => {
   const pad = useScreenPadding();
   const styles = useThemedStyles(stylesFor);
@@ -130,7 +123,6 @@ export const LibrariesScreen = ({
           dispatch({
             kind: "Listed",
             libraries: result.value,
-            initial,
             collections,
           });
         } else if (sessionLost(result.error)) {
@@ -170,11 +162,6 @@ export const LibrariesScreen = ({
     if (!canFinish(now)) return;
     const ids = now.selected;
     const collections = collectionsChange(now);
-    // The stored choice, unchanged (changing libraries after setup): nothing to write, so a failing store cannot hold Continue back.
-    if (initial != null && sameIds(initial, ids)) {
-      onFinished(ids, collections);
-      return;
-    }
     dispatch({ kind: "Done" });
     save(ids).then(
       (stored) => {
@@ -200,7 +187,7 @@ export const LibrariesScreen = ({
     <View style={styles.root}>
       <ScrollView style={styles.screen} contentContainerStyle={pad}>
         <Text style={styles.title}>StationBreak</Text>
-        {showStep === true && <Text style={styles.step}>{stepMarker(3)}</Text>}
+        <Text style={styles.step}>{stepMarker(3)}</Text>
         <Text style={styles.heading}>{LIBRARIES_TEXT.headline}</Text>
         <Text style={styles.text}>{LIBRARIES_TEXT.subtitle}</Text>
         {phase === "Loading" && (

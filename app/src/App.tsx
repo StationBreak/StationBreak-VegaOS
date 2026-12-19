@@ -1280,7 +1280,6 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
             held.userId.value,
           )
         }
-        showStep
         onFinished={(ids, collections) =>
           load(serverSourceFor(held, ids, collections), held)
         }
