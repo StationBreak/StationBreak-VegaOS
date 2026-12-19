@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { addBackListener } from "../stan/openingGate";
 import React, { useEffect } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
 import { useThemedStyles } from "../layout/useThemedStyles";
@@ -24,7 +25,7 @@ export const CleartextDialog = ({
 }) => {
   const styles = useThemedStyles(stylesFor);
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       onCancel();
       return true;
     });

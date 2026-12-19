@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, {
   useCallback,
   useEffect,
@@ -8,7 +10,6 @@ import React, {
   useState,
 } from "react";
 import {
-  BackHandler,
   StyleSheet,
   useWindowDimensions,
   type ViewStyle,
@@ -17,7 +18,6 @@ import {
 import { Text } from "../layout/Text";
 import { guideFigures, guideText } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import {
   channelsKey,
   choiceText,
@@ -578,13 +578,15 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   );
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
-  useTVEventHandler((event) => {
-    const key = channelKeyOf(event.eventType);
-    if (key !== null && event.eventKeyAction !== 1) press(key);
-  });
+  useTVEventHandler(
+    unlessOpening((event) => {
+      const key = channelKeyOf(event.eventType);
+      if (key !== null && event.eventKeyAction !== 1) press(key);
+    }),
+  );
   // Back goes through the platform's back handler, which this consumes so the app does not exit under the screen.
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       press("back");
       return true;
     });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
-import { BackHandler } from "react-native";
 import type { ProbeOutcome } from "../session";
 import { SignInScreen, type SignInScreenProps } from "../signin/SignInScreen";
 import type { DebugPreset } from "../signin/debugPreset";
@@ -102,7 +102,7 @@ export const SetupFlow = (props: SetupFlowProps) => {
 
   // Back from the server step of a flow that began at Welcome returns there; anywhere else the platform's Back applies.
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       const now = stepNow.current;
       if (now.kind === "server" && now.firstRun) {
         setStep({ kind: "welcome" });

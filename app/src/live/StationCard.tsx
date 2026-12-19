@@ -17,6 +17,8 @@ import {
   STAN_FONTS,
   STAN_GROUND,
   STAN_SHADOW,
+  FONT_ASCENT as ASCENT,
+  teletype,
 } from "../stan/stanStyle";
 import { useReducedMotion } from "../stan/useLoop";
 import type { StationSpec } from "./stationCards";
@@ -52,7 +54,6 @@ const SIGN_OFF_RISE = 26;
 const CLOCK_SIZE = 28;
 const CLOCK_TICK_MS = 10_000;
 const SHADOW = { x: 560, y: 862, rx: 330, ry: 34 };
-const ASCENT = 0.8;
 const WAVES = 6;
 const WAVE_PATH = `M0 20${Array.from({ length: WAVES }, (_, i) => ` q 18 ${i % 2 === 0 ? -20 : 20} 36 0`).join("")}`;
 
@@ -285,14 +286,6 @@ function StandbyBlocks({
     </>
   );
 }
-
-const teletype = (size: number, spacingEm: number, color: string) => ({
-  color,
-  fontFamily: STAN_FONTS.teletype,
-  fontSize: size,
-  lineHeight: size,
-  letterSpacing: size * spacingEm,
-});
 
 const styles = StyleSheet.create({
   ground: {

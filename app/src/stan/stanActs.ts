@@ -5,11 +5,13 @@ import type { StanMood } from "./stanCues";
 import {
   keys,
   periodOf,
+  sampled,
   sawKeys,
   sineKeys,
   type Keys,
   type StanScene,
 } from "./stanMotion";
+import { legsAt, OPENING_LOOP_S, ramp } from "./stanOpening";
 
 // What each of Stan's moods and scenes does with his parts, as data (Fire `StanMoods.kt`, `StanScenes.kt`, `StanPoses.kt`, v1.0.0). Fire redraws him
 // from a clock every frame. Here each moving part is a layer (`stanArt.ts`) and its move is a `Drive`: a value over a loop, sampled into keyframes,
@@ -41,6 +43,8 @@ export interface Act {
   readonly look: Look;
   /** By layer id. */
   readonly moves: Readonly<Record<string, Move>>;
+  /** What the whole figure does, over its layers' own moves (the opening's rise as his legs grow). */
+  readonly lift?: Move;
   /** How much static is on his screen, 0 to 1 (and how far his face is faded out by it). */
   readonly snow?: Drive;
 }
@@ -130,7 +134,9 @@ export function reach(d: Drive): number {
 /** The loops an act runs on, each once. */
 export function periodsOf(act: Act): number[] {
   const drives = [
-    ...Object.values(act.moves).flatMap((m) => Object.values(m) as Drive[]),
+    ...[...Object.values(act.moves), ...(act.lift ? [act.lift] : [])].flatMap(
+      (m) => Object.values(m) as Drive[],
+    ),
     ...(act.snow ? [act.snow] : []),
   ];
   const all = [
@@ -328,7 +334,69 @@ const trouble = (): Act => {
   };
 };
 
+/**
+ * The opening (Fire `opening`, a loop of 6.4 s): asleep with an O of a mouth, eyes opening and a small smile from .6 s, his legs growing from 1 s (he rises
+ * on them: the whole figure lifts as they grow, and his feet stay put), the right hand waving and the ears swaying from 1.25 s, happy from 1.3 s. Each
+ * face is a layer of its own and the clock swaps them. The title and the fade are the screen's (`StanOpening.tsx`), on this loop too.
+ */
+const opening = (): Act => {
+  const at = (
+    f: (p: number) => number,
+    corners: readonly number[],
+  ): Channel => ({
+    periodMs: OPENING_LOOP_S * 1000,
+    keys: sampled(f, OPENING_LOOP_S, corners),
+  });
+  // The loop's run, from `from` to `to` seconds (to its end if not given): 1 inside, 0 outside.
+  const during = (from: number, to = OPENING_LOOP_S): Drive =>
+    drive(
+      stepped(
+        OPENING_LOOP_S * 1000,
+        (p) => (p >= from && p < to ? 1 : 0),
+        [from, to].filter((e) => e > 0 && e < OPENING_LOOP_S),
+      ),
+    );
+  const rise = drive(at((p) => 64 - legsAt(p), [1, 1.5]));
+  const sway = at((p) => ramp(p, 1, 1.4), [1, 1.4]);
+  const waving = during(1.25);
+  return {
+    look: {
+      legs: "rise",
+      ears: "rabbit",
+      arms: "wave",
+      eyes: "open",
+      eyesAlso: ["sleep", "happy"],
+      gaze: [0, 1],
+      mouths: ["o", "small", "smile"],
+      cheeks: true,
+    },
+    lift: { y: rise },
+    moves: {
+      legs: { sy: drive(at((p) => legsAt(p) / 64, [1, 1.5])) },
+      // The feet are on the ground whatever the lift.
+      feet: { y: scaled(rise, -1) },
+      earL: { rot: { terms: [sine(5, 4)], gate: sway } },
+      earR: { rot: { terms: [sine(5, -4)], gate: sway } },
+      armL: { alpha: waving },
+      // Fire's hand swings 14 units either way of 170, which from the shoulder is 11.6 degrees.
+      armR: { alpha: waving, rot: drive(sine(7, 11.6)) },
+      "eyes.sleep": { alpha: during(0, 0.6) },
+      eyes: {
+        sy: drive(at((p) => Math.max(1.5 / 16, ramp(p, 0.6, 0.8)), [0.6, 0.8])),
+        alpha: during(0.6, 1.3),
+      },
+      // Fire draws the pupils once the eyes are more than half open.
+      pupils: { alpha: during(0.7, 1.3) },
+      "eyes.happy": { alpha: during(1.3) },
+      "mouth.o": { alpha: during(0, 0.6) },
+      "mouth.small": { alpha: during(0.6, 1.3) },
+      "mouth.smile": { alpha: during(1.3) },
+    },
+  };
+};
+
 const ACTS: Readonly<Record<StanPose, () => Act>> = {
+  opening,
   idle: () => ({
     look: STANDING,
     moves: { ...swaying(2, 1.3), ...BLINK },

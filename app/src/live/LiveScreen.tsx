@@ -6,12 +6,8 @@ import React, {
   useRef,
   useState,
 } from "react";
-import {
-  BackHandler,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { addBackListener, unlessOpening } from "../stan/openingGate";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../layout/Text";
 import { guideFigures } from "../layout/typography";
 import { errorClass, trace, traceFields } from "../debugTrace";
@@ -2321,66 +2317,70 @@ export function LiveScreen(props: LiveScreenProps) {
     };
   }, [appState]);
 
-  useTVEventHandler((event) => {
-    // Debug builds only: every remote key the live screen is handed (a picture key, or "other") and whether it is the
-    // press (0) or the release (1). Flips went unanswered on the stick with no trace at all.
-    const seen = pictureKeyOf(
-      event.eventType,
-      debugBuild,
-      props.oneWayPlayPause,
-    );
-    // Not while the PIN pad is up, nor for the keys that went down while it was up until each of them comes up: the key names (the D-pad's, the
-    // digits, how many "other" presses) are then a PIN, and no PIN ever reaches a trace, however it was typed. The release of the last digit is held
-    // too (the pad may close at once), and so is the release of an earlier key still down when it did (a rollover); a key pressed after the pad
-    // closed is traced as ever.
-    const padUp = padKeys.current !== null;
-    if (padUp) {
-      padTraceHold.current = true;
-      if (event.eventKeyAction !== 1) padKeysDown.current.add(event.eventType);
-      else padKeysDown.current.delete(event.eventType);
-    }
-    const quiet =
-      padUp ||
-      (padTraceHold.current && padKeysDown.current.has(event.eventType));
-    keyQuiet.current = quiet;
-    if (!padUp && padTraceHold.current && event.eventKeyAction === 1) {
-      padKeysDown.current.delete(event.eventType);
-      // Nothing is down from the pad's time (or nothing was recorded, a release the pad's opening press left): the hold is over.
-      if (padKeysDown.current.size === 0) padTraceHold.current = false;
-    }
-    if (!quiet) {
-      trace(
-        "tv:key",
-        seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
-        event.eventKeyAction,
+  useTVEventHandler(
+    unlessOpening((event) => {
+      // Debug builds only: every remote key the live screen is handed (a picture key, or "other") and whether it is the
+      // press (0) or the release (1). Flips went unanswered on the stick with no trace at all.
+      const seen = pictureKeyOf(
+        event.eventType,
+        debugBuild,
+        props.oneWayPlayPause,
       );
-      // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
-      // run can show which names the stick's remote and inputd-cli really deliver.
-      trace(
-        "tv:raw",
-        String(event.eventType).toLowerCase(),
-        event.eventKeyAction,
-      );
-    }
-    // The sign-out question, else the Settings sheet, takes the presses while it is up (the guide is disabled under them, and handleKey
-    // leaves the guide's keys alone). THIS is the one listener for them, and one door is chosen per event: which listener the platform calls
-    // first can never send one press to both. A door that opened during this same event (its opening press) takes nothing until a later turn.
-    try {
-      if (event.eventKeyAction !== 1) {
-        if (questionKeys.current !== null) {
-          if (doorArmed.current.question) questionKeys.current(event.eventType);
-        } else if (padKeys.current !== null) {
-          if (doorArmed.current.pad) padKeys.current(event.eventType);
-        } else if (settingsKeys.current !== null) {
-          if (doorArmed.current.sheet) settingsKeys.current(event.eventType);
-        }
+      // Not while the PIN pad is up, nor for the keys that went down while it was up until each of them comes up: the key names (the D-pad's, the
+      // digits, how many "other" presses) are then a PIN, and no PIN ever reaches a trace, however it was typed. The release of the last digit is held
+      // too (the pad may close at once), and so is the release of an earlier key still down when it did (a rollover); a key pressed after the pad
+      // closed is traced as ever.
+      const padUp = padKeys.current !== null;
+      if (padUp) {
+        padTraceHold.current = true;
+        if (event.eventKeyAction !== 1)
+          padKeysDown.current.add(event.eventType);
+        else padKeysDown.current.delete(event.eventType);
       }
-      handleKey(event);
-    } catch (e) {
-      // Debug builds only (LogBox hides it there): a throw from the handler, by class, never its message.
-      trace("tv:threw", errorClass(e));
-    }
-  });
+      const quiet =
+        padUp ||
+        (padTraceHold.current && padKeysDown.current.has(event.eventType));
+      keyQuiet.current = quiet;
+      if (!padUp && padTraceHold.current && event.eventKeyAction === 1) {
+        padKeysDown.current.delete(event.eventType);
+        // Nothing is down from the pad's time (or nothing was recorded, a release the pad's opening press left): the hold is over.
+        if (padKeysDown.current.size === 0) padTraceHold.current = false;
+      }
+      if (!quiet) {
+        trace(
+          "tv:key",
+          seen === null ? eventWordOf(event.eventType) : seen.toLowerCase(),
+          event.eventKeyAction,
+        );
+        // Debug builds only: the key's own name, lower-cased and kept to the trace's word rules (an odd one prints as "invalid"), so a
+        // run can show which names the stick's remote and inputd-cli really deliver.
+        trace(
+          "tv:raw",
+          String(event.eventType).toLowerCase(),
+          event.eventKeyAction,
+        );
+      }
+      // The sign-out question, else the Settings sheet, takes the presses while it is up (the guide is disabled under them, and handleKey
+      // leaves the guide's keys alone). THIS is the one listener for them, and one door is chosen per event: which listener the platform calls
+      // first can never send one press to both. A door that opened during this same event (its opening press) takes nothing until a later turn.
+      try {
+        if (event.eventKeyAction !== 1) {
+          if (questionKeys.current !== null) {
+            if (doorArmed.current.question)
+              questionKeys.current(event.eventType);
+          } else if (padKeys.current !== null) {
+            if (doorArmed.current.pad) padKeys.current(event.eventType);
+          } else if (settingsKeys.current !== null) {
+            if (doorArmed.current.sheet) settingsKeys.current(event.eventType);
+          }
+        }
+        handleKey(event);
+      } catch (e) {
+        // Debug builds only (LogBox hides it there): a throw from the handler, by class, never its message.
+        trace("tv:threw", errorClass(e));
+      }
+    }),
+  );
 
   // A digit typed on the picture (`DIGIT_ENTRY`): the entry goes on, or tunes (through `tune`, as a settled flip does), or says
   // "No such channel" and leaves the picture alone. Ignored while a card is up, a flip is pending, the app is away or signing out.
@@ -2830,7 +2830,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // Back from the picture opens the guide. While the guide is open it registers its own, later and so first.
   useEffect(() => {
     if (guideOpen) return undefined;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       // Back closes an open picker to its chip, then the Select banner's buttons (Fire: Back closes an overlay; with none up it opens the guide).
       if (bannerRef.current?.row?.picker != null) {
         closePicker();

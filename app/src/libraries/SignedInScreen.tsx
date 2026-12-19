@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { StatusLine } from "../setup/ProgressSpinner";
-import {
-  SetupButton,
-  SetupScaffold,
-  StepHeadline,
-} from "../setup/SetupFrame";
+import { SetupButton, SetupScaffold, StepHeadline } from "../setup/SetupFrame";
 import { signedInCue } from "../stan/stanCues";
 
 // "Signed in as", reached by Back from the library picker (the Fire app's `SignedInScreen`, feature/onboarding). The words are
@@ -46,7 +43,7 @@ export const SignedInScreen = ({
   const contRef = useRef(cont);
   contRef.current = cont;
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       contRef.current();
       return true;
     });

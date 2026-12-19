@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import {
-  BackHandler,
-  FlatList,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
+import { addBackListener, unlessOpening } from "../stan/openingGate";
+import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { scaleFor } from "../layout/designScale";
@@ -64,16 +59,18 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   }, [choices]);
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1). Left and Right are not read.
-  useTVEventHandler((event) => {
-    if (event.eventKeyAction === 1) return;
-    if (event.eventType === "up") choices.move(true);
-    else if (event.eventType === "down") choices.move(false);
-    else if (event.eventType === "select") choices.select();
-  });
+  useTVEventHandler(
+    unlessOpening((event) => {
+      if (event.eventKeyAction === 1) return;
+      if (event.eventType === "up") choices.move(true);
+      else if (event.eventType === "down") choices.move(false);
+      else if (event.eventType === "select") choices.select();
+    }),
+  );
   // Back goes through the platform's back handler, which this consumes so the app does not exit under the panel; it closes once.
   const finished = useRef(false);
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       if (!finished.current) {
         finished.current = true;
         onDone();

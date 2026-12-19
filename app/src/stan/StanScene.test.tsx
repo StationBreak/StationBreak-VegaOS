@@ -1,8 +1,9 @@
 import React from "react";
 import { AccessibilityInfo, Animated } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { GuideThemeProvider } from "../layout/GuideThemeContext";
 import { StanScene } from "./StanScene";
-import type { StanScene as Scene } from "./stanMotion";
+import type { CardScene as Scene } from "./stanMotion";
 
 const stop = jest.fn();
 const start = jest.fn();
@@ -110,5 +111,18 @@ describe("StanScene", () => {
     start.mockClear();
     await act(async () => listeners.forEach((fn) => fn(false)));
     expect(start).toHaveBeenCalledTimes(6);
+  });
+
+  it("is drawn on the Dark ground whatever the viewer's appearance, as Fire draws its cards", async () => {
+    const dark = JSON.stringify((await mount("trouble")).toJSON());
+    let light!: ReactTestRenderer;
+    await act(async () => {
+      light = create(
+        <GuideThemeProvider theme="light" setTheme={() => undefined}>
+          <StanScene scene="trouble" k={0.5} />
+        </GuideThemeProvider>,
+      );
+    });
+    expect(JSON.stringify(light.toJSON())).toBe(dark);
   });
 });

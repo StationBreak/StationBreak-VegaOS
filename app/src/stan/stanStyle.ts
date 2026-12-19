@@ -39,6 +39,18 @@ export const STAN_FONTS = {
   teletype: "SpaceMono-Bold",
 } as const;
 
+/** A line of text is placed by its baseline: its top is the baseline less this much of its size (the font's ascent, about). */
+export const FONT_ASCENT = 0.8;
+
+/** The face of a station screen's status and detail lines, and the opening's tagline: Space Mono Bold, `spacingEm` ems between letters. */
+export const teletype = (size: number, spacingEm: number, color: string) => ({
+  color,
+  fontFamily: STAN_FONTS.teletype,
+  fontSize: size,
+  lineHeight: size,
+  letterSpacing: size * spacingEm,
+});
+
 /** The shadow under Stan's feet on the Dark ground (Fire `StanPalette.Dark`: black at 40%). */
 export const STAN_SHADOW = { color: "#000000", alpha: 0.4 } as const;
 

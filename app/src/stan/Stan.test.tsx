@@ -10,6 +10,7 @@ import { STAN_COLORS } from "./stanStyle";
 import { GuideThemeProvider } from "../layout/GuideThemeContext";
 
 const POSES: readonly StanPose[] = [
+  "opening",
   "idle",
   "busy",
   "pleased",
@@ -173,6 +174,39 @@ describe("Stan, made of parts", () => {
     );
     expect(STAN_COLORS.light.cream).toBe(STAN_COLORS.dark.ink);
     expect(json(light)).toContain(STAN_COLORS.light.cream);
+  });
+
+  it("with a ground of his own he is drawn on it whatever the viewer's appearance", () => {
+    const light = (node: React.ReactElement) =>
+      mount(
+        <GuideThemeProvider theme="light" setTheme={() => undefined}>
+          {node}
+        </GuideThemeProvider>,
+      );
+    const dark = json(mount(stan("idle")));
+    expect(json(light(stan("idle", { ground: "dark" })))).toBe(dark);
+    expect(json(light(stan("idle")))).not.toBe(dark);
+  });
+
+  it("the opening's face is three eyes and three mouths in layers of their own, his legs and feet two more", () => {
+    const ids = layersOf(actOf("opening").look).map((l) => l.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "eyes",
+        "pupils",
+        "eyes.sleep",
+        "eyes.happy",
+        "mouth.o",
+        "mouth.small",
+        "mouth.smile",
+        "legs",
+        "feet",
+        "armL",
+        "armR",
+        "cheeks",
+      ]),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("the O of his mouth is a ring, not a disc", () => {

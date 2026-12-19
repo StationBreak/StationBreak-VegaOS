@@ -1,5 +1,6 @@
 import React, { useEffect, useReducer, useRef, useState } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
+import { addBackListener } from "../stan/openingGate";
+import { StyleSheet, View } from "react-native";
 import type {
   Library,
   MediaServerError,
@@ -145,7 +146,7 @@ export const LibrariesScreen = ({
 
   // Back is not a way out of a choice that is being stored.
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       if (stateRef.current.phase !== "Saving") onBack();
       return true;
     });

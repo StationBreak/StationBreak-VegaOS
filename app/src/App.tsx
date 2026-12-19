@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { addBackListener } from "./stan/openingGate";
 import { LogBox, BackHandler, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./layout/Text";
 import { guideText } from "./layout/typography";
@@ -78,6 +79,7 @@ import { hasDeviceStore } from "./storage/deviceStore";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
 import { useFullyDrawn } from "./fullyDrawn";
+import { OpeningHost, type LaunchState } from "./stan/OpeningHost";
 import {
   displayText,
   ServerLineupSource,
@@ -422,12 +424,21 @@ export const App = () => {
   const services = useMemo(() => createAppServices(), []);
   return (
     <ViewerPreferencesHost settings={services}>
-      <AppScreens services={services} />
+      <OpeningHost>
+        {(onLaunch) => <AppScreens services={services} onLaunch={onLaunch} />}
+      </OpeningHost>
     </ViewerPreferencesHost>
   );
 };
 
-const AppScreens = ({ services }: { readonly services: AppServices }) => {
+const AppScreens = ({
+  services,
+  onLaunch,
+}: {
+  readonly services: AppServices;
+  /** Tells Stan's opening, drawn over everything at the start, whether launch has somewhere to go. */
+  readonly onLaunch: (state: LaunchState) => void;
+}) => {
   const { holder, media, service, selection } = services;
   const pad = useScreenPadding();
   const insets = useSafeInsets();
@@ -436,6 +447,15 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
   const [screen, setScreen] = useState<Screen>(RESTORING);
   const screenNow = useRef<Screen>(screen);
   screenNow.current = screen;
+  useEffect(() => {
+    onLaunch(
+      screen === RESTORING
+        ? "waiting"
+        : screen.kind === "unavailable"
+          ? "needsScreen"
+          : "ready",
+    );
+  }, [screen, onLaunch]);
   // The fully drawn marker (#164): once a screen the viewer can use is up (not while restoring or loading), and again
   // on each return from the background.
   useFullyDrawn(screen.kind !== "loading");
@@ -501,7 +521,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
       : null;
   useEffect(() => {
     if (goneSession === null) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       setScreen({ kind: "libraries", session: goneSession });
       return true;
     });
@@ -512,7 +532,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     screen.kind === "channels" && screen.view === "results" ? screen.run : null;
   useEffect(() => {
     if (resultsRun === null) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = addBackListener(() => {
       setScreen({ kind: "channels", run: resultsRun, view: "live" });
       return true;
     });
