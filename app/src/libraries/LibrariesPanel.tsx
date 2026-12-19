@@ -3,7 +3,13 @@
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { scaleFor } from "../layout/designScale";
@@ -88,21 +94,27 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     height: Math.max(0, height - insets.top - insets.bottom),
   };
 
-  // The focused row, kept in the middle of the list so a move never lands off the edge of what is drawn.
-  const list = useRef<FlatList<LibraryRow>>(null);
+  // The focused row, kept in the middle of the list. A short list of plain rows, not a FlatList: the stick drew none of a FlatList's rows
+  // (#91), and a library list is a handful of rows.
+  const list = useRef<ScrollView>(null);
+  const viewport = useRef(0);
   const focused = state.rows[state.focus];
+  const rowHeight = s(ROW_HEIGHT);
+  const scrollToFocus = () => {
+    const y = rowHeight * state.focus - (viewport.current - rowHeight) / 2;
+    list.current?.scrollTo({ y: Math.max(0, y), animated: false });
+  };
+  useEffect(scrollToFocus, [state.focus, state.rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (state.rows.length === 0) return;
-    try {
-      list.current?.scrollToIndex({
-        index: state.focus,
-        viewPosition: 0.5,
-        animated: false,
-      });
-    } catch {
-      // Not laid out yet; the next move scrolls to it.
-    }
-  }, [state.focus, state.rows.length]);
+    traceFields("libraries:state", {
+      loading: state.phase === "Loading" ? 1 : 0,
+      unavailable: state.phase === "Unavailable" ? 1 : 0,
+      rows: state.rows.length,
+      focus: state.focus,
+      panelw: Math.round(panel.width),
+      panelh: Math.round(panel.height),
+    });
+  }, [state.phase, state.rows.length, state.focus, panel.width, panel.height]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -136,32 +148,29 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             <Note size={s(30)}>{noticeText(state.notice)}</Note>
           )}
         </View>
-        <FlatList
+        <ScrollView
           ref={list}
-          data={state.rows}
-          keyExtractor={(row) => row.id}
-          getItemLayout={(_, index) => ({
-            length: s(ROW_HEIGHT),
-            offset: s(ROW_HEIGHT) * index,
-            index,
-          })}
-          extraData={state.focus}
-          renderItem={({ item, index }) => (
+          showsVerticalScrollIndicator={false}
+          style={styles.list}
+          onLayout={(e) => {
+            viewport.current = e.nativeEvent.layout.height;
+            traceFields("libraries:list", {
+              listw: Math.round(e.nativeEvent.layout.width),
+              listh: Math.round(e.nativeEvent.layout.height),
+            });
+            scrollToFocus();
+          }}
+        >
+          {state.rows.map((row, index) => (
             <Line
-              row={item}
+              key={row.id}
+              row={row}
               focused={index === state.focus}
-              height={s(ROW_HEIGHT)}
+              height={rowHeight}
               s={s}
             />
-          )}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={12}
-          maxToRenderPerBatch={12}
-          windowSize={5}
-          updateCellsBatchingPeriod={50}
-          removeClippedSubviews
-          style={styles.list}
-        />
+          ))}
+        </ScrollView>
       </View>
     </View>
   );

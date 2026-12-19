@@ -345,4 +345,31 @@ describe("Settings, Libraries: where it sits", () => {
     }
     act(() => tree.unmount());
   });
+
+  // The stick (#91) drew the header and none of the rows: a FlatList's rows never showed there. The rows are plain children of a
+  // ScrollView, all mounted without waiting for a layout, each with the height the list scrolls by.
+  it("draws every row as a plain child of a scroll view, not a virtualized list", async () => {
+    const { element } = setup();
+    const tree = await mount(element);
+    const kinds = (re: RegExp) =>
+      tree.root.findAll((n) => {
+        const type = n.type as unknown as {
+          displayName?: string;
+          name?: string;
+        };
+        return (
+          typeof n.type !== "string" &&
+          re.test(type.displayName ?? type.name ?? "")
+        );
+      });
+    expect(kinds(/FlatList|VirtualizedList/)).toHaveLength(0);
+    const [scroll] = kinds(/ScrollView/);
+    expect(scroll).toBeDefined();
+    const inside = rows(tree).filter(
+      (r) => scroll!.findAll((n) => n === r).length > 0,
+    );
+    expect(inside).toHaveLength(LISTED.length);
+    expect(focusedRow(tree)).toBe(0);
+    act(() => tree.unmount());
+  });
 });
