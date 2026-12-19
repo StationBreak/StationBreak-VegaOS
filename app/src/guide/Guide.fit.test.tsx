@@ -109,9 +109,15 @@ describe("the guide's margins follow the screen fit", () => {
     const textOf = (n: { props: { children?: unknown } }) =>
       [n.props.children].flat(Infinity).join("");
     const texts = tree.root.findAll((n) => (n.type as unknown) === "Text");
-    const hint = texts.find((t) => /^(OK|Back)\b/.test(textOf(t)));
+    // The hint row (Fire's key caps) sits in a box that does not shrink.
+    expect(texts.some((t) => /^(OK|Back)\b/.test(textOf(t)))).toBe(true);
+    const hint = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).flexShrink === 0 &&
+        n.findAll((c) => c.props.testID === "key-hint-row").length > 0,
+    );
     expect(hint).toBeDefined();
-    expect(flatStyle(hint?.props.style).flexShrink).toBe(0);
     // The body that shrinks and clips is a View of its own; the hint is not inside it, the title and the lines of the programme are.
     const body = tree.root.find((n) => {
       const st = flatStyle(n.props.style);

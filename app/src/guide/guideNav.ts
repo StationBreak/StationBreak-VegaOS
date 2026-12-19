@@ -1,3 +1,4 @@
+import { backHint, okHint, type KeyHintPair } from "../layout/keyHints";
 import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 
 // The guide's navigation as a pure reducer. Behaviour ported from the reference's feature/guide:
@@ -127,37 +128,42 @@ export function selectOutcome(
   return cell.startMs > nowMs ? "info" : "none";
 }
 
-/** The hint line under the details of a focused cell: what OK does there (from `selectOutcome`) and Back. */
+/**
+ * The hint row under the details of a focused cell, as pairs (Fire `GuideScreen` hint pairs, drawn by `KeyHintRow`): what OK does there
+ * (from `selectOutcome`), Back, and the Menu pair.
+ */
 export function selectHint(
   cell: GuideCell,
   nowMs: number,
   likeFire: boolean,
   back: BackLabel = "Close",
-): string {
+): KeyHintPair[] {
   const menu = menuHint(back);
   switch (selectOutcome(cell, nowMs, likeFire)) {
     case "tune":
       // The Fire's hints: "Watch" on a cell on air, "Watch channel" on a programme that has not begun or is over.
-      return onAirAt(cell, nowMs)
-        ? `OK  Watch  ·  Back  ${back}${menu}`
-        : `OK  Watch channel  ·  Back  ${back}${menu}`;
+      return [
+        okHint(onAirAt(cell, nowMs) ? "Watch" : "Watch channel"),
+        backHint(back),
+        ...menu,
+      ];
     case "info":
-      return `OK  Info  ·  Back  ${back}${menu}`;
+      return [okHint("Info"), backHint(back), ...menu];
     case "none":
-      return `Back  ${back}${menu}`;
+      return [backHint(back), ...menu];
   }
 }
 
 /**
- * The Menu key's pair at the end of the hint line, as the Fire's `showsMenuHint` (GuideHints.kt): not in the menu, and not when Back
+ * The Menu key's pair at the end of the hint row, as the Fire's `showsMenuHint` (GuideHints.kt): not in the menu, and not when Back
  * already says "Open the menu". "Close" is the revert's label (`GUIDE_BACK_LABEL` off), which has no Menu pair.
  */
-export function menuHint(back: BackLabel): string {
+export function menuHint(back: BackLabel): KeyHintPair[] {
   return back === "Exit live TV" ||
     back === "To what's playing" ||
     back === "Back to programmes"
-    ? "  ·  Menu  Open the menu"
-    : "";
+    ? [{ key: "Menu", action: "Open the menu" }]
+    : [];
 }
 
 /**

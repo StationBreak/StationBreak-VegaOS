@@ -13,6 +13,8 @@ import {
   View,
 } from "react-native";
 import { Text } from "../layout/Text";
+import { KeyHintRow } from "../layout/KeyHintRow";
+import { backHint } from "../layout/keyHints";
 import { guideFigures, guideText } from "../layout/typography";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
@@ -714,19 +716,20 @@ export function Guide(props: GuideProps) {
                   </Text>
                 )}
               </View>
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.detailsHint,
-                  { fontSize: s(30), color: palette.dim, marginTop: s(12) },
-                ]}
-              >
-                {(backLabels && state.menu !== null) ||
-                state.infoOpen ||
-                focusedCell === undefined
-                  ? `Back  ${backLabel}${state.menu === null ? menuHint(backLabel) : ""}`
-                  : selectHint(focusedCell, nowMs, likeFire, backLabel)}
-              </Text>
+              <View style={{ marginTop: s(12), flexShrink: 0 }}>
+                <KeyHintRow
+                  pairs={
+                    (backLabels && state.menu !== null) ||
+                    state.infoOpen ||
+                    focusedCell === undefined
+                      ? [
+                          backHint(backLabel),
+                          ...(state.menu === null ? menuHint(backLabel) : []),
+                        ]
+                      : selectHint(focusedCell, nowMs, likeFire, backLabel)
+                  }
+                />
+              </View>
             </>
           )}
         </View>
@@ -1012,9 +1015,7 @@ export function Guide(props: GuideProps) {
               On the air
             </Text>
             <View style={{ flex: 1 }} />
-            <Text style={{ fontSize: s(24), color: palette.dim }}>
-              Back Return to the guide
-            </Text>
+            <KeyHintRow pairs={[backHint("Return to the guide")]} />
           </View>
         </View>
       )}
@@ -1080,16 +1081,9 @@ export function Guide(props: GuideProps) {
               );
             })}
             <View style={{ flex: 1 }} />
-            <Text
-              numberOfLines={1}
-              style={{
-                paddingHorizontal: s(20),
-                fontSize: s(24),
-                color: palette.dim,
-              }}
-            >
-              {`Back  ${backLabel}`}
-            </Text>
+            <View style={{ paddingHorizontal: s(20) }}>
+              <KeyHintRow pairs={[backHint(backLabel)]} />
+            </View>
           </View>
         </View>
       )}
@@ -1106,7 +1100,6 @@ const stylesFor = (c: GuideColors) => {
     details: { backgroundColor: palette.panel },
     detailsBody: { flexShrink: 1, overflow: "hidden" },
     // The hint under the body never shrinks.
-    detailsHint: { flexShrink: 0 },
     grid: { backgroundColor: palette.scrim },
     header: { flexDirection: "row" },
     // A scrim of black at 55% over the guide (Fire `SHEET_SCRIM_ALPHA`), and the sheet on its left edge with the 1 dp line facing the screen.

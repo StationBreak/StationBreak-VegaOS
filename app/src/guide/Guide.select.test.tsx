@@ -65,10 +65,15 @@ function mount(
   });
   return { tree, onTune };
 }
-const lines = (tree: ReactTestRenderer): string[] =>
-  tree.root
+// The Text lines, and each hint row as it is read out ("OK Watch   Back Close", Fire's spokenHint).
+const lines = (tree: ReactTestRenderer): string[] => [
+  ...tree.root
     .findAll((n) => (n.type as unknown) === "Text")
-    .map((n) => n.children.join(""));
+    .map((n) => n.children.join("")),
+  ...tree.root
+    .findAll((n) => n.props.testID === "key-hint-row")
+    .map((n) => String(n.props["aria-label"])),
+];
 
 beforeEach(() => {
   jest.spyOn(ReactNative, "useWindowDimensions").mockReturnValue({
@@ -95,8 +100,8 @@ describe("OK on a later programme", () => {
   it("says Watch channel, and tunes that channel by its number", () => {
     const { tree, onTune } = mount();
     key("right");
-    expect(lines(tree).join("|")).toContain("OK  Watch channel");
-    expect(lines(tree).join("|")).not.toContain("OK  Info");
+    expect(lines(tree).join("|")).toContain("OK Watch channel");
+    expect(lines(tree).join("|")).not.toContain("OK Info");
     key("select");
     expect(onTune).toHaveBeenCalledTimes(1);
     expect(onTune).toHaveBeenCalledWith(1);
@@ -105,12 +110,12 @@ describe("OK on a later programme", () => {
 
   it("on the programme on air says Watch", () => {
     const { tree } = mount();
-    expect(lines(tree).join("|")).toContain("OK  Watch  ·");
+    expect(lines(tree).join("|")).toContain("OK Watch   Back");
   });
 
   it("on a slate that is on air says Watch and tunes it", () => {
     const { tree, onTune } = mount({}, SLATE_DAYS);
-    expect(lines(tree).join("|")).toContain("OK  Watch  ·");
+    expect(lines(tree).join("|")).toContain("OK Watch   Back");
     key("select");
     expect(onTune).toHaveBeenCalledWith(1);
   });
@@ -120,23 +125,23 @@ describe("with the switch off (selectLikeFire: false), the earlier behaviour and
   it("a later programme says Info, and OK opens it without tuning", () => {
     const { tree, onTune } = mount({ selectLikeFire: false });
     key("right");
-    expect(lines(tree).join("|")).toContain("OK  Info");
+    expect(lines(tree).join("|")).toContain("OK Info");
     key("select");
     expect(onTune).not.toHaveBeenCalled();
-    expect(lines(tree).join("|")).toContain("Back  Close");
-    expect(lines(tree).join("|")).not.toContain("OK  Info");
+    expect(lines(tree).join("|")).toContain("Back Close");
+    expect(lines(tree).join("|")).not.toContain("OK Info");
   });
 
   it("the programme on air says Watch and tunes", () => {
     const { tree, onTune } = mount({ selectLikeFire: false });
-    expect(lines(tree).join("|")).toContain("OK  Watch  ·");
+    expect(lines(tree).join("|")).toContain("OK Watch   Back");
     key("select");
     expect(onTune).toHaveBeenCalledWith(1);
   });
 
   it("a slate on air says nothing about OK (it does nothing), where the hint used to say Watch", () => {
     const { tree, onTune } = mount({ selectLikeFire: false }, SLATE_DAYS);
-    expect(lines(tree).join("|")).not.toContain("OK  Watch");
+    expect(lines(tree).join("|")).not.toContain("OK Watch");
     key("select");
     expect(onTune).not.toHaveBeenCalled();
   });
@@ -145,26 +150,26 @@ describe("with the switch off (selectLikeFire: false), the earlier behaviour and
 describe("the hint says what Back will do (Fire's backHintOf)", () => {
   it("on the playing cell Back opens the menu, away from it Back goes to what is playing", () => {
     const { tree } = mount({ currentChannel: 1 });
-    expect(lines(tree).join("|")).toContain("Back  Open the menu");
+    expect(lines(tree).join("|")).toContain("Back Open the menu");
     key("right");
-    expect(lines(tree).join("|")).toContain("Back  To what's playing");
+    expect(lines(tree).join("|")).toContain("Back To what's playing");
   });
 
   it("in the menu row the line is only Back: Close the menu after Menu", () => {
     const { tree } = mount({ currentChannel: 1 });
     key("menu");
     const shown = lines(tree).join("|");
-    expect(shown).toContain("Back  Close the menu");
-    expect(shown).not.toContain("OK  Watch");
+    expect(shown).toContain("Back Close the menu");
+    expect(shown).not.toContain("OK Watch");
     // (Exit live TV, the label of a row Back opened, is checked on the nav state in guideNav.test.ts: Back reaches the guide through the
     // platform's back handler, not this key event.)
   });
 
-  // The revert is exactly the old hint, also in the menu row: the cell's own line with "Back  Close".
+  // The revert is exactly the old hint, also in the menu row: the cell's own line with "Back Close".
   it("the switch off keeps the old hint in the menu row too (OK and Back Close)", () => {
     const { tree } = mount({ currentChannel: 1, backLabel: false });
     key("menu");
-    expect(lines(tree).join("|")).toContain("OK  Watch  ·  Back  Close");
+    expect(lines(tree).join("|")).toContain("OK Watch   Back Close");
   });
 
   // "Exit live TV": Back from the playing cell opens the menu row (its last step), and Back there leaves live TV. Back reaches the guide through
@@ -184,7 +189,7 @@ describe("the hint says what Back will do (Fire's backHintOf)", () => {
     act(() => {
       backPress();
     });
-    expect(lines(tree).join("|")).toContain("Back  Exit live TV");
+    expect(lines(tree).join("|")).toContain("Back Exit live TV");
     expect(onClose).not.toHaveBeenCalled();
     act(() => {
       backPress();
@@ -194,7 +199,7 @@ describe("the hint says what Back will do (Fire's backHintOf)", () => {
 
   it("the switch off (backLabel: false) says Close, as before", () => {
     const { tree } = mount({ currentChannel: 1, backLabel: false });
-    expect(lines(tree).join("|")).toContain("Back  Close");
+    expect(lines(tree).join("|")).toContain("Back Close");
     expect(lines(tree).join("|")).not.toContain("Open the menu");
   });
 });
