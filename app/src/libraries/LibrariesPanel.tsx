@@ -3,7 +3,8 @@
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { scaleFor } from "../layout/designScale";
@@ -38,7 +39,7 @@ export interface LibrariesPanelProps {
   readonly onDone: () => void;
 }
 
-/** The height of one row before scaling: the name and, under it, its line. Fixed, so the list can scroll to a row it has not drawn. */
+/** The height of one row before scaling: the name and, under it, its line. */
 const ROW_HEIGHT = 88;
 /** The gap between the panel and the picture's hole, before scaling (Fire `PanelGap`). */
 const PANEL_GAP = 32;
@@ -89,16 +90,18 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   };
 
   // The focused row, kept in the middle of the list so a move never lands off the edge of what is drawn.
-  const list = useRef<FlatList<LibraryRow>>(null);
+  const list = useRef<FlashListRef<LibraryRow>>(null);
   const focused = state.rows[state.focus];
   useEffect(() => {
     if (state.rows.length === 0) return;
     try {
-      list.current?.scrollToIndex({
-        index: state.focus,
-        viewPosition: 0.5,
-        animated: false,
-      });
+      list.current
+        ?.scrollToIndex({
+          index: state.focus,
+          viewPosition: 0.5,
+          animated: false,
+        })
+        .catch(() => undefined);
     } catch {
       // Not laid out yet; the next move scrolls to it.
     }
@@ -136,15 +139,11 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             <Note size={s(30)}>{noticeText(state.notice)}</Note>
           )}
         </View>
-        <FlatList
+        {/* The list the Channels screen draws on: the stick's own, which shows its rows (a plain FlatList drew none here). */}
+        <FlashList
           ref={list}
           data={state.rows}
           keyExtractor={(row) => row.id}
-          getItemLayout={(_, index) => ({
-            length: s(ROW_HEIGHT),
-            offset: s(ROW_HEIGHT) * index,
-            index,
-          })}
           extraData={state.focus}
           renderItem={({ item, index }) => (
             <Line
@@ -155,11 +154,6 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             />
           )}
           showsVerticalScrollIndicator={false}
-          initialNumToRender={12}
-          maxToRenderPerBatch={12}
-          windowSize={5}
-          updateCellsBatchingPeriod={50}
-          removeClippedSubviews
           style={styles.list}
         />
       </View>
