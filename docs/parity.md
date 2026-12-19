@@ -44,6 +44,6 @@ Known non-fits: the remote's Guide key goes to Amazon's guide and never reaches 
 | Live banner | `~f/live/ui/CableBanner.kt` `~f/live/ui/BannerActions.kt` `~f/live/ui/BannerTheme.kt` `~f/live/ui/NextLineLook.kt` `~f/live/ui/PictureLabelBar.kt` | `app/src/live/TuneBanner.tsx` `app/src/live/LiveScreen.tsx` | differs | 2bb2001c | #486 |
 | Slates and snow | `~f/live/ui/Slates.kt` `~f/live/ui/Snow.kt` | `app/src/live/StaticNoise.tsx` `app/src/live/LiveScreen.tsx` | differs | 2bb2001c | #486 |
 | Transport and tracks | `~f/live/ui/TransportStrip.kt` `~f/live/ui/TrackPicker.kt` `~f/live/ui/StreamLabels.kt` | `app/src/live/LiveScreen.tsx` `app/src/live/actionsRow.ts` `app/src/live/TrackPickerSheet.tsx` `packages/core/src/tracks/trackPickers.ts` `packages/core/src/tracks/trackLabels.ts` | differs | 2bb2001c | #486 |
-| Library settings | `~f/settings/ui/LibrariesSettingsScreen.kt` `~f/settings/ui/LibrariesDestination.kt` `~f/settings/ui/LibrariesSpeech.kt` | `app/src/libraries/LibrariesScreen.tsx` | unchecked | 704571c6 | #486 |
-| Sign out | `~f/settings/ui/SignOutDestination.kt` | `app/src/live/SignOutQuestion.tsx` | unchecked | 704571c6 | #486 |
+| Library settings | `~f/settings/ui/LibrariesSettingsScreen.kt` `~f/settings/ui/LibrariesDestination.kt` `~f/settings/ui/LibrariesSpeech.kt` | `app/src/libraries/LibrariesScreen.tsx` | differs | 2bb2001c | #486 |
+| Sign out | `~f/settings/ui/SignOutDestination.kt` | `app/src/live/SignOutQuestion.tsx` | differs | 2bb2001c | #486 |
 | Pro | `~f/settings/ui/ProDestination.kt` | - | missing | 704571c6 | #486 |

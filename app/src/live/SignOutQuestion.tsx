@@ -132,7 +132,9 @@ export function SignOutQuestion({
 
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>Sign out?</Text>
+      <Text style={styles.title} role="heading">
+        Sign out?
+      </Text>
       {name !== null && (
         <Text
           style={styles.note}
@@ -147,17 +149,27 @@ export function SignOutQuestion({
         </Text>
       )}
       {busy ? (
-        <Text style={styles.note}>Signing out…</Text>
-      ) : (
-        <View style={styles.answers}>
-          <Text style={[styles.answer, focus === "stay" && styles.focused]}>
-            Stay signed in
-          </Text>
-          <Text style={[styles.answer, focus === "signOut" && styles.focused]}>
-            Sign out
-          </Text>
-        </View>
-      )}
+        <Text style={styles.note} aria-live="polite">
+          Signing out…
+        </Text>
+      ) : null}
+      {/* The answers stay while it runs, as the Fire's do (its Busy step keeps them and only drops the hint row). */}
+      <View style={styles.answers}>
+        <Text
+          role="button"
+          aria-selected={focus === "stay"}
+          style={[styles.answer, focus === "stay" && styles.focused]}
+        >
+          Stay signed in
+        </Text>
+        <Text
+          role="button"
+          aria-selected={focus === "signOut"}
+          style={[styles.answer, focus === "signOut" && styles.focused]}
+        >
+          Sign out
+        </Text>
+      </View>
       {!busy && (
         <View style={styles.hints}>
           <Text style={styles.hint}>OK Choose</Text>
