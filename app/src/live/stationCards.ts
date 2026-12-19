@@ -53,16 +53,14 @@ export const NO_CHANNELS_SPEC: StationSpec = {
     "No channels on the air yet. Press Back for the guide, then Menu, then Channels.",
 };
 
-/** None of this TV's libraries is on the server (Fire `noLibrariesSpec`, spec 26). */
+/** None of this TV's libraries is on the server (Fire `noLibrariesSpec`, spec 26). The detail and speech differ from Fire's on purpose: there is no guide behind this screen (docs/divergences-from-reference.md). */
 export const NO_LIBRARIES_SPEC: StationSpec = {
   scene: "noSignal",
   headline: ["NOTHING ON", "THE SHELF"],
   status: "NO LIBRARIES",
-  detail: "BACK, THEN MENU › SETTINGS › LIBRARIES",
-  spoken:
-    "No libraries available. Press Back for the guide, then Menu, then Settings, then Libraries.",
-  spokenUnderBanner:
-    "No libraries available. Press Back for the guide, then Menu, then Settings, then Libraries.",
+  detail: "PRESS OK TO CHOOSE LIBRARIES",
+  spoken: "No libraries available. Press OK to choose libraries.",
+  spokenUnderBanner: "No libraries available. Press OK to choose libraries.",
 };
 
 /** A show that is missing or will not play (Fire `difficultiesSpec`): in full when no banner is over it, the plain status when one is. */

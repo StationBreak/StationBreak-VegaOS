@@ -486,6 +486,19 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     // Reads the committed screen and refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockOn]);
+  // The gone-libraries card: Back opens the picker, as OK does (there is no guide to go back to, and Back would exit the app).
+  const goneSession =
+    screen.kind === "selectionGone" && !screen.noneListed
+      ? screen.session
+      : null;
+  useEffect(() => {
+    if (goneSession === null) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setScreen({ kind: "libraries", session: goneSession });
+      return true;
+    });
+    return () => sub.remove();
+  }, [goneSession]);
   // The debug timings screen (Menu key, debug builds): Back closes it, back to the live TV it came from.
   const resultsRun =
     screen.kind === "channels" && screen.view === "results" ? screen.run : null;
@@ -1412,7 +1425,7 @@ const AppScreens = ({ services }: { readonly services: AppServices }) => {
     );
   }
 
-  // Fire's NoLibraries card. Its Back-then-Menu path has no guide to open here, so OK goes straight to the picker.
+  // Fire's NoLibraries card. Its Back-then-Menu path has no guide to open here, so OK and Back go straight to the picker.
   if (screen.kind === "selectionGone" && !screen.noneListed) {
     const { session } = screen;
     return (

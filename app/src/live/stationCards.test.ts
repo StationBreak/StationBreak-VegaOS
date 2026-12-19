@@ -66,9 +66,8 @@ describe("station cards", () => {
       scene: "noSignal",
       headline: ["NOTHING ON", "THE SHELF"],
       status: "NO LIBRARIES",
-      detail: "BACK, THEN MENU › SETTINGS › LIBRARIES",
-      spoken:
-        "No libraries available. Press Back for the guide, then Menu, then Settings, then Libraries.",
+      detail: "PRESS OK TO CHOOSE LIBRARIES",
+      spoken: "No libraries available. Press OK to choose libraries.",
     });
   });
 

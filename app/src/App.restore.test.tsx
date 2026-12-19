@@ -6,7 +6,7 @@
 // The screens, the load and the service are stood in for; the holder is the real one. Synthetic data only.
 
 import React from "react";
-import { StyleSheet, Text } from "react-native";
+import { BackHandler, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
@@ -2332,6 +2332,36 @@ describe("App launch", () => {
           .findByProps({ "aria-label": "Choose libraries" })
           .props.onPress();
       });
+      expect(texts(tree)).toContain("libraries screen");
+      act(() => tree.unmount());
+    });
+
+    it("on the no-libraries card, Back opens the library picker as OK does, and is not left to exit the app", async () => {
+      const backs: Array<() => boolean> = [];
+      jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation((_event, handler) => {
+          backs.push(handler);
+          return { remove: jest.fn() };
+        });
+      const tree = await held();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: true },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      let handled = false;
+      await act(async () => {
+        handled = backs[backs.length - 1]();
+      });
+      expect(handled).toBe(true);
       expect(texts(tree)).toContain("libraries screen");
       act(() => tree.unmount());
     });
