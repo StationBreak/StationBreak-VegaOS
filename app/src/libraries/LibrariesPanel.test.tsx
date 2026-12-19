@@ -28,6 +28,28 @@ jest.mock(
   { virtual: true },
 );
 
+// The list is the library's: here it draws every item through the panel's own `renderItem`, so the rows themselves are looked at.
+jest.mock("@shopify/flash-list", () => {
+  const { Fragment, createElement } = jest.requireActual("react");
+  return {
+    FlashList: (props: {
+      data: readonly unknown[];
+      renderItem: (info: { item: unknown; index: number }) => unknown;
+    }) =>
+      createElement(
+        Fragment,
+        null,
+        props.data.map((item, index) =>
+          createElement(
+            Fragment,
+            { key: index },
+            props.renderItem({ item, index }) as never,
+          ),
+        ),
+      ),
+  };
+});
+
 const A = "a".repeat(32);
 const B = "b".repeat(32);
 const C = "c".repeat(32);
@@ -343,33 +365,6 @@ describe("Settings, Libraries: where it sits", () => {
     for (const n of root) {
       expect(flatStyle(n.props.style).backgroundColor).toBeUndefined();
     }
-    act(() => tree.unmount());
-  });
-
-  // The stick (#91) drew the header and none of the rows: a FlatList's rows never showed there. The rows are plain children of a
-  // ScrollView, all mounted without waiting for a layout, each with the height the list scrolls by.
-  it("draws every row as a plain child of a scroll view, not a virtualized list", async () => {
-    const { element } = setup();
-    const tree = await mount(element);
-    const kinds = (re: RegExp) =>
-      tree.root.findAll((n) => {
-        const type = n.type as unknown as {
-          displayName?: string;
-          name?: string;
-        };
-        return (
-          typeof n.type !== "string" &&
-          re.test(type.displayName ?? type.name ?? "")
-        );
-      });
-    expect(kinds(/FlatList|VirtualizedList/)).toHaveLength(0);
-    const [scroll] = kinds(/ScrollView/);
-    expect(scroll).toBeDefined();
-    const inside = rows(tree).filter(
-      (r) => scroll!.findAll((n) => n === r).length > 0,
-    );
-    expect(inside).toHaveLength(LISTED.length);
-    expect(focusedRow(tree)).toBe(0);
     act(() => tree.unmount());
   });
 });

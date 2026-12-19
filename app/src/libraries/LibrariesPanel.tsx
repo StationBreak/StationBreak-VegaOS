@@ -3,12 +3,8 @@
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import {
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
@@ -44,7 +40,7 @@ export interface LibrariesPanelProps {
   readonly onDone: () => void;
 }
 
-/** The height of one row before scaling: the name and, under it, its line. Fixed, so the list can scroll to a row it has not drawn. */
+/** The height of one row before scaling: the name and, under it, its line. */
 const ROW_HEIGHT = 88;
 /** The gap between the panel and the picture's hole, before scaling (Fire `PanelGap`). */
 const PANEL_GAP = 32;
@@ -94,17 +90,9 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     height: Math.max(0, height - insets.top - insets.bottom),
   };
 
-  // The focused row, kept in the middle of the list. A short list of plain rows, not a FlatList: the stick drew none of a FlatList's rows
-  // (#91), and a library list is a handful of rows.
-  const list = useRef<ScrollView>(null);
-  const viewport = useRef(0);
+  // The focused row, kept in the middle of the list so a move never lands off the edge of what is drawn.
+  const list = useRef<FlashListRef<LibraryRow>>(null);
   const focused = state.rows[state.focus];
-  const rowHeight = s(ROW_HEIGHT);
-  const scrollToFocus = () => {
-    const y = rowHeight * state.focus - (viewport.current - rowHeight) / 2;
-    list.current?.scrollTo({ y: Math.max(0, y), animated: false });
-  };
-  useEffect(scrollToFocus, [state.focus, state.rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     traceFields("libraries:state", {
       loading: state.phase === "Loading" ? 1 : 0,
@@ -115,6 +103,20 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
       panelh: Math.round(panel.height),
     });
   }, [state.phase, state.rows.length, state.focus, panel.width, panel.height]);
+  useEffect(() => {
+    if (state.rows.length === 0) return;
+    try {
+      list.current
+        ?.scrollToIndex({
+          index: state.focus,
+          viewPosition: 0.5,
+          animated: false,
+        })
+        .catch(() => undefined);
+    } catch {
+      // Not laid out yet; the next move scrolls to it.
+    }
+  }, [state.focus, state.rows.length]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -148,29 +150,29 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             <Note size={s(30)}>{noticeText(state.notice)}</Note>
           )}
         </View>
-        <ScrollView
+        {/* The list the Channels screen draws on: the stick's own, which shows its rows (a plain FlatList drew none here). */}
+        <FlashList
           ref={list}
+          data={state.rows}
+          keyExtractor={(row) => row.id}
+          extraData={state.focus}
+          renderItem={({ item, index }) => (
+            <Line
+              row={item}
+              focused={index === state.focus}
+              height={s(ROW_HEIGHT)}
+              s={s}
+            />
+          )}
           showsVerticalScrollIndicator={false}
           style={styles.list}
-          onLayout={(e) => {
-            viewport.current = e.nativeEvent.layout.height;
+          onLayout={(e) =>
             traceFields("libraries:list", {
               listw: Math.round(e.nativeEvent.layout.width),
               listh: Math.round(e.nativeEvent.layout.height),
-            });
-            scrollToFocus();
-          }}
-        >
-          {state.rows.map((row, index) => (
-            <Line
-              key={row.id}
-              row={row}
-              focused={index === state.focus}
-              height={rowHeight}
-              s={s}
-            />
-          ))}
-        </ScrollView>
+            })
+          }
+        />
       </View>
     </View>
   );

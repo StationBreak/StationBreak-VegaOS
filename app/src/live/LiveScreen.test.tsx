@@ -3164,6 +3164,22 @@ describe("LiveScreen", () => {
       expect(controller().resume.mock.calls.length).toBe(resumes + 1);
     });
 
+    it("the Paused line sits at the top left, inside the safe area (Fire's transport strip), never along the bottom with the overlay and captions", async () => {
+      await playing();
+      press("playpause");
+      const line = mounted?.root.find(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          [n.props.children].flat(Infinity).join("") === "Paused",
+      );
+      const style = flatStyle(line?.props.style);
+      expect(style.position).toBe("absolute");
+      expect(style.top).toBeGreaterThanOrEqual(0);
+      expect(style.left).toBeGreaterThanOrEqual(0);
+      expect(style.bottom).toBeUndefined();
+      expect(style.right).toBeUndefined();
+    });
+
     it("OK on a picture that is not paused is the banner, as before", async () => {
       await playing();
       const resumes = controller().resume.mock.calls.length;
