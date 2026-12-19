@@ -100,6 +100,27 @@ describe("SignOutQuestion", () => {
     expect(shown(tree)).toContain("Signing out…");
   });
 
+  it("keeps both answers on screen while signing out, and says which one has the focus (the Fire's Busy step)", () => {
+    const clock = { t: 0 };
+    const { tree } = mount(clock);
+    clock.t = 10;
+    press("down");
+    clock.t = 10 + YES_ARM_MS + 1;
+    press("select");
+    const text = shown(tree);
+    expect(text).toContain("Signing out…");
+    expect(text).toContain("Stay signed in");
+    const buttons = tree.root.findAll(
+      (n) => typeof n.type === "string" && n.props.role === "button",
+    );
+    expect(buttons.map((b) => b.props["aria-selected"])).toEqual([false, true]);
+    expect(
+      tree.root.findAll(
+        (n) => typeof n.type === "string" && n.props.role === "heading",
+      ),
+    ).toHaveLength(1);
+  });
+
   it("keys that are not Up, Down or Select do nothing (releases never arrive: the screen passes presses only)", () => {
     const { onStay, onSignOut } = mount({ t: 0 });
     press("left");
