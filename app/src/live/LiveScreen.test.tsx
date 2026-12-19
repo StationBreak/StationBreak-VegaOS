@@ -3473,6 +3473,54 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("the paused / behind line stands at the top-start of the safe area, off the Select row and the captions (Fire TransportStrip)", () => {
+    afterEach(() => {
+      Dimensions.set({ window: { ...Dimensions.get("window"), width: 750 } });
+    });
+    it.each([960, 1920])(
+      "at %i wide the line is at the safe left/top, never in the bottom band the row and captions use",
+      async (width) => {
+        const height = Math.round((width * 9) / 16);
+        Dimensions.set({
+          window: { ...Dimensions.get("window"), width, height },
+        });
+        const { source, pending } = fakePlayback();
+        let tree!: ReactTestRenderer;
+        await act(async () => {
+          tree = create(
+            withFit(
+              <LiveScreen
+                kidsLock={null}
+                run={RUN}
+                playback={source}
+                onExit={jest.fn()}
+              />,
+              null,
+            ),
+          );
+        });
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        const press = (eventType: string) => {
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+          act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+        };
+        press("playpause");
+        const line = tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            /Paused/.test([n.props.children].flat(Infinity).join("")),
+        );
+        const style = flatStyle(line.props.style);
+        const { left, top } = safeInsets(width, height, "safe");
+        expect(style).toMatchObject({ position: "absolute", left, top });
+        // Not anchored to the bottom, where the Select row (Live / Last chips, Subtitles) and the captions are drawn.
+        expect(style.bottom).toBeUndefined();
+        act(() => tree.unmount());
+      },
+    );
+  });
+
   describe("the banner's title is the series name for an episode of a known series (Fire's titleOf)", () => {
     const info = (over: Record<string, unknown>) => ({
       title: "Pilot",

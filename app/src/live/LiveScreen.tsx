@@ -3114,7 +3114,14 @@ export function LiveScreen(props: LiveScreenProps) {
         />
       )}
       {transportLine !== "" && !guideOpen && (
-        <Text style={[styles.testLabel, styles.transportLine]}>
+        // Fire's strip sits at the top-start of the safe area, clear of the Select row and the captions along the bottom.
+        <Text
+          style={[
+            styles.testLabel,
+            styles.transportLine,
+            { left: insets.left, top: insets.top },
+          ]}
+        >
           {transportLine}
         </Text>
       )}
@@ -3272,10 +3279,5 @@ const styles = StyleSheet.create({
     color: LIVE.textSecondary,
     fontSize: 20,
   },
-  transportLine: {
-    top: "auto",
-    right: "auto",
-    left: 60,
-    bottom: 24,
-  },
+  transportLine: { right: "auto" },
 });
