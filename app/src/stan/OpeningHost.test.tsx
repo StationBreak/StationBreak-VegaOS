@@ -63,10 +63,12 @@ beforeEach(() => {
     .mockResolvedValue(false);
 });
 afterEach(() => {
+  act(() => trees.splice(0).forEach((t) => t.unmount()));
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
+const trees: ReactTestRenderer[] = [];
 const mount = async (): Promise<ReactTestRenderer> => {
   let tree!: ReactTestRenderer;
   await act(async () => {
@@ -79,6 +81,7 @@ const mount = async (): Promise<ReactTestRenderer> => {
       </OpeningHost>,
     );
   });
+  trees.push(tree);
   return tree;
 };
 const opening = (tree: ReactTestRenderer) =>
