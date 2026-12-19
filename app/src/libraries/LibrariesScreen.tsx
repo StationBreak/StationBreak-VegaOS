@@ -1,27 +1,24 @@
 import React, { useEffect, useReducer, useRef, useState } from "react";
-import {
-  BackHandler,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { BackHandler, StyleSheet, View } from "react-native";
 import type {
   Library,
   MediaServerError,
   ServerResult,
 } from "@stationbreak/core";
-import { errorText } from "../session/errorText";
-import { useScreenPadding } from "../layout/ScreenFitContext";
-import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { copyFor } from "../setup/errorCopy";
+import {
+  BodyText,
+  DetailText,
+  ProblemLine,
+  SetupButton,
+  SetupRow,
+  SetupScaffold,
+  StepHeadline,
+} from "../setup/SetupFrame";
+import { PRODUCT_NAME } from "../setup/setupText";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
-import { StanCorner } from "../stan/StanHost";
 import { librariesCue } from "../stan/stanCues";
 import { useJustArrived } from "../stan/useJustArrived";
-import { stepMarker } from "../layout/stepMarker";
 import { CollectionsRow } from "./CollectionsRow";
 import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
 import {
@@ -53,8 +50,10 @@ export const LIBRARIES_TEXT = {
   saveFailed:
     "Couldn’t save your choice on this TV. Choose Continue to try again.",
   retry: "Retry",
-  noLibraries: (server: string) =>
-    `This server has no libraries StationBreak can use. Add a movie or TV library in ${server}, then choose Retry.`,
+  // Fire names the product here, not the server (`libraries_none_message` with `server_product_name`).
+  noLibraries: `This server has no libraries StationBreak can use. Add a movie or TV library in ${PRODUCT_NAME}, then choose Retry.`,
+  noLibrariesDetails: "No usable libraries",
+  saveFailedDetails: "Settings not saved",
 } as const;
 
 /** A listing error that means the stored session is no good any more (the Fire app's `sessions.onServerError`). */
@@ -67,8 +66,6 @@ export interface LibrariesScreenProps {
   readonly list: () => Promise<ServerResult<readonly Library[]>>;
   /** Stores the choice; false when it could not be stored. Never called with an empty choice. */
   readonly save: (ids: ReadonlySet<string>) => Promise<boolean>;
-  /** The server's name, for the "no libraries" line. */
-  readonly serverName: string;
   /** Where the "Use my collections" switch starts (the account's stored setting). Never rejects. */
   readonly readCollections: () => Promise<CollectionsStart>;
   /**
@@ -88,14 +85,11 @@ export interface LibrariesScreenProps {
 export const LibrariesScreen = ({
   list,
   save,
-  serverName,
   readCollections,
   onFinished,
   onSessionLost,
   onBack,
 }: LibrariesScreenProps) => {
-  const pad = useScreenPadding();
-  const styles = useThemedStyles(stylesFor);
   const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
   const mounted = useRef(true);
   const stateRef = useRef<PickerState>(state);
@@ -184,29 +178,31 @@ export const LibrariesScreen = ({
   const editable = phase === "Choosing" || phase === "SaveFailed";
   const arrived = useJustArrived(phase === "Choosing");
   return (
-    <View style={styles.root}>
-      <ScrollView style={styles.screen} contentContainerStyle={pad}>
-        <Text style={styles.title}>StationBreak</Text>
-        <Text style={styles.step}>{stepMarker(3)}</Text>
-        <Text style={styles.heading}>{LIBRARIES_TEXT.headline}</Text>
-        <Text style={styles.text}>{LIBRARIES_TEXT.subtitle}</Text>
-        {phase === "Loading" && (
-          <Text style={styles.text} aria-live="polite">
-            {LIBRARIES_TEXT.loading}
-          </Text>
-        )}
-        {phase === "LoadFailed" && state.error !== null && (
-          <Text style={styles.error} aria-live="polite">
-            {errorText(state.error)}
-          </Text>
-        )}
-        {phase === "NoLibraries" && (
-          <Text style={styles.error} aria-live="polite">
-            {LIBRARIES_TEXT.noLibraries(serverName)}
-          </Text>
-        )}
-        {editable &&
-          state.libraries.map((library, index) => (
+    <SetupScaffold cue={librariesCue(phase, arrived)} topOffset={0.08}>
+      <StepHeadline headline={LIBRARIES_TEXT.headline} step={3} />
+      <BodyText muted>{LIBRARIES_TEXT.subtitle}</BodyText>
+      {phase === "Loading" && (
+        <View aria-live="polite">
+          <BodyText>{LIBRARIES_TEXT.loading}</BodyText>
+        </View>
+      )}
+      {phase === "LoadFailed" && state.error !== null && (
+        <Problem
+          message={copyFor(state.error).message}
+          details={copyFor(state.error).details}
+          onRetry={retry}
+        />
+      )}
+      {phase === "NoLibraries" && (
+        <Problem
+          message={LIBRARIES_TEXT.noLibraries}
+          details={LIBRARIES_TEXT.noLibrariesDetails}
+          onRetry={retry}
+        />
+      )}
+      {editable && (
+        <View style={styles.list}>
+          {state.libraries.map((library, index) => (
             <Row
               key={library.id}
               name={library.name}
@@ -216,53 +212,66 @@ export const LibrariesScreen = ({
               onPress={() => dispatch({ kind: "Toggle", id: library.id })}
             />
           ))}
-        {editable && (
-          <CollectionsRow
-            on={state.collections}
-            tomorrow={collectionsTomorrow(state)}
-            onPress={() => dispatch({ kind: "ToggleCollections" })}
-          />
-        )}
-        {phase === "SaveFailed" && (
-          <Text style={styles.error} aria-live="polite">
-            {LIBRARIES_TEXT.saveFailed}
-          </Text>
-        )}
-        {tooManyTicked(state) && (
-          <Text style={styles.text} aria-live="polite">
-            {LIBRARIES_TEXT.tooMany(MAX_CHOSEN_LIBRARIES)}
-          </Text>
-        )}
-        {editable && state.selected.size === 0 && (
-          <Text style={styles.text} aria-live="polite">
-            {LIBRARIES_TEXT.noneTicked}
-          </Text>
-        )}
-        <View style={styles.buttons}>
-          {(phase === "LoadFailed" || phase === "NoLibraries") && (
-            <Button
-              label={LIBRARIES_TEXT.retry}
-              hint="Asks the server for your libraries again"
-              onPress={retry}
-            />
-          )}
-          {(editable || phase === "Saving") && (
-            <>
-              <Text style={styles.text}>{LIBRARIES_TEXT.next}</Text>
-              <Button
-                label={LIBRARIES_TEXT.continue}
-                hint="Stores your choice and builds your channels"
-                onPress={finish}
-                disabled={!canFinish(state)}
-              />
-            </>
-          )}
         </View>
-      </ScrollView>
-      <StanCorner cue={librariesCue(phase, arrived)} />
-    </View>
+      )}
+      {editable && (
+        <CollectionsRow
+          on={state.collections}
+          tomorrow={collectionsTomorrow(state)}
+          onPress={() => dispatch({ kind: "ToggleCollections" })}
+        />
+      )}
+      {phase === "SaveFailed" && (
+        <Problem
+          message={LIBRARIES_TEXT.saveFailed}
+          details={LIBRARIES_TEXT.saveFailedDetails}
+        />
+      )}
+      {tooManyTicked(state) && (
+        <BodyText>{LIBRARIES_TEXT.tooMany(MAX_CHOSEN_LIBRARIES)}</BodyText>
+      )}
+      {editable && state.selected.size === 0 && (
+        <ProblemLine message={LIBRARIES_TEXT.noneTicked} />
+      )}
+      {(editable || phase === "Saving") && (
+        <>
+          <BodyText muted>{LIBRARIES_TEXT.next}</BodyText>
+          <SetupButton
+            // After a failed save the focus goes to Continue (Fire `FocusFollowsPhase`); a new key takes it when the phase changes.
+            key={phase === "SaveFailed" ? "continue-again" : "continue"}
+            label={LIBRARIES_TEXT.continue}
+            hint="Stores your choice and builds your channels"
+            onPress={finish}
+            disabled={!canFinish(state)}
+            emphasis
+            preferred={phase === "SaveFailed"}
+            testID="libraries-continue"
+          />
+        </>
+      )}
+    </SetupScaffold>
   );
 };
+
+/** An error with its details line; Retry (focused) when it can be asked again (Fire `Problem`). */
+const Problem = (props: {
+  readonly message: string;
+  readonly details: string;
+  readonly onRetry?: () => void;
+}) => (
+  <View style={styles.problem}>
+    <ProblemLine message={props.message} details={props.details} />
+    {props.onRetry !== undefined && (
+      <SetupButton
+        label={LIBRARIES_TEXT.retry}
+        hint="Asks the server for your libraries again"
+        onPress={props.onRetry}
+        preferred
+        testID="libraries-retry"
+      />
+    )}
+  </View>
+);
 
 const Row = (props: {
   name: string;
@@ -270,99 +279,25 @@ const Row = (props: {
   checked: boolean;
   preferred: boolean;
   onPress: () => void;
-}) => {
-  const styles = useThemedStyles(stylesFor);
-  const [focused, setFocused] = useState(false);
-  return (
-    <Pressable
-      role="checkbox"
-      aria-label={
-        props.kind === null ? props.name : `${props.name}, ${props.kind}`
-      }
-      aria-checked={props.checked}
-      accessibilityHint="Selects or clears this library"
-      onPress={props.onPress}
-      hasTVPreferredFocus={props.preferred}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      style={[styles.row, focused && styles.focused]}
-    >
-      <TickBox ticked={props.checked} />
-      <View style={styles.rowTexts}>
-        <Text style={styles.rowText}>{props.name}</Text>
-        {props.kind !== null && (
-          <Text style={styles.rowKind}>{props.kind}</Text>
-        )}
-      </View>
-    </Pressable>
-  );
-};
+}) => (
+  <SetupRow
+    role="checkbox"
+    label={props.kind === null ? props.name : `${props.name}, ${props.kind}`}
+    checked={props.checked}
+    hint="Selects or clears this library"
+    onPress={props.onPress}
+    preferred={props.preferred}
+  >
+    <TickBox ticked={props.checked} />
+    <View style={styles.rowTexts}>
+      <BodyText>{props.name}</BodyText>
+      {props.kind !== null && <DetailText>{props.kind}</DetailText>}
+    </View>
+  </SetupRow>
+);
 
-const Button = (props: {
-  label: string;
-  hint: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) => {
-  const styles = useThemedStyles(stylesFor);
-  const [focused, setFocused] = useState(false);
-  return (
-    <Pressable
-      role="button"
-      aria-label={props.label}
-      accessibilityHint={props.hint}
-      aria-disabled={props.disabled === true}
-      onPress={() => {
-        if (props.disabled !== true) props.onPress();
-      }}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      style={[styles.button, focused && styles.focused]}
-    >
-      <Text style={styles.buttonText}>{props.label}</Text>
-    </Pressable>
-  );
-};
-
-const stylesFor = (c: GuideColors) =>
-  StyleSheet.create({
-    screen: { flex: 1, backgroundColor: c.page },
-    root: { flex: 1 },
-    title: { color: c.textPrimary, fontSize: 40, ...guideText("bold") },
-    heading: { color: c.textPrimary, fontSize: 32, marginTop: 8 },
-    text: {
-      color: c.textSecondary,
-      fontSize: 24,
-      marginVertical: 12,
-      maxWidth: 900,
-    },
-    error: { color: c.error, fontSize: 24, marginVertical: 12, maxWidth: 900 },
-    step: { color: c.textSecondary, fontSize: 20, marginTop: 8 },
-    row: {
-      flexDirection: "row",
-      alignItems: "center",
-      minHeight: 72,
-      paddingVertical: 10,
-      paddingHorizontal: 16,
-      marginBottom: 8,
-      maxWidth: 900,
-      backgroundColor: c.card,
-      borderWidth: 3,
-      borderColor: "transparent",
-    },
-    rowTexts: { marginLeft: 20, flexShrink: 1 },
-    rowText: { color: c.textPrimary, fontSize: 26 },
-    rowKind: { color: c.textSecondary, fontSize: 20, marginTop: 2 },
-    buttons: { flexDirection: "column", alignItems: "flex-start" },
-    button: {
-      paddingVertical: 12,
-      paddingHorizontal: 28,
-      marginBottom: 16,
-      backgroundColor: c.card,
-      borderWidth: 3,
-      borderColor: "transparent",
-    },
-    buttonText: { color: c.textPrimary, fontSize: 26 },
-    // A ring marks the focus, not only a colour.
-    focused: { borderColor: c.focusFill, backgroundColor: c.page },
-  });
+const styles = StyleSheet.create({
+  list: { gap: 12 },
+  problem: { gap: 24 },
+  rowTexts: { flexShrink: 1, gap: 2 },
+});

@@ -15,7 +15,13 @@ import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
 import { COLLECTIONS_TEXT } from "./CollectionsRow";
 import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
-import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
+import {
+  FIT_CASES,
+  flatStyle,
+  marginsAt,
+  TEST_WINDOW,
+  withFit,
+} from "../layout/testing";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -62,7 +68,6 @@ function mount(props: {
       <LibrariesScreen
         list={props.list}
         save={props.save ?? (() => Promise.resolve(true))}
-        serverName="Synthetic Server"
         readCollections={
           props.readCollections ?? (() => Promise.resolve(COLLECTIONS_DEFAULT))
         }
@@ -329,6 +334,9 @@ describe("the library picker screen", () => {
     await settled();
     await press(tree, "Continue");
     expect(text(tree)).toContain(LIBRARIES_TEXT.saveFailed);
+    expect(text(tree)).toContain("Settings not saved");
+    // Fire's `FocusFollowsPhase`: the focus goes to Continue after a failed save.
+    expect(button(tree, "Continue").props.hasTVPreferredFocus).toBe(true);
     expect(rows(tree)).toHaveLength(3);
     expect(onFinished).not.toHaveBeenCalled();
     await press(tree, "Continue");
@@ -336,7 +344,7 @@ describe("the library picker screen", () => {
     expect(onFinished).toHaveBeenCalledTimes(1);
   });
 
-  it("a server with no usable library says so with its name, and Retry asks again", async () => {
+  it("a server with no usable library says so in Fire's words (the product, not the server) with its details line, and Retry asks again", async () => {
     const list = jest
       .fn<Promise<ServerResult<readonly Library[]>>, []>()
       .mockResolvedValueOnce(ok([]))
@@ -344,21 +352,26 @@ describe("the library picker screen", () => {
     const tree = mount({ list });
     await settled();
     expect(text(tree)).toContain(
-      "This server has no libraries StationBreak can use. Add a movie or TV library in Synthetic Server, then choose Retry.",
+      "This server has no libraries StationBreak can use. Add a movie or TV library in Jellyfin, then choose Retry.",
     );
+    expect(text(tree)).toContain("No usable libraries");
     await press(tree, "Retry");
     expect(list).toHaveBeenCalledTimes(2);
     expect(rows(tree)).toHaveLength(3);
   });
 
-  it("a failed listing shows the error text and Retry", async () => {
+  it("a failed listing shows Fire's error and details line, with Retry focused", async () => {
     const list = jest
       .fn<Promise<ServerResult<readonly Library[]>>, []>()
       .mockResolvedValueOnce(fail({ kind: "Timeout", causes: [] }))
       .mockResolvedValueOnce(ok(LIBS));
     const tree = mount({ list });
     await settled();
-    expect(text(tree)).toContain("Retry");
+    expect(text(tree)).toContain(
+      "The server didn’t answer in time. Check that it is turned on and on the same network.",
+    );
+    expect(text(tree)).toContain("Timed out");
+    expect(button(tree, "Retry").props.hasTVPreferredFocus).toBe(true);
     expect(rows(tree)).toEqual([]);
     await press(tree, "Retry");
     expect(rows(tree)).toHaveLength(3);
@@ -439,7 +452,6 @@ describe("the library picker screen", () => {
             <LibrariesScreen
               list={() => Promise.resolve(ok(LIBS))}
               save={() => Promise.resolve(true)}
-              serverName="Synthetic Server"
               readCollections={() => Promise.resolve(COLLECTIONS_DEFAULT)}
               onFinished={() => undefined}
               onSessionLost={() => undefined}
@@ -454,8 +466,13 @@ describe("the library picker screen", () => {
       );
       const style = flatStyle(scroll.props.contentContainerStyle);
       const [side, edge] = marginsAt(share);
-      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
-      expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
+      expect(style.paddingLeft).toBe(side);
+      // Stan's host (320) and a 24 gap, beyond the safe area on the right; the top at 8% of the height (Fire's `TOP_OFFSET`).
+      expect(style.paddingRight).toBe(side + 344);
+      expect([style.paddingTop, style.paddingBottom]).toEqual([
+        TEST_WINDOW.height * 0.08,
+        edge,
+      ]);
       act(() => tree.unmount());
     }
   });

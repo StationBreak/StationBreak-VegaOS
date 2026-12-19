@@ -203,7 +203,9 @@ describe("the sign-in step", () => {
         password: "synthetic-pw",
         cleartextConfirmation: undefined,
       });
-      expect(buttons(tree)).toContain("Signing in…");
+      // Fire keeps the button as it is and says it below the form.
+      expect(buttons(tree)).toContain("Sign in");
+      expect(drawn(tree)).toContain("Signing in…");
       expect(drawn(tree)).toContain("ONE SEC…");
       await act(async () => answer({ ok: true }));
       expect(drawn(tree)).toContain("Signed in.");
@@ -398,6 +400,7 @@ describe("the sign-in step", () => {
       press(tree, "Cancel");
       expect(q.cancel).toHaveBeenCalledTimes(1);
       expect(fields(tree)).toEqual(["Username", "Password"]);
+      expect(preferred(tree)).toEqual(["Quick Connect"]);
       press(tree, "Quick Connect");
       expect(back.pressBack()).toBe(true);
       expect(q.cancel).toHaveBeenCalledTimes(2);
@@ -426,9 +429,25 @@ describe("the sign-in step", () => {
         expect(drawn(tree)).toContain(details);
         expect(drawn(tree)).toContain("DIDN'T TAKE. AGAIN?");
         expect(fields(tree)).toEqual(["Username", "Password"]);
+        expect(preferred(tree)).toEqual(["Quick Connect"]);
         act(() => tree.unmount());
       },
     );
+
+    it("a server with Quick Connect off says so with Fire's details line, and the focus goes to the password", () => {
+      const q = quick();
+      const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+      press(tree, "Quick Connect");
+      q.emit({
+        kind: "Ended",
+        message:
+          "Quick Connect is turned off on this server. Sign in with your username and password instead.",
+        needsCleartextConfirmation: false,
+      });
+      expect(drawn(tree)).toContain("Quick Connect disabled");
+      expect(preferred(tree)).toEqual(["Password"]);
+      act(() => tree.unmount());
+    });
 
     it("leaving the screen stops a code that is still waiting", () => {
       const q = quick();
@@ -438,6 +457,40 @@ describe("the sign-in step", () => {
       expect(q.cancel).toHaveBeenCalled();
     });
   });
+
+  it("Next on the username moves to the password", () => {
+    const tree = mount(element());
+    const password = tree.root.find(
+      (n) =>
+        n.props["aria-label"] === "Password" &&
+        n.props.placeholder !== undefined,
+    );
+    const focus = jest.spyOn(password.instance as { focus(): void }, "focus");
+    const username = tree.root.find(
+      (n) =>
+        n.props["aria-label"] === "Username" &&
+        typeof n.props.onSubmitEditing === "function",
+    );
+    act(() => username.props.onSubmitEditing());
+    expect(focus).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["The server no longer accepts this sign-in.", "Session expired"],
+    [
+      "The server at this address is not the one you signed in to before.",
+      "Server changed",
+    ],
+  ])(
+    "the launch's refusal line has Fire's details line: %s",
+    (notice, details) => {
+      const tree = mount(element({ notice }));
+      expect(drawn(tree)).toContain(notice);
+      expect(drawn(tree)).toContain(details);
+      act(() => tree.unmount());
+    },
+  );
 
   it("Back is the step before (Edit address)", () => {
     const back = captureBack();

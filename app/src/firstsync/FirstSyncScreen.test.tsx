@@ -67,6 +67,29 @@ describe("the first-sync screen", () => {
     act(() => tree.unmount());
   });
 
+  it("says each quarter once the bar reaches it (Fire's announcement): 25, 50, 75, 100 percent, nothing before", () => {
+    const said = (items: number) => {
+      const tree = mount(
+        <FirstSyncScreen progress={progress({ items, itemsTotal: 400 })} />,
+      );
+      const found = tree.root.findAll(
+        (n) => n.props.testID === "first-sync-announce",
+      );
+      const label =
+        found.length === 0 ? null : (found[0].props["aria-label"] as string);
+      act(() => tree.unmount());
+      return label;
+    };
+    expect([1, 99, 100, 200, 300, 400].map(said)).toEqual([
+      null,
+      null,
+      "25 percent",
+      "50 percent",
+      "75 percent",
+      "100 percent",
+    ]);
+  });
+
   it("counts 'so far' when the server has given no total, with the bar still empty", () => {
     const tree = mount(<FirstSyncScreen progress={progress({ items: 200 })} />);
     expect(drawn(tree)).toContain("200 programmes so far");
@@ -127,6 +150,7 @@ describe("the first-sync screen", () => {
   describe("a failed first load", () => {
     const failure = (over: { signIn?: boolean } = {}) => ({
       message: "Can't reach your server.",
+      details: "Timed out",
       onRetry: jest.fn(),
       signIn: false,
       ...over,
@@ -138,6 +162,7 @@ describe("the first-sync screen", () => {
       const shown = drawn(tree);
       expect(shown).toContain("Your library isn’t ready yet");
       expect(shown).toContain("Can't reach your server.");
+      expect(shown).toContain("Timed out");
       expect(shown).toContain("BIT OF TROUBLE");
       expect(shown).not.toContain("Getting your library ready");
       expect(buttons(tree)).toEqual(["Retry"]);
