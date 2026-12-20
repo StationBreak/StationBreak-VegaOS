@@ -21,6 +21,8 @@ import { PRO_ENTITLED } from "./kids/proGate";
 import { useEffectiveLock, useHoursPeriod } from "./kids/useHoursPeriod";
 import { LOCKED_NOTE } from "./live/settingsSheet";
 import { StationCard } from "./live/StationCard";
+import { SIGN_OUT_NOT_TOLD } from "./live/SignOutQuestion";
+import { RESTORE_DEADLINE_MS } from "./session/sessionService";
 import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
@@ -241,8 +243,10 @@ const LiveRoute = (props: {
   /** The Settings sheet's Update library row (a server lineup): rebuilds the lineup for the stored choice. Absent for the demo data. */
   onUpdate?: () => void;
   startChannel: number | null;
-  /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). */
-  onSignOut: () => void;
+  /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). `false`: the server could not be told. */
+  onSignOut: () => Promise<boolean>;
+  /** Select or Back on the question's not-told step. */
+  onSignedOut: () => void;
   onDebugResults?: () => void;
   /** Family Mode's lock for the live screen: always a state (`kidsLockStateOf`), `null` is no lock and is never passed. */
   kidsLock: KidsLockState;
@@ -292,6 +296,7 @@ const LiveRoute = (props: {
         testStream={run.source === "synthetic" && DEBUG_BUILD}
         onExit={props.onExit}
         onSignOut={props.onSignOut}
+        onSignedOut={props.onSignedOut}
         serverName={serverName}
         onChannels={props.onChannels}
         channelsSlot={props.channelsSlot}
@@ -426,9 +431,8 @@ const TRACK_CHOICES = new DeviceTrackChoiceStore();
 const LOCKED_AT_LAUNCH =
   "Family Mode is on, so libraries can't be chosen yet. To start over, clear this app's data in the TV's settings.";
 
-// The Fire's `settings_signed_out_not_revoked`, without its "Press Select to go on" (this notice sits on the sign-in screen).
-const SIGN_OUT_NOT_TOLD =
-  "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.";
+// How long a live sign-out waits for the server before it leaves anyway: a hung revoke must not trap the viewer (Fire has no limit).
+const SIGN_OUT_WAIT_MS = RESTORE_DEADLINE_MS;
 
 export const App = () => {
   // The one composition root (composition.ts): the holder, the client and the service, made once.
@@ -564,6 +568,8 @@ const AppScreens = ({
   }, []);
   // Switch user is under way (a second press does nothing).
   const switchingUser = useRef(false);
+  // A live sign-out is waiting for the server (`signOutLive`): the holder's clearing does not leave the live screen yet.
+  const signOutHeld = useRef(false);
   const mounted = useRef(true);
   const restoreId = useRef(0);
   // The last signed-in server's address, for the sign-in field, and the one line why a stored session was refused.
@@ -1156,6 +1162,8 @@ const AppScreens = ({
         onCleared: () => {
           stopWatchdog();
           if (!mounted.current) return;
+          // A live sign-out keeps the live screen (and its question) until the server answers: `signOutLive`.
+          if (signOutHeld.current) return;
           // Stops a running load: it asks `current()` before its next request.
           loadId.current++;
           screenNow.current = { kind: "signin", start: "serverScreen" };
@@ -1172,10 +1180,32 @@ const AppScreens = ({
     service.signOut();
   }, [service]);
 
+  // The live screen's Sign out (server lineup), as the Fire's question does it: the screen and its question stay until the server has answered. The
+  // holder is cleared at once (as before; `onCleared` leaves the screen alone while `signOutHeld`; `leave("synthetic")` below only navigates), the stored data and the revoke run as before.
+  // Told (or no answer within `SIGN_OUT_WAIT_MS`): leaves. Not told: `false`, and the question says so; its Select or Back is `onSignedOut`.
+  const signOutLive = async (): Promise<boolean> => {
+    stopWatchdog();
+    service.abandonAttempts();
+    noticeId.current++;
+    signOutHeld.current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const result = await Promise.race([
+      service.signOut(),
+      new Promise<"complete">((resolve) => {
+        timer = setTimeout(() => resolve("complete"), SIGN_OUT_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (result === "incomplete" && mounted.current) return false;
+    leave("synthetic");
+    return true;
+  };
+
   // `start`: where setup opens. After a sign-out it is the server step (Fire `afterSignOut`); Switch user asks the stored server and goes
   // to sign-in (Fire replaces the stack with the sign-in route).
   const leave = (kind: LineupKind, start: SetupStart = "serverScreen") => {
     stopWatchdog();
+    signOutHeld.current = false;
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
     if (leavingSignsOut(kind)) {
@@ -1463,11 +1493,17 @@ const AppScreens = ({
           holder={holder}
           onSessionExpired={onSessionExpired}
           onExit={() => BackHandler.exitApp()}
-          onSignOut={() => {
+          onSignOut={async () => {
             // Defence in depth: the guide and the sheet already switch Sign out off while the lock is on.
-            if (lockOnRef.current) return;
-            leave(run.source);
+            if (lockOnRef.current) return true;
+            if (run.source !== "server") {
+              leave(run.source);
+              return true;
+            }
+            return signOutLive();
           }}
+          // "synthetic" signs nothing out: the sign-out has run, this only goes to sign-in.
+          onSignedOut={() => leave("synthetic")}
           kidsLock={kidsLockState}
           familyMode={familyMode}
           onDebugResults={

@@ -28,9 +28,13 @@ import {
 // Fire's, verbatim (feature/settings and core/ui strings.xml at the pinned commit): "Sign out?", "You'll need to sign in
 // again on this TV.", "Stay signed in", "Sign out", "Signing out…", and the hint row "OK Choose", "Back Stay signed in". The
 // focus starts on "Stay signed in"; Up and Down move; Select chooses; Back stays. What a key does is `signOutAnswer.ts`.
-// Also the Fire's "Signed in to <server>" line (the server's name, never its address) and its "Something went wrong. Try again." step. Its
-// "server couldn't be told" step is the sign-in screen's notice here (the question has gone by then: `App.tsx` `leave` drops the holder, and with
-// it the live screen, before the server answers). Its spoken opening is Fire's root description (`SignOutScreen`), announced.
+// Also the Fire's "Signed in to <server>" line (the server's name, never its address), its "Something went wrong. Try again." step and its
+// "server couldn't be told" step (`NotRevoked`): the note and the answers go, the status line says so, and Select or Back (hint "Go on") leaves.
+// Its spoken opening is Fire's root description (`SignOutScreen`), announced.
+
+/** The Fire's `settings_signed_out_not_revoked`, without its "Press Select to go on" (the sign-in screen's notice after Switch user says it too). */
+export const SIGN_OUT_NOT_TOLD =
+  "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.";
 
 const KEYS: Readonly<Record<string, QuestionKey>> = {
   up: "up",
@@ -61,6 +65,10 @@ export interface SignOutQuestionProps {
    * never matters): the question sets it while it is up and clears it when it goes. The screen passes presses only, never releases.
    */
   readonly keys: React.MutableRefObject<((eventType: string) => void) | null>;
+  /** The sign-out ran but the server could not be told (Fire `NotRevoked`): the question says so, and Select or Back calls `onGoOn`. */
+  readonly notTold?: boolean;
+  /** Select or Back in the not-told step: leave. Called at most once. */
+  readonly onGoOn?: () => void;
   /** The clock of the quiet window; tests pass their own. */
   readonly now?: () => number;
 }
@@ -70,6 +78,8 @@ export function SignOutQuestion({
   onSignOut,
   serverName,
   keys,
+  notTold = false,
+  onGoOn,
   now = monotonicMs,
 }: SignOutQuestionProps) {
   const clock = useRef(now);
@@ -96,7 +106,18 @@ export function SignOutQuestion({
   // Untrusted text: whitespace (newlines included) collapsed to single spaces, trimmed, and drawn on at most two lines.
   const trimmed = serverName?.replace(/\s+/g, " ").trim() ?? "";
   const name = trimmed === "" ? null : trimmed;
+  const goOn = useRef(onGoOn);
+  goOn.current = onGoOn;
+  const wentOn = useRef(false);
   const press = (key: QuestionKey) => {
+    if (notTold) {
+      // Fire `NotRevoked`: Select and Back go on, once; nothing else does anything.
+      if ((key === "select" || key === "back") && !wentOn.current) {
+        wentOn.current = true;
+        goOn.current?.();
+      }
+      return;
+    }
     const result = pressQuestion(state.current, key, clock.current());
     state.current = result.state;
     setFocus(result.state.focus);
@@ -157,37 +178,48 @@ export function SignOutQuestion({
           ellipsizeMode="tail"
         >{`Signed in to ${name}`}</Text>
       )}
-      <Text style={styles.note}>You'll need to sign in again on this TV.</Text>
+      {!notTold && (
+        <Text style={styles.note}>
+          You'll need to sign in again on this TV.
+        </Text>
+      )}
+      {notTold && (
+        <Text style={styles.note} aria-live="polite">
+          {`${SIGN_OUT_NOT_TOLD} Press Select to go on.`}
+        </Text>
+      )}
       {failed && !busy && (
         <Text style={styles.note} aria-live="polite">
           Something went wrong. Try again.
         </Text>
       )}
-      {busy ? (
+      {busy && !notTold ? (
         <Text style={styles.note} aria-live="polite">
           Signing out…
         </Text>
       ) : null}
       {/* The answers stay while it runs, as the Fire's do (its Busy step keeps them and only drops the hint row). */}
-      <View style={styles.answers}>
-        <Text
-          role="button"
-          aria-selected={focus === "stay"}
-          style={[styles.answer, focus === "stay" && styles.focused]}
-        >
-          Stay signed in
-        </Text>
-        <Text
-          role="button"
-          aria-selected={focus === "signOut"}
-          style={[styles.answer, focus === "signOut" && styles.focused]}
-        >
-          Sign out
-        </Text>
-      </View>
-      {!busy && (
+      {!notTold && (
+        <View style={styles.answers}>
+          <Text
+            role="button"
+            aria-selected={focus === "stay"}
+            style={[styles.answer, focus === "stay" && styles.focused]}
+          >
+            Stay signed in
+          </Text>
+          <Text
+            role="button"
+            aria-selected={focus === "signOut"}
+            style={[styles.answer, focus === "signOut" && styles.focused]}
+          >
+            Sign out
+          </Text>
+        </View>
+      )}
+      {(!busy || notTold) && (
         <View style={styles.hints}>
-          <KeyHintRow pairs={HINTS} />
+          <KeyHintRow pairs={notTold ? GO_ON_HINTS : HINTS} />
         </View>
       )}
     </View>
@@ -196,6 +228,9 @@ export function SignOutQuestion({
 
 // What the keys do while it asks (Fire `signOutHint`, Asking): OK chooses, Back stays.
 const HINTS = [okHint("Choose"), backHint("Stay signed in")];
+
+// What the keys do once the server could not be told (Fire `signOutHint`, NotRevoked): both go on.
+const GO_ON_HINTS = [okHint("Go on"), backHint("Go on")];
 
 // Sized like the guide: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
 function stylesFor(width: number, insets: Insets, colors: GuideColors) {

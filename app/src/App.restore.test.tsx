@@ -16,6 +16,7 @@ import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
 import { MAX_LOAD_MS } from "./data/serverSource";
+import { RESTORE_DEADLINE_MS } from "./session/sessionService";
 import { StationCard } from "./live/StationCard";
 import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 
@@ -326,7 +327,8 @@ const mockLive: {
     family?: { known: boolean; enabled: boolean; pinSet: boolean; cap: string };
     onFamily?: (intent: unknown) => void;
     pinPad?: { request: unknown; submit: unknown; onClose: () => void };
-    onSignOut?: () => void;
+    onSignOut?: () => Promise<boolean>;
+    onSignedOut?: () => void;
     onLibraries?: () => void;
     onUpdate?: () => void;
     onChannels?: () => void;
@@ -1782,6 +1784,86 @@ describe("App launch", () => {
         await act(async () => answer(CHOSEN));
         expect(mockPanel.count).toBe(0);
         act(() => tree.unmount());
+      });
+
+      describe("the live screen's Sign out waits for the server (#486, Fire's NotRevoked step)", () => {
+        /** A sign-out the test answers later; the holder is cleared at once, as the service does. */
+        const pendingSignOut = () => {
+          let answer!: (r: "complete" | "incomplete") => void;
+          mockService.signOut.mockImplementationOnce(() => {
+            mockHolder.current.clear();
+            return new Promise((resolve) => {
+              answer = resolve;
+            });
+          });
+          return (r: "complete" | "incomplete") => answer(r);
+        };
+        /** Starts the live screen's Sign out; `told` is its answer once it has one. */
+        const signOut = () => {
+          const out: { told?: boolean } = {};
+          void mockLive.props?.onSignOut?.().then((v) => {
+            out.told = v;
+          });
+          return out;
+        };
+        const settle = () => act(async () => undefined);
+
+        it("a told server leaves at once: one abandon, one sign-out, in that order, and no notice", async () => {
+          const tree = await live();
+          const out = signOut();
+          await settle();
+          expect(out.told).toBe(true);
+          expect(mockService.signOut).toHaveBeenCalledTimes(1);
+          expect(
+            mockService.abandonAttempts.mock.invocationCallOrder[0],
+          ).toBeLessThan(mockService.signOut.mock.invocationCallOrder[0]);
+          expect(texts(tree)).toContain("sign-in screen");
+          expect(mockSignInRenders.props.notice ?? null).toBeNull();
+          act(() => tree.unmount());
+        });
+
+        it("keeps the live screen while the server has not answered, though the session is already cleared", async () => {
+          const tree = await live();
+          pendingSignOut();
+          signOut();
+          await settle();
+          expect(mockHolder.current.current()).toBeNull();
+          expect(texts(tree)).not.toContain("sign-in screen");
+          act(() => tree.unmount());
+        });
+
+        it("a server that could not be told keeps the live screen, answers false, and leaves only on the question's go on, with no notice", async () => {
+          const tree = await live();
+          const answer = pendingSignOut();
+          const out = signOut();
+          await act(async () => answer("incomplete"));
+          expect(out.told).toBe(false);
+          expect(texts(tree)).not.toContain("sign-in screen");
+          expect(mockService.signOut).toHaveBeenCalledTimes(1);
+          await act(async () => {
+            mockLive.props?.onSignedOut?.();
+          });
+          expect(texts(tree)).toContain("sign-in screen");
+          expect(mockSignInRenders.props.notice ?? null).toBeNull();
+          expect(mockService.signOut).toHaveBeenCalledTimes(1);
+          act(() => tree.unmount());
+        });
+
+        it("a revoke that hangs leaves after the wait", async () => {
+          const tree = await live();
+          pendingSignOut();
+          const out = signOut();
+          await act(async () => {
+            jest.advanceTimersByTime(RESTORE_DEADLINE_MS - 1);
+          });
+          expect(texts(tree)).not.toContain("sign-in screen");
+          await act(async () => {
+            jest.advanceTimersByTime(1);
+          });
+          expect(out.told).toBe(true);
+          expect(texts(tree)).toContain("sign-in screen");
+          act(() => tree.unmount());
+        });
       });
 
       describe("the Libraries panel (a change at once)", () => {

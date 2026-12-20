@@ -165,6 +165,8 @@ let mockQuestionProps: {
   onStay: () => void;
   onSignOut: () => "started" | "none" | "threw";
   serverName?: string | null;
+  notTold?: boolean;
+  onGoOn?: () => void;
   keys: { current: ((eventType: string) => void) | null };
 } | null = null;
 jest.mock("./SignOutQuestion", () => ({
@@ -6520,16 +6522,16 @@ describe("LiveScreen", () => {
     let mountedProps: LiveScreenProps;
     const signOutProps = (
       source: PlaybackSource,
-      onSignOut: () => void,
+      onSignOut: () => unknown,
     ): LiveScreenProps => ({
       run: RUN,
       kidsLock: null,
       playback: source,
       onExit: jest.fn(),
-      onSignOut,
+      onSignOut: onSignOut as () => Promise<boolean>,
     });
 
-    async function mountAndOpenGuide(onSignOut: () => void) {
+    async function mountAndOpenGuide(onSignOut: () => unknown) {
       const { source, pending } = fakePlayback();
       mountedProps = signOutProps(source, onSignOut);
       act(() => {
@@ -6659,6 +6661,45 @@ describe("LiveScreen", () => {
         });
         await act(async () => undefined);
         expect(onSignOut).toHaveBeenCalledTimes(1);
+      });
+
+      describe("a server that could not be told (Fire's NotRevoked step)", () => {
+        const signOutAnswering = async (told: boolean) => {
+          const onSignOut = jest.fn(() => Promise.resolve(told));
+          const onSignedOut = jest.fn();
+          const { source, pending } = fakePlayback();
+          mountedProps = { ...signOutProps(source, onSignOut), onSignedOut };
+          act(() => {
+            mounted = create(<LiveScreen {...mountedProps} />);
+          });
+          await act(async () => pending[0].answer(TARGET));
+          openGuide();
+          act(() => {
+            mockGuideProps?.onMenu("signOut");
+          });
+          act(() => {
+            mockQuestionProps?.onSignOut();
+          });
+          await act(async () => undefined);
+          return { onSignOut, onSignedOut, source };
+        };
+
+        it("an answer of false keeps the question up with the step, the player released, the guide still switched off, and Go on is the host's", async () => {
+          const { onSignOut, onSignedOut, source } =
+            await signOutAnswering(false);
+          expect(onSignOut).toHaveBeenCalledTimes(1);
+          expect(source.release).toHaveBeenCalledTimes(1);
+          expect(mockQuestionProps?.notTold).toBe(true);
+          expect(mockGuideProps?.disabled).toBe(true);
+          expect(onSignedOut).not.toHaveBeenCalled();
+          mockQuestionProps?.onGoOn?.();
+          expect(onSignedOut).toHaveBeenCalledTimes(1);
+        });
+
+        it("an answer of true shows no step: the host leaves", async () => {
+          await signOutAnswering(true);
+          expect(mockQuestionProps?.notTold).toBe(false);
+        });
       });
 
       it("with no sign-out handler the row does nothing, and a sign-out already running is not asked again", async () => {

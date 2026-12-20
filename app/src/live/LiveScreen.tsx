@@ -218,8 +218,13 @@ export interface LiveScreenProps {
   readonly playback: PlaybackSource;
   /** Leaves live TV: exits the app. It must not sign out; the session is only ended by an explicit sign-out or an expiry. */
   readonly onExit: () => void;
-  /** The guide's menu row, Sign out: ends the session and returns to sign-in. The player is released first. */
-  readonly onSignOut?: () => void;
+  /**
+   * The guide's menu row, Sign out: ends the session and, when it answers `true`, returns to sign-in (the host leaves). The player is released
+   * first. `false`: the server could not be told; the question says so and Select or Back then calls `onSignedOut`.
+   */
+  readonly onSignOut?: () => Promise<boolean>;
+  /** Select or Back on the question's not-told step: the host leaves for sign-in. */
+  readonly onSignedOut?: () => void;
   /** The signed-in server's name (as the libraries screen shows it, never its address), for the sign-out question's "Signed in to" line. */
   readonly serverName?: string | null;
   /** The Settings sheet's Libraries row: opens the library picker, which replaces this screen (live TV re-tunes on return; a server lineup only; absent, the sheet has no such row). */
@@ -360,6 +365,7 @@ export function LiveScreen(props: LiveScreenProps) {
     playback,
     onExit,
     onSignOut,
+    onSignedOut,
     serverName,
     onLibraries,
     onUpdate,
@@ -2930,6 +2936,8 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // The Fire asks "Sign out?" before it signs out (SignOutDestination): Select on the menu's Sign out only opens the question.
   const [askSignOut, setAskSignOut] = useState(false);
+  // The sign-out ran but the server could not be told: the question stays up and says so (Fire `NotRevoked`).
+  const [signOutNotTold, setSignOutNotTold] = useState(false);
   // The guide's Settings sheet (the menu's Settings; its Account row's Sign out asks the question above, over the sheet).
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The pad over the sheet: asked for by the sheet's keys, gone with the sheet.
@@ -2987,7 +2995,10 @@ export function LiveScreen(props: LiveScreenProps) {
         // Only while this screen is still there: one that has gone has nothing left to sign out.
         if (mountedRef.current) {
           trace("signout:step", "left");
-          onSignOut();
+          // The host never rejects. Anything but `false` (told, or nothing to answer) leaves it to the host.
+          if ((await onSignOut()) === false && mountedRef.current) {
+            setSignOutNotTold(true);
+          }
         }
       }
     })();
@@ -3188,6 +3199,8 @@ export function LiveScreen(props: LiveScreenProps) {
               serverName={serverName}
               onStay={() => setAskSignOut(false)}
               onSignOut={startSignOut}
+              notTold={signOutNotTold}
+              onGoOn={onSignedOut}
             />
           )}
         </View>
