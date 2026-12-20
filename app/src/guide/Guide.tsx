@@ -716,6 +716,7 @@ export function Guide(props: GuideProps) {
               </View>
               <View style={{ marginTop: s(12), flexShrink: 0 }}>
                 <KeyHintRow
+                  fit
                   pairs={
                     (backLabels && state.menu !== null) ||
                     state.infoOpen ||
