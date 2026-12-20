@@ -818,3 +818,38 @@ describe("SettingsSheet: Family Mode", () => {
     expect(fade("top")).toHaveLength(0);
   });
 });
+
+describe("the values and keys at the end of a row (Fire `ChoiceValue`, `KeyCap`)", () => {
+  const rowOf = (tree: ReactTestRenderer, id: string) =>
+    tree.root.find((n) => n.props.testID === `settings-row-${id}`);
+  const dots = (tree: ReactTestRenderer, id: string) =>
+    rowOf(tree, id)
+      .findAll((n) => n.props["aria-hidden"] === true)
+      .flatMap((n) => n.children as ReactTestRenderer["root"][])
+      .map((c) => flatStyle(c.props.style))
+      // The dots only: the row of them is the one with no size of its own.
+      .filter((st) => st.width !== undefined);
+
+  it("a choice row shows one dot for each of its values, the chosen one filled", () => {
+    const { tree } = mount();
+    for (const id of ["appearance", "screenFit", "channelChange"]) {
+      const shown = dots(tree, id);
+      expect(shown).toHaveLength(2);
+      // The first value is chosen at the start (Dark, Safe, Stand-by card): the first dot is filled, the second only outlined.
+      expect(shown[0].backgroundColor).toBeDefined();
+      expect(shown[1].backgroundColor).toBeUndefined();
+    }
+  });
+
+  it("an action row ends in the round OK key cap, and a link row has a chevron instead", () => {
+    const { tree } = mount();
+    const hasOk = (id: string) =>
+      rowOf(tree, id)
+        .findAll((n) => (n.type as unknown) === "Text")
+        .some((n) => n.children.join("") === "OK");
+    expect(hasOk("update")).toBe(true);
+    expect(hasOk("signOut")).toBe(true);
+    expect(hasOk("libraries")).toBe(false);
+    expect(hasOk("appearance")).toBe(false);
+  });
+});
