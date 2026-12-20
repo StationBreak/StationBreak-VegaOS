@@ -25,6 +25,10 @@ import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
+import {
+  recoverPin as startPinRecovery,
+  type PinRecovery,
+} from "./kids/pinRecovery";
 import { errorText, refusalText } from "./session/errorText";
 import { copyFor } from "./setup/errorCopy";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
@@ -572,11 +576,25 @@ const AppScreens = ({
   const noticeId = useRef(0);
   // A line over live TV: a library change that could not be built (the lineup that was playing is back). Cleared after a few seconds.
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  // Forgot PIN?: a Quick Connect code an administrator of this TV's own server approves clears the PIN (kids/pinRecovery.ts).
+  const recoverPin = useCallback(
+    (onStep: (step: PinRecovery) => void) =>
+      startPinRecovery(
+        {
+          current: () => holder.current(),
+          server: service.server,
+          resetPin: () => kidsLockStore.resetPin(),
+        },
+        onStep,
+      ),
+    [holder, service, kidsLockStore],
+  );
   // Family Mode's Settings rows and PIN pad over the same lock.
   const familyMode = useFamilyMode(
     kidsLockStore,
     kidsLockStatus,
     setLiveNotice,
+    recoverPin,
   );
   useEffect(() => {
     if (liveNotice === null) return;

@@ -24,6 +24,7 @@
 
 import { KIDS_CAPS, type KidsCap, type KidsLockState } from "../kidsLockState";
 import {
+  EMPTY_RECORD,
   UNREADABLE_STATE,
   stateOf,
   withoutLockout,
@@ -89,6 +90,7 @@ export type KidsLockEvent =
   | "Enabled"
   | "Disabled"
   | "CapChanged"
+  | "PinReset"
   | "WrongPin"
   | "LockedOut"
   | "StoreFailed";
@@ -111,6 +113,11 @@ export interface KidsLock {
   disable(pin: string): Promise<PinCheck>;
   /** Checks `pin` (for a screen gated by the PIN), counting a wrong one. */
   verify(pin: string): Promise<PinCheck>;
+  /**
+   * Forgets the PIN with none checked: the PIN is cleared, the lock is off and any lockout is gone; the cap is kept (Fire `resetPin`). The one
+   * way past a lost PIN, so only the recovery calls it, after a server administrator approved. False when the lock's file could not be written.
+   */
+  resetPin(): Promise<boolean>;
   /** Stores `cap`. While the lock is on this needs the right `pin` (null is `needsPin`: not counted); while it is off `pin` is not looked at. */
   setCap(cap: KidsCap, pin: string | null): Promise<CapResult>;
 }
@@ -220,6 +227,16 @@ export class PinKidsLock implements KidsLock {
 
   verify(pin: string): Promise<PinCheck> {
     return this.turn(() => this.check(pin));
+  }
+
+  resetPin(): Promise<boolean> {
+    return this.turn(() =>
+      this.saving(false, async () => {
+        await this.write((r) => ({ ...EMPTY_RECORD, cap: r.cap }));
+        this.report("PinReset");
+        return true;
+      }),
+    );
   }
 
   setCap(cap: KidsCap, pin: string | null): Promise<CapResult> {

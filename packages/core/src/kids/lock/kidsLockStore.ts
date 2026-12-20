@@ -66,6 +66,9 @@ export function keyValueKidsLockStore(kv: KeyValuePort): KidsLockStore {
     }
   };
 
+  // The one place the marker is taken away.
+  const disarm = (): Promise<void> => kv.removeItem(ARMED_KEY);
+
   const updateNow = async (
     change: (record: KidsLockRecord) => KidsLockRecord,
   ): Promise<KidsLockRecord> => {
@@ -80,13 +83,17 @@ export function keyValueKidsLockStore(kv: KeyValuePort): KidsLockStore {
       throw new StoreUnavailable();
     }
     const firstPin = before.record.pin === null && next.pin !== null;
+    // A PIN forgotten (the recovery's reset): the marker goes first, since a record with no PIN beside the marker reads as unreadable.
+    const forgotten = before.record.pin !== null && next.pin === null;
     try {
+      if (forgotten) await disarm();
       if (firstPin) await arm(kv);
       await kv.setItem(RECORD_KEY, text);
     } catch {
       // A first PIN that did not land takes its marker back, so the lock is "no PIN yet" again. If even that fails the marker stays
-      // with no record: unreadable, the safe side.
-      if (firstPin) await kv.removeItem(ARMED_KEY).catch(() => undefined);
+      // with no record: unreadable, the safe side. A reset that did not land puts its marker back: the PIN is still there.
+      if (firstPin) await disarm().catch(() => undefined);
+      if (forgotten) await arm(kv).catch(() => undefined);
       throw new StoreUnavailable();
     }
     return next;

@@ -6,10 +6,12 @@ import {
   SecretPin,
   answered,
   deleteDigit,
+  isForgettable,
   isLocked,
   movedFocus,
   noticeText,
   padKey,
+  padRows,
   spokenOf,
   startPin,
   typeDigit,
@@ -504,5 +506,65 @@ describe("saying what the pad is for (a Vega improvement: the Fire's description
     for (const purpose of ["set", "turnOff", "change", "cap"] as const) {
       expect(PIN_TITLES[purpose]).not.toMatch(/\d/);
     }
+  });
+});
+
+describe("Forgot PIN? (Fire KidsPinResetTest)", () => {
+  const focusForgot = (purpose: "turnOff" | "change" | "cap" | "set") => {
+    let entry = startPin(purpose, purpose === "cap" ? "teen" : null);
+    for (let i = 0; i < 3; i++) entry = padKey(entry, "down").entry as PinEntry;
+    return entry;
+  };
+
+  it("is the last row of the pads that ask for the PIN as it is", () => {
+    for (const purpose of ["turnOff", "change", "cap"] as const) {
+      const entry = focusForgot(purpose);
+      expect(entry.focus).toBe("forgot");
+      expect(padKey(entry, "down").entry?.focus).toBe("forgot");
+      expect(padKey(entry, "up").entry?.focus).toBe("delete");
+    }
+    expect(padRows(true).flat().at(-1)).toBe("forgot");
+  });
+
+  it("is not on the first-PIN pad, or after the PIN as it is was right", () => {
+    expect(focusForgot("set").focus).toBe("delete");
+    const next = {
+      ...startPin("change", null),
+      stage: "new" as const,
+      focus: "delete" as const,
+    };
+    expect(padKey(next, "down").entry?.focus).toBe("delete");
+    expect(isForgettable(next)).toBe(false);
+    expect(padRows(false).flat()).not.toContain("forgot");
+    expect(isForgettable(startPin("turnOff", null))).toBe(true);
+  });
+
+  it("OK on it asks for the reset, with no digit typed; also while the lock refuses PINs, but not while an answer is awaited", () => {
+    const entry = focusForgot("turnOff");
+    expect(padKey(entry, "select")).toEqual({ entry, forgot: true });
+    const refusing = {
+      ...entry,
+      notice: { kind: "lockedOut", remainingMs: 60_000 },
+    } as PinEntry;
+    expect(padKey(refusing, "select").forgot).toBe(true);
+    const busy = { ...entry, busy: true };
+    expect(padKey(busy, "select")).toEqual({ entry: busy });
+  });
+
+  it("the focus goes to the middle of the pad when the current PIN was right", () => {
+    const change = {
+      ...startPin("change", null),
+      digits: "1234",
+      busy: true,
+      focus: "forgot" as const,
+    };
+    const next = answered(change, { kind: "ok" });
+    expect(next?.stage).toBe("new");
+    expect(next?.focus).toBe("5");
+  });
+
+  it("is read out by its words", () => {
+    const entry = focusForgot("turnOff");
+    expect(spokenOf(entry, null)).toContain("Forgot PIN?");
   });
 });
