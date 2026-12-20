@@ -431,7 +431,7 @@ const TRACK_CHOICES = new DeviceTrackChoiceStore();
 const LOCKED_AT_LAUNCH =
   "Family Mode is on, so libraries can't be chosen yet. To start over, clear this app's data in the TV's settings.";
 
-// How long a live sign-out waits for the server before it leaves anyway: a hung revoke must not trap the viewer (Fire has no limit).
+// How long a live sign-out waits for the server before it shows the not-told step: a hung revoke must not trap the viewer (Fire has no limit).
 const SIGN_OUT_WAIT_MS = RESTORE_DEADLINE_MS;
 
 export const App = () => {
@@ -1182,7 +1182,7 @@ const AppScreens = ({
 
   // The live screen's Sign out (server lineup), as the Fire's question does it: the screen and its question stay until the server has answered. The
   // holder is cleared at once (as before; `onCleared` leaves the screen alone while `signOutHeld`; `leave("synthetic")` below only navigates), the stored data and the revoke run as before.
-  // Told (or no answer within `SIGN_OUT_WAIT_MS`): leaves. Not told: `false`, and the question says so; its Select or Back is `onSignedOut`.
+  // Told: leaves. Not told, or no answer within `SIGN_OUT_WAIT_MS` (a late answer is ignored): `false`, and the question says so; its Select or Back is `onSignedOut`.
   const signOutLive = async (): Promise<boolean> => {
     stopWatchdog();
     service.abandonAttempts();
@@ -1191,8 +1191,8 @@ const AppScreens = ({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const result = await Promise.race([
       service.signOut(),
-      new Promise<"complete">((resolve) => {
-        timer = setTimeout(() => resolve("complete"), SIGN_OUT_WAIT_MS);
+      new Promise<"incomplete">((resolve) => {
+        timer = setTimeout(() => resolve("incomplete"), SIGN_OUT_WAIT_MS);
       }),
     ]);
     clearTimeout(timer);

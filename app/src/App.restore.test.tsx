@@ -1849,19 +1849,26 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
-        it("a revoke that hangs leaves after the wait", async () => {
+        it("a revoke that hangs shows the not-told step after the wait, ignores its late answer, and leaves on go on", async () => {
           const tree = await live();
-          pendingSignOut();
+          const answer = pendingSignOut();
           const out = signOut();
           await act(async () => {
             jest.advanceTimersByTime(RESTORE_DEADLINE_MS - 1);
           });
-          expect(texts(tree)).not.toContain("sign-in screen");
+          expect(out.told).toBeUndefined();
           await act(async () => {
             jest.advanceTimersByTime(1);
           });
-          expect(out.told).toBe(true);
+          expect(out.told).toBe(false);
+          expect(texts(tree)).not.toContain("sign-in screen");
+          await act(async () => answer("complete"));
+          expect(texts(tree)).not.toContain("sign-in screen");
+          await act(async () => {
+            mockLive.props?.onSignedOut?.();
+          });
           expect(texts(tree)).toContain("sign-in screen");
+          expect(mockService.signOut).toHaveBeenCalledTimes(1);
           act(() => tree.unmount());
         });
       });
