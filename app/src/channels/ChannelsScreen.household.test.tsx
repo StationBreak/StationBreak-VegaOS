@@ -78,5 +78,11 @@ describe("the Use my collections row", () => {
     expect(hint).toBeDefined();
     expect(textOf(hint!)).toMatch(/Changes start at .* tomorrow\.$/);
     expect(hint?.props.numberOfLines).toBeUndefined();
+    // The card stacks the label row over the hint (a column), so the hint has the card's width to wrap in, not what a row leaves.
+    let card = hint!.parent;
+    while (card && flatStyle(card.props.style).flexDirection == null) {
+      card = card.parent;
+    }
+    expect(flatStyle(card?.props.style).flexDirection).toBe("column");
   });
 });
