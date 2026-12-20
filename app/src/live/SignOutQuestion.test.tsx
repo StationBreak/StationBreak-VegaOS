@@ -31,6 +31,7 @@ function mount(
   onStay = jest.fn(),
   onSignOut: jest.Mock<SignOutStart, []> = jest.fn(() => "started"),
   serverName?: string | null,
+  step: { notTold?: boolean; onGoOn?: () => void } = {},
 ) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -40,6 +41,7 @@ function mount(
         onSignOut={onSignOut}
         keys={keys}
         serverName={serverName}
+        {...step}
         now={() => clock.t}
       />,
     );
@@ -47,6 +49,64 @@ function mount(
   return { tree, onStay, onSignOut };
 }
 const shown = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
+
+describe("SignOutQuestion, the server could not be told (Fire NotRevoked)", () => {
+  const notTold = () => {
+    const onGoOn = jest.fn();
+    const m = mount({ t: 0 }, jest.fn(), jest.fn(), "Home", {
+      notTold: true,
+      onGoOn,
+    });
+    return { ...m, onGoOn };
+  };
+
+  it("says so, with Fire's words, and drops the note and the answers; the hint row is Go on for OK and Back", () => {
+    const { tree } = notTold();
+    const text = shown(tree);
+    expect(text).toContain(
+      "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard. Press Select to go on.",
+    );
+    expect(text).toContain("Go on");
+    for (const gone of [
+      "You'll need to sign in again",
+      "Stay signed in",
+      "Choose",
+    ]) {
+      expect(text).not.toContain(gone);
+    }
+    expect(text.split('key-hint"').length - 1).toBe(2); // its two pairs
+  });
+
+  it("Select goes on, once", () => {
+    const { onGoOn, onStay, onSignOut } = notTold();
+    press("select");
+    press("select");
+    expect(onGoOn).toHaveBeenCalledTimes(1);
+    expect(onStay).not.toHaveBeenCalled();
+    expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it("Back goes on, once, and the handler consumes the key", () => {
+    const { onGoOn } = notTold();
+    let consumed = false;
+    act(() => {
+      consumed = back();
+    });
+    act(() => {
+      back();
+    });
+    expect(consumed).toBe(true);
+    expect(onGoOn).toHaveBeenCalledTimes(1);
+  });
+
+  it("Up and Down do nothing", () => {
+    const { onGoOn, onStay } = notTold();
+    press("up");
+    press("down");
+    expect(onGoOn).not.toHaveBeenCalled();
+    expect(onStay).not.toHaveBeenCalled();
+  });
+});
 
 describe("SignOutQuestion", () => {
   it("shows the Fire's words, and no others", () => {
