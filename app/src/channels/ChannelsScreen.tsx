@@ -383,7 +383,7 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
   const { on, changesAtMs, focused, s } = props;
   return (
     <View style={{ minHeight: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View style={[styles.line, cardStyle(palette, s, focused)]}>
+      <View style={[styles.column, cardStyle(palette, s, focused)]}>
         <View style={{ flexDirection: "row", alignItems: "center" }}>
           {/* The label takes the room the state leaves, so the two never run together. */}
           <Text
@@ -773,6 +773,8 @@ const stylesFor = (c: GuideColors) => {
     ground: { position: "absolute", backgroundColor: palette.scrim },
     list: { flex: 1 },
     line: { flexDirection: "row", alignItems: "center" },
+    // The household card stacks the label row over its hint, so the hint wraps inside the card instead of running off its right edge.
+    column: { flexDirection: "column", alignItems: "stretch" },
     panel: { backgroundColor: palette.panel },
   });
 };
