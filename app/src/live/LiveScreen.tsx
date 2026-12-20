@@ -3177,6 +3177,7 @@ export function LiveScreen(props: LiveScreenProps) {
               purpose={padRequest.purpose}
               cap={padRequest.cap}
               submit={pinPad.submit}
+              recover={pinPad.recover}
               onClose={pinPad.onClose}
               keys={padKeys}
             />

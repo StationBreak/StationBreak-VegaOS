@@ -16,12 +16,14 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { Insets } from "../layout/screenFit";
 import { digitOf } from "../live/liveKeys";
 import {
-  PAD_ROWS,
+  FORGOT_LABEL,
   PIN_LENGTH,
   PIN_PROMPTS,
   PIN_TITLES,
   answered,
   deleteDigit,
+  isForgettable,
+  padRows,
   noticeText,
   spokenOf,
   padKey,
@@ -35,6 +37,9 @@ import {
   type PinSubmit,
 } from "./pinPad";
 import type { KidsCap } from "@stationbreak/core";
+import { KidsPinReset } from "./KidsPinReset";
+import type { PinRecovery, PinRecoveryRun } from "./pinRecovery";
+import { resetKey, type ResetState } from "./pinReset";
 
 // The Family Mode PIN pad, drawn over the Settings sheet in its place as the sign-out question is (Fire: `GuideKidsPin.kt`, `KidsPin.kt` at
 // 07fbfd66): a left sheet with its title, what it asks for now, a dot for each digit (filled once typed, never the digit), what the last answer
@@ -52,6 +57,11 @@ export interface KidsPinPadProps {
   readonly cap: KidsCap | null;
   /** Asks the lock for what the pad asked; never rejects. */
   readonly submit: (request: PinSubmit) => Promise<PadAnswer>;
+  /**
+   * Starts the reset of a forgotten PIN (`pinRecovery.ts`); `onStep` hears each step. Forgot PIN? is not on the pad without it. The pad gives
+   * way to the reset screen, and Back or a finished reset closes both.
+   */
+  readonly recover?: (onStep: (step: PinRecovery) => void) => PinRecoveryRun;
   /** The pad is done (the lock said ok) or cancelled (Back): it goes. */
   readonly onClose: () => void;
   /** The live screen's door for the remote's presses: set while the pad is up, cleared when it goes. */
@@ -62,6 +72,7 @@ export function KidsPinPad({
   purpose,
   cap,
   submit,
+  recover,
   onClose,
   keys,
 }: KidsPinPadProps) {
@@ -82,6 +93,30 @@ export function KidsPinPad({
   close.current = onClose;
   const ask = useRef(submit);
   ask.current = submit;
+
+  // The reset of a forgotten PIN, in the pad's place while it is up: `null` is the pad, `{ state }` the reset and what it last said.
+  const [reset, setReset] = useState<{ state: ResetState } | null>(null);
+  const resetNow = useRef(reset);
+  resetNow.current = reset;
+  const run = useRef<PinRecoveryRun | null>(null);
+  const start = useRef(recover);
+  start.current = recover;
+  // Each request is one turn: a step of one that was replaced or closed is dropped.
+  const request = useRef(0);
+  const startReset = () => {
+    run.current?.cancel();
+    const mine = ++request.current;
+    const waiting = { state: null as ResetState };
+    resetNow.current = waiting;
+    setReset(waiting);
+    run.current =
+      start.current?.((step) => {
+        if (request.current !== mine) return;
+        const next = { state: step };
+        resetNow.current = next;
+        setReset(next);
+      }) ?? null;
+  };
 
   // The last key was a digit typed: the key under the D-pad is then not read out (with the D-pad it IS the digit just typed). Stays until the
   // next move or Delete, so the answer to the last digit does not say it either.
@@ -109,6 +144,17 @@ export function KidsPinPad({
 
   const pressRef = useRef<(eventType: string) => void>(() => undefined);
   pressRef.current = (eventType: string) => {
+    if (resetNow.current !== null) {
+      // The reset's keys: OK closes after it worked and asks again after it did not; nothing else is read.
+      if (eventType === "select") {
+        const what = resetKey(resetNow.current.state, "select");
+        if (what === "close") {
+          closed.current = true;
+          close.current();
+        } else if (what === "again") startReset();
+      }
+      return;
+    }
     const key = KEYS[eventType];
     if (key !== undefined) {
       const step = padKey(now.current, key);
@@ -119,6 +165,10 @@ export function KidsPinPad({
       } else if (step.entry?.focus !== now.current.focus) {
         // A move that really moved the focus: the key under it is read again. At an edge nothing moved, and the flag stays.
         setJustTyped(false);
+      }
+      if (step.forgot === true && start.current !== undefined) {
+        startReset();
+        return;
       }
       apply(step);
       return;
@@ -142,11 +192,14 @@ export function KidsPinPad({
   useEffect(() => {
     const sub = addBackListener(() => {
       closed.current = true;
+      run.current?.cancel();
       close.current();
       return true;
     });
     return () => sub.remove();
   }, []);
+  // Gone with the pad (a closed settings sheet): the request stops.
+  useEffect(() => () => run.current?.cancel(), []);
   // The lockout passes: the pad takes PINs again.
   const lockedFor =
     entry.notice?.kind === "lockedOut" ? entry.notice.remainingMs : null;
@@ -167,6 +220,8 @@ export function KidsPinPad({
     entry.purpose === "cap" && entry.cap !== null
       ? FAMILY_CAP_CHANNELS[entry.cap]
       : null;
+  if (reset !== null) return <KidsPinReset state={reset.state} />;
+  const forgettable = isForgettable(entry) && recover !== undefined;
   return (
     <View
       style={styles.panel}
@@ -196,23 +251,21 @@ export function KidsPinPad({
         )}
       </View>
       <View style={styles.pad}>
-        {PAD_ROWS.map((row, r) => (
+        {padRows(forgettable).map((row, r) => (
           <View key={r} style={styles.padRow}>
             {row.map((key) => (
               <View
                 key={key}
                 style={[
                   styles.key,
-                  key === "delete" && styles.keyWide,
+                  (key === "delete" || key === "forgot") && styles.keyWide,
                   key === entry.focus && styles.focused,
                 ]}
                 role="button"
-                aria-label={key === "delete" ? "Delete" : key}
+                aria-label={keyLabel(key)}
                 aria-selected={key === entry.focus}
               >
-                <Text style={styles.keyText}>
-                  {key === "delete" ? "Delete" : key}
-                </Text>
+                <Text style={styles.keyText}>{keyLabel(key)}</Text>
               </View>
             ))}
           </View>
@@ -229,6 +282,9 @@ export function KidsPinPad({
     </View>
   );
 }
+
+const keyLabel = (key: string): string =>
+  key === "delete" ? "Delete" : key === "forgot" ? FORGOT_LABEL : key;
 
 // Sized like the sheet and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
 function stylesFor(width: number, insets: Insets, colors: GuideColors) {

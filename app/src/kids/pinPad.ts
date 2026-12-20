@@ -19,9 +19,20 @@ export type PinPurpose = "set" | "turnOff" | "change" | "cap";
  */
 export type PinStage = "current" | "new" | "confirm" | "turnOn";
 
-/** A key of the pad: a digit or Delete. (The Fire's "Forgot PIN?" row is the PIN reset by a server administrator: not in this version.) */
+/** A key of the pad: a digit, Delete, or Forgot PIN? (the reset by a server administrator, `pinRecovery.ts`). */
 export type PadKey =
-  "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "0" | "delete";
+  | "1"
+  | "2"
+  | "3"
+  | "4"
+  | "5"
+  | "6"
+  | "7"
+  | "8"
+  | "9"
+  | "0"
+  | "delete"
+  | "forgot";
 
 /** The pad's rows: two of five digits, then Delete across the foot. */
 export const PAD_ROWS: readonly (readonly PadKey[])[] = [
@@ -30,28 +41,52 @@ export const PAD_ROWS: readonly (readonly PadKey[])[] = [
   ["delete"],
 ];
 
+/** The pad's rows with Forgot PIN? as a last row of its own, while the PIN as it is is asked for (Fire `padRows`). */
+const FORGETTABLE_ROWS: readonly (readonly PadKey[])[] = [
+  ...PAD_ROWS,
+  ["forgot"],
+];
+
+/** Whether the pad has the Forgot PIN? key: while it asks for the PIN as it is (not the first PIN, not a new one). Fire `forgettable`. */
+export const isForgettable = (entry: {
+  readonly purpose: PinPurpose;
+  readonly stage: PinStage;
+}): boolean => entry.purpose !== "set" && entry.stage === "current";
+
+/** The rows the pad draws: Forgot PIN? is the last row only while `forgettable`. */
+export const padRows = (
+  forgettable: boolean,
+): readonly (readonly PadKey[])[] =>
+  forgettable ? FORGETTABLE_ROWS : PAD_ROWS;
+
 /** The column Up from the one-key foot goes to: the middle of the row above. */
 const FROM_FOOT_COLUMN = 2;
 
 export type Direction = "up" | "down" | "left" | "right";
 
 /** Where `direction` takes the focus from `key`: the neighbour, or `key` at an edge. */
-export function movedFocus(key: PadKey, direction: Direction): PadKey {
-  const row = PAD_ROWS.findIndex((r) => r.includes(key));
-  const column = PAD_ROWS[row].indexOf(key);
+export function movedFocus(
+  key: PadKey,
+  direction: Direction,
+  forgettable = false,
+): PadKey {
+  const rows = padRows(forgettable);
+  const row = rows.findIndex((r) => r.includes(key));
+  if (row < 0) return key;
+  const column = rows[row].indexOf(key);
   switch (direction) {
     case "left":
-      return PAD_ROWS[row][column - 1] ?? key;
+      return rows[row][column - 1] ?? key;
     case "right":
-      return PAD_ROWS[row][column + 1] ?? key;
+      return rows[row][column + 1] ?? key;
     case "up": {
       if (row === 0) return key;
-      const above = PAD_ROWS[row - 1];
-      const at = PAD_ROWS[row].length === 1 ? FROM_FOOT_COLUMN : column;
+      const above = rows[row - 1];
+      const at = rows[row].length === 1 ? FROM_FOOT_COLUMN : column;
       return above[Math.min(at, above.length - 1)];
     }
     case "down": {
-      const below = PAD_ROWS[row + 1];
+      const below = rows[row + 1];
       return below === undefined
         ? key
         : below[Math.min(column, below.length - 1)];
@@ -138,6 +173,8 @@ export const isLocked = (entry: PinEntry): boolean =>
 export interface PinStep {
   readonly entry: PinEntry | null;
   readonly submit?: PinSubmit;
+  /** OK was pressed on Forgot PIN?: the pad gives way to the reset (`pinRecovery.ts`). */
+  readonly forgot?: true;
 }
 
 // What the PIN as it is, once typed, is asked for: to turn off, to change the cap, or to check before a new PIN.
@@ -222,13 +259,24 @@ export function deleteDigit(entry: PinEntry): PinStep {
 /** A key of the pad's D-pad or OK: the focus moves, or the key under it is pressed. */
 export function padKey(entry: PinEntry, key: Direction | "select"): PinStep {
   if (key !== "select") {
-    return { entry: { ...entry, focus: movedFocus(entry.focus, key) } };
+    return {
+      entry: {
+        ...entry,
+        focus: movedFocus(entry.focus, key, isForgettable(entry)),
+      },
+    };
   }
   // After a first PIN was saved and Family Mode would not turn on, OK tries to turn it on (nothing else is asked).
   if (entry.stage === "turnOn") {
     return entry.busy
       ? { entry }
       : { entry: { ...entry, busy: true }, submit: { kind: "enableOnly" } };
+  }
+  // Forgot PIN? works while the lock refuses PINs, and not while an answer is awaited.
+  if (entry.focus === "forgot") {
+    return entry.busy || !isForgettable(entry)
+      ? { entry }
+      : { entry, forgot: true };
   }
   return entry.focus === "delete"
     ? deleteDigit(entry)
@@ -312,6 +360,8 @@ export function answered(entry: PinEntry, answer: PadAnswer): PinEntry | null {
   if (entry.purpose === "change" && entry.stage === "current") {
     return {
       ...entry,
+      // Forgot PIN? is only on the pad that asks for the PIN as it is: the focus goes to the middle of the pad.
+      focus: entry.focus === "forgot" ? "5" : entry.focus,
       stage: "new",
       old: entry.digits,
       digits: "",
@@ -377,7 +427,10 @@ export function noticeText(notice: PinNotice): string {
 
 /** The key under the D-pad as it is read out: a digit, or Delete. */
 export const keyName = (key: PadKey): string =>
-  key === "delete" ? "Delete" : key;
+  key === "delete" ? "Delete" : key === "forgot" ? FORGOT_LABEL : key;
+
+/** Fire `guide_pin_forgot`. */
+export const FORGOT_LABEL = "Forgot PIN?";
 
 /**
  * What a screen reader hears for the whole pad (the Fire's `GuideKidsPin`: one polite live region on the sheet's root), in this order:

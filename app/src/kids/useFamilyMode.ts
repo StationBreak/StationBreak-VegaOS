@@ -5,6 +5,7 @@ import type { KidsCap, KidsLock, KidsLockStatus } from "@stationbreak/core";
 import type { FamilyIntent, FamilyView } from "../live/settingsSheet";
 import type { PadAnswer, PinPurpose, PinSubmit } from "./pinPad";
 import { submitPin } from "./pinPadSubmit";
+import type { PinRecovery, PinRecoveryRun } from "./pinRecovery";
 
 // Family Mode's rows and PIN pad, wired to the lock: what the Settings sheet shows (`family`), what its keys ask (`onFamily`) and the pad
 // they open (`pinPad`). Pure over a `KidsLock`, so it is tested with a fake one. Nothing here logs.
@@ -34,6 +35,8 @@ export interface PinRequest {
 export interface PinPadHost {
   readonly request: PinRequest | null;
   readonly submit: (request: PinSubmit) => Promise<PadAnswer>;
+  /** Starts the reset of a forgotten PIN; none (no Forgot PIN? key) when the app has no server to ask. */
+  readonly recover?: (onStep: (step: PinRecovery) => void) => PinRecoveryRun;
   readonly onClose: () => void;
 }
 
@@ -53,6 +56,7 @@ export function useFamilyMode(
   lock: KidsLock,
   status: KidsLockStatus,
   notify: (text: string) => void = NO_NOTICE,
+  recover?: PinPadHost["recover"],
 ): FamilyMode {
   const [request, setRequest] = useState<PinRequest | null>(null);
   const family = useMemo(() => familyViewOf(status), [status]);
@@ -123,8 +127,8 @@ export function useFamilyMode(
   const submit = useCallback((r: PinSubmit) => submitPin(lock, r), [lock]);
   const onClose = useCallback(() => setRequest(null), []);
   const pinPad = useMemo(
-    () => ({ request, submit, onClose }),
-    [request, submit, onClose],
+    () => ({ request, submit, recover, onClose }),
+    [request, submit, recover, onClose],
   );
   return { family, onFamily, pinPad };
 }

@@ -189,6 +189,51 @@ describe("turning the lock on and off", () => {
   });
 });
 
+describe("forgetting the PIN (the recovery's reset)", () => {
+  it("clears the PIN, turns the lock off and keeps the cap, checking no PIN", async () => {
+    const r = rig();
+    const { lock, kv, events } = r;
+    await lock.setPin("1234");
+    await lock.enable();
+    await lock.setCap("teen", "1234");
+    expect(await lock.resetPin()).toBe(true);
+    expect(await known(lock)).toEqual({
+      enabled: false,
+      cap: "teen",
+      pinSet: false,
+    });
+    expect(storedRecord(kv)?.pin).toBeNull();
+    expect(events).toContain("PinReset");
+    // A new first PIN can be set again.
+    expect(await lock.setPin("4321")).toEqual(ok);
+    // The marker went with the PIN and came back with the new one: a fresh run reads the lock, it is not unreadable.
+    expect(await lock.enable()).toBe(true);
+    expect(await known(r.relaunch())).toEqual({
+      enabled: true,
+      cap: "teen",
+      pinSet: true,
+    });
+  });
+  it("ends a lockout and the count, so the new PIN starts clean", async () => {
+    const { lock, kv } = rig();
+    await lock.setPin("1234");
+    await lock.enable();
+    await wrong(lock, 5);
+    expect((await lock.verify("1234")).kind).toBe("lockedOut");
+    expect(await lock.resetPin()).toBe(true);
+    const stored = storedRecord(kv);
+    expect(stored?.failures).toBe(0);
+    expect(stored?.lockedUntilMs).toBe(0);
+  });
+  it("is false, and reports the failure, when the file cannot be written", async () => {
+    const { lock, kv, events } = rig();
+    await lock.setPin("1234");
+    kv.failing.add("set *");
+    expect(await lock.resetPin()).toBe(false);
+    expect(events).toContain("StoreFailed");
+  });
+});
+
 describe("checking a PIN", () => {
   it("with no PIN set (a readable lock) says so and counts nothing", async () => {
     const { lock, kv } = rig();

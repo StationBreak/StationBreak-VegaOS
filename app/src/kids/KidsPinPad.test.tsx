@@ -12,6 +12,7 @@ import {
 } from "../layout/testing";
 import { KidsPinPad, type KidsPinPadProps } from "./KidsPinPad";
 import type { PadAnswer, PinSubmit } from "./pinPad";
+import type { PinRecovery, PinRecoveryRun } from "./pinRecovery";
 
 // The PIN pad as drawn: Fire's words, dots never digits, keys through the live screen's door, Back always cancels. Synthetic PINs.
 
@@ -385,5 +386,115 @@ describe("the PIN pad", () => {
       expect([style.paddingTop, style.paddingBottom]).toEqual([edge, edge]);
       act(() => tree.unmount());
     }
+  });
+});
+
+describe("Forgot PIN? and the reset it opens", () => {
+  // A recovery the test steps by hand: each start gets its own `say`, and `cancel` is counted.
+  function recoverer() {
+    const starts: ((step: PinRecovery) => void)[] = [];
+    const cancel = jest.fn();
+    const recover = (onStep: (step: PinRecovery) => void): PinRecoveryRun => {
+      starts.push(onStep);
+      return { cancel };
+    };
+    const say = (step: PinRecovery) =>
+      act(() => {
+        starts[starts.length - 1](step);
+      });
+    return { recover, starts, cancel, say };
+  }
+  const toForgot = () => {
+    press("down");
+    press("down");
+    press("down");
+  };
+
+  it("is the last row, in Fire's words, while the PIN as it is is asked for, and not on the first-PIN pad", () => {
+    const r = recoverer();
+    expect(text(mount({ recover: r.recover }).tree)).toContain("Forgot PIN?");
+    expect(
+      text(mount({ recover: r.recover, purpose: "set" }).tree),
+    ).not.toContain("Forgot PIN?");
+    // The app gives the pad no recovery when it has none: no key either.
+    expect(text(mount().tree)).not.toContain("Forgot PIN?");
+  });
+
+  it("OK on it replaces the pad with the reset, which asks for a code and shows it as it arrives", () => {
+    const r = recoverer();
+    const { tree } = mount({ recover: r.recover });
+    toForgot();
+    press("select");
+    expect(r.starts).toHaveLength(1);
+    let t = text(tree);
+    expect(t).toContain("Reset the PIN");
+    expect(t).toContain("Getting a code…");
+    expect(t).not.toContain("Delete");
+    expect(hintLine(tree)).toBe("Back Cancel");
+    r.say({ kind: "Code", code: "246810" });
+    t = text(tree);
+    expect(t).toContain("246810");
+    expect(t).toContain("Waiting for an administrator to approve.");
+    expect(spoken(tree)).toContain("Code 2 4 6 8 1 0.");
+  });
+
+  it("OK does nothing while the code waits; Back cancels the request and closes the pad", () => {
+    const r = recoverer();
+    const { onClose } = mount({ recover: r.recover });
+    toForgot();
+    press("select");
+    r.say({ kind: "Code", code: "246810" });
+    press("select");
+    expect(r.starts).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+    let consumed = false;
+    act(() => {
+      consumed = back();
+    });
+    expect(consumed).toBe(true);
+    expect(r.cancel).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("OK after a failure asks for a new code, and the old request is stopped", () => {
+    const r = recoverer();
+    const { tree, onClose } = mount({ recover: r.recover });
+    toForgot();
+    press("select");
+    r.say({ kind: "Expired" });
+    expect(text(tree)).toContain("The code ran out. Press OK for a new one.");
+    expect(hintLine(tree)).toBe("OK New code   Back Cancel");
+    press("select");
+    expect(r.starts).toHaveLength(2);
+    expect(r.cancel).toHaveBeenCalledTimes(1);
+    expect(text(tree)).toContain("Getting a code…");
+    // A late step of the first request is dropped.
+    act(() => r.starts[0]({ kind: "Denied" }));
+    expect(text(tree)).toContain("Getting a code…");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("when it is done, OK closes the pad", () => {
+    const r = recoverer();
+    const { tree, onClose } = mount({ recover: r.recover });
+    toForgot();
+    press("select");
+    r.say({ kind: "Done" });
+    expect(text(tree)).toContain(
+      "Done. The PIN is cleared and Family Mode is off.",
+    );
+    expect(hintLine(tree)).toBe("OK Close   Back Close");
+    press("select");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("the other keys do nothing on the reset", () => {
+    const r = recoverer();
+    const { tree, asked } = mount({ recover: r.recover });
+    toForgot();
+    press("select");
+    for (const k of ["up", "down", "left", "right", "1", "2"]) press(k);
+    expect(asked).toHaveLength(0);
+    expect(text(tree)).toContain("Reset the PIN");
   });
 });
