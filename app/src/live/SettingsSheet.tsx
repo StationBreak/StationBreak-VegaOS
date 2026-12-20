@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { addBackListener } from "../stan/openingGate";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { KeyHintRow } from "../layout/KeyHintRow";
+import { KeyCap, KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { traceFields } from "../debugTrace";
@@ -60,6 +60,31 @@ import {
 const THEMES: readonly GuideTheme[] = ["dark", "light"];
 const FITS: readonly ScreenFit[] = ["safe", "edge"];
 const CHANGES: readonly ChannelChangeStyle[] = ["stan", "snow"];
+// How many dots a choice row shows, one for each of its values (Fire `ChoiceShown.count`).
+const PIP_COUNTS: Partial<Record<SettingsRow, number>> = {
+  appearance: THEMES.length,
+  screenFit: FITS.length,
+  channelChange: CHANGES.length,
+};
+
+/** A choice's dots (Fire `ChoiceValue`): one for each value it has, the chosen one filled, so the choice is a shape and not only a colour. */
+function Pips({
+  count,
+  at,
+  styles,
+}: {
+  count: number;
+  at: number;
+  styles: ReturnType<typeof stylesFor>;
+}) {
+  return (
+    <View style={styles.pips} aria-hidden>
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} style={[styles.pip, i === at && styles.pipOn]} />
+      ))}
+    </View>
+  );
+}
 
 // The guide's Settings sheet, drawn over the guide (Fire: GuideSettingsSheet.kt at 94c4c413). Its rows come from `settingsSheet.ts`; it
 // holds the keys while it is the top of the stack, and leaves them (and Back) to what is over it (`covered`: the sign-out question). The
@@ -160,6 +185,12 @@ export function SettingsSheet({
     screenFit: SCREEN_FIT_LABELS[fit],
     channelChange: CHANNEL_CHANGE_LABELS[change],
   };
+  const pipAt = (r: SettingsRow): number =>
+    r === "appearance"
+      ? THEMES.indexOf(theme)
+      : r === "screenFit"
+        ? FITS.indexOf(fit)
+        : CHANGES.indexOf(change);
   const styles = useMemo(
     () => stylesFor(width, insets, colors),
     [width, insets, colors],
@@ -371,7 +402,19 @@ export function SettingsSheet({
                         <CapWords family={family} styles={styles} />
                       )}
                       {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
-                        <Text style={styles.value}>{choiceValues[r]}</Text>
+                        <>
+                          <Text style={styles.value}>{choiceValues[r]}</Text>
+                          <Pips
+                            count={PIP_COUNTS[r] ?? 0}
+                            at={pipAt(r)}
+                            styles={styles}
+                          />
+                        </>
+                      )}
+                      {SETTINGS_KINDS[r] === "action" && r !== "familyMode" && (
+                        <View style={styles.okCap}>
+                          <KeyCap label="OK" round />
+                        </View>
                       )}
                     </View>
                     {isInert(r, family) && (
@@ -527,6 +570,22 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       fontSize: s(32),
       ...guideText("600"),
     },
+    // Fire `PipSize` 8 dp, `PipGap` 4 dp, `PipStroke` 1.5 dp, `ValueGap` 12 dp (design pixels at density 2).
+    pips: { flexDirection: "row", alignItems: "center", marginLeft: s(24) },
+    pip: {
+      width: s(16),
+      height: s(16),
+      borderRadius: s(8),
+      borderWidth: s(3),
+      borderColor: colors.textSecondary,
+      marginLeft: s(8),
+    },
+    pipOn: {
+      backgroundColor: colors.textPrimary,
+      borderColor: colors.textPrimary,
+    },
+    // An action row ends in the OK key cap (Fire `KeyCap(hint_key_ok, round)`).
+    okCap: { flexShrink: 0 },
     capWords: { flexDirection: "row", flexShrink: 0 },
     capWord: {
       color: colors.textSecondary,

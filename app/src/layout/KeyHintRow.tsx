@@ -26,15 +26,7 @@ export function KeyHintRow({ pairs }: { pairs: readonly KeyHintPair[] }) {
     >
       {pairs.map((p) => (
         <View key={p.key} style={styles.pair} testID="key-hint">
-          <Text
-            style={[
-              styles.cap,
-              p.round === true ? styles.round : styles.square,
-            ]}
-            numberOfLines={1}
-          >
-            {p.key}
-          </Text>
+          <CapText label={p.key} round={p.round === true} styles={styles} />
           <Text style={styles.action} numberOfLines={1}>
             {p.action}
           </Text>
@@ -42,6 +34,33 @@ export function KeyHintRow({ pairs }: { pairs: readonly KeyHintPair[] }) {
       ))}
     </View>
   );
+}
+
+function CapText({
+  label,
+  round,
+  styles,
+}: {
+  label: string;
+  round: boolean;
+  styles: ReturnType<typeof stylesFor>;
+}) {
+  return (
+    <Text
+      style={[styles.cap, round ? styles.round : styles.square]}
+      numberOfLines={1}
+    >
+      {label}
+    </Text>
+  );
+}
+
+/** One key cap alone (Fire `KeyCap`): the key's name in an outline, round for OK; the action rows of the Settings sheet end in one. */
+export function KeyCap({ label, round }: { label: string; round?: boolean }) {
+  const colors = useGuideColors();
+  const { width } = useWindowDimensions();
+  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
+  return <CapText label={label} round={round === true} styles={styles} />;
 }
 
 function stylesFor(width: number, colors: GuideColors) {
