@@ -1,7 +1,7 @@
 import {
   SyntheticLibrary,
   type SyntheticItem,
-} from "@stationbreak/core/src/testing/syntheticLibrary";
+} from "@stationbreak/core";
 import type { ProgramInfo } from "../guide/guideModel";
 
 // A title lookup for the made-up demo library, kept for tests that check the engine's items against the library they came

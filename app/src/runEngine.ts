@@ -5,14 +5,14 @@ import {
   type RuleItem,
   type RuleSeries,
   type RuleSnapshot,
-} from "@stationbreak/core/src/model/types";
-import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+} from "@stationbreak/core";
+import type { Lineup } from "@stationbreak/core";
+import type { ChannelDay } from "@stationbreak/core";
 import { planAndBuild, type ChannelRow, type LiveData } from "./data/plan";
 import {
   SyntheticLibrary,
   type SyntheticItem,
-} from "@stationbreak/core/src/testing/syntheticLibrary";
+} from "@stationbreak/core";
 
 // The first thing the Vega app does with the engine: plan a lineup from a synthetic library and build today's days.
 // No React or Vega imports, so it runs under Jest as well as on the device. Synthetic data only.

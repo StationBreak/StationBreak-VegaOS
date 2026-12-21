@@ -4,7 +4,7 @@ import {
   type Library,
   type MediaItem,
   type SeriesInfo,
-} from "@stationbreak/core/src/model/types";
+} from "@stationbreak/core";
 import { buildSnapshot, type BuiltSnapshot } from "../snapshotBuilder";
 
 // Synthetic libraries for the snapshot file's tests: made-up ids and titles only.

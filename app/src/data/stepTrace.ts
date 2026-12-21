@@ -1,4 +1,4 @@
-import type { StepObserver } from "@stationbreak/core/src/engine/stepping";
+import type { StepObserver } from "@stationbreak/core";
 import { trace } from "../debugTrace";
 
 // Debug builds only (plan.ts passes it only when __DEV__): which step of a paced run is long, for the stick's thread

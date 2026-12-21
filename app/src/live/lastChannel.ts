@@ -5,8 +5,8 @@
 // (the two planner ids, as the viewer's channel choices are keyed, `channels/choicesStore.ts`). Never a token, a name, a
 // title, an address or a URL. Sign-out leaves the record (it holds a channel id and nothing else; the reference does too).
 // Faults are `null` and `false`, never an exception, and nothing is logged here. No React or Vega imports.
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
+import type { ChannelDay } from "@stationbreak/core";
+import { channelNumber } from "@stationbreak/core";
 import { plannerKey } from "../channels/choicesStore";
 import { flipEntries } from "./onAir";
 import { DEVICE_STORE } from "../storage/deviceStore";

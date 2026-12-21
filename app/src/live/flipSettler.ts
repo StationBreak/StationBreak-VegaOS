@@ -1,4 +1,4 @@
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { ChannelDay } from "@stationbreak/core";
 import { stepChannel, type FlipDirection } from "./onAir";
 
 export interface Timers {

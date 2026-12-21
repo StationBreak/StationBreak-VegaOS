@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import type { MediaServer } from "@stationbreak/core/src/ports/mediaServer";
-import type { ServerResult } from "@stationbreak/core/src/ports/serverResult";
+import type { MediaServer } from "@stationbreak/core";
+import type { ServerResult } from "@stationbreak/core";
 import type { ReportingConfig } from "./reportingConfig";
 
 /**

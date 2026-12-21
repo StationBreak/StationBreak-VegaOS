@@ -1,5 +1,5 @@
 /* eslint-disable no-bitwise -- a checksum, a seeded generator and a PNG are bitwise by definition. */
-import { crc32 } from "@stationbreak/core/src/primitives/crc32";
+import { crc32 } from "@stationbreak/core";
 import { base64FromBytes } from "../keystore/blobCodec";
 
 // The static for the channel change, made on the spot: a few small noise tiles as PNG data URIs, no asset (the Fire app's `StanNoise`: 6 tiles

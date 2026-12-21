@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { playbackReport } from "@stationbreak/core/src/model/playback";
+import { playbackReport } from "@stationbreak/core";
 import type {
   PlaybackReport,
   UserItemState,
-} from "@stationbreak/core/src/model/playback";
-import type { Session } from "@stationbreak/core/src/model/session";
+} from "@stationbreak/core";
+import type { Session } from "@stationbreak/core";
 import type { ReportCalls, ReportServer } from "./reportCalls";
 import type { ReportingConfig } from "./reportingConfig";
 import { WatchLedger } from "./watchLedger";

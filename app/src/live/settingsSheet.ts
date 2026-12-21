@@ -16,8 +16,8 @@ import {
   FAMILY_CAPS,
   FAMILY_CAP_CHANNELS,
   FAMILY_CAP_WORDS,
-} from "@stationbreak/core/src/kids/familyMode";
-import type { KidsCap } from "@stationbreak/core/src/kids/kidsLockState";
+} from "@stationbreak/core";
+import type { KidsCap } from "@stationbreak/core";
 
 /** A row of the sheet. */
 export type SettingsRow =

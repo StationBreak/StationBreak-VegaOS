@@ -1,4 +1,4 @@
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { ChannelDay } from "@stationbreak/core";
 
 // Where today's broadcast day ends, for the guide. The day after is the engine's whole schedule for every channel (hundreds of
 // milliseconds on a laptop, seconds on a stick, all on the JS thread, so no key is handled meanwhile), so it is built only when

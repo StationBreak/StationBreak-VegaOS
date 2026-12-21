@@ -15,7 +15,7 @@ import {
   type MediaServerError,
   type Session,
 } from "@stationbreak/core";
-import { kidsLockActive } from "@stationbreak/core/src/kids/kidsAccess";
+import { kidsLockActive } from "@stationbreak/core";
 import { createKidsLock, kidsLockKeyValueStore } from "./kids/kidsLockPlatform";
 import { PRO_ENTITLED } from "./kids/proGate";
 import { useEffectiveLock, useHoursPeriod } from "./kids/useHoursPeriod";

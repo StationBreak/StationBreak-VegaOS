@@ -1,9 +1,9 @@
-import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
-import type { LineupChannel } from "@stationbreak/core/src/engine/lineup/lineup";
+import { channelNumber } from "@stationbreak/core";
+import type { LineupChannel } from "@stationbreak/core";
 import {
   bandOf,
   type StarterCatalogView,
-} from "@stationbreak/core/src/engine/lineup/recipe";
+} from "@stationbreak/core";
 import {
   formatClock,
   GUIDE_PANEL_WORDING,

@@ -13,8 +13,8 @@ import {
   type RuleSnapshot,
   type ScheduleItem,
   type SeriesInfo,
-} from "@stationbreak/core/src/model/types";
-import { pickEngineProviderIds } from "@stationbreak/core/src/engine/providerIdKeys";
+} from "@stationbreak/core";
+import { pickEngineProviderIds } from "@stationbreak/core";
 
 // Turns what the server sent into the engine's `RuleSnapshot`, as the reference does
 // (`data/library/.../ScheduleInputs.kt`, `RuleItemMapper` and `RuleInputs`): which items are usable, in canonical-ID

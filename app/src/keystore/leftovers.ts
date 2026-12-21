@@ -3,7 +3,7 @@
 import type { SecretStore } from "@stationbreak/core";
 import { trace } from "../debugTrace";
 import type { CryptoFileSessionStore } from "./cryptoFileStore";
-import { decodeStoredSession } from "@stationbreak/core/src/model/storedSessionCodec";
+import { decodeStoredSession } from "@stationbreak/core";
 
 /**
  * Revokes the session stored in `value` on its server, best effort. It never throws and never logs. Wired in the

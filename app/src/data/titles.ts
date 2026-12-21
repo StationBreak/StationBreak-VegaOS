@@ -3,7 +3,7 @@ import type {
   RuleSeries,
   RuleSnapshot,
   CanonicalId,
-} from "@stationbreak/core/src/model/types";
+} from "@stationbreak/core";
 import type { ProgramInfo } from "../guide/guideModel";
 
 // What the guide and the banner show of a programme, made from the names the snapshot builder already holds. The names

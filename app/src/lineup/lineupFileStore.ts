@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { KeyValuePort } from "@stationbreak/core";
-import { LineupLimits } from "@stationbreak/core/src/model/lineupLimits";
-import { VERSION } from "@stationbreak/core/src/engine/lineup/lineupCodec";
+import { LineupLimits } from "@stationbreak/core";
+import { LINEUP_FILE_VERSION as VERSION } from "@stationbreak/core";
 import { plannerKey } from "../channels/choicesStore";
 
 // The stored lineup's text, one value per server and user: the Fire app's `FileLineupStore` / `LineupFiles` (data:settings), over

@@ -6,7 +6,7 @@ import {
   runAsync,
   type StepOptions,
   type YieldNow,
-} from "@stationbreak/core/src/engine/stepping";
+} from "@stationbreak/core";
 import { LOAD_BUDGET_MS } from "../data/plan";
 import { pacingNow } from "../data/pacingClock";
 import {

@@ -1,5 +1,5 @@
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
+import type { ChannelDay } from "@stationbreak/core";
+import { channelNumber } from "@stationbreak/core";
 
 // What is on a channel now, what comes when a block ends, and which channel a flip lands on. No React or Vega imports.
 // The engine decides all of it: `Day.whatsOn` finds the block (an edge belongs to the later block) and the offset into

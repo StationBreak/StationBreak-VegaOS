@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { PersistedDays } from "@stationbreak/core/src/engine/lineup/persistedDays";
+import { PersistedDays } from "@stationbreak/core";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
 import { findFilePort } from "../platform/filePort";
 import { LineupFileStore } from "./lineupFileStore";

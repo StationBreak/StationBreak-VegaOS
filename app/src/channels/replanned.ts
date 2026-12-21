@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
-import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
+import { channelNumber } from "@stationbreak/core";
+import { StepsCancelled } from "@stationbreak/core";
 import type { LineupResult } from "../data/lineupSource";
 import type { ViewerChoices } from "./viewerChoices";
 

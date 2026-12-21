@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId } from "@stationbreak/core/src/model/channelId";
+import { channelId } from "@stationbreak/core";
 import {
   channelNumber,
   type Lineup,
   type LineupChannel,
-} from "@stationbreak/core/src/engine/lineup/lineup";
+} from "@stationbreak/core";
 import {
   LineupEdits,
   setNumberEdit,
@@ -13,7 +13,7 @@ import {
   switchOnEdit,
   type ChannelEdit,
   type EditOutcome,
-} from "@stationbreak/core/src/engine/lineup/lineupEdits";
+} from "@stationbreak/core";
 
 // The viewer's channel choices (spec 21, channel management), as this app keeps them: the lineup itself is never stored
 // (it is planned afresh from the library), only what the viewer chose about it, and the choices are applied to the freshly

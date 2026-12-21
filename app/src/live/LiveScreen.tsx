@@ -32,7 +32,7 @@ import {
   earliestEnd,
   type LineupResult,
 } from "../data";
-import { isStepsCancelled } from "@stationbreak/core/src/engine/stepping";
+import { isStepsCancelled } from "@stationbreak/core";
 import { FlipSettler } from "./flipSettler";
 import { ChannelHistory, recallTarget } from "./channelHistory";
 import {
@@ -129,7 +129,7 @@ import {
   startFillIn,
   type FillInState,
 } from "./deadItem";
-import type { CanonicalId } from "@stationbreak/core/src/model/types";
+import type { CanonicalId } from "@stationbreak/core";
 import { standIns, type StandInPiece } from "./standIns";
 import {
   afterBlock,
@@ -164,15 +164,15 @@ import { BackgroundGate } from "./backgroundGate";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { Chosen } from "./playbackSource";
 import { watchBackground } from "./watchBackground";
-import { ChannelFloors } from "@stationbreak/core/src/engine/lineup/channelFloors";
-import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
-import { Ceilings } from "@stationbreak/core/src/engine/lineup/channelDays";
-import type { LineupChannel } from "@stationbreak/core/src/engine/lineup/lineup";
+import { ChannelFloors } from "@stationbreak/core";
+import { StarterCatalog } from "@stationbreak/core";
+import { Ceilings } from "@stationbreak/core";
+import type { LineupChannel } from "@stationbreak/core";
 import {
   kidsAllowsChannel,
   kidsLockActive,
-} from "@stationbreak/core/src/kids/kidsAccess";
-import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
+} from "@stationbreak/core";
+import type { KidsLockState } from "@stationbreak/core";
 import { displayTitle } from "../guide/guideModel";
 import { bannerMeta } from "./bannerText";
 import {

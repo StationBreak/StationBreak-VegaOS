@@ -9,8 +9,8 @@ import {
   type RuleItem,
   type RuleSeries,
   type ScheduleItemKind,
-} from "@stationbreak/core/src/model/types";
-import type { Steps } from "@stationbreak/core/src/engine/stepping";
+} from "@stationbreak/core";
+import type { Steps } from "@stationbreak/core";
 import { MAX_ITEMS_TOTAL, MAX_SERIES_TOTAL } from "./serverSource";
 import { LONG_MAX, type BuiltSnapshot } from "./snapshotBuilder";
 
