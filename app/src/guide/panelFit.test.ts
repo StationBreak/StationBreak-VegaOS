@@ -18,39 +18,39 @@ const names = (kept: ReadonlySet<PanelSlotKey>) =>
 
 describe("fitSlots", () => {
   test("keeps them all when the room holds them all", () => {
-    const fit = fitSlots(ALL, tens, 60);
+    const fit = fitSlots(ALL, tens, 70);
     expect(names(fit.kept)).toEqual([...KEEP_ORDER]);
-    expect(fit.used).toBe(60);
+    expect(fit.used).toBe(70);
   });
 
-  test("drops from the last of the order: tags, meta, episode, time, title, channel", () => {
-    expect(names(fitSlots(ALL, tens, 59).kept)).toEqual([
+  test("drops from the last of the order: tags, meta, episode, progress, time, title, channel", () => {
+    const at = (room: number) => names(fitSlots(ALL, tens, room).kept);
+    expect(at(69)).toEqual([
       "channel",
       "title",
       "time",
+      "progress",
       "episode",
       "meta",
     ]);
-    expect(names(fitSlots(ALL, tens, 49).kept)).toEqual([
-      "channel",
-      "title",
-      "time",
-      "episode",
-    ]);
-    expect(names(fitSlots(ALL, tens, 39).kept)).toEqual([
-      "channel",
-      "title",
-      "time",
-    ]);
-    expect(names(fitSlots(ALL, tens, 29).kept)).toEqual(["channel", "title"]);
-    expect(names(fitSlots(ALL, tens, 19).kept)).toEqual(["channel"]);
-    expect(names(fitSlots(ALL, tens, 9).kept)).toEqual([]);
+    expect(at(59)).toEqual(["channel", "title", "time", "progress", "episode"]);
+    expect(at(49)).toEqual(["channel", "title", "time", "progress"]);
+    expect(at(39)).toEqual(["channel", "title", "time"]);
+    expect(at(29)).toEqual(["channel", "title"]);
+    expect(at(19)).toEqual(["channel"]);
+    expect(at(9)).toEqual([]);
   });
 
   test("a line that does not fit is left out whole while a shorter one after it is kept", () => {
-    const fit = fitSlots(ALL, { ...tens, title: 50, meta: 5 }, 40);
-    expect(names(fit.kept)).toEqual(["channel", "time", "episode", "meta"]);
-    expect(fit.used).toBe(35);
+    const fit = fitSlots(ALL, { ...tens, title: 50, meta: 5 }, 45);
+    expect(names(fit.kept)).toEqual([
+      "channel",
+      "time",
+      "progress",
+      "episode",
+      "meta",
+    ]);
+    expect(fit.used).toBe(45);
   });
 
   test("only the slots present count", () => {
@@ -69,8 +69,8 @@ describe("fitSlots", () => {
 
 describe("overviewRoom", () => {
   test("is what the kept lines leave, never below zero", () => {
-    expect(overviewRoom(100, fitSlots(ALL, tens, 100))).toBe(40);
-    expect(overviewRoom(60, fitSlots(ALL, tens, 60))).toBe(0);
+    expect(overviewRoom(100, fitSlots(ALL, tens, 100))).toBe(30);
+    expect(overviewRoom(60, fitSlots(ALL, tens, 70))).toBe(0);
   });
 
   test("is the whole room when nothing is kept, and null while unknown", () => {

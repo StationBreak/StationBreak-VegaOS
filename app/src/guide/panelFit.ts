@@ -2,16 +2,17 @@
 
 // What the details panel keeps when it is short (Fire `DropOrder`, GuidePanel.kt): each line is kept whole or left out whole, never clipped through
 // its glyphs. In this order they are kept while they fit, so the last of them goes first: the overview gives way before any (it takes only what is
-// left), then the tags, the meta line, the episode line, the time, the title and the channel. Fire's progress line is not in this panel.
+// left), then the tags, the meta line, the episode line, the progress line, the time, the title and the channel.
 
 export type PanelSlotKey =
-  "channel" | "title" | "time" | "episode" | "meta" | "tags";
+  "channel" | "title" | "time" | "progress" | "episode" | "meta" | "tags";
 
-/** The slots from the one kept longest to the one dropped first (Fire's `DropOrder` without its progress line). */
+/** The slots from the one kept longest to the one dropped first (Fire's `DropOrder`). */
 export const KEEP_ORDER: readonly PanelSlotKey[] = [
   "channel",
   "title",
   "time",
+  "progress",
   "episode",
   "meta",
   "tags",

@@ -58,6 +58,7 @@ import { panelTagsOf } from "./panelTags";
 import { TagRow } from "./TagRow";
 import { PanelTitle } from "./PanelTitle";
 import { PanelBody } from "./PanelBody";
+import { ProgressLine } from "./ProgressLine";
 import type { GuideLogos } from "./guideLogos";
 import { useLogo } from "./useLogo";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
@@ -790,6 +791,24 @@ export function Guide(props: GuideProps) {
                             ),
                           },
                         ]),
+                    ...(details.onAir && focusedCell?.kind === "programme"
+                      ? [
+                          {
+                            key: "progress" as const,
+                            lead: s(8),
+                            node: (
+                              <ProgressLine
+                                startMs={focusedCell.startMs}
+                                endMs={focusedCell.endMs}
+                                nowMs={nowMs}
+                                height={s(5)}
+                                track={colors.line}
+                                fill={colors.nowLine}
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
                     {
                       key: "time",
                       node: (

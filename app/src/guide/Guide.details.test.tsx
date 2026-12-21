@@ -161,7 +161,7 @@ describe("the details panel's server details", () => {
           typeof n.type === "string" && n.props.testID === `panel-slot-${key}`,
       );
     const dropped = () =>
-      ["title", "channel", "time", "meta", "tags"].filter(
+      ["title", "channel", "time", "progress", "meta", "tags"].filter(
         (k) => slot(k).props.accessibilityElementsHidden === true,
       );
     const size = (height: number) => ({
@@ -170,7 +170,7 @@ describe("the details panel's server details", () => {
     const measure = (gridY: number) =>
       act(() => {
         // Every line is 100 tall; the hint row is 50; the grid starts at `gridY`.
-        ["title", "channel", "time", "meta", "tags"].forEach((k) =>
+        ["title", "channel", "time", "progress", "meta", "tags"].forEach((k) =>
           slot(k).props.onLayout(size(100)),
         );
         const host = (id: string) =>
@@ -188,12 +188,12 @@ describe("the details panel's server details", () => {
     expect(lines(tree).join("|")).toContain("A synthetic story about nothing.");
     measure(300);
     // Room for one 100-tall line: the channel, which is kept longest; the rest are out whole.
-    expect(dropped()).toEqual(["title", "time", "meta", "tags"]);
+    expect(dropped()).toEqual(["title", "time", "progress", "meta", "tags"]);
     measure(4000);
     expect(dropped()).toEqual([]);
   });
 
-  it("draws the lines in Fire's order: channel, title, episode, meta, tags, then the time", async () => {
+  it("draws the lines in Fire's order: channel, title, episode, meta, tags, then the progress line and the time", async () => {
     const { tree } = mount({ loadDetails: () => Promise.resolve(DETAILS) });
     await act(async () => {
       jest.advanceTimersByTime(DETAILS_DWELL_MS);
@@ -206,6 +206,14 @@ describe("the details panel's server details", () => {
           String(n.props.testID).startsWith("panel-slot-"),
       )
       .map((n) => String(n.props.testID).slice("panel-slot-".length));
-    expect(order).toEqual(["channel", "title", "meta", "tags", "time"]);
+    // The programme is on now (the clock is ten minutes into it), so its progress line comes before the time.
+    expect(order).toEqual([
+      "channel",
+      "title",
+      "meta",
+      "tags",
+      "progress",
+      "time",
+    ]);
   });
 });
