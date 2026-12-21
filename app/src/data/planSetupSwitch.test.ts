@@ -87,29 +87,33 @@ describe("the setup switch in the plan", () => {
     expect(again.meta.replanFromMs).toBeNull();
   });
 
-  it("a replan (the Channels screen's close) keeps the switch", () => {
+  it("a replan (the Channels screen's close) keeps the switch", async () => {
     const first = planAndBuild(snapshot, names, ARGS);
     const planned = planAndBuild(snapshot, names, {
       ...ARGS,
       stored: { lineup: first.lineup, meta: first.meta },
       useMyCollections: false,
     });
-    const again = planned.replan([], NOW);
+    const again = await planned.replanAsync([], NOW);
     expect(again.lineup.useMyCollections).toBe(false);
   });
 
-  it("a replan given the switch applies it as at setup, and the next replan keeps it", () => {
+  it("a replan given the switch applies it as at setup, and the next replan keeps it", async () => {
     const first = planAndBuild(snapshot, names, ARGS);
     const planned = planAndBuild(snapshot, names, {
       ...ARGS,
       stored: { lineup: first.lineup, meta: first.meta },
     });
-    const off = planned.replan([], NOW, false);
+    const off = await planned.replanAsync([], NOW, false);
     expect(off.lineup.useMyCollections).toBe(false);
     expect(householdFor(off.lineup, NOW)).toBe(true);
     expect(householdFor(off.lineup, planned.boundaryMs)).toBe(false);
     expect(off.meta.replanFromMs).toBe(planned.boundaryMs);
-    expect(off.replan([], NOW).lineup.useMyCollections).toBe(false);
-    expect(off.replan([], NOW, true).lineup.useMyCollections).toBe(true);
+    expect((await off.replanAsync([], NOW)).lineup.useMyCollections).toBe(
+      false,
+    );
+    expect((await off.replanAsync([], NOW, true)).lineup.useMyCollections).toBe(
+      true,
+    );
   });
 });

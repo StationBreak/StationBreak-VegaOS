@@ -353,7 +353,14 @@ jest.mock("./live", () => ({
   vegaCapabilities: () => ({}),
 }));
 const mockChannels: {
-  props: { onDone?: (next: unknown, watch: number | null) => void } | null;
+  props: {
+    run?: unknown;
+    onDone?: (
+      next: unknown,
+      watch: number | null,
+      replanning?: Promise<unknown>,
+    ) => void;
+  } | null;
 } = { props: null };
 jest.mock("./channels/ChannelsRoute", () => ({
   ChannelsRoute: (props: NonNullable<typeof mockChannels.props>) => {
@@ -1766,6 +1773,31 @@ describe("App launch", () => {
         mockPanel.count = 0;
         await act(async () => answer(CHOSEN));
         expect(mockPanel.count).toBe(0);
+        act(() => tree.unmount());
+      });
+
+      it("a replan that lands after Channels closed swaps the lineup in without a new live screen", async () => {
+        const tree = await live();
+        await act(async () => {
+          mockLive.props?.onChannels?.();
+        });
+        const before = mockLive.props?.run;
+        const mounts = mockLive.mounts;
+        let land: (run: unknown) => void = () => undefined;
+        const replanning = new Promise<unknown>((resolve) => (land = resolve));
+        await act(async () => {
+          mockChannels.props?.onDone?.(
+            mockChannels.props.run,
+            null,
+            replanning,
+          );
+        });
+        // Closed at once, on the old lineup, still the same screen.
+        expect(mockLive.props?.run).toBe(before);
+        const fresh = { ...before, nowMs: 99n, channels: [] };
+        await act(async () => land(fresh));
+        expect(mockLive.props?.run).toBe(fresh);
+        expect(mockLive.mounts).toBe(mounts);
         act(() => tree.unmount());
       });
 

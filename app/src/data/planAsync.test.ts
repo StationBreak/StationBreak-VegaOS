@@ -248,15 +248,14 @@ describe("planAndBuildAsync", () => {
     const expected = planAndBuild(snapshot, names, ARGS);
     let others = 0;
     const planned = await planAndBuildAsync(snapshot, names, ARGS, {
-      pause: () => {
+      pause: async () => {
         // A second load, a replan at another time and a later day, in the middle of the first one's pauses.
         if (others === 0) {
           planAndBuild(snapshot, names, { ...ARGS, nowMs: LATER });
-          expected.replan([], LATER);
+          await expected.replanAsync([], LATER);
           expected.daysAt(LATER);
         }
         others += 1;
-        return Promise.resolve();
       },
       now: busy(),
     });

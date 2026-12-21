@@ -73,7 +73,7 @@ export interface PlanTimings {
  * What the screens read besides today's days. `describe` gives the title (and series name) of an item for the screen
  * only. `daysAt` builds the days for any later moment of the same lineup, so the live screen can carry on past the end
  * of the planned day. `nextDays` is the day that follows `days`, built the first time it is asked for (it costs as much
- * as `days` did) and then kept. `replan` plans the same snapshot again, with no second look at the library.
+ * as `days` did) and then kept. `replanAsync` plans the same snapshot again, with no second look at the library.
  */
 export interface LiveData {
   readonly describe: (itemId: string) => ProgramInfo | null;
@@ -92,21 +92,12 @@ export interface LiveData {
   /** The next broadcast day's start after the moment the lineup was planned for; the channel edits need it. */
   readonly boundaryMs: bigint;
   /**
-   * The same snapshot planned again at `nowMs` with `choices` applied: what the Channels screen asks for on close. `useMyCollections`
-   * is the household switch the viewer changed there (as at setup: a finalised lineup takes it at the next boundary); the later
-   * replans of this run keep it, and none given leaves the run's flag as it is. `fromNothing` says whether this is Reset channels (plan from nothing); left out, no choices
-   * and no switch is a reset, and no choices with a switch is not.
-   */
-  readonly replan: (
-    choices: ViewerChoices,
-    nowMs: bigint,
-    useMyCollections?: boolean,
-    fromNothing?: boolean,
-  ) => Planned;
-  /**
-   * `replan` with the planner and the days paced (a pause between steps, as the background preparation: the picture keeps playing and
-   * keys are answered meanwhile). The same lineup and days as `replan`. `pacing.isLive` false stops it with `StepsCancelled`, and
-   * then the saver is not told; the switch the viewer changed is kept by the run either way, as `replan` keeps it.
+   * The same snapshot planned again at `nowMs` with `choices` applied: what the Channels screen asks for on close. The planner and the
+   * days are paced (a pause between steps, as the background preparation: the picture keeps playing and keys are answered meanwhile),
+   * and give the same lineup and days as `planAndBuild`. `pacing.isLive` false stops it with `StepsCancelled`, and then the saver is
+   * not told. `useMyCollections` is the household switch the viewer changed there (as at setup: a finalised lineup takes it at the
+   * next boundary); the later replans of this run keep it, and none given leaves the run's flag as it is. `fromNothing` says whether
+   * this is Reset channels (plan from nothing); left out, no choices and no switch is a reset, and no choices with a switch is not.
    */
   readonly replanAsync: (
     choices: ViewerChoices,
@@ -428,15 +419,6 @@ function assemble(
       return following;
     },
     boundaryMs,
-    replan: (choices, atMs, household, fromNothing) => {
-      const replanned = planAndBuild(
-        snapshot,
-        names,
-        replanArgs(choices, atMs, household, fromNothing),
-      );
-      args.onReplanned?.(replanned.lineup, replanned.meta);
-      return replanned;
-    },
     replanAsync: async (choices, atMs, household, fromNothing, pacing) => {
       const replanned = await planAndBuildAsync(
         snapshot,
