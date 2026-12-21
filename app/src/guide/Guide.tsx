@@ -53,6 +53,8 @@ import {
   type PanelWording,
   keyOf,
 } from "./guideDetails";
+import { Overview } from "./Overview";
+import { useItemDetails, type LoadDetails } from "./useItemDetails";
 import {
   buildGuideModel,
   floorToSlot,
@@ -142,6 +144,8 @@ export interface GuideProps {
   readonly dayEndMs?: number;
   /** The viewport reaches past the end of today's day: the next day is wanted (it is slow to build, so only now). */
   readonly onNeedNextDay?: () => void;
+  /** Asks the server for a programme's overview, genres and runtime once the focus rests on it (Fire's details panel); absent, the panel shows what the lineup holds. */
+  readonly loadDetails?: LoadDetails;
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
@@ -586,6 +590,10 @@ export function Guide(props: GuideProps) {
   const focus = state.focus;
   const focusedRow = focus === null ? undefined : model.rows[focus.row];
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
+  const item = useItemDetails(
+    focusedCell?.kind === "programme" ? focusedCell.itemId : null,
+    props.loadDetails,
+  );
   const details =
     focusedRow !== undefined && focusedCell !== undefined
       ? detailsOf(
@@ -595,6 +603,7 @@ export function Guide(props: GuideProps) {
           (props.playingMarker ?? GUIDE_PLAYING_MARKER) &&
             props.currentChannel === focusedRow.channelNumber,
           wording,
+          item,
         )
       : null;
 
@@ -675,7 +684,7 @@ export function Guide(props: GuideProps) {
           ) : (
             <>
               {/* What yields when the panel is short (Fire's GuidePanel: the title is one line, and the lines below it are dropped from the
-                  bottom): this body shrinks and clips, and the hint line under it never does. Vega has no overview to give way first. */}
+                  bottom): this body shrinks and clips, and the hint line under it never does. The overview takes what is left of it, in whole lines. */}
               <View style={styles.detailsBody}>
                 <Text
                   numberOfLines={1}
@@ -712,6 +721,15 @@ export function Guide(props: GuideProps) {
                   <Text style={{ fontSize: s(32), color: palette.dim }}>
                     {details.meta}
                   </Text>
+                )}
+                {details.overview !== null && (
+                  <Overview
+                    key={details.overview}
+                    text={details.overview}
+                    fontSize={s(30)}
+                    lineHeight={s(40)}
+                    color={palette.dim}
+                  />
                 )}
               </View>
               <View style={{ marginTop: s(12), flexShrink: 0 }}>

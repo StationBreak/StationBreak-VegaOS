@@ -6,6 +6,7 @@ import {
 import {
   dayTimeText,
   detailsOf,
+  metaLine,
   ENDED,
   slotOf,
   wordsOf,
@@ -232,7 +233,7 @@ describe("detailsOf", () => {
       channel: "7  Channel 7",
       status: "Now",
       onAir: true,
-      meta: "2001  ·  30 min",
+      meta: "2001 · 30 min",
     });
   });
 
@@ -378,5 +379,49 @@ describe("keyOf", () => {
     expect(keyOf("back")).toBe("back");
     expect(keyOf("playpause")).toBeNull();
     expect(keyOf("menu")).toBe("menu");
+  });
+});
+
+describe("the meta line (Fire metaLine) and the overview", () => {
+  it("is the year, the runtime in whole minutes and the first two genres, ' · ' apart", () => {
+    expect(metaLine(2001, 45 * 60_000, ["Drama", "Mystery", "Crime"])).toBe(
+      "2001 · 45 min · Drama, Mystery",
+    );
+    expect(metaLine(null, 2 * 60 * 60_000, [])).toBe("2 h");
+    expect(metaLine(1999, 65 * 60_000 + 59_000, ["  ", "Comedy"])).toBe(
+      "1999 · 1 h 5 min · Comedy",
+    );
+  });
+
+  it("leaves out what is missing: under a minute is no runtime, and nothing at all is null", () => {
+    expect(metaLine(2010, 59_000, [])).toBe("2010");
+    expect(metaLine(null, null, [])).toBeNull();
+    expect(metaLine(null, 0, ["", " "])).toBeNull();
+  });
+
+  it("the panel shows what the server said once it has, over what the lineup held", () => {
+    const item = {
+      overview: "A synthetic story.",
+      productionYear: 2005,
+      genres: ["Drama"],
+      runtime: 50n * 60_000n,
+    };
+    expect(detailsOf(row, ep, now)).toMatchObject({
+      meta: "2001 · 30 min",
+      overview: null,
+    });
+    expect(detailsOf(row, ep, now, false, undefined, item)).toMatchObject({
+      meta: "2005 · 50 min · Drama",
+      overview: "A synthetic story.",
+    });
+    // A server with no year or runtime leaves the lineup's.
+    expect(
+      detailsOf(row, ep, now, false, undefined, {
+        overview: null,
+        productionYear: null,
+        genres: [],
+        runtime: null,
+      }),
+    ).toMatchObject({ meta: "2001 · 30 min", overview: null });
   });
 });

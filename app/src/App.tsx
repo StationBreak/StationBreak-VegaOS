@@ -27,6 +27,8 @@ import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
+import { loadDetailsFor } from "./guide/loadDetails";
+import type { LoadDetails } from "./guide/useItemDetails";
 import {
   recoverPin as startPinRecovery,
   type PinRecovery,
@@ -252,6 +254,8 @@ const LiveRoute = (props: {
   kidsLock: KidsLockState;
   /** Family Mode's rows and PIN pad for the Settings sheet: the view is always present once there is a lock (never `undefined`). */
   familyMode: FamilyMode;
+  /** The guide's details panel asks the server about the programme the focus rests on; absent for the demo data. */
+  loadDetails?: LoadDetails;
 }) => {
   const { run, media, holder, onSessionExpired } = props;
   const playback = useMemo(
@@ -291,6 +295,7 @@ const LiveRoute = (props: {
         family={props.familyMode.family}
         onFamily={props.familyMode.onFamily}
         pinPad={props.familyMode.pinPad}
+        loadDetails={props.loadDetails}
         playback={playback}
         reporter={reporter}
         testStream={run.source === "synthetic" && DEBUG_BUILD}
@@ -455,6 +460,10 @@ const AppScreens = ({
   readonly onLaunch: (state: LaunchState) => void;
 }) => {
   const { holder, media, service, selection } = services;
+  const loadDetails = useMemo(
+    () => loadDetailsFor(media, holder),
+    [media, holder],
+  );
   const pad = useScreenPadding();
   const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
@@ -1506,6 +1515,7 @@ const AppScreens = ({
           onSignedOut={() => leave("synthetic")}
           kidsLock={kidsLockState}
           familyMode={familyMode}
+          loadDetails={run.source === "server" ? loadDetails : undefined}
           onDebugResults={
             DEBUG_BUILD
               ? () => setScreen({ kind: "channels", run, view: "results" })
