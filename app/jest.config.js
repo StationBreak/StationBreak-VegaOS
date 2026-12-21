@@ -1,6 +1,8 @@
 module.exports = {
   preset: "react-native",
   roots: ["<rootDir>/src"],
+  // A cold transform cache makes the first test in a file take ~5 s (#566).
+  testTimeout: 15000,
   setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
   // Files of the engine live outside the app folder but their babel helpers come from the app's node_modules.
   modulePaths: ["<rootDir>/node_modules"],
