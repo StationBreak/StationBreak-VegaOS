@@ -11,6 +11,8 @@ import type {
   TitleKeeps,
   TitleWeights,
 } from "../model/schedule";
+import { PASS_ITEM_LIMIT, passPlan } from "./curatedPasses";
+import { passTail } from "./passTail";
 import { epochStart, seedN } from "./epochs";
 import { build as buildEpochPool, dayPool } from "./epochPool";
 import { groupRulesOf } from "./groupRules";
@@ -135,6 +137,32 @@ export function buildDay(
   return buildDayCounting(settings, items, n, films, weights, keeps, onCompare);
 }
 
+/**
+ * Builds day [n] from [pool], which is already the day's pool **with the trim window applied** (`dayPool`): the day a
+ * lineup keeps. [periodKeeps] are the keeps that window was made with. They are not applied again (the window is not
+ * idempotent), and are read only by the period of a rules format 6 curated day (see `passPlan`), which counts a capped
+ * series at its cap. The same keeps go to `layoutTail`, so a built day and its tail agree on the period.
+ */
+export function buildWindowedDay(
+  settings: SchedulerSettings,
+  pool: readonly ScheduleItem[],
+  n: bigint,
+  films: FilmCollections,
+  weights: TitleWeights,
+  periodKeeps: TitleKeeps,
+): Day {
+  return buildDayCounting(
+    settings,
+    pool,
+    n,
+    films,
+    weights,
+    TITLE_KEEPS_NONE,
+    null,
+    periodKeeps,
+  );
+}
+
 /** [buildDay] with a comparison counter injected into the day. A test seam, used by WhatsOnStepsTest. */
 export function buildDayCounting(
   settings: SchedulerSettings,
@@ -144,10 +172,16 @@ export function buildDayCounting(
   weights: TitleWeights,
   keeps: TitleKeeps,
   onCompare: (() => void) | null,
+  periodKeeps: TitleKeeps = keeps,
 ): Day {
   if (!(items.length < MAX_ITEMS)) {
     throw new RangeError(
       `At most ${MAX_ITEMS - 1} items may be given, got ${items.length}`,
+    );
+  }
+  if (settings.curatedPolicy === "Passes" && items.length >= PASS_ITEM_LIMIT) {
+    throw new RangeError(
+      `At most ${PASS_ITEM_LIMIT - 1} items may be given to a curated day, got ${items.length}`,
     );
   }
   const start = epochStart(settings, n);
@@ -178,7 +212,13 @@ export function buildDayCounting(
   }
   const pool = dayPool(buildEpochPool(settings, items, n), n, keeps);
   const groups = groupRulesOf(films, weights);
-  const runs = timelineCycle(settings, pool, seedN(settings.seed, n), groups);
+  const passes = passPlan(settings, pool, n, groups, periodKeeps);
+  // A version 6 day is the tail from its own start with nothing aired: one code path, and the fill indexes the cycle
+  // rotated to the start run (index 0), as a tail does.
+  const runs =
+    passes === null
+      ? timelineCycle(settings, pool, seedN(settings.seed, n), groups)
+      : passTail(passes, new Set(), []);
   if (runs.length === 0) {
     const slate: ScheduleBlock = {
       startMs: start,
@@ -195,8 +235,17 @@ export function buildDayCounting(
       onCompare,
     );
   }
-  const startRun = startRunOf(settings, runs, start);
-  const laidOut = layoutDay(settings, runs, startRun, start, end, groups);
+  const startRun = passes === null ? startRunOf(settings, runs, start) : 0;
+  const laidOut = layoutDay(
+    settings,
+    runs,
+    startRun,
+    start,
+    end,
+    groups,
+    [],
+    passes !== null,
+  );
   return new Day(
     n,
     start,

@@ -19,6 +19,7 @@ import {
   hexIdOf,
   movie,
   noFilms,
+  noKeeps,
   noWeights,
   testItem,
   testSettings,
@@ -334,6 +335,7 @@ describe("SpreadDayOrdered", () => {
             from,
             ids,
             before,
+            noKeeps(),
           );
           const plain = layoutTail(
             s,
@@ -344,6 +346,7 @@ describe("SpreadDayOrdered", () => {
             from,
             ids,
             [],
+            noKeeps(),
           );
           expect(tail).toEqual(plain);
         }
@@ -437,6 +440,7 @@ describe("SpreadDayOrdered", () => {
         built.startMs,
         new Set(),
         [],
+        noKeeps(),
       );
       expect(whole).toEqual(built.blocks);
       const from = built.startMs + 9n * MS_HOUR;
@@ -457,6 +461,7 @@ describe("SpreadDayOrdered", () => {
         from,
         aired,
         pastAirings,
+        noKeeps(),
       );
       assertTiles(tail, from, built.endMs, false);
     }

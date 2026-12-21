@@ -13,14 +13,17 @@ import { SLATE, epochMs, isAirable } from "../model/schedule";
 import type {
   ScheduleBlock,
   SchedulerSettings,
+  TitleKeeps,
   TitleWeights,
 } from "../model/schedule";
 import { Day, RunPlan } from "./day";
 import { epochStart, seedN } from "./epochs";
 import { groupRulesOf } from "./groupRules";
 import type { PastAiring } from "./pastAiring";
-import { cycle } from "./runs";
-import { layout, startRun } from "./timeline";
+import { passPlan } from "./curatedPasses";
+import { passTail } from "./passTail";
+import type { Run } from "./runs";
+import { cycle, layout, startRun } from "./timeline";
 
 /**
  * Lays out the rest of day [n] from [fromMs]: blocks that cover exactly `[fromMs, epochEnd(n))`, made by the same
@@ -33,6 +36,9 @@ import { layout, startRun } from "./timeline";
  * after a run boundary past its airing (`shuffle`) or `repeatGapMs` after it (`curated`), and the fill prefers items
  * that have not aired. Breaks are planned over `[fromMs, epochEnd(n))` only. Version 1 to 4 days ignore it, and a
  * caller may pass an empty list for them.
+ *
+ * [periodKeeps] are the trim window's keeps of the day: a version 6 curated tail works out the period from them as the
+ * built day does, so a caller that repairs a day built with keeps must pass the same ones. They do not window [pool].
  *
  * The two describe the same airings: [aired] is the IDs the leave-out rule reads, and [pastAirings] the ones the
  * caller could resolve to items, with their ends. So every ID of [pastAirings] must be in [aired] ([ModelError]
@@ -48,6 +54,7 @@ export function layoutTail(
   fromMs: bigint,
   aired: ReadonlySet<CanonicalId>,
   pastAirings: readonly PastAiring[],
+  periodKeeps: TitleKeeps,
 ): readonly ScheduleBlock[] {
   const start = epochStart(settings, n);
   const end = start + epochMs(settings);
@@ -68,18 +75,33 @@ export function layoutTail(
     throw new ModelError("The tail's pool must be the day's airable pool");
   }
   const groups = groupRulesOf(films, weights);
-  const full = cycle(settings, pool, seedN(settings.seed, n), groups);
-  const remaining = full.filter(
-    (run) => !run.items.every((item) => aired.has(item.id)),
-  );
-  const use = remaining.length === 0 ? full : remaining;
+  const passes = passPlan(settings, pool, n, groups, periodKeeps);
+  let use: readonly Run[];
+  if (passes !== null) {
+    use = passTail(passes, aired, pastAirings);
+  } else {
+    const full = cycle(settings, pool, seedN(settings.seed, n), groups);
+    const remaining = full.filter(
+      (run) => !run.items.every((item) => aired.has(item.id)),
+    );
+    use = remaining.length === 0 ? full : remaining;
+  }
   if (fromMs === end) return [];
   if (use.length === 0) {
     return [{ startMs: fromMs, endMs: end, content: SLATE }];
   }
-  const firstRun = startRun(settings, use, fromMs);
-  return layout(settings, use, firstRun, fromMs, end, groups, pastAirings)
-    .blocks;
+  // A version 6 tail is the pass rotated to the day's own start run, so it starts at run 0.
+  const firstRun = passes === null ? startRun(settings, use, fromMs) : 0;
+  return layout(
+    settings,
+    use,
+    firstRun,
+    fromMs,
+    end,
+    groups,
+    pastAirings,
+    passes !== null,
+  ).blocks;
 }
 
 /**

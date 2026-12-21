@@ -82,6 +82,7 @@ export function settingsOf(o: J, v5 = false): SchedulerSettings {
   const day = obj(timing, "broadcastDay");
   const [hours, mins] = str(day.start).split(":").map(Number);
   const mode = orderingModeOf(str(obj(o, "ordering").mode));
+  const version6 = o.formatVersion === 6;
   const settings: SchedulerSettings = {
     orderingMode: mode,
     seed: seedOf(str(o.seed)),
@@ -102,7 +103,9 @@ export function settingsOf(o: J, v5 = false): SchedulerSettings {
         : runtimeFilterOf(o.runtimeFilter as J),
     // The curated tunables are decimal strings in ms, given in every curated case (and read by no other mode).
     // lineup.json to lineup-v3.json are rules of format 1 to 3 (they gather the day end); lineup-v5.json is 5.
-    leftover: v5 ? "Spread" : "Gather",
+    // The v6 files say their `formatVersion`: 6 spreads the day end and plays `curated` in passes.
+    leftover: v5 || version6 ? "Spread" : "Gather",
+    curatedPolicy: version6 && mode === "curated" ? "Passes" : "PerDay",
     curated:
       mode === "curated"
         ? {

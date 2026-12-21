@@ -12,6 +12,7 @@ import {
   idOf,
   movie,
   noFilms,
+  noKeeps,
   noWeights,
   testSettings,
 } from "../../testing/schedulerSupport";
@@ -36,7 +37,17 @@ function tail(
   items: readonly ScheduleItem[] = pool,
   s: SchedulerSettings = settings,
 ): readonly ScheduleBlock[] {
-  return layoutTail(s, items, n, noFilms(), noWeights(), from, aired, []);
+  return layoutTail(
+    s,
+    items,
+    n,
+    noFilms(),
+    noWeights(),
+    from,
+    aired,
+    [],
+    noKeeps(),
+  );
 }
 
 function ids(blocks: readonly ScheduleBlock[]): CanonicalId[] {
@@ -130,6 +141,7 @@ describe("DayTail", () => {
         from,
         new Set([pool[0].id]),
         [onAir],
+        noKeeps(),
       ),
     ).toThrow(ModelError);
     const ended = { item: pool[0], endMs: from };
@@ -143,6 +155,7 @@ describe("DayTail", () => {
         from,
         new Set([pool[0].id]),
         [ended],
+        noKeeps(),
       ),
     ).not.toThrow();
     const tooShort = { ...movie("e", 30), runtimeMs: 500n };

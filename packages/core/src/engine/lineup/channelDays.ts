@@ -24,7 +24,7 @@ import {
 import type { ChannelRules, Source } from "../../rules/types";
 import { RulesTypeError } from "../../rules/vocabulary";
 import { ratingRank } from "../../rules/rating";
-import { buildDay, type Day } from "../../scheduler/day";
+import { buildWindowedDay, type Day } from "../../scheduler/day";
 import {
   build as buildEpochPool,
   dayPool as dayPoolOf,
@@ -102,7 +102,9 @@ export type HiddenReason = (typeof HIDDEN_REASONS)[number];
 
 /**
  * A switched-on channel's broadcast day: its `settings`, the epoch `n`, the day's `pool` (the pool of the epoch with the
- * trim window of the channel's keeps applied), its `films` side map, its `weights` and the laid-out `day`. `hidden` is
+ * trim window of the channel's keeps applied), its `films` side map, its `weights`, its `keeps` and the laid-out `day`.
+ * `keeps` are there only on a day that plays passes (rules format 6); they are not applied again: only the period
+ * reads them. `hidden` is
  * why the day is empty, or null. `ceilingRank` is the tier of the rating ceiling the channel is scheduled under, or null.
  */
 export interface ChannelDay {
@@ -115,6 +117,7 @@ export interface ChannelDay {
   readonly pool: readonly ScheduleItem[];
   readonly films: FilmCollections;
   readonly weights: TitleWeights;
+  readonly keeps?: TitleKeeps;
   readonly hidden: HiddenReason | null;
   readonly ceilingRank: number | null;
   readonly day: Day;
@@ -1346,6 +1349,7 @@ class Build {
       films,
       hidden,
       weightsIn(weights, dayPool),
+      keeps,
       false,
     );
   }
@@ -1363,11 +1367,13 @@ function madeDay(
   films: FilmCollections,
   hidden: HiddenReason | null,
   dayWeights: TitleWeights,
+  keeps: TitleKeeps,
   lazy: boolean,
 ): ChannelDay {
-  // The pool is already the day's pool, so the layout builds it with no keeps.
+  // The pool is already the day's pool, so the layout does not window it again; the keeps are for the period of a
+  // version 6 curated day only.
   const layOut = (): Day =>
-    buildDay(s.settings, dayPool, s.n, films, dayWeights);
+    buildWindowedDay(s.settings, dayPool, s.n, films, dayWeights, keeps);
   const start = epochStart(s.settings, s.n);
   const fields = {
     channel: s.channel,
@@ -1379,6 +1385,7 @@ function madeDay(
     pool: dayPool,
     films,
     weights: dayWeights,
+    ...(s.settings.curatedPolicy === "Passes" ? { keeps } : {}),
     hidden,
     ceilingRank: ratingRank(ceilings.of(s.channel)),
   };
@@ -1393,11 +1400,15 @@ function madeDay(
   };
 }
 
-/** What a day kept on disk holds: its day pool (windowed), its film-to-collection map, its weights and why it is empty. */
+/**
+ * What a day kept on disk holds: its day pool (windowed), its film-to-collection map, its weights, the keeps it was
+ * windowed with and why it is empty.
+ */
 export interface StoredDay {
   readonly pool: readonly ScheduleItem[];
   readonly films: FilmCollections;
   readonly weights: TitleWeights;
+  readonly keeps: TitleKeeps;
   readonly hidden: HiddenReason | null;
 }
 
@@ -1421,6 +1432,7 @@ export function dayRestorer(
       stored.films,
       stored.hidden,
       stored.weights,
+      stored.keeps,
       true,
     );
 }

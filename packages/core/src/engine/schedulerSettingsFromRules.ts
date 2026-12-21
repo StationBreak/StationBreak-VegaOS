@@ -7,6 +7,7 @@
 import { checkSchedulerSettings, isAirable } from "../model/schedule";
 import type {
   Caps,
+  CuratedPolicy,
   CuratedTuning,
   LeftoverPolicy,
   SchedulerSettings,
@@ -33,6 +34,7 @@ import {
 } from "../rules/types";
 import type { ChannelRules, Filters, Ordering, Timing } from "../rules/types";
 import type { OrderingMode } from "../rules/vocabulary";
+import { CURATED_ACROSS_DAYS } from "../rules/curatedAcrossDays";
 
 const MS_PER_SECOND = 1_000n;
 const MS_PER_MINUTE = 60_000n;
@@ -77,6 +79,11 @@ export function schedulerSettingsFromRules(
     curated,
     // The day end is `Spread` for rules that spread it (a file that says 5 or more) and `Gather` otherwise.
     spreadsDayEnd(rules) ? "Spread" : "Gather",
+    // A file that says 6 and orders `curated` plays passes; everything else keeps each day its own walk.
+    curated !== null &&
+      rules.formatVersion >= CURATED_ACROSS_DAYS.FORMAT_VERSION
+      ? "Passes"
+      : "PerDay",
   );
 }
 
@@ -111,6 +118,7 @@ export function settingsOf(
   runtimeFilter: RuntimeFilter | null,
   curated: CuratedTuning | null,
   leftover: LeftoverPolicy,
+  curatedPolicy: CuratedPolicy = "PerDay",
 ): SchedulerSettings {
   const settings: SchedulerSettings = {
     orderingMode: mode,
@@ -127,6 +135,7 @@ export function settingsOf(
     runtimeFilter,
     leftover,
     curated,
+    ...(curatedPolicy === "Passes" ? { curatedPolicy } : {}),
   };
   checkSchedulerSettings(settings);
   return settings;

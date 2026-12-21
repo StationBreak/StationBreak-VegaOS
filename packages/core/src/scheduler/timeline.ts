@@ -65,12 +65,26 @@ export function startRun(
   ) {
     return 0;
   }
+  let total = 0n;
+  for (const run of cycle) total += slotMs(settings, run);
+  return startRunAt(
+    settings,
+    cycle,
+    floorMod(dayStart + offsetMs(settings), total),
+  );
+}
+
+/** The largest run `j` of [cycle] whose start `Q[j]` (the slots before it added up) is at most [pos]. */
+export function startRunAt(
+  settings: SchedulerSettings,
+  cycle: readonly Run[],
+  pos: bigint,
+): number {
   const prefix = new Array<bigint>(cycle.length + 1);
   prefix[0] = 0n;
   for (let i = 0; i < cycle.length; i++) {
     prefix[i + 1] = prefix[i] + slotMs(settings, cycle[i]);
   }
-  const pos = floorMod(dayStart + offsetMs(settings), prefix[cycle.length]);
   // The largest j in [0, B - 1] with prefix[j] <= pos. prefix[0] = 0 <= pos always holds.
   let low = 0;
   let high = cycle.length - 1;
@@ -103,6 +117,7 @@ export function layout(
   dayEnd: bigint,
   groups: GroupRules,
   pastAirings: readonly PastAiring[] = [],
+  halfFill = false,
 ): Layout {
   const blocks: ScheduleBlock[] = [];
   const runEnds: bigint[] = [];
@@ -143,16 +158,31 @@ export function layout(
       groups,
       dayStart,
       dayEnd,
+      halfFill,
     );
     return { blocks: spreadBlocks, runsStarted: started, runEnds };
   }
   if (unstarted >= 0) {
-    const filled = fillEnd(settings, cycle, unstarted, cursor, dayEnd, groups);
+    const filled = fillEnd(
+      settings,
+      cycle,
+      unstarted,
+      cursor,
+      dayEnd,
+      groups,
+      halfFill,
+    );
     for (const block of filled) blocks.push(block);
     cursor = filled.length > 0 ? filled[filled.length - 1].endMs : cursor;
   }
   if (cursor < dayEnd) blocks.push(slate(cursor, dayEnd));
   return { blocks, runsStarted: started, runEnds };
+}
+
+// Version 6: the fill starts half a list away from the run that did not fit, so what it places is far from where the
+// walk reaches it.
+function fillStart(first: number, items: number, halfFill: boolean): number {
+  return halfFill ? (first + Math.floor(items / 2)) % items : first;
 }
 
 /**
@@ -170,13 +200,16 @@ function spreadEnd(
   groups: GroupRules,
   dayStart: bigint,
   dayEnd: bigint,
+  halfFill: boolean,
 ): readonly ScheduleBlock[] {
   const items: ScheduleItem[] = [];
   for (const run of cycle) for (const item of run.items) items.push(item);
-  let firstItem = 0;
+  let itemsBefore = 0;
   for (let index = 0; index < unstarted; index++) {
-    firstItem += cycle[index].items.length;
+    itemsBefore += cycle[index].items.length;
   }
+  const firstItem =
+    unstarted < 0 ? 0 : fillStart(itemsBefore, items.length, halfFill);
   const wraps =
     settings.orderingMode === "shuffle" || settings.orderingMode === "curated";
   let visit: readonly ScheduleItem[];
@@ -214,15 +247,17 @@ function fillEnd(
   from: bigint,
   dayEnd: bigint,
   groups: GroupRules,
+  halfFill: boolean,
 ): readonly ScheduleBlock[] {
   const items: ScheduleItem[] = [];
   for (const run of cycle) {
     for (const item of run.items) items.push(item);
   }
-  let firstItem = 0;
+  let itemsBefore = 0;
   for (let index = 0; index < unstarted; index++) {
-    firstItem += cycle[index].items.length;
+    itemsBefore += cycle[index].items.length;
   }
+  const firstItem = fillStart(itemsBefore, items.length, halfFill);
   const wraps =
     settings.orderingMode === "shuffle" || settings.orderingMode === "curated";
   const visits = wraps ? items.length : items.length - firstItem;

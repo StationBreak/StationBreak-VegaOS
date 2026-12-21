@@ -314,6 +314,7 @@ describe("key-order-v3.json (the curated walk)", () => {
         caps: null,
         runtimeFilter: null,
         leftover: "Gather",
+        curatedPolicy: "PerDay",
         curated: {
           repeatGapMs: BigInt(str(c.repeatGapMs)),
           pairUpToMs: BigInt(str(c.pairUpToMs)),

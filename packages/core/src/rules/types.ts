@@ -800,7 +800,7 @@ export function checkChannelRules(rules: ChannelRules): void {
     rules.formatVersion < 1 ||
     rules.formatVersion > RULES_LIMITS.SUPPORTED_FORMAT_VERSION
   ) {
-    throw new RulesTypeError("Only format versions 1 to 5 can be held");
+    throw new RulesTypeError("Only format versions 1 to 6 can be held");
   }
   if (rules.formatVersion < requiredVersion(rules)) {
     throw new RulesTypeError(

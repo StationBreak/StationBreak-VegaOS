@@ -2,6 +2,7 @@
 import type {
   Caps,
   LeftoverPolicy,
+  CuratedPolicy,
   SchedulerSettings,
 } from "../model/schedule";
 import { TITLE_WEIGHTS_NONE, TITLE_KEEPS_NONE } from "../model/schedule";
@@ -84,6 +85,7 @@ export function testSettings(
     repeatGapMs?: bigint;
     pairUpToMs?: bigint;
     leftover?: LeftoverPolicy;
+    curatedPolicy?: CuratedPolicy;
   } = {},
 ): SchedulerSettings {
   const orderingMode = o.orderingMode ?? "shuffle";
@@ -101,6 +103,7 @@ export function testSettings(
     caps: o.caps ?? null,
     runtimeFilter: o.runtimeFilter ?? null,
     leftover: o.leftover ?? "Gather",
+    curatedPolicy: o.curatedPolicy ?? "PerDay",
     curated:
       orderingMode === "curated"
         ? {
