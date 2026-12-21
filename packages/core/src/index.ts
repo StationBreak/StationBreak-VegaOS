@@ -76,8 +76,6 @@ export * from "./model/languageCodes";
 export * from "./model/trackFlags";
 export * from "./model/libraryAccount";
 export * from "./tracks/trackChoiceStore";
-// The in-memory store for tests, beside the port it stands in for (as InMemorySecretStore is).
-export * from "./testing/inMemoryTrackChoiceStore";
 export * from "./tracks/trackCarry";
 export * from "./tracks/trackPickers";
 export * from "./kids/kidsLockState";
@@ -128,9 +126,9 @@ export type { RuleCollection, RuleItem, RuleSeries, RuleSnapshot, ScheduleItem, 
 export { crc32 } from "./primitives/crc32";
 export { Day, RunPlan } from "./scheduler/day";
 export { epochNumber, epochStart } from "./scheduler/epochs";
-export { testSettings } from "./testing/schedulerSupport";
-export { SyntheticLibrary } from "./testing/syntheticLibrary";
-export type { SyntheticItem } from "./testing/syntheticLibrary";
+// The generated demo library (the synthetic source and the demo guide).
+export { SyntheticLibrary } from "./synthetic/syntheticLibrary";
+export type { SyntheticItem } from "./synthetic/syntheticLibrary";
 export { decodeLineupSteps, encodeLineupSteps } from "./engine/lineup/lineupCodec";
 export { kidsLockActive } from "./kids/kidsAccess";
 export { CollectionNames, canonicalId } from "./model/types";

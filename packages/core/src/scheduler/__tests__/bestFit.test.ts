@@ -8,7 +8,7 @@ import {
   idOf,
   testItem,
 } from "../../testing/schedulerSupport";
-import { KotlinRandom } from "../../testing/kotlinRandom";
+import { KotlinRandom } from "../../synthetic/kotlinRandom";
 import { bestFit, bestGroupedFit } from "../breaks";
 
 /** A Kotlin `Long` of milliseconds is a plain number in this port: a minute, as the fits see it. */

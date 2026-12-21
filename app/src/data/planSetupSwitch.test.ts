@@ -2,7 +2,7 @@ import {
   canonicalId,
   CollectionNames,
 } from "@stationbreak/core/src/model/types";
-import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
+import { SyntheticLibrary } from "@stationbreak/core/src/synthetic/syntheticLibrary";
 import { createLineup } from "@stationbreak/core/src/engine/lineup/lineup";
 import { householdFor } from "@stationbreak/core/src/engine/lineup/lineupRoll";
 import { snapshotOf } from "../runEngine";

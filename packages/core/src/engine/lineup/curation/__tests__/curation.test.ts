@@ -28,7 +28,7 @@ import {
   theme,
   withPool,
 } from "../../../../testing/curationFixtures";
-import { KotlinRandom, shuffled } from "../../../../testing/kotlinRandom";
+import { KotlinRandom, shuffled } from "../../../../synthetic/kotlinRandom";
 import { CurationTables } from "../../curationTables";
 import { StarterCatalog } from "../../starterCatalog";
 import { containsMatcher, exactMatcher, type Theme } from "../../theme";

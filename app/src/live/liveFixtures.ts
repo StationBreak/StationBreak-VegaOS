@@ -1,7 +1,7 @@
 import type { ChannelDay } from "@stationbreak/core";
 import type { ScheduleBlock } from "@stationbreak/core";
 import type { ScheduleItem } from "@stationbreak/core";
-import { testSettings } from "@stationbreak/core";
+import { testSettings } from "@stationbreak/core/src/testing/schedulerSupport";
 import { Day, RunPlan } from "@stationbreak/core";
 
 // Synthetic fixtures for the live-screen tests: channel days over a real `Day`, so `whatsOn` is the engine's own.

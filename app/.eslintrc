@@ -28,8 +28,9 @@
           },
       },
       {
-        // Tests may spy on a module's own file (jest.spyOn on a namespace import).
-        "files": ["**/*.test.ts", "**/*.test.tsx"],
+        // Tests may spy on a module's own file (jest.spyOn on a namespace import), and reach core's testing helpers.
+        // liveFixtures.ts is a test fixture; no product file may import core's testing/ (#503).
+        "files": ["**/*.test.ts", "**/*.test.tsx", "src/live/liveFixtures.ts"],
         "rules": { "no-restricted-imports": "off" },
       },
       {
