@@ -11,7 +11,8 @@ import {
   starterSource,
   type LineupChannel,
 } from "../lineup";
-import { BAND_NUMBERS, withinLimit } from "../recipe";
+import { withinLimit } from "../../../rules/rating";
+import { BAND_NUMBERS } from "../recipe";
 import { StarterCatalog } from "../starterCatalog";
 import {
   POOL_EXPLICIT_ONLY,

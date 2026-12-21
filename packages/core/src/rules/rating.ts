@@ -199,3 +199,15 @@ export function isEpisodeEligible(
   }
   return true;
 }
+
+/**
+ * True when `rating` is on the ladder at or below `limit` (which must be on it); null (no rating) and unknown names are not.
+ * The one "at most this rating" test: the recipe checks (`createRecipe`, `createLeftoversRecipe`) and the PG cap of
+ * `channelDays.ts` both use it.
+ */
+export function withinLimit(rating: string | null, limit: string): boolean {
+  const rank = ratingRank(rating);
+  const top = ratingRank(limit);
+  if (top === null) throw new Error("Required value was null.");
+  return rank !== null && rank <= top;
+}

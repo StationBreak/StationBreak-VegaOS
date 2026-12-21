@@ -65,11 +65,11 @@ import {
   startsAfter,
   type LineupDay,
 } from "./lineupDay";
+import { withinLimit } from "../../rules/rating";
 import { householdFor } from "./lineupRoll";
 import { rulesAt as dayRulesAt } from "./moveMarker";
 import {
   BAND_NUMBERS,
-  withinLimit,
   type LeftoversRecipe,
   type Recipe,
   type StarterCatalogView,

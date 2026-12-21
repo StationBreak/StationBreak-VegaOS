@@ -60,7 +60,7 @@ import { RecipeResolver } from "../recipeResolver";
 import { StarterCatalog } from "../starterCatalog";
 import { POOL_KIDS_ONLY } from "../../poolPolicy";
 import { Ceilings } from "../channelDays";
-import { withinLimit } from "../recipe";
+import { withinLimit } from "../../../rules/rating";
 import type { Theme } from "../theme";
 import { TMDB_GENRES } from "../tmdbGenres";
 

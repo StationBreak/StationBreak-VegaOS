@@ -6,7 +6,8 @@ import {
   type LineupChannel,
 } from "./lineup";
 import { inRange } from "./lineupDefaults";
-import { BAND_NUMBERS, withinLimit, type StarterCatalogView } from "./recipe";
+import { withinLimit } from "../../rules/rating";
+import { BAND_NUMBERS, type StarterCatalogView } from "./recipe";
 import { StarterCatalog } from "./starterCatalog";
 
 /** The most a kids' channel may air: the Kids band's maximum. */
