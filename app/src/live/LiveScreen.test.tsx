@@ -69,6 +69,7 @@ import {
   LAST_CHANNEL_READ_MS,
   PREPARE_DAYS_DELAY_MS,
   MIN_SNOW_MS,
+  RECOVER_BASE_MS,
   SETTLE_MS,
   SLATE_HOLD_MS,
 } from "./liveTimings";
@@ -4175,8 +4176,11 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onError("timeout"));
       expect(pending).toHaveLength(3);
       expect(shown()).toContain("GONE TO BED");
+      // The held ident tunes the dead programme again after RECOVER_BASE_MS (#408); the block's end then plays the next one.
+      await wait(RECOVER_BASE_MS);
+      expect(pending[3].id).toBe("a");
       await wait(50 * MIN);
-      expect(pending[3].id).toBe("b");
+      expect(pending[pending.length - 1].id).toBe("b");
     });
 
     it("a stand-in that ends early is a failure; one that reaches its end is not", async () => {
@@ -4259,10 +4263,12 @@ describe("LiveScreen", () => {
         1,
       );
       await wait(21 * MIN);
+      // Both pieces ended early, so the ident holds and (#408) the dead programme is tried once more; before that only a piece followed.
       const ids = pending.map((p) => p.id);
-      expect(ids.filter((id) => id === "a")).toHaveLength(1);
+      expect(ids.slice(0, -1).filter((id) => id === "a")).toHaveLength(1);
       expect(ids.length).toBeGreaterThan(3);
-      expect(poolIds).toContain(ids[ids.length - 1]);
+      expect(poolIds).toContain(ids[ids.length - 2]);
+      expect(ids[ids.length - 1]).toBe("a");
     });
 
     it("Go live on a stand-in plays the piece on at the sitting's time, and never replays the dead programme", async () => {
@@ -8176,5 +8182,68 @@ describe("LiveScreen", () => {
         expect(chosen.revert).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+describe("a held card tunes its channel again on its own (#408)", () => {
+  const none = { kind: "none", reason: "noStream" } as never;
+  const TWELVE = Array.from({ length: 12 }, (_, i) =>
+    dayOf(i + 1, [[0, 24 * 60, `i${i + 1}`, 0]]),
+  );
+  const RUN12 = {
+    days: TWELVE,
+    daysAt: () => TWELVE,
+    describe: () => null,
+  } as unknown as LineupResult;
+  const shown = () => JSON.stringify(mounted?.toJSON());
+
+  it("backs off 5 s, 10 s, 20 s and recovers with no key once the server answers", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source, { run: RUN12, startChannel: 5 });
+    await act(async () => pending[0].answer(none));
+    expect(shown()).toContain("isn't available");
+    act(() => {
+      jest.advanceTimersByTime(4999);
+    });
+    expect(pending).toHaveLength(1);
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["i5", "i5"]);
+    await act(async () => pending[1].answer(none));
+    act(() => {
+      jest.advanceTimersByTime(9999);
+    });
+    expect(pending).toHaveLength(2);
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(pending).toHaveLength(3);
+    await act(async () => pending[2].answer(none));
+    act(() => {
+      jest.advanceTimersByTime(20_000);
+    });
+    expect(pending).toHaveLength(4);
+    await act(async () => pending[3].answer(TARGET));
+    expect(controller().start).toHaveBeenCalledWith(TARGET);
+    expect(shown()).not.toContain("isn't available");
+  });
+
+  it("a viewer's flip cancels the pending re-tune", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source, { run: RUN12, startChannel: 5 });
+    await act(async () => pending[0].answer(none));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS);
+    });
+    const after = pending.length;
+    expect(after).toBe(2);
+    expect(pending[1].id).not.toBe("i5");
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(pending).toHaveLength(after);
   });
 });

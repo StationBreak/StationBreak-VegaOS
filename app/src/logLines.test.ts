@@ -204,6 +204,7 @@ const REVIEWED: Record<string, string> = {
   '"tune:block", "wait", Math.round(wait / 1000)':
     "a fixed word and a whole number of seconds",
   '"tune:retry"': "a fixed word",
+  '"tune:recover"': "a fixed word",
   '"block:end", behind ? "behind" : "go", Math.max(0, Math.round((now - (nowTune + wait)) / 1000))':
     "a fixed word (go or behind) and a whole number of seconds",
   '"play:fallback"': "a fixed word",

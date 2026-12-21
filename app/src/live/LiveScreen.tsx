@@ -106,6 +106,8 @@ import {
   NOW_BANNER_AT_BLOCK_START,
   CLOCK_TICK_MS,
   DESCRIBE_TIMEOUT_MS,
+  STAND_IN_ATTEMPTS,
+  recoverDelayMs,
   PLAY_TIMEOUT_MS,
   COLD_PLAY_TIMEOUT_MS,
   claimColdPlay,
@@ -560,7 +562,15 @@ export function LiveScreen(props: LiveScreenProps) {
   const fillStepRef = useRef<() => "end" | "ident" | "play" | "none">(
     () => "none",
   );
+  // The held card's own re-tune (`armRecover`): its timer, how many were armed since a viewer's tune or a picture, and whether
+  // the tune now being made is one of them (it must not reset the count).
+  const recoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recoverN = useRef(0);
+  const recovering = useRef(false);
+  const armRecoverRef = useRef<() => void>(() => undefined);
   const cancelDead = useCallback(() => {
+    if (recoverTimer.current !== null) clearTimeout(recoverTimer.current);
+    recoverTimer.current = null;
     if (deadTimer.current !== null) clearTimeout(deadTimer.current);
     deadTimer.current = null;
     if (fill.current?.timer) clearTimeout(fill.current.timer);
@@ -652,6 +662,7 @@ export function LiveScreen(props: LiveScreenProps) {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (recoverTimer.current !== null) clearTimeout(recoverTimer.current);
       // A switch still waiting for its picture keeps nothing: the screen is gone.
       switching.current?.settle(false);
     };
@@ -768,6 +779,7 @@ export function LiveScreen(props: LiveScreenProps) {
       onPlaying: () => {
         // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
+        recoverN.current = 0;
         // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
         // its first picture (#87).
         if (playerToken.current === tuneToken.current) {
@@ -1303,6 +1315,7 @@ export function LiveScreen(props: LiveScreenProps) {
             reporting.current?.failed();
             controller.current?.stop();
             setStatus({ kind: "card", text: CARD_TEXT.none });
+            armRecoverRef.current();
           } else {
             reporting.current?.described(target.report);
             attempt.current = {
@@ -1440,6 +1453,7 @@ export function LiveScreen(props: LiveScreenProps) {
       blockTimer.current = null;
       // Any tune ends a dead hold or stand-ins in progress (a channel change, the next block).
       cancelDead();
+      if (!recovering.current) recoverN.current = 0;
       const token = ++tuneToken.current;
       // Every tune drops the last one's banner-at-play; a programme starting on its own sets its own, shown once its picture plays.
       bannerAtPlay.current =
@@ -2054,6 +2068,8 @@ export function LiveScreen(props: LiveScreenProps) {
       endAir();
       latest.current.playback.release?.();
       setStatus(identOf(f.dead));
+      // Held because the stand-ins failed (a server that is down): try again. Not when the pool simply ran out.
+      if (f.state.failures >= STAND_IN_ATTEMPTS) armRecoverRef.current();
       return "ident";
     }
     const { piece, positionMs } = step;
@@ -2142,6 +2158,37 @@ export function LiveScreen(props: LiveScreenProps) {
         fillStep();
       }
     });
+  };
+
+  // A held card (no playable target, or every stand-in failed) tunes its channel again after a growing wait: the same block from the
+  // clock, as a retune. Any other tune, a flip included, clears the timer (`cancelDead`); the background, a sign-out and an unmounted
+  // screen skip it (the return from the background retunes by itself).
+  armRecoverRef.current = () => {
+    if (recoverTimer.current !== null) clearTimeout(recoverTimer.current);
+    const token = tuneToken.current;
+    recoverTimer.current = setTimeout(() => {
+      recoverTimer.current = null;
+      if (
+        tuneToken.current !== token ||
+        !mountedRef.current ||
+        signingOut.current ||
+        gate.current?.inBackground
+      ) {
+        return;
+      }
+      const number = latest.current.channel;
+      if (number === null) return;
+      const now = vnow();
+      const air = onAirAt(refreshDays(now), number, now);
+      if (air === null) return;
+      trace("tune:recover");
+      recovering.current = true;
+      try {
+        playAir(air, true);
+      } finally {
+        recovering.current = false;
+      }
+    }, recoverDelayMs(recoverN.current++));
   };
 
   // Back from the background: the channel that was on, or the opening one when the screen opened while away.

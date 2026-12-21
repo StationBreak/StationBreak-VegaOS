@@ -42,6 +42,17 @@ export const SLATE_HOLD_MS = 3000;
 export const STAND_IN_THRESHOLD_MS = 30 * 60 * 1000;
 /** How many stand-ins may fail before the ident card holds to the block's end (the Fire's standInAttempts). */
 export const STAND_IN_ATTEMPTS = 2;
+/**
+ * A held card (nothing playable, or the stand-ins all failed) is tuned again on its own, after `RECOVER_BASE_MS`, doubling to `RECOVER_MAX_MS`,
+ * for as long as the card holds, so a server that comes back is picked up with no key. The Fire does this nowhere (a held card waits for a
+ * retune); its nearest delay is `crashBackoff`, 5 s, which is the base here (v1.0.0 LiveTimings.kt).
+ */
+export const RECOVER_BASE_MS = 5000;
+export const RECOVER_MAX_MS = 60_000;
+/** The wait before the held card's `attempt`th (0 first) re-tune. */
+export function recoverDelayMs(attempt: number): number {
+  return Math.min(RECOVER_MAX_MS, RECOVER_BASE_MS * 2 ** attempt);
+}
 /** How long a flip waits for another press before the player is retuned. */
 export const SETTLE_MS = 400;
 /**
