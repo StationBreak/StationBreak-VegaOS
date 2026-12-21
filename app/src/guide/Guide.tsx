@@ -57,6 +57,7 @@ import { Overview } from "./Overview";
 import { panelTagsOf } from "./panelTags";
 import { TagRow } from "./TagRow";
 import { PanelTitle } from "./PanelTitle";
+import { PanelBody } from "./PanelBody";
 import type { GuideLogos } from "./guideLogos";
 import { useLogo } from "./useLogo";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
@@ -602,6 +603,24 @@ export function Guide(props: GuideProps) {
     props.loadDetails,
   );
   const logo = useLogo(item?.logo ?? null, props.logos);
+  const tags = useMemo(() => (item === null ? [] : panelTagsOf(item)), [item]);
+  // The height the panel's lines have (Fire `PanelColumn`'s `maxHeight`): the top row ends where the grid starts, less the panel's own padding,
+  // its border when the properties are open, and the hint row under the lines. Null until both are laid out.
+  const [gridY, setGridY] = useState<number | null>(null);
+  const [hintHeight, setHintHeight] = useState<number | null>(null);
+  const bodyRoom =
+    gridY === null || hintHeight === null
+      ? null
+      : Math.max(
+          0,
+          gridY -
+            insets.top -
+            vertical.detailsBottom -
+            2 * s(24) -
+            (state.infoOpen ? 2 * s(6) : 0) -
+            s(12) -
+            hintHeight,
+        );
   const details =
     focusedRow !== undefined && focusedCell !== undefined
       ? detailsOf(
@@ -694,65 +713,114 @@ export function Guide(props: GuideProps) {
               {/* What yields when the panel is short (Fire's GuidePanel: the title is one line, and the lines below it are dropped from the
                   bottom): this body shrinks and clips, and the hint line under it never does. The overview takes what is left of it, in whole lines. */}
               <View style={styles.detailsBody}>
-                <PanelTitle
-                  key={
-                    focusedCell?.kind === "programme"
-                      ? focusedCell.itemId
-                      : "none"
+                <PanelBody
+                  room={bodyRoom}
+                  slots={[
+                    {
+                      key: "title",
+                      node: (
+                        <PanelTitle
+                          key={
+                            focusedCell?.kind === "programme"
+                              ? focusedCell.itemId
+                              : "none"
+                          }
+                          title={details.title}
+                          logo={logo}
+                          plated={colors.markTint !== null}
+                          s={s}
+                          color={palette.text}
+                          fontSize={s(56)}
+                        />
+                      ),
+                    },
+                    ...(details.episode === null
+                      ? []
+                      : [
+                          {
+                            key: "episode" as const,
+                            node: (
+                              <Text
+                                numberOfLines={1}
+                                style={{ fontSize: s(36), color: palette.text }}
+                              >
+                                {details.episode}
+                              </Text>
+                            ),
+                          },
+                        ]),
+                    {
+                      key: "channel",
+                      lead: s(8),
+                      node: (
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: s(36), color: palette.dim }}
+                        >
+                          {details.channel}
+                        </Text>
+                      ),
+                    },
+                    {
+                      key: "time",
+                      node: (
+                        <Text style={{ fontSize: s(36), color: palette.text }}>
+                          {details.line}
+                        </Text>
+                      ),
+                    },
+                    ...(details.meta === null
+                      ? []
+                      : [
+                          {
+                            key: "meta" as const,
+                            node: (
+                              <Text
+                                style={{ fontSize: s(32), color: palette.dim }}
+                              >
+                                {details.meta}
+                              </Text>
+                            ),
+                          },
+                        ]),
+                    ...(item === null || tags.length === 0
+                      ? []
+                      : [
+                          {
+                            key: "tags" as const,
+                            node: (
+                              <TagRow
+                                tags={tags}
+                                s={s}
+                                color={palette.text}
+                                quiet={palette.dim}
+                                stroke={palette.dim}
+                              />
+                            ),
+                          },
+                        ]),
+                  ]}
+                  overview={
+                    details.overview === null
+                      ? null
+                      : (left) => (
+                          <Overview
+                            key={details.overview}
+                            text={details.overview ?? ""}
+                            room={left}
+                            fontSize={s(30)}
+                            lineHeight={s(40)}
+                            color={palette.dim}
+                          />
+                        )
                   }
-                  title={details.title}
-                  logo={logo}
-                  plated={colors.markTint !== null}
-                  s={s}
-                  color={palette.text}
-                  fontSize={s(56)}
                 />
-                {details.episode !== null && (
-                  <Text
-                    numberOfLines={1}
-                    style={{ fontSize: s(36), color: palette.text }}
-                  >
-                    {details.episode}
-                  </Text>
-                )}
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: s(36),
-                    color: palette.dim,
-                    marginTop: s(8),
-                  }}
-                >
-                  {details.channel}
-                </Text>
-                <Text style={{ fontSize: s(36), color: palette.text }}>
-                  {details.line}
-                </Text>
-                {details.meta !== null && (
-                  <Text style={{ fontSize: s(32), color: palette.dim }}>
-                    {details.meta}
-                  </Text>
-                )}
-                {item !== null && (
-                  <TagRow
-                    tags={panelTagsOf(item)}
-                    s={s}
-                    color={palette.text}
-                    quiet={palette.dim}
-                    stroke={palette.dim}
-                  />
-                )}
-                {details.overview !== null && (
-                  <Overview
-                    key={details.overview}
-                    text={details.overview}
-                    fontSize={s(30)}
-                    lineHeight={s(40)}
-                    color={palette.dim}
-                  />
-                )}
               </View>
-              <View style={{ marginTop: s(12), flexShrink: 0 }}>
+              <View
+                testID="panel-hint"
+                style={{ marginTop: s(12), flexShrink: 0 }}
+                onLayout={(e) => setHintHeight(e.nativeEvent.layout.height)}
+              >
                 <KeyHintRow
                   fit
                   pairs={
@@ -773,6 +841,8 @@ export function Guide(props: GuideProps) {
       </View>
 
       <View
+        testID="guide-grid"
+        onLayout={(e) => setGridY(e.nativeEvent.layout.y)}
         style={[
           styles.grid,
           {

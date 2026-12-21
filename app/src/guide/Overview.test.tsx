@@ -15,12 +15,13 @@ describe("wholeLines", () => {
 });
 
 describe("Overview", () => {
-  const mount = () => {
+  const mount = (room: number | null) => {
     let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(
         <Overview
           text="A synthetic story."
+          room={room}
           fontSize={20}
           lineHeight={30}
           color="#fff"
@@ -29,27 +30,19 @@ describe("Overview", () => {
     });
     return tree;
   };
-  const host = (tree: ReturnType<typeof create>) =>
-    tree.root.find(
-      (n) => typeof n.type === "string" && n.props.testID === "guide-overview",
-    );
   const text = (tree: ReturnType<typeof create>) =>
     tree.root.find((n) => (n.type as unknown) === "Text");
 
-  it("draws at its natural height first, then holds to the whole lines the room had", () => {
-    const tree = mount();
-    expect(text(tree).props.numberOfLines).toBeUndefined();
-    act(() =>
-      host(tree).props.onLayout({ nativeEvent: { layout: { height: 100 } } }),
-    );
-    expect(text(tree).props.numberOfLines).toBe(3);
+  it("draws at its natural height while the room is not known", () => {
+    expect(text(mount(null)).props.numberOfLines).toBeUndefined();
+  });
+
+  it("holds to the whole lines the room has", () => {
+    expect(text(mount(100)).props.numberOfLines).toBe(3);
   });
 
   it("is not drawn when the room holds no whole line", () => {
-    const tree = mount();
-    act(() =>
-      host(tree).props.onLayout({ nativeEvent: { layout: { height: 20 } } }),
-    );
-    expect(tree.toJSON()).toBeNull();
+    expect(mount(20).toJSON()).toBeNull();
+    expect(mount(0).toJSON()).toBeNull();
   });
 });

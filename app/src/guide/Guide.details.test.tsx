@@ -148,4 +148,48 @@ describe("the details panel's server details", () => {
     expect(load).not.toHaveBeenCalled();
     expect(lines(tree).join("|")).not.toContain("A synthetic story");
   });
+
+  it("leaves out the panel's last lines whole when it is short, the overview first (Fire's drop order)", async () => {
+    const { tree } = mount({ loadDetails: () => Promise.resolve(DETAILS) });
+    await act(async () => {
+      jest.advanceTimersByTime(DETAILS_DWELL_MS);
+      await Promise.resolve();
+    });
+    const slot = (key: string) =>
+      tree.root.find(
+        (n) =>
+          typeof n.type === "string" && n.props.testID === `panel-slot-${key}`,
+      );
+    const dropped = () =>
+      ["title", "channel", "time", "meta", "tags"].filter(
+        (k) => slot(k).props.accessibilityElementsHidden === true,
+      );
+    const size = (height: number) => ({
+      nativeEvent: { layout: { height, width: 400, x: 0, y: 0 } },
+    });
+    const measure = (gridY: number) =>
+      act(() => {
+        // Every line is 100 tall; the hint row is 50; the grid starts at `gridY`.
+        ["title", "channel", "time", "meta", "tags"].forEach((k) =>
+          slot(k).props.onLayout(size(100)),
+        );
+        const host = (id: string) =>
+          tree.root.find(
+            (n) => typeof n.type === "string" && n.props.testID === id,
+          );
+        host("panel-hint").props.onLayout(size(50));
+        host("guide-grid").props.onLayout({
+          nativeEvent: { layout: { y: gridY, height: 1, width: 1, x: 0 } },
+        });
+      });
+    expect(dropped()).toEqual([]);
+    measure(4000);
+    expect(dropped()).toEqual([]);
+    expect(lines(tree).join("|")).toContain("A synthetic story about nothing.");
+    measure(300);
+    // Room for one 100-tall line: the channel, which is kept longest; the rest are out whole.
+    expect(dropped()).toEqual(["title", "time", "meta", "tags"]);
+    measure(4000);
+    expect(dropped()).toEqual([]);
+  });
 });
