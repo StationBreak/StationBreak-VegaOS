@@ -25,10 +25,6 @@ import {
 // days built by its own code from a synthetic library. This plans the same lineup and builds the same days with the
 // Vega engine and requires them equal, field by field. The file is read from the pinned reference checkout; a pin that
 // predates the fixture skips this, and `SB_FIXTURE_PATH` points it at another copy.
-//
-// The pin is the reference at catalog 32 with rules format 5 (e78208be, the commit before its move to rules format 6). Catalog 33
-// is that move alone (the recipes are unchanged), and rules format 6 is a separate piece of work (#398), so the pin moves forward
-// again with it.
 
 const file = fixturePath();
 
