@@ -717,6 +717,17 @@ export function Guide(props: GuideProps) {
                   room={bodyRoom}
                   slots={[
                     {
+                      key: "channel",
+                      node: (
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: s(36), color: palette.dim }}
+                        >
+                          {details.channel}
+                        </Text>
+                      ),
+                    },
+                    {
                       key: "title",
                       node: (
                         <PanelTitle
@@ -749,26 +760,6 @@ export function Guide(props: GuideProps) {
                             ),
                           },
                         ]),
-                    {
-                      key: "channel",
-                      lead: s(8),
-                      node: (
-                        <Text
-                          numberOfLines={1}
-                          style={{ fontSize: s(36), color: palette.dim }}
-                        >
-                          {details.channel}
-                        </Text>
-                      ),
-                    },
-                    {
-                      key: "time",
-                      node: (
-                        <Text style={{ fontSize: s(36), color: palette.text }}>
-                          {details.line}
-                        </Text>
-                      ),
-                    },
                     ...(details.meta === null
                       ? []
                       : [
@@ -799,6 +790,14 @@ export function Guide(props: GuideProps) {
                             ),
                           },
                         ]),
+                    {
+                      key: "time",
+                      node: (
+                        <Text style={{ fontSize: s(36), color: palette.text }}>
+                          {details.line}
+                        </Text>
+                      ),
+                    },
                   ]}
                   overview={
                     details.overview === null
