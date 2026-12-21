@@ -829,6 +829,31 @@ describe("the origin check", () => {
     ]);
   });
 
+  test("a burst of token calls after a Redirected answer shares one probe, and none sends the token cross-origin (#271)", async () => {
+    const t = new Recording(undefined, true);
+    t.finalUrlOf = (url) =>
+      url.endsWith("/Users/Me") ? "https://other.example/x" : url;
+    const { api } = client(t);
+    const s = session();
+    api.remember(s);
+    expect(kindOf(await api.sendAuthorized(s, AUTH_HEADER))).toBe("Redirected");
+    t.requests.length = 0;
+    const kinds = await Promise.all(
+      Array.from({ length: 128 }, () => api.sendAuthorized(s, AUTH_HEADER)),
+    );
+    expect(kinds.every((k) => kindOf(k) === "Redirected")).toBe(true);
+    const paths = t.requests.map((r) => new URL(r.url).pathname);
+    expect(paths.filter((p) => p === `/${PROBE_ENDPOINT}`)).toHaveLength(1);
+    expect(paths).toHaveLength(129);
+    expect(
+      t.requests.filter(
+        (r) =>
+          r.url.endsWith(`/${PROBE_ENDPOINT}`) &&
+          r.headers.Authorization !== undefined,
+      ),
+    ).toHaveLength(0);
+  });
+
   test("a sign-in whose answer ended on another origin is sent exactly once through the Authenticator", async () => {
     for (const ended of [
       "https://other.example/Users/AuthenticateByName",

@@ -386,7 +386,13 @@ export function createFetchTransport(
       request.signal?.addEventListener("abort", onCallerAbort);
       // Once the server has answered, a throw is not "the connection could not be made" whatever it carries (see the catch).
       let answered = false;
-      try {
+      // A platform may ignore the abort and leave `fetch` pending for good (#271): the call still settles when it fires.
+      const aborted = new Promise<RawResponse>((resolve) => {
+        controller.signal.addEventListener("abort", () => {
+          resolve({ kind: "failure", why: "timeout" });
+        });
+      });
+      const call = async (): Promise<RawResponse> => {
         const response = await fetchImpl(request.url, {
           method: request.method,
           // A standard HTTP cache must not store a response to a request that says no-store; unlike the `cache` option
@@ -417,6 +423,9 @@ export function createFetchTransport(
           request,
           options.allowBytesWithoutContentLength === true,
         );
+      };
+      try {
+        return await Promise.race([call(), aborted]);
       } catch (error) {
         // A body that fails after the server answered (a cut stream, a read error) must not read as "unnamed" or as refused / unreachable /
         // not-tls, or a bare address would try http although the https server answered. An abort stays a timeout.

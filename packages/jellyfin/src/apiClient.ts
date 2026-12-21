@@ -290,6 +290,11 @@ function isAborted(signal: AbortSignal | undefined): boolean {
  */
 export class ApiClient {
   private readonly bound: Binding[] = [];
+  /** Probes under way, so a burst of calls after a `Redirected` answer shares one probe per address (#271). */
+  private readonly probing: {
+    readonly address: ServerAddress;
+    readonly pending: ReturnType<Probe["probe"]>;
+  }[] = [];
 
   constructor(
     private readonly transport: RawTransport,
@@ -602,6 +607,21 @@ export class ApiClient {
     );
   }
 
+  private probeOnce(address: ServerAddress): ReturnType<Probe["probe"]> {
+    const held = this.probing.find((p) =>
+      serverAddressesEqual(p.address, address),
+    );
+    if (held !== undefined) return held.pending;
+    const entry = {
+      address,
+      pending: this.probe.probe(address).finally(() => {
+        this.probing.splice(this.probing.indexOf(entry), 1);
+      }),
+    };
+    this.probing.push(entry);
+    return entry.pending;
+  }
+
   private async ensureBound(
     session: Session,
   ): Promise<MediaServerError | null> {
@@ -610,7 +630,7 @@ export class ApiClient {
     if (this.bound.some((held) => held.token.equals(session.token))) {
       return { kind: "ServerMismatch", causes: [] };
     }
-    const answer = await this.probe.probe(session.address);
+    const answer = await this.probeOnce(session.address);
     if (answer.kind === "failure") return answer.error;
     const resolved = answer.value;
     if (resolved.server.id.value !== session.server.id.value) {
