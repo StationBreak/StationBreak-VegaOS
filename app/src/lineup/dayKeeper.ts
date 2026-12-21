@@ -6,7 +6,7 @@ import type {
   DaySnapshotEvent,
   DayStore,
   StoredText,
-} from "@stationbreak/core/src/engine/lineup/persistedDays";
+} from "@stationbreak/core";
 import { plannerKey } from "../channels/choicesStore";
 import { trace } from "../debugTrace";
 

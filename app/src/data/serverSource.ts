@@ -12,7 +12,7 @@ import type {
   CollectionMember,
   MediaItem,
   SeriesInfo,
-} from "@stationbreak/core/src/model/types";
+} from "@stationbreak/core";
 import type {
   LineupResult,
   LineupSource,
@@ -20,9 +20,9 @@ import type {
   LoadProgress,
 } from "./lineupSource";
 import type { ViewerChoices } from "../channels/viewerChoices";
-import type { CanonicalId } from "@stationbreak/core/src/model/types";
-import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
-import type { RefreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
+import type { CanonicalId } from "@stationbreak/core";
+import type { Lineup } from "@stationbreak/core";
+import type { RefreshMeta } from "@stationbreak/core";
 import type { LineupStart } from "../lineup/lineupKeeper";
 import type { SnapshotRead } from "../lineup/snapshotKeeper";
 import type { StoredSnapshot } from "./snapshotFile";
@@ -40,14 +40,14 @@ import {
   type DayContext,
   type StoredDays,
 } from "./storedDays";
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import { KEEP as KEEP_SETS } from "@stationbreak/core/src/engine/lineup/persistedDays";
+import type { ChannelDay } from "@stationbreak/core";
+import { KEEP as KEEP_SETS } from "@stationbreak/core";
 import { errorClass, trace } from "../debugTrace";
 import {
   isStepsCancelled,
   type StepOptions,
   type YieldNow,
-} from "@stationbreak/core/src/engine/stepping";
+} from "@stationbreak/core";
 import {
   buildSnapshot,
   plannerId,

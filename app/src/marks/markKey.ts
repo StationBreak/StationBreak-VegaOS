@@ -1,4 +1,4 @@
-import type { LineupChannel } from "@stationbreak/core/src/engine/lineup/lineup";
+import type { LineupChannel } from "@stationbreak/core";
 
 /**
  * The key of a channel's mark: the recipe key of a starter or leftovers channel (the reference's `recipeKey` on its

@@ -5,26 +5,26 @@ import {
   type RuleItem,
   type RuleSeries,
   type RuleSnapshot,
-} from "@stationbreak/core/src/model/types";
+} from "@stationbreak/core";
 import {
   channelNumber,
   type Lineup,
-} from "@stationbreak/core/src/engine/lineup/lineup";
-import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
+} from "@stationbreak/core";
+import { LineupPlanner } from "@stationbreak/core";
 import {
   channelDays,
   type ChannelDay,
-} from "@stationbreak/core/src/engine/lineup/channelDays";
-import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
-import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+} from "@stationbreak/core";
+import { RecipeResolver } from "@stationbreak/core";
+import { StarterCatalog } from "@stationbreak/core";
 import {
   epochNumber,
   epochStart,
-} from "@stationbreak/core/src/scheduler/epochs";
+} from "@stationbreak/core";
 import {
   SyntheticLibrary,
   type SyntheticItem,
-} from "@stationbreak/core/src/testing/syntheticLibrary";
+} from "@stationbreak/core";
 import type { ProgramInfo } from "./guideModel";
 
 // Guide data for the demo: the synthetic library, planned and laid out the way `app/src/runEngine.ts` does it, but

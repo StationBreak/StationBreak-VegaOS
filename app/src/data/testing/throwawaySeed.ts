@@ -4,7 +4,7 @@ import {
   type Library,
   type MediaItem,
   type SeriesInfo,
-} from "@stationbreak/core/src/model/types";
+} from "@stationbreak/core";
 import type { SnapshotInput } from "../snapshotBuilder";
 
 // What `tools/throwaway-server/seed-media.sh` makes, as the library items Jellyfin 12 then lists for it (synthetic only): 8 series and 30

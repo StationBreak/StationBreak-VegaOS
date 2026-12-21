@@ -19,7 +19,18 @@
           {
             "@typescript-eslint/no-explicit-any": "error",
             "@typescript-eslint/ban-ts-comment": "error",
+            // The app reaches a workspace package only through its entry; add an export there, never a /src/ path (#503).
+            "no-restricted-imports":
+              [
+                "error",
+                { "patterns": ["@stationbreak/*/src", "@stationbreak/*/src/*"] },
+              ],
           },
+      },
+      {
+        // Tests may spy on a module's own file (jest.spyOn on a namespace import).
+        "files": ["**/*.test.ts", "**/*.test.tsx"],
+        "rules": { "no-restricted-imports": "off" },
       },
       {
         "files": ["package.json", "kepler-compatibility.json"],

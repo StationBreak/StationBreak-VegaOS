@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import { pickStandIns } from "@stationbreak/core/src/engine/lineup/standIn";
-import type { CanonicalId } from "@stationbreak/core/src/model/types";
+import type { ChannelDay } from "@stationbreak/core";
+import { pickStandIns } from "@stationbreak/core";
+import type { CanonicalId } from "@stationbreak/core";
 import type { ProgramInfo } from "../guide/guideModel";
 
 /** One stand-in laid in a dead block: `[startMs, endMs)` of the block, playing `itemId` from its start (Fire `Airing.StandIn`). */

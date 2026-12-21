@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import type { ChannelId } from "@stationbreak/core/src/model/channelId";
-import type { ItemId } from "@stationbreak/core/src/model/ids";
+import type { ChannelId } from "@stationbreak/core";
+import type { ItemId } from "@stationbreak/core";
 import type { ReportingConfig } from "./reportingConfig";
 
 /**

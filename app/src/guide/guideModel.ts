@@ -1,6 +1,6 @@
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
-import type { ScheduleBlock } from "@stationbreak/core/src/model/schedule";
+import type { ChannelDay } from "@stationbreak/core";
+import { channelNumber } from "@stationbreak/core";
+import type { ScheduleBlock } from "@stationbreak/core";
 import { markKeyOfChannel } from "../marks/markKey";
 
 // The guide's grid as plain data: channel rows of programme cells over a time window. No React, no Vega.

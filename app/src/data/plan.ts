@@ -3,54 +3,54 @@ import {
   CollectionNames,
   type CanonicalId,
   type RuleSnapshot,
-} from "@stationbreak/core/src/model/types";
+} from "@stationbreak/core";
 import {
   channelNumber,
   createLineup,
   type Lineup,
-} from "@stationbreak/core/src/engine/lineup/lineup";
+} from "@stationbreak/core";
 import {
   LineupEdits,
   // Aliased: a name starting with `use` reads as a hook to the hooks lint rule.
   useMyCollectionsEdit as householdEdit,
-} from "@stationbreak/core/src/engine/lineup/lineupEdits";
+} from "@stationbreak/core";
 import {
   applyChoices,
   isTheViewers,
   type ViewerChoices,
 } from "../channels/viewerChoices";
-import { rolled } from "@stationbreak/core/src/engine/lineup/lineupRoll";
+import { rolled } from "@stationbreak/core";
 import {
   givenUpMatters,
   refreshMeta,
   type RefreshMeta,
-} from "@stationbreak/core/src/engine/lineup/refreshMeta";
-import { LineupPlanner } from "@stationbreak/core/src/engine/lineup/lineupPlanner";
+} from "@stationbreak/core";
+import { LineupPlanner } from "@stationbreak/core";
 import {
   channelDays,
   channelDaysAsync,
   channelDaysKey,
   type ChannelDay,
-} from "@stationbreak/core/src/engine/lineup/channelDays";
+} from "@stationbreak/core";
 import { trace } from "../debugTrace";
 import {
   runAsync,
   StepsCancelled,
   type StepOptions,
   type YieldNow,
-} from "@stationbreak/core/src/engine/stepping";
+} from "@stationbreak/core";
 import { pacingNow } from "./pacingClock";
 import { debugStepObserver } from "./stepTrace";
 import { backgroundYield, yieldNow } from "./yieldNow";
-import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
-import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import { RecipeResolver } from "@stationbreak/core";
+import { StarterCatalog } from "@stationbreak/core";
 import type { ProgramInfo } from "../guide/guideModel";
 import { followingDays, type DaysAt } from "./liveDays";
 import { describerFor, displayText } from "./titles";
 import {
   epochNumber,
   epochStart,
-} from "@stationbreak/core/src/scheduler/epochs";
+} from "@stationbreak/core";
 
 // The step both sources share: from a rule snapshot to a planned lineup and today's channel days. No React or Vega
 // imports, so it runs under Jest as well as on the device. The same calls, in the same order, as the core size test.

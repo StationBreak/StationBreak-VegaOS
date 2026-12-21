@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { SessionRepository, StoredDeviceIdProvider } from "@stationbreak/core";
-import { decodeStoredSession } from "@stationbreak/core/src/model/storedSessionCodec";
+import { decodeStoredSession } from "@stationbreak/core";
 import type { RawTransport } from "@stationbreak/jellyfin";
 import {
   createSessionStore,

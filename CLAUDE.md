@@ -31,6 +31,7 @@ GitHub CI is `.github/workflows/ci.yml` (root lint, build, test, then app lint, 
 ## Layout and lanes
 
 - `packages/core/` — plain TypeScript. No React, React Native, Vega, or `@stationbreak/jellyfin` imports (`packages/core/.eslintrc.js` enforces that). Primitives, rules, pool, scheduler, engine. Runs under Node in CI.
+- The app imports `@stationbreak/core` only through its entry; add an export in `packages/core/src/index.ts`, never a `/src/` path (`app/.eslintrc` enforces it outside tests).
 - `packages/jellyfin/` — the Jellyfin server client (fetch only). Depends on core.
 - `app/` — the React Native for Vega app. Own install, own ESLint, own TypeScript project.
 - `spike/` — experiments, not the shipping app. `npm run spike:64bit` runs `spike/64bit/run.ts`. The keystore spike is documented in `docs/spikes/vega-keystore.md` and is not linked from the app.

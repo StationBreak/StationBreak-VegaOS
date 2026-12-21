@@ -1,6 +1,6 @@
 // The channel before the one being watched, for Menu (Fire's `Tuned`: `previous`, set when the channel changes, kept for
 // this run only and never saved). No React or Vega imports.
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { ChannelDay } from "@stationbreak/core";
 import { flipOrder } from "./onAir";
 
 export class ChannelHistory {

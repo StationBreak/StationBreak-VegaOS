@@ -13,9 +13,9 @@ import { Text } from "../layout/Text";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint } from "../layout/keyHints";
 import { guideFigures, guideText } from "../layout/typography";
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import type { StarterCatalogView } from "@stationbreak/core/src/engine/lineup/recipe";
-import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import type { ChannelDay } from "@stationbreak/core";
+import type { StarterCatalogView } from "@stationbreak/core";
+import { StarterCatalog } from "@stationbreak/core";
 import {
   channelIdentityOf,
   channelTagsOf,

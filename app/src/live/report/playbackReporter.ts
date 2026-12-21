@@ -3,9 +3,9 @@ import type {
   ItemId,
   MediaSourceId,
   PlaySessionId,
-} from "@stationbreak/core/src/model/ids";
-import type { PlayMethod } from "@stationbreak/core/src/model/playback";
-import type { Session } from "@stationbreak/core/src/model/session";
+} from "@stationbreak/core";
+import type { PlayMethod } from "@stationbreak/core";
+import type { Session } from "@stationbreak/core";
 import { ReportCalls, type ReportServer } from "./reportCalls";
 import {
   ReportWorker,

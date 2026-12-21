@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import type { ChannelId } from "@stationbreak/core/src/model/channelId";
+import type { ChannelId } from "@stationbreak/core";
 import {
   itemId as toItemId,
   type ItemId,
   type MediaSourceId,
   type PlaySessionId,
-} from "@stationbreak/core/src/model/ids";
-import type { PlayMethod } from "@stationbreak/core/src/model/playback";
+} from "@stationbreak/core";
+import type { PlayMethod } from "@stationbreak/core";
 import type { PlaybackReporter } from "./playbackReporter";
 import { Visiting } from "./visiting";
 import type { AiringKey } from "./watchLedger";

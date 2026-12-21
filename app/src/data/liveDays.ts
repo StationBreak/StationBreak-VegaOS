@@ -1,4 +1,4 @@
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
+import type { ChannelDay } from "@stationbreak/core";
 
 // Which broadcast day the live screen holds, and when to build the next one. A planned day ends at a boundary (the
 // device's day start); a screen left on past it would read "Off air" for every channel of a lineup that has content.

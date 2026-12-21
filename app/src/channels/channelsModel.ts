@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId } from "@stationbreak/core/src/model/channelId";
+import { channelId } from "@stationbreak/core";
 import {
   channelNumber,
   type Lineup,
   type LineupChannel,
   type ShelfReason,
-} from "@stationbreak/core/src/engine/lineup/lineup";
+} from "@stationbreak/core";
 import {
   clearNumberEdit,
   LineupEdits,
@@ -15,14 +15,14 @@ import {
   switchOnEdit,
   type ChannelEdit,
   type EditRefusal,
-} from "@stationbreak/core/src/engine/lineup/lineupEdits";
-import { isKidChannel } from "@stationbreak/core/src/engine/lineup/kidStatus";
-import { displayName } from "@stationbreak/core/src/engine/lineup/channelDays";
+} from "@stationbreak/core";
+import { isKidChannel } from "@stationbreak/core";
+import { displayName } from "@stationbreak/core";
 import {
   BAND_NUMBERS,
   bandOf,
-} from "@stationbreak/core/src/engine/lineup/recipe";
-import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+} from "@stationbreak/core";
+import { StarterCatalog } from "@stationbreak/core";
 import { choicesAfter, type ViewerChoices } from "./viewerChoices";
 import { markKeyOfChannel } from "../marks/markKey";
 

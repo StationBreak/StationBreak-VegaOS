@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import type { CanonicalId } from "@stationbreak/core/src/model/types";
+import type { CanonicalId } from "@stationbreak/core";
 import {
   dayRestorer,
   scheduledAt,
   type ChannelDay,
-} from "@stationbreak/core/src/engine/lineup/channelDays";
-import { lineupDayInputs } from "@stationbreak/core/src/engine/lineup/dayInputs";
-import type { Lineup } from "@stationbreak/core/src/engine/lineup/lineup";
+} from "@stationbreak/core";
+import { lineupDayInputs } from "@stationbreak/core";
+import type { Lineup } from "@stationbreak/core";
 import {
   digestOf,
   type PersistedDays,
-} from "@stationbreak/core/src/engine/lineup/persistedDays";
-import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
-import type { StepOptions } from "@stationbreak/core/src/engine/stepping";
+} from "@stationbreak/core";
+import { StarterCatalog } from "@stationbreak/core";
+import type { StepOptions } from "@stationbreak/core";
 import { backgroundYield } from "./yieldNow";
 import {
   BACKGROUND_BUDGET_MS,

@@ -7,7 +7,7 @@ import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
-import { FAMILY_CAP_CHANNELS } from "@stationbreak/core/src/kids/familyMode";
+import { FAMILY_CAP_CHANNELS } from "@stationbreak/core";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";

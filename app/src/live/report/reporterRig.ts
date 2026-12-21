@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { jest } from "@jest/globals";
-import type { ChannelId } from "@stationbreak/core/src/model/channelId";
+import type { ChannelId } from "@stationbreak/core";
 import {
   itemId,
   mediaSourceId,
   playSessionId,
   type ItemId,
-} from "@stationbreak/core/src/model/ids";
+} from "@stationbreak/core";
 import {
   userItemState,
   type PlaybackReport,
   type UserItemState,
-} from "@stationbreak/core/src/model/playback";
-import type { Session } from "@stationbreak/core/src/model/session";
+} from "@stationbreak/core";
+import type { Session } from "@stationbreak/core";
 import {
   ok,
   type ServerResult,
-} from "@stationbreak/core/src/ports/serverResult";
+} from "@stationbreak/core";
 import { PlaybackReporter, type ReportTarget } from "./playbackReporter";
 import type { ReportServer } from "./reportCalls";
 import { reportingConfig, type ReportingConfig } from "./reportingConfig";

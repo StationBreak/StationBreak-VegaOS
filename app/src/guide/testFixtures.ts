@@ -1,5 +1,5 @@
-import type { ChannelDay } from "@stationbreak/core/src/engine/lineup/channelDays";
-import type { ScheduleBlock } from "@stationbreak/core/src/model/schedule";
+import type { ChannelDay } from "@stationbreak/core";
+import type { ScheduleBlock } from "@stationbreak/core";
 import type { GuideInput, ProgramInfo } from "./guideModel";
 
 // Synthetic fixtures for the guide tests: fake channel days carrying only what the model reads.
