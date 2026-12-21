@@ -104,6 +104,8 @@ interface Script {
   /** Rows for a series page, from the start index. Default none. */
   series: (start: number, limit: number) => readonly SeriesInfo[];
   seriesTotal: number | null;
+  /** The answer for one collection's members page; default an empty one. */
+  members: (collection: string) => Promise<unknown>;
 }
 
 // A MediaServer that answers from a script and counts the calls. Only the calls the source makes are present.
@@ -118,6 +120,8 @@ function scripted(script: Partial<Script>) {
     collectionTotal: 0,
     series: () => [],
     seriesTotal: 0,
+    members: () =>
+      Promise.resolve(ok({ startIndex: 0, totalCount: 0, members: [] })),
     ...script,
   };
   const server = {
@@ -161,12 +165,10 @@ function scripted(script: Partial<Script>) {
         }),
       );
     },
-    collectionMembers: (_s: Session, _c: unknown, start: number) => {
+    collectionMembers: (_s: Session, c: unknown) => {
       calls.members++;
       calls.all++;
-      return Promise.resolve(
-        ok({ startIndex: start, totalCount: 0, members: [] }),
-      );
+      return s.members((c as { value: string }).value);
     },
   } as unknown as MediaServer;
   return { server, calls };
@@ -433,5 +435,59 @@ describe("a load that is walked away from", () => {
     ).load(args({ isCurrent: () => false }));
     expect(result.kind).toBe("failure");
     expect(calls.all).toBe(0);
+  });
+});
+
+describe("the collections are read concurrently", () => {
+  const boxes = (n: number) => () =>
+    Array.from({ length: n }, (_, i) => id(0xb00 + i));
+  const withMembers =
+    (peak: { live: number; max: number }, fail?: string) =>
+    async (c: string) => {
+      peak.max = Math.max(peak.max, ++peak.live);
+      await new Promise((r) => setTimeout(r, 1));
+      peak.live--;
+      if (c === fail)
+        return { kind: "failure", error: { kind: "ServerError", causes: [] } };
+      return ok({
+        startIndex: 0,
+        totalCount: 1,
+        members: [{ id: id(1), kind: "Movie" }],
+      });
+    };
+
+  async function load(script: Partial<Script>) {
+    const { server, calls } = scripted({ collectionTotal: null, ...script });
+    const result = await new ServerLineupSource(
+      server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
+    return { result, calls };
+  }
+
+  it("reads every collection, at most 4 at once", async () => {
+    const peak = { live: 0, max: 0 };
+    const six = boxes(6);
+    const { result, calls } = await load({
+      collections: (start) => (start === 0 ? six() : []),
+      members: withMembers(peak),
+    });
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(calls.members).toBe(6);
+    expect(result.value.counts.collections).toBe(6);
+    expect(peak.max).toBe(4);
+  });
+
+  it("leaves the collections out, but still plans, when one fails", async () => {
+    const peak = { live: 0, max: 0 };
+    const three = boxes(3);
+    const { result } = await load({
+      collections: (start) => (start === 0 ? three() : []),
+      members: withMembers(peak, id(0xb01)),
+    });
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.collectionsSynced).toBe(false);
+    expect(result.value.counts.collections).toBe(0);
   });
 });
