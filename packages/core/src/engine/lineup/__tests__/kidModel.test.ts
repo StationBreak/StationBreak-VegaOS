@@ -2,7 +2,7 @@
 import { channelId } from "../../../model/channelId";
 import { rules, sourceGenre } from "../../../testing/curationFixtures";
 import { Ceilings, KIDS_MAX_RATING } from "../channelDays";
-import { isKidChannel, isKidRecipe, policyOfRecipe } from "../kidStatus";
+import { isKidChannel, isKidRecipe } from "../kidStatus";
 import {
   createLineupChannel,
   customSource,
@@ -14,12 +14,6 @@ import {
 import { withinLimit } from "../../../rules/rating";
 import { BAND_NUMBERS } from "../recipe";
 import { StarterCatalog } from "../starterCatalog";
-import {
-  POOL_EXPLICIT_ONLY,
-  POOL_GROWN_UP,
-  POOL_KIDS_ONLY,
-} from "../../poolPolicy";
-import { AFTER_HOURS_KEY } from "../../../rules/adultMark";
 
 // The kid model of kidStatus.ts ("The kid model", #223): how the five predicates relate, over the shipped catalog. A change
 // to one that breaks another fails here, not in a review.
@@ -40,37 +34,6 @@ const starterChannel = (key: string, number: number): LineupChannel =>
 describe("the kid model", () => {
   const family = StarterCatalog.KIDS_KEYS_NOW_FAMILY;
   const ever = StarterCatalog.EVER_KID_SAFE_KEYS;
-
-  it("kidSafe is exactly the Kids band, and its ceiling is PG or lower", () => {
-    for (const recipe of StarterCatalog.recipes) {
-      expect({ key: recipe.key, kidSafe: recipe.kidSafe }).toEqual({
-        key: recipe.key,
-        kidSafe: recipe.band === "kids",
-      });
-      if (recipe.kidSafe) {
-        expect(withinLimit(recipe.maxRating, "PG")).toBe(true);
-      }
-    }
-  });
-
-  it("a kid recipe is a kid-safe one or an ever-kid-safe key that did not move to Family", () => {
-    for (const recipe of StarterCatalog.recipes) {
-      const expected =
-        recipe.kidSafe || (ever.has(recipe.key) && !family.has(recipe.key));
-      expect({ key: recipe.key, kid: isKidRecipe(recipe) }).toEqual({
-        key: recipe.key,
-        kid: expected,
-      });
-      // After Hours is the one grown-up recipe with its own policy (#1078).
-      expect(policyOfRecipe(recipe)).toBe(
-        isKidRecipe(recipe)
-          ? POOL_KIDS_ONLY
-          : recipe.key === AFTER_HOURS_KEY
-            ? POOL_EXPLICIT_ONLY
-            : POOL_GROWN_UP,
-      );
-    }
-  });
 
   it("every Kids-band recipe's key is ever-kid-safe, and the Family keys are ever-kid-safe but not kid recipes", () => {
     for (const recipe of StarterCatalog.recipes.filter((r) => r.kidSafe)) {

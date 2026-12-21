@@ -295,3 +295,72 @@ describe("a former-kid Family key is held to PG whatever its number, edit or sto
     }
   });
 });
+
+// The PG cap, pinned over every key and every number 1 to 999 (#266): Kids-band numbers and every ever-kid-safe key are held to
+// PG, a built-in channel in the Family band to PG and in the Teen band to TV-14, and a viewer's own channel only in the Kids band.
+// Stored ceiling R, so the cap is the only thing that lowers it.
+describe("the ceiling of every key at every number", () => {
+  const RETIRED = ["lights-out", "tall-tales-club", "tiny-chefs"];
+  const FAMILY = [
+    "once-upon",
+    "rainy-day-matinee",
+    "little-spirits",
+    "spooky-sleepover",
+  ];
+  const kidsRecipes = StarterCatalog.recipes
+    .filter((r) => r.band === "kids")
+    .map((r) => r.key);
+  const everKid = new Set([
+    ...kidsRecipes,
+    ...RETIRED,
+    ...FAMILY,
+    "kids-odds-and-ends",
+  ]);
+  const keys = [
+    ...new Set([
+      ...StarterCatalog.recipes.map((r) => r.key),
+      ...StarterCatalog.leftovers.map((l) => l.key),
+      ...everKid,
+      "not-a-key",
+    ]),
+  ];
+
+  // Ceiling for a built-in channel of `key` at `n` (null: no number).
+  function builtIn(key: string, n: number | null): string {
+    if (everKid.has(key) || (n !== null && n <= 33)) return "PG";
+    if (n !== null && n <= 66) return "PG";
+    return n !== null && n <= 99 ? "TV-14" : "R";
+  }
+
+  it("a built-in channel, whatever its source", () => {
+    const numbers = [null, ...Array.from({ length: 999 }, (_, i) => i + 1)];
+    for (const key of keys) {
+      for (const n of numbers) {
+        const channels = [
+          starter(key, n, "R", true),
+          starter(key, n, "R"),
+          leftovers(key, n, "R"),
+          retired(`starter:${key}`, n, "R"),
+          retired(`leftovers:${key}`, n, "R"),
+        ];
+        for (const c of channels) {
+          expect({ id: c.id.value, n, got: of(c) }).toEqual({
+            id: c.id.value,
+            n,
+            got: builtIn(key, n),
+          });
+        }
+      }
+    }
+  });
+
+  it("a viewer's own channel is capped only in the Kids band", () => {
+    for (let n = 1; n <= 999; n++) {
+      expect({ n, got: of(retired("custom:mine", n, "R")) }).toEqual({
+        n,
+        got: n <= 33 ? "PG" : "R",
+      });
+    }
+    expect(of(retired("custom:mine", null, "R"))).toBe("R");
+  });
+});

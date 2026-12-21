@@ -63,12 +63,14 @@ function youngBandCap(channel: LineupChannel): string | null {
   return null;
 }
 
-// A kid channel, or a Family channel that was kid-safe before catalog 8 (an ever-kid-safe key): held to PG always, also once
-// its recipe is retired and the stored copy is custom (the key is then read from its ID, #1052).
+// A kid channel, or the one extra clause: a key that was kids-only until catalog 8 and is Family now (`KIDS_KEYS_NOW_FAMILY`, not a
+// kid key). Held to PG always, also once its recipe is retired and the stored copy is custom (the key is read from its ID, #1052).
 function isPgCapped(channel: LineupChannel): boolean {
-  if (isKidChannel(channel)) return true;
   const key = recipeKeyOf(channel);
-  return key !== null && StarterCatalog.EVER_KID_SAFE_KEYS.has(key);
+  return (
+    isKidChannel(channel) ||
+    (key !== null && StarterCatalog.KIDS_KEYS_NOW_FAMILY.has(key))
+  );
 }
 
 // The ceiling before the kids' cap: the catalog's wherever it governs, else the stored one.
