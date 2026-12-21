@@ -559,7 +559,12 @@ describe("filePortOf", () => {
 // loaded: "gives both ports" failed in about one full run in ten. A non-virtual mock is registered under the resolved path,
 // the same id whoever asks first.
 describe("findCryptoPorts", () => {
-  afterEach(() => jest.resetModules());
+  afterEach(() => {
+    jest.resetModules();
+    // A doMock outlives resetModules: the next test must see the real package until it registers its own.
+    jest.dontMock("@amazon-devices/keplercrypto");
+    jest.dontMock("@amazon-devices/kepler-file-system");
+  });
 
   it("a mock registered after the real package was already required here is still the one used", () => {
     // The real package, required first (as an earlier test file in the same worker may have): no native part, so null.
