@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { SyntheticLineupSource } from "../data/syntheticSource";
 import type { LineupResult } from "../data/lineupSource";
 import { numberOfChannel, replanned } from "./replanned";
@@ -23,7 +24,7 @@ describe("replanned", () => {
     const first = run.lineup.channels.find((c) => c.state === "on");
     if (first === undefined) throw new Error("No channel is on.");
     const later = NOW_MS + 60_000n;
-    const next = replanned(
+    const next = await replanned(
       run,
       [
         {
@@ -56,17 +57,19 @@ describe("replanned", () => {
   it("carries the Use my collections switch the viewer turned on the screen", async () => {
     const run = await load();
     expect(run.lineup.useMyCollections).toBe(true);
-    const off = replanned(run, [], NOW_MS, false);
+    const off = await replanned(run, [], NOW_MS, false);
     expect(off.lineup.useMyCollections).toBe(false);
     // The next replan of that run keeps it.
-    expect(replanned(off, [], NOW_MS).lineup.useMyCollections).toBe(false);
+    expect((await replanned(off, [], NOW_MS)).lineup.useMyCollections).toBe(
+      false,
+    );
   });
 
   it("gives the number a channel ends up at, or null for one it does not hold", async () => {
     const run = await load();
     const first = run.lineup.channels.find((c) => c.state === "on");
     if (first === undefined) throw new Error("No channel is on.");
-    const next = replanned(
+    const next = await replanned(
       run,
       [
         {
@@ -80,5 +83,26 @@ describe("replanned", () => {
     );
     expect(numberOfChannel(next, first.id.value)).toBe(777);
     expect(numberOfChannel(next, "starter:not-a-channel")).toBeNull();
+  });
+
+  it("a second close during a replan supersedes the first: only the last gives a lineup", async () => {
+    const run = await load();
+    const first = run.lineup.channels.find((c) => c.state === "on");
+    if (first === undefined) throw new Error("No channel is on.");
+    const hide = [
+      {
+        id: first.id.value,
+        state: "userHidden" as const,
+        numberOverride: null,
+        optInConfirmed: false,
+      },
+    ];
+    const one = replanned(run, hide, NOW_MS);
+    const two = replanned(run, [], NOW_MS);
+    await expect(one).rejects.toBeInstanceOf(StepsCancelled);
+    const kept = await two;
+    expect(
+      kept.lineup.channels.find((c) => c.id.value === first.id.value)?.state,
+    ).toBe("on");
   });
 });

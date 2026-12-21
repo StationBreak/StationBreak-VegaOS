@@ -1472,7 +1472,26 @@ const AppScreens = ({
                 run={run}
                 store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
-                onDone={(next, watch) =>
+                onDone={(next, watch, replanning) => {
+                  // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in
+                  // (no re-key), unless the viewer has moved on from the lineup it was made from (Channels reopened meanwhile gets it too).
+                  replanning?.then(
+                    (fresh) => {
+                      const now = screenNow.current;
+                      if (
+                        now.kind === "channels" &&
+                        (now.view === "live" || now.view === "manage") &&
+                        now.run === run
+                      ) {
+                        setScreen({
+                          ...now,
+                          run: fresh,
+                          liveKey: now.liveKey ?? String(run.nowMs),
+                        });
+                      }
+                    },
+                    () => undefined,
+                  );
                   // The live screen under it stays as it is (the same key) unless a change or Watch asks for a new one.
                   setScreen(
                     next === run && watch === null
@@ -1484,8 +1503,8 @@ const AppScreens = ({
                           startChannel: watch,
                           liveKey: `channels:${Date.now()}`,
                         },
-                  )
-                }
+                  );
+                }}
               />
             ) : live.view === "libraries" && signedIn !== null ? (
               <LibrariesPanel

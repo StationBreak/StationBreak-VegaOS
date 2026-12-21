@@ -103,6 +103,18 @@ export interface LiveData {
     useMyCollections?: boolean,
     fromNothing?: boolean,
   ) => Planned;
+  /**
+   * `replan` with the planner and the days paced (a pause between steps, as the background preparation: the picture keeps playing and
+   * keys are answered meanwhile). The same lineup and days as `replan`. `pacing.isLive` false stops it with `StepsCancelled`, and
+   * then the saver is not told; the switch the viewer changed is kept by the run either way, as `replan` keeps it.
+   */
+  readonly replanAsync: (
+    choices: ViewerChoices,
+    nowMs: bigint,
+    useMyCollections?: boolean,
+    fromNothing?: boolean,
+    pacing?: Partial<StepOptions>,
+  ) => Promise<Planned>;
 }
 
 export interface Planned extends LiveData {
@@ -381,6 +393,27 @@ function assemble(
         },
   );
   let following: readonly ChannelDay[] | null = null;
+  // The snapshot and the names are already in hand, so a replan is engine work only. It plans from the stored lineup again
+  // with the full set of choices; with none (Reset channels) from nothing. The saver is told what it made.
+  const replanArgs = (
+    choices: ViewerChoices,
+    atMs: bigint,
+    household: boolean | undefined,
+    fromNothing: boolean | undefined,
+  ): PlanArgs => {
+    args =
+      household === undefined ? args : { ...args, useMyCollections: household };
+    return {
+      ...args,
+      choices,
+      nowMs: atMs,
+      // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
+      stored:
+        (fromNothing ?? (choices.length === 0 && household === undefined))
+          ? null
+          : args.stored,
+    };
+  };
   return {
     lineup,
     meta: metaOf(lineup, args),
@@ -395,23 +428,22 @@ function assemble(
       return following;
     },
     boundaryMs,
-    // The snapshot and the names are already in hand, so a replan is engine work only. It plans from the stored lineup again
-    // with the full set of choices; with none (Reset channels) from nothing. The saver is told what it made.
     replan: (choices, atMs, household, fromNothing) => {
-      args =
-        household === undefined
-          ? args
-          : { ...args, useMyCollections: household };
-      const replanned = planAndBuild(snapshot, names, {
-        ...args,
-        choices,
-        nowMs: atMs,
-        // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
-        stored:
-          (fromNothing ?? (choices.length === 0 && household === undefined))
-            ? null
-            : args.stored,
-      });
+      const replanned = planAndBuild(
+        snapshot,
+        names,
+        replanArgs(choices, atMs, household, fromNothing),
+      );
+      args.onReplanned?.(replanned.lineup, replanned.meta);
+      return replanned;
+    },
+    replanAsync: async (choices, atMs, household, fromNothing, pacing) => {
+      const replanned = await planAndBuildAsync(
+        snapshot,
+        names,
+        replanArgs(choices, atMs, household, fromNothing),
+        { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
+      );
       args.onReplanned?.(replanned.lineup, replanned.meta);
       return replanned;
     },

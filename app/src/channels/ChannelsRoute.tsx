@@ -38,8 +38,16 @@ export interface ChannelsRouteProps {
   readonly store: ChoicesKeeper | null;
   /** True for a server lineup, whose changes must be stored: with no keeper for one, the screen says so. */
   readonly mustStore: boolean;
-  /** The screen closed: `run` is the lineup to play (replanned when anything changed), `watch` the number to tune. */
-  readonly onDone: (run: LineupResult, watch: number | null) => void;
+  /**
+   * The screen closed: `run` is the lineup to play, `watch` the number to tune. A change the viewer made is planned again in the
+   * background: with no Watch the screen closes at once on the old lineup and `replanning` settles with the new one (the guide
+   * reloads in place, as the Fire's does); with Watch the close waits for it, so the number is the new lineup's.
+   */
+  readonly onDone: (
+    run: LineupResult,
+    watch: number | null,
+    replanning?: Promise<LineupResult>,
+  ) => void;
 }
 
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
@@ -137,17 +145,27 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   }, []);
 
   const onClose = useCallback(() => {
-    const next = changed.current
-      ? replanned(
-          run,
-          latest.current,
-          BigInt(Date.now()),
-          household.current,
-          reset.current,
-        )
-      : run;
     const id = watchId.current;
-    onDone(next, id === null ? null : numberOfChannel(next, id));
+    if (!changed.current) {
+      onDone(run, id === null ? null : numberOfChannel(run, id));
+      return;
+    }
+    const next = replanned(
+      run,
+      latest.current,
+      BigInt(Date.now()),
+      household.current,
+      reset.current,
+    );
+    if (id === null) {
+      onDone(run, null, next);
+      return;
+    }
+    // A replan a later close superseded is that close's to hand back.
+    next.then(
+      (planned) => onDone(planned, numberOfChannel(planned, id)),
+      () => undefined,
+    );
   }, [run, onDone]);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).

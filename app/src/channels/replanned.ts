@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
+import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import type { LineupResult } from "../data/lineupSource";
 import type { ViewerChoices } from "./viewerChoices";
 
@@ -8,15 +9,24 @@ import type { ViewerChoices } from "./viewerChoices";
 // viewer's choices (no second look at the library), and everything else about the load kept. Pure, so it is tested
 // without React.
 
-/** `run` planned again with `choices` at `nowMs`, and the "Use my collections" switch when the viewer turned it. */
-export function replanned(
+// The replan that is wanted: a close while an earlier replan runs supersedes it (that one stops at its next step with
+// `StepsCancelled`), so only the last close's lineup is ever handed back or stored.
+let wanted = 0;
+
+/** `run` planned again, paced (the JS thread answers between steps), with `choices` at `nowMs`, and the "Use my collections" switch when the viewer turned it. */
+export async function replanned(
   run: LineupResult,
   choices: ViewerChoices,
   nowMs: bigint,
   household?: boolean,
   reset?: boolean,
-): LineupResult {
-  const planned = run.replan(choices, nowMs, household, reset);
+): Promise<LineupResult> {
+  const mine = ++wanted;
+  const planned = await run.replanAsync(choices, nowMs, household, reset, {
+    isLive: () => mine === wanted,
+  });
+  // Superseded while its last slice ran: dropped, as `StepsCancelled` drops it earlier.
+  if (mine !== wanted) throw new StepsCancelled();
   return {
     ...run,
     nowMs,
@@ -35,6 +45,7 @@ export function replanned(
     nextDays: planned.nextDays,
     boundaryMs: planned.boundaryMs,
     replan: planned.replan,
+    replanAsync: planned.replanAsync,
   };
 }
 
