@@ -78,10 +78,10 @@ describe("sign-in", () => {
     expect(holder.current()).toBeNull();
   });
 
-  it("refuses to send a password through a transport that follows redirects (Vega's fetch)", async () => {
+  it("refuses to send a password through a transport that follows redirects but lacks the capability", async () => {
     const { fake, holder, service } = setup({
       refusesRedirects: false,
-      stripsAuthorization: true,
+      stripsAuthorization: false,
     });
     const outcome = await service.signIn(good);
     expect(outcome).toMatchObject({ ok: false, kind: "TransportUnsafe" });

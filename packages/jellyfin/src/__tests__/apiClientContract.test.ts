@@ -19,7 +19,6 @@ import {
   passwordSignInEndpoint,
   postEndpoint,
   quickConnectSignInEndpoint,
-  type ApiClientOptions,
   type Endpoint,
 } from "../apiClient";
 import { Authenticator } from "../authenticator";
@@ -76,10 +75,7 @@ const FLAGS: readonly [string, boolean | undefined, boolean | undefined][] = [
   ["both", true, true],
 ];
 
-function client(
-  t: RawTransport,
-  options?: ApiClientOptions,
-): { api: ApiClient; auth: Authenticator } {
+function client(t: RawTransport): { api: ApiClient; auth: Authenticator } {
   const probe = createProbe(t, 1000);
   const api = new ApiClient(
     t,
@@ -87,7 +83,6 @@ function client(
     { deviceId: () => Promise.resolve("synthetic-device") },
     clientIdentity("StationBreak", "Synthetic TV", "1.0.0"),
     1000,
-    options,
   );
   return { api, auth: new Authenticator(probe, api) };
 }
@@ -140,43 +135,28 @@ describe("per-call transport gating", () => {
   );
 
   test.each(FLAGS)(
-    "both sign-ins need refuse, or the option and strip, on https and on http (%s)",
+    "both sign-ins need refuse, or strip, on https and on http (%s)",
     async (_name, refuses, strips) => {
-      for (const option of [false, true]) {
-        for (const address of [SECURE, PLAIN]) {
-          for (const endpoint of [
-            passwordSignInEndpoint("{}"),
-            quickConnectSignInEndpoint("{}"),
-          ]) {
-            const t = new Recording(refuses, strips);
-            const { api } = client(t, {
-              allowSignInOverFollowingTransport: option,
-            });
-            const allowed = refuses === true || (option && strips === true);
-            expect(await run(api, endpoint, address)).toBe(
-              allowed ? "ok" : "TransportUnsafe",
-            );
-            expect(t.requests.length).toBe(allowed ? 1 : 0);
-          }
+      for (const address of [SECURE, PLAIN]) {
+        for (const endpoint of [
+          passwordSignInEndpoint("{}"),
+          quickConnectSignInEndpoint("{}"),
+        ]) {
+          const t = new Recording(refuses, strips);
+          const { api } = client(t);
+          const allowed = refuses === true || strips === true;
+          expect(await run(api, endpoint, address)).toBe(
+            allowed ? "ok" : "TransportUnsafe",
+          );
+          expect(t.requests.length).toBe(allowed ? 1 : 0);
         }
       }
     },
   );
 
-  test("the option is off by default", async () => {
-    const t = new Recording(undefined, true);
-    const { api } = client(t);
-    for (const endpoint of [
-      passwordSignInEndpoint("{}"),
-      quickConnectSignInEndpoint("{}"),
-    ]) {
-      expect(await run(api, endpoint)).toBe("TransportUnsafe");
-    }
-  });
-
   test("a sign-in path built by hand, in any case or under a prefix, is held to the strictest rule", async () => {
     const t = new Recording(undefined, true);
-    const { api } = client(t, { allowSignInOverFollowingTransport: true });
+    const { api } = client(t);
     const paths = [
       "Users/AuthenticateByName",
       "users/authenticatebyname",
@@ -230,7 +210,7 @@ describe("per-call transport gating", () => {
 
   test("new denylisted routes, hand-built in any case, are refused unsent on a strip-only transport", async () => {
     const t = new Recording(undefined, true);
-    const { api } = client(t, { allowSignInOverFollowingTransport: true });
+    const { api } = client(t);
     for (const path of [
       "users/password",
       "USERS/PASSWORD",
@@ -274,9 +254,9 @@ describe("per-call transport gating", () => {
     }
   });
 
-  test("a mislabelled denylisted route needs refuses-redirects, even as Quick Connect with the option", async () => {
+  test("a mislabelled denylisted route needs refuses-redirects, even as Quick Connect", async () => {
     const t = new Recording(undefined, true);
-    const { api } = client(t, { allowSignInOverFollowingTransport: true });
+    const { api } = client(t);
     const hand = {
       method: "POST",
       path: "users/0123/password",
@@ -289,14 +269,10 @@ describe("per-call transport gating", () => {
     expect(await run(client(refusing).api, hand)).toBe("ok");
   });
 
-  test("the option path also needs the strip flag, and signInAllowed agrees with the flow", () => {
-    const neither = client(new Recording(), {
-      allowSignInOverFollowingTransport: true,
-    });
+  test("the following path needs the strip flag, and signInAllowed agrees with the flow", () => {
+    const neither = client(new Recording());
     expect(neither.api.signInAllowed(SECURE, "quickConnect")).toBe(false);
-    const strips = client(new Recording(undefined, true), {
-      allowSignInOverFollowingTransport: true,
-    });
+    const strips = client(new Recording(undefined, true));
     for (const address of [SECURE, PLAIN]) {
       expect(strips.api.signInAllowed(address, "quickConnect")).toBe(true);
       expect(strips.api.signInAllowed(address, "password")).toBe(true);
@@ -325,8 +301,8 @@ describe("per-call transport gating", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
-  test("password sign-in on a strip-only transport without the option sends nothing, not even the probe", async () => {
-    const t = new Recording(undefined, true);
+  test("password sign-in on a transport without the capability sends nothing, not even the probe", async () => {
+    const t = new Recording();
     const { auth } = client(t);
     const password = new TextEncoder().encode("synthetic-pass");
     const result = await auth.signIn(
@@ -337,8 +313,8 @@ describe("per-call transport gating", () => {
     expect(password.every((b) => b === 0)).toBe(true);
   });
 
-  test("Quick Connect on a strip-only transport without the option sends nothing", async () => {
-    const t = new Recording(undefined, true);
+  test("Quick Connect on a transport without the capability sends nothing", async () => {
+    const t = new Recording();
     const { auth, api } = client(t);
     const out: string[] = [];
     const clock: QuickConnectClock = {
@@ -463,15 +439,13 @@ describe("an over-size answer to a call still gets the redirect, origin and stat
   // A call with no token (a credential-free one, or the sign-in itself) gets the same checks on an over-size answer: another
   // origin, or a final URL that cannot be believed, is Redirected whatever the size.
   describe.each([
-    ["a credential-free call", NONE, undefined],
-    ["the password sign-in", passwordSignInEndpoint("{}"), true],
-  ] as const)("%s", (_name, endpoint, allowSignIn) => {
+    ["a credential-free call", NONE],
+    ["the password sign-in", passwordSignInEndpoint("{}")],
+  ] as const)("%s", (_name, endpoint) => {
     test("an over-size answer that ended on another origin is Redirected", async () => {
       const t = new Recording(undefined, true);
       t.finalUrlOf = () => "https://evil.example/anything";
-      const { api } = client(t, {
-        allowSignInOverFollowingTransport: allowSignIn,
-      });
+      const { api } = client(t);
       t.answer = big(200);
       expect(await run(api, endpoint)).toBe("Redirected");
     });
@@ -479,18 +453,14 @@ describe("an over-size answer to a call still gets the redirect, origin and stat
     test("an over-size answer with no believable final URL is Redirected", async () => {
       const t = new Recording(undefined, true);
       t.finalUrlOf = () => null;
-      const { api } = client(t, {
-        allowSignInOverFollowingTransport: allowSignIn,
-      });
+      const { api } = client(t);
       t.answer = big(200);
       expect(await run(api, endpoint)).toBe("Redirected");
     });
 
     test("an over-size answer that ended where it was asked is a ServerError", async () => {
       const t = new Recording(undefined, true);
-      const { api } = client(t, {
-        allowSignInOverFollowingTransport: allowSignIn,
-      });
+      const { api } = client(t);
       t.answer = big(200);
       expect(await run(api, endpoint)).toBe("ServerError");
     });
@@ -585,9 +555,6 @@ test("stored sessions still resume on a stripping transport", async () => {
 // The origin check (issue #46): after EVERY sign-in or token call, on a transport that follows redirects, the answer's
 // final URL must be on the origin the call was sent to; anything else is discarded as Redirected.
 describe("the origin check", () => {
-  const ORIGIN_OPTIONS: ApiClientOptions = {
-    allowSignInOverFollowingTransport: true,
-  };
   const CALL = "https://media.example/Users/Me";
 
   const CASES: readonly [string, string | null | undefined, boolean][] = [
@@ -668,7 +635,7 @@ describe("the origin check", () => {
       ]) {
         const t = new Recording(undefined, true);
         t.finalUrlOf = (url) => (ended === CALL ? url : ended);
-        const { api } = client(t, ORIGIN_OPTIONS);
+        const { api } = client(t);
         expect(await run(api, endpoint, SECURE)).toBe(
           passes ? "ok" : "Redirected",
         );
@@ -690,7 +657,7 @@ describe("the origin check", () => {
     ]) {
       const t = new Recording(undefined, true);
       t.finalUrlOf = () => ended;
-      const { api } = client(t, ORIGIN_OPTIONS);
+      const { api } = client(t);
       expect(await run(api, endpoint, PLAIN)).toBe(kind);
       expect(t.requests.length).toBe(1);
     }
@@ -703,7 +670,7 @@ describe("the origin check", () => {
       JSON.stringify({ AccessToken: "token-from-elsewhere" }),
     );
     t.finalUrlOf = () => "https://other.example/Users/AuthenticateByName";
-    const { api } = client(t, ORIGIN_OPTIONS);
+    const { api } = client(t);
     const result = await api.sendUnbound(SECURE, passwordSignInEndpoint("{}"));
     expect(kindOf(result)).toBe("Redirected");
     expect(JSON.stringify(result)).not.toContain("token-from-elsewhere");
@@ -863,7 +830,7 @@ describe("the origin check", () => {
       const t = new Recording(undefined, true);
       t.finalUrlOf = (url) =>
         url.endsWith("/AuthenticateByName") ? ended : url;
-      const { auth } = client(t, ORIGIN_OPTIONS);
+      const { auth } = client(t);
       const result = await auth.signIn(
         signInRequest(
           SECURE,
@@ -906,7 +873,7 @@ describe("the origin check", () => {
       };
       t.finalUrlOf = (url) =>
         new URL(url).pathname === suffix ? "https://other.example/x" : url;
-      const { auth, api } = client(t, ORIGIN_OPTIONS);
+      const { auth, api } = client(t);
       const clock: QuickConnectClock = {
         now: () => 0,
         sleep: () => Promise.resolve(),
@@ -938,7 +905,7 @@ describe("the origin check", () => {
     ]) {
       const t = new Recording(undefined, true);
       t.finalUrlOf = () => undefined;
-      const { api } = client(t, ORIGIN_OPTIONS);
+      const { api } = client(t);
       expect(await run(api, endpoint)).toBe("Redirected");
       expect(t.requests.length).toBe(1);
     }
@@ -946,7 +913,7 @@ describe("the origin check", () => {
 
   test("a credential or token is sent to the configured origin only, with the token only in Authorization", async () => {
     const t = new Recording(undefined, true);
-    const { api } = client(t, ORIGIN_OPTIONS);
+    const { api } = client(t);
     const s = session();
     api.remember(s);
     await api.sendAuthorized(s, AUTH_HEADER);

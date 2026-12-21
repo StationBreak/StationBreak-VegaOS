@@ -1,9 +1,4 @@
-import {
-  CLIENT_OPTIONS,
-  createAppTransport,
-  createMediaServer,
-  DEBUG_BUILD,
-} from "./client";
+import { createAppTransport, createMediaServer, DEBUG_BUILD } from "./client";
 import { inMemoryRepo, memoryDeviceIds } from "./testing";
 import {
   FakeJellyfin,
@@ -18,10 +13,6 @@ describe("the app's transport wiring", () => {
     const transport = createAppTransport(jest.fn() as unknown as typeof fetch);
     expect(transport.refusesRedirects).toBe(false);
     expect(transport.redirectsStripAuthorizationAndAreReported).toBe(true);
-  });
-
-  it("the client is told both sign-ins may go through it, in every build", () => {
-    expect(CLIENT_OPTIONS).toEqual({ allowSignInOverFollowingTransport: true });
   });
 
   it("the one debug constant is the platform's __DEV__", () => {
@@ -109,47 +100,6 @@ describe("sign-in through the app's client (issue #46)", () => {
         unavailableReason: null,
       });
     }
-  });
-
-  // The test runs under Node, but the app's types do not include Node's: reach `fs` and `path` without them.
-  interface Dirent {
-    readonly name: string;
-    isDirectory(): boolean;
-  }
-  const fs = jest.requireActual("fs") as {
-    readdirSync(dir: string, options: { withFileTypes: true }): Dirent[];
-    readFileSync(file: string, encoding: "utf8"): string;
-  };
-  const path = jest.requireActual("path") as {
-    join(...parts: string[]): string;
-    dirname(file: string): string;
-    relative(from: string, to: string): string;
-  };
-
-  it("only client.ts names the option: nothing else in the app can switch it", () => {
-    const offenders: string[] = [];
-    const srcRoot = path.dirname(
-      path.dirname(expect.getState().testPath ?? ""),
-    );
-    expect(srcRoot).toMatch(/src$/);
-    const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(full);
-        else if (
-          /\.(ts|tsx)$/.test(entry.name) &&
-          !/\.test\.(ts|tsx)$/.test(entry.name) &&
-          entry.name !== "client.ts" &&
-          fs
-            .readFileSync(full, "utf8")
-            .includes("allowSignInOverFollowingTransport")
-        ) {
-          offenders.push(path.relative(srcRoot, full));
-        }
-      }
-    };
-    walk(srcRoot);
-    expect(offenders).toEqual([]);
   });
 });
 

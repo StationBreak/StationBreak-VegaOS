@@ -155,9 +155,8 @@ describe("construction", () => {
     expect(t.requests.every((r) => r.url === PROBE_URL)).toBe(true);
   });
 
-  test("allowSignInOverFollowingTransport is off by default and reaches both sign-ins when set", async () => {
+  test("both sign-ins need the transport capability", async () => {
     const off = transport(false);
-    off.redirectsStripAuthorizationAndAreReported = true;
     const password = new TextEncoder().encode("synthetic-pass");
     const refused = await new JellyfinMediaServer(off, IDS, IDENTITY).signIn(
       signInRequest(secure(), "synthetic-user", password, null),
@@ -167,9 +166,7 @@ describe("construction", () => {
 
     const t = transport(false);
     t.redirectsStripAuthorizationAndAreReported = true;
-    const server = new JellyfinMediaServer(t, IDS, IDENTITY, {
-      allowSignInOverFollowingTransport: true,
-    });
+    const server = new JellyfinMediaServer(t, IDS, IDENTITY);
     t.on(PROBE_URL, reply(200, publicInfo()));
     await server.signIn(
       signInRequest(
