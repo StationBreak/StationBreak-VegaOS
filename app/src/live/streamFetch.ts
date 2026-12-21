@@ -14,6 +14,8 @@ export type StreamFetch = (
   url: string,
   init: {
     readonly headers: Readonly<Record<string, string>>;
+    /** Cuts the request when the tune is given up (#484): a transcode's slow first answer must not outlive the tune. */
+    readonly signal?: AbortSignal;
     /** A playlist, which the fetch caps at MAX_PLAYLIST_BYTES; anything else is a segment. */
     readonly playlist?: boolean;
     /** The tune's subtitle file (#88), which the fetch caps at MAX_SUBTITLE_BYTES. */

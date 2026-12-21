@@ -342,13 +342,21 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
 
     // Per call: aborting one request must not touch another.
     let aborted = false;
+    const cancel = new AbortController();
+    // Settles the call the moment it is aborted. The fetch may take 30 s to give up (a transcode that has not started
+    // answers its first playlist late) and Shaka's teardown waits on the call, so a flag alone left the next tune behind it (#484).
+    let cut: () => void = () => undefined;
+    const cutOff = new Promise<never>((_, reject) => {
+      cut = () => reject(deps.error({ kind: "aborted" }));
+    });
 
-    const promise = (async (): Promise<ShakaResponseLike> => {
+    const work = (async (): Promise<ShakaResponseLike> => {
       let response: StreamResponse;
       try {
         // Exactly the app's headers, never Shaka's; a playlist and the subtitle file are marked so the fetch caps them.
         response = await deps.fetch(uri, {
           headers: deps.headers,
+          signal: cancel.signal,
           playlist: requestType === MANIFEST_REQUEST,
           subtitle:
             requestType === SEGMENT_REQUEST &&
@@ -390,8 +398,10 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
       };
     })();
 
-    return deps.operation(promise, async () => {
+    return deps.operation(Promise.race([work, cutOff]), async () => {
       aborted = true;
+      cancel.abort();
+      cut();
     });
   };
 }
