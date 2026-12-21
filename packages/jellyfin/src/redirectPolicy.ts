@@ -73,7 +73,7 @@ function decide(
   // It also refuses userinfo, another scheme and a malformed host. A raw '?' or '#' means a query or a fragment, even an
   // empty one.
   const url = parseHttpUrl(target);
-  if (url === null || url.hasQueryOrFragment) return { kind: "reject" };
+  if (url === null || url.suffix !== "") return { kind: "reject" };
   const scheme: Scheme = url.scheme === "https" ? "Https" : "Http";
 
   const suffix = `/${endpoint}`;
@@ -120,7 +120,7 @@ export function addressOfFinalUrl(
 ): ServerAddress | null {
   try {
     const url = parseHttpUrl(finalUrl);
-    if (url === null || url.hasQueryOrFragment) return null;
+    if (url === null || url.suffix !== "") return null;
     const scheme: Scheme = url.scheme === "https" ? "Https" : "Http";
     if (current.scheme === "Https" && scheme === "Http") return null;
     const host = bareHost(url.host);
