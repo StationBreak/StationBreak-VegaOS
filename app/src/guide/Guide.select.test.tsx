@@ -207,7 +207,7 @@ describe("the hint says what Back will do (Fire's backHintOf)", () => {
 describe("the panel's channel line says Playing for the channel live TV is on (Fire's GuidePanel)", () => {
   it("when it is the playing channel", () => {
     const { tree } = mount({ currentChannel: 1 });
-    expect(lines(tree).join("|")).toContain("1  Channel 1 · Playing");
+    expect(lines(tree).join("|")).toContain("1 · Channel 1 · Playing");
   });
 
   it("not for another channel, or when none is playing", () => {

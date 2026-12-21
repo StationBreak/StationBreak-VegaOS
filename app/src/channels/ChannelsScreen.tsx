@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "../layout/Text";
+import { BandFlag } from "../layout/BandFlag";
 import { guideFigures, guideText } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
@@ -259,26 +260,12 @@ const BandLine = React.memo(function BandLine(props: {
         paddingBottom: s(4),
       }}
     >
-      <View
-        style={{
-          width: s(14),
-          height: s(14),
-          borderRadius: s(7),
-          backgroundColor: palette.band[band],
-          marginRight: s(14),
-        }}
+      <BandFlag
+        text={bandFlagText(band)}
+        accent={palette.band[band]}
+        color={palette.dim}
+        s={s}
       />
-      <Text
-        numberOfLines={1}
-        style={{
-          fontSize: s(24),
-          fontFamily: "SpaceMono-Bold",
-          letterSpacing: s(24) * 0.13,
-          color: palette.dim,
-        }}
-      >
-        {bandFlagText(band)}
-      </Text>
     </View>
   );
 });

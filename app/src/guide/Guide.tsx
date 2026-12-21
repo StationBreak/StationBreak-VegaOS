@@ -61,6 +61,7 @@ import { PanelTitle } from "./PanelTitle";
 import { PanelBody } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
 import { MetaRow } from "./MetaRow";
+import { ChannelLine } from "./ChannelLine";
 import type { GuideLogos } from "./guideLogos";
 import { useLogo } from "./useLogo";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
@@ -722,12 +723,12 @@ export function Guide(props: GuideProps) {
                     {
                       key: "channel",
                       node: (
-                        <Text
-                          numberOfLines={1}
-                          style={{ fontSize: s(36), color: palette.dim }}
-                        >
-                          {details.channel}
-                        </Text>
+                        <ChannelLine
+                          line={details.channel}
+                          number={focusedRow?.channelNumber ?? null}
+                          colors={colors}
+                          s={s}
+                        />
                       ),
                     },
                     {

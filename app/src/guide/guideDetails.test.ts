@@ -230,7 +230,7 @@ describe("detailsOf", () => {
     expect(detailsOf(row, ep, now)).toMatchObject({
       title: "Series ep1",
       episode: "S1 E2 · Title ep1",
-      channel: "7  Channel 7",
+      channel: "7 · Channel 7",
       status: "Now",
       onAir: true,
       meta: "2001 · 30 min",
@@ -286,16 +286,16 @@ describe("detailsOf", () => {
 
   // The Fire's panel line for the channel live TV is on: "3 · Name · Playing" (`GuideText.channelLine`, GuidePanel.kt:103-104,206-211).
   it("adds Playing to the channel line of the channel that is on, and only then", () => {
-    expect(detailsOf(row, ep, now).channel).toBe("7  Channel 7");
-    expect(detailsOf(row, ep, now, false).channel).toBe("7  Channel 7");
+    expect(detailsOf(row, ep, now).channel).toBe("7 · Channel 7");
+    expect(detailsOf(row, ep, now, false).channel).toBe("7 · Channel 7");
     expect(detailsOf(row, ep, now, true).channel).toBe(
-      "7  Channel 7 · Playing",
+      "7 · Channel 7 · Playing",
     );
   });
 
   it("marks a slate and a break of the channel that is on too (the Fire's panel does for every kind of cell)", () => {
     expect(detailsOf(row, slate, now, true).channel).toBe(
-      "7  Channel 7 · Playing",
+      "7 · Channel 7 · Playing",
     );
   });
 
