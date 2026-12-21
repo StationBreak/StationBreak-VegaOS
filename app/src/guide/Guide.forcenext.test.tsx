@@ -179,31 +179,31 @@ describe("the debug trigger for the next day", () => {
   });
 });
 
-describe("the guide's ask for the next day across midnight (the day ends at 06:00)", () => {
+describe("the guide's ask for the next day across midnight (the day ends at 06:00; the 6 h window, #292)", () => {
+  it("at 23:50 (the window ends 05:50) nothing is asked at open, and scrolling right asks once", () => {
+    const ask = mount(at(23, 50));
+    expect(ask).not.toHaveBeenCalled();
+    scrollRight(ask);
+    expect(ask).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 10; i++) key("right");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
-    ["23:50", at(23, 50)],
+    ["00:00", at(0, 0)],
     ["00:10", at(0, 10)],
-    ["00:40", at(0, 40)],
+    ["05:15", at(5, 15)],
   ])(
-    "at %s nothing is asked at open, and scrolling to the last block (05:00 to 06:00) asks once",
-    (_label, now) => {
+    "at %s the window already touches 06:00: it asks at open, once",
+    (_l, now) => {
       const ask = mount(now);
-      expect(ask).not.toHaveBeenCalled();
-      scrollRight(ask);
       expect(ask).toHaveBeenCalledTimes(1);
       for (let i = 0; i < 10; i++) key("right");
       expect(ask).toHaveBeenCalledTimes(1);
     },
   );
 
-  it("at 05:15 the opening viewport (05:00 to 06:30) already reaches past 06:00: it asks at open, once", () => {
-    const ask = mount(at(5, 15));
-    expect(ask).toHaveBeenCalledTimes(1);
-    for (let i = 0; i < 10; i++) key("right");
-    expect(ask).toHaveBeenCalledTimes(1);
-  });
-
-  it("known limit: when the last block starts before 04:30, scrolling alone never reaches past 06:00 (the info key does)", () => {
+  it("a last block from 03:40 to 06:00 leaves no dead zone: the ask comes with no focus on that block", () => {
     const early = dayOf(1, [
       [0, 720, "a", 0],
       [720, 1300, "b", 0],
@@ -212,11 +212,17 @@ describe("the guide's ask for the next day across midnight (the day ends at 06:0
     const days = [
       { ...early, channel: { ...early.channel, source: { kind: "custom" } } },
     ] as unknown as React.ComponentProps<typeof Guide>["days"];
+    expect(mount(at(0, 10), { days })).toHaveBeenCalledTimes(1);
     const ask = mount(at(23, 50), { days });
-    for (let i = 0; i < 40; i++) key("right");
-    expect(ask).not.toHaveBeenCalled();
-    key("info");
+    scrollRight(ask);
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("a viewer back from the day before midnight (DST night, 25 h day) asks off the clock, not the span", () => {
+    // The day ends 25 h after DAY_START on a fall-back night; "now" is 5 h 59 min short of it.
+    const end = DAY_END + 60 * MIN;
+    expect(mount(end - 361 * MIN, { dayEndMs: end })).not.toHaveBeenCalled();
+    expect(mount(end - 360 * MIN, { dayEndMs: end })).toHaveBeenCalledTimes(1);
   });
 
   it.each(["info", "page_down", "num_5", "num_0", "up", "down", "select"])(
