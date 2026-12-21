@@ -173,3 +173,35 @@ describe("isPrivateIpv4Literal", () => {
     }
   });
 });
+
+describe("scripts/debug-preset.js gate", () => {
+  // The script loads the app's check through scripts/presetGate.js; this fails if that load ever diverges from the source.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const gate = require("../../scripts/presetGate") as {
+    isPresetAddress: (a: string) => boolean;
+  };
+  it("agrees with isPresetAddress on every address", () => {
+    for (const a of [
+      "http://10.0.0.1",
+      "http://10.255.255.255:8096/",
+      "http://172.15.0.1",
+      "http://172.16.0.1",
+      "http://172.31.0.1:1",
+      "http://172.32.0.1",
+      "http://192.168.0.20:65535",
+      "http://192.168.0.20:65536",
+      "http://192.168.0.20:0",
+      "http://192.168.0.20:08096",
+      "http://127.0.0.1",
+      "http://010.0.0.1",
+      "http://[::1]",
+      "http://fd00::1",
+      "http://jellyfin.local",
+      "https://192.168.0.20",
+      "",
+    ]) {
+      expect(gate.isPresetAddress(a)).toBe(isPresetAddress(a));
+    }
+    expect(gate.isPresetAddress("http://10.0.0.1")).toBe(true);
+  });
+});
