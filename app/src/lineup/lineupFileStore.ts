@@ -3,7 +3,7 @@
 import type { KeyValuePort } from "@stationbreak/core";
 import { LineupLimits } from "@stationbreak/core";
 import { LINEUP_FILE_VERSION as VERSION } from "@stationbreak/core";
-import { plannerKey } from "../channels/choicesStore";
+import { plannerKey } from "../storage/plannerKey";
 
 // The stored lineup's text, one value per server and user: the Fire app's `FileLineupStore` / `LineupFiles` (data:settings), over
 // the two-slot file store the Kids Mode lock uses (kids/slottedFileStore.ts). It keeps opaque text and knows nothing of the

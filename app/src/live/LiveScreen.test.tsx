@@ -5024,6 +5024,56 @@ describe("LiveScreen", () => {
       ]);
     });
 
+    const flipUp = () => {
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+    };
+    const withKeeper = (
+      source: PlaybackSource,
+      lastChannel: ReturnType<typeof keeper>["keeper"] | null,
+    ) => {
+      act(() => {
+        mounted?.update(
+          <LiveScreen
+            kidsLock={null}
+            run={RUN}
+            playback={source}
+            onExit={jest.fn()}
+            firstVisitGuide={false}
+            lastChannel={lastChannel}
+          />,
+        );
+      });
+    };
+
+    it("a keeper swapped mid-session gets the next channel, and the old one gets nothing more", async () => {
+      const first = keeper(null);
+      const second = keeper(null);
+      const { source, pending } = await open(first.keeper, {
+        firstVisitGuide: false,
+      });
+      await act(async () => pending[0].answer(TARGET));
+      expect(first.writes).toEqual([{ id: "ch-1", number: 1 }]);
+      withKeeper(source, second.keeper);
+      flipUp();
+      expect(first.writes).toEqual([{ id: "ch-1", number: 1 }]);
+      expect(second.writes).toEqual([{ id: "ch-2", number: 2 }]);
+    });
+
+    it("a keeper that appears after the number was recorded: that channel is not written for it, the next one is", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source, { firstVisitGuide: false });
+      await act(async () => pending[0].answer(TARGET));
+      const late = keeper(null);
+      withKeeper(source, late.keeper);
+      expect(late.writes).toEqual([]);
+      flipUp();
+      expect(late.writes).toEqual([{ id: "ch-2", number: 2 }]);
+    });
+
     it("does not write again the channel it opened on", async () => {
       const { keeper: k, writes } = keeper({ id: "ch-2", number: 2 });
       await open(k);

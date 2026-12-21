@@ -14,7 +14,7 @@ import {
   type TrackChoiceStore,
   type TrackPreferences,
 } from "@stationbreak/core";
-import { plannerKey } from "../channels/choicesStore";
+import { plannerKey } from "../storage/plannerKey";
 import { DEVICE_STORE, type KeyValueStore } from "../storage/deviceStore";
 
 // The TrackChoiceStore (core's port, design doc B2.5) on the device: the platform's unencrypted key-value store, one
