@@ -8,6 +8,7 @@ import {
 } from "node:http";
 
 import { createFetchTransport } from "../fetchTransport";
+import { sameOrigin } from "../origin";
 import type { RawRequest } from "../rawTransport";
 
 const MAX_BODY_BYTES = 64;
@@ -710,5 +711,150 @@ describe("an abort signal from the caller", () => {
     expect(result.kind).toBe("response");
     expect(added).toBeGreaterThan(0);
     expect(removed).toBe(added);
+  });
+});
+
+// The URL comparison behind `finalUrlOf` / the `Location` guard, seen through a 3xx: `Location` is passed on only when the
+// answer's URL is the very URL asked for. Pins the comparison for edge-case inputs (#268). It was
+// first written against the old string splitter; it now follows parseHttpUrl, so the rows differ from the old splitter in
+// these ways only: a default port spelled out, or a bare host against `/`, is now the same URL; a bare-host query
+// (`https://h?x=a`) is now compared case-sensitively (the old splitter lowercased it, and also cut the host at a `/` inside
+// that query); and a URL parseHttpUrl refuses (userinfo, another scheme, backslash, trailing-dot host) is never the same as anything.
+describe("same-URL comparison edge cases", () => {
+  const cases: ReadonlyArray<readonly [string, string, string, boolean]> = [
+    ["identical", "https://h.example/a", "https://h.example/a", true],
+    ["scheme case", "https://h.example/a", "HTTPS://h.example/a", true],
+    ["host case", "https://h.example/a", "https://H.EXAMPLE/a", true],
+    ["http vs https", "http://h.example/a", "https://h.example/a", false],
+    [
+      "https default port explicit",
+      "https://h.example/a",
+      "https://h.example:443/a",
+      true,
+    ],
+    [
+      "http default port explicit",
+      "http://h.example/a",
+      "http://h.example:80/a",
+      true,
+    ],
+    [
+      "different port",
+      "https://h.example/a",
+      "https://h.example:8443/a",
+      false,
+    ],
+    ["trailing slash", "https://h.example/a", "https://h.example/a/", false],
+    ["bare host vs root", "https://h.example", "https://h.example/", true],
+    ["path case", "https://h.example/a", "https://h.example/A", false],
+    [
+      "query differs",
+      "https://h.example/a?x=1",
+      "https://h.example/a?x=2",
+      false,
+    ],
+    ["query case", "https://h.example/a?x=a", "https://h.example/a?x=A", false],
+    ["query vs none", "https://h.example/a", "https://h.example/a?x=1", false],
+    [
+      "fragment differs",
+      "https://h.example/a#f",
+      "https://h.example/a#g",
+      false,
+    ],
+    [
+      "query on bare host, case",
+      "https://h.example?x=a",
+      "https://h.example?x=A",
+      false,
+    ],
+    ["userinfo differs", "https://h.example/a", "https://u@h.example/a", false],
+    ["userinfo equal", "https://u@h.example/a", "https://u@h.example/a", false],
+    ["@ in path", "https://h.example/a@b", "https://h.example/a@b", true],
+    ["ipv6", "https://[::1]/a", "https://[::1]/a", true],
+    ["ipv6 case", "https://[ABCD::1]/a", "https://[abcd::1]/a", true],
+    ["ipv6 default port", "https://[::1]/a", "https://[::1]:443/a", true],
+    ["trailing-dot host", "https://h.example/a", "https://h.example./a", false],
+    [
+      "trailing-dot both",
+      "https://h.example./a",
+      "https://h.example./a",
+      false,
+    ],
+    [
+      "percent-encoded path case",
+      "https://h.example/%7e",
+      "https://h.example/%7E",
+      false,
+    ],
+    [
+      "percent-encoded host",
+      "https://h.example/a",
+      "https://h%2eexample/a",
+      false,
+    ],
+    ["other scheme equal", "ftp://h.example/a", "ftp://h.example/a", false],
+    [
+      "backslash equal",
+      "https://h.example\\x/a",
+      "https://h.example\\x/a",
+      false,
+    ],
+  ];
+  test.each(cases)("%s", async (_name, asked, ended, same) => {
+    const transport = createFetchTransport((() =>
+      Promise.resolve({
+        status: 302,
+        headers: new Headers({ Location: "https://next.example/" }),
+        url: ended,
+        redirected: false,
+        type: "basic",
+        body: null,
+      } as unknown as Response)) as typeof fetch);
+    const result = await transport.send({
+      method: "GET",
+      url: asked,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: 1024,
+    });
+    expect(result).toMatchObject({
+      location: same ? "https://next.example/" : null,
+    });
+  });
+});
+
+// The same comparison on its other use, `finalUrlOf`: a platform that says `redirected` and ends where it began is not trusted.
+describe("redirected: true ending on the URL asked for", () => {
+  const send = (asked: string, ended: string) =>
+    createFetchTransport((() =>
+      Promise.resolve({
+        status: 200,
+        headers: new Headers(),
+        url: ended,
+        redirected: true,
+        type: "basic",
+        body: null,
+        text: () => Promise.resolve("{}"),
+      } as unknown as Response)) as typeof fetch).send({
+      method: "GET",
+      url: asked,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: 1024,
+    });
+
+  test("the same URL with the default port spelled out is a round trip: null", async () => {
+    const r = await send("https://h.example/a", "https://h.example:443/a");
+    expect(r).toMatchObject({ status: 200, finalUrl: null });
+  });
+
+  test("an unparseable URL equal to itself is reported, and the origin check still rejects it", async () => {
+    const url = "https://u@h.example/a";
+    const r = await send(url, url);
+    expect(r).toMatchObject({ status: 200, finalUrl: url });
+    // apiClient's gate: `finalUrl === null || !sameOrigin(url, finalUrl)` is a crossing.
+    expect(sameOrigin(url, url)).toBe(false);
   });
 });

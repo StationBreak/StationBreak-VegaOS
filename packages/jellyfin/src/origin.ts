@@ -9,8 +9,8 @@ export interface HttpUrl {
   readonly port: number;
   /** From the first `/` after the authority up to any `?` or `#`; `/` when there is none. */
   readonly path: string;
-  /** Whether the URL has a query or a fragment, even an empty one. */
-  readonly hasQueryOrFragment: boolean;
+  /** From the first `?` or `#` to the end, exactly as written; empty when the URL has neither (a bare `?` is not empty). */
+  readonly suffix: string;
 }
 
 // The authority runs to the first `/`, `?` or `#` and may hold no `@` (userinfo) and no backslash: nothing in it can then
@@ -49,7 +49,7 @@ export function parseHttpUrl(url: string): HttpUrl | null {
     host: hostPort[1].toLowerCase(),
     port,
     path: path === "" ? "/" : path,
-    hasQueryOrFragment: cut >= 0,
+    suffix: cut < 0 ? "" : rest.slice(cut),
   };
 }
 

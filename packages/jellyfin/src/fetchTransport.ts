@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { TransportFailure } from "./errorMapper";
+import { parseHttpUrl } from "./origin";
 import type { RawRequest, RawResponse, RawTransport } from "./rawTransport";
 
 /** A redirect status is reported with its `Location` and no body: a redirect's body is never read. */
@@ -253,23 +254,21 @@ function isRedirect(response: Response): boolean {
   );
 }
 
-/** Scheme and host compare without case; the path and everything after it compare exactly. */
+/**
+ * Whether two URLs are the same resource: scheme and host without case, the default port spelled or not, and the path, query and
+ * fragment exactly. A URL [parseHttpUrl] refuses is never the same as anything (fail closed).
+ */
 function sameUrl(a: string, b: string): boolean {
-  const split = (url: string): readonly [string, string] | null => {
-    const start = url.indexOf("://");
-    if (start < 0) return null;
-    const slash = url.indexOf("/", start + 3);
-    return slash < 0
-      ? [url.toLowerCase(), ""]
-      : [url.slice(0, slash).toLowerCase(), url.slice(slash)];
-  };
-  const left = split(a);
-  const right = split(b);
+  const left = parseHttpUrl(a);
+  const right = parseHttpUrl(b);
   return (
     left !== null &&
     right !== null &&
-    left[0] === right[0] &&
-    left[1] === right[1]
+    left.scheme === right.scheme &&
+    left.host === right.host &&
+    left.port === right.port &&
+    left.path === right.path &&
+    left.suffix === right.suffix
   );
 }
 
@@ -283,6 +282,7 @@ function finalUrlOf(response: Response, requested: string): string | null {
   const ended: unknown = response.url;
   if (typeof ended !== "string" || ended === "") return null;
   if (response.headers?.get("X-Request-URL") != null) return null;
+  // A URL parseHttpUrl refuses is never `sameUrl`, so it is reported here; safe only because apiClient's `finalUrl === null || !sameOrigin(...)` fails closed on it.
   if (response.redirected === true && sameUrl(ended, requested)) return null;
   return ended;
 }
