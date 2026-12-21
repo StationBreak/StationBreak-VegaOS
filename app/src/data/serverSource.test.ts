@@ -224,7 +224,6 @@ describe("ServerLineupSource", () => {
     const info = run.describe(on.itemId);
     expect(info?.title).toMatch(/^Synthetic (Movie|Episode) \d+$/);
     expect(run.describe("ffffffffffffffffffffffffffffffff")).toBeNull();
-    expect(run.nextDays().length).toBe(run.days.length);
     // A day later the planned day is over; the rebuild has channels on air again.
     const tomorrow = run.daysAt(NOW_MS + 30n * 3_600_000n);
     expect(tomorrow.length).toBe(run.days.length);

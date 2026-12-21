@@ -8,12 +8,7 @@ import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrar
 import { snapshotOf } from "../runEngine";
 import { planAndBuild } from "./plan";
 import { runEngine } from "../runEngine";
-import {
-  currentDays,
-  earliestEnd,
-  followingDays,
-  nextBoundary,
-} from "./liveDays";
+import { currentDays, earliestEnd, nextBoundary } from "./liveDays";
 import { stableHash } from "./testing/stableHash";
 
 // The next day can be built ahead, in the background, paused between steps: `prepareDays(atMs)` keeps what it built, and
@@ -93,7 +88,7 @@ describe("prepareDays", () => {
     }
   });
 
-  it("the rollover (currentDays at a moment past the held day) and the guide's followingDays find it without a build", async () => {
+  it("the rollover (currentDays at a moment past the held day) and the guide's next day (`daysAt` at the boundary) find it without a build", async () => {
     const { planned, reference, mark, readsSince } = counted();
     const boundary = boundaryOf(planned.days);
     await planned.prepareDays?.(boundary, pacing());
@@ -103,7 +98,7 @@ describe("prepareDays", () => {
       planned.daysAt,
       Number(boundary + 2n * HOUR),
     );
-    const following = followingDays(planned.days, planned.daysAt);
+    const following = planned.daysAt(boundary);
     expect(readsSince(before)).toBe(0);
     expect(stableHash(rolled)).toBe(
       stableHash(
@@ -114,18 +109,28 @@ describe("prepareDays", () => {
         ),
       ),
     );
-    expect(stableHash(following)).toBe(
-      stableHash(followingDays(reference.days, reference.daysAt)),
-    );
+    expect(stableHash(following)).toBe(stableHash(reference.daysAt(boundary)));
   });
 
-  it("the guide's next day (`nextDays`) is the prepared one", async () => {
+  it("the guide's next day is built paced, yields at least once per channel's day, and equals the sync build", async () => {
     const { planned, reference, mark, readsSince } = counted();
-    await planned.prepareDays?.(boundaryOf(planned.days), pacing());
+    const boundary = boundaryOf(planned.days);
+    let pauses = 0;
+    await planned.prepareDays?.(boundary, {
+      pause: () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+      now: busy(),
+    });
+    expect(pauses).toBeGreaterThanOrEqual(
+      planned.days.filter((d) => d.hidden === null).length,
+    );
     const before = mark();
-    const got = planned.nextDays();
+    const got = planned.daysAt(boundary);
     expect(readsSince(before)).toBe(0);
-    expect(stableHash(got)).toBe(stableHash(reference.nextDays()));
+    expect(got.length).toBeGreaterThan(0);
+    expect(stableHash(got)).toBe(stableHash(reference.daysAt(boundary)));
   });
 
   it("a moment before the prepared day, or past it, is not served from it (a build, equal to the reference)", async () => {

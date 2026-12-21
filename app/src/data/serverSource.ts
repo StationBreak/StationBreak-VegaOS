@@ -261,7 +261,6 @@ function resultOf(
     // The snapshot stays in hand, so the Channels screen can replan on close without fetching anything again.
     boundaryMs: planned.boundaryMs,
     replanAsync: planned.replanAsync,
-    nextDays: planned.nextDays,
     source: "server",
     nowMs,
     counts: {
