@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { atFormat6 } from "../../rules/formatSixMove";
+import { atFormat7 } from "../../rules/formatSevenMove";
 import type { ChannelRules } from "../../rules/types";
 import { epochNumber, epochStart } from "../../scheduler/epochs";
 import {
@@ -14,13 +14,13 @@ import {
 } from "./lineup";
 import { rulesFor } from "./lineupRoll";
 
-// The move marker (reference docs/adr/0034-curated-passes-format-6.md), from MoveMarker.kt: when a channel the planner
-// never re-resolves (a custom channel, an edited starter) reads as rules format 6. The marker is the instant of the
-// first start of the release that writes 6 on this device: kept outside the lineup, so it is a parameter here, never a
+// The move marker (reference docs/adr/0034-curated-fair-walk-format-7.md), from MoveMarker.kt: when a channel the planner
+// never re-resolves (a custom channel, an edited starter) reads as rules format 7. The marker is the instant of the
+// first start of the release that writes 7 on this device: kept outside the lineup, so it is a parameter here, never a
 // field of the lineup. Null: no marker known, so nothing moves.
 
 /**
- * `rules` of such a channel as it airs on the day that starts at `dayStartMs`: at format 6 for a day that starts after
+ * `rules` of such a channel as it airs on the day that starts at `dayStartMs`: at format 7 for a day that starts after
  * `moveMarkerMs` when they pass the move test, else as they are.
  */
 export function movedFor(
@@ -29,7 +29,7 @@ export function movedFor(
   dayStartMs: bigint,
 ): ChannelRules {
   return moveMarkerMs !== null && dayStartMs > moveMarkerMs
-    ? atFormat6(rules)
+    ? atFormat7(rules)
     : rules;
 }
 
@@ -56,7 +56,7 @@ export function rulesAt(
 }
 
 /**
- * The source of `channel` as the lineup should hold it at `nowMs`: a custom channel, or an edited starter, at format 6
+ * The source of `channel` as the lineup should hold it at `nowMs`: a custom channel, or an edited starter, at format 7
  * once the day it is on (its own rules' timing) has started after the marker and the rules pass the move test. The
  * source itself when nothing moves.
  */
@@ -74,7 +74,7 @@ export function movedSource(
   }
   const started = dayStartOrNull(source.rules, nowMs);
   if (started === null || started <= moveMarkerMs) return source;
-  const moved = atFormat6(source.rules);
+  const moved = atFormat7(source.rules);
   if (moved === source.rules) return source;
   return source.kind === "starter"
     ? starterSource({ ...source, rules: moved })

@@ -184,7 +184,8 @@ import {
 // next boundary, any other at once). Edited starters keep their version.
 // Version 33 (rules format 6, ADR-0034): the recipes are unchanged, and the bump does the same for format 6. Edited
 // starters and custom channels keep their file and move at the move marker (`moveMarker.ts`).
-const VERSION = 33;
+// Version 34 (rules format 7, ADR-0035): the recipes are unchanged, and the bump does the same for format 7.
+const VERSION = 34;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`catalogRenumbering.ts`). */
 const YOUNG_BANDS_VERSION = 8;

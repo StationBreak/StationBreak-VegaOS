@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { PASS_ORIGIN, PASS_TAG, passPlan, period } from "../curatedPasses";
-import { formRuns, membersOf, sortGroup, type WalkStep } from "../curatedWalk";
+import {
+  fairGapMs,
+  formRuns,
+  membersOf,
+  sortGroup,
+  type WalkStep,
+} from "../curatedWalk";
 import { buildDay, buildWindowedDay } from "../day";
 import { layoutTail } from "../dayTail";
 import { seedN as epochSeedN } from "../epochs";
@@ -33,8 +39,8 @@ import {
 } from "../../testing/schedulerSupport";
 import { loadVectorFile } from "../../testing/vectors";
 
-// Ported from LineupV6VectorsTest.kt, RepairTailV6VectorsTest.kt and KeyOrderV6VectorsTest.kt: the rules format 6
-// vectors (curated passes). A case is never changed to suit the code; a disagreement is reported with the case's name.
+// Ported from LineupV6VectorsTest.kt, RepairTailV6VectorsTest.kt and KeyOrderPassVectorsTest.kt: the rules format 6
+// vectors (curated passes) and the format 7 ones (the fair walk). A case is never changed to suit the code; a disagreement is reported with the case's name.
 
 const u64 = (v: unknown): bigint => BigInt(str((v as J).dec));
 const show = (v: unknown): string =>
@@ -184,8 +190,12 @@ describe("tails: repair-tail-v6.json", () => {
   });
 });
 
-describe("key-order-v6.json", () => {
-  const file = loadVectorFile<J>("key-order-v6.json");
+describe.each([
+  ["key-order-v6.json", "Passes"],
+  ["key-order-v7.json", "PassesFair"],
+] as const)("%s", (name, policy) => {
+  const file = loadVectorFile<J>(name);
+  const fair = policy === "PassesFair";
 
   test("mulHigh is the high half of the exact product", () => {
     const pairs = arr(file, "mulHigh");
@@ -211,7 +221,7 @@ describe("key-order-v6.json", () => {
         epochHours: Number(str(c.epochHours)),
         repeatGapMs: BigInt(str(c.repeatGapMs)),
         pairUpToMs: BigInt(str(c.pairUpToMs)),
-        curatedPolicy: "Passes",
+        curatedPolicy: policy,
       });
       const pool = arr(c, "items").map(keyOrderItemOf);
       const rules = groupRulesOf(
@@ -269,6 +279,16 @@ describe("key-order-v6.json", () => {
           Number(mulHigh(key, BigInt(runs.length))),
         );
         eq(`rotated runs of ${id}`, group.rotated, idRuns(walkGroup.fixed!));
+        if (fair) {
+          eq(`jitter of ${id}`, BigInt(str(group.jitter)), key % 5_400_000n);
+          eq(`units of ${id}`, num(group.units), walkGroup.units);
+          const gap = fairGapMs(
+            walkGroup.units,
+            plan.length,
+            settings.curated!.repeatGapMs,
+          );
+          eq(`gap of ${id}`, BigInt(str(group.gapMs)), gap);
+        }
       }
       eq("cycle", c.cycle, idRuns(plan.cycle));
       const walk = arr(c, "walk");

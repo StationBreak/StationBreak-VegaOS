@@ -193,13 +193,13 @@ describe("RecipeResolverTheme", () => {
     ]);
   });
 
-  it("aThemedRecipeNeedsFormatThreeIsWrittenAt6AndCurated", () => {
+  it("aThemedRecipeNeedsFormatThreeIsWrittenAt7AndCurated", () => {
     const filters = filtersOf(["Comedy"], ["tag a"]);
     const rules = resolve(
       themed(themeOf([], [], "films", false), [genre("Comedy")], filters),
     );
     expect(requiredVersion(rules)).toBe(3);
-    expect(rules.formatVersion).toBe(6);
+    expect(rules.formatVersion).toBe(7);
     expect(orderingMode(rules)).toBe("curated");
     expect(rules.filters).toEqual(filters);
   });
@@ -207,7 +207,7 @@ describe("RecipeResolverTheme", () => {
   // ADR-0026 and Task 6: a starter with a studio source would be written at 3 while the gate is off and at 4 once it
   // has passed, and the floor of 6 is over both, so it is at 6 (studio fold 2) either way; so is one without a
   // studio feature.
-  it("aStudioStarterIsWrittenAt6WhateverTheGate", () => {
+  it("aStudioStarterIsWrittenAt7WhateverTheGate", () => {
     const theme = themeOf(
       [{ kind: "studio", match: exactMatcher("Studio A") }],
       [],
@@ -227,7 +227,7 @@ describe("RecipeResolverTheme", () => {
     expect(before.sources.some((source) => source.kind === "studio")).toBe(
       true,
     );
-    expect(before.formatVersion).toBe(6);
+    expect(before.formatVersion).toBe(7);
     // ADR-0026's alone.
     expect(writeVersion(before, null, false)).toBe(3);
     const after = RecipeResolver.resolve(
@@ -238,7 +238,7 @@ describe("RecipeResolverTheme", () => {
       names,
       true,
     );
-    expect(after.formatVersion).toBe(6);
+    expect(after.formatVersion).toBe(7);
     // The app's default.
     expect(resolve(recipe)).toEqual(after);
     // The gate changes nothing.
@@ -252,7 +252,7 @@ describe("RecipeResolverTheme", () => {
       names,
       true,
     );
-    expect(plainAfter.formatVersion).toBe(6);
+    expect(plainAfter.formatVersion).toBe(7);
   });
 
   it("aRecipeThatResolvesToMoreSourcesThanTheBudgetKeepsTheFirstOnesThatFit", () => {
@@ -352,7 +352,7 @@ describe("RecipeResolverTheme", () => {
     const rules = resolve(plain);
     expect(requiredVersion(rules)).toBe(1);
     // Written at the floor.
-    expect(rules.formatVersion).toBe(6);
+    expect(rules.formatVersion).toBe(7);
     expect(rules.sources).toEqual([
       ...plain.sources,
       collectionSource(idOf(4)),

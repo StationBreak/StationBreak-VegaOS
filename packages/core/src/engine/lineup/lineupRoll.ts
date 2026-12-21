@@ -57,7 +57,7 @@ export function householdFor(lineup: Lineup, dayStartMs: bigint): boolean {
  * switched a leaving starter off, which holds "added" only to make the same-day switch-on an undo) is lowered to
  * "touched": after the boundary a switch-on is an addition again by the edit rules, and the lineup file no longer needs
  * the version that holds the mark. This does not depend on a curation basis. A custom channel or an edited starter is
- * moved to format 6 once the day it is on has started after `moveMarkerMs` (`movedSource`; null moves nothing). Pure
+ * moved to format 7 once the day it is on has started after `moveMarkerMs` (`movedSource`; null moves nothing). Pure
  * and idempotent.
  *
  * Dropping a starter's previous rules changes its day key once (they sit inside its source, which feeds every day
@@ -85,9 +85,7 @@ export function rolled(
   }
   return createLineup({
     ...lineup,
-    channels: lineup.channels.map((c) =>
-      rolledChannel(c, nowMs, moveMarkerMs),
-    ),
+    channels: lineup.channels.map((c) => rolledChannel(c, nowMs, moveMarkerMs)),
     curationBasis: basisPast ? null : basis,
   });
 }
@@ -109,9 +107,7 @@ function moved(
   nowMs: bigint,
   marker: bigint | null,
 ): ChannelSource {
-  return marker === null
-    ? channel.source
-    : movedSource(channel, nowMs, marker);
+  return marker === null ? channel.source : movedSource(channel, nowMs, marker);
 }
 
 function isPast(

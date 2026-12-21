@@ -51,19 +51,21 @@ import { StarterCatalog } from "../starterCatalog";
 // reasons given there.
 // RE-FROZEN at catalog 33 (rules format 6, Fire 0d003c5d). Every case moved for two reasons only: the lineup's
 // `catalogVersion` is 33 and the starters' rules say 6 (with both switched off, the catalog 32 digests still match).
+// RE-FROZEN at catalog 34 (rules format 7, Fire 2bb2001c): `catalogVersion` is 34 and the starters' rules say 7 (with
+// both switched off, the catalog 33 digests still match).
 const FROZEN: Record<string, string> = {
-  "first plan, 600 items": "ab6872015ea7fc14:175590",
-  "first plan, 1500 items": "1f1b2318c297e745:175582",
-  "first plan with a kept (custom) channel": "10e5533603d270a1:176271",
+  "first plan, 600 items": "29cc5d2966047432:175590",
+  "first plan, 1500 items": "7bde0ab90c67d37d:175582",
+  "first plan with a kept (custom) channel": "15eb6c2d7853ca87:176271",
   "collections not synced and not waited for (withoutCollections)":
-    "1f1b2318c297e745:175582",
+    "7bde0ab90c67d37d:175582",
   "collections not synced and waited for: nothing on yet (unfinalised early return)":
-    "864d3abe22fab18a:235",
-  "a small library (it finalises too, #1246)": "5f12c49b40c1a77f:175688",
+    "1d3b5ea29826e7a5:235",
+  "a small library (it finalises too, #1246)": "3b21705d588cc5db:175688",
   "a small library planned again against a big library (a refresh of the finalised lineup)":
-    "7b018dd43e38f2ae:175783",
+    "9f53563dbe33719e:175783",
   "a refresh that changes the lineup (a smaller library, 60 days on)":
-    "5139b224e5faff28:176469",
+    "b0e667ec3e295fe0:176469",
 };
 
 // The lineup gained `movedNotices` (empty unless the floor migration moved a channel, #1097). FROZEN was made before the field

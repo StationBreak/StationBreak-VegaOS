@@ -4,7 +4,12 @@
  */
 
 import type { FilmCollections, ScheduleItem } from "../model/types";
-import { SLATE, TITLE_KEEPS_NONE, epochMs } from "../model/schedule";
+import {
+  SLATE,
+  TITLE_KEEPS_NONE,
+  epochMs,
+  playsPasses,
+} from "../model/schedule";
 import type {
   ScheduleBlock,
   SchedulerSettings,
@@ -179,7 +184,7 @@ export function buildDayCounting(
       `At most ${MAX_ITEMS - 1} items may be given, got ${items.length}`,
     );
   }
-  if (settings.curatedPolicy === "Passes" && items.length >= PASS_ITEM_LIMIT) {
+  if (playsPasses(settings.curatedPolicy) && items.length >= PASS_ITEM_LIMIT) {
     throw new RangeError(
       `At most ${PASS_ITEM_LIMIT - 1} items may be given to a curated day, got ${items.length}`,
     );

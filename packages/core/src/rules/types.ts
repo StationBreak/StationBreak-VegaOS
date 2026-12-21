@@ -10,6 +10,7 @@ import {
   topLevel,
 } from "./vocabulary";
 import { CURATED_ACROSS_DAYS } from "./curatedAcrossDays";
+import { FAIR_WALK } from "./fairWalk";
 import { SPREAD_DAY_END } from "./spreadDayEnd";
 import { STUDIO_FOLD_2_GATE } from "./studioFold2Gate";
 
@@ -801,7 +802,7 @@ export function checkChannelRules(rules: ChannelRules): void {
     rules.formatVersion < 1 ||
     rules.formatVersion > RULES_LIMITS.SUPPORTED_FORMAT_VERSION
   ) {
-    throw new RulesTypeError("Only format versions 1 to 6 can be held");
+    throw new RulesTypeError("Only format versions 1 to 7 can be held");
   }
   if (rules.formatVersion < requiredVersion(rules)) {
     throw new RulesTypeError(
@@ -987,23 +988,22 @@ export function spreadsDayEnd(rules: ChannelRules): boolean {
 }
 
 /**
- * The version new rules are written at (ADR-0027, ADR-0022's addendum, ADR-0034): a channel made in the app (from
- * scratch or copied from another channel's rules, said at `previousVersion`) and a resolved starter. It is
- * `writeVersion` with one floor: 6 (curated passes) once the writer gate `format6Gate` has passed, else 5 (the spread
- * day end). This and `writeVersion` are the one version policy: an edit of stored rules uses `writeVersion` alone.
- * `gatePassed` (the format 4 gate) is passed through but cannot change the result: everything it decides is below the
- * floor.
+ * The version new rules are written at (ADR-0027, ADR-0022's addendum, ADR-0034, ADR-0035): a channel made in the app
+ * (from scratch or copied from another channel's rules, said at `previousVersion`) and a resolved starter. It is
+ * `writeVersion` with one floor: 7 (the fair curated walk) once the writer gate `format7Gate` has passed, else 6
+ * (curated passes) once `format6Gate` has, else 5 (the spread day end). This and `writeVersion` are the one version
+ * policy: an edit of stored rules uses `writeVersion` alone. `gatePassed` (the format 4 gate) is passed through but
+ * cannot change the result: everything it decides is below the floor.
  */
 export function newRulesWriteVersion(
   rules: ChannelRules,
   previousVersion: number | null,
   gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
   format6Gate: boolean = CURATED_ACROSS_DAYS.WRITES_FORMAT_6,
+  format7Gate: boolean = FAIR_WALK.WRITES_FORMAT_7,
 ): number {
-  return Math.max(
-    format6Gate
-      ? CURATED_ACROSS_DAYS.FORMAT_VERSION
-      : SPREAD_DAY_END.FORMAT_VERSION,
-    writeVersion(rules, previousVersion, gatePassed),
-  );
+  let floor: number = SPREAD_DAY_END.FORMAT_VERSION;
+  if (format6Gate) floor = CURATED_ACROSS_DAYS.FORMAT_VERSION;
+  if (format7Gate) floor = FAIR_WALK.FORMAT_VERSION;
+  return Math.max(floor, writeVersion(rules, previousVersion, gatePassed));
 }

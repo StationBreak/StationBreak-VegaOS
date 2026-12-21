@@ -93,7 +93,7 @@ function badItemsMatching(kid: Recipe): RuleItem[] {
 }
 
 describe("RecipeResolver", () => {
-  it("everyCatalogTwoStarterResolvesAgainstAnEmptyLibraryAtFormat6", () => {
+  it("everyCatalogTwoStarterResolvesAgainstAnEmptyLibraryAtFormat7", () => {
     // Catalog 2's recipes, which lineups from before the swap hold, are plain (they need only 1), and are written
     // at 6 all the same: a resolved starter has the floor of a new channel (curated passes, ADR-0034).
     for (const r of CATALOG_V2_RECIPES) {
@@ -108,7 +108,7 @@ describe("RecipeResolver", () => {
         key: r.key,
         required: requiredVersion(rules),
         version: rules.formatVersion,
-      }).toEqual({ key: r.key, required: 1, version: 6 });
+      }).toEqual({ key: r.key, required: 1, version: 7 });
       expect({ key: r.key, sources: rules.sources }).toEqual({
         key: r.key,
         sources: r.sources,
@@ -116,7 +116,7 @@ describe("RecipeResolver", () => {
     }
   });
 
-  it("everyCatalogStarterResolvesAgainstAnEmptyLibraryAtFormat6", () => {
+  it("everyCatalogStarterResolvesAgainstAnEmptyLibraryAtFormat7", () => {
     // With no names in the library no anchor or theme studio adds a source.
     for (const r of StarterCatalog.recipes) {
       const rules = RecipeResolver.resolve(
@@ -133,7 +133,7 @@ describe("RecipeResolver", () => {
         sources: rules.sources,
       }).toEqual({
         key: r.key,
-        version: 6,
+        version: 7,
         mode: "curated",
         sources: r.sources,
       });
@@ -282,7 +282,7 @@ describe("RecipeResolver", () => {
 
   // ADR-0034: every starter is written at 6, a floor over ADR-0026's write version, so a studio
   // starter is at 6 (and matched under studio fold 2) whatever the format 4 gate says.
-  it("everyStarterResolvesAtVersion6", () => {
+  it("everyStarterResolvesAtVersion7", () => {
     const plain = RecipeResolver.resolve(
       recipe(),
       server,
@@ -290,7 +290,7 @@ describe("RecipeResolver", () => {
       noCollections,
       NO_LIBRARY,
     );
-    expect(plain.formatVersion).toBe(6);
+    expect(plain.formatVersion).toBe(7);
     expect(spreadsDayEnd(plain)).toBe(true);
     const studio: Source = {
       kind: "studio",
@@ -309,7 +309,7 @@ describe("RecipeResolver", () => {
       );
       expect({ gate, version: rules.formatVersion }).toEqual({
         gate,
-        version: 6,
+        version: 7,
       });
       expect({ gate, fold2: matchesStudiosByFold2(rules) }).toEqual({
         gate,
@@ -329,7 +329,7 @@ describe("RecipeResolver", () => {
         key: r.key,
         version: rules.formatVersion,
         spread: spreadsDayEnd(rules),
-      }).toEqual({ key: r.key, version: 6, spread: true });
+      }).toEqual({ key: r.key, version: 7, spread: true });
       if (usesStudios(rules)) studios++;
     }
     // "a catalog starter with a studio feature"

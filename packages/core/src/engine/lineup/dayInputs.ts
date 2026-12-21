@@ -99,7 +99,7 @@ export function lineupDayInputs(
           ],
       catalog.version,
       CurationTables.VERSION_NAME,
-      // Custom channels and edited starters read as format 6 for the days after it (`moveMarker.ts`).
+      // Custom channels and edited starters read as format 7 for the days after it (`moveMarker.ts`).
       moveMarkerMs,
     ],
     (_key, value: unknown) => (typeof value === "bigint" ? `${value}n` : value),

@@ -193,7 +193,7 @@ function keyed(n: number): string[] {
 describe("LineupPlanner curation", () => {
   // ADR-0026 and Task 6: a themed refresh that picks a shelved studio starter writes it at 5 (the resolver's
   // floor), whether it was stored at 4 or at 3: never lower than the 4 it said.
-  it("aPickedStudioStarterThatSays4IsWrittenAt6", () => {
+  it("aPickedStudioStarterThatSays4IsWrittenAt7", () => {
     const sources: Source[] = [
       ...genre("foxtrot"),
       { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
@@ -223,7 +223,7 @@ describe("LineupPlanner curation", () => {
       const picked = channelOf(next, "foxtrot");
       expect(startsAtTheBoundary(picked)).toBe(true);
       // Written at 5 (the resolver's floor), whether stored at 4 or at 3: never lower than the 4 it said.
-      expect(starterOf(picked).rules.formatVersion).toBe(6);
+      expect(starterOf(picked).rules.formatVersion).toBe(7);
     }
   });
 

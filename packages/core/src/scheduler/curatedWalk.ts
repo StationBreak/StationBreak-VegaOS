@@ -20,6 +20,14 @@ const JITTER_MS = 5_400_000n;
 /** A pass counts airtime in sixths of a millisecond, so a weight of 2 or 3 divides it without a remainder loss. */
 const PASS_SCALE = 6n;
 
+/** The saturation rule of the fair walk: a group is saturated when `units * gap` is above 3/4 of the pass. */
+const SATURATED_NUM = 3n;
+const SATURATED_DEN = 4n;
+
+/** The gap of a saturated group is 3/5 of the pass divided by its turns. */
+const SPREAD_NUM = 3n;
+const SPREAD_DEN = 5n;
+
 /** Nothing has aired yet: the `last(g)` of a group that has not had a turn. */
 const NEVER = -(1n << 63n);
 
@@ -191,40 +199,41 @@ export function formRuns(
 }
 
 /**
- * The walk over groups that are already built. Two heaps keep a step to O(log g). [onStep] is a test seam: it is
- * null in the app, and a step is only described when it is set.
+ * The walk over groups that are already built. Heaps keep a step to O(log g). [onStep] is a test seam: it is null in
+ * the app, and a step is only described when it is set.
+ *
+ * [fairPassMs] is null for the version 6 walk (a group's tab advances by `runtimeMs * 6 / weight`) and the pass length
+ * `L` in milliseconds for the version 7 walk (docs/rules-format.md, "The fair walk, version 7"): every group's runs are
+ * [WalkGroup.fixed], its j-th run has the tab `(j * JIT + jit) / u`, and a saturated group has its own gap.
  */
 export function walkGroups(
   groups: readonly WalkGroup[],
   settings: SchedulerSettings,
   onStep: ((step: WalkStep) => void) | null = null,
+  fairPassMs: bigint | null = null,
 ): readonly Run[] {
-  const state = new WalkState(groups);
-  const ready = new GroupHeap(state, false);
-  const waiting = new GroupHeap(state, true);
+  const tuning = settings.curated;
+  if (tuning === null) {
+    throw new RangeError("The curated order needs its tuning");
+  }
+  const state = new WalkState(groups, tuning.repeatGapMs, fairPassMs);
+  const ready = new GroupHeap(state, "Pass");
+  const waiting = new WaitingGroups(state);
   let remaining = 0;
   for (let index = 0; index < groups.length; index++) {
     remaining += groups[index].units;
     if (groups[index].units > 0) ready.push(index);
   }
   const runs: Run[] = [];
-  const tuning = settings.curated;
-  if (tuning === null) {
-    throw new RangeError("The curated order needs its tuning");
-  }
   let clock = 0n;
   while (remaining > 0) {
     // A group that aired long enough ago is ready again; the one that aired longest ago is the first to be.
-    while (
-      waiting.size > 0 &&
-      clock - state.last[waiting.peek()] >= tuning.repeatGapMs
-    ) {
-      ready.push(waiting.pop());
-    }
+    waiting.wake(clock, ready);
     const readyNow =
       onStep === null ? [] : ready.members().map((it) => groups[it].id);
     const relaxed = ready.size === 0;
-    const chosen = relaxed ? waiting.pop() : ready.pop();
+    const chosen = relaxed ? waiting.takeLongestAgo() : ready.pop();
+    const passBefore = state.passOf(chosen);
     const fixed = groups[chosen].fixed;
     const nextRun =
       fixed === null
@@ -234,9 +243,10 @@ export function walkGroups(
     remaining -= fixed === null ? nextRun.items.length : 1;
     state.last[chosen] = clock;
     const slot = slotMs(settings, nextRun);
-    const passBefore = state.pass[chosen];
-    state.pass[chosen] +=
-      (nextRun.runtimeMs * PASS_SCALE) / BigInt(groups[chosen].weight);
+    if (!state.fair) {
+      state.pass[chosen] +=
+        (nextRun.runtimeMs * PASS_SCALE) / BigInt(groups[chosen].weight);
+    }
     if (onStep !== null) {
       const ids = nextRun.items.map((item) => item.id);
       onStep(
@@ -248,7 +258,7 @@ export function walkGroups(
           ids,
           slot,
           passBefore,
-          state.pass[chosen],
+          state.passOf(chosen),
         ),
       );
     }
@@ -260,23 +270,62 @@ export function walkGroups(
   return runs;
 }
 
+/**
+ * The saturation rule of the fair walk: a group with [units] turns (`u`) in a pass of [passMs] (`L`) keeps the gap
+ * [gapMs] when `u * gap <= 0.75 * L`, else the gap `0.6 * L / u`: a pool that cannot keep its gap is spread evenly
+ * instead.
+ */
+export function fairGapMs(
+  units: number,
+  passMs: bigint,
+  gapMs: bigint,
+): bigint {
+  const turns = BigInt(units);
+  const saturated = turns * gapMs * SATURATED_DEN > SATURATED_NUM * passMs;
+  return saturated ? (SPREAD_NUM * passMs) / (SPREAD_DEN * turns) : gapMs;
+}
+
 class WalkState {
   public readonly groups: readonly WalkGroup[];
+  public readonly fair: boolean;
   public readonly pass: bigint[];
   public readonly last: bigint[];
   public readonly next: Int32Array;
+  /** Each group's jitter, `key mod 5,400,000`. */
+  private readonly jitter: bigint[];
+  /** Each group's own repeat gap: the tuning's, or the saturation rule's in the fair walk. */
+  public readonly gap: bigint[];
 
-  constructor(groups: readonly WalkGroup[]) {
+  constructor(
+    groups: readonly WalkGroup[],
+    repeatGapMs: bigint,
+    fairPassMs: bigint | null,
+  ) {
     this.groups = groups;
+    this.fair = fairPassMs !== null;
     this.pass = new Array<bigint>(groups.length);
     this.last = new Array<bigint>(groups.length);
     this.next = new Int32Array(groups.length);
+    this.jitter = new Array<bigint>(groups.length);
+    this.gap = new Array<bigint>(groups.length);
     for (let index = 0; index < groups.length; index++) {
+      const group = groups[index];
+      this.jitter[index] = group.key % JITTER_MS;
       this.pass[index] =
-        ((groups[index].key % JITTER_MS) * PASS_SCALE) /
-        BigInt(groups[index].weight);
+        (this.jitter[index] * PASS_SCALE) / BigInt(group.weight);
       this.last[index] = NEVER;
+      this.gap[index] =
+        fairPassMs !== null && group.units > 0
+          ? fairGapMs(group.units, fairPassMs, repeatGapMs)
+          : repeatGapMs;
     }
+  }
+
+  /** The group's pass: its tab in sixths of a millisecond, or in the fair walk the numerator `j * JIT + jit`. */
+  passOf(index: number): bigint {
+    return this.fair
+      ? BigInt(this.next[index]) * JITTER_MS + this.jitter[index]
+      : this.pass[index];
   }
 
   /** The next run of group [index]: its next item, and the one after it when the two are short episodes. */
@@ -297,8 +346,13 @@ class WalkState {
 
   /** True when group [a] goes before group [b] on the shared ties: smaller pass, then key, then ID bytes. */
   beforeByPass(a: number, b: number): boolean {
-    const passA = this.pass[a];
-    const passB = this.pass[b];
+    let passA = this.passOf(a);
+    let passB = this.passOf(b);
+    if (this.fair) {
+      // The fractions `passA / units(a)` and `passB / units(b)`, compared exactly by cross-multiplication.
+      passA *= BigInt(this.groups[b].units);
+      passB *= BigInt(this.groups[a].units);
+    }
     let order: number;
     if (passA !== passB) {
       order = passA < passB ? -1 : 1;
@@ -312,19 +366,66 @@ class WalkState {
 }
 
 /**
- * A binary heap of group indices. Ready groups are ordered by (pass, key, ID bytes); waiting groups by (last, pass,
- * key, ID bytes), so the first of the waiting is both the next to become ready and, when none is ready, the longest
- * gap.
+ * What a [GroupHeap] puts first, then by (pass, key, ID bytes): the smallest pass, the earliest `last`, or the earliest
+ * `last + gap`.
+ */
+type HeapOrder = "Pass" | "Last" | "ReadyAt";
+
+/**
+ * The groups that are waiting out their gap, in two heaps: by `last + gap` (the first to be ready again) and by `last`
+ * (the one that aired longest ago, when none is ready). A group is in both, and leaves both together. With one gap for
+ * every group the two orders are the same.
+ */
+class WaitingGroups {
+  private readonly readyAgain: GroupHeap;
+  private readonly longestAgo: GroupHeap;
+
+  constructor(private readonly state: WalkState) {
+    this.readyAgain = new GroupHeap(state, "ReadyAt");
+    this.longestAgo = new GroupHeap(state, "Last");
+  }
+
+  push(group: number): void {
+    this.readyAgain.push(group);
+    this.longestAgo.push(group);
+  }
+
+  /** Moves every group whose gap is over at [clock] to [ready]. */
+  wake(clock: bigint, ready: GroupHeap): void {
+    while (
+      this.readyAgain.size > 0 &&
+      clock - this.state.last[this.readyAgain.peek()] >=
+        this.state.gap[this.readyAgain.peek()]
+    ) {
+      const back = this.readyAgain.pop();
+      this.longestAgo.remove(back);
+      ready.push(back);
+    }
+  }
+
+  /** The group that aired longest ago, taken out of both heaps. */
+  takeLongestAgo(): number {
+    const group = this.longestAgo.pop();
+    this.readyAgain.remove(group);
+    return group;
+  }
+}
+
+/**
+ * A binary heap of group indices, ordered as [order] says; ties go by (pass, key, ID bytes). It knows where each group
+ * sits, so a group can be taken out of the middle.
  */
 class GroupHeap {
   private readonly items: Int32Array;
+  private readonly at: Int32Array;
   private currentSize = 0;
 
   constructor(
     private readonly state: WalkState,
-    private readonly byLast: boolean,
+    private readonly order: HeapOrder,
   ) {
     this.items = new Int32Array(state.groups.length);
+    this.at = new Int32Array(state.groups.length);
   }
 
   get size(): number {
@@ -341,33 +442,55 @@ class GroupHeap {
   }
 
   push(group: number): void {
-    let at = this.currentSize++;
-    while (at > 0) {
-      const parent = (at - 1) >> 1;
-      if (!this.before(group, this.items[parent])) break;
-      this.items[at] = this.items[parent];
-      at = parent;
-    }
-    this.items[at] = group;
+    this.siftUp(this.currentSize++, group);
   }
 
   pop(): number {
     const top = this.items[0];
-    const moved = this.items[--this.currentSize];
-    let at = 0;
-    let child = this.firstChild(at);
-    while (child < this.currentSize && this.before(this.items[child], moved)) {
-      this.items[at] = this.items[child];
-      at = child;
-      child = this.firstChild(at);
-    }
-    if (this.currentSize > 0) this.items[at] = moved;
+    this.remove(top);
     return top;
   }
 
-  // The child of [at] that goes first; at or past [currentSize] when [at] is a leaf.
-  private firstChild(at: number): number {
-    const left = 2 * at + 1;
+  /** Takes [group], which must be in the heap, out. */
+  remove(group: number): void {
+    const hole = this.at[group];
+    const moved = this.items[--this.currentSize];
+    if (hole < this.currentSize) {
+      this.siftDown(hole, moved);
+      if (this.items[hole] === moved) this.siftUp(hole, moved);
+    }
+  }
+
+  private place(index: number, group: number): void {
+    this.items[index] = group;
+    this.at[group] = index;
+  }
+
+  private siftUp(start: number, group: number): void {
+    let index = start;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!this.before(group, this.items[parent])) break;
+      this.place(index, this.items[parent]);
+      index = parent;
+    }
+    this.place(index, group);
+  }
+
+  private siftDown(start: number, group: number): void {
+    let index = start;
+    let child = this.firstChild(index);
+    while (child < this.currentSize && this.before(this.items[child], group)) {
+      this.place(index, this.items[child]);
+      index = child;
+      child = this.firstChild(index);
+    }
+    this.place(index, group);
+  }
+
+  // The child of [index] that goes first; at or past [currentSize] when [index] is a leaf.
+  private firstChild(index: number): number {
+    const left = 2 * index + 1;
     return left + 1 < this.currentSize &&
       this.before(this.items[left + 1], this.items[left])
       ? left + 1
@@ -375,9 +498,20 @@ class GroupHeap {
   }
 
   private before(a: number, b: number): boolean {
-    if (this.byLast && this.state.last[a] !== this.state.last[b]) {
-      return this.state.last[a] < this.state.last[b];
+    const keyA = this.waitKey(a);
+    const keyB = this.waitKey(b);
+    return keyA === keyB ? this.state.beforeByPass(a, b) : keyA < keyB;
+  }
+
+  // 0 for every group in a ready heap, so its order is the shared ties alone.
+  private waitKey(group: number): bigint {
+    switch (this.order) {
+      case "Pass":
+        return 0n;
+      case "Last":
+        return this.state.last[group];
+      case "ReadyAt":
+        return this.state.last[group] + this.state.gap[group];
     }
-    return this.state.beforeByPass(a, b);
   }
 }

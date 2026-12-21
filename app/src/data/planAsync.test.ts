@@ -27,6 +27,9 @@ const ARGS = {
 };
 const LATER = ARGS.nowMs + 24n * 3_600_000n;
 
+// Rules format 7 and catalog 34 (Fire 2bb2001c): all four digests moved at both sizes. Starters say format 7, so curated
+// passes use the fair walk. Compared by building both sizes with format 7 and catalog 34 off and on: every day keeps its
+// span and pool and airs nothing outside it; block order changes on 10 of 17 days (300) and 15 of 19 (1500).
 // Rules format 6 and catalog 33 (Fire 0d003c5d, #398): all four digests moved at both sizes. Starters say format 6, so
 // curated channels play in passes. Compared by building both sizes with format 6 and catalog 33 off and on: the same
 // channels have a day over the same span and every pool is identical; block order changes on 10 of 17 days (300) and
@@ -94,16 +97,16 @@ function lineupHash(lineup: ReturnType<typeof planAndBuild>["lineup"]): string {
 
 const GOLDEN = {
   300: {
-    lineup: "639885b6dd181a98:177284",
-    days: "eb6824b03e6723ef:251865",
-    channels: "dd0231d7509faddf:1033",
-    later: "983bb452c44e4492:252819",
+    lineup: "a832e05321682cc2:177284",
+    days: "b4584c5481ccef9f:250702",
+    channels: "0963dad13b592249:1034",
+    later: "222602e02e657a2d:253285",
   },
   1500: {
-    lineup: "8a49e8e98b729b10:177268",
-    days: "3064c6bc1a323a8e:926399",
-    channels: "b31dc3e92cbc1dcc:1169",
-    later: "095d083bd69482f8:925823",
+    lineup: "5e89637e6d8f4876:177268",
+    days: "bef1c96235bbcecf:924740",
+    channels: "1b50548ee47a763d:1164",
+    later: "6d109265f2893451:923237",
   },
 } as const;
 
