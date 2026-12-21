@@ -1,5 +1,5 @@
 import { runEngine } from "../runEngine";
-import { currentDays, daysStale, followingDays } from "./liveDays";
+import { currentDays, daysStale } from "./liveDays";
 import { onAirAt } from "../live/onAir";
 import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
 
@@ -80,38 +80,5 @@ describe("currentDays", () => {
         nowMs + 30 * HOUR,
       ),
     ).toBe(run.days);
-  });
-});
-
-describe("followingDays and nextDays", () => {
-  it("is the day that starts where the planned one ends, for the same channels", () => {
-    const next = followingDays(run.days, run.daysAt);
-    expect(next.length).toBe(run.days.length);
-    const end = live.reduce((m, d) => (d.day.endMs > m ? d.day.endMs : m), 0n);
-    for (const day of next) {
-      if (day.hidden !== null) continue;
-      expect(day.day.startMs).toBeLessThanOrEqual(end);
-      expect(day.day.endMs).toBeGreaterThan(end);
-    }
-  });
-
-  it("nextDays is built once and kept", () => {
-    const first = run.nextDays();
-    expect(first.length).toBeGreaterThan(0);
-    expect(run.nextDays()).toBe(first);
-  });
-
-  it("is empty for no days, and when the build throws", () => {
-    expect(
-      followingDays(run.days, () => {
-        throw new TypeError("A series' providerIds must be a Map");
-      }),
-    ).toEqual([]);
-    expect(followingDays([], run.daysAt)).toEqual([]);
-    expect(
-      followingDays(run.days, () => {
-        throw new Error("boom");
-      }),
-    ).toEqual([]);
   });
 });

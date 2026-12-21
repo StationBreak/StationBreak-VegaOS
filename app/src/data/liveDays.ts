@@ -59,20 +59,3 @@ export function currentDays(
     return days;
   }
 }
-
-/**
- * The day after `days`: built for the first moment past the latest end of any channel's day, for a guide window that
- * crosses the boundary. Empty when there is nothing to follow or the build fails.
- */
-export function followingDays(
-  days: readonly ChannelDay[],
-  daysAt: DaysAt,
-): readonly ChannelDay[] {
-  const boundary = nextBoundary(days);
-  if (boundary === null) return [];
-  try {
-    return daysAt(boundary);
-  } catch {
-    return [];
-  }
-}

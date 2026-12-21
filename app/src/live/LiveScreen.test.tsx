@@ -949,7 +949,7 @@ describe("LiveScreen", () => {
         act(() => {
           mockGuideProps?.onNeedNextDay?.();
         });
-        act(() => {
+        await act(async () => {
           jest.advanceTimersByTime(1);
         });
         expect(idsOf(mockGuideProps?.nextDays)).toEqual([
@@ -1212,7 +1212,7 @@ describe("LiveScreen", () => {
         act(() => {
           mockGuideProps?.onNeedNextDay?.();
         });
-        act(() => {
+        await act(async () => {
           jest.advanceTimersByTime(1);
         });
         expect(idsOf(mockGuideProps?.nextDays)).toEqual([
@@ -7012,7 +7012,7 @@ describe("LiveScreen", () => {
           mockGuideProps?.onNeedNextDay?.();
         });
         expect(daysAt).not.toHaveBeenCalled();
-        act(() => {
+        await act(async () => {
           jest.advanceTimersByTime(1);
         });
         expect(daysAt).toHaveBeenCalledTimes(1);
@@ -7030,10 +7030,43 @@ describe("LiveScreen", () => {
           mockGuideProps?.onNeedNextDay?.();
           mockGuideProps?.onNeedNextDay?.();
         });
-        act(() => {
+        await act(async () => {
           jest.advanceTimersByTime(1000);
         });
         expect(daysAt).toHaveBeenCalledTimes(1);
+      });
+
+      it("builds it paced (prepareDays at the day's end), and a guide that closes gives the build up", async () => {
+        const prepareDays = jest.fn(
+          (_at: bigint, _pacing: { isLive: () => boolean }) =>
+            new Promise<void>(() => undefined),
+        );
+        const { source, pending } = fakePlayback();
+        mountedProps = {
+          ...signOutProps(source, jest.fn()),
+          run: { ...RUN, prepareDays } as unknown as LineupResult,
+        };
+        act(() => {
+          mounted = create(<LiveScreen {...mountedProps} />);
+        });
+        await act(async () => pending[0].answer(TARGET));
+        openGuide();
+        act(() => {
+          mockGuideProps?.onNeedNextDay?.();
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(prepareDays).toHaveBeenCalledTimes(1);
+        expect(prepareDays.mock.calls[0][0]).toBe(
+          BigInt(DAY_START + 24 * 60 * MIN),
+        );
+        const isLive = prepareDays.mock.calls[0][1].isLive;
+        expect(isLive()).toBe(true);
+        act(() => {
+          mockGuideProps?.onTune(2);
+        });
+        expect(isLive()).toBe(false);
       });
 
       it("does not build it for a guide that closed before it was time", async () => {

@@ -45,7 +45,7 @@ import { backgroundYield, yieldNow } from "./yieldNow";
 import { RecipeResolver } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
 import type { ProgramInfo } from "../guide/guideModel";
-import { followingDays, type DaysAt } from "./liveDays";
+import type { DaysAt } from "./liveDays";
 import { describerFor, displayText } from "./titles";
 import {
   epochNumber,
@@ -80,7 +80,7 @@ export interface LiveData {
   readonly daysAt: DaysAt;
   /**
    * Builds the days for the moment `atMs` ahead of time, in the background (paused between steps: `pacing` as for
-   * `planAndBuildAsync`), and keeps them: `daysAt` and `nextDays` then hand them back for any moment those days hold, without
+   * `planAndBuildAsync`), and keeps them: `daysAt` then hands them back for any moment those days hold, without
    * a build. Nothing prepared (or a moment outside it) is the synchronous build `daysAt` always was. Stops with
    * `StepsCancelled` when `pacing.isLive` turns false, and then keeps nothing.
    */
@@ -88,7 +88,6 @@ export interface LiveData {
     atMs: bigint,
     pacing?: Partial<StepOptions>,
   ) => Promise<void>;
-  readonly nextDays: () => readonly ChannelDay[];
   /** The next broadcast day's start after the moment the lineup was planned for; the channel edits need it. */
   readonly boundaryMs: bigint;
   /**
@@ -383,7 +382,6 @@ function assemble(
           nowPlaying: nowPlayingOf(day, args.nowMs, names),
         },
   );
-  let following: readonly ChannelDay[] | null = null;
   // The snapshot and the names are already in hand, so a replan is engine work only. It plans from the stored lineup again
   // with the full set of choices; with none (Reset channels) from nothing. The saver is told what it made.
   const replanArgs = (
@@ -414,10 +412,6 @@ function assemble(
     describe: describerFor(snapshot, names),
     daysAt,
     prepareDays: builds.prepareDays,
-    nextDays: () => {
-      following ??= followingDays(days, daysAt);
-      return following;
-    },
     boundaryMs,
     replanAsync: async (choices, atMs, household, fromNothing, pacing) => {
       const replanned = await planAndBuildAsync(

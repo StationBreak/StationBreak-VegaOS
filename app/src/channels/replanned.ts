@@ -42,7 +42,6 @@ export async function replanned(
     describe: planned.describe,
     daysAt: planned.daysAt,
     prepareDays: planned.prepareDays,
-    nextDays: planned.nextDays,
     boundaryMs: planned.boundaryMs,
     replanAsync: planned.replanAsync,
   };

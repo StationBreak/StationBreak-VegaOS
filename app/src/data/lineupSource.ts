@@ -62,8 +62,7 @@ export interface LoadArgs {
 /**
  * What the guide and live screens consume: `lineup` and `days` (the planned lineup and today's channel days),
  * `channels` (the rows of the channel list), the counts and timings, and [LiveData]: `describe` (titles, for the screen
- * only: never a log, an error or the report), `nextDays` (the day after `days`, for the guide) and `daysAt` (the days
- * for a later moment, for when the planned day ends). It is an `EngineRun`, so the debug report takes it as it is.
+ * only: never a log, an error or the report) and `daysAt` (the days for a later moment, for when the planned day ends). It is an `EngineRun`, so the debug report takes it as it is.
  */
 export interface LineupResult extends EngineRun, LiveData {
   readonly source: SourceKind;

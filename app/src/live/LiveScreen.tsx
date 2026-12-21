@@ -28,8 +28,8 @@ import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
 import {
   currentDays,
-  followingDays,
   earliestEnd,
+  nextBoundary,
   type LineupResult,
 } from "../data";
 import { isStepsCancelled } from "@stationbreak/core";
@@ -2890,9 +2890,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // and after the frame that showed it. The guide keeps the viewer's place when it arrives.
   // The day after as built (every channel); `nextDays` is what the guide gets, derived under the lock as it is now, so a lock that tightens
   // while the guide is open shrinks the list in the same render and never waits for a rebuild.
-  const [rawNextDays, setRawNextDays] = useState<ReturnType<
-    typeof followingDays
-  > | null>(null);
+  const [rawNextDays, setRawNextDays] = useState<typeof rawDays | null>(null);
   const nextDays = useMemo(
     () =>
       rawNextDays === null || kidsLock === null
@@ -2908,16 +2906,42 @@ export function LiveScreen(props: LiveScreenProps) {
       return undefined;
     }
     if (!nextDayWanted) return undefined;
+    const boundary = nextBoundary(rawDays);
+    if (boundary === null) {
+      setRawNextDays([]);
+      return undefined;
+    }
+    let live = true;
     const timer = setTimeout(() => {
-      // Debug builds only: how long the build holds the JS thread (whole milliseconds).
+      // Debug builds only: how long the build takes (whole milliseconds); its steps are traced by the step observer.
       trace("guide:nextday", "start");
       const started = Date.now();
       // The day after is built from the whole lineup and kept whole; the lock filters what is shown (`nextDays`), so a change of the lock
-      // never rebuilds it.
-      setRawNextDays(followingDays(rawDays, run.daysAt));
-      trace("guide:nextday", "built", Date.now() - started);
+      // never rebuilds it. It is built paced, as the background preparation (keys and the picture stay live); the guide closing or a
+      // new lineup (`rawDays`) gives it up, and `daysAt` then hands the prepared days back without a build.
+      const prepared =
+        run.prepareDays?.(boundary, {
+          isLive: () => live && mountedRef.current && !signingOut.current,
+        }) ?? Promise.resolve();
+      prepared
+        .then(() => {
+          if (!live) return;
+          try {
+            setRawNextDays(run.daysAt(boundary));
+          } catch {
+            setRawNextDays([]);
+          }
+          trace("guide:nextday", "built", Date.now() - started);
+        })
+        .catch((e: unknown) => {
+          if (isStepsCancelled(e)) return;
+          if (live) setRawNextDays([]);
+        });
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [guideOpen, nextDayWanted, rawDays, run]);
   // The menu items Family Mode switches off (the Channels screen lists every channel; Sign out ends the session the lock protects).
   const guideLocked = useMemo(

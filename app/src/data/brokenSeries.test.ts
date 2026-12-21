@@ -15,7 +15,7 @@ import {
   rules,
   series,
 } from "@stationbreak/core/src/testing/snapshots";
-import { currentDays, followingDays } from "./liveDays";
+import { currentDays, nextBoundary } from "./liveDays";
 import { planAndBuild } from "./plan";
 
 // #218: a series whose providerIds is not a Map is a broken snapshot. The kid-bump list throws on it, and the real pool
@@ -70,7 +70,7 @@ describe("a series whose provider ids are not a Map", () => {
     );
   });
 
-  it("makes the real day build throw, so the live screen keeps its old days and the next day is empty", () => {
+  it("makes the real day build throw, so the live screen keeps its old days and the next day is empty", async () => {
     const { snap, names } = kidsSnapshot();
     const planned = planAndBuild(snap, names, {
       server: canonicalId("5e".padStart(32, "0")),
@@ -93,6 +93,10 @@ describe("a series whose provider ids are not a Map", () => {
     expect(
       currentDays(planned.days, planned.daysAt, Number(NOW) + 30 * HOUR),
     ).toBe(planned.days);
-    expect(followingDays(planned.days, planned.daysAt)).toEqual([]);
+    await expect(
+      planned.prepareDays(nextBoundary(planned.days) as bigint, {
+        pause: () => Promise.resolve(),
+      }),
+    ).rejects.toThrow(/providerIds must be a Map/);
   });
 });
