@@ -468,6 +468,7 @@ describe("App launch", () => {
     mockService.signOut.mockClear();
     mockSignOutResult.value = "complete";
     mockLive.props = null;
+    mockChannels.props = null;
     mockLive.mounts = 0;
     mockService.close.mockClear();
     mockLoads.length = 0;
