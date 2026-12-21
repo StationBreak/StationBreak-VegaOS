@@ -9,6 +9,7 @@
 // non-admin user (SB_USER, SB_USER_PASSWORD), never the admin.
 const fs = require("fs");
 const path = require("path");
+const { isPresetAddress } = require("./presetGate");
 
 const out = path.join(__dirname, "..", "src", "signin", "debugPreset.local.ts");
 const header =
@@ -53,20 +54,8 @@ if (!envFile || !address) {
   );
   process.exit(1);
 }
-// The same rules as the app (debugPreset.ts): canonical dotted quad (no leading zeros), private range, canonical port 1-65535.
-const m =
-  /^http:\/\/(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?::([1-9][0-9]{0,4}))?\/?$/.exec(
-    address,
-  );
-const p = m ? m.slice(1, 5).map(Number) : [];
-const privateIpv4 =
-  m !== null &&
-  p.every((n) => n <= 255) &&
-  (m[5] === undefined || Number(m[5]) <= 65535) &&
-  (p[0] === 10 ||
-    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && p[1] === 168));
-if (!privateIpv4) {
+// The app's own gate (debugPreset.ts), so the script can never write an address the app would refuse.
+if (!isPresetAddress(address)) {
   console.error(
     "The address must be http://<private IPv4>[:port] (a throwaway test server on the LAN).",
   );
