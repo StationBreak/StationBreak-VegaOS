@@ -102,7 +102,7 @@ describe("custom channels (issue #222)", () => {
       lines: [
         'export type ChannelKind = "starter" | "custom" | "leftovers";',
         'case "custom":',
-        'return { kind: "custom", kid: false, ceiling: null, personality: null };',
+        'kind: "custom",',
         'case "custom":',
       ],
       why: WHY,

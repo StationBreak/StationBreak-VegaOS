@@ -188,6 +188,37 @@ describe("channelIdentityOf", () => {
     });
   });
 
+  it("tags the kid channels by key, the retired three included, and not an adult one", () => {
+    const customOf = (key: string, number: number) => ({
+      ...channel({ kind: "custom" } as LineupChannel["source"], number),
+      id: { idKind: "ChannelId", value: `starter:${key}` },
+    });
+    for (const [key, number] of [
+      ["lights-out", 44],
+      ["tall-tales-club", 72],
+      ["tiny-chefs", 80],
+    ] as const) {
+      expect(
+        channelIdentityOf(
+          customOf(key, number) as LineupChannel,
+          StarterCatalog,
+        )?.kid,
+      ).toBe(true);
+    }
+    const adult = StarterCatalog.recipes.find(
+      (r) => r.band !== "kids" && r.number >= 50,
+    )!;
+    expect(
+      channelIdentityOf(
+        channel(
+          { kind: "starter", recipeKey: adult.key } as LineupChannel["source"],
+          adult.number,
+        ),
+        StarterCatalog,
+      )?.kid,
+    ).toBe(false);
+  });
+
   it("gives a leftovers channel no personality and a custom one neither", () => {
     const left = StarterCatalog.leftovers[0];
     expect(

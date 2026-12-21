@@ -1,9 +1,5 @@
-import { channelNumber } from "@stationbreak/core";
-import type { LineupChannel } from "@stationbreak/core";
-import {
-  bandOf,
-  type StarterCatalogView,
-} from "@stationbreak/core";
+import { isKidChannel } from "@stationbreak/core";
+import type { LineupChannel, StarterCatalogView } from "@stationbreak/core";
 import {
   formatClock,
   GUIDE_PANEL_WORDING,
@@ -41,23 +37,27 @@ export function channelIdentityOf(
       const recipe = catalog.recipes.find((r) => r.key === source.recipeKey);
       return {
         kind: "starter",
-        kid: recipe?.band === "kids",
+        kid: isKidChannel(channel),
         ceiling: recipe?.maxRating ?? null,
         personality: recipe?.personality ?? null,
       };
     }
     case "leftovers": {
       const recipe = catalog.leftovers.find((r) => r.key === source.recipeKey);
-      const number = recipe?.number ?? channelNumber(channel);
       return {
         kind: "leftovers",
-        kid: number !== null && bandOf(number) === "kids",
+        kid: isKidChannel(channel),
         ceiling: recipe?.maxRating ?? source.maxRating,
         personality: null,
       };
     }
     case "custom":
-      return { kind: "custom", kid: false, ceiling: null, personality: null };
+      return {
+        kind: "custom",
+        kid: isKidChannel(channel),
+        ceiling: null,
+        personality: null,
+      };
     default:
       return null;
   }
