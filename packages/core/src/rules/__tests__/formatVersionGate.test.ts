@@ -198,7 +198,8 @@ describe("FormatVersionGate", () => {
     expect(writeVersion(rules)).toBe(6);
     expect(spreadsDayEnd(rules)).toBe(true);
     expect(matchesStudiosByFold2(rules)).toBe(true);
-    // New rules are still written at 5: this build reads 6 but does not yet write it.
-    expect(newRulesWriteVersion(rules, null)).toBe(5);
+    expect(newRulesWriteVersion(rules, null)).toBe(6);
+    // A 6 file is never lowered, whatever the writer gate says.
+    expect(newRulesWriteVersion(rules, 6, false, false)).toBe(6);
   });
 });

@@ -12,7 +12,7 @@ import type {
   LeftoverPolicy,
   SchedulerSettings,
 } from "../model/schedule";
-import { checkRuntimeFilter } from "../model/types";
+import { checkRuntimeFilter, ModelError } from "../model/types";
 import type { RuntimeFilter, ScheduleItem } from "../model/types";
 import {
   NO_EXTRAS,
@@ -33,7 +33,7 @@ import {
   spreadsDayEnd,
 } from "../rules/types";
 import type { ChannelRules, Filters, Ordering, Timing } from "../rules/types";
-import type { OrderingMode } from "../rules/vocabulary";
+import { RulesTypeError, type OrderingMode } from "../rules/vocabulary";
 import { CURATED_ACROSS_DAYS } from "../rules/curatedAcrossDays";
 
 const MS_PER_SECOND = 1_000n;
@@ -159,4 +159,13 @@ export function airableRuntimeMs(
     }
   }
   return total;
+}
+
+/** What the Kotlin `catch (_: IllegalArgumentException)` catches: a `require` of the model, the rules or the scheduler. */
+export function isSettingsRefusal(error: unknown): boolean {
+  return (
+    error instanceof ModelError ||
+    error instanceof RulesTypeError ||
+    error instanceof RangeError
+  );
 }

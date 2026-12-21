@@ -9,6 +9,7 @@ import {
   requireText,
   topLevel,
 } from "./vocabulary";
+import { CURATED_ACROSS_DAYS } from "./curatedAcrossDays";
 import { SPREAD_DAY_END } from "./spreadDayEnd";
 import { STUDIO_FOLD_2_GATE } from "./studioFold2Gate";
 
@@ -986,19 +987,23 @@ export function spreadsDayEnd(rules: ChannelRules): boolean {
 }
 
 /**
- * The version new rules are written at (ADR-0027, ADR-0022's addendum): a channel made in the app (from scratch or
- * copied from another channel's rules, said at `previousVersion`) and a resolved starter. It is `writeVersion` with one
- * floor, `SPREAD_DAY_END.FORMAT_VERSION`, so new rules are always written at 5 and spread the end of the day. This and
- * `writeVersion` are the one version policy: an edit of stored rules uses `writeVersion` alone. `gatePassed` (the
- * format 4 gate) is passed through but cannot change the result: everything the gate decides is below the floor.
+ * The version new rules are written at (ADR-0027, ADR-0022's addendum, ADR-0034): a channel made in the app (from
+ * scratch or copied from another channel's rules, said at `previousVersion`) and a resolved starter. It is
+ * `writeVersion` with one floor: 6 (curated passes) once the writer gate `format6Gate` has passed, else 5 (the spread
+ * day end). This and `writeVersion` are the one version policy: an edit of stored rules uses `writeVersion` alone.
+ * `gatePassed` (the format 4 gate) is passed through but cannot change the result: everything it decides is below the
+ * floor.
  */
 export function newRulesWriteVersion(
   rules: ChannelRules,
   previousVersion: number | null,
   gatePassed: boolean = STUDIO_FOLD_2_GATE.WRITES_FORMAT_4,
+  format6Gate: boolean = CURATED_ACROSS_DAYS.WRITES_FORMAT_6,
 ): number {
   return Math.max(
-    SPREAD_DAY_END.FORMAT_VERSION,
+    format6Gate
+      ? CURATED_ACROSS_DAYS.FORMAT_VERSION
+      : SPREAD_DAY_END.FORMAT_VERSION,
     writeVersion(rules, previousVersion, gatePassed),
   );
 }

@@ -9,4 +9,9 @@
 export const CURATED_ACROSS_DAYS = {
   /** The first format version that plays `curated` in passes. */
   FORMAT_VERSION: 6,
+  /**
+   * The writer gate (ADR-0034, Versioning): every new rules is written at `FORMAT_VERSION`, in every ordering mode, and
+   * a channel that passes the move test (`atFormat6`) is moved to it once.
+   */
+  WRITES_FORMAT_6: true,
 } as const;

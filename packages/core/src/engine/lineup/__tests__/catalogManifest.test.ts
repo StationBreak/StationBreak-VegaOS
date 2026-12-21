@@ -47,6 +47,7 @@ import { CATALOG_MANIFEST_V29 } from "../../../testing/catalogManifestV29";
 import { CATALOG_MANIFEST_V30 } from "../../../testing/catalogManifestV30";
 import { CATALOG_MANIFEST_V31 } from "../../../testing/catalogManifestV31";
 import { CATALOG_MANIFEST_V32 } from "../../../testing/catalogManifestV32";
+import { CATALOG_MANIFEST_V33 } from "../../../testing/catalogManifestV33";
 import {
   NUMBERS_WAIVED_AT_8,
   NUMBERS_WAIVED_AT_12,
@@ -177,6 +178,7 @@ describe("CatalogManifest", () => {
     expect(CATALOG_MANIFEST_V30.version).toBe(30);
     expect(CATALOG_MANIFEST_V31.version).toBe(31);
     expect(CATALOG_MANIFEST_V32.version).toBe(32);
+    expect(CATALOG_MANIFEST_V33.version).toBe(33);
   });
 
   // Catalog 4 (the spread day end) changed no recipe and no leftovers: the bump only moves starters to format 5.

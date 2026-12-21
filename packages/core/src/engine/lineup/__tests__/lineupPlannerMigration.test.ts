@@ -951,7 +951,7 @@ describe("LineupPlanner migration", () => {
     );
   });
 
-  it("anOnAirUneditedStarterIsAtItsOldVersionTodayAndV5Tomorrow", () => {
+  it("anOnAirUneditedStarterIsAtItsOldVersionTodayAndV6Tomorrow", () => {
     const lineup = underCatalog3();
 
     const next = swap(lineup, libraryOf(fills), spreadCatalog(4));
@@ -969,16 +969,16 @@ describe("LineupPlanner migration", () => {
         starterOf(channelOf(lineup, key)).rules,
       );
       expect(rulesFor(source, noon).formatVersion).toBe(old);
-      expect(rulesFor(source, boundary).formatVersion).toBe(5);
+      expect(rulesFor(source, boundary).formatVersion).toBe(6);
       expect(spreadsDayEnd(rulesFor(source, boundary))).toBe(true);
       expect(source.rulesFromMs).toBe(boundary);
       expect(
         starterOf(channelOf(rolled(next, boundary), key)).rules.formatVersion,
-      ).toBe(5);
+      ).toBe(6);
     }
   });
 
-  it("aShelvedUneditedStarterIsV5AtOnce", () => {
+  it("aShelvedUneditedStarterIsV6AtOnce", () => {
     const lineup = underCatalog3();
     expect(channelOf(lineup, "foxtrot").state).toBe("shelf");
     expect(starterOf(channelOf(lineup, "foxtrot")).rules.formatVersion).toBe(3);
@@ -988,9 +988,9 @@ describe("LineupPlanner migration", () => {
     const foxtrot = channelOf(next, "foxtrot");
     expect(foxtrot.state).toBe("shelf");
     const source = starterOf(foxtrot);
-    expect(source.rules.formatVersion).toBe(5);
+    expect(source.rules.formatVersion).toBe(6);
     // Nothing of it airs today: at once.
-    expect(rulesFor(source, noon).formatVersion).toBe(5);
+    expect(rulesFor(source, noon).formatVersion).toBe(6);
     expect(source.previousRules).toBeNull();
   });
 
@@ -1016,7 +1016,7 @@ describe("LineupPlanner migration", () => {
   // rules a keeper takes are always at 5, and the keeper path never pairs rules below 5 with previous rules at 5.
   it("aReResolvedStarterKeepsTheHigherOfStoredAndWritten", () => {
     const chosen = planOf(null, libraryOf(fills), spreadCatalog(4));
-    expect(starterOf(channelOf(chosen, "bravo")).rules.formatVersion).toBe(5);
+    expect(starterOf(channelOf(chosen, "bravo")).rules.formatVersion).toBe(6);
     const lineup = withStarterAt(
       withStarterAt(chosen, "alpha", 3),
       STUDIO_KEY,
@@ -1039,7 +1039,7 @@ describe("LineupPlanner migration", () => {
     ] as const) {
       const source = starterOf(channelOf(next, key));
       expect(rulesFor(source, noon).formatVersion).toBe(old);
-      expect(source.rules.formatVersion).toBe(5);
+      expect(source.rules.formatVersion).toBe(6);
       expect(source.rulesFromMs).toBe(boundary);
     }
     const pairs = next.channels.flatMap((c) =>

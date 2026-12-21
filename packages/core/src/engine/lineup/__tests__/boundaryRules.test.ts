@@ -540,7 +540,7 @@ describe("BoundaryRules", () => {
 
   // ADR-0026 and Task 6: a starter with a studio source, stored at 4 or at 3, is resolved again (a newer catalog)
   // at 5, as a new resolve writes it whatever the format 4 gate says: never lower than the 4 it said.
-  it("aReResolveWritesAStudioStarterThatSays4At5", () => {
+  it("aReResolveWritesAStudioStarterThatSays4At6", () => {
     const studios: ChannelRules["sources"] = [
       { kind: "genre", name: "other", extras: NO_EXTRAS },
       { kind: "studio", name: "Studio A", extras: NO_EXTRAS },
@@ -568,13 +568,13 @@ describe("BoundaryRules", () => {
         channelOf(replan(lineup, catalog), "alpha"),
       );
       expect(rulesFor(starter, boundary).sources).toEqual(studios);
-      expect(rulesFor(starter, boundary).formatVersion).toBe(5);
+      expect(rulesFor(starter, boundary).formatVersion).toBe(6);
     }
     const recipe = catalog.recipes[0] as Recipe;
     expect(
       RecipeResolver.resolve(recipe, SERVER, 0, NO_NAMES, NO_LIBRARY)
         .formatVersion,
-    ).toBe(5);
+    ).toBe(6);
     const beforeTheGate = RecipeResolver.resolve(
       recipe,
       SERVER,
@@ -583,7 +583,7 @@ describe("BoundaryRules", () => {
       NO_LIBRARY,
       false,
     );
-    expect(beforeTheGate.formatVersion).toBe(5);
+    expect(beforeTheGate.formatVersion).toBe(6);
   });
 
   it("aDayStartIsAWholeEpochFromTheBroadcastDayStart", () => {

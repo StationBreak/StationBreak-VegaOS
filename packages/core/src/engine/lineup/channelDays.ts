@@ -8,7 +8,6 @@ import type {
 import {
   CollectionNames,
   FilmCollections,
-  ModelError,
   scheduleItemGroupId,
 } from "../../model/types";
 import {
@@ -22,7 +21,6 @@ import {
   type TitleWeights,
 } from "../../model/schedule";
 import type { ChannelRules, Source } from "../../rules/types";
-import { RulesTypeError } from "../../rules/vocabulary";
 import { ratingRank } from "../../rules/rating";
 import { buildWindowedDay, type Day } from "../../scheduler/day";
 import {
@@ -35,7 +33,10 @@ import { groupCollectionsOf } from "../groupCollections";
 import type { Pool, PoolCounts } from "../pool";
 import { evaluatePoolSteps } from "../poolEvaluator";
 import type { PoolPolicy } from "../poolPolicy";
-import { schedulerSettingsFromRules } from "../schedulerSettingsFromRules";
+import {
+  isSettingsRefusal,
+  schedulerSettingsFromRules,
+} from "../schedulerSettingsFromRules";
 import {
   Curation,
   type CuratedPool,
@@ -50,6 +51,7 @@ import { LibraryNames } from "./libraryNames";
 import {
   channelNumber,
   LineupIds,
+  type ChannelSourceCustom,
   type ChannelSourceStarter,
   type Lineup,
   type LineupChannel,
@@ -62,7 +64,8 @@ import {
   startsAfter,
   type LineupDay,
 } from "./lineupDay";
-import { householdFor, rulesFor } from "./lineupRoll";
+import { householdFor, } from "./lineupRoll";
+import { rulesAt as dayRulesAt } from "./moveMarker";
 import {
   BAND_NUMBERS,
   withinLimit,
@@ -132,6 +135,11 @@ export interface ChannelDaysOptions {
    * from a snapshot without the extras. Null is never. A first lineup of an account filters from the start of time.
    */
   readonly extrasFromMs: bigint | null;
+  /**
+   * The device's move marker (`moveMarker.ts`): a custom channel or edited starter reads as format 6 for a day that
+   * starts after it. Absent or null moves nothing.
+   */
+  readonly moveMarkerMs?: bigint | null;
   /** The libraries the days read: a day whose every library source is outside them is `LibraryNotChosen`. */
   readonly libraries?: ReadonlySet<CanonicalId>;
 }
@@ -209,6 +217,7 @@ function prepare(
       lineup,
       readSnapshot,
       options.libraries ?? null,
+      options.moveMarkerMs ?? null,
     ),
     scheduled: scheduledAt(lineup, atMs, options),
   };
@@ -227,6 +236,7 @@ export function scheduledAt(
     lineup,
     atMs,
     options.extrasFromMs,
+    options.moveMarkerMs ?? null,
   );
 }
 
@@ -357,8 +367,9 @@ class LineupDays {
     lineup: Lineup,
     atMs: bigint,
     extrasFromMs: bigint | null,
+    moveMarkerMs: bigint | null,
   ): readonly Scheduled[] {
-    const ruled = this.ruledAt(lineup, atMs);
+    const ruled = this.ruledAt(lineup, atMs, moveMarkerMs);
     // The curated starters on the air on each day start: the on-set of that day, unless the basis holds it.
     const curatedOnByStart = new Map<bigint, ChannelId[]>();
     for (const [channel, settings] of ruled) {
@@ -408,13 +419,14 @@ class LineupDays {
   private ruledAt(
     lineup: Lineup,
     atMs: bigint,
+    moveMarkerMs: bigint | null,
   ): [LineupChannel, SchedulerSettings][] {
     const ruled: [LineupChannel, SchedulerSettings][] = [];
     for (const channel of [...lineup.channels].sort(lineupChannelOrder)) {
       const numberedOn =
         channel.state === "on" && channelNumber(channel) !== null;
       const settings = numberedOn
-        ? this.settingsOf(channel, lineup, atMs)
+        ? this.settingsOf(channel, lineup, atMs, moveMarkerMs)
         : null;
       if (
         settings !== null &&
@@ -449,14 +461,14 @@ class LineupDays {
     channel: LineupChannel,
     lineup: Lineup,
     atMs: bigint,
+    moveMarkerMs: bigint | null,
   ): SchedulerSettings | null {
     try {
       const source = channel.source;
       switch (source.kind) {
         case "starter":
-          return starterSettings(source, atMs);
         case "custom":
-          return schedulerSettingsFromRules(source.rules);
+          return ruledSettings(source, atMs, moveMarkerMs);
         case "leftovers":
           return this.leftoversSettings(source.recipeKey, lineup);
         case "unusable":
@@ -491,22 +503,18 @@ class LineupDays {
   }
 }
 
-// What the Kotlin `catch (_: IllegalArgumentException)` catches: a `require` of the model, the rules or the scheduler.
-function isSettingsRefusal(error: unknown): boolean {
-  return (
-    error instanceof ModelError ||
-    error instanceof RulesTypeError ||
-    error instanceof RangeError
-  );
-}
-
-function starterSettings(
-  source: ChannelSourceStarter,
+// The settings of the rules for the day of `source`'s own timing that holds `atMs`. The move to format 6 changes no
+// timing, so the day is that of the stored rules.
+function ruledSettings(
+  source: ChannelSourceStarter | ChannelSourceCustom,
   atMs: bigint,
+  moveMarkerMs: bigint | null,
 ): SchedulerSettings {
   const current = schedulerSettingsFromRules(source.rules);
   const start = epochStart(current, epochNumber(current, atMs));
-  return schedulerSettingsFromRules(rulesFor(source, start));
+  return schedulerSettingsFromRules(
+    dayRulesAt(moveMarkerMs, source, start) as ChannelRules,
+  );
 }
 
 // The broadcast day of `settings` that holds `atMs`, for the engine's shared day predicates.
@@ -755,6 +763,8 @@ class Build {
 
   private readonly chosen: ReadonlySet<CanonicalId> | null;
 
+  private readonly moveMarkerMs: bigint | null;
+
   private readonly ceilings: Ceilings;
 
   private readonly recipes: ReadonlyMap<string, Recipe>;
@@ -781,7 +791,9 @@ class Build {
     lineup: Lineup,
     readSnapshot: (cutoffMs: bigint) => RuleSnapshot,
     chosen: ReadonlySet<CanonicalId> | null,
+    moveMarkerMs: bigint | null,
   ) {
+    this.moveMarkerMs = moveMarkerMs;
     this.catalog = catalog;
     this.lineup = lineup;
     this.readSnapshot = readSnapshot;
@@ -987,19 +999,11 @@ class Build {
     snapshot: RuleSnapshot,
   ): ChannelRules | null {
     const source = channel.source;
-    switch (source.kind) {
-      case "starter": {
-        const rules = rulesFor(source, dayStartMs);
-        return source.edited || householdFor(this.lineup, dayStartMs)
-          ? rules
-          : withoutHouseholdCollections(rules, snapshot);
-      }
-      case "custom":
-        return source.rules;
-      case "leftovers":
-      case "unusable":
-        return null;
-    }
+    const rules = dayRulesAt(this.moveMarkerMs, source, dayStartMs);
+    if (rules === null || source.kind !== "starter") return rules;
+    return source.edited || householdFor(this.lineup, dayStartMs)
+      ? rules
+      : withoutHouseholdCollections(rules, snapshot);
   }
 
   private ruledDay(s: Scheduled): ChannelDay {
