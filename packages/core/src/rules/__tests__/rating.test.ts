@@ -2,6 +2,7 @@ import { loadVectorFile } from "../../testing/vectors";
 import {
   normaliseRating,
   ratingRank,
+  withinLimit,
   isMovieEligible,
   isEpisodeEligible,
   type SeriesState,
@@ -98,5 +99,18 @@ describe("rating ladder", () => {
   test("no ceiling admits everything, even an unknown series", () => {
     expect(isMovieEligible(null, null)).toBe(true);
     expect(isEpisodeEligible(null, { state: "unknown" }, null)).toBe(true);
+  });
+});
+
+describe("withinLimit", () => {
+  it("is true at or below the limit, false above, unrated or unknown", () => {
+    expect(withinLimit("G", "PG")).toBe(true);
+    expect(withinLimit("PG", "PG")).toBe(true);
+    expect(withinLimit("PG-13", "PG")).toBe(false);
+    expect(withinLimit(null, "PG")).toBe(false);
+    expect(withinLimit("nonsense", "PG")).toBe(false);
+  });
+  it("throws when the limit is not on the ladder", () => {
+    expect(() => withinLimit("PG", "nonsense")).toThrow();
   });
 });

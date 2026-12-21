@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { isValidRecipeKey } from "../../primitives/seeds";
-import { ratingRank } from "../../rules/rating";
+import { withinLimit } from "../../rules/rating";
 import type { Filters, Source } from "../../rules/types";
 import { RATINGS, type OrderingMode } from "../../rules/vocabulary";
 import { CurationDefaults } from "./curation/curationDefaults";
@@ -62,18 +62,6 @@ export function ceilingLimitOf(band: Band): string | null {
     default:
       return null;
   }
-}
-
-/**
- * True when `rating` is on the ladder at or below `limit` (which must be on it); null (no rating) and unknown names are not.
- * The one "at most this rating" test: the recipe checks (`createRecipe`, `createLeftoversRecipe`) and the PG cap of
- * `channelDays.ts` both use it.
- */
-export function withinLimit(rating: string | null, limit: string): boolean {
-  const rank = ratingRank(rating);
-  const top = ratingRank(limit);
-  if (top === null) throw new Error("Required value was null.");
-  return rank !== null && rank <= top;
 }
 
 /**
