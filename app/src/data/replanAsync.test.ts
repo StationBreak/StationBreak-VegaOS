@@ -40,7 +40,11 @@ describe("replanAsync on a big synthetic lineup", () => {
   ];
 
   it("yields between steps (a pause for every channel's day) and equals the sync replan", async () => {
-    const sync = loaded.replan(choices, LATER);
+    const sync = planAndBuild(snapshot, names, {
+      ...ARGS,
+      choices,
+      nowMs: LATER,
+    });
     let pauses = 0;
     const paced = await loaded.replanAsync(
       choices,

@@ -55,13 +55,13 @@ describe("replan", () => {
     expect(run.boundaryMs).toBeGreaterThan(NOW_MS);
   });
 
-  it("plans the same lineup again when the viewer changes nothing", () => {
+  it("plans the same lineup again when the viewer changes nothing", async () => {
     const run = setup();
-    const again = run.replan([], NOW_MS);
+    const again = await run.replanAsync([], NOW_MS);
     expect(channelIds(again.lineup)).toEqual(channelIds(run.lineup));
   });
 
-  it("hides a channel the viewer switches off, leaving the first run alone", () => {
+  it("hides a channel the viewer switches off, leaving the first run alone", async () => {
     const run = setup();
     const first = firstOn(run.lineup);
     const choices: ViewerChoices = [
@@ -72,13 +72,13 @@ describe("replan", () => {
         optInConfirmed: false,
       },
     ];
-    const again = run.replan(choices, NOW_MS);
+    const again = await run.replanAsync(choices, NOW_MS);
     expect(channelWith(again.lineup, first.id.value).state).not.toBe("on");
     // The lineup the screen already holds is not touched by a replan.
     expect(channelWith(run.lineup, first.id.value).state).toBe("on");
   });
 
-  it("gives a channel the number the viewer chose", () => {
+  it("gives a channel the number the viewer chose", async () => {
     const run = setup();
     const first = firstOn(run.lineup);
     const choices: ViewerChoices = [
@@ -89,7 +89,7 @@ describe("replan", () => {
         optInConfirmed: false,
       },
     ];
-    const again = run.replan(choices, NOW_MS);
+    const again = await run.replanAsync(choices, NOW_MS);
     expect(channelNumber(channelWith(again.lineup, first.id.value))).toBe(777);
   });
 

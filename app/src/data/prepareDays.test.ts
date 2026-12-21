@@ -229,7 +229,7 @@ describe("prepareDays", () => {
     expect(readsSince(before)).toBeGreaterThan(0);
   });
 
-  it("every way of getting a result can build ahead (runEngine, a replan, and the rest)", () => {
+  it("every way of getting a result can build ahead (runEngine, a replan, and the rest)", async () => {
     const run = runEngine({
       librarySize: 400,
       nowMs: 1_794_427_200_000n,
@@ -237,9 +237,9 @@ describe("prepareDays", () => {
       clock: () => 0,
     });
     expect(typeof run.prepareDays).toBe("function");
-    expect(typeof run.replan([], 1_794_427_200_000n).prepareDays).toBe(
-      "function",
-    );
+    expect(
+      typeof (await run.replanAsync([], 1_794_427_200_000n)).prepareDays,
+    ).toBe("function");
   });
 
   describe("a run that is given up", () => {

@@ -249,7 +249,7 @@ describe("ServerLineupSource with a stored lineup", () => {
     const { files, keeper } = world();
     const run = await load(keeper);
     const target = firstOn(run).id.value;
-    run.replan(
+    await run.replanAsync(
       [
         {
           id: target,

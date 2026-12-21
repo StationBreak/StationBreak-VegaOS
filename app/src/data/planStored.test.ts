@@ -133,7 +133,7 @@ describe("planning from the stored lineup", () => {
   });
 
   describe("replan", () => {
-    it("with the viewer's choices plans from the stored lineup again and tells the saver", () => {
+    it("with the viewer's choices plans from the stored lineup again and tells the saver", async () => {
       const first = planAndBuild(snapshot, names, ARGS);
       const told: string[] = [];
       const loaded = planAndBuild(snapshot, names, {
@@ -142,7 +142,7 @@ describe("planning from the stored lineup", () => {
         onReplanned: (lineup) => told.push(`${lineup.channels.length}`),
       });
       const on = loaded.lineup.channels.find((c) => c.state === "on")!;
-      const hidden = loaded.replan(
+      const hidden = await loaded.replanAsync(
         [
           {
             id: on.id.value,
@@ -158,11 +158,11 @@ describe("planning from the stored lineup", () => {
       ).toBe("userHidden");
       expect(told).toHaveLength(1);
       // Told once more for each further replan, from the same stored base.
-      hidden.replan([], NOW);
+      await hidden.replanAsync([], NOW);
       expect(told).toHaveLength(2);
     });
 
-    it("with no choices (Reset channels) plans from nothing: the stored marks do not come back", () => {
+    it("with no choices (Reset channels) plans from nothing: the stored marks do not come back", async () => {
       const first = planAndBuild(snapshot, names, ARGS);
       const on = first.lineup.channels.find((c) => c.state === "on")!;
       const edited = planAndBuild(snapshot, names, {
@@ -180,7 +180,7 @@ describe("planning from the stored lineup", () => {
         ...ARGS,
         stored: stored(edited),
       });
-      const reset = loaded.replan([], NOW);
+      const reset = await loaded.replanAsync([], NOW);
       expect(bytes(reset)).toBe(bytes(first));
     });
   });
