@@ -9,7 +9,7 @@ import {
   sourceSeries,
   sourceYearRange,
 } from "../../../../testing/curationFixtures";
-import { KotlinRandom, shuffled } from "../../../../testing/kotlinRandom";
+import { KotlinRandom, shuffled } from "../../../../synthetic/kotlinRandom";
 import {
   CHANNEL_ORDER,
   Curation,

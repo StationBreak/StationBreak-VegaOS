@@ -16,7 +16,7 @@ import {
   noWeights,
   testSettings,
 } from "../../testing/schedulerSupport";
-import { KotlinRandom } from "../../testing/kotlinRandom";
+import { KotlinRandom } from "../../synthetic/kotlinRandom";
 import { buildDay } from "../day";
 import { composedDay, layoutTail } from "../dayTail";
 import { epochStart } from "../epochs";

@@ -11,7 +11,7 @@ import { nextDayStart } from "../../../testing/plannerFixtures";
 import {
   SyntheticLibrary,
   type SyntheticItem,
-} from "../../../testing/syntheticLibrary";
+} from "../../../synthetic/syntheticLibrary";
 import { LineupPlanner } from "../lineupPlanner";
 import { StarterCatalog } from "../starterCatalog";
 

@@ -16,10 +16,10 @@ import {
   userId,
   type MediaSource,
   type Session,
-  InMemoryTrackChoiceStore,
   type TrackChoiceStore,
   type TrackPickerChoice,
 } from "@stationbreak/core";
+import { InMemoryTrackChoiceStore } from "@stationbreak/core/src/testing/inMemoryTrackChoiceStore";
 import { HlsUrls } from "@stationbreak/jellyfin";
 import {
   CHOICE_SAVE_LIMIT_MS,

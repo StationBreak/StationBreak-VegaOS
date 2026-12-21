@@ -15,7 +15,7 @@ import {
   UTF8_STEP_BYTES,
 } from "@stationbreak/core/src/primitives/utf8";
 import { CollectionNames } from "@stationbreak/core/src/model/types";
-import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
+import { SyntheticLibrary } from "@stationbreak/core/src/synthetic/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
 import { planAndBuild } from "../data/plan";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";

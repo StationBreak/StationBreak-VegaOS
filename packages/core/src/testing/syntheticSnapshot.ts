@@ -5,7 +5,7 @@ import {
   type RuleSeries,
   type RuleSnapshot,
 } from "../model/types";
-import { SyntheticLibrary, type SyntheticItem } from "./syntheticLibrary";
+import { SyntheticLibrary, type SyntheticItem } from "../synthetic/syntheticLibrary";
 
 // A rule snapshot of a synthetic library (movies and episodes only; a series takes its genres and rating from its first
 // episode), the same conversion the planner's size test makes. Synthetic data only.

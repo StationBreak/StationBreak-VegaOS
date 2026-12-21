@@ -5,7 +5,7 @@ import {
   type RuleSnapshot,
 } from "@stationbreak/core/src/model/types";
 import { snapshotOf } from "../runEngine";
-import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
+import { SyntheticLibrary } from "@stationbreak/core/src/synthetic/syntheticLibrary";
 import { evaluatePool } from "@stationbreak/core/src/engine/poolEvaluator";
 import { POOL_KIDS_ONLY } from "@stationbreak/core/src/engine/poolPolicy";
 import {

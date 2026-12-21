@@ -19,7 +19,7 @@ import type { Day } from "../scheduler/day";
 import { groupRulesOf, type GroupRules } from "../scheduler/groupRules";
 import { rotationTurns, shuffleKey } from "../scheduler/orderings";
 import type { Run } from "../scheduler/runs";
-import type { SyntheticItem, SyntheticLibrary } from "./syntheticLibrary";
+import type { SyntheticItem, SyntheticLibrary } from "../synthetic/syntheticLibrary";
 
 // The Kotlin scheduler tests' support files (TestItems.kt, TestSettings.kt, DayTestSupport.kt, CuratedTestSupport.kt),
 // in one module. A Kotlin `Long` is a bigint and a `Seed` is a bigint.

@@ -4,7 +4,7 @@ import {
   type RuleSnapshot,
 } from "@stationbreak/core/src/model/types";
 import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
-import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
+import { SyntheticLibrary } from "@stationbreak/core/src/synthetic/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
 import { planAndBuild } from "./plan";
 import { runEngine } from "../runEngine";

@@ -23,7 +23,7 @@ import {
   canonicalId,
   CollectionNames,
 } from "@stationbreak/core/src/model/types";
-import { SyntheticLibrary } from "@stationbreak/core/src/testing/syntheticLibrary";
+import { SyntheticLibrary } from "@stationbreak/core/src/synthetic/syntheticLibrary";
 import { snapshotOf } from "../runEngine";
 import * as plan from "./plan";
 import { ServerLineupSource } from "./serverSource";

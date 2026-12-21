@@ -10,7 +10,7 @@ import {
   syntheticScheduleItems,
   testSettings,
 } from "../../testing/schedulerSupport";
-import { SyntheticLibrary } from "../../testing/syntheticLibrary";
+import { SyntheticLibrary } from "../../synthetic/syntheticLibrary";
 import { buildDayCounting } from "../day";
 
 // Ported from WhatsOnStepsTest.kt. `Day.whatsOn` answers from a built day by binary search: at most

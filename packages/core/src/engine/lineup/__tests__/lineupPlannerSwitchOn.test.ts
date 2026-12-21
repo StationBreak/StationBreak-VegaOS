@@ -10,7 +10,7 @@ import {
   testCatalog,
 } from "../../../testing/catalogFixtures";
 import { rules } from "../../../testing/curationFixtures";
-import { KotlinRandom } from "../../../testing/kotlinRandom";
+import { KotlinRandom } from "../../../synthetic/kotlinRandom";
 import {
   DAY_MS,
   DAY_START_MS,
