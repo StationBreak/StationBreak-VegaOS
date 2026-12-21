@@ -39,6 +39,12 @@ jest.mock("../layout/guideTheme", () => {
     ),
     nowRailAlpha: 0.5,
     markTint: tint,
+    band: {
+      tots: `#${prefix}00001`,
+      kids: `#${prefix}00002`,
+      teens: `#${prefix}00003`,
+      adults: `#${prefix}00004`,
+    },
   });
   return {
     ...actual,
@@ -97,6 +103,7 @@ describe("the guide takes each colour from its role in the palette", () => {
       const allowed = new Set<string>([
         ...(Object.values(c).filter((v) => v !== null) as string[]),
         ...(Object.values(paletteFor(c)) as string[]),
+        ...Object.values(c.band),
         "transparent",
       ]);
       const drawn = [

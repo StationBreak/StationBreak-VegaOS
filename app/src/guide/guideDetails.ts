@@ -257,7 +257,7 @@ export function detailsOf(
   wording: PanelWording = GUIDE_PANEL_WORDING,
   item: ItemDetails | null = null,
 ): CellDetails {
-  const channel = `${row.channelNumber}  ${row.channelName}${playing ? ` · ${PLAYING_WORD}` : ""}`;
+  const channel = `${row.channelNumber} · ${row.channelName}${playing ? ` · ${PLAYING_WORD}` : ""}`;
   const time = wording.slotLikeFire
     ? slotOf(cell.startMs, cell.endMs, nowMs)
     : formatRange(cell.startMs, cell.endMs);
