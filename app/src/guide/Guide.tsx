@@ -67,7 +67,9 @@ import { useLogo } from "./useLogo";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
 import {
   buildGuideModel,
+  DEFAULT_HOURS,
   floorToSlot,
+  HOUR_MS,
   SLOT_MS,
   STATION_BREAK,
   type GuideCell,
@@ -150,9 +152,9 @@ export interface GuideProps {
    * key press, which dismisses it and then does its job. Read when the guide opens; `LiveScreen` sets it for the one guide it opens by itself.
    */
   readonly firstVisitNote?: boolean;
-  /** Where today's broadcast day ends (ms). With `onNeedNextDay`: asked once when the viewport reaches past it. */
+  /** Where today's broadcast day ends (ms). With `onNeedNextDay`: asked once when the guide's 6 h window reaches it. */
   readonly dayEndMs?: number;
-  /** The viewport reaches past the end of today's day: the next day is wanted (it is slow to build, so only now). */
+  /** The guide's window reaches the end of today's day: the next day is wanted (it is slow to build, so only now). */
   readonly onNeedNextDay?: () => void;
   /** Asks the server for a programme's overview, genres and runtime once the focus rests on it (Fire's details panel); absent, the panel shows what the lineup holds. */
   readonly loadDetails?: LoadDetails;
@@ -508,17 +510,20 @@ export function Guide(props: GuideProps) {
     [onTune, onClose, onMenu, lockedMenu],
   );
 
-  // The next day is wanted once the viewport reaches past the end of today's day, and asked for once.
+  // The next day is wanted once the guide's window (Fire's 6 h, from now or the viewport start, whichever is later) reaches
+  // today's day end, whatever the focus or keys, and asked for once (#292).
   const askedNextDay = useRef(false);
   const viewportStartMs = current.state.viewportStartMs;
   const { dayEndMs, onNeedNextDay } = props;
+  const windowMs =
+    Math.max(props.hours ?? DEFAULT_HOURS, DEFAULT_HOURS) * HOUR_MS;
   useEffect(() => {
     if (askedNextDay.current || dayEndMs === undefined) return;
-    if (viewportStartMs + spanMs > dayEndMs) {
+    if (Math.max(nowMs, viewportStartMs) + windowMs >= dayEndMs) {
       askedNextDay.current = true;
       onNeedNextDay?.();
     }
-  }, [viewportStartMs, spanMs, dayEndMs, onNeedNextDay]);
+  }, [viewportStartMs, nowMs, windowMs, dayEndMs, onNeedNextDay]);
 
   // Debug builds only: the guide mounted, and its root was laid out (drawn) once: a stick run can then tell a guide that
   // was asked for but never drawn from one that was drawn and not captured.
