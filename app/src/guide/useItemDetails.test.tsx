@@ -20,6 +20,7 @@ const detail = (n: string): ItemDetails => ({
   criticRating: null,
   communityRating: null,
   media: null,
+  logo: null,
 });
 
 let seen: ItemDetails | null = null;

@@ -2,8 +2,11 @@
 
 import {
   failure,
+  itemId as makeItemId,
   ok,
   type ItemDetails,
+  type ItemId,
+  type ItemLogo,
   type MediaSummary,
   type ServerResult,
 } from "@stationbreak/core";
@@ -24,7 +27,10 @@ const INT32_MAX = 2 ** 31 - 1;
  * numbers) are read as they come and made sense of here, as the Fire's `ItemDetailsMapper` does: one odd value drops that detail and never
  * the whole answer.
  */
-export function decodeItemDetails(text: string): ServerResult<ItemDetails> {
+export function decodeItemDetails(
+  text: string,
+  item: ItemId,
+): ServerResult<ItemDetails> {
   let root: unknown;
   try {
     root = JSON.parse(text) as unknown;
@@ -89,6 +95,7 @@ export function decodeItemDetails(text: string): ServerResult<ItemDetails> {
     criticRating: criticOf(fields["CriticRating"]),
     communityRating: score(fields["CommunityRating"], COMMUNITY_MAX),
     media: mediaOf(fields["MediaSources"]),
+    logo: logoOf(fields, item),
   });
 }
 
@@ -149,4 +156,33 @@ function mediaOf(sources: unknown): MediaSummary | null {
     audioChannels: whole(chosen?.["Channels"]),
     hasSubtitles: streams.some((s) => isKind(s, "Subtitle")),
   };
+}
+
+const TAG = /^[A-Za-z0-9_-]{1,64}$/;
+
+// The item's own logo, else the nearest parent's (an episode has its series'). A blank or unsafe id or tag is no logo.
+function logoOf(
+  fields: Record<string, unknown>,
+  item: ItemId,
+): ItemLogo | null {
+  const tags = fields["ImageTags"];
+  const own =
+    tags !== null && typeof tags === "object" && !Array.isArray(tags)
+      ? (tags as Record<string, unknown>)["Logo"]
+      : undefined;
+  const parent = fields["ParentLogoItemId"];
+  const parentTag = fields["ParentLogoImageTag"];
+  try {
+    if (typeof own === "string") return safe(item, own);
+    if (typeof parent === "string" && typeof parentTag === "string") {
+      return safe(makeItemId(parent), parentTag);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function safe(owner: ItemId, tag: string): ItemLogo | null {
+  return TAG.test(tag) ? { owner, tag } : null;
 }

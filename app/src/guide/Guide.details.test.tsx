@@ -101,6 +101,7 @@ const DETAILS = {
     audioChannels: 2,
     hasSubtitles: true,
   },
+  logo: null,
 };
 
 describe("the details panel's server details", () => {

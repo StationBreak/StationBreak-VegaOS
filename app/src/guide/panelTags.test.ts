@@ -19,6 +19,7 @@ const item = (over: Partial<ItemDetails> = {}): ItemDetails => ({
   criticRating: null,
   communityRating: null,
   media: null,
+  logo: null,
   ...over,
 });
 const media = (

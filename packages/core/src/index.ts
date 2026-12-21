@@ -33,6 +33,7 @@ export {
   CleartextNotConfirmed as CleartextGateError,
 } from "./model/cleartextGate";
 export * from "./model/certificates";
+export { imageMimeOf } from "./model/imageKind";
 export * from "./ports/mediaServer";
 export * from "./ports/mediaServerError";
 export * from "./ports/serverResult";

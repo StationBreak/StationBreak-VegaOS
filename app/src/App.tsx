@@ -29,6 +29,7 @@ import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
 import { loadDetailsFor } from "./guide/loadDetails";
 import type { LoadDetails } from "./guide/useItemDetails";
+import { createGuideLogos, type GuideLogos } from "./guide/guideLogos";
 import {
   recoverPin as startPinRecovery,
   type PinRecovery,
@@ -256,6 +257,8 @@ const LiveRoute = (props: {
   familyMode: FamilyMode;
   /** The guide's details panel asks the server about the programme the focus rests on; absent for the demo data. */
   loadDetails?: LoadDetails;
+  /** The logos the details panel draws as the programme's title; absent for the demo data. */
+  logos?: GuideLogos;
 }) => {
   const { run, media, holder, onSessionExpired } = props;
   const playback = useMemo(
@@ -296,6 +299,7 @@ const LiveRoute = (props: {
         onFamily={props.familyMode.onFamily}
         pinPad={props.familyMode.pinPad}
         loadDetails={props.loadDetails}
+        logos={props.logos}
         playback={playback}
         reporter={reporter}
         testStream={run.source === "synthetic" && DEBUG_BUILD}
@@ -464,6 +468,7 @@ const AppScreens = ({
     () => loadDetailsFor(media, holder),
     [media, holder],
   );
+  const logos = useMemo(() => createGuideLogos(media, holder), [media, holder]);
   const pad = useScreenPadding();
   const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
@@ -1516,6 +1521,7 @@ const AppScreens = ({
           kidsLock={kidsLockState}
           familyMode={familyMode}
           loadDetails={run.source === "server" ? loadDetails : undefined}
+          logos={run.source === "server" ? logos : undefined}
           onDebugResults={
             DEBUG_BUILD
               ? () => setScreen({ kind: "channels", run, view: "results" })

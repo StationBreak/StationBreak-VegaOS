@@ -20,6 +20,7 @@ const DETAILS = {
   criticRating: null,
   communityRating: null,
   media: null,
+  logo: null,
 };
 
 describe("loadDetailsFor", () => {
