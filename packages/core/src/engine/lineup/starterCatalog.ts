@@ -182,7 +182,9 @@ import {
 // Version 4 (the spread day end, ADR-0027): the recipes are unchanged. Catalog 4 means starters at rules format 5: the
 // bump makes the planner resolve every unedited starter again, now at 5, through its usual path (a keeper switches at the
 // next boundary, any other at once). Edited starters keep their version.
-const VERSION = 32;
+// Version 33 (rules format 6, ADR-0034): the recipes are unchanged, and the bump does the same for format 6. Edited
+// starters and custom channels keep their file and move at the move marker (`moveMarker.ts`).
+const VERSION = 33;
 
 /** The catalog that moved the young bands: a lineup from before it has its numbers moved (`catalogRenumbering.ts`). */
 const YOUNG_BANDS_VERSION = 8;

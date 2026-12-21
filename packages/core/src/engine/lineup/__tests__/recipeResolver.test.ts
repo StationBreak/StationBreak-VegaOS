@@ -93,9 +93,9 @@ function badItemsMatching(kid: Recipe): RuleItem[] {
 }
 
 describe("RecipeResolver", () => {
-  it("everyCatalogTwoStarterResolvesAgainstAnEmptyLibraryAtFormat5", () => {
+  it("everyCatalogTwoStarterResolvesAgainstAnEmptyLibraryAtFormat6", () => {
     // Catalog 2's recipes, which lineups from before the swap hold, are plain (they need only 1), and are written
-    // at 5 all the same: a resolved starter has the floor of a new channel (the spread day end).
+    // at 6 all the same: a resolved starter has the floor of a new channel (curated passes, ADR-0034).
     for (const r of CATALOG_V2_RECIPES) {
       const rules = RecipeResolver.resolve(
         r,
@@ -108,7 +108,7 @@ describe("RecipeResolver", () => {
         key: r.key,
         required: requiredVersion(rules),
         version: rules.formatVersion,
-      }).toEqual({ key: r.key, required: 1, version: 5 });
+      }).toEqual({ key: r.key, required: 1, version: 6 });
       expect({ key: r.key, sources: rules.sources }).toEqual({
         key: r.key,
         sources: r.sources,
@@ -116,7 +116,7 @@ describe("RecipeResolver", () => {
     }
   });
 
-  it("everyCatalogStarterResolvesAgainstAnEmptyLibraryAtFormat5", () => {
+  it("everyCatalogStarterResolvesAgainstAnEmptyLibraryAtFormat6", () => {
     // With no names in the library no anchor or theme studio adds a source.
     for (const r of StarterCatalog.recipes) {
       const rules = RecipeResolver.resolve(
@@ -133,7 +133,7 @@ describe("RecipeResolver", () => {
         sources: rules.sources,
       }).toEqual({
         key: r.key,
-        version: 5,
+        version: 6,
         mode: "curated",
         sources: r.sources,
       });
@@ -265,7 +265,7 @@ describe("RecipeResolver", () => {
         NO_LIBRARY,
       ),
     );
-    // Held once recipes resolve at 5 too (the spread day end): a leftovers channel always gathers.
+    // Held once recipes resolve at 6 too: a leftovers channel always gathers.
     const expected = { ...resolved, leftover: "Gather" as const };
     expect(RecipeResolver.leftoversSettings(left, server, 345)).toEqual(
       expected,
@@ -280,9 +280,9 @@ describe("RecipeResolver", () => {
     }
   });
 
-  // Task 6 (the spread day end): every starter is written at 5, a floor over ADR-0026's write version, so a studio
-  // starter is at 5 (and matched under studio fold 2) whatever the format 4 gate says.
-  it("everyStarterResolvesAtVersion5", () => {
+  // ADR-0034: every starter is written at 6, a floor over ADR-0026's write version, so a studio
+  // starter is at 6 (and matched under studio fold 2) whatever the format 4 gate says.
+  it("everyStarterResolvesAtVersion6", () => {
     const plain = RecipeResolver.resolve(
       recipe(),
       server,
@@ -290,7 +290,7 @@ describe("RecipeResolver", () => {
       noCollections,
       NO_LIBRARY,
     );
-    expect(plain.formatVersion).toBe(5);
+    expect(plain.formatVersion).toBe(6);
     expect(spreadsDayEnd(plain)).toBe(true);
     const studio: Source = {
       kind: "studio",
@@ -309,7 +309,7 @@ describe("RecipeResolver", () => {
       );
       expect({ gate, version: rules.formatVersion }).toEqual({
         gate,
-        version: 5,
+        version: 6,
       });
       expect({ gate, fold2: matchesStudiosByFold2(rules) }).toEqual({
         gate,
@@ -329,7 +329,7 @@ describe("RecipeResolver", () => {
         key: r.key,
         version: rules.formatVersion,
         spread: spreadsDayEnd(rules),
-      }).toEqual({ key: r.key, version: 5, spread: true });
+      }).toEqual({ key: r.key, version: 6, spread: true });
       if (usesStudios(rules)) studios++;
     }
     // "a catalog starter with a studio feature"

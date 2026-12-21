@@ -17,7 +17,7 @@ import type { StarterCatalogView } from "./recipe";
 //   ceiling it is scheduled under (`Ceilings.of`) and its pool policy (`policyOfChannel`, across days), where a number counts
 //   (the Kids band holds a channel to PG and to made-for-kids content), when it leaves and since when it is on;
 // - the order the leftovers channels claim in (`claimOrderOf`), the one other place numbers count;
-// - when the extras filter starts to apply, the "Use my collections" flag, the curation basis, the catalog's version and the
+// - the move marker, when the extras filter starts to apply, the "Use my collections" flag, the curation basis, the catalog's version and the
 //   curation's (`CurationTables.VERSION_NAME`).
 // Not `viewerChoice`, `shelfReason` or `viewerChoicesKnown`: no day depends on them.
 
@@ -71,11 +71,12 @@ function channelInputs(
   ];
 }
 
-/** The day inputs of `lineup` as text (a bigint as `<n>n`), for `extrasFromMs` as `channelDays` is given it. */
+/** The day inputs of `lineup` as text (a bigint as `<n>n`), for `extrasFromMs` as `channelDays` is given it and the move marker. */
 export function lineupDayInputs(
   lineup: Lineup,
   extrasFromMs: bigint | null,
   catalog: StarterCatalogView = StarterCatalog,
+  moveMarkerMs: bigint | null = null,
 ): string {
   const ceilings = new Ceilings(catalog, lineup.catalogVersion);
   const basis = lineup.curationBasis;
@@ -98,6 +99,8 @@ export function lineupDayInputs(
           ],
       catalog.version,
       CurationTables.VERSION_NAME,
+      // Custom channels and edited starters read as format 6 for the days after it (`moveMarker.ts`).
+      moveMarkerMs,
     ],
     (_key, value: unknown) => (typeof value === "bigint" ? `${value}n` : value),
   );

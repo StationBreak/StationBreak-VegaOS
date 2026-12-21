@@ -105,7 +105,7 @@ describe("StudioFold2Format", () => {
 
   // ADR-0027: new rules (a new channel, a copy, a resolved starter) are written at writeVersion with a floor of 5,
   // whatever they need, whatever the format 4 gate says and whatever the rules they were copied from said.
-  it("newRulesAreWrittenAt5", () => {
+  it("newRulesAreWrittenAt6", () => {
     const plain = readOk(textOf(at(1)));
     const tags = readOk(
       textOf(
@@ -128,15 +128,19 @@ describe("StudioFold2Format", () => {
             requiredVersion(rules),
             previous,
             gate,
-            5,
+            6,
           ]);
           expect(written).toBe(
+            Math.max(6, writeVersion(rules, previous, gate)),
+          );
+          // While the format 6 gate is shut the floor is 5.
+          expect(newRulesWriteVersion(rules, previous, gate, false)).toBe(
             Math.max(5, writeVersion(rules, previous, gate)),
           );
         }
       }
     }
-    expect(newRulesWriteVersion(plain, null)).toBe(5);
+    expect(newRulesWriteVersion(plain, null)).toBe(6);
     // An edit keeps the lowest version.
     expect(writeVersion(plain, null)).toBe(1);
   });

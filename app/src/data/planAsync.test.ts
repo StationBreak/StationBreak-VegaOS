@@ -27,6 +27,10 @@ const ARGS = {
 };
 const LATER = ARGS.nowMs + 24n * 3_600_000n;
 
+// Rules format 6 and catalog 33 (Fire 0d003c5d, #398): all four digests moved at both sizes. Starters say format 6, so
+// curated channels play in passes. Compared by building both sizes with format 6 and catalog 33 off and on: the same
+// channels have a day over the same span and every pool is identical; block order changes on 10 of 17 days (300) and
+// 15 of 19 (1500), on both days, and the guide's `nowPlaying` with it.
 // Engine catch-up PR 6b (#382, catalog 21 to 32): the `lineup`, `days` and `later` digests moved at both sizes, `channels` did not
 // (the guide rows are identical), and every change is accounted for (old = PR 6a, new = this change; found by dumping every
 // channel, day, block list and row of both builds and comparing):
@@ -90,16 +94,16 @@ function lineupHash(lineup: ReturnType<typeof planAndBuild>["lineup"]): string {
 
 const GOLDEN = {
   300: {
-    lineup: "6f652d653f5f629e:177284",
-    days: "3411de91820ed642:250672",
-    channels: "15afafdc2157c610:1034",
-    later: "8ec034c46f6bdcf3:250240",
+    lineup: "639885b6dd181a98:177284",
+    days: "eb6824b03e6723ef:251865",
+    channels: "dd0231d7509faddf:1033",
+    later: "983bb452c44e4492:252819",
   },
   1500: {
-    lineup: "d1aace9f40033d56:177268",
-    days: "e5ba96e67e728c24:923061",
-    channels: "a6c56141102295f6:1169",
-    later: "759f867fffc1f870:925950",
+    lineup: "8a49e8e98b729b10:177268",
+    days: "3064c6bc1a323a8e:926399",
+    channels: "b31dc3e92cbc1dcc:1169",
+    later: "095d083bd69482f8:925823",
   },
 } as const;
 

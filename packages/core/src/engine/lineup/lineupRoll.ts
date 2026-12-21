@@ -11,10 +11,12 @@ import {
   starterSource,
   starterWithoutPrevious,
   starterWithPrevious,
+  type ChannelSource,
   type ChannelSourceStarter,
   type Lineup,
   type LineupChannel,
 } from "./lineup";
+import { movedSource } from "./moveMarker";
 import { curatedOn, lineupDayEndingAt, lineupDayStartingAt } from "./lineupDay";
 
 // The day-boundary machinery (spec 23, D1, F2) of `LineupRoll.kt`: what the planner and the edits change for an
@@ -54,7 +56,9 @@ export function householdFor(lineup: Lineup, dayStartMs: bigint): boolean {
  * boundary (`leavesAtMs`, set by the switch-off): that clears the time, and a hidden channel marked "added" (the viewer
  * switched a leaving starter off, which holds "added" only to make the same-day switch-on an undo) is lowered to
  * "touched": after the boundary a switch-on is an addition again by the edit rules, and the lineup file no longer needs
- * the version that holds the mark. This does not depend on a curation basis. Pure and idempotent.
+ * the version that holds the mark. This does not depend on a curation basis. A custom channel or an edited starter is
+ * moved to format 6 once the day it is on has started after `moveMarkerMs` (`movedSource`; null moves nothing). Pure
+ * and idempotent.
  *
  * Dropping a starter's previous rules changes its day key once (they sit inside its source, which feeds every day
  * key), so its days rebuild. That is accepted and deterministic: the rules for every day after the boundary are the
@@ -65,16 +69,25 @@ export function householdFor(lineup: Lineup, dayStartMs: bigint): boolean {
  * boundary. That is accepted: it is deterministic (the same lineup and time give the same result on every TV) and
  * recoverable (nothing is lost; the next plan works from what the lineup holds then).
  */
-export function rolled(lineup: Lineup, nowMs: bigint): Lineup {
+export function rolled(
+  lineup: Lineup,
+  nowMs: bigint,
+  moveMarkerMs: bigint | null = null,
+): Lineup {
   const basis = lineup.curationBasis;
   const basisPast = basis !== null && basis.fromMs <= nowMs;
   // Checked first, so a lineup with nothing past (nearly always) allocates nothing.
-  if (!basisPast && !lineup.channels.some((c) => isPast(c, nowMs))) {
+  if (
+    !basisPast &&
+    !lineup.channels.some((c) => isPast(c, nowMs, moveMarkerMs))
+  ) {
     return lineup;
   }
   return createLineup({
     ...lineup,
-    channels: lineup.channels.map((c) => rolledChannel(c, nowMs)),
+    channels: lineup.channels.map((c) =>
+      rolledChannel(c, nowMs, moveMarkerMs),
+    ),
     curationBasis: basisPast ? null : basis,
   });
 }
@@ -83,8 +96,7 @@ function leavesBy(channel: LineupChannel, nowMs: bigint): boolean {
   return channel.leavesAtMs !== null && channel.leavesAtMs <= nowMs;
 }
 
-function dropsPrevious(channel: LineupChannel, nowMs: bigint): boolean {
-  const source = channel.source;
+function dropsPrevious(source: ChannelSource, nowMs: bigint): boolean {
   return (
     source.kind === "starter" &&
     source.rulesFromMs !== null &&
@@ -92,8 +104,26 @@ function dropsPrevious(channel: LineupChannel, nowMs: bigint): boolean {
   );
 }
 
-function isPast(channel: LineupChannel, nowMs: bigint): boolean {
-  return leavesBy(channel, nowMs) || dropsPrevious(channel, nowMs);
+function moved(
+  channel: LineupChannel,
+  nowMs: bigint,
+  marker: bigint | null,
+): ChannelSource {
+  return marker === null
+    ? channel.source
+    : movedSource(channel, nowMs, marker);
+}
+
+function isPast(
+  channel: LineupChannel,
+  nowMs: bigint,
+  marker: bigint | null,
+): boolean {
+  return (
+    leavesBy(channel, nowMs) ||
+    dropsPrevious(channel.source, nowMs) ||
+    moved(channel, nowMs, marker) !== channel.source
+  );
 }
 
 // A hidden channel's "added", once the boundary it was hidden at has passed (its leave time, which a switch-off of an
@@ -104,22 +134,27 @@ function lowered(channel: LineupChannel): LineupChannel {
     : channel;
 }
 
-function rolledChannel(channel: LineupChannel, nowMs: bigint): LineupChannel {
+function rolledChannel(
+  channel: LineupChannel,
+  nowMs: bigint,
+  marker: bigint | null,
+): LineupChannel {
   const leaves = leavesBy(channel, nowMs);
-  const drops = dropsPrevious(channel, nowMs);
-  if (!leaves && !drops) return channel;
-  let next = leaves ? lowered(channel) : channel;
-  if (leaves) {
-    next = createLineupChannel({
-      ...next,
-      state: channel.state === "on" ? "shelf" : channel.state,
-      leavesAtMs: null,
-    });
+  const source = moved(channel, nowMs, marker);
+  let next = leaves
+    ? createLineupChannel({
+        ...lowered(channel),
+        state: channel.state === "on" ? "shelf" : channel.state,
+        leavesAtMs: null,
+      })
+    : channel;
+  if (source !== channel.source) {
+    next = createLineupChannel({ ...next, source });
   }
-  if (drops) {
+  if (dropsPrevious(next.source, nowMs)) {
     next = createLineupChannel({
       ...next,
-      source: starterWithoutPrevious(channel.source as ChannelSourceStarter),
+      source: starterWithoutPrevious(next.source as ChannelSourceStarter),
     });
   }
   return next;
