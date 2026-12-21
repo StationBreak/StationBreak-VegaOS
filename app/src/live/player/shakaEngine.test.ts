@@ -187,11 +187,7 @@ jest.mock("../../vendor/shaka/shaka-player.hls", () => {
 });
 
 import shakaBundle from "../../vendor/shaka/shaka-player.hls";
-import {
-  installShakaGlobals,
-  releaseShakaMediaElement,
-  setShakaMediaElement,
-} from "./shakaGlobals";
+import { releaseShakaMediaElement } from "./shakaGlobals";
 import {
   createShakaEngine,
   FAIL_FAST_SEGMENTS,
@@ -301,8 +297,6 @@ interface FakeFeeder {
 
 const shakaMock = shakaBundle as unknown as MockShaka;
 const state = shakaMock.state;
-const installGlobals = jest.mocked(installShakaGlobals);
-const setMediaElement = jest.mocked(setShakaMediaElement);
 const releaseMediaElement = jest.mocked(releaseShakaMediaElement);
 
 beforeEach(() => {
@@ -535,33 +529,46 @@ describe("shakaErrorFor", () => {
 });
 
 describe("createShakaEngine", () => {
-  // The Shaka globals are installed once per module, so this test must be the first in this file to make an engine.
+  // The globals are installed once per module load, so this test loads its own copy of the engine and its mocks.
   it("installs the globals and the caption-parser settings once, before making a player", () => {
-    createShakaEngine({ name: "first" }, quietSource());
-    createShakaEngine({ name: "second" }, quietSource());
+    jest.isolateModules(() => {
+      /* eslint-disable @typescript-eslint/no-var-requires */
+      const fresh = require("../../vendor/shaka/shaka-player.hls") as MockShaka;
+      const globals = require("./shakaGlobals") as {
+        installShakaGlobals: jest.Mock;
+        setShakaMediaElement: jest.Mock;
+      };
+      const engine = require("./shakaEngine") as {
+        createShakaEngine: typeof createShakaEngine;
+      };
+      /* eslint-enable @typescript-eslint/no-var-requires */
+      engine.createShakaEngine({ name: "first" }, quietSource());
+      engine.createShakaEngine({ name: "second" }, quietSource());
 
-    const unregister = shakaMock.media.ClosedCaptionParser.unregisterParser;
-    const install = callOrder(installGlobals, 0);
-    const setElement = callOrder(setMediaElement, 0);
-    const polyfills = callOrder(shakaMock.polyfill.installAll, 0);
-    const mp4 = callOrder(unregister, 0);
-    const mp2t = callOrder(unregister, 1);
+      const unregister = fresh.media.ClosedCaptionParser.unregisterParser;
+      const install = callOrder(globals.installShakaGlobals, 0);
+      const setElement = callOrder(globals.setShakaMediaElement, 0);
+      const polyfills = callOrder(fresh.polyfill.installAll, 0);
+      const mp4 = callOrder(unregister, 0);
+      const mp2t = callOrder(unregister, 1);
 
-    expect(installGlobals).toHaveBeenCalledTimes(1);
-    expect(shakaMock.polyfill.installAll).toHaveBeenCalledTimes(1);
-    expect(unregister).toHaveBeenNthCalledWith(1, "video/mp4");
-    expect(unregister).toHaveBeenNthCalledWith(2, "video/mp2t");
-    expect(install).toBeLessThan(setElement);
-    expect(setElement).toBeLessThan(polyfills);
-    expect(polyfills).toBeLessThan(mp4);
-    expect(mp4).toBeLessThan(mp2t);
+      expect(globals.installShakaGlobals).toHaveBeenCalledTimes(1);
+      expect(fresh.polyfill.installAll).toHaveBeenCalledTimes(1);
+      expect(unregister).toHaveBeenNthCalledWith(1, "video/mp4");
+      expect(unregister).toHaveBeenNthCalledWith(2, "video/mp2t");
+      expect(install).toBeLessThan(setElement);
+      expect(setElement).toBeLessThan(polyfills);
+      expect(polyfills).toBeLessThan(mp4);
+      expect(mp4).toBeLessThan(mp2t);
 
-    // Every engine sets the media element before Shaka's support checks can run, that is, before it makes a player.
-    const setOrders = setMediaElement.mock.invocationCallOrder;
-    const constructionOrders = state.playerConstructed.mock.invocationCallOrder;
-    expect(setOrders).toHaveLength(2);
-    expect(setOrders[0]).toBeLessThan(constructionOrders[0]);
-    expect(setOrders[1]).toBeLessThan(constructionOrders[1]);
+      // Every engine sets the media element before Shaka's support checks can run, that is, before it makes a player.
+      const setOrders = globals.setShakaMediaElement.mock.invocationCallOrder;
+      const constructionOrders =
+        fresh.state.playerConstructed.mock.invocationCallOrder;
+      expect(setOrders).toHaveLength(2);
+      expect(setOrders[0]).toBeLessThan(constructionOrders[0]);
+      expect(setOrders[1]).toBeLessThan(constructionOrders[1]);
+    });
   });
 
   it("registers the app's fetcher for http and https, for the new engine each time", () => {
