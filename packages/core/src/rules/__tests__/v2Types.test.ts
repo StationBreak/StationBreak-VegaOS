@@ -102,9 +102,9 @@ describe("V2Types", () => {
     expect(requiredVersion(rules())).toBe(1);
   });
 
-  it("aFormatVersionOutsideOneToSixCannotBeHeld", () => {
+  it("aFormatVersionOutsideOneToSevenCannotBeHeld", () => {
     throwsRules(() => rules({ version: 0 }));
-    throwsRules(() => rules({ version: 7 }));
+    throwsRules(() => rules({ version: 8 }));
   });
 
   it("requiredVersionIs2ForEachFeature", () => {

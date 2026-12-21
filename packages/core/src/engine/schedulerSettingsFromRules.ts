@@ -4,7 +4,11 @@
  * rules-format defaults applied (`effective…`), so the defaults are written once, in `core:rules`.
  */
 
-import { checkSchedulerSettings, isAirable } from "../model/schedule";
+import {
+  checkSchedulerSettings,
+  isAirable,
+  playsPasses,
+} from "../model/schedule";
 import type {
   Caps,
   CuratedPolicy,
@@ -35,6 +39,7 @@ import {
 import type { ChannelRules, Filters, Ordering, Timing } from "../rules/types";
 import { RulesTypeError, type OrderingMode } from "../rules/vocabulary";
 import { CURATED_ACROSS_DAYS } from "../rules/curatedAcrossDays";
+import { FAIR_WALK } from "../rules/fairWalk";
 
 const MS_PER_SECOND = 1_000n;
 const MS_PER_MINUTE = 60_000n;
@@ -79,12 +84,16 @@ export function schedulerSettingsFromRules(
     curated,
     // The day end is `Spread` for rules that spread it (a file that says 5 or more) and `Gather` otherwise.
     spreadsDayEnd(rules) ? "Spread" : "Gather",
-    // A file that says 6 and orders `curated` plays passes; everything else keeps each day its own walk.
-    curated !== null &&
-      rules.formatVersion >= CURATED_ACROSS_DAYS.FORMAT_VERSION
-      ? "Passes"
-      : "PerDay",
+    curated === null ? "PerDay" : curatedPolicyOf(rules.formatVersion),
   );
+}
+
+// A `curated` file that says 6 plays passes, one that says 7 the same with the fair walk; below, each day is its own walk.
+function curatedPolicyOf(formatVersion: number): CuratedPolicy {
+  if (formatVersion >= FAIR_WALK.FORMAT_VERSION) return "PassesFair";
+  return formatVersion >= CURATED_ACROSS_DAYS.FORMAT_VERSION
+    ? "Passes"
+    : "PerDay";
 }
 
 /** The `filters.runtime` window in milliseconds, or null when the rules set none (general or per kind). */
@@ -135,7 +144,7 @@ export function settingsOf(
     runtimeFilter,
     leftover,
     curated,
-    ...(curatedPolicy === "Passes" ? { curatedPolicy } : {}),
+    ...(playsPasses(curatedPolicy) ? { curatedPolicy } : {}),
   };
   checkSchedulerSettings(settings);
   return settings;

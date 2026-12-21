@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 /**
- * The Kotlin `CuratedPasses.kt`: curated passes (rules format 6; reference docs/rules-format.md, "Curated passes,
+ * The Kotlin `CuratedPasses.kt`: curated passes (rules formats 6 and 7; reference docs/rules-format.md, "Curated passes,
  * version 6", and docs/adr/0034-curated-passes-format-6.md). A day is a pure function of the settings, the pool, the
  * side inputs and the epoch index: nothing is stored, and day `n + 1` never needs day `n`.
  */
 
 import type { CanonicalId, ScheduleItem } from "../model/types";
-import { epochMs as epochMsOf, titleCapOf } from "../model/schedule";
+import {
+  epochMs as epochMsOf,
+  playsPasses,
+  titleCapOf,
+} from "../model/schedule";
 import type { SchedulerSettings, TitleKeeps } from "../model/schedule";
 import { floorDiv, floorMod } from "../primitives/epochs";
 import { fnv1a64 } from "../primitives/fnv1a64";
@@ -77,7 +81,7 @@ export function passPlan(
   keeps: TitleKeeps,
   onStep: ((step: WalkStep) => void) | null = null,
 ): PassPlan | null {
-  if (settings.curatedPolicy !== "Passes") return null;
+  if (!playsPasses(settings.curatedPolicy)) return null;
   if (settings.curated === null) {
     throw new RangeError("The curated order needs its tuning");
   }
@@ -105,7 +109,8 @@ export function passPlan(
   const pos = floorMod(floorMod(k, periods) * epochMs, length);
   const passSeed = seedN(settings.seed ^ PASS_TAG, pass);
   const walk = passGroups.map((group) => walkGroupOf(group, passSeed));
-  const cycle = walkGroups(walk, settings, onStep).filter(
+  const fairPassMs = settings.curatedPolicy === "PassesFair" ? length : null;
+  const cycle = walkGroups(walk, settings, onStep, fairPassMs).filter(
     (run) => slotMs(settings, run) <= epochMs,
   );
   return {

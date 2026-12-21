@@ -31,7 +31,7 @@ function read(version: string): RulesResult {
 
 describe("FormatVersionGate", () => {
   it("aNewerVersionNeedsAnUpdateEvenWhenTheBodyIsUnreadable", () => {
-    expect(read("7")).toEqual({ kind: "updateRequired", version: 7n });
+    expect(read("8")).toEqual({ kind: "updateRequired", version: 8n });
     expect(read("2147483647")).toEqual({
       kind: "updateRequired",
       version: 2147483647n,
@@ -49,14 +49,14 @@ describe("FormatVersionGate", () => {
   it("aNewerVersionWithAValidBodyIsNotReadAnyFurther", () => {
     const text = textOf(
       withField(
-        withField(minimalRules(), "formatVersion", 7),
+        withField(minimalRules(), "formatVersion", 8),
         "somethingNew",
         "x",
       ),
     );
     expect(readRulesText(text)).toEqual({
       kind: "updateRequired",
-      version: 7n,
+      version: 8n,
     });
   });
 
@@ -102,8 +102,8 @@ describe("FormatVersionGate", () => {
     }
   });
 
-  it("theSupportedVersionIsSix", () => {
-    expect(RULES_LIMITS.SUPPORTED_FORMAT_VERSION).toBe(6);
+  it("theSupportedVersionIsSeven", () => {
+    expect(RULES_LIMITS.SUPPORTED_FORMAT_VERSION).toBe(7);
     expect(SPREAD_DAY_END.FORMAT_VERSION).toBe(5);
     expect(
       readRulesText(textOf(withField(minimalRules(), "formatVersion", 5))).kind,
@@ -184,11 +184,11 @@ describe("FormatVersionGate", () => {
     }
   });
 
-  it("aVersion7FileIsNewer", () => {
-    const text = textOf(withField(minimalRules(), "formatVersion", 7));
+  it("aVersion8FileIsNewer", () => {
+    const text = textOf(withField(minimalRules(), "formatVersion", 8));
     expect(readRulesText(text)).toEqual({
       kind: "updateRequired",
-      version: 7n,
+      version: 8n,
     });
   });
 
@@ -198,8 +198,8 @@ describe("FormatVersionGate", () => {
     expect(writeVersion(rules)).toBe(6);
     expect(spreadsDayEnd(rules)).toBe(true);
     expect(matchesStudiosByFold2(rules)).toBe(true);
-    expect(newRulesWriteVersion(rules, null)).toBe(6);
-    // A 6 file is never lowered, whatever the writer gate says.
-    expect(newRulesWriteVersion(rules, 6, false, false)).toBe(6);
+    expect(newRulesWriteVersion(rules, null)).toBe(7);
+    // A 6 file is never lowered, whatever the writer gates say.
+    expect(newRulesWriteVersion(rules, 6, false, false, false)).toBe(6);
   });
 });

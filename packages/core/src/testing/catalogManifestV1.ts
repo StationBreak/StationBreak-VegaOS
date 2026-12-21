@@ -32,6 +32,7 @@ import { CATALOG_MANIFEST_V30 } from "./catalogManifestV30";
 import { CATALOG_MANIFEST_V31 } from "./catalogManifestV31";
 import { CATALOG_MANIFEST_V32 } from "./catalogManifestV32";
 import { CATALOG_MANIFEST_V33 } from "./catalogManifestV33";
+import { CATALOG_MANIFEST_V34 } from "./catalogManifestV34";
 
 /**
  * The starter catalog as it shipped at version 1, frozen. Never edit it: a key or number that shipped here is kept or
@@ -1035,4 +1036,5 @@ export const CATALOG_MANIFESTS: readonly CatalogManifest[] = [
   CATALOG_MANIFEST_V31,
   CATALOG_MANIFEST_V32,
   CATALOG_MANIFEST_V33,
+  CATALOG_MANIFEST_V34,
 ];

@@ -356,9 +356,8 @@ test("aStarterWithV3RulesIsUsable", () => {
   expect(us.rules.formatVersion).toBe(4);
 });
 
-test("aFourthOrFifthVersionRulesFileIsUsableAndASeventhStaysUnusable", () => {
-  // Not 6: the Vega rules reader stops at format 5 (RULES_LIMITS.SUPPORTED_FORMAT_VERSION), so a 6 is unusable here.
-  for (const version of [4, 5]) {
+test("aFourthToSeventhVersionRulesFileIsUsableAndAnEighthStaysUnusable", () => {
+  for (const version of [4, 5, 6, 7]) {
     const t = version3Text.replace(
       '"formatVersion":3',
       `"formatVersion":${version}`,
@@ -368,13 +367,8 @@ test("aFourthOrFifthVersionRulesFileIsUsableAndASeventhStaysUnusable", () => {
     const s = read.channels[0]?.source as ChannelSourceStarter;
     expect(s.rules.formatVersion).toBe(version);
   }
-  const seventh = version3Text.replace(
-    '"formatVersion":3',
-    '"formatVersion":7',
-  );
-  const newer = withChannel(tree(), 0, (c) =>
-    withSource(c, { rules: seventh }),
-  );
+  const eighth = version3Text.replace('"formatVersion":3', '"formatVersion":8');
+  const newer = withChannel(tree(), 0, (c) => withSource(c, { rules: eighth }));
   expect(loadedOf(decode(newer)).lineup.channels[0]?.source.kind).toBe(
     "unusable",
   );

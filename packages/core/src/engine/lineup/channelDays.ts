@@ -19,6 +19,7 @@ import {
   type SchedulerSettings,
   type TitleKeeps,
   type TitleWeights,
+  playsPasses,
 } from "../../model/schedule";
 import type { ChannelRules, Source } from "../../rules/types";
 import { ratingRank } from "../../rules/rating";
@@ -64,7 +65,7 @@ import {
   startsAfter,
   type LineupDay,
 } from "./lineupDay";
-import { householdFor, } from "./lineupRoll";
+import { householdFor } from "./lineupRoll";
 import { rulesAt as dayRulesAt } from "./moveMarker";
 import {
   BAND_NUMBERS,
@@ -106,7 +107,7 @@ export type HiddenReason = (typeof HIDDEN_REASONS)[number];
 /**
  * A switched-on channel's broadcast day: its `settings`, the epoch `n`, the day's `pool` (the pool of the epoch with the
  * trim window of the channel's keeps applied), its `films` side map, its `weights`, its `keeps` and the laid-out `day`.
- * `keeps` are there only on a day that plays passes (rules format 6); they are not applied again: only the period
+ * `keeps` are there only on a day that plays passes (rules format 7); they are not applied again: only the period
  * reads them. `hidden` is
  * why the day is empty, or null. `ceilingRank` is the tier of the rating ceiling the channel is scheduled under, or null.
  */
@@ -136,7 +137,7 @@ export interface ChannelDaysOptions {
    */
   readonly extrasFromMs: bigint | null;
   /**
-   * The device's move marker (`moveMarker.ts`): a custom channel or edited starter reads as format 6 for a day that
+   * The device's move marker (`moveMarker.ts`): a custom channel or edited starter reads as format 7 for a day that
    * starts after it. Absent or null moves nothing.
    */
   readonly moveMarkerMs?: bigint | null;
@@ -503,7 +504,7 @@ class LineupDays {
   }
 }
 
-// The settings of the rules for the day of `source`'s own timing that holds `atMs`. The move to format 6 changes no
+// The settings of the rules for the day of `source`'s own timing that holds `atMs`. The move to format 7 changes no
 // timing, so the day is that of the stored rules.
 function ruledSettings(
   source: ChannelSourceStarter | ChannelSourceCustom,
@@ -1389,7 +1390,7 @@ function madeDay(
     pool: dayPool,
     films,
     weights: dayWeights,
-    ...(s.settings.curatedPolicy === "Passes" ? { keeps } : {}),
+    ...(playsPasses(s.settings.curatedPolicy) ? { keeps } : {}),
     hidden,
     ceilingRank: ratingRank(ceilings.of(s.channel)),
   };

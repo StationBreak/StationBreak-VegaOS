@@ -193,7 +193,7 @@ function withinBudget(
  * studio matches. Anchors come before theme studios so the cap never cuts an anchor first. A source already present
  * is dropped (studio sources by folded name), and the first ones that fit `MAX_STARTER_SOURCES` and
  * `STARTER_RULES_BUDGET_BYTES` are kept (so theme studios are cut first). Its ordering is curated. The format version
- * is the version of new rules (`newRulesWriteVersion`, ADR-0027, ADR-0034): 6, curated passes, the same as a new channel's.
+ * is the version of new rules (`newRulesWriteVersion`, ADR-0027, ADR-0034, ADR-0035): 7, the fair curated walk, the same as a new channel's.
  * `gatePassed` (the format 4 gate, kept for ADR-0026's tests) is passed through but cannot change it.
  */
 function resolve(

@@ -148,9 +148,15 @@ export interface SchedulerSettings {
  * How a `curated` channel's days are made (reference docs/adr/0034-curated-passes-format-6.md). `PerDay`: each day is
  * its own walk from the day's seed (rules `formatVersion` 3 to 5). `Passes`: the channel plays passes of its pool, a
  * pure function of the epoch index (rules `formatVersion` 6), when the pass is longer than 1.5 epochs; a shorter pool
- * keeps the per-day walk.
+ * keeps the per-day walk. `PassesFair`: the same passes with the fair walk (rules `formatVersion` 7, reference
+ * docs/adr/0035-curated-fair-walk-format-7.md).
  */
-export type CuratedPolicy = "PerDay" | "Passes";
+export type CuratedPolicy = "PerDay" | "Passes" | "PassesFair";
+
+/** True for the policies that play passes, whichever walk. */
+export function playsPasses(policy: CuratedPolicy | undefined): boolean {
+  return policy === "Passes" || policy === "PassesFair";
+}
 
 /** Throws [ModelError] with the reason the Kotlin `init` would give, when a field is not one settings may hold. */
 export function checkSchedulerSettings(settings: SchedulerSettings): void {
@@ -199,7 +205,7 @@ export function checkSchedulerSettings(settings: SchedulerSettings): void {
     "The curated tuning is given exactly with the curated order",
   );
   ensure(
-    settings.curatedPolicy !== "Passes" || settings.orderingMode === "curated",
+    !playsPasses(settings.curatedPolicy) || settings.orderingMode === "curated",
     "Passes are for the curated order",
   );
   ensure(

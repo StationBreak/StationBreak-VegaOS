@@ -54,10 +54,10 @@ describe("StudioFold2Format", () => {
     expect(writeRules(rules)).toBe(text);
   });
 
-  it("aFormat7FileNeedsAnUpdate", () => {
-    expect(readRulesText(textOf(studioFile(7)))).toEqual({
+  it("aFormat8FileNeedsAnUpdate", () => {
+    expect(readRulesText(textOf(studioFile(8)))).toEqual({
       kind: "updateRequired",
-      version: 7n,
+      version: 8n,
     });
   });
 
@@ -105,7 +105,7 @@ describe("StudioFold2Format", () => {
 
   // ADR-0027: new rules (a new channel, a copy, a resolved starter) are written at writeVersion with a floor of 5,
   // whatever they need, whatever the format 4 gate says and whatever the rules they were copied from said.
-  it("newRulesAreWrittenAt6", () => {
+  it("newRulesAreWrittenAt7", () => {
     const plain = readOk(textOf(at(1)));
     const tags = readOk(
       textOf(
@@ -128,19 +128,22 @@ describe("StudioFold2Format", () => {
             requiredVersion(rules),
             previous,
             gate,
-            6,
+            7,
           ]);
           expect(written).toBe(
+            Math.max(7, writeVersion(rules, previous, gate)),
+          );
+          // While the format 7 gate is shut the floor is 6, and 5 with both shut.
+          expect(newRulesWriteVersion(rules, previous, gate, true, false)).toBe(
             Math.max(6, writeVersion(rules, previous, gate)),
           );
-          // While the format 6 gate is shut the floor is 5.
-          expect(newRulesWriteVersion(rules, previous, gate, false)).toBe(
-            Math.max(5, writeVersion(rules, previous, gate)),
-          );
+          expect(
+            newRulesWriteVersion(rules, previous, gate, false, false),
+          ).toBe(Math.max(5, writeVersion(rules, previous, gate)));
         }
       }
     }
-    expect(newRulesWriteVersion(plain, null)).toBe(6);
+    expect(newRulesWriteVersion(plain, null)).toBe(7);
     // An edit keeps the lowest version.
     expect(writeVersion(plain, null)).toBe(1);
   });
