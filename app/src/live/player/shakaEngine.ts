@@ -481,11 +481,14 @@ export function createShakaEngine(
       // A false result means Shaka did not recognise a configuration key, so the tune would not play as meant to.
       if (!shakaPlayer.configure(SHAKA_CONFIG))
         return { kind: "player", code: null };
+      const began = Date.now();
       await shakaPlayer.load(
         source.playlistUrl,
         startSeconds,
         PLAYLIST_MIME_TYPE,
       );
+      // Debug builds only (#485): with `play:prescan`, tells the app's playlist check from Shaka's own parse.
+      if (__DEV__) trace("play:shakaload", undefined, Date.now() - began);
       // Not awaited: the picture never waits on the subtitle (#88). It is added only to an engine still in use.
       const subtitle = source.subtitle;
       if (subtitle !== undefined && !destroyed) {

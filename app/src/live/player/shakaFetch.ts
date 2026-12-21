@@ -9,6 +9,7 @@
 //
 // Shaka itself is not imported (Jest cannot load it): the abortable operation and the error type are passed in.
 
+import { trace } from "../../debugTrace";
 import {
   MAX_PLAYLIST_BYTES,
   type StreamFetch,
@@ -370,8 +371,12 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
         throw deps.error(aborted ? { kind: "aborted" } : { kind: "network" });
       }
       if (aborted) throw deps.error({ kind: "aborted" });
-      if (requestType === MANIFEST_REQUEST && !playlistWithinLimits(data)) {
-        throw deps.error({ kind: "refused" });
+      if (requestType === MANIFEST_REQUEST) {
+        const began = Date.now();
+        const within = playlistWithinLimits(data);
+        // Debug builds only (#485): what the app's own check costs, for a stick run to compare with `play:shakaload`.
+        if (__DEV__) trace("play:prescan", undefined, Date.now() - began);
+        if (!within) throw deps.error({ kind: "refused" });
       }
 
       return {
