@@ -528,7 +528,7 @@ describe("App launch", () => {
     });
     expect(opening(tree)).toBe(0);
     act(() => tree.unmount());
-  });
+  }, 30_000); // the first render of <App /> pays the cold-cache transform (~5 s), over the 5 s default (#566)
 
   it("draws the launch screen in the palette of the viewer's appearance (Dark by default, Light when chosen)", async () => {
     for (const theme of ["dark", "light"] as const) {

@@ -98,24 +98,33 @@ const press = async (tree: ReactTestRenderer, label: string) => {
   });
 };
 
+// The first test in this file pays for transforming and loading the whole render path (~5.5 s on a cold jest cache, under
+// 0.4 s for every later test), which tripped jest's 5 s default (#566).
+const FIRST_RENDER_BUDGET_MS = 30_000;
+
 describe("the library picker screen", () => {
-  it("says Loading until the server answers, with Fire's headline and subtitle", async () => {
-    let answer: (r: ServerResult<readonly Library[]>) => void = () => undefined;
-    const tree = mount({
-      list: () =>
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-    });
-    expect(text(tree)).toContain(LIBRARIES_TEXT.headline);
-    expect(text(tree)).toContain(
-      "StationBreak will only use the libraries you choose.",
-    );
-    expect(text(tree)).toContain("Loading your libraries…");
-    expect(rows(tree)).toEqual([]);
-    await act(async () => answer(ok(LIBS)));
-    expect(text(tree)).not.toContain("Loading your libraries…");
-  });
+  it(
+    "says Loading until the server answers, with Fire's headline and subtitle",
+    async () => {
+      let answer: (r: ServerResult<readonly Library[]>) => void = () =>
+        undefined;
+      const tree = mount({
+        list: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      });
+      expect(text(tree)).toContain(LIBRARIES_TEXT.headline);
+      expect(text(tree)).toContain(
+        "StationBreak will only use the libraries you choose.",
+      );
+      expect(text(tree)).toContain("Loading your libraries…");
+      expect(rows(tree)).toEqual([]);
+      await act(async () => answer(ok(LIBS)));
+      expect(text(tree)).not.toContain("Loading your libraries…");
+    },
+    FIRST_RENDER_BUDGET_MS,
+  );
 
   it("lists every library with its kind, ticked except home videos", async () => {
     const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
