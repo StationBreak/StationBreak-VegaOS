@@ -186,23 +186,6 @@ export function quickConnectSignInEndpoint(body: string): Endpoint {
   };
 }
 
-/** What the wiring may set on the client. */
-export interface ApiClientOptions {
-  /**
-   * Lets both sign-ins (`Users/AuthenticateByName`, `Users/AuthenticateWithQuickConnect`, their secret in the body) go
-   * through a transport that follows redirects, over `https` or over `http` (`http` also needs the caller's cleartext
-   * acknowledgement, which is a separate gate). Default false. It needs a transport that
-   * [RawTransport.redirectsStripAuthorizationAndAreReported] and that reports the final URL of every answer
-   * ([RawResponse.finalUrl]), because the safeguard is the check made AFTER the call: an answer whose final URL is on
-   * another origin than the call's is a failure (`Redirected`), its content is discarded and the token's binding is
-   * forgotten. ACCEPTED RESIDUAL (issue #46): that check comes after the fact. A server that answers the POST with a 307 or
-   * 308 makes a following transport send the same body, secret included, to the redirect target before the check can
-   * run; the origin check stops the reply being used, not the secret being sent. A secret already sent cannot be
-   * taken back, and a `Redirected` POST has an unknown outcome and is never retried.
-   */
-  readonly allowSignInOverFollowingTransport?: boolean;
-}
-
 interface Binding {
   readonly token: AccessToken;
   readonly address: ServerAddress;
@@ -275,8 +258,8 @@ function isAborted(signal: AbortSignal | undefined): boolean {
  *   that flag for how far the data reaches)
  *   ([RawTransport.redirectsStripAuthorizationAndAreReported]).
  * - `body`, the two sign-ins (password and Quick Connect), over `https` or `http` (`http` also needs the caller's cleartext
- *   acknowledgement, a separate gate): a transport that refuses redirects, or the `allowSignInOverFollowingTransport` option
- *   and a transport that is shown to strip `Authorization` and to report final URLs. The safeguard on the second path is the
+ *   acknowledgement, a separate gate): a transport that refuses redirects, or one that is shown to strip `Authorization`
+ *   and to report final URLs. The safeguard on the second path is the
  *   origin check after the call ([ApiClient.answeredElsewhere]); a following transport may forward a POST body (307/308)
  *   before it runs, an accepted residual of issue #46.
  * - Any other route on the body-secret denylist (password changes, `Users/New`, `Startup/User`, ...), and a sign-in route
@@ -302,7 +285,6 @@ export class ApiClient {
     private readonly deviceIds: DeviceIdProvider,
     private readonly identity: ClientIdentity,
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
-    private readonly options: ApiClientOptions = {},
   ) {}
 
   /** Whether the transport lets `endpoint` go to `address`, decided from the flags and the call alone. */
@@ -310,15 +292,10 @@ export class ApiClient {
     const refuses = this.transport.refusesRedirects === true;
     const strips =
       this.transport.redirectsStripAuthorizationAndAreReported === true;
-    // A sign-in carries its secret in the body, which a following transport may forward: it needs the origin check
-    // (`allowSignInOverFollowingTransport`) on top of the strip-and-report bar, or a transport that refuses redirects.
+    // A sign-in carries its secret in the body, which a following transport may forward: the strip-and-report bar
+    // (its final URL feeds the origin check after the call) is enough, but only for the exact sign-in routes.
     if (signInOf(endpoint) !== null) {
-      return (
-        refuses ||
-        (this.options.allowSignInOverFollowingTransport === true &&
-          strips &&
-          isExactSignIn(endpoint))
-      );
+      return refuses || (strips && isExactSignIn(endpoint));
     }
     return refuses || strips;
   }
@@ -327,8 +304,10 @@ export class ApiClient {
    * Whether sign-in of `kind` may be sent to `address` on this transport, and so may the calls of its flow
    * (`QuickConnect/Enabled`, `Initiate`, `Connect`, which any transport allowed to carry a token call carries). Nothing
    * is sent to find out; a yes is never followed by a refusal for transport reasons.
-   */
-  /**
+   *
+   * There is no opt-in: any strip-and-report following transport sends the sign-in secret on the exact sign-in routes,
+   * so the transport's capability claim is the single gate (only `createFetchTransport` sets it in production).
+   *
    * NOTE: this checks the TYPED address. `sendUnbound` checks the RESOLVED address again, and every answer's final URL
    * is checked against the origin it was sent to ([ApiClient.answeredElsewhere]). Do not drop either check.
    */
@@ -648,7 +627,7 @@ export class ApiClient {
    * Whether an answer to a request for `url` came from somewhere else, so that it must be discarded. A transport that
    * refuses redirects reports nothing and cannot have been redirected. Any other must report the final URL (`null` is
    * "not believed"), and it must be on the origin asked: scheme, host and port. A redirect inside the origin is fine.
-   * Checked on EVERY sign-in and token call, after the fact: see [ApiClientOptions.allowSignInOverFollowingTransport].
+   * Checked on EVERY sign-in and token call, after the fact: see the transport contract on [ApiClient].
    */
   private answeredElsewhere(url: string, answer: RawResponse): boolean {
     if (answer.kind === "failure") return false;

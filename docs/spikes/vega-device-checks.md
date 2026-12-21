@@ -178,7 +178,7 @@ The polyfill behaviour above was READ FROM SOURCE (`react-native` 0.83 in `app/n
 never used `URL`: it compares the text against the session's own base URL.
 
 What rides on the flag (`transportAllows`): token calls, credential-free calls, the Quick Connect `Connect` call (its code
-travels in the query string), and, with `allowSignInOverFollowingTransport`, the two sign-ins (`Users/AuthenticateByName`,
+travels in the query string), and the two sign-ins (`Users/AuthenticateByName`,
 `Users/AuthenticateWithQuickConnect`) exactly as the builders make them. Any other route on the body-secret denylist still
 needs a transport that refuses redirects.
 

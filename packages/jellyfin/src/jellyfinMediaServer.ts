@@ -51,8 +51,6 @@ export interface JellyfinMediaServerOptions {
   readonly timeoutMs?: number;
   readonly quickConnectLimits?: QuickConnectLimits;
   readonly quickConnectClock?: QuickConnectClock;
-  /** Lets both sign-ins go through a following transport that reports final URLs: see `ApiClientOptions.allowSignInOverFollowingTransport`. Default false. */
-  readonly allowSignInOverFollowingTransport?: boolean;
   /**
    * How `trust` pins a certificate. Pinning needs a TLS layer the platform's `fetch` does not offer, so the wiring
    * that has one supplies it here; without it `trust` fails and nothing is ever pinned.
@@ -72,7 +70,7 @@ export interface JellyfinMediaServerOptions {
  * secret lives; a call the transport can't carry fails with `TransportUnsafe` before anything is sent. Token calls (the
  * token in `Authorization`) need a transport that refuses redirects or one that is shown to strip `Authorization` on
  * a cross-origin redirect and to report it. Both sign-ins need a transport that refuses redirects, or
- * `allowSignInOverFollowingTransport` and that strip-and-report transport. Every answer's final URL is checked against the
+ * a strip-and-report transport. Every answer's final URL is checked against the
  * origin the call went to (the check is after the fact, issue #46). Any redirect is `Redirected`, and a
  * redirected token call makes the client verify the server again.
  */
@@ -97,10 +95,6 @@ export class JellyfinMediaServer implements MediaServer {
       deviceIds,
       identity,
       options.timeoutMs,
-      {
-        allowSignInOverFollowingTransport:
-          options.allowSignInOverFollowingTransport,
-      },
     );
     this.authenticator = new Authenticator(this.probe, this.api);
     this.media = new MediaCalls(this.api);

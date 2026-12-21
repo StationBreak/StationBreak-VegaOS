@@ -30,7 +30,6 @@ function serviceFor(
 ) {
   const server = new JellyfinMediaServer(transport, IDS, CLIENT_IDENTITY, {
     timeoutMs: 1000,
-    allowSignInOverFollowingTransport: true,
     quickConnectLimits: {
       intervalMs: options.quickConnectIntervalMs ?? 1,
       totalMs: 50,
@@ -197,7 +196,6 @@ describe("Quick Connect from the screen", () => {
     const fake = new QuickConnectFake();
     const server = new JellyfinMediaServer(fake, IDS, CLIENT_IDENTITY, {
       timeoutMs: 1000,
-      allowSignInOverFollowingTransport: true,
       quickConnectLimits: { intervalMs: 1, totalMs: 50 },
     });
     const store = new InMemorySecretStore();
@@ -235,7 +233,6 @@ describe("Quick Connect from the screen", () => {
     const fake = new QuickConnectFake();
     const server = new JellyfinMediaServer(fake, IDS, CLIENT_IDENTITY, {
       timeoutMs: 1000,
-      allowSignInOverFollowingTransport: true,
       quickConnectLimits: { intervalMs: 1, totalMs: 50 },
     });
     let release: () => void = () => undefined;

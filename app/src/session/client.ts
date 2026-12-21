@@ -2,7 +2,6 @@ import { clientIdentity, type DeviceIdProvider } from "@stationbreak/core";
 import {
   createFetchTransport,
   JellyfinMediaServer,
-  type JellyfinMediaServerOptions,
   type RawTransport,
 } from "@stationbreak/jellyfin";
 
@@ -33,8 +32,8 @@ export const DEBUG_BUILD: boolean = __DEV__;
  *   the call: every sign-in and token call compares the answer's final URL with the origin it was sent to and, on any
  *   other origin, discards the answer, forgets the token's binding and fails (`Redirected`; `ApiClient`).
  * - `redirectsStripAuthorizationOnDevice` is TRUE in every build, on the strength of the Fire TV stick measurements in
- *   issue #46 (a cross-origin hop loses `Authorization`; `response.url` is the final URL). It lets token calls and the
- *   credential-free calls go, and, with `allowSignInOverFollowingTransport` below, both sign-ins.
+ *   issue #46 (a cross-origin hop loses `Authorization`; `response.url` is the final URL). It lets token calls, the
+ *   credential-free calls and both sign-ins go.
  *   What it does NOT promise: redirects are noticed only afterwards, so a SAME-origin 3xx re-sends `Authorization` to the
  *   same server, and a 307 or 308 on a sign-in POST can forward the body, secret included, before the origin check can
  *   run. That is the accepted residual of issue #46 (docs/known-limitations.md).
@@ -48,15 +47,6 @@ export function createAppTransport(
   });
 }
 
-/**
- * What the client is told in every build: both sign-ins (password and Quick Connect, `https` or `http`) may go through the
- * following transport, because every answer's origin is checked. `http` still needs the user's yes to an unencrypted
- * connection (`SessionService`).
- */
-export const CLIENT_OPTIONS: JellyfinMediaServerOptions = {
-  allowSignInOverFollowingTransport: true,
-};
-
 /** The client, with the device ID provider the composition root hands it (`composition.ts`: kept on the device). */
 export function createMediaServer(
   transport: RawTransport | undefined,
@@ -66,6 +56,5 @@ export function createMediaServer(
     transport ?? createAppTransport(),
     deviceIds,
     CLIENT_IDENTITY,
-    CLIENT_OPTIONS,
   );
 }
