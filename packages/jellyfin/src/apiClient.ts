@@ -304,8 +304,10 @@ export class ApiClient {
    * Whether sign-in of `kind` may be sent to `address` on this transport, and so may the calls of its flow
    * (`QuickConnect/Enabled`, `Initiate`, `Connect`, which any transport allowed to carry a token call carries). Nothing
    * is sent to find out; a yes is never followed by a refusal for transport reasons.
-   */
-  /**
+   *
+   * There is no opt-in: any strip-and-report following transport sends the sign-in secret on the exact sign-in routes,
+   * so the transport's capability claim is the single gate (only `createFetchTransport` sets it in production).
+   *
    * NOTE: this checks the TYPED address. `sendUnbound` checks the RESOLVED address again, and every answer's final URL
    * is checked against the origin it was sent to ([ApiClient.answeredElsewhere]). Do not drop either check.
    */

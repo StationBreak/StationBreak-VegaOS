@@ -23,7 +23,7 @@ session is never stored: it is lost when the app restarts, and the yes prompt sa
 
 The sign-in screen offers only what the client allows for the typed address (`SessionService.availability`, which asks
 `JellyfinMediaServer.signInAllowed`): password fields and button, a Quick Connect button, or one line saying that signing in
-is not available for that address. Both sign-ins work in every build (`CLIENT_OPTIONS` in `src/session/client.ts`, issue #46
+is not available for that address. Both sign-ins work in every build (the transport sets `redirectsStripAuthorizationAndAreReported`, issue #46
 on the strength of the Fire TV stick measurements); the transport follows redirects, so every answer's origin is checked
 afterwards, and the accepted residual is in `docs/known-limitations.md`.
 
