@@ -20,6 +20,7 @@ import { createKidsLock, kidsLockKeyValueStore } from "./kids/kidsLockPlatform";
 import { PRO_ENTITLED } from "./kids/proGate";
 import { useEffectiveLock, useHoursPeriod } from "./kids/useHoursPeriod";
 import { LOCKED_NOTE } from "./live/settingsSheet";
+import { LiveRecovery } from "./live/liveRecovery";
 import { StationCard } from "./live/StationCard";
 import { SIGN_OUT_NOT_TOLD } from "./live/SignOutQuestion";
 import { RESTORE_DEADLINE_MS } from "./session/sessionService";
@@ -290,31 +291,33 @@ const LiveRoute = (props: {
   );
   return (
     <>
-      <LiveScreen
-        onPicture={props.onPicture}
-        run={run}
-        // The lock as the stored one reads (`kidsLockStateOf`): while it has not been read, or cannot be, the narrowest lock. Never `null`.
-        kidsLock={props.kidsLock}
-        family={props.familyMode.family}
-        onFamily={props.familyMode.onFamily}
-        pinPad={props.familyMode.pinPad}
-        loadDetails={props.loadDetails}
-        logos={props.logos}
-        playback={playback}
-        reporter={reporter}
-        testStream={run.source === "synthetic" && DEBUG_BUILD}
-        onExit={props.onExit}
-        onSignOut={props.onSignOut}
-        onSignedOut={props.onSignedOut}
-        serverName={serverName}
-        onChannels={props.onChannels}
-        channelsSlot={props.channelsSlot}
-        onLibraries={props.onLibraries}
-        onUpdate={props.onUpdate}
-        startChannel={props.startChannel}
-        lastChannel={lastChannel}
-        onDebugResults={props.onDebugResults}
-      />
+      <LiveRecovery>
+        <LiveScreen
+          onPicture={props.onPicture}
+          run={run}
+          // The lock as the stored one reads (`kidsLockStateOf`): while it has not been read, or cannot be, the narrowest lock. Never `null`.
+          kidsLock={props.kidsLock}
+          family={props.familyMode.family}
+          onFamily={props.familyMode.onFamily}
+          pinPad={props.familyMode.pinPad}
+          loadDetails={props.loadDetails}
+          logos={props.logos}
+          playback={playback}
+          reporter={reporter}
+          testStream={run.source === "synthetic" && DEBUG_BUILD}
+          onExit={props.onExit}
+          onSignOut={props.onSignOut}
+          onSignedOut={props.onSignedOut}
+          serverName={serverName}
+          onChannels={props.onChannels}
+          channelsSlot={props.channelsSlot}
+          onLibraries={props.onLibraries}
+          onUpdate={props.onUpdate}
+          startChannel={props.startChannel}
+          lastChannel={lastChannel}
+          onDebugResults={props.onDebugResults}
+        />
+      </LiveRecovery>
       {props.cover}
     </>
   );

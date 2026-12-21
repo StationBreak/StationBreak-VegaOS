@@ -34,6 +34,7 @@ import {
 import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import { CRASH_BACKOFF_MS, LiveRecovery } from "./liveRecovery";
 import { StaticNoise } from "./StaticNoise";
 import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
 import { channelId } from "@stationbreak/core/src/model/channelId";
@@ -394,6 +395,32 @@ describe("LiveScreen", () => {
     await act(async () => pending[0].answer(TARGET));
     expect(controller().start).toHaveBeenCalledTimes(1);
     expect(controller().start).toHaveBeenCalledWith(TARGET);
+  });
+
+  it("a throw while starting the answered stream recovers through LiveRecovery: the stand-by card, then a fresh screen after 5 s", async () => {
+    const { source, pending } = fakePlayback();
+    act(() => {
+      mounted = create(
+        <LiveRecovery>
+          <LiveScreen
+            kidsLock={null}
+            run={RUN}
+            playback={source}
+            onExit={jest.fn()}
+          />
+        </LiveRecovery>,
+      );
+    });
+    controller().start.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    await act(async () => pending[0].answer(TARGET));
+    expect(JSON.stringify(mounted?.toJSON())).toContain("WARMING UP");
+    act(() => {
+      jest.advanceTimersByTime(CRASH_BACKOFF_MS);
+    });
+    expect(mockControllers).toHaveLength(2);
+    expect(pending).toHaveLength(2);
   });
 
   describe("a describe that never settles (DESCRIBE_TIMEOUT_MS)", () => {
