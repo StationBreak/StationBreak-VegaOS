@@ -7,7 +7,7 @@
 import type { CanonicalId, ScheduleItem } from "../model/types";
 import { titleWeightOf } from "../model/schedule";
 import type { SchedulerSettings } from "../model/schedule";
-import type { GroupRules } from "./groupRules";
+import type { GroupKind, GroupRules } from "./groupRules";
 import { groupId, groupKind } from "./groupRules";
 import { inGroupKey, releaseKey, shuffleKey } from "./orderings";
 import { run } from "./runs";
@@ -25,7 +25,8 @@ const NEVER = -(1n << 63n);
 
 /**
  * One group of the curated walk: its [id], its [key] (`splitmix64(seed_n + fnv1a64(id))`), its [queue] already in
- * the order it airs (rotated to start at `key mod size`), its [weight] (1 to 3) and whether its episodes [pairs].
+ * the order it airs (rotated to start at `key mod size`; unused when [fixed] is set, where it only lists the members),
+ * its [weight] (1 to 3) and whether its episodes [pairs].
  */
 export class WalkGroup {
   constructor(
@@ -34,7 +35,14 @@ export class WalkGroup {
     public readonly queue: readonly ScheduleItem[],
     public readonly weight: number,
     public readonly pairs: boolean,
+    /** Version 6: the group's runs, already formed, rotated and repeated by weight; null in a per-day walk. */
+    public readonly fixed: readonly Run[] | null = null,
   ) {}
+
+  /** The turns the group has: its runs when they are fixed, else its items. */
+  get units(): number {
+    return this.fixed?.length ?? this.queue.length;
+  }
 }
 
 /**
@@ -74,16 +82,7 @@ export function curatedRuns(
   settings: SchedulerSettings,
   onStep: ((step: WalkStep) => void) | null = null,
 ): readonly Run[] {
-  const members = new Map<CanonicalId, ScheduleItem[]>();
-  for (const item of pool) {
-    const id = groupId(groups, item);
-    const held = members.get(id);
-    if (held === undefined) {
-      members.set(id, [item]);
-    } else {
-      held.push(item);
-    }
-  }
+  const members = membersOf(pool, groups);
   const walkGroupsBuilt: WalkGroup[] = [];
   for (const [id, items] of members) {
     walkGroupsBuilt.push(walkGroupOf(id, items, seedN, groups));
@@ -98,6 +97,43 @@ function walkGroupOf(
   groups: GroupRules,
 ): WalkGroup {
   const kind = groupKind(groups, items[0]);
+  sortGroup(items, kind);
+  const key = shuffleKey(seedN, id);
+  const size = items.length;
+  const start = Number(key % BigInt(size));
+  const queue: ScheduleItem[] = [];
+  for (let offset = 0; offset < size; offset++) {
+    queue.push(items[(start + offset) % size]);
+  }
+  return new WalkGroup(
+    id,
+    key,
+    queue,
+    groupWeight(items, groups),
+    kind === "Series",
+  );
+}
+
+/** The pool's groups: group ID to members. */
+export function membersOf(
+  pool: readonly ScheduleItem[],
+  groups: GroupRules,
+): Map<CanonicalId, ScheduleItem[]> {
+  const members = new Map<CanonicalId, ScheduleItem[]>();
+  for (const item of pool) {
+    const id = groupId(groups, item);
+    const held = members.get(id);
+    if (held === undefined) {
+      members.set(id, [item]);
+    } else {
+      held.push(item);
+    }
+  }
+  return members;
+}
+
+/** Puts a group's members in the order of its queue before the rotation: step 2 of the walk. */
+export function sortGroup(items: ScheduleItem[], kind: GroupKind): void {
   switch (kind) {
     case "Series":
       items.sort(inGroupKey);
@@ -108,19 +144,50 @@ function walkGroupOf(
     case "Single":
       break;
   }
-  const key = shuffleKey(seedN, id);
-  const size = items.length;
-  const start = Number(key % BigInt(size));
-  const queue: ScheduleItem[] = [];
-  for (let offset = 0; offset < size; offset++) {
-    queue.push(items[(start + offset) % size]);
-  }
+}
+
+/** The weight of a group: the largest weight of a member's title (step 3 of the walk). */
+export function groupWeight(
+  items: readonly ScheduleItem[],
+  groups: GroupRules,
+): number {
   let weight = 1;
   for (const item of items) {
     const w = titleWeightOf(groups.weights, item.seriesId ?? item.id);
     if (w > weight) weight = w;
   }
-  return new WalkGroup(id, key, queue, weight, kind === "Series");
+  return weight;
+}
+
+/** The pairing rule: two episodes of a series pair when both are at most [pairUpToMs] long. */
+function pairUp(
+  first: ScheduleItem,
+  second: ScheduleItem,
+  pairUpToMs: bigint,
+): boolean {
+  return first.runtimeMs <= pairUpToMs && second.runtimeMs <= pairUpToMs;
+}
+
+/**
+ * The runs of a group in its queue order [items], left to right, with the pairing rule of the walk. The seed has no part
+ * in it: a per-day walk pairs from a rotated queue instead.
+ */
+export function formRuns(
+  items: readonly ScheduleItem[],
+  pairing: boolean,
+  pairUpToMs: bigint,
+): Run[] {
+  const runs: Run[] = [];
+  let at = 0;
+  while (at < items.length) {
+    const paired =
+      pairing &&
+      at + 1 < items.length &&
+      pairUp(items[at], items[at + 1], pairUpToMs);
+    runs.push(run(paired ? [items[at], items[at + 1]] : [items[at]]));
+    at += paired ? 2 : 1;
+  }
+  return runs;
 }
 
 /**
@@ -137,8 +204,8 @@ export function walkGroups(
   const waiting = new GroupHeap(state, true);
   let remaining = 0;
   for (let index = 0; index < groups.length; index++) {
-    remaining += groups[index].queue.length;
-    if (groups[index].queue.length > 0) ready.push(index);
+    remaining += groups[index].units;
+    if (groups[index].units > 0) ready.push(index);
   }
   const runs: Run[] = [];
   const tuning = settings.curated;
@@ -158,9 +225,13 @@ export function walkGroups(
       onStep === null ? [] : ready.members().map((it) => groups[it].id);
     const relaxed = ready.size === 0;
     const chosen = relaxed ? waiting.pop() : ready.pop();
-    const nextRun = state.take(chosen, tuning.pairUpToMs);
+    const fixed = groups[chosen].fixed;
+    const nextRun =
+      fixed === null
+        ? state.take(chosen, tuning.pairUpToMs)
+        : fixed[state.next[chosen]++];
     runs.push(nextRun);
-    remaining -= nextRun.items.length;
+    remaining -= fixed === null ? nextRun.items.length : 1;
     state.last[chosen] = clock;
     const slot = slotMs(settings, nextRun);
     const passBefore = state.pass[chosen];
@@ -182,7 +253,7 @@ export function walkGroups(
       );
     }
     clock += slot;
-    if (state.next[chosen] < groups[chosen].queue.length) {
+    if (state.next[chosen] < groups[chosen].units) {
       waiting.push(chosen);
     }
   }
@@ -215,7 +286,7 @@ class WalkState {
     const canPair = group.pairs && this.next[index] + 1 < group.queue.length;
     if (canPair) {
       const second = group.queue[this.next[index] + 1];
-      if (first.runtimeMs <= pairUpToMs && second.runtimeMs <= pairUpToMs) {
+      if (pairUp(first, second, pairUpToMs)) {
         this.next[index] += 2;
         return run([first, second]);
       }

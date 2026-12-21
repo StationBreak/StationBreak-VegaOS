@@ -8,7 +8,7 @@ import {
   type RuleItem,
   type RuleSnapshot,
 } from "../../../model/types";
-import { titleWeightsOf } from "../../../model/schedule";
+import { TITLE_KEEPS_NONE, titleWeightsOf } from "../../../model/schedule";
 import { episode, idOf, movie, snapshot } from "../../../testing/snapshots";
 import { runSync } from "../../stepping";
 import {
@@ -321,6 +321,7 @@ describe("PersistedDays", () => {
               pool: d.pool,
               films: FilmCollections.of(new Map([[movieId, idOf(0xc0)]])),
               weights: titleWeightsOf(new Map([[title, 3]])),
+              keeps: TITLE_KEEPS_NONE,
               hidden: null,
             },
           )
@@ -563,7 +564,7 @@ describe("PersistedDays", () => {
       `[["${a}",${kind},"60000","0",null,null,null,${series},null,null]]`;
     const corrupt = [
       "not json at all",
-      '{"format":1}\n{}',
+      `{"format":${DAY_FILE_VERSION}}\n{}`,
       `${head}\n{"series":[],"collections":[],"titles":[],"items":0,"days":0}`,
       withChecksum(`${head}\n{"unknown":1}`),
       // A negative row, and a row past the end.
@@ -606,6 +607,7 @@ describe("PersistedDays", () => {
               pool: d.pool,
               films: d.films,
               weights: titleWeightsOf(new Map([[title, 2]])),
+              keeps: TITLE_KEEPS_NONE,
               hidden: null,
             },
           )
@@ -771,6 +773,7 @@ describe("PersistedDays", () => {
         pool: built[i].pool,
         films: built[i].films,
         weights: built[i].weights,
+        keeps: TITLE_KEEPS_NONE,
         hidden: built[i].hidden,
       }),
     );

@@ -85,6 +85,7 @@ function settings(
     caps: o.caps ?? null,
     runtimeFilter: o.runtimeFilter ?? null,
     leftover: "Gather",
+    curatedPolicy: "PerDay",
     curated:
       o.curated !== undefined
         ? o.curated
@@ -217,6 +218,7 @@ describe("SchedulerSettings", () => {
       caps: null,
       runtimeFilter: null,
       leftover: "Gather",
+      curatedPolicy: "PerDay",
       curated: null,
     });
   });

@@ -54,10 +54,10 @@ describe("StudioFold2Format", () => {
     expect(writeRules(rules)).toBe(text);
   });
 
-  it("aFormat6FileNeedsAnUpdate", () => {
-    expect(readRulesText(textOf(studioFile(6)))).toEqual({
+  it("aFormat7FileNeedsAnUpdate", () => {
+    expect(readRulesText(textOf(studioFile(7)))).toEqual({
       kind: "updateRequired",
-      version: 6n,
+      version: 7n,
     });
   });
 

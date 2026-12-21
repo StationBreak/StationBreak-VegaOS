@@ -140,7 +140,17 @@ export interface SchedulerSettings {
   readonly runtimeFilter: RuntimeFilter | null;
   readonly curated: CuratedTuning | null;
   readonly leftover: LeftoverPolicy;
+  /** Absent means `PerDay`, so the settings of a channel below format 6 are unchanged. */
+  readonly curatedPolicy?: CuratedPolicy;
 }
+
+/**
+ * How a `curated` channel's days are made (reference docs/adr/0034-curated-passes-format-6.md). `PerDay`: each day is
+ * its own walk from the day's seed (rules `formatVersion` 3 to 5). `Passes`: the channel plays passes of its pool, a
+ * pure function of the epoch index (rules `formatVersion` 6), when the pass is longer than 1.5 epochs; a shorter pool
+ * keeps the per-day walk.
+ */
+export type CuratedPolicy = "PerDay" | "Passes";
 
 /** Throws [ModelError] with the reason the Kotlin `init` would give, when a field is not one settings may hold. */
 export function checkSchedulerSettings(settings: SchedulerSettings): void {
@@ -187,6 +197,10 @@ export function checkSchedulerSettings(settings: SchedulerSettings): void {
   ensure(
     (settings.orderingMode === "curated") === (settings.curated !== null),
     "The curated tuning is given exactly with the curated order",
+  );
+  ensure(
+    settings.curatedPolicy !== "Passes" || settings.orderingMode === "curated",
+    "Passes are for the curated order",
   );
   ensure(
     settings.orderingMode !== "rotation" || settings.caps !== null,

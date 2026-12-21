@@ -15,7 +15,10 @@ import {
   MAX_GRACE_MS,
   MAX_WEIGHT,
   MIN_WEIGHT,
+  TITLE_KEEPS_NONE,
   TITLE_WEIGHTS_NONE,
+  titleKeepsOf,
+  type TitleKeeps,
   titleWeightsEntries,
   titleWeightsOf,
   type TitleWeights,
@@ -55,11 +58,11 @@ import { CurationTables } from "./curationTables";
 //   made; the holds' versions are in the key too.
 // - The key's `inputs` and `curation` are a CRC-32 and a length of their text (the reference's are SHA-256): the platform has
 //   neither, and a key that collides only shows a day of the same lineup until the refresh behind the screen replaces it.
-// - A day keeps no home set and no keeps, and no repair record: this app's `ChannelDay` has none of them.
+// - A day keeps no home set and no repair record: this app's `ChannelDay` has neither.
 // - A file's name is `<earliest>_<latest>_<number of cut-offs>`, no hash; the store lists its names in an index.
 
 /** The format of the file this code writes and the only one it reads. */
-export const DAY_FILE_VERSION = 1;
+export const DAY_FILE_VERSION = 2;
 
 /**
  * The holds a kid and a grown-up channel's pools are narrowed by (ADR-0019, ADR-0020), the extras, and the curation that cuts
@@ -215,7 +218,8 @@ export interface DayKeyInputs {
  * The file of one set of built days: a header line (compact JSON: the format, a CRC-32 and the `DayKey`), a newline, and the
  * body, one JSON value per line: the tables (series, collections and titles; how many item lines and days follow), the item
  * lines (the distinct `ScheduleItem`s of all the pools, in canonical-ID order, 256 to a line) and one line per scheduled
- * channel in the key's order (by channel ID): its ID, its day pool and why the day is empty if it is, its film map and weights.
+ * channel in the key's order (by channel ID): its ID, its day pool and why the day is empty if it is, its film map,
+ * weights and keeps (a rules format 6 curated day's period needs them; caps are decimal strings).
  * A day pool is in canonical-ID order, so it is written as the set of table rows it holds (a bitset, base64): a few
  * kilobytes per channel however large the pool; a pool in any other order as its row numbers, so the order is kept whatever it
  * is. An item's fields are all kept, since the layout reads them all; a series ID is an index into a table of them.
@@ -373,6 +377,7 @@ interface DayLine {
   readonly hidden?: HiddenReason;
   readonly films?: readonly (readonly [number, number])[];
   readonly weights?: readonly (readonly [number, number])[];
+  readonly keeps?: readonly (readonly [number, string])[];
 }
 
 /**
@@ -389,7 +394,7 @@ export function* encodeDaysSteps(
   ) {
     throw new Error("The days are in the key's order");
   }
-  // The series, the collections and the titles of the weights, each in the order they are first met.
+  // The series, the collections and the titles of the weights and keeps, each in the order they are first met.
   const seriesRows = new Map<CanonicalId, number>();
   const collectionRows = new Map<CanonicalId, number>();
   const titleRows = new Map<CanonicalId, number>();
@@ -449,6 +454,16 @@ export function* encodeDaysSteps(
             weights: titleWeightsEntries(day.weights).map(
               ([title, weight]) => [rowFor(titleRows, title), weight] as const,
             ),
+          }),
+      ...(day.keeps === undefined || day.keeps.byTitle.size === 0
+        ? {}
+        : {
+            keeps: [...day.keeps.byTitle]
+              .sort(([a], [b]) => (a < b ? -1 : 1))
+              .map(
+                ([title, cap]) =>
+                  [rowFor(titleRows, title), cap.toString()] as const,
+              ),
           }),
     };
     dayLines.push(JSON.stringify(line));
@@ -582,6 +597,26 @@ function weightsOfLine(
   return titleWeightsOf(map);
 }
 
+// The day's keeps: each a series of the table, once, at a cap of 1 ms or more. Not tied to the day pool: the window can
+// drop every episode of a series that still has a cap.
+function keepsOfLine(
+  line: Record<string, unknown>,
+  titles: readonly CanonicalId[],
+): TitleKeeps {
+  const pairs = line["keeps"];
+  if (pairs === undefined) return TITLE_KEEPS_NONE;
+  if (!isArray(pairs)) return bad();
+  const map = new Map<CanonicalId, bigint>();
+  for (const pair of pairs) {
+    if (!isArray(pair) || pair.length !== 2) return bad();
+    const title = titles[rowIn(pair[0], titles.length)];
+    const cap = decimal(pair[1]);
+    if (cap < 1n || map.has(title)) return bad();
+    map.set(title, cap);
+  }
+  return titleKeepsOf(map);
+}
+
 // The map of a day: every entry is a movie of the day's own pool, once, under a collection of the table. Anything else is a
 // fault, so a file whose checksum is right still never schedules a film the channel does not hold.
 function filmsOfLine(
@@ -609,7 +644,15 @@ function filmsOfLine(
   return FilmCollections.of(map);
 }
 
-const DAY_KEYS = new Set(["c", "bits", "rows", "hidden", "films", "weights"]);
+const DAY_KEYS = new Set([
+  "c",
+  "bits",
+  "rows",
+  "hidden",
+  "films",
+  "weights",
+  "keeps",
+]);
 
 function poolOfLine(
   line: Record<string, unknown>,
@@ -687,6 +730,7 @@ export function* readBodySteps(
         pool,
         films: filmsOfLine(line, items, pool, collections),
         weights: weightsOfLine(line, titles, pool),
+        keeps: keepsOfLine(line, titles),
         hidden:
           hidden === undefined
             ? null

@@ -7,7 +7,13 @@ import {
 } from "../../testing/rulesSupport";
 import { readRulesText, type RulesResult } from "../reader";
 import { SPREAD_DAY_END } from "../spreadDayEnd";
-import { spreadsDayEnd, requiredVersion } from "../types";
+import {
+  spreadsDayEnd,
+  requiredVersion,
+  writeVersion,
+  matchesStudiosByFold2,
+  newRulesWriteVersion,
+} from "../types";
 import {
   RULES_LIMITS,
   filterRuntime,
@@ -25,7 +31,7 @@ function read(version: string): RulesResult {
 
 describe("FormatVersionGate", () => {
   it("aNewerVersionNeedsAnUpdateEvenWhenTheBodyIsUnreadable", () => {
-    expect(read("6")).toEqual({ kind: "updateRequired", version: 6n });
+    expect(read("7")).toEqual({ kind: "updateRequired", version: 7n });
     expect(read("2147483647")).toEqual({
       kind: "updateRequired",
       version: 2147483647n,
@@ -43,14 +49,14 @@ describe("FormatVersionGate", () => {
   it("aNewerVersionWithAValidBodyIsNotReadAnyFurther", () => {
     const text = textOf(
       withField(
-        withField(minimalRules(), "formatVersion", 6),
+        withField(minimalRules(), "formatVersion", 7),
         "somethingNew",
         "x",
       ),
     );
     expect(readRulesText(text)).toEqual({
       kind: "updateRequired",
-      version: 6n,
+      version: 7n,
     });
   });
 
@@ -96,8 +102,8 @@ describe("FormatVersionGate", () => {
     }
   });
 
-  it("theSupportedVersionIsFive", () => {
-    expect(RULES_LIMITS.SUPPORTED_FORMAT_VERSION).toBe(5);
+  it("theSupportedVersionIsSix", () => {
+    expect(RULES_LIMITS.SUPPORTED_FORMAT_VERSION).toBe(6);
     expect(SPREAD_DAY_END.FORMAT_VERSION).toBe(5);
     expect(
       readRulesText(textOf(withField(minimalRules(), "formatVersion", 5))).kind,
@@ -178,11 +184,21 @@ describe("FormatVersionGate", () => {
     }
   });
 
-  it("aVersion6FileIsNewer", () => {
-    const text = textOf(withField(minimalRules(), "formatVersion", 6));
+  it("aVersion7FileIsNewer", () => {
+    const text = textOf(withField(minimalRules(), "formatVersion", 7));
     expect(readRulesText(text)).toEqual({
       kind: "updateRequired",
-      version: 6n,
+      version: 7n,
     });
+  });
+
+  it("aVersion6FileReadsAndIsWrittenBackAtSix", () => {
+    const rules = readOk(textOf(withField(minimalRules(), "formatVersion", 6)));
+    expect(rules.formatVersion).toBe(6);
+    expect(writeVersion(rules)).toBe(6);
+    expect(spreadsDayEnd(rules)).toBe(true);
+    expect(matchesStudiosByFold2(rules)).toBe(true);
+    // New rules are still written at 5: this build reads 6 but does not yet write it.
+    expect(newRulesWriteVersion(rules, null)).toBe(5);
   });
 });
