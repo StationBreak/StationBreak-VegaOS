@@ -105,10 +105,13 @@ export function metaLine(
 /** The status word of a programme that is over (`statusOf`'s; `detailsOf` drops it with `noEndedStatus`). */
 export const ENDED = "Ended";
 
+/** The status word of a programme on now (Fire `guide_now`). */
+export const NOW = "Now";
+
 /** "Now", "Starts in 25 min" (or "1 h 5 min"), or "Ended". */
 export function statusOf(cell: GuideCell, nowMs: number): string {
   if (cell.startMs <= nowMs && nowMs < cell.endMs) {
-    return "Now";
+    return NOW;
   }
   if (cell.startMs > nowMs) {
     const m = minutes(cell.startMs - nowMs);
@@ -262,7 +265,7 @@ export function detailsOf(
   const status = wording.noEndedStatus && said === ENDED ? "" : said;
   const line = status === "" ? time : `${time} · ${status}`;
   const words = wordsOf(wording);
-  const onAir = status === "Now";
+  const onAir = status === NOW;
   if (cell.kind === "break") {
     // The reference's panel: the title "Station break", the meta line what is up next (upNextLine).
     return {
