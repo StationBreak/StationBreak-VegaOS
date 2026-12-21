@@ -48,6 +48,7 @@ import {
   GUIDE_CLOCK,
   GUIDE_PANEL_WORDING,
   GUIDE_PLAYING_MARKER,
+  NOW,
   wordsOf,
   type GuideWords,
   type PanelWording,
@@ -59,6 +60,7 @@ import { TagRow } from "./TagRow";
 import { PanelTitle } from "./PanelTitle";
 import { PanelBody } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
+import { MetaRow } from "./MetaRow";
 import type { GuideLogos } from "./guideLogos";
 import { useLogo } from "./useLogo";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
@@ -761,17 +763,20 @@ export function Guide(props: GuideProps) {
                             ),
                           },
                         ]),
-                    ...(details.meta === null
+                    ...(details.meta === null && !details.onAir
                       ? []
                       : [
                           {
                             key: "meta" as const,
                             node: (
-                              <Text
-                                style={{ fontSize: s(32), color: palette.dim }}
-                              >
-                                {details.meta}
-                              </Text>
+                              <MetaRow
+                                now={details.onAir}
+                                nowWord={NOW}
+                                meta={details.meta}
+                                s={s}
+                                accent={colors.focusFill}
+                                color={palette.dim}
+                              />
                             ),
                           },
                         ]),
