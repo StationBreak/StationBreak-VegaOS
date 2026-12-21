@@ -84,6 +84,7 @@ import type { LoadDetails } from "../guide/useItemDetails";
 import type { GuideLogos } from "../guide/guideLogos";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
+import { useLiveCrash } from "./liveRecovery";
 import { StationCard } from "./StationCard";
 import {
   NO_CHANNELS_SPEC,
@@ -589,6 +590,7 @@ export function LiveScreen(props: LiveScreenProps) {
   } | null>(null);
   // Called where a tune fails: true when it was a switch's new choice and the previous one is tuned again instead; set below.
   const retreatRef = useRef<(token: number) => boolean>(() => false);
+  const crashRef = useRef(useLiveCrash());
   // Called when the picture of tune `token` plays: ends a switch that was waiting for it; set below.
   const landedRef = useRef<(token: number) => void>(() => undefined);
   const clearBanner = useCallback(() => {
@@ -1284,46 +1286,51 @@ export function LiveScreen(props: LiveScreenProps) {
           clearTimeout(deadline);
           if (settled || tuneToken.current !== token) return;
           settled = true;
-          // The lock may have changed while the describe was in flight (the screen committed, its effect not yet run): a refused
-          // channel never starts.
-          if (!airAllowed(air)) {
-            // Debug builds only: why a stream was not started.
-            trace("start:skipped", "kidslock-late");
-            holdForLock();
-            return;
-          }
-          if (target.kind === "none") {
-            if (retreatRef.current(token)) return;
-            // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
-            // tell a "not available" card from a dead tune's slate by.
-            trace("play:none", target.reason.toLowerCase());
-            airing.current = null;
-            transport.current = null;
-            pendingSeek.current = null;
-            reporting.current?.failed();
-            controller.current?.stop();
-            setStatus({ kind: "card", text: CARD_TEXT.none });
-          } else {
-            reporting.current?.described(target.report);
-            attempt.current = {
-              token,
-              air,
-              offsetMs,
-              sessionKey: target.sessionKey,
-              route:
-                target.route === "stream"
-                  ? { route: "stream", pin: target.pin }
-                  : { route: "transcode" },
-            };
-            playerToken.current = token;
-            // The fallback of a failed copy is the only describe that forces a transcode, and (without `REUSE_PLAYER_ACROSS_TUNES`) the
-            // only tune that keeps the player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
-            // With the switch on, every tune keeps the player: the engine was dropped at the ask (or is dropped now).
-            if (options?.forceTranscode === true || reuseAcrossRef.current) {
-              controller.current?.start(target, { keepPlayer: true });
-            } else {
-              controller.current?.start(target);
+          // A throw in this handler is a rejected promise nobody awaits: the screen would sit on its tune card for good.
+          try {
+            // The lock may have changed while the describe was in flight (the screen committed, its effect not yet run): a refused
+            // channel never starts.
+            if (!airAllowed(air)) {
+              // Debug builds only: why a stream was not started.
+              trace("start:skipped", "kidslock-late");
+              holdForLock();
+              return;
             }
+            if (target.kind === "none") {
+              if (retreatRef.current(token)) return;
+              // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
+              // tell a "not available" card from a dead tune's slate by.
+              trace("play:none", target.reason.toLowerCase());
+              airing.current = null;
+              transport.current = null;
+              pendingSeek.current = null;
+              reporting.current?.failed();
+              controller.current?.stop();
+              setStatus({ kind: "card", text: CARD_TEXT.none });
+            } else {
+              reporting.current?.described(target.report);
+              attempt.current = {
+                token,
+                air,
+                offsetMs,
+                sessionKey: target.sessionKey,
+                route:
+                  target.route === "stream"
+                    ? { route: "stream", pin: target.pin }
+                    : { route: "transcode" },
+              };
+              playerToken.current = token;
+              // The fallback of a failed copy is the only describe that forces a transcode, and (without `REUSE_PLAYER_ACROSS_TUNES`) the
+              // only tune that keeps the player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
+              // With the switch on, every tune keeps the player: the engine was dropped at the ask (or is dropped now).
+              if (options?.forceTranscode === true || reuseAcrossRef.current) {
+                controller.current?.start(target, { keepPlayer: true });
+              } else {
+                controller.current?.start(target);
+              }
+            }
+          } catch (e) {
+            crashRef.current(e);
           }
         },
         () => {
