@@ -282,6 +282,7 @@ function finalUrlOf(response: Response, requested: string): string | null {
   const ended: unknown = response.url;
   if (typeof ended !== "string" || ended === "") return null;
   if (response.headers?.get("X-Request-URL") != null) return null;
+  // A URL parseHttpUrl refuses is never `sameUrl`, so it is reported here; safe only because apiClient's `finalUrl === null || !sameOrigin(...)` fails closed on it.
   if (response.redirected === true && sameUrl(ended, requested)) return null;
   return ended;
 }

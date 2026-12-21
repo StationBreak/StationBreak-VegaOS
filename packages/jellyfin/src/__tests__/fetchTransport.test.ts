@@ -8,6 +8,7 @@ import {
 } from "node:http";
 
 import { createFetchTransport } from "../fetchTransport";
+import { sameOrigin } from "../origin";
 import type { RawRequest } from "../rawTransport";
 
 const MAX_BODY_BYTES = 64;
@@ -715,9 +716,10 @@ describe("an abort signal from the caller", () => {
 
 // The URL comparison behind `finalUrlOf` / the `Location` guard, seen through a 3xx: `Location` is passed on only when the
 // answer's URL is the very URL asked for. Pins the comparison for edge-case inputs (#268). It was
-// first written against the old string splitter; it now follows parseHttpUrl, so the rows below differ from the old
-// splitter in two ways only: a default port spelled out, or a bare host against `/`, now counts as the same URL; and a
-// URL parseHttpUrl refuses (userinfo, another scheme, backslash, trailing-dot host) is never the same as anything.
+// first written against the old string splitter; it now follows parseHttpUrl, so the rows differ from the old splitter in
+// these ways only: a default port spelled out, or a bare host against `/`, is now the same URL; a bare-host query
+// (`https://h?x=a`) is now compared case-sensitively (the old splitter lowercased it, and also cut the host at a `/` inside
+// that query); and a URL parseHttpUrl refuses (userinfo, another scheme, backslash, trailing-dot host) is never the same as anything.
 describe("same-URL comparison edge cases", () => {
   const cases: ReadonlyArray<readonly [string, string, string, boolean]> = [
     ["identical", "https://h.example/a", "https://h.example/a", true],
@@ -819,5 +821,40 @@ describe("same-URL comparison edge cases", () => {
     expect(result).toMatchObject({
       location: same ? "https://next.example/" : null,
     });
+  });
+});
+
+// The same comparison on its other use, `finalUrlOf`: a platform that says `redirected` and ends where it began is not trusted.
+describe("redirected: true ending on the URL asked for", () => {
+  const send = (asked: string, ended: string) =>
+    createFetchTransport((() =>
+      Promise.resolve({
+        status: 200,
+        headers: new Headers(),
+        url: ended,
+        redirected: true,
+        type: "basic",
+        body: null,
+        text: () => Promise.resolve("{}"),
+      } as unknown as Response)) as typeof fetch).send({
+      method: "GET",
+      url: asked,
+      headers: {},
+      body: null,
+      timeoutMs: 1000,
+      maxBodyBytes: 1024,
+    });
+
+  test("the same URL with the default port spelled out is a round trip: null", async () => {
+    const r = await send("https://h.example/a", "https://h.example:443/a");
+    expect(r).toMatchObject({ status: 200, finalUrl: null });
+  });
+
+  test("an unparseable URL equal to itself is reported, and the origin check still rejects it", async () => {
+    const url = "https://u@h.example/a";
+    const r = await send(url, url);
+    expect(r).toMatchObject({ status: 200, finalUrl: url });
+    // apiClient's gate: `finalUrl === null || !sameOrigin(url, finalUrl)` is a crossing.
+    expect(sameOrigin(url, url)).toBe(false);
   });
 });
