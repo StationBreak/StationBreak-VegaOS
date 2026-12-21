@@ -667,6 +667,12 @@ describe("an abort signal from the caller", () => {
     expect(await pending).toEqual({ kind: "failure", why: "timeout" });
   });
 
+  test("a fetch that ignores the abort still ends as a timeout (#271)", async () => {
+    const stuck = (() => new Promise(() => undefined)) as typeof fetch;
+    const result = await createFetchTransport(stuck).send(request("/slow", 20));
+    expect(result).toEqual({ kind: "failure", why: "timeout" });
+  });
+
   test("an already-aborted signal sends nothing", async () => {
     const { fetchImpl, seen } = hangingFetch();
     const caller = new AbortController();
