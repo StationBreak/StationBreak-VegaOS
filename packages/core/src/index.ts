@@ -129,6 +129,7 @@ export { epochNumber, epochStart } from "./scheduler/epochs";
 // The generated demo library (the synthetic source and the demo guide).
 export { SyntheticLibrary } from "./synthetic/syntheticLibrary";
 export type { SyntheticItem } from "./synthetic/syntheticLibrary";
+export { syntheticSnapshot } from "./synthetic/syntheticSnapshot";
 export { decodeLineupSteps, encodeLineupSteps } from "./engine/lineup/lineupCodec";
 export { kidsLockActive } from "./kids/kidsAccess";
 export { CollectionNames, canonicalId } from "./model/types";
