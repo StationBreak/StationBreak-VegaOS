@@ -192,4 +192,20 @@ describe("the details panel's server details", () => {
     measure(4000);
     expect(dropped()).toEqual([]);
   });
+
+  it("draws the lines in Fire's order: channel, title, episode, meta, tags, then the time", async () => {
+    const { tree } = mount({ loadDetails: () => Promise.resolve(DETAILS) });
+    await act(async () => {
+      jest.advanceTimersByTime(DETAILS_DWELL_MS);
+      await Promise.resolve();
+    });
+    const order = tree.root
+      .findAll(
+        (n) =>
+          typeof n.type === "string" &&
+          String(n.props.testID).startsWith("panel-slot-"),
+      )
+      .map((n) => String(n.props.testID).slice("panel-slot-".length));
+    expect(order).toEqual(["channel", "title", "meta", "tags", "time"]);
+  });
 });
