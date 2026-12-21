@@ -561,7 +561,7 @@ export class MediaCalls {
   }
 
   /**
-   * The overview, year, genres and runtime of `item` for the signed-in user (`GET Items/{id}?userId&fields=Overview,Genres`).
+   * The overview, year, genres and runtime of `item` for the signed-in user (`GET Items/{id}?userId&fields=Overview,Genres,MediaSources`).
    * The overview and genres are untrusted text and come out sanitized.
    */
   async itemDetails(
@@ -574,7 +574,7 @@ export class MediaCalls {
       session,
       getEndpoint(`Items/${normal}`, [
         ["userId", session.userId.value],
-        ["fields", "Overview,Genres"],
+        ["fields", "Overview,Genres,MediaSources"],
       ]),
     );
     return answer.kind === "ok" ? decodeItemDetails(answer.value) : answer;

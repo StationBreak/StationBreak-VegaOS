@@ -54,6 +54,8 @@ import {
   keyOf,
 } from "./guideDetails";
 import { Overview } from "./Overview";
+import { panelTagsOf } from "./panelTags";
+import { TagRow } from "./TagRow";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
 import {
   buildGuideModel,
@@ -721,6 +723,15 @@ export function Guide(props: GuideProps) {
                   <Text style={{ fontSize: s(32), color: palette.dim }}>
                     {details.meta}
                   </Text>
+                )}
+                {item !== null && (
+                  <TagRow
+                    tags={panelTagsOf(item)}
+                    s={s}
+                    color={palette.text}
+                    quiet={palette.dim}
+                    stroke={palette.dim}
+                  />
                 )}
                 {details.overview !== null && (
                   <Overview

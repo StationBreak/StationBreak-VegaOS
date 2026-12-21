@@ -16,6 +16,10 @@ const detail = (n: string): ItemDetails => ({
   productionYear: 2000,
   genres: [],
   runtime: null,
+  officialRating: null,
+  criticRating: null,
+  communityRating: null,
+  media: null,
 });
 
 let seen: ItemDetails | null = null;

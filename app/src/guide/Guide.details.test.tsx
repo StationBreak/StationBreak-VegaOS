@@ -92,6 +92,15 @@ const DETAILS = {
   productionYear: 2004,
   genres: ["Drama", "Mystery", "Crime"],
   runtime: 50n * 60_000n,
+  officialRating: "TV-14",
+  criticRating: 68,
+  communityRating: 7.84,
+  media: {
+    videoWidth: 1920,
+    videoHeight: 1080,
+    audioChannels: 2,
+    hasSubtitles: true,
+  },
 };
 
 describe("the details panel's server details", () => {
@@ -111,6 +120,20 @@ describe("the details panel's server details", () => {
     const shown = lines(tree).join("|");
     expect(shown).toContain("2004 · 50 min · Drama, Mystery");
     expect(shown).toContain("A synthetic story about nothing.");
+    // The tags, in Fire's order: rating, picture, sound, CC, the two scores.
+    const tags = tree.root
+      .findAll(
+        (n) => typeof n.type === "string" && n.props.testID === "panel-tag",
+      )
+      .map((n) => n.props["aria-label"]);
+    expect(tags).toEqual([
+      "TV-14",
+      "HD",
+      "Stereo",
+      "CC",
+      "Critics 68%",
+      "Audience 7.8",
+    ]);
   });
 
   it("asks nothing for a slate, and a guide with no way to ask shows what the lineup holds", async () => {

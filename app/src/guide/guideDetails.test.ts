@@ -405,6 +405,10 @@ describe("the meta line (Fire metaLine) and the overview", () => {
       productionYear: 2005,
       genres: ["Drama"],
       runtime: 50n * 60_000n,
+      officialRating: null,
+      criticRating: null,
+      communityRating: null,
+      media: null,
     };
     expect(detailsOf(row, ep, now)).toMatchObject({
       meta: "2001 · 30 min",
@@ -421,6 +425,10 @@ describe("the meta line (Fire metaLine) and the overview", () => {
         productionYear: null,
         genres: [],
         runtime: null,
+        officialRating: null,
+        criticRating: null,
+        communityRating: null,
+        media: null,
       }),
     ).toMatchObject({ meta: "2001 · 30 min", overview: null });
   });

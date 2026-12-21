@@ -16,6 +16,10 @@ const DETAILS = {
   productionYear: 2001,
   genres: ["Drama"],
   runtime: null,
+  officialRating: null,
+  criticRating: null,
+  communityRating: null,
+  media: null,
 };
 
 describe("loadDetailsFor", () => {
