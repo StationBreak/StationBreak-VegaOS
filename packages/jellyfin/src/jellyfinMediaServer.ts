@@ -9,6 +9,7 @@ import {
   type DeviceIdProvider,
   type Instant,
   type ItemDetails,
+  type ItemLogo,
   type ItemId,
   type ItemIdPage,
   type ItemPage,
@@ -285,6 +286,14 @@ export class JellyfinMediaServer implements MediaServer {
     },
   ): Promise<ServerResult<Uint8Array>> {
     return this.api.sendAuthorizedBytes(session, url, options);
+  }
+
+  logo(
+    session: Session,
+    logo: ItemLogo,
+    maxHeight: number,
+  ): Promise<ServerResult<Uint8Array>> {
+    return this.media.logo(session, logo, maxHeight);
   }
 
   playbackInfo(

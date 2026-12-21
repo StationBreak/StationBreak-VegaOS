@@ -49,7 +49,21 @@ export interface ItemDetails {
   readonly communityRating: number | null;
   /** The first media source in short, for the panel's tags; null when the server sent no tracks. */
   readonly media: MediaSummary | null;
+  /** The item's own logo image, else its nearest parent's (an episode has its series'); null when it has none or a tag that is not safe. */
+  readonly logo: ItemLogo | null;
 }
+
+/**
+ * Which logo image to ask for (Fire `ItemLogo`): the item that holds it and its image tag. The tag travels as a query value, so it is only a
+ * short run of the characters a Jellyfin tag is made of (`[A-Za-z0-9_-]{1,64}`); anything else is no logo.
+ */
+export interface ItemLogo {
+  readonly owner: ItemId;
+  readonly tag: string;
+}
+
+/** The most bytes of one logo image the adapter answers (Fire `MAX_LOGO_BYTES`, 1 MiB). */
+export const MAX_LOGO_BYTES = 1 << 20;
 
 /**
  * What the first media source of an item is, for the details panel's tags (Fire `MediaSummary`): the picture's size in pixels, the channel
@@ -363,6 +377,18 @@ export interface MediaServer {
     session: Session,
     itemId: ItemId,
   ): Promise<ServerResult<ItemDetails>>;
+
+  /**
+   * The image of `logo` as the signed-in user, scaled by the server to at most `maxHeight` pixels tall
+   * (`GET Items/{owner}/Images/Logo?tag=&maxHeight=`). The bytes are untrusted: the adapter answers at most `MAX_LOGO_BYTES` of them and never
+   * an answer that is not a PNG, JPEG, WebP or GIF; the caller decodes them with bounds of its own. The token travels in the header as on every
+   * other call; the bytes, the URL and the tag are never logged.
+   */
+  logo(
+    session: Session,
+    logo: ItemLogo,
+    maxHeight: number,
+  ): Promise<ServerResult<Uint8Array>>;
 
   /** Marks `itemId` played for the signed-in user (`POST /UserPlayedItems/{itemId}`). `signal`: see the abort contract above. */
   markPlayed(

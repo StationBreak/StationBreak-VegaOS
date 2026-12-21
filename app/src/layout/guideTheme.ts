@@ -149,3 +149,9 @@ export class GuideThemeSetting {
 
 /** The scrim under a sheet over the guide: black at 55% (Fire `SHEET_SCRIM_ALPHA`), which dims either theme. */
 export const SHEET_SCRIM = "rgba(0, 0, 0, 0.55)";
+
+/**
+ * The plate a logo sits on in the Light theme (Fire `LogoPlate`): the Dark page at 92%, in both themes, since a logo is drawn for a dark ground and
+ * is often light.
+ */
+export const LOGO_PLATE = withAlpha(GUIDE_COLORS.dark.page, 0.92);

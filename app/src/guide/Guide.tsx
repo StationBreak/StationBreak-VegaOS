@@ -56,6 +56,9 @@ import {
 import { Overview } from "./Overview";
 import { panelTagsOf } from "./panelTags";
 import { TagRow } from "./TagRow";
+import { PanelTitle } from "./PanelTitle";
+import type { GuideLogos } from "./guideLogos";
+import { useLogo } from "./useLogo";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
 import {
   buildGuideModel,
@@ -148,6 +151,8 @@ export interface GuideProps {
   readonly onNeedNextDay?: () => void;
   /** Asks the server for a programme's overview, genres and runtime once the focus rests on it (Fire's details panel); absent, the panel shows what the lineup holds. */
   readonly loadDetails?: LoadDetails;
+  /** The details panel's logos (Fire `GuideLogos`): the logo of the focused programme stands for its title; absent, the text title always. */
+  readonly logos?: GuideLogos;
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
@@ -596,6 +601,7 @@ export function Guide(props: GuideProps) {
     focusedCell?.kind === "programme" ? focusedCell.itemId : null,
     props.loadDetails,
   );
+  const logo = useLogo(item?.logo ?? null, props.logos);
   const details =
     focusedRow !== undefined && focusedCell !== undefined
       ? detailsOf(
@@ -688,16 +694,19 @@ export function Guide(props: GuideProps) {
               {/* What yields when the panel is short (Fire's GuidePanel: the title is one line, and the lines below it are dropped from the
                   bottom): this body shrinks and clips, and the hint line under it never does. The overview takes what is left of it, in whole lines. */}
               <View style={styles.detailsBody}>
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: s(56),
-                    ...guideText("800"),
-                    color: palette.text,
-                  }}
-                >
-                  {details.title}
-                </Text>
+                <PanelTitle
+                  key={
+                    focusedCell?.kind === "programme"
+                      ? focusedCell.itemId
+                      : "none"
+                  }
+                  title={details.title}
+                  logo={logo}
+                  plated={colors.markTint !== null}
+                  s={s}
+                  color={palette.text}
+                  fontSize={s(56)}
+                />
                 {details.episode !== null && (
                   <Text
                     numberOfLines={1}

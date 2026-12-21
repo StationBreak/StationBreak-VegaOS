@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import {
+  MAX_LOGO_BYTES,
   MAX_PAGE_SIZE,
   failure,
+  imageMimeOf,
   itemId,
   normaliseId,
   ok,
   playbackInfo,
   type Instant,
   type ItemDetails,
+  type ItemLogo,
   type PlaySessionId,
   type ItemId,
   type PlaybackInfo,
@@ -53,6 +56,10 @@ const CACHED_TYPES = "Movie,Episode,Video,MusicVideo";
 /** The optional fields the cache needs (the ones every item sends are not asked for). */
 const ITEM_FIELDS =
   "DateCreated,PremiereDate,Genres,Tags,Studios,ParentId,ProviderIds";
+
+/** The tallest logo the server is asked for (Fire `MAX_LOGO_HEIGHT`), and the characters of a safe image tag. */
+const MAX_LOGO_HEIGHT = 1024;
+const TAG = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The series calls: only Series, never an episode, and the fields a rule matches on (the rating and name come anyway). */
 const SERIES_TYPE = "Series";
@@ -577,7 +584,39 @@ export class MediaCalls {
         ["fields", "Overview,Genres,MediaSources"],
       ]),
     );
-    return answer.kind === "ok" ? decodeItemDetails(answer.value) : answer;
+    return answer.kind === "ok"
+      ? decodeItemDetails(answer.value, item)
+      : answer;
+  }
+
+  /**
+   * The logo image `logo` names, at most `maxHeight` pixels tall (`Items/{owner}/Images/Logo?tag=&maxHeight=`, the height held to 1 to 1024
+   * as Fire does). Only a PNG, JPEG, WebP or GIF is answered; anything else, or more than `MAX_LOGO_BYTES`, is `NotJellyfin`.
+   */
+  async logo(
+    session: Session,
+    logo: ItemLogo,
+    maxHeight: number,
+  ): Promise<ServerResult<Uint8Array>> {
+    const normal = normaliseId(logo.owner.value);
+    if (normal === null || !TAG.test(logo.tag)) {
+      return failure({ kind: "NotJellyfin", causes: [] });
+    }
+    const height = Math.min(
+      Math.max(Math.trunc(maxHeight), 1),
+      MAX_LOGO_HEIGHT,
+    );
+    const answer = await this.api.sendAuthorizedImage(
+      session,
+      getEndpoint(`Items/${normal}/Images/Logo`, [
+        ["tag", logo.tag],
+        ["maxHeight", String(height)],
+      ]),
+      MAX_LOGO_BYTES,
+    );
+    return answer.kind === "ok" && imageMimeOf(answer.value) === null
+      ? failure({ kind: "NotJellyfin", causes: [] })
+      : answer;
   }
 
   private async report(

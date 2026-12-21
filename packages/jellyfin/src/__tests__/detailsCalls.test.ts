@@ -129,6 +129,7 @@ describe("itemDetails", () => {
         criticRating: null,
         communityRating: null,
         media: null,
+        logo: null,
       },
     });
     const sent = new URL(t.requests.at(-1)?.url ?? BASE);
@@ -167,6 +168,7 @@ describe("itemDetails", () => {
         criticRating: null,
         communityRating: null,
         media: null,
+        logo: null,
       },
     };
     expect(await media.itemDetails(session, itemId(ITEM))).toEqual(empty);
@@ -366,5 +368,132 @@ describe("itemDetails", () => {
       media.itemDetails(session, itemId("not-an-id")),
     ).rejects.toThrow(RangeError);
     expect(t.requests.length).toBe(before);
+  });
+});
+
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+const OWNER = "fedcba9876543210fedcba9876543210";
+
+function bytesReply(bytes: Uint8Array, status = 200): RawResponse {
+  return { kind: "response", status, location: null, body: "", bytes };
+}
+
+describe("the logo of an item's details", () => {
+  const details = async (body: unknown) => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Items/${ITEM}`, reply(200, JSON.stringify(body)));
+    const r = await media.itemDetails(session, itemId(ITEM));
+    if (r.kind !== "ok") throw new Error("expected ok");
+    return r.value.logo;
+  };
+
+  test("is the item's own, else its nearest parent's", async () => {
+    expect(await details({ ImageTags: { Logo: "tag-1_A" } })).toEqual({
+      owner: itemId(ITEM),
+      tag: "tag-1_A",
+    });
+    expect(
+      await details({
+        ImageTags: { Primary: "p" },
+        ParentLogoItemId: OWNER,
+        ParentLogoImageTag: "parent9",
+      }),
+    ).toEqual({ owner: itemId(OWNER), tag: "parent9" });
+    // The own logo wins over the parent's.
+    expect(
+      await details({
+        ImageTags: { Logo: "own" },
+        ParentLogoItemId: OWNER,
+        ParentLogoImageTag: "parent9",
+      }),
+    ).toEqual({ owner: itemId(ITEM), tag: "own" });
+  });
+
+  test("is none for no logo, an unsafe or oversize tag, or an odd shape", async () => {
+    expect(await details({})).toBeNull();
+    expect(await details({ ImageTags: { Logo: "a b" } })).toBeNull();
+    expect(await details({ ImageTags: { Logo: "a?x=1" } })).toBeNull();
+    expect(await details({ ImageTags: { Logo: "" } })).toBeNull();
+    expect(await details({ ImageTags: { Logo: "a".repeat(65) } })).toBeNull();
+    expect(await details({ ImageTags: { Logo: 7 } })).toBeNull();
+    expect(await details({ ImageTags: [] })).toBeNull();
+    expect(
+      await details({ ParentLogoItemId: "", ParentLogoImageTag: "t" }),
+    ).toBeNull();
+    expect(await details({ ParentLogoItemId: OWNER })).toBeNull();
+  });
+});
+
+describe("logo", () => {
+  test("asks for the image of its owner by tag and height, with the token only in the header", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Items/${OWNER}/Images/Logo`, bytesReply(PNG));
+    const r = await media.logo(
+      session,
+      { owner: itemId(OWNER), tag: "t_1" },
+      192,
+    );
+    expect(r).toEqual({ kind: "ok", value: PNG });
+    const sent = t.requests.at(-1);
+    const url = new URL(sent?.url ?? BASE);
+    expect(url.pathname).toBe(`/Items/${OWNER}/Images/Logo`);
+    expect(url.searchParams.get("tag")).toBe("t_1");
+    expect(url.searchParams.get("maxHeight")).toBe("192");
+    expect(sent?.url).not.toContain(SYNTHETIC_TOKEN);
+    expect(sent?.headers.Authorization).toContain(SYNTHETIC_TOKEN);
+    expect(sent?.as).toBe("bytes");
+    expect(sent?.maxBodyBytes).toBe(1 << 20);
+  });
+
+  test("holds the height to 1 to 1024", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(`${BASE}Items/${OWNER}/Images/Logo`, bytesReply(PNG), bytesReply(PNG));
+    const logo = { owner: itemId(OWNER), tag: "t" };
+    await media.logo(session, logo, 5000);
+    expect(
+      new URL(t.requests.at(-1)?.url ?? BASE).searchParams.get("maxHeight"),
+    ).toBe("1024");
+    await media.logo(session, logo, 0);
+    expect(
+      new URL(t.requests.at(-1)?.url ?? BASE).searchParams.get("maxHeight"),
+    ).toBe("1");
+  });
+
+  test("answers only an image, and nothing for an unsafe tag or owner (no request made)", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${OWNER}/Images/Logo`,
+      bytesReply(new TextEncoder().encode("<html>not an image</html>")),
+    );
+    const owner = itemId(OWNER);
+    expect(kindOf(await media.logo(session, { owner, tag: "t" }, 192))).toBe(
+      "NotJellyfin",
+    );
+    const before = t.requests.length;
+    expect(
+      kindOf(await media.logo(session, { owner, tag: "a&b=1" }, 192)),
+    ).toBe("NotJellyfin");
+    expect(
+      kindOf(await media.logo(session, { owner: itemId("zz"), tag: "t" }, 192)),
+    ).toBe("NotJellyfin");
+    expect(t.requests.length).toBe(before);
+  });
+
+  test("a refusal passes through", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${OWNER}/Images/Logo`,
+      bytesReply(new Uint8Array(0), 404),
+    );
+    expect(
+      kindOf(
+        await media.logo(session, { owner: itemId(OWNER), tag: "t" }, 192),
+      ),
+    ).toBe("NotFound");
   });
 });

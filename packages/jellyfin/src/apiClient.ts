@@ -442,6 +442,41 @@ export class ApiClient {
   }
 
   /**
+   * The bytes of an image of the session's own server (`endpoint`, a GET), fetched with `session`'s token in the `Authorization` header only,
+   * through the same choke point as [sendAuthorized] (transport contract, cleartext gate, server binding) and with the bytes rules of
+   * [sendAuthorizedBytes]: a redirect or an answer from another origin is `Redirected`, more than `maxBytes` is `ServerError`, a refusal is its
+   * own error. The caller decides what the bytes are; nothing is logged.
+   */
+  async sendAuthorizedImage(
+    session: Session,
+    endpoint: Endpoint,
+    maxBytes: number,
+    signal?: AbortSignal,
+  ): Promise<ServerResult<Uint8Array>> {
+    if (!this.transportAllows(session.address, endpoint)) {
+      return failed({ kind: "TransportUnsafe", causes: [] });
+    }
+    const url = urlFor(session.address, endpoint);
+    if (url === null) return failed({ kind: "InvalidAddress", causes: [] });
+    if (isAborted(signal)) return failed(mapTransportFailure("timeout"));
+    const gate = checkCleartext(session.address, session.acknowledgement);
+    const blocked: MediaServerError | null =
+      gate !== null
+        ? { kind: "CleartextNotConfirmed", causes: [] }
+        : await this.ensureBound(session);
+    if (blocked !== null) return failed(blocked);
+    const answer = await this.fetchBytes(session, url, maxBytes, signal);
+    if (
+      answer.kind === "failure" &&
+      (answer.error.kind === "SessionExpired" ||
+        answer.error.kind === "Redirected")
+    ) {
+      this.forget(session);
+    }
+    return answer;
+  }
+
+  /**
    * The bytes of `url` (a playlist or a media segment of `options.item`), fetched with `session`'s token in the
    * `Authorization` header and nowhere else, through the same choke point as [sendAuthorized]: the transport contract
    * first (a transport that neither refuses nor strips on redirects makes it `TransportUnsafe`, nothing sent), then the

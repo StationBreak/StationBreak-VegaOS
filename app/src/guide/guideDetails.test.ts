@@ -409,6 +409,7 @@ describe("the meta line (Fire metaLine) and the overview", () => {
       criticRating: null,
       communityRating: null,
       media: null,
+      logo: null,
     };
     expect(detailsOf(row, ep, now)).toMatchObject({
       meta: "2001 · 30 min",
@@ -429,6 +430,7 @@ describe("the meta line (Fire metaLine) and the overview", () => {
         criticRating: null,
         communityRating: null,
         media: null,
+        logo: null,
       }),
     ).toMatchObject({ meta: "2001 · 30 min", overview: null });
   });
