@@ -26,6 +26,7 @@ import { ScreenFitSetting } from "./layout/screenFit";
 import { ServerSetting } from "./session/serverSetting";
 import { deviceLibraryCache } from "./lineup/deviceLineups";
 import { revokeStoredSession } from "./session/revokeStored";
+import { LastChannelStore } from "./live/lastChannel";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
 
 // The composition root (docs/design/secret-store.md §1): the ONE place that wires the device store, the device ID, the
@@ -45,6 +46,8 @@ export interface AppServices {
   readonly guideTheme: GuideThemeSetting;
   /** What live TV shows while the channel changes (plain storage, no secret). */
   readonly channelChange: ChannelChangeSetting;
+  /** The last channel watched, kept per server and user (plain storage: a channel id and number). */
+  readonly lastChannels: LastChannelStore;
 }
 
 /** What tests may replace: the device store, the native module (null: absent), the transport and the build type. */
@@ -92,6 +95,7 @@ export function createAppServices(
     screenFit: new ScreenFitSetting(kv),
     guideTheme: new GuideThemeSetting(kv),
     channelChange: new ChannelChangeSetting(kv),
+    lastChannels: new LastChannelStore(kv),
     service: new SessionService(media, holder, repository, {
       serverSetting: new ServerSetting(kv),
       libraryCache: deviceLibraryCache() ?? undefined,

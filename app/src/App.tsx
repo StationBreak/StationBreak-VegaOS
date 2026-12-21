@@ -70,7 +70,7 @@ import type { ReportServer } from "./live/report/reportCalls";
 import { debugPresetOf } from "./signin/debugPreset";
 import { ChoicesStore, choicesKey } from "./channels/choicesStore";
 import {
-  LastChannelStore,
+  type LastChannelStore,
   lastChannelKeeper,
   type LastChannelKeeper,
 } from "./live/lastChannel";
@@ -233,6 +233,7 @@ const LiveRoute = (props: {
   run: LineupResult;
   media: ServerMedia & ReportServer;
   holder: SessionHolder;
+  lastChannels: LastChannelStore;
   /** The server said the session has expired while a stream was playing: signs out, as an expiry during a load does. */
   onSessionExpired: () => void;
   onExit: () => void;
@@ -279,7 +280,7 @@ const LiveRoute = (props: {
     });
   }, [run.source, media, holder]);
   const lastChannel = useMemo(
-    () => lastChannelFor(run, holder),
+    () => lastChannelFor(props.lastChannels, run, holder),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [run.source, holder],
   );
@@ -1454,6 +1455,7 @@ const AppScreens = ({
     return (
       <>
         <LiveRoute
+          lastChannels={services.lastChannels}
           cover={
             cheerCover ? (
               <CheerCover onLift={() => setCheerCover(false)} />
@@ -1762,8 +1764,8 @@ function choicesKeeperFor(
 // number and nothing else; sign-out leaves it. The keeper's server and user are fixed for a lineup: LiveRoute makes it with
 // the lineup (`run`) and the screen is made again for every new lineup, which a sign-in or sign-out starts, so a keeper never
 // outlives the account it was made for.
-const LAST_CHANNEL_STORE = new LastChannelStore();
 function lastChannelFor(
+  store: LastChannelStore,
   run: LineupResult,
   holder: SessionHolder,
 ): LastChannelKeeper | null {
@@ -1773,7 +1775,7 @@ function lastChannelFor(
   const server = plannerId(session.server.id.value);
   const user = plannerId(session.userId.value);
   if (server === null || user === null) return null;
-  return lastChannelKeeper(LAST_CHANNEL_STORE, server, user);
+  return lastChannelKeeper(store, server, user);
 }
 
 // Counts only, never a title or a name.

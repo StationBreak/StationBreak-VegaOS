@@ -174,7 +174,6 @@ describe("custom channels (issue #222)", () => {
       callers: [
         "channels/choicesStore.ts",
         "composition.ts",
-        "live/lastChannel.ts",
         "storage/deviceStore.ts",
         "tracks/deviceTrackChoiceStore.ts",
       ],
@@ -205,7 +204,7 @@ describe("custom channels (issue #222)", () => {
         "lineup/dayKeeper.ts stationbreak.days.v1.",
         "lineup/lineupFileStore.ts stationbreak.lineup.v1.",
         "lineup/snapshotKeeper.ts stationbreak.snapshot.v1",
-        "live/lastChannel.ts stationbreak.lastchannel.v1.",
+        "live/lastChannelCodec.ts stationbreak.lastchannel.v1.",
         "session/deviceIdStore.ts stationbreak.device_id",
         "session/serverSetting.ts stationbreak.server.v1",
         "tracks/deviceTrackChoiceStore.ts stationbreak.tracks.v1.",

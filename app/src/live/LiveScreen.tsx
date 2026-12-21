@@ -35,11 +35,8 @@ import {
 import { isStepsCancelled } from "@stationbreak/core";
 import { FlipSettler } from "./flipSettler";
 import { ChannelHistory, recallTarget } from "./channelHistory";
-import {
-  openChannelFor,
-  type LastChannelKeeper,
-  type SavedChannel,
-} from "./lastChannel";
+import type { LastChannelKeeper } from "./lastChannel";
+import { openChannelFor, type SavedChannel } from "./lastChannelCodec";
 import { HeldFlip } from "./heldFlip";
 import { dayEndMs } from "./guideDays";
 import { backFromLive } from "./liveBack";
@@ -168,10 +165,7 @@ import { ChannelFloors } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
 import { Ceilings } from "@stationbreak/core";
 import type { LineupChannel } from "@stationbreak/core";
-import {
-  kidsAllowsChannel,
-  kidsLockActive,
-} from "@stationbreak/core";
+import { kidsAllowsChannel, kidsLockActive } from "@stationbreak/core";
 import type { KidsLockState } from "@stationbreak/core";
 import { displayTitle } from "../guide/guideModel";
 import { bannerMeta } from "./bannerText";

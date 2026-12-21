@@ -7,7 +7,7 @@ import type {
   DayStore,
   StoredText,
 } from "@stationbreak/core";
-import { plannerKey } from "../channels/choicesStore";
+import { plannerKey } from "../storage/plannerKey";
 import { trace } from "../debugTrace";
 
 // The built days kept between starts: Fire's `FileDayStore` (data:settings), the `DayStore` port of `PersistedDays`
