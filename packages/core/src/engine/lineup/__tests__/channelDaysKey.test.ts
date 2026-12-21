@@ -4,7 +4,7 @@ import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import { SERVER, USER } from "../../../testing/catalogFixtures";
 import { nextDayStart } from "../../../testing/plannerFixtures";
 import { stableHash } from "../../../testing/stableHash";
-import { syntheticSnapshot } from "../../../testing/syntheticSnapshot";
+import { syntheticSnapshot } from "../../../synthetic/syntheticSnapshot";
 import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
 import { CollectionNames } from "../../../model/types";
 import { channelDays, channelDaysKey } from "../channelDays";

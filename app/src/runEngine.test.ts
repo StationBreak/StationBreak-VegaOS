@@ -1,9 +1,19 @@
-import { runEngine } from "./runEngine";
+import { SyntheticLibrary, syntheticSnapshot } from "@stationbreak/core";
+import { runEngine, snapshotOf } from "./runEngine";
 
 // 2026-11-11T20:00:00Z, a Wednesday evening.
 const NOW_MS = 1_794_427_200_000n;
 
 describe("runEngine", () => {
+  it("builds the same snapshot items and series as syntheticSnapshot", () => {
+    const expected = syntheticSnapshot(300);
+    const { snapshot } = snapshotOf(new SyntheticLibrary(300));
+    expect(snapshot.items).toEqual(expected.items);
+    expect(snapshot.series).toEqual(expected.series);
+    expect(snapshot.items.length).toBeGreaterThan(0);
+  });
+
+
   const ticks = () => {
     let t = 0;
     return () => (t += 5);

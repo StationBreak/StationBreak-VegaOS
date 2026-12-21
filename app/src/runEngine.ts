@@ -2,8 +2,6 @@ import {
   canonicalId,
   CollectionNames,
   type CanonicalId,
-  type RuleItem,
-  type RuleSeries,
   type RuleSnapshot,
 } from "@stationbreak/core";
 import type { Lineup } from "@stationbreak/core";
@@ -11,7 +9,7 @@ import type { ChannelDay } from "@stationbreak/core";
 import { planAndBuild, type ChannelRow, type LiveData } from "./data/plan";
 import {
   SyntheticLibrary,
-  type SyntheticItem,
+  syntheticSnapshot,
 } from "@stationbreak/core";
 
 // The first thing the Vega app does with the engine: plan a lineup from a synthetic library and build today's days.
@@ -20,7 +18,6 @@ import {
 // Placeholder identities of the (fake) account. Never a real server or user.
 const SERVER: CanonicalId = canonicalId("5e".padStart(32, "0"));
 const USER: CanonicalId = canonicalId("5f".padStart(32, "0"));
-const LONG_MAX = 9_223_372_036_854_775_807n;
 
 export interface EngineTimings {
   /** Making the synthetic library and the rule snapshot from it. */
@@ -53,68 +50,18 @@ export interface EngineArgs {
   readonly clock: () => number;
 }
 
-function ruleItemOf(media: SyntheticItem): RuleItem {
-  const episode = media.kind === "Episode";
-  return {
-    item: {
-      id: canonicalId(media.id),
-      kind: episode ? "Episode" : "Movie",
-      runtimeMs: media.runtimeMs ?? 0n,
-      createdAtMs: media.createdAtMs,
-      deletedAtMs: null,
-      premiereDate: null,
-      productionYear: media.productionYear,
-      seriesId: media.seriesId === null ? null : canonicalId(media.seriesId),
-      seasonNumber: media.seasonNumber,
-      episodeNumber: media.episodeNumber,
-    },
-    libraryId: canonicalId(media.parentId),
-    seasonId: null,
-    officialRating: media.officialRating,
-    genres: media.genres,
-    tags: media.tags,
-    studios: [],
-    name: null,
-  };
-}
-
-// The same conversion the core size test makes: movies and episodes only; a series takes its genres and rating from
-// its first episode.
+// The shared synthetic conversion plus this app's name map (the status screen shows the synthetic names).
 export function snapshotOf(library: SyntheticLibrary): {
   snapshot: RuleSnapshot;
   names: Map<string, string>;
 } {
-  const media = [...library.items()].filter(
-    (i) => i.kind === "Movie" || i.kind === "Episode",
-  );
-  const series = new Map<CanonicalId, RuleSeries>();
-  for (const m of media) {
-    if (m.seriesId === null) {
-      continue;
-    }
-    const id = canonicalId(m.seriesId);
-    if (!series.has(id)) {
-      series.set(id, {
-        id,
-        officialRating: m.officialRating,
-        genres: m.genres,
-        tags: m.tags,
-        studios: [],
-        name: null,
-        providerIds: new Map(),
-      });
-    }
-  }
   return {
-    snapshot: {
-      cutoffMs: LONG_MAX,
-      libraries: new Set([canonicalId(library.libraryId)]),
-      items: media.map(ruleItemOf),
-      series,
-      collections: new Map(),
-      collectionsSynced: true,
-    },
-    names: new Map(media.map((m) => [m.id, m.name])),
+    snapshot: syntheticSnapshot(library),
+    names: new Map(
+      [...library.items()]
+        .filter((i) => i.kind === "Movie" || i.kind === "Episode")
+        .map((m) => [m.id, m.name]),
+    ),
   };
 }
 

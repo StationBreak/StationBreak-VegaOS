@@ -9,7 +9,7 @@ import {
 import type { PlanOptions } from "../engine/lineup/lineupPlanner";
 import { SERVER, USER } from "./catalogFixtures";
 import { nextDayStart } from "./plannerFixtures";
-import { syntheticSnapshot } from "./syntheticSnapshot";
+import { syntheticSnapshot } from "../synthetic/syntheticSnapshot";
 
 // The planner's cases for the sync-versus-steps comparison: the same inputs for every way of driving the planner. A case is
 // given a `plan` function and gives back the lineup it makes (sync or paced: the cases do not know which).

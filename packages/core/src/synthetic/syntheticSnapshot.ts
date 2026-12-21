@@ -8,7 +8,7 @@ import {
 import { SyntheticLibrary, type SyntheticItem } from "../synthetic/syntheticLibrary";
 
 // A rule snapshot of a synthetic library (movies and episodes only; a series takes its genres and rating from its first
-// episode), the same conversion the planner's size test makes. Synthetic data only.
+// episode), the one conversion the planner size test, the demo lineup and the demo guide share. Synthetic data only.
 
 const LONG_MAX = 9_223_372_036_854_775_807n;
 
@@ -37,9 +37,9 @@ function ruleItemOf(media: SyntheticItem): RuleItem {
   };
 }
 
-/** The rule snapshot of the first `size` items of a synthetic library. */
-export function syntheticSnapshot(size: number): RuleSnapshot {
-  const library = new SyntheticLibrary(size);
+/** The rule snapshot of a synthetic library (or of the first `size` items of the default one). */
+export function syntheticSnapshot(source: number | SyntheticLibrary): RuleSnapshot {
+  const library = typeof source === "number" ? new SyntheticLibrary(source) : source;
   const media = [...library.items()].filter(
     (i) => i.kind === "Movie" || i.kind === "Episode",
   );

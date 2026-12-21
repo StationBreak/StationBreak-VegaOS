@@ -9,7 +9,7 @@ import {
   type Plan,
 } from "../../../testing/plannerCases";
 import { stableHash } from "../../../testing/stableHash";
-import { syntheticSnapshot } from "../../../testing/syntheticSnapshot";
+import { syntheticSnapshot } from "../../../synthetic/syntheticSnapshot";
 import {
   StepsCancelled,
   type StepObserver,
