@@ -80,6 +80,7 @@ import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SettingsSheet } from "./SettingsSheet";
 import { KidsPinPad } from "../kids/KidsPinPad";
+import type { LoadDetails } from "../guide/useItemDetails";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { StationCard } from "./StationCard";
@@ -208,6 +209,8 @@ export interface LiveScreenProps {
   readonly onFamily?: (intent: FamilyIntent) => void;
   /** The Family Mode PIN pad the sheet's keys open: drawn over the sheet while `request` is set. */
   readonly pinPad?: PinPadHost;
+  /** The guide's details panel asks the server about the programme the focus rests on; absent for the demo data. */
+  readonly loadDetails?: LoadDetails;
   /**
    * Family Mode, the Fire's Kids Mode (#403): required, so every caller chooses. `null` is no lock. A state is asked about the channel
    * actually picked (`kidsAllowsChannel`, its own floor): a channel under its band's floor, above the cap, or any channel while `offAir`,
@@ -361,6 +364,7 @@ export function LiveScreen(props: LiveScreenProps) {
     family,
     onFamily,
     pinPad,
+    loadDetails,
     kidsLock,
     playback,
     onExit,
@@ -3145,6 +3149,7 @@ export function LiveScreen(props: LiveScreenProps) {
           pointerEvents={channelsSlot != null ? "none" : "auto"}
         >
           <Guide
+            loadDetails={loadDetails}
             lockedMenu={guideLocked}
             firstVisitNote={firstVisitNote}
             days={days}

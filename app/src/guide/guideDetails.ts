@@ -5,6 +5,7 @@ import {
   type ProgramInfo,
 } from "./guideModel";
 import type { GuideKey } from "./guideNav";
+import type { ItemDetails } from "@stationbreak/core";
 
 // Pure text for the guide: the details of the focused cell and the key mapping. The reference's details panel
 // (feature/guide/.../ui/GuidePanel.kt, spec 17 decision 6) shows: title (S/E for an episode), channel number and
@@ -65,6 +66,42 @@ function minutes(ms: number): number {
   return Math.max(1, Math.round(ms / 60_000));
 }
 
+const META_SEPARATOR = " · ";
+/** How many genres the meta line names (Fire `META_GENRES`). */
+const META_GENRES = 2;
+
+/**
+ * The one short line under the title (Fire `metaLine`, GuideText.kt): the year, the runtime (rounded down to whole minutes; under a minute counts
+ * as absent: "45 min", "2 h", "1 h 5 min") and the first two genres, in that order, " · " apart; null when there is nothing to say.
+ */
+export function metaLine(
+  year: number | null,
+  runtimeMs: number | null,
+  genres: readonly string[],
+): string | null {
+  const total = runtimeMs === null ? 0 : Math.floor(runtimeMs / 60_000);
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  const runtime =
+    total <= 0
+      ? null
+      : hours === 0
+        ? `${rest} min`
+        : rest === 0
+          ? `${hours} h`
+          : `${hours} h ${rest} min`;
+  const named = genres
+    .filter((g) => g.trim() !== "")
+    .slice(0, META_GENRES)
+    .join(", ");
+  const parts = [
+    year === null ? null : String(year),
+    runtime,
+    named === "" ? null : named,
+  ].filter((p): p is string => p !== null);
+  return parts.length === 0 ? null : parts.join(META_SEPARATOR);
+}
+
 /** The status word of a programme that is over (`statusOf`'s; `detailsOf` drops it with `noEndedStatus`). */
 export const ENDED = "Ended";
 
@@ -95,8 +132,10 @@ export interface CellDetails {
   readonly status: string;
   /** The time line the panel draws: the slot, then " · " and the status when there is one. */
   readonly line: string;
-  /** Year and runtime, when known. */
+  /** Year, runtime and genres, when known (`metaLine`); a break's is what is up next. */
   readonly meta: string | null;
+  /** What the server says the programme is about, once fetched (Fire's overview); null until then and for anything but a programme. */
+  readonly overview: string | null;
   readonly onAir: boolean;
 }
 
@@ -213,6 +252,7 @@ export function detailsOf(
   nowMs: number,
   playing = false,
   wording: PanelWording = GUIDE_PANEL_WORDING,
+  item: ItemDetails | null = null,
 ): CellDetails {
   const channel = `${row.channelNumber}  ${row.channelName}${playing ? ` · ${PLAYING_WORD}` : ""}`;
   const time = wording.slotLikeFire
@@ -233,6 +273,7 @@ export function detailsOf(
       status,
       line,
       meta: upNextLine(cell),
+      overview: null,
       onAir,
     };
   }
@@ -245,6 +286,7 @@ export function detailsOf(
       status,
       line,
       meta: null,
+      overview: null,
       onAir,
     };
   }
@@ -258,18 +300,21 @@ export function detailsOf(
       status,
       line,
       meta: null,
+      overview: null,
       onAir,
     };
   }
   const title = cell.title ?? info.title;
   const episode = episodeLine(info);
-  const parts: string[] = [];
-  if (info.productionYear !== null) {
-    parts.push(String(info.productionYear));
-  }
-  if (info.runtimeMs !== null && info.runtimeMs > 0) {
-    parts.push(`${minutes(info.runtimeMs)} min`);
-  }
+  // What the server says once it has (the Fire's panel is built from it alone); until then the year and runtime the lineup holds.
+  const meta =
+    item === null
+      ? metaLine(info.productionYear, info.runtimeMs, [])
+      : metaLine(
+          item.productionYear ?? info.productionYear,
+          item.runtime === null ? info.runtimeMs : Number(item.runtime),
+          item.genres,
+        );
   return {
     title,
     episode,
@@ -277,7 +322,8 @@ export function detailsOf(
     time,
     status,
     line,
-    meta: parts.length === 0 ? null : parts.join("  ·  "),
+    meta,
+    overview: item?.overview ?? null,
     onAir,
   };
 }
