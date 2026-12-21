@@ -4,22 +4,25 @@ import {
   failure,
   ok,
   type ItemDetails,
+  type MediaSummary,
   type ServerResult,
 } from "@stationbreak/core";
 
 import { runtimeOf } from "./itemWire";
-import { genres, overview } from "./serverText";
+import { genres, overview, rating } from "./serverText";
 
 const NOT_JELLYFIN = { kind: "NotJellyfin", causes: [] } as const;
 const INT32_MIN = -(2 ** 31);
 const INT32_MAX = 2 ** 31 - 1;
 
 /**
- * `GET Items/{id}?fields=Overview,Genres` as the model's details. Only four fields are read, so nothing else can fail
- * the answer; each that is present must have its type (`Overview` text, `ProductionYear` an Int32, `Genres` an array of
+ * `GET Items/{id}?fields=Overview,Genres,MediaSources` as the model's details. Only the fields below are read, so nothing else
+ * can fail the answer. The four the Fire's panel always had: each that is present must have its type (`Overview` text, `ProductionYear` an Int32, `Genres` an array of
  * text, `RunTimeTicks` a whole number) or the answer fails as `NotJellyfin` with no server text. The overview and the
  * genres are untrusted text: they come out through the sanitizer (`./serverText`) before they cross the port. A runtime
- * past 2^53 ticks, or not positive, is no runtime.
+ * past 2^53 ticks, or not positive, is no runtime. The fields a server could word oddly (the rating, the two scores and the tracks'
+ * numbers) are read as they come and made sense of here, as the Fire's `ItemDetailsMapper` does: one odd value drops that detail and never
+ * the whole answer.
  */
 export function decodeItemDetails(text: string): ServerResult<ItemDetails> {
   let root: unknown;
@@ -78,5 +81,72 @@ export function decodeItemDetails(text: string): ServerResult<ItemDetails> {
     productionYear: typeof year === "number" ? year : null,
     genres: genres(genreList),
     runtime,
+    officialRating: rating(
+      typeof fields["OfficialRating"] === "string"
+        ? fields["OfficialRating"]
+        : null,
+    ),
+    criticRating: criticOf(fields["CriticRating"]),
+    communityRating: score(fields["CommunityRating"], COMMUNITY_MAX),
+    media: mediaOf(fields["MediaSources"]),
   });
+}
+
+const CRITIC_MAX = 100;
+const COMMUNITY_MAX = 10;
+
+// A number from 0 to `max`, or null: a score outside that, or not a number, is not shown.
+function score(value: unknown, max: number): number | null {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= max
+    ? value
+    : null;
+}
+
+// The critics' score as a whole number (rounded half up, as Kotlin's roundToInt).
+function criticOf(value: unknown): number | null {
+  const n = score(value, CRITIC_MAX);
+  return n === null ? null : Math.floor(n + 0.5);
+}
+
+// A whole number above zero, or null.
+function whole(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value <= INT32_MAX
+    ? value
+    : null;
+}
+
+const isKind = (
+  stream: unknown,
+  kind: string,
+): stream is Record<string, unknown> =>
+  stream !== null &&
+  typeof stream === "object" &&
+  typeof (stream as Record<string, unknown>)["Type"] === "string" &&
+  ((stream as Record<string, unknown>)["Type"] as string).toLowerCase() ===
+    kind.toLowerCase();
+
+// The first media source's tracks: the first picture, the audio the player would pick (the one marked default, else the first), and any
+// subtitles. No tracks at all is no summary.
+function mediaOf(sources: unknown): MediaSummary | null {
+  if (!Array.isArray(sources) || sources.length === 0) return null;
+  const first: unknown = sources[0];
+  if (first === null || typeof first !== "object") return null;
+  const streams = (first as Record<string, unknown>)["MediaStreams"];
+  if (!Array.isArray(streams)) return null;
+  const video = streams.find((s) => isKind(s, "Video")) as
+    Record<string, unknown> | undefined;
+  const audio = streams.filter((s) => isKind(s, "Audio"));
+  const chosen = audio.find((s) => s["IsDefault"] === true) ?? audio[0];
+  return {
+    videoWidth: whole(video?.["Width"]),
+    videoHeight: whole(video?.["Height"]),
+    audioChannels: whole(chosen?.["Channels"]),
+    hasSubtitles: streams.some((s) => isKind(s, "Subtitle")),
+  };
 }

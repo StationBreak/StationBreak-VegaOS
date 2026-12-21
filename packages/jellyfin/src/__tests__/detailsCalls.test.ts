@@ -125,12 +125,18 @@ describe("itemDetails", () => {
         productionYear: 1999,
         genres: ["Sci Fi", "Drama", "Bold"],
         runtime: 3_600_000n,
+        officialRating: null,
+        criticRating: null,
+        communityRating: null,
+        media: null,
       },
     });
     const sent = new URL(t.requests.at(-1)?.url ?? BASE);
     expect(sent.pathname).toBe(`/Items/${ITEM}`);
     expect(sent.searchParams.get("userId")).toBe("user0001");
-    expect(sent.searchParams.get("fields")).toBe("Overview,Genres");
+    expect(sent.searchParams.get("fields")).toBe(
+      "Overview,Genres,MediaSources",
+    );
     expect(t.requests.at(-1)?.method).toBe("GET");
   });
 
@@ -157,10 +163,135 @@ describe("itemDetails", () => {
         productionYear: null,
         genres: [],
         runtime: null,
+        officialRating: null,
+        criticRating: null,
+        communityRating: null,
+        media: null,
       },
     };
     expect(await media.itemDetails(session, itemId(ITEM))).toEqual(empty);
     expect(await media.itemDetails(session, itemId(ITEM))).toEqual(empty);
+  });
+
+  test("the rating, the two scores and the first source's tracks, for the panel's tags", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(
+        200,
+        JSON.stringify({
+          OfficialRating: "TV-MA",
+          CriticRating: 67.5,
+          CommunityRating: 7.84,
+          MediaSources: [
+            {
+              MediaStreams: [
+                { Type: "Subtitle" },
+                { Type: "Video", Width: 1920, Height: 800 },
+                { Type: "Audio", Channels: 2 },
+                { Type: "Audio", Channels: 6, IsDefault: true },
+              ],
+            },
+            { MediaStreams: [{ Type: "Video", Width: 640, Height: 480 }] },
+          ],
+        }),
+      ),
+    );
+    const r = await media.itemDetails(session, itemId(ITEM));
+    if (r.kind !== "ok") throw new Error("expected ok");
+    expect(r.value).toMatchObject({
+      officialRating: "TV-MA",
+      criticRating: 68,
+      communityRating: 7.84,
+      media: {
+        videoWidth: 1920,
+        videoHeight: 800,
+        audioChannels: 6,
+        hasSubtitles: true,
+      },
+    });
+  });
+
+  test("with no default the first audio is taken; no subtitle track is none; no tracks is no summary", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(
+        200,
+        '{"MediaSources":[{"MediaStreams":[{"Type":"audio","Channels":8},{"Type":"Audio","Channels":2}]}]}',
+      ),
+      reply(200, '{"MediaSources":[{}]}'),
+      reply(200, '{"MediaSources":[]}'),
+    );
+    const first = await media.itemDetails(session, itemId(ITEM));
+    if (first.kind !== "ok") throw new Error("expected ok");
+    expect(first.value.media).toEqual({
+      videoWidth: null,
+      videoHeight: null,
+      audioChannels: 8,
+      hasSubtitles: false,
+    });
+    for (let i = 0; i < 2; i++) {
+      const r = await media.itemDetails(session, itemId(ITEM));
+      if (r.kind !== "ok") throw new Error("expected ok");
+      expect(r.value.media).toBeNull();
+    }
+  });
+
+  test("an odd rating, score or track number drops that detail and never the whole answer", async () => {
+    const t = new Scripted();
+    const { media, session } = await signedIn(t);
+    t.on(
+      `${BASE}Items/${ITEM}`,
+      reply(
+        200,
+        JSON.stringify({
+          Overview: "Kept",
+          OfficialRating: "ABCDEFGHIJKLMNOPQRSTUV",
+          CriticRating: 140,
+          CommunityRating: "high",
+          MediaSources: [
+            {
+              MediaStreams: [
+                { Type: "Video", Width: "wide", Height: -1 },
+                { Type: "Audio", Channels: 2.5 },
+              ],
+            },
+          ],
+        }),
+      ),
+      reply(
+        200,
+        JSON.stringify({
+          OfficialRating: 5,
+          CriticRating: -1,
+          CommunityRating: 11,
+        }),
+      ),
+    );
+    const r = await media.itemDetails(session, itemId(ITEM));
+    if (r.kind !== "ok") throw new Error("expected ok");
+    expect(r.value).toMatchObject({
+      overview: "Kept",
+      officialRating: null,
+      criticRating: null,
+      communityRating: null,
+      media: {
+        videoWidth: null,
+        videoHeight: null,
+        audioChannels: null,
+        hasSubtitles: false,
+      },
+    });
+    const second = await media.itemDetails(session, itemId(ITEM));
+    if (second.kind !== "ok") throw new Error("expected ok");
+    expect(second.value).toMatchObject({
+      officialRating: null,
+      criticRating: null,
+      communityRating: null,
+    });
   });
 
   test("a runtime that is not positive or is past 2^53 ticks is none", async () => {

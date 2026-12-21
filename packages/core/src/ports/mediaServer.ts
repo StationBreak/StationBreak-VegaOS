@@ -41,6 +41,26 @@ export interface ItemDetails {
   readonly productionYear: number | null;
   readonly genres: readonly string[];
   readonly runtime: bigint | null;
+  /** The parental rating as the server words it ("PG-13", "TV-MA"), cleaned and at most 12 characters; null when it has none. */
+  readonly officialRating: string | null;
+  /** The critics' score, whole, 0 to 100; null when the server has none or one outside that range. */
+  readonly criticRating: number | null;
+  /** The audience's score, 0 to 10; null when the server has none or one outside that range. */
+  readonly communityRating: number | null;
+  /** The first media source in short, for the panel's tags; null when the server sent no tracks. */
+  readonly media: MediaSummary | null;
+}
+
+/**
+ * What the first media source of an item is, for the details panel's tags (Fire `MediaSummary`): the picture's size in pixels, the channel
+ * count of the audio the player would pick by default, and whether any subtitle track exists. Each size or count is null when the server did
+ * not say.
+ */
+export interface MediaSummary {
+  readonly videoWidth: number | null;
+  readonly videoHeight: number | null;
+  readonly audioChannels: number | null;
+  readonly hasSubtitles: boolean;
 }
 
 /**

@@ -92,6 +92,19 @@ export function overview(raw: string | null): string | null {
   return clean(bound(raw, OVERVIEW_MAX), true, OVERVIEW_MAX);
 }
 
+/** The longest parental rating kept, in characters (Fire `RATING_MAX`). */
+export const RATING_MAX = 12;
+
+/**
+ * A parental rating ("PG-13", "TV-MA"): safe, single-line, and no more than [RATING_MAX] characters. A longer one is not a rating and is
+ * dropped, not cut: half a rating would read as another.
+ */
+export function rating(raw: string | null): string | null {
+  if (raw === null) return null;
+  const cleaned = clean(bound(raw, RATING_MAX), false, RATING_MAX + 1);
+  return cleaned !== null && cleaned.length <= RATING_MAX ? cleaned : null;
+}
+
 /** At most [GENRES_MAX] genres, each safe, single-line and at most [GENRE_MAX] characters; blanks dropped. */
 export function genres(raw: readonly string[] | null): readonly string[] {
   const kept: string[] = [];
