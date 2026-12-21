@@ -31,6 +31,7 @@ import {
   chosenLibraries,
   type LibrarySelection,
 } from "../libraries/librarySelection";
+import { mapBounded } from "./mapBounded";
 import { backgroundYield } from "./yieldNow";
 import { planAndBuildAsync, planFromStoredDays, warmLayouts } from "./plan";
 import {
@@ -117,6 +118,8 @@ export const MAX_LOAD_MS = 300_000;
 export const MAX_LIBRARIES = MAX_CHOSEN_LIBRARIES;
 /** Collections read. More than this and the collections are left out (`collectionsSynced` false). */
 export const MAX_COLLECTIONS = 5_000;
+/** Collections whose members are read at once. Fire reads them one at a time; Jellyfin's ParentId takes one id, so no batch. */
+const COLLECTION_CONCURRENCY = 4;
 /** Collection members over all collections together. */
 export const MAX_COLLECTION_MEMBERS_TOTAL = 200_000;
 
@@ -867,37 +870,42 @@ export class ServerLineupSource implements LineupSource {
     );
     // Too many (or a failed call) leaves the collections out, not the lineup.
     if (infos.kind === "failure") return null;
-    const result: CollectionContent[] = [];
+    let done = 0;
+    const result = await mapBounded(
+      infos.value,
+      COLLECTION_CONCURRENCY,
+      async (info): Promise<CollectionContent | false> => {
+        if (!live()) return false;
+        const members = await pageAll<CollectionMember>(
+          async (start) => {
+            const page = await server.collectionMembers(
+              session,
+              itemId(info.id),
+              start,
+              MAX_PAGE_SIZE,
+            );
+            return page.kind === "ok"
+              ? ok({
+                  totalCount: page.value.totalCount,
+                  rows: page.value.members,
+                })
+              : page;
+          },
+          (m) => m.id,
+          () => undefined,
+          live,
+          budget,
+        );
+        if (members.kind === "failure") return false;
+        progress.collections = ++done;
+        report("collections");
+        return { info, members: members.value };
+      },
+    );
+    if (result === false) return null;
     let memberRows = 0;
-    for (const info of infos.value) {
-      if (!live()) return null;
-      const members = await pageAll<CollectionMember>(
-        async (start) => {
-          const page = await server.collectionMembers(
-            session,
-            itemId(info.id),
-            start,
-            MAX_PAGE_SIZE,
-          );
-          return page.kind === "ok"
-            ? ok({
-                totalCount: page.value.totalCount,
-                rows: page.value.members,
-              })
-            : page;
-        },
-        (m) => m.id,
-        () => undefined,
-        live,
-        budget,
-        Math.min(MAX_ROWS_PER_WALK, MAX_COLLECTION_MEMBERS_TOTAL - memberRows),
-      );
-      if (members.kind === "failure") return null;
-      memberRows += members.value.length;
-      result.push({ info, members: members.value });
-      progress.collections = result.length;
-      report("collections");
-    }
+    for (const c of result) memberRows += c.members.length;
+    if (memberRows > MAX_COLLECTION_MEMBERS_TOTAL) return null;
     return result;
   }
 }
