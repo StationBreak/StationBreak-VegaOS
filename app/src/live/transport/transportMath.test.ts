@@ -188,6 +188,20 @@ describe("StepSettle", () => {
     expect(settle.take()).toEqual(target(5, true));
   });
 
+  it("aHeldKeyStepsOnTheSharedHeldFlipGrid", () => {
+    at(0).key(false, 0);
+    const t = DEFAULT_STEP_TIMINGS;
+    expect(at(t.flipRepeatDelay - 1).key(true, t.flipRepeatDelay - 1)).toBe(
+      false,
+    );
+    expect(at(t.flipRepeatDelay).key(true, t.flipRepeatDelay)).toBe(true);
+    expect(at(t.flipRepeatDelay + 1).key(true, t.flipRepeatDelay + 1)).toBe(
+      false,
+    );
+    const next = t.flipRepeatDelay + t.flipRepeatEvery;
+    expect(at(next).key(true, next)).toBe(true);
+  });
+
   it("aRepeatPutsTheFallbackOffEvenWhenItDoesNotStep", () => {
     at(0).key(false, 0);
     expect(at(50).key(true, 50)).toBe(false);

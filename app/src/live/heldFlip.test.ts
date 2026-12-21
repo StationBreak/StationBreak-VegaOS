@@ -50,4 +50,10 @@ describe("the pace of a held Up or Down (Fire's HeldFlip, #430)", () => {
     held.press(20_000);
     expect(held.repeatSteps(20_400)).toBe(true);
   });
+
+  it("a zero period is read as 1 ms, not a divide by zero", () => {
+    const held = new HeldFlip(0, 0);
+    held.press(0);
+    expect(held.repeatSteps(3)).toBe(true);
+  });
 });

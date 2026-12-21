@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { HeldFlip } from "../heldFlip";
+
 /** Which way a seek key steps (spec 20): back by `stepBack`, ahead by `stepAhead`. */
 export type SeekDirection = "back" | "ahead";
 
@@ -190,47 +192,6 @@ export class TransportView {
     const moving = !this.paused && !this.seeking;
     const media = moving ? this.mediaMs + (nowMs - this.asOfMs) : this.mediaMs;
     return TransportMath.behindMs(this.liveMs(nowMs), media);
-  }
-}
-
-/**
- * The pace of a held step (#430): the press steps at once, then the key's auto-repeats step on a fixed grid from the
- * press, the first [delayMs] after it and then every [everyMs], whatever rate the remote repeats at. At most one step
- * per repeat: a repeat that arrives after a gap (a lost burst) steps once, not once for each step it missed, so the
- * number never jumps further than the viewer could read. Times are the key events' own (uptime milliseconds), so a
- * step of the wall clock cannot stall or rush a hold.
- */
-export class HeldFlip {
-  private readonly delayMs: number;
-
-  private readonly everyMs: number;
-
-  private pressedAtMs: number | null = null;
-
-  private stepped = 0;
-
-  constructor(delayMs: number, everyMs: number) {
-    this.delayMs = delayMs;
-    this.everyMs = Math.max(1, everyMs);
-  }
-
-  /** A new press (not a repeat) at [atMs]: it steps, and the grid starts from it. */
-  press(atMs: number): void {
-    this.pressedAtMs = atMs;
-    this.stepped = 0;
-  }
-
-  /** True when the repeat at [atMs] is due a step. A repeat with no press before it never steps. */
-  repeatSteps(atMs: number): boolean {
-    const since = this.pressedAtMs === null ? null : atMs - this.pressedAtMs;
-    // How many grid points the hold has passed: the first at the delay, then one every step.
-    const due =
-      since === null || since < this.delayMs
-        ? 0
-        : 1 + Math.floor((since - this.delayMs) / this.everyMs);
-    const steps = due > this.stepped;
-    if (steps) this.stepped = due;
-    return steps;
   }
 }
 
