@@ -222,6 +222,7 @@ describe("makeShakaFetch", () => {
     expect(h.calls[0].init.headers).toBe(HEADERS);
     // Only the app's headers, and whether it is a playlist (a segment here): nothing of Shaka's request.
     expect(h.calls[0].init).toEqual({
+      signal: expect.any(AbortSignal),
       headers: HEADERS,
       playlist: false,
       subtitle: false,
@@ -329,6 +330,28 @@ describe("makeShakaFetch", () => {
     expect(h.calls).toHaveLength(1);
   });
 
+  it("settles an aborted call at once, though the fetch never answers (#484)", async () => {
+    const h = harness(PLAYLIST, () => deferred<StreamResponse>().promise);
+
+    const operation = h.plugin(URI, REQUEST);
+    const settled = rejected(operation.promise);
+    await operation.abort();
+
+    expect((await settled).failure).toEqual({ kind: "aborted" });
+  });
+
+  it("cuts the request itself when the call is aborted (#484)", async () => {
+    const h = harness(PLAYLIST, () => deferred<StreamResponse>().promise);
+
+    const operation = h.plugin(URI, REQUEST);
+    const signal = h.calls[0].init.signal;
+    expect(signal?.aborted).toBe(false);
+    void rejected(operation.promise);
+    await operation.abort();
+
+    expect(signal?.aborted).toBe(true);
+  });
+
   it("calls a fetch that fails after an abort aborted, not a network failure", async () => {
     const answer = deferred<StreamResponse>();
     const h = harness(PLAYLIST, () => answer.promise);
@@ -386,6 +409,7 @@ describe("makeShakaFetch", () => {
     expect(h.calls[0].init.headers).toBe(HEADERS);
     // Only the app's headers, and whether it is a playlist (a segment here): nothing of Shaka's request.
     expect(h.calls[0].init).toEqual({
+      signal: expect.any(AbortSignal),
       headers: HEADERS,
       playlist: false,
       subtitle: false,
@@ -713,6 +737,7 @@ describe("the playlist limits", () => {
     );
     await h.plugin(URI, REQUEST, MANIFEST_REQUEST).promise;
     expect(h.calls[0].init).toEqual({
+      signal: expect.any(AbortSignal),
       headers: HEADERS,
       playlist: true,
       subtitle: false,

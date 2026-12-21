@@ -1131,6 +1131,16 @@ describe("the route ladder (one computed route for the request, the URL and the 
       ]);
     });
 
+    it("a tune's fetch hands its abort signal to the server call, so a given-up tune cuts the request (#484)", async () => {
+      const { source, signals } = warmRig();
+      const target = await source.describe(NEXT, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      const signal = new AbortController().signal;
+      const url = target.playlistUrl;
+      await target.fetch(url, { headers: {}, playlist: true, signal });
+      expect(signals[signals.length - 1]).toBe(signal);
+    });
+
     it("the flip's stream is answered from them, each once, and anything else goes to the server", async () => {
       const { source, asked } = warmRig();
       source.prepare(NEXT, 60_000, true);

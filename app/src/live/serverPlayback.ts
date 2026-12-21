@@ -1368,6 +1368,7 @@ export class ServerPlaybackSource implements PlaybackSource {
             ? ok(kept)
             : await this.media.authorizedBytes(bound, url, {
                 item,
+                signal: init.signal,
                 maxBytes: playlist
                   ? MAX_PLAYLIST_BYTES
                   : subtitle
