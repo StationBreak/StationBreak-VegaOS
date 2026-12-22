@@ -66,6 +66,12 @@ describe("the server step", () => {
     expect(shown).toContain(
       "Use the address you open Jellyfin with in a web browser.",
     );
+    // Fire's `RemoteAppTip`, under the help line.
+    expect(
+      shown.indexOf(
+        "Tip: you can type with your phone, using the keyboard in the Fire TV app.",
+      ),
+    ).toBeGreaterThan(shown.indexOf("in a web browser."));
     expect(fields(tree)).toEqual(["Server address"]);
     expect(buttons(tree)).toEqual(["Test"]);
     expect(preferred(tree)).toEqual(["Server address"]);

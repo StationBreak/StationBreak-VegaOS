@@ -24,6 +24,8 @@ Guide panel and menu differs (#472): the details panel's meta line (year, runtim
 
 Guide hints and first visit differs (#472): the guide's hint row drops whole pairs when narrow, Menu then Left/Right then OK, as Fire's `HintFlow` (`KeyHintRow` `fit`). Not done: the moved-channels note (`GuideMovedNote`; it waits on the engine catch-up, #94) and the user guide (an owner call).
 
+Server and Sign in differ (#474): both show Fire's remote-app tip under the help line (`RemoteAppTip`, in the Fire TV build's wording); as in Fire, Sign in leaves it out during Quick Connect and once signed in.
+
 Slates and snow differs (#486): with reduce motion the snow holds its first tile under the vignette with no timer, as Fire's `Snow` holds frame 0. The snow's tiles stay coarser than Fire's (48 x 45, six, against 480 x 270, four: stick memory).
 
 Guide settings differs (#472): the type and spacing are Fire's (`SettingsSheet.tsx`): title 24 sp SemiBold, section flags 10 sp teletype, labels and values 16 sp Medium, locked note 14 sp, chevron 20 sp, a 34 dp minimum row with 6 by 10 dp padding, 2 dp row gap and Fire's gaps around the title, well and hints. Not matched: the sheet is narrower (`leftPanelStyle`), the Cap row is three words rather than Fire's segmented `CapRow`, the chevron is in the primary colour, the focus ring is half Fire's width, and there is no line under Update library.

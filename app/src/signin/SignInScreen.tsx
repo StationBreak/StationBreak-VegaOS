@@ -30,6 +30,7 @@ import { blankCopy, copyFor, copyForKind } from "../setup/errorCopy";
 import type { ConnectedServer } from "../setup/ServerScreen";
 import {
   QUICK_CONNECT_TEXT,
+  REMOTE_APP_TIP,
   SERVER_TEXT,
   SIGNIN_TEXT,
 } from "../setup/setupText";
@@ -343,6 +344,7 @@ export const SignInScreen = ({
       ) : (
         <>
           <BodyText muted>{SIGNIN_TEXT.help}</BodyText>
+          <BodyText muted>{REMOTE_APP_TIP}</BodyText>
           {available.password && (
             <>
               <SetupField

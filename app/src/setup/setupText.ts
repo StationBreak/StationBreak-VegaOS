@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The words of the setup steps: the Fire app's `feature/onboarding/src/main/res/values/strings.xml` (welcome_*, step_marker,
-// server_*, cleartext_*, signin_*, quick_connect_*), as written there. Fire's `%1$s` for the product name is "Jellyfin".
+// server_*, cleartext_*, signin_*, quick_connect_*), as written there
+// (`remote_app_tip` as `app/src/amazon` overrides it). Fire's `%1$s` for the product name is "Jellyfin".
 
 export const PRODUCT_NAME = "Jellyfin";
 
@@ -16,6 +17,10 @@ export const WELCOME_TEXT = {
   body: `You’ll need your ${PRODUCT_NAME} server’s address and an account on it. Not sure? Ask whoever runs your server.`,
   getStarted: "Get started",
 } as const;
+
+/** Under the help line of Server and Sign in (Fire `remote_app_tip`, the `amazon` build's wording: this is a Fire TV). */
+export const REMOTE_APP_TIP =
+  "Tip: you can type with your phone, using the keyboard in the Fire TV app.";
 
 export const SERVER_TEXT = {
   headline: `Connect to your ${PRODUCT_NAME} server`,
