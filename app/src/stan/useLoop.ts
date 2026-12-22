@@ -4,15 +4,15 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing } from "react-native";
 import { stillValue } from "./stanMotion";
 
-/** Inside it Stan holds his still frame whatever the viewer's setting (the cheer held over live TV: Fire's `freezeAt`). */
-export const StanFrozen = createContext(false);
+/** Inside it Stan holds the frame his loops were at this many ms after they started, whatever the viewer's setting (Fire's `freezeAt`). */
+export const StanFrozen = createContext<number | null>(null);
 
 /**
  * The viewer's "reduce motion" (React Native's `AccessibilityInfo`), as Fire reads "Remove animations" (`LocalMotionReduced`). Motion is on until
  * the system answers; if Vega OS never answers, Stan keeps moving.
  */
 export function useReducedMotion(): boolean {
-  const frozen = useContext(StanFrozen);
+  const frozen = useContext(StanFrozen) !== null;
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     let live = true;
@@ -31,10 +31,15 @@ export function useReducedMotion(): boolean {
   return reduced || frozen;
 }
 
-/** Runs `value` 0 to 1 over `periodMs`, again and again, on the native driver; returns what stops it. With `still` it holds Fire's t = 3 s frame instead. */
-function run(value: Animated.Value, periodMs: number, still: boolean) {
+/** Runs `value` 0 to 1 over `periodMs`, again and again, on the native driver; returns what stops it. With `still` it holds one frame instead. */
+function run(
+  value: Animated.Value,
+  periodMs: number,
+  still: boolean,
+  at: number | null,
+) {
   if (still) {
-    value.setValue(stillValue(periodMs));
+    value.setValue(stillValue(periodMs, at ?? undefined));
     return undefined;
   }
   value.setValue(0);
@@ -52,11 +57,15 @@ function run(value: Animated.Value, periodMs: number, still: boolean) {
 
 /**
  * A value that runs 0 to 1 over `periodMs`, again and again, on the native driver, from the moment this mounts; stopped when it unmounts. With
- * `still` it holds Fire's reduced-motion frame (t = 3 s) and nothing runs.
+ * `still` it holds Fire's reduced-motion frame (t = 3 s), or the frozen one (`StanFrozen`), and nothing runs.
  */
 export function useLoop(periodMs: number, still: boolean): Animated.Value {
   const value = useRef(new Animated.Value(0)).current;
-  useEffect(() => run(value, periodMs, still), [value, periodMs, still]);
+  const at = useContext(StanFrozen);
+  useEffect(
+    () => run(value, periodMs, still, at),
+    [value, periodMs, still, at],
+  );
   return value;
 }
 
@@ -70,6 +79,10 @@ export function Clock({
   readonly periodMs: number;
   readonly still: boolean;
 }): null {
-  useEffect(() => run(value, periodMs, still), [value, periodMs, still]);
+  const at = useContext(StanFrozen);
+  useEffect(
+    () => run(value, periodMs, still, at),
+    [value, periodMs, still, at],
+  );
   return null;
 }

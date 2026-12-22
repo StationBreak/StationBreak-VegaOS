@@ -449,8 +449,8 @@ const AppScreens = ({
     begin: (session, ids) => launch(serverSourceFor(session, ids)),
     stopWatchdog,
   });
-  // The cheer is held over live TV after the first sync (`CheerCover`), until it lifts.
-  const [cheerCover, setCheerCover] = useState(false);
+  // The cheer is held over live TV after the first sync (`CheerCover`), until it lifts: how long it had run, or null when it is not held.
+  const [cheerCover, setCheerCover] = useState<number | null>(null);
   useEffect(() => {
     onLaunch(
       screen === RESTORING
@@ -1283,11 +1283,11 @@ const AppScreens = ({
         <LiveRoute
           lastChannels={services.lastChannels}
           cover={
-            cheerCover ? (
-              <CheerCover onLift={() => setCheerCover(false)} />
+            cheerCover !== null ? (
+              <CheerCover at={cheerCover} onLift={() => setCheerCover(null)} />
             ) : null
           }
-          onPicture={() => setCheerCover(false)}
+          onPicture={() => setCheerCover(null)}
           key={`${screen.liveKey ?? String(run.nowMs)}:${screen.startChannel ?? ""}`}
           onChannels={() => {
             // The Channels screen lists every channel: switched off while Family Mode is on.
@@ -1433,11 +1433,11 @@ const AppScreens = ({
       <FirstSyncScreen
         progress={null}
         cheering
-        onCheered={() => {
+        onCheered={(cheered) => {
           // Only if nothing has moved the screen on since (sign-out, Back).
           if (screenNow.current !== cheer) return;
           setScreen(cheer.then);
-          setCheerCover(cheer.then.kind === "channels");
+          setCheerCover(cheer.then.kind === "channels" ? cheered : null);
         }}
       />
     );

@@ -10,13 +10,19 @@ import { FirstSyncScreen } from "./FirstSyncScreen";
 // The first sync's cheer held over live TV (the Fire app's `CheerCover`, `SetupHandOver`): the cheer's last frame stays up while live TV is built and
 // tunes beneath it, so the first session ends on a programme and not on a stand-by card. It lifts, with no fade (Fire's does not), when live TV stops
 // standing by (the parent calls `onLift`), on a key or Back (which goes no further: the screens beneath hear nothing, `openingGate.ts`), or after
-// `CHEER_COVER_WAIT_MS`, so a slow tune never leaves it up. Stan holds his still frame (Fire redraws the moment the cheer last drew; here it is the
-// reduced-motion frame, t = 3 s).
+// `CHEER_COVER_WAIT_MS`, so a slow tune never leaves it up. Stan holds the frame the cheer last drew (`at`, ms
+// into its loops, as `FirstSyncScreen` reports it).
 
 /** How long the cheer may stay over live TV waiting for its picture (Fire `SETUP_HAND_OVER_WAIT`). */
 export const CHEER_COVER_WAIT_MS = 5000;
 
-export const CheerCover = ({ onLift }: { readonly onLift: () => void }) => {
+export const CheerCover = ({
+  at,
+  onLift,
+}: {
+  readonly at: number;
+  readonly onLift: () => void;
+}) => {
   const lift = useRef(onLift);
   lift.current = onLift;
   // The gate says "covered" to every screen beneath, and Back is the cover's. The opening's host (always mounted) sees the keys for the gate.
@@ -47,7 +53,7 @@ export const CheerCover = ({ onLift }: { readonly onLift: () => void }) => {
       aria-hidden
       importantForAccessibility="no-hide-descendants"
     >
-      <StanFrozen.Provider value>
+      <StanFrozen.Provider value={at}>
         <FirstSyncScreen progress={null} cheering still />
       </StanFrozen.Provider>
     </View>
