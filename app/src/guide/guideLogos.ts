@@ -6,14 +6,15 @@ import {
   type MediaServer,
   type Session,
 } from "@stationbreak/core";
+import { trace } from "../debugTrace";
 import { base64FromBytes } from "../keystore/blobCodec";
 import { imageSizeOf } from "./imageSize";
 
 // The logos of the guide's details panel (Fire `CachedGuideLogos` over `LogoCache`): fetched on demand with the session's own token through
 // `MediaServer.logo`, one request per logo at a time, and the last `LOGO_CACHE_CAP` kept as ready-to-draw picture sources, so a programme seen
 // again shows its logo at once. The cache belongs to one account (server and user): another's is emptied before anything is read or kept, so a
-// logo is never handed to an account that did not fetch it. A failure is not kept: the next ask tries again, and the answer is "no logo".
-// Nothing is logged. Not on disk (the Fire keeps them there): a logo is one small request, and nothing durable holds an account's pictures.
+// logo is never handed to an account that did not fetch it. A picture refused for its size is kept as "no logo", so it is not downloaded
+// again; any other failure is not kept, and the next ask tries again. Only a fixed debug word is traced, for a refusal. Not on disk (the Fire keeps them there): a logo is one small request, and nothing durable holds an account's pictures.
 
 /** How tall a logo is asked for, in pixels (Fire `LOGO_HEIGHT_PX`). */
 export const LOGO_HEIGHT_PX = 192;
@@ -48,7 +49,7 @@ export function createGuideLogos(
   held: { current(): Session | null },
 ): GuideLogos {
   let account: string | null = null;
-  const kept = new Map<string, LogoPicture>();
+  const kept = new Map<string, LogoPicture | null>(); // null: refused for its size
   const flights = new Map<string, Promise<LogoPicture | null>>();
 
   // The cache as it is for `session`: emptied first if it was another account's.
@@ -62,7 +63,7 @@ export function createGuideLogos(
     return now;
   };
 
-  const remember = (key: string, source: LogoPicture): void => {
+  const remember = (key: string, source: LogoPicture | null): void => {
     kept.delete(key);
     kept.set(key, source);
     while (kept.size > LOGO_CACHE_CAP) {
@@ -82,20 +83,20 @@ export function createGuideLogos(
       const answer = await server.logo(session, logo, LOGO_HEIGHT_PX);
       if (answer.kind !== "ok") return null;
       const mime = imageMimeOf(answer.value);
+      if (mime === null) return null;
       const size = imageSizeOf(answer.value);
-      if (
-        mime === null ||
+      const refused =
         size === null ||
         size.width > MAX_WIDTH ||
         size.height > MAX_HEIGHT ||
-        size.width * size.height > MAX_PIXELS
-      ) {
-        return null;
-      }
-      const source = {
-        uri: `data:${mime};base64,${base64FromBytes(answer.value)}`,
-        ...size,
-      };
+        size.width * size.height > MAX_PIXELS;
+      if (refused) trace("guide:logo", "unsized");
+      const source = refused
+        ? null
+        : {
+            uri: `data:${mime};base64,${base64FromBytes(answer.value)}`,
+            ...size,
+          };
       // Kept only for the account that asked: one that left meanwhile has its own (emptied) cache.
       if (forSession(held.current()) === owner) remember(key, source);
       return source;

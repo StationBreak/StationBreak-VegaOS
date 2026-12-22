@@ -251,6 +251,7 @@ const mockSignInRenders: {
     notice?: string | null;
     onDemo?: () => void;
     start?: string;
+    onFirstRun?: (firstRun: boolean) => void;
   };
 } = { count: 0, props: {} };
 jest.mock("./setup", () => {
@@ -262,6 +263,7 @@ jest.mock("./setup", () => {
       notice?: string | null;
       onDemo?: () => void;
       start?: string;
+      onFirstRun?: (firstRun: boolean) => void;
     }) => {
       mockSignInRenders.count++;
       mockSignInRenders.props = props;
@@ -277,6 +279,7 @@ const mockLibraries: {
     onFinished?: (ids: ReadonlySet<string>) => void;
     onSessionLost?: (error: MediaServerError) => void;
     onBack?: () => void;
+    showStep?: boolean;
   };
 } = { count: 0, props: {} };
 // "Signed in as": its props are kept so a test can press its buttons.
@@ -1372,6 +1375,96 @@ describe("App launch", () => {
       expect(mockSignInRenders.props.notice).toBe(
         "The server no longer accepts this sign-in.",
       );
+      act(() => tree.unmount());
+    });
+
+    describe("the picker's step line (Fire: only in the flow started at Welcome)", () => {
+      it("a restored session's picker has none", async () => {
+        mockSelection.load.mockResolvedValue({ kind: "none" });
+        const tree = await held();
+        expect(mockLibraries.props.showStep).toBe(false);
+        act(() => tree.unmount());
+      });
+
+      it("a first-run sign-in's picker has it, through Signed in as, until the choice is made", async () => {
+        mockRestore.mockResolvedValue({ kind: "signedOut", address: null });
+        mockSelection.load.mockResolvedValue({ kind: "none" });
+        const tree = await mount(<App />);
+        await act(async () => {
+          mockSignInRenders.props.onFirstRun?.(true);
+        });
+        await act(async () => {
+          mockHolder.current.set(SESSION);
+        });
+        expect(mockLibraries.props.showStep).toBe(true);
+        await act(async () => {
+          mockLibraries.props.onBack?.();
+        });
+        await act(async () => {
+          mockSigned.props.onContinue?.();
+        });
+        expect(mockLibraries.props.showStep).toBe(true);
+        // The choice is made: a picker opened after this is not the setup's.
+        await act(async () => {
+          mockLibraries.props.onFinished?.(CHOSEN_IDS);
+        });
+        await startLoads();
+        await act(async () => {
+          mockLoads[0].settle({
+            kind: "ok",
+            value: {
+              counts: { selectionEmpty: true, listedLibraries: 2 },
+              channels: [],
+              source: "server",
+              nowMs: 0n,
+            },
+          });
+        });
+        await act(async () => {
+          tree.root
+            .find(
+              (n) =>
+                n.props["aria-label"] === "Choose libraries" && n.props.onPress,
+            )
+            .props.onPress();
+        });
+        expect(mockLibraries.props.showStep).toBe(false);
+        act(() => tree.unmount());
+      });
+    });
+
+    // No picker between the sign-in and the lineup, so no Continue either.
+    it("a first-run sign-in with a stored selection leaves no step line for a picker opened later", async () => {
+      mockRestore.mockResolvedValue({ kind: "signedOut", address: null });
+      const tree = await mount(<App />);
+      await act(async () => {
+        mockSignInRenders.props.onFirstRun?.(true);
+      });
+      await act(async () => {
+        mockHolder.current.set(SESSION);
+      });
+      await startLoads();
+      expect(mockLibraries.count).toBe(0);
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: true, listedLibraries: 2 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      await act(async () => {
+        tree.root
+          .find(
+            (n) =>
+              n.props["aria-label"] === "Choose libraries" && n.props.onPress,
+          )
+          .props.onPress();
+      });
+      expect(mockLibraries.props.showStep).toBe(false);
       act(() => tree.unmount());
     });
 

@@ -80,6 +80,8 @@ export interface LibrariesScreenProps {
   readonly onSessionLost: (error: MediaServerError) => void;
   /** Back (not while the choice is being stored). */
   readonly onBack: () => void;
+  /** "Step 3 of 3" above the headline: only in a flow started at Welcome. */
+  readonly showStep: boolean;
 }
 
 export const LibrariesScreen = ({
@@ -89,6 +91,7 @@ export const LibrariesScreen = ({
   onFinished,
   onSessionLost,
   onBack,
+  showStep,
 }: LibrariesScreenProps) => {
   const layout = useSetupLayout();
   const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
@@ -180,7 +183,10 @@ export const LibrariesScreen = ({
   const arrived = useJustArrived(phase === "Choosing");
   return (
     <SetupScaffold cue={librariesCue(phase, arrived)} topOffset={0.08}>
-      <StepHeadline headline={LIBRARIES_TEXT.headline} step={3} />
+      <StepHeadline
+        headline={LIBRARIES_TEXT.headline}
+        step={showStep ? 3 : null}
+      />
       <BodyText muted>{LIBRARIES_TEXT.subtitle}</BodyText>
       {phase === "Loading" && <StatusLine text={LIBRARIES_TEXT.loading} />}
       {phase === "LoadFailed" && state.error !== null && (

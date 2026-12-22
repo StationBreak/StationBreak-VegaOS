@@ -92,6 +92,11 @@ function jpegSize(bytes: Uint8Array): ImageSize | null {
       at += 1;
       continue;
     }
+    // TEM and the restart markers stand alone, with no length.
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      at += 2;
+      continue;
+    }
     if (
       marker >= 0xc0 &&
       marker <= 0xcf &&

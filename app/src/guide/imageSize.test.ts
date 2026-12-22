@@ -39,6 +39,31 @@ describe("imageSizeOf", () => {
     expect(imageSizeOf(bytes([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2]))).toBeNull();
   });
 
+  // SOI, then `ahead`, then a SOF0 stating 640 by 240.
+  const jpegAfter = (ahead: number[]): Uint8Array =>
+    bytes([0xff, 0xd8], ahead, [0xff, 0xc0, 0, 11, 8, 0, 240, 2, 128]);
+
+  test.each([0x01, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7])(
+    "steps over the standalone JPEG marker %i, which has no length",
+    (marker) => {
+      expect(imageSizeOf(jpegAfter([0xff, marker]))).toEqual(size);
+    },
+  );
+
+  test.each([0xc4, 0xc8, 0xcc])(
+    "does not read the JPEG segment %i as a frame",
+    (marker) => {
+      // A body that would read as 9 by 7 if taken for a frame header.
+      const table = [0xff, marker, 0, 7, 8, 0, 7, 0, 9];
+      expect(imageSizeOf(jpegAfter(table))).toEqual(size);
+    },
+  );
+
+  test.each([0, 1, 0xffff])("refuses a JPEG segment of length %i", (length) => {
+    const segment = [0xff, 0xe0, length >> 8, length & 255];
+    expect(imageSizeOf(jpegAfter(segment))).toBeNull();
+  });
+
   test("reads each form of WebP", () => {
     const riff = (form: string, body: number[]): Uint8Array =>
       bytes(ascii("RIFF"), pad(4), ascii("WEBP"), ascii(form), pad(4), body);

@@ -1005,14 +1005,6 @@ export function Guide(props: GuideProps) {
             />
           )}
         </View>
-        {model.rows.length > 0 && (
-          <Text
-            style={{ fontSize: s(28), color: palette.dim, marginTop: s(8) }}
-          >
-            {state.firstRow + 1}-{state.firstRow + rows.length} of{" "}
-            {model.rows.length} channels
-          </Text>
-        )}
       </View>
       {label !== null && (
         // The label along the top of the picture (Fire `PictureLabelBar`): always the Dark tokens, as it sits over video. The page colour at 88%
