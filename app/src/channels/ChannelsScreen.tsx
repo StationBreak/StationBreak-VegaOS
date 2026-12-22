@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Text } from "../layout/Text";
 import { BandFlag } from "../layout/BandFlag";
-import { guideFigures, guideText } from "../layout/typography";
+import { guideFigures, guideText, setupType } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   channelsKey,
@@ -542,7 +542,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const { ctx, onSave, onReset, onHousehold, onWatch, onClose } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
-  // The title, the list and the message keep to the safe area of the viewer's screen fit.
+  // The title, its note lines and the list keep to the safe area of the viewer's screen fit.
   const insets = useSafeInsets();
 
   const [screen, setScreen] = useState<ChannelsScreenState>(() =>
@@ -698,14 +698,18 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           >
             Channels
           </Text>
-          {/* Under the title, outside the list, so it never lands on a row (Fire's header note line: secondary text, polite live region). */}
-          {props.notice != null && (
-            <Text
-              accessibilityLiveRegion="polite"
-              style={{ fontSize: s(30), color: palette.dim }}
-            >
-              {props.notice}
-            </Text>
+          {/* Under the title, outside the list, so they never land on a row (Fire's header note lines: the could-not-be-saved
+              warning, then why the last edit was refused). */}
+          {[props.notice, screen.message].map((note, at) =>
+            note ? (
+              <Text
+                key={at}
+                accessibilityLiveRegion="polite"
+                style={{ ...setupType("note", width), color: palette.dim }}
+              >
+                {note}
+              </Text>
+            ) : null,
           )}
         </View>
         <FlashList
@@ -728,20 +732,6 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
             paddingBottom: Math.max(s(24), insets.bottom),
           }}
         />
-        {screen.message !== "" && (
-          <Text
-            numberOfLines={1}
-            style={{
-              paddingLeft: insets.left,
-              paddingRight: s(12),
-              paddingBottom: insets.bottom,
-              fontSize: s(30),
-              color: palette.dim,
-            }}
-          >
-            {screen.message}
-          </Text>
-        )}
       </View>
       {(screen.panel !== null || screen.confirmingReset) && (
         <PanelView screen={screen} s={s} place={panelPlace} />

@@ -15,7 +15,11 @@ import {
   type LineupChannel,
   type ShelfReason,
 } from "@stationbreak/core/src/engine/lineup/lineup";
-import type { Recipe } from "@stationbreak/core/src/engine/lineup/recipe";
+import {
+  BAND_NUMBERS,
+  type Band,
+  type Recipe,
+} from "@stationbreak/core/src/engine/lineup/recipe";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ChannelRules } from "@stationbreak/core/src/rules/types";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
@@ -616,8 +620,8 @@ describe("the copy", () => {
   });
 
   it("says what a refused key left undone", () => {
-    expect(kidsBandText()).toBe("Numbers 1 to 33 are for kids channels.");
-    expect(lastOnText()).toBe("At least one channel stays on.");
+    expect(kidsBandText()).toBe("Numbers 1 to 33 are for Tots channels.");
+    expect(lastOnText()).toBe("Keep at least one channel on.");
     expect(noNumberText()).toBe("There is no free number for this channel.");
     expect(failedText()).toBe("Something went wrong. Nothing was changed.");
     expect(rangeText()).toBe("Choose a number from 1 to 999.");
@@ -949,7 +953,7 @@ describe("channelsKey switching a channel on", () => {
     screen = choose(ctx, screen, "switchOff");
     const outcome = channelsKey(screen, "OK", ctx);
     expect(outcome.effects).toEqual([]);
-    expect(outcome.screen.message).toBe("At least one channel stays on.");
+    expect(outcome.screen.message).toBe("Keep at least one channel on.");
     expect(outcome.screen.panel).toBeNull();
     expect(rowOfScreen(outcome.screen, "leftovers:only").group).toBe("on");
     // The next key clears the message.
@@ -1042,10 +1046,42 @@ describe("channelsKey changing a number", () => {
       5,
     );
     expect(asked.effects).toEqual([]);
-    expect(asked.screen.message).toBe("Numbers 1 to 33 are for kids channels.");
+    expect(asked.screen.message).toBe("Numbers 1 to 33 are for Tots channels.");
     expect(asked.screen.panel).toBeNull();
     expect(rowOfScreen(asked.screen, "leftovers:one").number).toBe(100);
   });
+
+  it.each([
+    [
+      "teen",
+      "Teens channels start at channel 67. Please use a channel in a higher tier.",
+    ],
+    [
+      "general",
+      "Channels 1-99 are reserved for Family Mode stations. Please use a channel in a higher tier.",
+    ],
+  ])(
+    "refuses a number below a %s channel's floor as Fire words it",
+    (band, text) => {
+      const recipe = recipeWith((r) => r.band === band && !r.optIn);
+      const lineup = lineupOf([
+        starterChannel(recipe, { numberOverride: 150 }),
+        leftoversChannel("leftovers:two", 200),
+      ]);
+      const ctx = context(lineup);
+      const asked = askNumber(
+        ctx,
+        channelsKey(
+          choose(ctx, openChannels(ctx, []), "changeNumber"),
+          "OK",
+          ctx,
+        ).screen,
+        BAND_NUMBERS[band as Band].first - 1,
+      );
+      expect(asked.effects).toEqual([]);
+      expect(asked.screen.message).toBe(text);
+    },
+  );
 
   it("refuses 000 with the range copy", () => {
     const { ctx, screen } = twoOn();

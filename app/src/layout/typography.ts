@@ -56,6 +56,8 @@ const SETUP_TYPE_SP = {
   // headlineMedium (the cleartext dialog's title) and titleLarge (the welcome tagline), tv-material's.
   subhead: { size: 28, lineHeight: 36, tracking: 0 },
   tagline: { size: 22, lineHeight: 28, tracking: 0 },
+  // bodyMedium (a screen's note line), tv-material's.
+  note: { size: 14, lineHeight: 20, tracking: 0.25 },
   body: { size: 20, lineHeight: 24, tracking: 0.5 },
   detail: { size: 18, lineHeight: 24, tracking: 0.5 },
 } as const;
