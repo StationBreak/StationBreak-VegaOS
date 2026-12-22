@@ -747,7 +747,10 @@ const AppScreens = ({
   // The library changes made in Settings and the replans after channel edits, all of them: each ends by storing a lineup. None rejects.
   const changing = useRef<Promise<unknown> | null>(null);
   const alsoChanging = (next: Promise<unknown>) => {
-    changing.current = Promise.all([changing.current, next]);
+    // Settles to nothing: a chain that kept what each ended with would hold every lineup for the life of the app.
+    changing.current = Promise.all([changing.current, next]).then(
+      () => undefined,
+    );
   };
 
   // A lineup built by a change: kept for when the panel closes; once it has closed, it replaces the lineup in use at once.
