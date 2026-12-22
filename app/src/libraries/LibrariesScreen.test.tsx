@@ -62,6 +62,7 @@ function mount(props: {
   readCollections?: () => Promise<CollectionsStart>;
   onSessionLost?: (error: MediaServerError) => void;
   onBack?: () => void;
+  showStep?: boolean;
 }) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -75,6 +76,7 @@ function mount(props: {
         onFinished={props.onFinished ?? (() => undefined)}
         onSessionLost={props.onSessionLost ?? (() => undefined)}
         onBack={props.onBack ?? (() => undefined)}
+        showStep={props.showStep ?? false}
       />,
     );
   });
@@ -158,10 +160,13 @@ describe("the library picker screen", () => {
     expect(lines(other)).toBe(2);
   });
 
-  it("shows Step 3 of 3 above the headline", async () => {
-    const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
+  it("shows 'Step 3 of 3' only in a flow that began at Welcome", async () => {
+    const list = () => Promise.resolve(ok(LIBS));
+    const first = mount({ list, showStep: true });
+    const later = mount({ list });
     await settled();
-    expect(text(tree)).toContain("Step 3 of 3");
+    expect(text(first)).toContain("Step 3 of 3");
+    expect(text(later)).not.toContain("Step ");
   });
 
   it("Continue stores exactly the ticked ids, then goes on with them", async () => {
@@ -457,6 +462,7 @@ describe("the library picker screen", () => {
               onFinished={() => undefined}
               onSessionLost={() => undefined}
               onBack={() => undefined}
+              showStep={false}
             />,
             stored,
           ),

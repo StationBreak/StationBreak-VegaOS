@@ -42,6 +42,7 @@ import {
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
 import { formatClock } from "../guide/guideDetails";
+import { dpUnit } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
@@ -534,6 +535,16 @@ function PanelView(props: {
   );
 }
 
+// Fire's `NoteLine`: tv-material's bodyMedium, 14 sp on 20 with 0.2 sp tracking.
+const noteType = (width: number) => {
+  const s = scaleFor(width);
+  return {
+    fontSize: s(28),
+    lineHeight: s(40),
+    letterSpacing: 0.2 * dpUnit(width),
+  };
+};
+
 // --- the screen -------------------------------------------------------------------------------------------------------
 
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
@@ -691,8 +702,8 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         >
           <Text
             style={{
-              fontSize: s(56),
-              ...guideText("800"),
+              ...setupType("tagline", width),
+              ...guideText("400"),
               color: palette.text,
             }}
           >
@@ -705,7 +716,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
               <Text
                 key={at}
                 accessibilityLiveRegion="polite"
-                style={{ ...setupType("note", width), color: palette.dim }}
+                style={{ ...noteType(width), color: palette.dim }}
               >
                 {note}
               </Text>

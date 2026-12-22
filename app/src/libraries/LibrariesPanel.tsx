@@ -7,8 +7,8 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
-import { scaleFor } from "../layout/designScale";
+import { guideText, setupType } from "../layout/typography";
+import { dpUnit, scaleFor } from "../layout/designScale";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
 import type { GuideColors } from "../layout/guideTheme";
@@ -40,8 +40,8 @@ export interface LibrariesPanelProps {
   readonly onDone: () => void;
 }
 
-/** The height of one row before scaling: the name and, under it, its line. */
-const ROW_HEIGHT = 88;
+/** The height of one row before scaling: the name (a 48 line), its line under it (40) and the ring. */
+const ROW_HEIGHT = 96;
 /** The gap between the panel and the picture's hole, before scaling (Fire `PanelGap`). */
 const PANEL_GAP = 32;
 
@@ -51,6 +51,8 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   const insets = useSafeInsets();
+  // Fire's sp, unrounded: tracking is under a pixel.
+  const sp = dpUnit(width);
   const opening = useRef(props.stored);
   const state = useSyncExternalStore(choices.subscribe, choices.getState);
 
@@ -132,22 +134,31 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
       )}
       <View style={[styles.panel, panel]}>
         <View style={{ paddingHorizontal: s(12), paddingVertical: s(4) }}>
-          <Text style={[styles.title, { fontSize: s(56) }]}>
+          <Text style={[styles.title, setupType("tagline", width)]}>
             {LIBRARIES_PANEL_TEXT.title}
           </Text>
           {serverName !== null && (
-            <Text style={[styles.note, { fontSize: s(30) }]}>
+            // Fire's `SignedInLine` is the sheet's caption: 14 sp, 1.2x line.
+            <Text
+              style={[styles.note, { fontSize: s(28), lineHeight: s(33.6) }]}
+            >
               {LIBRARIES_PANEL_TEXT.signedIn(serverName)}
             </Text>
           )}
           {state.phase === "Loading" && (
-            <Note size={s(30)}>{LIBRARIES_PANEL_TEXT.loading}</Note>
+            <Note s={s} sp={sp}>
+              {LIBRARIES_PANEL_TEXT.loading}
+            </Note>
           )}
           {state.phase === "Unavailable" && (
-            <Note size={s(30)}>{LIBRARIES_PANEL_TEXT.unavailable}</Note>
+            <Note s={s} sp={sp}>
+              {LIBRARIES_PANEL_TEXT.unavailable}
+            </Note>
           )}
           {state.notice !== null && (
-            <Note size={s(30)}>{noticeText(state.notice)}</Note>
+            <Note s={s} sp={sp}>
+              {noticeText(state.notice)}
+            </Note>
           )}
         </View>
         {/* The list the Channels screen draws on: the stick's own, which shows its rows (a plain FlatList drew none here). */}
@@ -162,6 +173,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
               focused={index === state.focus}
               height={s(ROW_HEIGHT)}
               s={s}
+              sp={sp}
             />
           )}
           showsVerticalScrollIndicator={false}
@@ -180,15 +192,23 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
 
 // A line under the title: polite, so a screen reader says it when it changes (Fire `NoteLine`).
 const Note = ({
-  size,
+  s,
+  sp,
   children,
 }: {
-  readonly size: number;
+  readonly s: (px: number) => number;
+  readonly sp: number;
   readonly children: string;
 }) => {
   const styles = useThemedStyles(stylesFor);
   return (
-    <Text aria-live="polite" style={[styles.note, { fontSize: size }]}>
+    <Text
+      aria-live="polite"
+      style={[
+        styles.note,
+        { fontSize: s(32), lineHeight: s(40), letterSpacing: 0.2 * sp },
+      ]}
+    >
       {children}
     </Text>
   );
@@ -199,8 +219,9 @@ const Line = React.memo(function Line(props: {
   readonly focused: boolean;
   readonly height: number;
   readonly s: (px: number) => number;
+  readonly sp: number;
 }) {
-  const { row, focused, height, s } = props;
+  const { row, focused, height, s, sp } = props;
   const styles = useThemedStyles(stylesFor);
   const status = rowStatusText(row);
   return (
@@ -216,11 +237,24 @@ const Line = React.memo(function Line(props: {
     >
       <TickBox ticked={row.ticked} />
       <View style={[styles.texts, { marginLeft: s(24) }]}>
-        <Text numberOfLines={1} style={[styles.name, { fontSize: s(34) }]}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.name,
+            { fontSize: s(32), lineHeight: s(48), letterSpacing: 0.5 * sp },
+          ]}
+        >
           {rowName(row)}
         </Text>
         {status !== null && (
-          <Text style={[styles.note, { fontSize: s(26) }]}>{status}</Text>
+          <Text
+            style={[
+              styles.note,
+              { fontSize: s(32), lineHeight: s(40), letterSpacing: 0.2 * sp },
+            ]}
+          >
+            {status}
+          </Text>
         )}
       </View>
     </View>
@@ -231,7 +265,7 @@ const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     panel: { position: "absolute", backgroundColor: c.sheet },
     voice: { position: "absolute", width: 1, height: 1, opacity: 0 },
-    title: { color: c.textPrimary, ...guideText("800") },
+    title: { color: c.textPrimary, ...guideText("400") },
     note: { color: c.textSecondary },
     name: { color: c.textPrimary },
     texts: { flexShrink: 1 },

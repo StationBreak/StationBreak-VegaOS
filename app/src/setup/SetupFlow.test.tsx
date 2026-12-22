@@ -37,9 +37,11 @@ function flow(
 ) {
   const probe = jest.fn(o.probe ?? (() => Promise.resolve(FOUND)));
   const onSignIn = jest.fn(() => Promise.resolve({ ok: true } as const));
+  const onFirstRun = jest.fn();
   const tree = mount(
     <SetupFlow
       probe={probe}
+      onFirstRun={onFirstRun}
       onSignIn={onSignIn}
       availability={() => BOTH}
       onQuickConnect={() => ({
@@ -51,7 +53,7 @@ function flow(
       notice={o.notice}
     />,
   );
-  return { tree, probe, onSignIn };
+  return { tree, probe, onSignIn, onFirstRun };
 }
 
 /** Lets the launch check's answer arrive. */
@@ -84,6 +86,24 @@ describe("the setup flow", () => {
       cleartextConfirmation: undefined,
     });
     act(() => tree.unmount());
+  });
+
+  it("tells the App whether this flow began at Welcome, for the picker's step line", async () => {
+    const first = flow();
+    press(first.tree, "Get started");
+    typeInto(first.tree, "Server address", "media.example");
+    await act(async () => {
+      press(first.tree, "Test");
+    });
+    press(first.tree, "Continue");
+    expect(first.onFirstRun).toHaveBeenLastCalledWith(true);
+    act(() => first.tree.unmount());
+
+    const later = flow({ initialAddress: "media.example" });
+    await settle();
+    expect(drawn(later.tree)).toContain("Sign in to Synthetic");
+    expect(later.onFirstRun).toHaveBeenLastCalledWith(false);
+    act(() => later.tree.unmount());
   });
 
   it("Back from the server step returns to Welcome, and Welcome leaves the app (Back is not taken)", () => {

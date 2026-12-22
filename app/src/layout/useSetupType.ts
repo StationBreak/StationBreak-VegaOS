@@ -13,6 +13,5 @@ export function useSetupType(): Record<
     detail: setupType("detail", width),
     subhead: setupType("subhead", width),
     tagline: setupType("tagline", width),
-    note: setupType("note", width),
   };
 }
