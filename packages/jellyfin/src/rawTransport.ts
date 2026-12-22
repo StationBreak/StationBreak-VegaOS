@@ -23,6 +23,8 @@ export interface RawRequest {
    * failure; one already aborted sends nothing. Only the fact that it aborted is used, never its `reason`, which can
    * carry text. Best effort: it relies on the platform's `fetch` honouring the signal it is given, which is unmeasured on
    * Vega (docs/spikes/vega-device-checks.md); the reporter's own timeout still ends the wait either way.
+   * A transport that ignores the signal altogether is still bounded: [ApiClient] sends nothing once it has aborted, and the
+   * reporter's race against its timeout (`reportCalls`) settles the call; only the fetch transport races the signal itself.
    */
   readonly signal?: AbortSignal;
 }

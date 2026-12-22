@@ -117,6 +117,11 @@ export const MAX_PAGE_SIZE = 200;
  * not. A call whose signal is already aborted ends as `Timeout` only after the transport-safety check, which still
  * wins: on a transport that is not safe it ends as `TransportUnsafe`.
  *
+ * `AbortSignal` is the one DOM-lib type in core: `tsconfig.base.json` sets no `lib`, so TypeScript's default for the ES2022
+ * target supplies it on every target, and declaring a second copy would only risk drifting from it. The server-binding
+ * probe takes no signal, so an abort that lands during it never turns the probe's result into anything: the probe finishes,
+ * and the call then ends as `Timeout` with nothing sent.
+ *
  * Constraint for requests that are not API calls (images, streams; who supplies their `Authorization` is open until
  * F0.5/F1.x): the header goes on the shared client, never into a URL or query string, because URLs leak through proxy
  * logs, history and diagnostics.
