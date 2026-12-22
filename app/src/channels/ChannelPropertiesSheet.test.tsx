@@ -113,8 +113,41 @@ describe("ChannelPropertiesSheet", () => {
     expect(texts).toContain("LEFTOVERS");
     expect(texts).toContain("Change number");
     expect(texts).toContain("A synthetic refusal");
+    expect(texts.some((t) => t.includes("in today's guide"))).toBe(true);
     expect(texts).not.toContain("About this channel");
     expect(texts).toContain("BACK  Return to Channels");
+    act(() => tree.unmount());
+  });
+});
+
+describe("a channel switched on since the screen opened", () => {
+  it("is getting ready, with nothing said of today's guide", async () => {
+    const screen = openChannels(CTX, []);
+    const id = screen.rows[0].id;
+    const planned = {
+      ...CTX.lineup,
+      channels: CTX.lineup.channels.filter((c) => c.id.value !== id),
+    };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelPropertiesSheet
+            screen={{ ...screen, about: id }}
+            planned={planned}
+            notes={[]}
+            s={(px) => px}
+            choiceStyle={() => ({})}
+          />,
+          null,
+        ),
+      );
+    });
+    const status = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""))
+      .find((t) => t.startsWith("On since"));
+    expect(status).toContain("Getting ready");
     act(() => tree.unmount());
   });
 });

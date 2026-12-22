@@ -894,6 +894,20 @@ describe("the properties sheet (Fire `ChannelPropertiesSheet`)", () => {
     expect(screen.about).toBe("leftovers:shelf");
   });
 
+  it("closes only the panel on Cancel, the sheet staying up", () => {
+    const optIn = optInRecipe();
+    const gated = lineupOf([starterChannel(optIn, { state: "shelf" })]);
+    const gatedCtx = context(gated);
+    let screen = choose(gatedCtx, openChannels(gatedCtx, []), "about");
+    screen = channelsKey(screen, "OK", gatedCtx).screen;
+    // Switch on, which asks first; Cancel is under the focus.
+    screen = channelsKey(screen, "OK", gatedCtx).screen;
+    expect(screen.panel?.kind).toBe("confirmOptIn");
+    screen = channelsKey(screen, "OK", gatedCtx).screen;
+    expect(screen.panel).toBeNull();
+    expect(screen.about).toBe(starterId(optIn));
+  });
+
   it("watches and closes from the sheet", () => {
     const out = channelsKey(about("leftovers:one"), "OK", ctx);
     expect(out.effects).toEqual([
