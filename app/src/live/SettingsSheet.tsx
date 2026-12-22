@@ -389,11 +389,22 @@ export function SettingsSheet({
                     <View
                       style={[
                         styles.row,
+                        r === "familyCap" && styles.capRow,
                         row === r && styles.focused,
                         isInert(r, family) && styles.inert,
                       ]}
                     >
-                      <Text style={styles.label}>{SETTINGS_LABELS[r]}</Text>
+                      <Text
+                        style={[
+                          styles.label,
+                          r === "familyCap" && styles.capLabel,
+                          r === "familyCap" &&
+                            family?.known === false &&
+                            styles.capDim,
+                        ]}
+                      >
+                        {SETTINGS_LABELS[r]}
+                      </Text>
                       {SETTINGS_KINDS[r] === "link" && (
                         <Text style={styles.chevron}>›</Text>
                       )}
@@ -401,7 +412,7 @@ export function SettingsSheet({
                         <Text style={styles.value}>{familyValue(family)}</Text>
                       )}
                       {r === "familyCap" && family !== undefined && (
-                        <CapWords family={family} styles={styles} />
+                        <CapSegments family={family} styles={styles} />
                       )}
                       {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
                         <>
@@ -506,8 +517,9 @@ function EdgeFade({
   );
 }
 
-// The cap row's three words, all showing (Fire's segmented row: Tots | Kids | Teens); the chosen one is bright and bold, none while unknown.
-function CapWords({
+// The cap row's three words as Fire's segmented `CapRow` (Tots | Kids | Teens): the chosen one filled, none while the lock is unknown,
+// when the row is dimmed.
+function CapSegments({
   family,
   styles,
 }: {
@@ -515,18 +527,22 @@ function CapWords({
   styles: ReturnType<typeof stylesFor>;
 }) {
   const { words, selected } = capOptions(family);
-  return (
-    <View style={styles.capWords}>
-      {words.map((word, i) => (
-        <Text
-          key={word}
-          style={[styles.capWord, i === selected && styles.capChosen]}
-        >
-          {word}
-        </Text>
-      ))}
+  return words.map((word, i) => (
+    <View
+      key={word}
+      style={[styles.capSegment, i === selected && styles.capSegmentOn]}
+    >
+      <Text
+        style={[
+          styles.capWord,
+          selected === null && styles.capDim,
+          i === selected && styles.capWordOn,
+        ]}
+      >
+        {word}
+      </Text>
     </View>
-  );
+  ));
 }
 
 // Sized like the guide and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
@@ -561,10 +577,10 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       alignItems: "center",
       minHeight: s(68),
       // Fire's 12 and 20, less the ring: React Native's border takes room, Compose's does not.
-      paddingVertical: s(9),
-      paddingHorizontal: s(17),
+      paddingVertical: s(6),
+      paddingHorizontal: s(14),
       marginTop: s(4),
-      borderWidth: s(3),
+      borderWidth: s(6),
       borderColor: "transparent",
       borderRadius: s(8),
     },
@@ -601,14 +617,36 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     // An action row ends in the OK key cap (Fire `KeyCap(hint_key_ok, round)`).
     okCap: { flexShrink: 0 },
-    capWords: { flexDirection: "row", flexShrink: 0 },
-    capWord: {
-      color: colors.textSecondary,
-      fontSize: s(32),
+    // Fire `CapRow`: 4 dp above and below (less the ring), 16 dp between its items, each word on a 6 dp round ground of 12 by 2 dp, the
+    // text in `bodyLarge` (16 sp Regular, 24 sp line, 0.5 sp tracking). The label does not fill the row, so the words follow it.
+    capRow: { paddingVertical: s(2), paddingHorizontal: s(14) },
+    capLabel: {
+      flex: undefined,
+      flexShrink: 1,
+      marginRight: 0,
+      lineHeight: s(48),
+      letterSpacing: s(1),
       ...guideText("400"),
-      marginLeft: s(20),
     },
-    capChosen: { color: colors.textPrimary, ...guideText("700") },
+    capSegment: {
+      flexShrink: 0,
+      marginLeft: s(32),
+      paddingHorizontal: s(24),
+      paddingVertical: s(4),
+      borderRadius: s(12),
+      backgroundColor: colors.page,
+    },
+    capSegmentOn: { backgroundColor: colors.textPrimary },
+    capWord: {
+      color: colors.textPrimary,
+      fontSize: s(32),
+      lineHeight: s(48),
+      letterSpacing: s(1),
+      ...guideText("400"),
+    },
+    capWordOn: { color: colors.page },
+    // Fire `DIMMED_ALPHA`: the cap row until the stored lock has been read.
+    capDim: { opacity: 0.7 },
     // Fire `LockedNote`: one caption line under a row Family Mode has switched off.
     note: {
       color: colors.textSecondary,
@@ -619,14 +657,14 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     chevron: {
       flexShrink: 0,
-      color: colors.textPrimary,
+      color: colors.textSecondary,
       fontSize: s(40),
       ...guideText("500"),
     },
     // Fire `INERT_ALPHA`: a row Family Mode has switched off is drawn dimmer.
     inert: { opacity: 0.55 },
-    // A ring marks the focus, not only a colour.
-    focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
+    // Fire `panelFocus`: a 3 dp ring and no fill.
+    focused: { borderColor: colors.focusFill },
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
     inner: { flex: 1 },
     rows: { flex: 1, overflow: "hidden" },
