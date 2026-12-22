@@ -6,21 +6,21 @@ const SPAN = 90 * MIN;
 const GRID = 1800;
 
 describe("cellBox (Fire's CellPlace)", () => {
-  it("clips a cell to the viewport and leaves the gap", () => {
+  it("clips a cell to the viewport, inset 0.5 dp each side as Fire", () => {
     const box = cellBox(-30 * MIN, 30 * MIN, 0, SPAN, GRID, s);
-    expect(box.left).toBe(0);
-    expect(box.width).toBe((30 * MIN * GRID) / SPAN - 6);
+    expect(box.left).toBe(1);
+    expect(box.width).toBe((30 * MIN * GRID) / SPAN - 2);
     expect(box.compact).toBe(false);
   });
 
   it("never draws a cell narrower than Fire's minimum, however short what is left of it", () => {
     const box = cellBox(-30 * MIN, 1 * MIN, 0, SPAN, GRID, s);
-    expect(box.width).toBe(MIN_CELL_WIDTH);
+    expect(box.width).toBe(MIN_CELL_WIDTH - 2);
     expect(box.compact).toBe(true);
   });
 
-  it("is compact under 96 design pixels in view and not at it", () => {
-    const px = (n: number) => ((n + 6) / GRID) * SPAN;
+  it("is compact under 96 design pixels of time in view and not at it", () => {
+    const px = (n: number) => (n / GRID) * SPAN;
     expect(cellBox(0, px(COMPACT_BELOW - 1), 0, SPAN, GRID, s).compact).toBe(
       true,
     );

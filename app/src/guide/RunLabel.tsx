@@ -2,7 +2,7 @@ import React from "react";
 import { View } from "react-native";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
-import { TITLE_FONT } from "./guideCells";
+import { CELL_INSET, TITLE_FONT } from "./guideCells";
 import type { GuideCell } from "./guideModel";
 import { useGuidePalette } from "./guidePalette";
 import { runLabelBox, type CellRun, type GridView } from "./shortRuns";
@@ -35,7 +35,7 @@ export function RunLabel(props: {
       importantForAccessibility="no-hide-descendants"
       style={{
         position: "absolute",
-        top: 4,
+        top: view.s(CELL_INSET),
         left: box.left,
         width: box.width,
         height,

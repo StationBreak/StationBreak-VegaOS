@@ -10,6 +10,7 @@ import { guideFigures } from "../layout/typography";
 import type { GuideColors } from "../layout/guideTheme";
 import type { NumberBand } from "../channels/channelsModel";
 import { ChannelMark } from "../marks/ChannelMark";
+import { CELL_INSET } from "./guideCells";
 
 // Past the playing bar (x 6 to 10): a four digit number fills its box.
 const NUMBER_INSET = 8;
@@ -26,6 +27,8 @@ const TILE_GAP = 8;
 /** The tile's width, and the column's: the tile and the gap to the first cell (the clock stands over it too). */
 export const TILE_WIDTH =
   2 * PADDING + NUMBER_INSET + NUMBER_WIDTH + NUMBER_GAP + MARK_WIDTH;
+/** Fire's 2 dp band divider. */
+const DIVIDER_HEIGHT = 4;
 export const CHANNEL_COLUMN_WIDTH = TILE_WIDTH + TILE_GAP;
 
 export interface ChannelTileProps {
@@ -82,15 +85,15 @@ export function ChannelTile(props: ChannelTileProps): React.JSX.Element {
         />
       )}
       {divider !== null && (
-        // Centred on the boundary with the row above, which is half the rows' gap (s(4)) over the tile.
+        // Centred on the boundary with the row above, which is the cells' inset over the tile.
         <View
           testID="guide-band-divider"
           style={{
             position: "absolute",
             left: 0,
-            top: -s(6),
+            top: -s(CELL_INSET + DIVIDER_HEIGHT / 2),
             width: s(TILE_WIDTH),
-            height: s(4),
+            height: s(DIVIDER_HEIGHT),
             backgroundColor: colors.band[divider],
           }}
         />

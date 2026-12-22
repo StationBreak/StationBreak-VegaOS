@@ -1,9 +1,11 @@
 import {
-  CELL_BORDER,
+  CELL_GAP,
+  CELL_INSET,
+  CELL_RADIUS,
   cellBox,
+  CHEVRON_INSET,
   CHEVRON_ROOM,
   COMPACT_BELOW,
-  ROW_GAP,
   ROW_HEIGHT,
   SECOND_LINE_FONT,
   secondLineOf,
@@ -353,7 +355,7 @@ function ChannelBox(props: {
 
 /**
  * The mark of a cell that runs on past one side of the page (Fire `cellLook`): 5 dp deep and 10 dp tall, 1.5 dp
- * stroke, the tip 6 dp in from that edge.
+ * stroke, the tip 6 dp in from the viewport's edge, which the card stops `CELL_INSET` short of.
  */
 function Chevron(props: {
   side: "left" | "right";
@@ -363,7 +365,8 @@ function Chevron(props: {
 }) {
   const { side, height, color, s } = props;
   const width = s(34);
-  const tip = side === "left" ? s(12) : width - s(12);
+  const inset = s(CHEVRON_INSET - CELL_INSET);
+  const tip = side === "left" ? inset : width - inset;
   const tail = side === "left" ? tip + s(10) : tip - s(10);
   const middle = height / 2;
   return (
@@ -371,8 +374,8 @@ function Chevron(props: {
       testID={side === "left" ? "guide-cell-earlier" : "guide-cell-later"}
       style={{
         position: "absolute",
-        top: -s(CELL_BORDER),
-        [side]: -s(CELL_BORDER),
+        top: 0,
+        [side]: 0,
       }}
     >
       <Svg width={width} height={height}>
@@ -442,8 +445,7 @@ function CellView(props: {
         );
   // A slate and a break are plates.
   const plate = cell.kind === "slate" || cell.kind === "break";
-  const border = s(CELL_BORDER);
-  const height = rowHeight - s(ROW_GAP);
+  const height = rowHeight - s(CELL_GAP);
   // A chevron where the cell runs on past the page (Fire `drawsEarlier`, `drawsLater`): not back past the grid's start,
   // and its room is kept when focused, so the title does not move.
   const earlier =
@@ -460,20 +462,15 @@ function CellView(props: {
         styles.cell,
         {
           left,
+          top: s(CELL_INSET),
           width,
           height,
-          borderRadius: s(8),
-          borderWidth: border,
+          borderRadius: s(CELL_RADIUS),
           // 12 dp from the cell's edge to its text, focused or not (Fire `TextStart`, `TextEnd`).
-          paddingLeft: s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0)) - border,
-          paddingRight: s(later ? CHEVRON_ROOM : TEXT_INSET) - border,
-          // The focus is the fill alone (Fire `drawGuideCard`): its outline is the fill's own colour.
-          borderColor: focused ? palette.focus : palette.line,
-          backgroundColor: focused
-            ? palette.focus
-            : cell.kind === "programme"
-              ? palette.cell
-              : palette.cellSlate,
+          paddingLeft: s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0)),
+          paddingRight: s(later ? CHEVRON_ROOM : TEXT_INSET),
+          // A fill alone, at rest and focused, plates too (Fire `drawGuideCard`).
+          backgroundColor: focused ? palette.focus : palette.cell,
         },
       ]}
     >
@@ -507,16 +504,16 @@ function CellView(props: {
       )}
       {onAir && (
         // Fire's `drawProgress`: 1.5 dp along the bottom edge, filled to the now line.
-        // Clipped to the card's outer corners here, not by the cell, whose 1 px border would cost the line a row.
+        // Clipped to the card's corners.
         <View
           testID="guide-cell-progress-clip"
           style={{
             position: "absolute",
-            left: -border,
-            top: -border,
+            left: 0,
+            top: 0,
             width,
             height,
-            borderRadius: s(8),
+            borderRadius: s(CELL_RADIUS),
             overflow: "hidden",
           }}
         >
@@ -1170,7 +1167,7 @@ export function Guide(props: GuideProps) {
                   playing={row.channelNumber === props.currentChannel}
                   rowFocused={rowFocused}
                   focused={channelFocused}
-                  height={layout.rowHeight - s(8)}
+                  height={layout.rowHeight - s(CELL_GAP)}
                   colors={colors}
                   s={s}
                 />
@@ -1217,7 +1214,7 @@ export function Guide(props: GuideProps) {
                         ...gridView,
                         viewportStartMs: state.viewportStartMs,
                       }}
-                      height={layout.rowHeight - s(ROW_GAP)}
+                      height={layout.rowHeight - s(CELL_GAP)}
                     />
                   ))}
                 </View>
@@ -1549,7 +1546,6 @@ const stylesFor = (c: GuideColors) => {
     row: { flexDirection: "row", alignItems: "center" },
     cell: {
       position: "absolute",
-      top: 4,
       justifyContent: "center",
     },
     now: { position: "absolute", bottom: 0 },

@@ -10,7 +10,6 @@ describe("the guide's palette", () => {
       panel: "rgba(38, 35, 32, 0.9)",
       cell: "#262320",
       // The break cell: the card at 50% (SLATE_ALPHA).
-      cellSlate: "rgba(38, 35, 32, 0.5)",
       focus: "#E8642C",
       focusText: "#1C1B19",
       focusDim: "rgba(28, 27, 25, 0.9)",
@@ -32,7 +31,6 @@ describe("the guide's palette", () => {
       scrim: "rgba(245, 241, 231, 0.82)",
       panel: "rgba(230, 223, 208, 0.9)",
       cell: "#E6DFD0",
-      cellSlate: "rgba(230, 223, 208, 0.5)",
       focus: "#AE400C",
       focusText: "#F3EEE3",
       focusDim: "rgba(243, 238, 227, 0.95)",

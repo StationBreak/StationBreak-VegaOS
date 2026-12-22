@@ -174,7 +174,7 @@ it("draws no label in less room than it needs", () => {
     s: (px: number) => px,
   };
   const run = { first: 0, last: 1, title: TITLE, startMs: cells[0].startMs };
-  // Two 130 px cells, less the 6 px gap and 24 px each side.
+  // Two 130 px cells, less the 2 px gap and 24 px each side.
   const drawn = (need: number) => {
     let tree!: ReactTestRenderer;
     act(() => {
@@ -191,13 +191,13 @@ it("draws no label in less room than it needs", () => {
     });
     return tree.toJSON() !== null;
   };
-  expect(drawn(206)).toBe(true);
-  expect(drawn(207)).toBe(false);
+  expect(drawn(210)).toBe(true);
+  expect(drawn(211)).toBe(false);
 });
 
 it.each([
-  // The count whole and the least of a title, 48 px.
-  ["a long title", TITLE, 4 * 14 + 48],
+  // The count whole and the least of a title, 46 px.
+  ["a long title", TITLE, 4 * 14 + 46],
   // All of a shorter one.
   ["a short title", "Hi", 4 * 14 + 2 * 14],
 ])("needs room for the count and %s", (_name, title, need) => {

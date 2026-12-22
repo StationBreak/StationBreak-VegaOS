@@ -11,8 +11,6 @@ export interface GuidePalette {
   readonly panel: string;
   /** A programme cell, and a menu item at rest. */
   readonly cell: string;
-  /** A break or slate cell: quieter than a programme. */
-  readonly cellSlate: string;
   /** The focus fill. */
   readonly focus: string;
   /** Text on the focus fill. */
@@ -26,7 +24,7 @@ export interface GuidePalette {
   readonly dim: string;
   /** The rail for now through the grid: the now line colour at Fire's rail alpha (it may cross cells). */
   readonly now: string;
-  /** The outline of a cell that is not focused. */
+  /** The clock strip's ticks and rule. */
   readonly line: string;
   /** A cell's progress line behind the part done, at rest and on the focus fill (Fire `FOCUSED_TRACK_ALPHA`). */
   readonly progressTrack: string;
@@ -35,14 +33,12 @@ export interface GuidePalette {
 
 const SCRIM_ALPHA = 0.82;
 const PANEL_ALPHA = 0.9;
-const SLATE_ALPHA = 0.5;
 
 function build(c: GuideColors): GuidePalette {
   return {
     scrim: withAlpha(c.page, SCRIM_ALPHA),
     panel: withAlpha(c.card, PANEL_ALPHA),
     cell: c.card,
-    cellSlate: withAlpha(c.card, SLATE_ALPHA),
     focus: c.focusFill,
     focusText: c.focusText,
     focusDim: withAlpha(c.focusText, c.focusSecondaryAlpha),
