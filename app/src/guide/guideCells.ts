@@ -23,9 +23,15 @@ const SECOND_LINE_FROM = 220;
 export const TITLE_FONT = 26;
 export const SECOND_LINE_FONT = 22;
 
-/** Whether both lines, each 1.2 times its size at `fontScale`, and the 1 dp inset fit the row (Fire's `twoLinesFit`). */
-export function twoLinesFit(fontScale: number, rowHeight: number): boolean {
-  return (TITLE_FONT + SECOND_LINE_FONT) * fontScale * 1.2 + 2 <= rowHeight;
+/** A grid row, the space a cell leaves of it, and the focused cell's border, its widest. */
+export const ROW_HEIGHT = 88;
+export const ROW_GAP = 8;
+export const FOCUS_BORDER = 6;
+
+/** Whether both lines, budgeted at 1.2 times their size at `fontScale` (Fire's `twoLinesFit`), fit inside a focused cell. */
+export function twoLinesFit(fontScale: number): boolean {
+  const inner = ROW_HEIGHT - ROW_GAP - 2 * FOCUS_BORDER;
+  return (TITLE_FONT + SECOND_LINE_FONT) * fontScale * 1.2 <= inner;
 }
 
 /**
