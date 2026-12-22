@@ -4395,6 +4395,19 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("min left");
     });
 
+    it("the slate's UP NEXT banner stays as long as its card, then goes with the banner's time (Fire CardBanner)", async () => {
+      open(70, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      await wait(3 * BANNER_MS);
+      expect(shown()).toContain("UP NEXT");
+      // The slate ends at minute 90 and b starts on its own: its tune is not announced as "up next".
+      await wait(20 * MIN - 3 * BANNER_MS + 1);
+      expect(shown()).not.toContain("UP NEXT");
+    });
+
     it("with nothing coming up the slate's banner names the channel only", async () => {
       const { pending } = open(10, [[0, 24 * 60, "a", 0]]);
       await kill(pending);
