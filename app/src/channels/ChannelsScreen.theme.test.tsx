@@ -525,6 +525,13 @@ describe("Reset channels on the real screen", () => {
     press("select");
     expect(choosing()).toBe(1);
     expect(onDone).not.toHaveBeenCalled();
+    // Only Back is taken meanwhile: Select on the Reset row does not ask again.
+    press("select");
+    expect(
+      tree.root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.children === "Cancel",
+      ),
+    ).toHaveLength(0);
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
