@@ -422,6 +422,8 @@ const AppScreens = ({
     if (watchdog.current !== null) clearTimeout(watchdog.current);
     watchdog.current = null;
   }, []);
+  // The setup on screen, or last on it, began at Welcome (Fire's `firstRun` route argument).
+  const [firstRun, setFirstRun] = useState(false);
   // Launch routing: the screen, the restore at launch, the held session's stored library choice, and the sign-in's address and notice.
   const {
     screen,
@@ -1115,6 +1117,7 @@ const AppScreens = ({
     return (
       <SetupFlow
         start={screen.start}
+        onFirstRun={setFirstRun}
         probe={(typed) => service.probe(typed)}
         onSignIn={(input) => service.signIn(input)}
         availability={(typed) => service.availability(typed)}
@@ -1170,9 +1173,12 @@ const AppScreens = ({
             held.userId.value,
           )
         }
-        onFinished={(ids, collections) =>
-          load(serverSourceFor(held, ids, collections))
-        }
+        showStep={firstRun}
+        onFinished={(ids, collections) => {
+          // Setup is done: a picker opened later has no step line (Fire: a new route, `firstRun` false).
+          setFirstRun(false);
+          load(serverSourceFor(held, ids, collections));
+        }}
         // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
         onSessionLost={refuse}
         onBack={() => setScreen({ kind: "signedIn" })}

@@ -28,6 +28,8 @@ export interface SetupFlowProps extends Pick<
   /** The last signed-in server's address, or null when none is stored (then Welcome comes first). */
   readonly initialAddress: string | null;
   readonly start?: SetupStart;
+  /** Told whether the flow on screen began at Welcome: the library picker after it shows its step line only then. */
+  readonly onFirstRun?: (firstRun: boolean) => void;
   /** Debug builds only: fills the server address and, for that address, the sign-in fields. */
   readonly preset?: DebugPreset | null;
 }
@@ -57,10 +59,13 @@ function firstStep(props: SetupFlowProps): Step {
 }
 
 export const SetupFlow = (props: SetupFlowProps) => {
-  const { probe, initialAddress, preset = null } = props;
+  const { probe, initialAddress, preset = null, onFirstRun } = props;
   const [step, setStep] = useState<Step>(() => firstStep(props));
   const stepNow = useRef(step);
   stepNow.current = step;
+
+  const firstRun = "firstRun" in step && step.firstRun;
+  useEffect(() => onFirstRun?.(firstRun), [firstRun, onFirstRun]);
 
   // Launch with a stored server: ask it once, then sign in for it, or say why not on the server step.
   const asked = useRef(false);
