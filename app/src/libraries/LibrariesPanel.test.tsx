@@ -35,7 +35,12 @@ jest.mock(
 );
 
 // The list is the library's: here it draws every item through the panel's own `renderItem`, so the rows themselves are looked at.
-const mockScrollToIndex = jest.fn(async (_to: { index: number }) => undefined);
+// The list's measurements: rows 100 px apart (the 4 px gap inside each cell but the last), scrolled to `mockOffset`.
+let mockOffset = 0;
+let mockRowHeights = [100, 100, 100];
+const mockScrollToOffset = jest.fn((to: { offset: number }) => {
+  mockOffset = to.offset;
+});
 let mockListProps: {
   onContentSizeChange?: () => void;
   onLayout?: (e: unknown) => void;
@@ -54,7 +59,13 @@ jest.mock("@shopify/flash-list", () => {
     }) => {
       mockListProps = props;
       useImperativeHandle(props.ref, () => ({
-        scrollToIndex: mockScrollToIndex,
+        scrollToOffset: mockScrollToOffset,
+        getAbsoluteLastScrollOffset: () => mockOffset,
+        getFirstItemOffset: () => 0,
+        getLayout: (i: number) => ({
+          y: mockRowHeights.slice(0, i).reduce((a, b) => a + b, 0),
+          height: mockRowHeights[i],
+        }),
       }));
       return createElement(
         Fragment,
@@ -217,21 +228,55 @@ describe("Settings, Libraries", () => {
     act(() => tree.unmount());
   });
 
-  it("scrolls to the focused row again when the content or the list changes size", async () => {
-    const { element } = setup();
-    const tree = await mount(element);
-    key("down");
-    key("select");
-    const layout = { nativeEvent: { layout: { width: 1, height: 1 } } };
-    for (const resized of [
-      () => mockListProps.onContentSizeChange?.(),
-      () => mockListProps.onLayout?.(layout),
-    ]) {
-      mockScrollToIndex.mockClear();
-      act(resized);
-      expect(mockScrollToIndex.mock.calls.map(([to]) => to.index)).toEqual([1]);
+  describe("scrolling, as Fire's keepVisible", () => {
+    const gap = scaleFor(TEST_WINDOW.width)(4);
+    const resize = (height: number) =>
+      act(() =>
+        mockListProps.onLayout?.({
+          nativeEvent: { layout: { width: 1, height } },
+        }),
+      );
+    async function shown(height: number) {
+      mockOffset = 0;
+      mockRowHeights = [100, 100, 100];
+      const { element } = setup();
+      const tree = await mount(element);
+      resize(height);
+      mockScrollToOffset.mockClear();
+      return tree;
     }
-    act(() => tree.unmount());
+    const scrolls = () =>
+      mockScrollToOffset.mock.calls.map(([to]) => to.offset);
+
+    it("does not scroll for a move within the view", async () => {
+      const tree = await shown(250);
+      key("down");
+      key("up");
+      expect(scrolls()).toEqual([]);
+      act(() => tree.unmount());
+    });
+
+    it("scrolls by the least that shows a row past either edge", async () => {
+      const tree = await shown(150);
+      key("down");
+      expect(scrolls()).toEqual([200 - gap - 150]);
+      key("up");
+      expect(scrolls()).toEqual([200 - gap - 150, 0]);
+      act(() => tree.unmount());
+    });
+
+    it("scrolls again when the focused row grows or the list shrinks", async () => {
+      const tree = await shown(200);
+      key("down");
+      key("down");
+      expect(scrolls()).toEqual([300 - 200]);
+      mockRowHeights = [100, 100, 140];
+      act(() => mockListProps.onContentSizeChange?.());
+      expect(scrolls()).toEqual([100, 140]);
+      resize(180);
+      expect(scrolls()).toEqual([100, 140, 160]);
+      act(() => tree.unmount());
+    });
   });
 
   it("pads the header and the rows as Fire does, and lets a long name wrap", async () => {
