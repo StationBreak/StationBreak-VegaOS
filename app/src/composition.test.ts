@@ -39,7 +39,7 @@ describe("the composition root", () => {
     });
     const server = "5".repeat(32);
     const user = "7".repeat(32);
-    expect(await selection.load(server, user)).toBeNull();
+    expect(await selection.load(server, user)).toEqual({ kind: "none" });
     expect(await selection.save(server, user, new Set(["a".repeat(32)]))).toBe(
       true,
     );

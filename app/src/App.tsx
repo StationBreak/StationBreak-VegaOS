@@ -57,7 +57,7 @@ import {
   LibrariesScreen,
   LibraryChoices,
   SignedInScreen,
-  UNREADABLE,
+  type StoredSelection,
   type ChangeResult,
 } from "./libraries";
 import {
@@ -86,6 +86,7 @@ import {
 } from "./lineup/deviceLineups";
 import { planChoices } from "./channels/planRead";
 import { hasDeviceStore } from "./storage/deviceStore";
+import { nothingBuilt } from "./data/lineupSource";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
 import { useFullyDrawn } from "./fullyDrawn";
@@ -712,36 +713,22 @@ const AppScreens = ({
       deviceDays() ?? undefined,
       collections,
     );
-  // `chosen`: the stored choice; null for none (the picker); UNREADABLE when the store failed reading it.
-  const beginWith = (
-    session: Session,
-    chosen: ReadonlySet<string> | null | typeof UNREADABLE,
-  ) => {
+  // `stored`: what the setting found (a device with no store, or one that failed this time, never gets wide defaults over a narrower choice).
+  const beginWith = (session: Session, stored: StoredSelection) => {
     // Signed out, or another session, while the choice was being read: nothing to start.
     if (!mounted.current || holder.current() !== session) return;
-    trace(
-      "selection",
-      chosen === UNREADABLE
-        ? "unreadable"
-        : chosen === null
-          ? "none"
-          : "chosen",
-    );
-    if (chosen === UNREADABLE) {
-      // A device with no store at all keeps nothing (every call fails): the picker each launch. One with a store that failed
-      // this time asks again, rather than offering wide defaults that would overwrite a narrower choice.
-      if (hasDeviceStore()) setScreen({ kind: "selectionUnreadable", session });
-      else setScreen({ kind: "libraries", session });
-      return;
-    }
-    if (chosen === null) setScreen({ kind: "libraries", session });
-    else launch(serverSourceFor(session, chosen), session);
+    trace("selection", stored.kind);
+    if (stored.kind === "chosen")
+      launch(serverSourceFor(session, stored.ids), session);
+    else if (stored.kind === "unreadable")
+      setScreen({ kind: "selectionUnreadable", session });
+    else setScreen({ kind: "libraries", session });
   };
   const readSelection = (session: Session) =>
     selection.load(session.server.id.value, session.userId.value).then(
       (chosen) => beginWith(session, chosen),
       // A read that rejects is a read that failed: never the picker with wide defaults over a choice it could not read.
-      () => beginWith(session, UNREADABLE),
+      () => beginWith(session, { kind: "unreadable" }),
     );
 
   // The Settings sheet's Libraries and Update library rows: read the stored choice, once at a time, and go on with it only if the live screen of
@@ -750,7 +737,7 @@ const AppScreens = ({
     run: LineupResult,
     then: (
       session: Session,
-      chosen: ReadonlySet<string> | null | typeof UNREADABLE,
+      stored: StoredSelection,
       now: Extract<Screen, { kind: "channels" }>,
     ) => void,
   ) => {
@@ -762,10 +749,10 @@ const AppScreens = ({
     selection
       .load(session.server.id.value, session.userId.value)
       .then(
-        (chosen) => chosen,
-        () => UNREADABLE as typeof UNREADABLE,
+        (stored) => stored,
+        (): StoredSelection => ({ kind: "unreadable" }),
       )
-      .then((chosen) => {
+      .then((stored) => {
         const now = screenNow.current;
         if (
           !mounted.current ||
@@ -778,7 +765,7 @@ const AppScreens = ({
         ) {
           return;
         }
-        then(session, chosen, now);
+        then(session, stored, now);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -860,10 +847,7 @@ const AppScreens = ({
         } else await revert();
         return "Failed";
       }
-      if (
-        result.value.counts.selectionEmpty ||
-        result.value.counts.listedLibraries === 0
-      ) {
+      if (nothingBuilt(result.value.counts) !== null) {
         await revert();
         return "NotListed";
       }
@@ -892,8 +876,8 @@ const AppScreens = ({
   // cannot be read is never answered with wide defaults (as at launch, `beginWith`): live TV stays, with a line saying so. No device store
   // keeps nothing, so the panel then has no choice to show and is read-only.
   const changeLibraries = (run: LineupResult) =>
-    withStoredChoice(run, (_session, chosen, now) => {
-      if (chosen === UNREADABLE && hasDeviceStore()) {
+    withStoredChoice(run, (_session, stored, now) => {
+      if (stored.kind === "unreadable") {
         setLiveNotice(LIBRARIES_UNREADABLE);
         return;
       }
@@ -901,23 +885,23 @@ const AppScreens = ({
       setScreen({
         ...now,
         view: "libraries",
-        stored: typeof chosen === "string" ? null : chosen,
+        stored: stored.kind === "chosen" ? stored.ids : null,
       });
     });
 
   // Update library (Fire's Sync now): the lineup is built again from the server for the stored choice, which is not touched. A failure leaves the lineup that was playing. With no choice to build from, a line says so.
   const updateLibrary = (run: LineupResult) =>
-    withStoredChoice(run, (session, chosen) => {
-      if (chosen === UNREADABLE && hasDeviceStore()) {
+    withStoredChoice(run, (session, stored) => {
+      if (stored.kind === "unreadable") {
         setLiveNotice(LIBRARIES_UNREADABLE);
         return;
       }
       // Nothing stored (a device with no store keeps nothing): there is no choice to build from, and trying again does not help.
-      if (chosen === null || chosen === UNREADABLE) {
+      if (stored.kind !== "chosen") {
         setLiveNotice(LIBRARIES_NONE_CHOSEN);
         return;
       }
-      load(serverSourceFor(session, chosen), session, { run });
+      load(serverSourceFor(session, stored.ids), session, { run });
     });
 
   // `restore`: an Update library (nothing was changed): one that cannot be built must not cost the viewer live TV. The lineup that was playing
@@ -1020,16 +1004,13 @@ const AppScreens = ({
         trace("load:done", undefined, result.value.channels.length);
         // A stored selection with none of its libraries left on the server loads nothing, and a server that lists no library at
         // all has nothing to build from (whatever was asked): say so, never show an empty guide as if it were the lineup.
-        if (
-          (result.value.counts.selectionEmpty ||
-            result.value.counts.listedLibraries === 0) &&
-          session !== undefined
-        ) {
+        const nothing = nothingBuilt(result.value.counts);
+        if (nothing !== null && session !== undefined) {
           if (await restoreLive("gone")) return;
           setScreen({
             kind: "selectionGone",
             session,
-            noneListed: result.value.counts.listedLibraries === 0,
+            noneListed: nothing === "noneListed",
           });
           return;
         }
@@ -1129,7 +1110,7 @@ const AppScreens = ({
         }
         const fresh = result.value;
         // Libraries that are gone or none listed is a fetch that built nothing: the stored lineup keeps playing.
-        if (fresh.counts.selectionEmpty || fresh.counts.listedLibraries === 0) {
+        if (nothingBuilt(fresh.counts) !== null) {
           trace("refresh:failed", "empty");
           return;
         }

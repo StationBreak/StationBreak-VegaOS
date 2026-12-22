@@ -2,13 +2,17 @@ import type { Library } from "@stationbreak/core";
 import type { KeyValueStore } from "../storage/deviceStore";
 import {
   chosenLibraries,
-  defaultSelection,
   LIBRARY_SELECTION_KEY,
   LibrarySelectionSetting,
-  UNREADABLE,
 } from "./librarySelection";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 
+const mockStore = { present: true };
+jest.mock("../storage/deviceStore", () => ({
+  hasDeviceStore: () => mockStore.present,
+}));
+
+const NONE = { kind: "none" };
 const SERVER = "5".repeat(32);
 const USER = "7".repeat(32);
 const A = "a".repeat(32);
@@ -40,7 +44,10 @@ describe("the library selection setting", () => {
     const kv = new Kv();
     const setting = new LibrarySelectionSetting(kv);
     expect(await setting.save(SERVER, USER, new Set([A, B]))).toBe(true);
-    expect(await setting.load(SERVER, USER)).toEqual(new Set([A, B]));
+    expect(await setting.load(SERVER, USER)).toEqual({
+      kind: "chosen",
+      ids: new Set([A, B]),
+    });
     const stored = JSON.parse(
       kv.values.get(LIBRARY_SELECTION_KEY) ?? "{}",
     ) as object;
@@ -50,12 +57,15 @@ describe("the library selection setting", () => {
   it("is dropped for another server, or another user: it reads as no selection", async () => {
     const setting = new LibrarySelectionSetting(new Kv());
     await setting.save(SERVER, USER, new Set([A]));
-    expect(await setting.load("6".repeat(32), USER)).toBeNull();
-    expect(await setting.load(SERVER, "8".repeat(32))).toBeNull();
+    expect(await setting.load("6".repeat(32), USER)).toEqual(NONE);
+    expect(await setting.load(SERVER, "8".repeat(32))).toEqual(NONE);
     // The next choice, for another user, replaces it: one selection is kept.
     await setting.save(SERVER, "8".repeat(32), new Set([B]));
-    expect(await setting.load(SERVER, USER)).toBeNull();
-    expect(await setting.load(SERVER, "8".repeat(32))).toEqual(new Set([B]));
+    expect(await setting.load(SERVER, USER)).toEqual(NONE);
+    expect(await setting.load(SERVER, "8".repeat(32))).toEqual({
+      kind: "chosen",
+      ids: new Set([B]),
+    });
   });
 
   it("an empty choice is never stored, and a store that fails is a false, never a throw", async () => {
@@ -102,21 +112,36 @@ describe("the library selection setting", () => {
   ])("%s fails closed to no selection", async (_name, text) => {
     const kv = new Kv();
     if (text !== null) kv.values.set(LIBRARY_SELECTION_KEY, text);
-    expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toBeNull();
+    expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toEqual(
+      NONE,
+    );
   });
 
   it("a store that FAILS to read is UNREADABLE, not 'none': the caller must not offer wide defaults over a choice it could not read", async () => {
     const kv = new Kv();
     await new LibrarySelectionSetting(kv).save(SERVER, USER, new Set([A]));
     kv.failGet = true;
-    expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toBe(
-      UNREADABLE,
-    );
+    expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toEqual({
+      kind: "unreadable",
+    });
     // Nothing stored, and garbage stored, are still plain "none" (the picker).
     const empty = new Kv();
-    expect(
-      await new LibrarySelectionSetting(empty).load(SERVER, USER),
-    ).toBeNull();
+    expect(await new LibrarySelectionSetting(empty).load(SERVER, USER)).toEqual(
+      NONE,
+    );
+  });
+
+  it("a store that fails to read on a device with NO store at all is noStore: this run only, never a retry prompt", async () => {
+    const kv = new Kv();
+    kv.failGet = true;
+    mockStore.present = false;
+    try {
+      expect(await new LibrarySelectionSetting(kv).load(SERVER, USER)).toEqual({
+        kind: "noStore",
+      });
+    } finally {
+      mockStore.present = true;
+    }
   });
 
   // Jellyfin writes ids as GUIDs in several spellings; the planner normalises them (plannerId), so does the setting.
@@ -138,23 +163,27 @@ describe("the library selection setting", () => {
       const kv = new Kv();
       const setting = new LibrarySelectionSetting(kv);
       expect(await setting.save(server, user, new Set([A]))).toBe(true);
-      expect(await setting.load(server, user)).toEqual(new Set([A]));
+      expect(await setting.load(server, user)).toEqual({
+        kind: "chosen",
+        ids: new Set([A]),
+      });
       // The same ids in the canonical spelling find the same selection, and the stored record holds the normalised pair.
       const stored = JSON.parse(
         kv.values.get(LIBRARY_SELECTION_KEY) ?? "{}",
       ) as { server: string; user: string };
       expect(stored.server).toMatch(/^[0-9a-f]{32}$/);
       expect(stored.user).toMatch(/^[0-9a-f]{32}$/);
-      expect(await setting.load(stored.server, stored.user)).toEqual(
-        new Set([A]),
-      );
+      expect(await setting.load(stored.server, stored.user)).toEqual({
+        kind: "chosen",
+        ids: new Set([A]),
+      });
     },
   );
 
   it("an id that is not a GUID at all is no selection and cannot be saved", async () => {
     const setting = new LibrarySelectionSetting(new Kv());
     expect(await setting.save("not a guid", USER, new Set([A]))).toBe(false);
-    expect(await setting.load("not a guid", USER)).toBeNull();
+    expect(await setting.load("not a guid", USER)).toEqual(NONE);
   });
 
   it("at most MAX_CHOSEN_LIBRARIES ids are stored or read back", async () => {
@@ -168,7 +197,8 @@ describe("the library selection setting", () => {
       true,
     );
     expect(
-      ((await setting.load(SERVER, USER)) as ReadonlySet<string>).size,
+      ((await setting.load(SERVER, USER)) as { ids: ReadonlySet<string> }).ids
+        .size,
     ).toBe(MAX_CHOSEN_LIBRARIES);
     expect(
       await setting.save(SERVER, USER, ids(MAX_CHOSEN_LIBRARIES + 1)),
@@ -182,32 +212,18 @@ describe("the library selection setting", () => {
         ids: [...ids(MAX_CHOSEN_LIBRARIES + 1)],
       }),
     );
-    expect(await setting.load(SERVER, USER)).toBeNull();
+    expect(await setting.load(SERVER, USER)).toEqual(NONE);
   });
 
   it("asking with an id that is not a GUID never reads anything", async () => {
     const kv = new Kv();
     const get = jest.spyOn(kv, "getItem");
-    expect(await new LibrarySelectionSetting(kv).load("x", USER)).toBeNull();
+    expect(await new LibrarySelectionSetting(kv).load("x", USER)).toEqual(NONE);
     expect(get).not.toHaveBeenCalled();
   });
 });
 
 describe("the defaults and the intersection", () => {
-  it("every library is ticked except home videos (the Fire app's LibraryDefaults)", () => {
-    const libraries = [
-      lib(A, "Movies"),
-      lib(B, "HomeVideos"),
-      lib(C, "MusicVideos"),
-      lib("d".repeat(32), "TvShows"),
-      lib("e".repeat(32), "Mixed"),
-    ];
-    expect(defaultSelection(libraries)).toEqual(
-      new Set([A, C, "d".repeat(32), "e".repeat(32)]),
-    );
-    expect(defaultSelection([])).toEqual(new Set());
-  });
-
   it("chosenLibraries keeps the listed libraries that are chosen, and ignores the rest", () => {
     const libraries = [lib(A, "Movies"), lib(B, "TvShows")];
     expect(
@@ -225,7 +241,7 @@ describe("clearing the library selection", () => {
     await setting.save(SERVER, USER, new Set([A]));
     expect(await setting.clear()).toBe(true);
     expect(kv.values.has(LIBRARY_SELECTION_KEY)).toBe(false);
-    expect(await setting.load(SERVER, USER)).toBeNull();
+    expect(await setting.load(SERVER, USER)).toEqual(NONE);
   });
 
   it("says false when the store fails, and never throws", async () => {
