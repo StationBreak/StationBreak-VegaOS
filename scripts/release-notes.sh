@@ -38,7 +38,7 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 tag="$1"
 # The tag argument, and every candidate for the previous tag: release.yml's tag check.
-release_tag_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)(-(alpha|beta|rc)\.(0|[1-9]|[12][0-9]))?$'
+release_tag_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9]|[12][0-9]))?$'
 if ! [[ "$tag" =~ $release_tag_re ]]; then
   echo "release-notes.sh: '$tag' is not a vMAJOR.MINOR.PATCH tag, optionally with -alpha.N, -beta.N or -rc.N" >&2
   exit 2

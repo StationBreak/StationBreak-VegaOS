@@ -24,10 +24,10 @@ release, you publish it and upload to Amazon by hand.
 
 ## Tags and build numbers
 
-Tags are `vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` (MINOR and PATCH 0 to 99, N 0 to 29), the same as
+Tags are `vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` (MINOR and PATCH 0 to 999, N 0 to 29), the same as
 the Fire app. Amazon needs a higher build number for every upload, so the build number comes from the tag with the Fire
-app's versionCode formula: `(MAJOR*10000 + MINOR*100 + PATCH)*100 + stage`, where the stage is N for alpha, 30+N for
-beta, 60+N for rc and 99 for a final. `v0.1.0-beta.1` is 10031. The workflow refuses a tag whose number is not above
+app's versionCode formula: `((MAJOR*1000 + MINOR)*1000 + PATCH)*100 + stage`, where the stage is N for alpha, 30+N for
+beta, 60+N for rc and 99 for a final. `v0.1.0-beta.1` is 100031 (the earlier tags used an older scale, so every new number is higher). MAJOR 20 is the most that fits 2,100,000,000, the limit Fire has for its versionCode. The workflow refuses a tag whose number is not above
 every published release, a tag not on `main`, a tag whose `MAJOR.MINOR.PATCH` is not `app/package.json`'s version, and
 a second release for the same tag. The build number is written into the manifest in the CI checkout only (`build-vega`
 2.0.13986 has no `--build-number` flag); the manifest version stays `MAJOR.MINOR.PATCH`.
