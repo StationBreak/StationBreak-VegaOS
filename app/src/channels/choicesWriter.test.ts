@@ -31,6 +31,9 @@ const HIDDEN: ViewerChoices = [
   },
 ];
 
+/** A reset's plan, already made, with nothing to keep. */
+const PLANNED = Promise.resolve(() => undefined);
+
 /** A keeper whose first write is slow: done in the order the calls finish, not the order they were made. */
 function slowFirstKeeper() {
   const stored: string[] = [];
@@ -85,7 +88,7 @@ describe("ChoicesWriter", () => {
     const { keeper, stored } = slowFirstKeeper();
     const writer = new ChoicesWriter(keeper, true, () => undefined);
     writer.save(ON);
-    writer.reset();
+    writer.reset(PLANNED);
     await writer.settled();
     expect(stored).toEqual(["on", "forget"]);
   });
@@ -219,7 +222,7 @@ describe("ChoicesWriter", () => {
         const { keeper, store, release } = stalledStore();
         const writer = new ChoicesWriter(keeper, true, () => undefined);
         writer.save(ON);
-        writer.reset();
+        writer.reset(PLANNED);
         await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
         await writer.settled();
         expect(store.value).toBe("forgotten");
@@ -248,6 +251,32 @@ describe("ChoicesWriter", () => {
         await choicesSettled();
         expect(store.value).toBe("userHidden");
         expect(forgets).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a forget that lands after its time limit never keeps: it could overwrite a newer lineup", async () => {
+      jest.useFakeTimers();
+      try {
+        let forgotten: (ok: boolean) => void = () => undefined;
+        const keeper: ChoicesKeeper = {
+          read: () => Promise.resolve([]),
+          write: () => Promise.resolve(true),
+          forget: () =>
+            new Promise<boolean>((resolve) => (forgotten = resolve)),
+        };
+        const keep = jest.fn();
+        const writer = new ChoicesWriter(keeper, true, () => undefined);
+        const made = writer.reset(Promise.resolve(keep));
+        writer.save(ON);
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        forgotten(true);
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(await made).toBe(false);
+        expect(keep).not.toHaveBeenCalled();
       } finally {
         jest.useRealTimers();
       }
@@ -427,7 +456,7 @@ describe("ChoicesWriter", () => {
       let failures = 0;
       const writer = new ChoicesWriter(keeper, true, () => failures++);
       writer.save(ON);
-      writer.reset();
+      writer.reset(PLANNED);
       writer.save(HIDDEN);
       await writer.settled();
       await expect(choicesSettled()).resolves.toBeUndefined();
@@ -499,7 +528,7 @@ describe("ChoicesWriter", () => {
       const { keeper, store, releases } = scripted(["stall", "ok"]);
       let failures = 0;
       const writer = new ChoicesWriter(keeper, true, () => failures++);
-      writer.reset();
+      writer.reset(PLANNED);
       writer.save(HIDDEN);
       await timeOut();
       await writer.settled();
@@ -595,7 +624,7 @@ describe("ChoicesWriter", () => {
       const writer = new ChoicesWriter(keeper, true, () => failures++);
       writer.refuseToStore();
       writer.save(ON);
-      writer.reset();
+      writer.reset(PLANNED);
       await writer.settled();
       expect(calls).toEqual([]);
       expect(failures).toBe(2);
@@ -695,7 +724,7 @@ describe("ChoicesWriter", () => {
       writer.save(HIDDEN);
       await writer.settled();
       expect(await readLimited(keeper)).toEqual(HIDDEN);
-      writer.reset();
+      writer.reset(PLANNED);
       await writer.settled();
       expect(await readLimited(keeper)).toEqual([]);
       expect(rememberedChoices(keeper)).toEqual([]);

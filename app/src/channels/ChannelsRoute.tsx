@@ -155,21 +155,29 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       true,
     );
     // Nothing is forgotten until the plan is accepted, also when this screen has closed by then.
-    writer.current?.reset(next.then((planned) => () => planned.keep?.()));
-    resetting.current = next;
+    const made =
+      writer.current?.reset(next.then((planned) => () => planned.keep?.())) ??
+      Promise.resolve(false);
+    // As Fire's, the reset is over once it is stored: one that could not be leaves the lineup as it was.
+    const done = next.then(async (planned) => {
+      if (!(await made)) throw new Error("The reset was not saved");
+      return planned;
+    });
+    resetting.current = done;
     setChoosing(true);
-    onReplanning?.(next);
-    next.then(
+    onReplanning?.(done);
+    done.then(
       () => {
-        if (resetting.current !== next) return;
+        if (resetting.current !== done) return;
         resetting.current = null;
         onDone(run, null);
       },
       (error: unknown) => {
-        if (resetting.current !== next || isStepsCancelled(error)) return;
+        if (resetting.current !== done || isStepsCancelled(error)) return;
         resetting.current = null;
         setChoosing(false);
-        setFailed("replan");
+        // A failed save has already put its own line up.
+        setFailed((was) => was ?? "replan");
       },
     );
   }, [run, onDone, onReplanning, clearFailed]);
@@ -221,9 +229,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (planned) => onDone(planned, numberOfChannel(planned, id)),
       (error: unknown) => {
         if (isStepsCancelled(error)) return;
-        // The changes are stored, so "Nothing was changed" would be untrue: close and tune, as Fire does after a change.
+        // The changes are stored, so "Nothing was changed" would be untrue: close, as Fire does after a change. Fire tunes the
+        // channel; the old lineup can only tune one it already has on, else the picture stays as it is.
         if (savedChange.current) {
-          onDone(run, numberOfChannel(run, id));
+          const channel = run.lineup.channels.find((c) => c.id.value === id);
+          onDone(
+            run,
+            channel?.state === "on" ? numberOfChannel(run, id) : null,
+          );
           return;
         }
         // Only the switch, which was not kept.

@@ -27,15 +27,25 @@ jest.mock("./ChannelsScreen", () => ({
   },
 }));
 
+const mockNumber = jest.fn((): number | null => null);
 const mockReplanned = jest.fn(
   (): Promise<unknown> => new Promise(() => undefined),
 );
 jest.mock("./replanned", () => ({
-  numberOfChannel: () => null,
+  numberOfChannel: () => mockNumber(),
   replanned: () => mockReplanned(),
 }));
 
-const RUN = { lineup: {}, days: [], boundaryMs: 0n } as unknown as LineupResult;
+const RUN = {
+  lineup: {
+    channels: [
+      { id: { value: "starter:example-one" }, state: "on" },
+      { id: { value: "starter:example-off" }, state: "userHidden" },
+    ],
+  },
+  days: [],
+  boundaryMs: 0n,
+} as unknown as LineupResult;
 const ON: ViewerChoices = [
   {
     id: "starter:example-one",
@@ -269,7 +279,11 @@ describe("ChannelsRoute close", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  async function watching(change: () => void, error: Error) {
+  async function watching(
+    change: () => void,
+    error: Error,
+    channel = "starter:example-one",
+  ) {
     mockReplanned.mockImplementationOnce(() => Promise.reject(error));
     const onDone = jest.fn();
     open(
@@ -285,20 +299,30 @@ describe("ChannelsRoute close", () => {
     });
     await act(async () => {
       change();
-      screen()?.onWatch("starter:example-one");
+      screen()?.onWatch(channel);
       screen()?.onClose();
     });
     return onDone;
   }
 
-  it("a Watch whose replan is rejected after a stored change closes without saying nothing changed", async () => {
-    const onDone = await watching(
-      () => screen()?.onSave(ON),
-      new Error("synthetic"),
-    );
-    expect(onDone.mock.calls).toEqual([[RUN, null]]);
-    expect(screen()?.notice).toBeNull();
-  });
+  it.each([
+    ["starter:example-one", 7],
+    // Just switched on: the old lineup has nothing on there to tune.
+    ["starter:example-off", null],
+  ])(
+    "a Watch whose replan is rejected after a stored change closes without saying nothing changed (%s)",
+    async (channel, watch) => {
+      mockNumber.mockReturnValue(7);
+      const onDone = await watching(
+        () => screen()?.onSave(ON),
+        new Error("synthetic"),
+        channel,
+      );
+      mockNumber.mockReturnValue(null);
+      expect(onDone.mock.calls).toEqual([[RUN, watch]]);
+      expect(screen()?.notice).toBeNull();
+    },
+  );
 
   it.each([
     [new Error("synthetic"), "Something went wrong. Nothing was changed."],
@@ -345,7 +369,8 @@ describe("ChannelsRoute reset", () => {
     expect(screen()?.choosing).toBe(true);
     expect(onReplanning).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
-    return { onDone, kept, land: () => land(), fail: () => fail() };
+    const replanning = (): Promise<unknown> => onReplanning.mock.calls[0][0];
+    return { onDone, kept, replanning, land: () => land(), fail: () => fail() };
   }
 
   const spied = () => {
@@ -407,6 +432,37 @@ describe("ChannelsRoute reset", () => {
     expect(screen()?.notice).toBe("Something went wrong. Nothing was changed.");
     act(() => screen()?.onSelectRow());
     expect(screen()?.notice).toBeNull();
+  });
+
+  it("a reset that cannot be forgotten stays up with the save line, keeps nothing and changes no lineup", async () => {
+    const { store } = spied();
+    const reset = await resetting({
+      ...store,
+      forget: () => Promise.resolve(false),
+    });
+    await act(async () => reset.land());
+    await settle();
+    expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
+    expect(screen()?.choosing).toBe(false);
+    expect(reset.kept).not.toHaveBeenCalled();
+    expect(reset.onDone).not.toHaveBeenCalled();
+    await expect(reset.replanning()).rejects.toThrow("not saved");
+  });
+
+  it("stays up until the forget has settled", async () => {
+    let forgotten: (ok: boolean) => void = () => undefined;
+    const reset = await resetting({
+      ...keeper,
+      forget: () => new Promise<boolean>((resolve) => (forgotten = resolve)),
+    });
+    await act(async () => reset.land());
+    await settle();
+    expect(reset.onDone).not.toHaveBeenCalled();
+    expect(reset.kept).not.toHaveBeenCalled();
+    await act(async () => forgotten(true));
+    await settle();
+    expect(reset.kept).toHaveBeenCalledTimes(1);
+    expect(reset.onDone).toHaveBeenCalledTimes(1);
   });
 
   it.each(["Back", "unmount"])(
