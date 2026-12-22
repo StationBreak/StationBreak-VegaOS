@@ -48,13 +48,15 @@ export interface ChannelsRouteProps {
     watch: number | null,
     replanning?: Promise<LineupResult>,
   ) => void;
+  /** A replan has started on close: called before `onDone`, which with Watch waits for it. */
+  readonly onReplanning?: (replanning: Promise<LineupResult>) => void;
 }
 
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
-  const { run, onDone, mustStore } = props;
+  const { run, onDone, onReplanning, mustStore } = props;
   const [opened, setOpened] = useState<ViewerChoices | null>(null);
   const latest = useRef<ViewerChoices>([]);
   const changed = useRef(false);
@@ -166,6 +168,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       household.current,
       reset.current,
     );
+    onReplanning?.(next);
     if (id === null) {
       onDone(run, null, next);
       return;
@@ -175,7 +178,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (planned) => onDone(planned, numberOfChannel(planned, id)),
       () => undefined,
     );
-  }, [run, onDone]);
+  }, [run, onDone, onReplanning]);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {

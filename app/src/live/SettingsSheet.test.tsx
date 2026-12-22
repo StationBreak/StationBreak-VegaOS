@@ -3,6 +3,7 @@ import { BackHandler, Dimensions, StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
 import { LOCKED_NOTE, type FamilyView } from "./settingsSheet";
+import { UPDATING_LINE } from "../libraries/updateLine";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { GUIDE_COLORS } from "../layout/guideTheme";
@@ -67,6 +68,20 @@ function mount(over: Partial<React.ComponentProps<typeof SettingsSheet>> = {}) {
 }
 
 describe("SettingsSheet", () => {
+  it("says how Update library stands under its row, and nothing before a press", () => {
+    expect(text(mount({ updateLine: null }).tree)).not.toContain(UPDATING_LINE);
+    const { tree } = mount({ updateLine: UPDATING_LINE });
+    expect(text(tree)).toContain(`Update library|OK|${UPDATING_LINE}`);
+    // Said with the row's description when the focus is on it: Appearance, Screen fit, the channel change, Libraries, then this row.
+    for (let i = 0; i < 4; i++) press("down");
+    const said = tree.root.findAll((n) =>
+      String(n.props["aria-label"]).startsWith(
+        `Update library, ${UPDATING_LINE}.`,
+      ),
+    );
+    expect(said.length).toBeGreaterThan(0);
+  });
+
   it("says Settings, the Library group with the Libraries link (a chevron), the Account group and the Sign out row, with the hint row", () => {
     const { tree } = mount();
     const t = text(tree);

@@ -111,6 +111,8 @@ export interface SettingsSheetProps {
   readonly covered?: boolean;
   /** There is a server whose libraries can be changed: the Library group's Libraries link is there. */
   readonly libraries: boolean;
+  /** The line under Update library: updating, when it updated, or why it did not. */
+  readonly updateLine?: string | null;
   /**
    * Family Mode (Fire: Kids Mode, renamed): what its rows show, and what a key on them asks (`onFamily`: the PIN pad, turning it on, a
    * cap). Absent: the app has no lock, and the sheet has no Family Mode group.
@@ -130,6 +132,7 @@ export function SettingsSheet({
   keys,
   covered,
   libraries,
+  updateLine,
   family,
   onFamily,
 }: SettingsSheetProps) {
@@ -430,8 +433,14 @@ export function SettingsSheet({
                         </View>
                       )}
                     </View>
-                    {isInert(r, family) && (
+                    {isInert(r, family) ? (
                       <Text style={styles.note}>{LOCKED_NOTE}</Text>
+                    ) : (
+                      // Fire `SyncStatus`, in the locked note's style.
+                      r === "update" &&
+                      updateLine != null && (
+                        <Text style={styles.note}>{updateLine}</Text>
+                      )
                     )}
                   </View>
                 ))}
@@ -449,7 +458,10 @@ export function SettingsSheet({
           <HelpWell
             row={row}
             family={family}
-            choice={choiceValues[row]}
+            // Fire `spokenOf`: Update library's line is said in its value's place.
+            choice={
+              row === "update" ? (updateLine ?? undefined) : choiceValues[row]
+            }
             styles={styles}
           />
           <View style={styles.hints}>
