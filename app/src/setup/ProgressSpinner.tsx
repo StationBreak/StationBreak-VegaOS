@@ -12,31 +12,47 @@ import { BodyText } from "./SetupFrame";
 // text colour (`onSurface`), one turn in 1100 ms, linear. With animations off it is held still at turn 0 (Fire `LocalMotionReduced`).
 const SIZE = 28;
 const STROKE = 4;
-const RADIUS = (SIZE - STROKE) / 2;
-const ARC = 2 * Math.PI * RADIUS * (270 / 360);
+const ARC_TURNS = 270 / 360;
 const TURN_MS = 1100;
 /** Fire `SPINNER_DELAY_MS`: Testing and Signing in show the text at once and the spinner only if they take longer. */
 export const SPINNER_DELAY_MS = 400;
 /** Fire `TightGap`. */
 const GAP = 12;
 
-/** A small indeterminate spinner. `label` is for a spinner with no text beside it; otherwise leave it off so it is read out once. */
-export const ProgressSpinner = ({ label }: { readonly label?: string }) => {
-  const color = useGuideColors().textPrimary;
-  const size = dpFor(useWindowDimensions().width)(SIZE);
+/**
+ * A small indeterminate spinner. `label` is for a spinner with no text beside it; otherwise leave it off so it is read out once. `color`, `sizeDp`,
+ * `stroke` and `turnMs` are for a screen whose Fire spinner differs from setup's (live TV's transport strip).
+ */
+export const ProgressSpinner = ({
+  label,
+  color,
+  sizeDp = SIZE,
+  stroke = STROKE,
+  turnMs = TURN_MS,
+}: {
+  readonly label?: string;
+  readonly color?: string;
+  readonly sizeDp?: number;
+  readonly stroke?: number;
+  readonly turnMs?: number;
+}) => {
+  const text = useGuideColors().textPrimary;
+  const size = dpFor(useWindowDimensions().width)(sizeDp);
   const reduced = useReducedMotion();
-  const turn = useLoop(TURN_MS, reduced);
+  const turn = useLoop(turnMs, reduced);
+  const radius = (sizeDp - stroke) / 2;
+  const round = 2 * Math.PI * radius;
   const arc = (
-    <Svg width={size} height={size} viewBox={`0 0 ${SIZE} ${SIZE}`}>
+    <Svg width={size} height={size} viewBox={`0 0 ${sizeDp} ${sizeDp}`}>
       <Circle
-        cx={SIZE / 2}
-        cy={SIZE / 2}
-        r={RADIUS}
+        cx={sizeDp / 2}
+        cy={sizeDp / 2}
+        r={radius}
         fill="none"
-        stroke={color}
-        strokeWidth={STROKE}
+        stroke={color ?? text}
+        strokeWidth={stroke}
         strokeLinecap="round"
-        strokeDasharray={`${ARC} ${2 * Math.PI * RADIUS}`}
+        strokeDasharray={`${round * ARC_TURNS} ${round}`}
       />
     </Svg>
   );

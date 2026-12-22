@@ -3196,12 +3196,13 @@ describe("LiveScreen", () => {
     it("the Paused line sits at the top left, inside the safe area (Fire's transport strip), never along the bottom with the overlay and captions", async () => {
       await playing();
       press("playpause");
-      const line = mounted?.root.find(
+      const strip = mounted?.root.find(
         (n) =>
-          (n.type as unknown) === "Text" &&
-          [n.props.children].flat(Infinity).join("") === "Paused",
+          (n.type as unknown) === "View" &&
+          n.props.testID === "transport-strip",
       );
-      const style = flatStyle(line?.props.style);
+      expect(shown()).toContain("Paused");
+      const style = flatStyle(strip?.props.style);
       expect(style.position).toBe("absolute");
       expect(style.top).toBeGreaterThanOrEqual(0);
       expect(style.left).toBeGreaterThanOrEqual(0);

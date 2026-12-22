@@ -176,6 +176,7 @@ import {
   type BannerLabel,
   type NextProgram,
 } from "./bannerLabel";
+import { TransportStrip } from "./TransportStrip";
 import { TuneBanner } from "./TuneBanner";
 import { markKeyOfChannel } from "../marks/markKey";
 import { episodeLine } from "../guide/guideDetails";
@@ -3160,13 +3161,11 @@ export function LiveScreen(props: LiveScreenProps) {
           row={rowViewOf(transport.current?.behind === true, banner.row)}
         />
       )}
-      {transportLine !== "" && !guideOpen && (
-        // Fire's transport strip: top-left inside the safe area, on a dark chip, clear of the Select overlay and the captions at the bottom.
-        <Text
-          style={[styles.transportLine, { left: insets.left, top: insets.top }]}
-        >
-          {transportLine}
-        </Text>
+      {!guideOpen && (
+        <TransportStrip
+          line={transportLine}
+          seeking={pendingSeek.current !== null}
+        />
       )}
       {testStream === true && !guideOpen && (
         <Text style={styles.testLabel}>Test stream (debug build)</Text>
@@ -3327,14 +3326,5 @@ const styles = StyleSheet.create({
     top: 16,
     color: LIVE.textSecondary,
     fontSize: 20,
-  },
-  transportLine: {
-    position: "absolute",
-    backgroundColor: withAlpha(LIVE.card, BANNER_ALPHA),
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    color: LIVE.textPrimary,
-    fontSize: 24,
   },
 });
