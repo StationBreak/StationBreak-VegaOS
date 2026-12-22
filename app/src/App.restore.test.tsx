@@ -2138,6 +2138,10 @@ describe("App launch", () => {
           await ticked();
           expect(saved()).toEqual([BOTH]);
           expect(mockLoads).toHaveLength(2);
+          // Stored, and the library is being read.
+          expect(mockPanel.props.choices.getState().rows[1]).toMatchObject({
+            adding: true,
+          });
           expect(mockLoads[1].chosen).toEqual(BOTH);
           expect(mockLoads[1].background).toBe(true);
           expect(texts(tree)).not.toContain("Loading...");

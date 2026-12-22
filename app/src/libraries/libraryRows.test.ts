@@ -21,6 +21,7 @@ const base: RowsInput = {
   names: new Map([[C, "Gone"]]),
   wanted: new Map(),
   sending: new Set(),
+  adding: new Set(),
 };
 
 describe("the Libraries rows (Fire LibrariesRows)", () => {
@@ -30,8 +31,8 @@ describe("the Libraries rows (Fire LibrariesRows)", () => {
 
   it("lists the server's libraries in its order, ticked as stored", () => {
     expect(libraryRows(base)).toEqual([
-      { id: A, name: "Films", ticked: true, pending: false },
-      { id: B, name: "Shows", ticked: false, pending: false },
+      { id: A, name: "Films", ticked: true, pending: false, adding: false },
+      { id: B, name: "Shows", ticked: false, pending: false, adding: false },
     ]);
   });
 
@@ -116,9 +117,18 @@ describe("the Libraries rows (Fire LibrariesRows)", () => {
 
 describe("the words (Fire LibrariesSpeech, settings_libraries_*)", () => {
   it("speaks a row as its name, then its line when it has one", () => {
-    const row = { id: A, name: "Films", ticked: true, pending: false };
+    const row = {
+      id: A,
+      name: "Films",
+      ticked: true,
+      pending: false,
+      adding: false,
+    };
     expect(spokenOf(row)).toBe("Films");
     expect(spokenOf({ ...row, pending: true })).toBe("Films, Saving…");
+    expect(spokenOf({ ...row, pending: true, adding: true })).toBe(
+      "Films, Adding…",
+    );
     expect(spokenOf({ ...row, ticked: false, pending: true })).toBe(
       "Films, Removing…",
     );
@@ -126,7 +136,13 @@ describe("the words (Fire LibrariesSpeech, settings_libraries_*)", () => {
   });
 
   it("says Selected or Not ticked", () => {
-    const row = { id: A, name: null, ticked: true, pending: false };
+    const row = {
+      id: A,
+      name: null,
+      ticked: true,
+      pending: false,
+      adding: false,
+    };
     expect(tickText(row)).toBe("Selected");
     expect(tickText({ ...row, ticked: false })).toBe("Not ticked");
   });

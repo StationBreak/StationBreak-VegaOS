@@ -658,8 +658,8 @@ const AppScreens = ({
         session,
         choices: new LibraryChoices({
           list: () => service.server.libraries(session),
-          change: (ticked, previous) => {
-            const change = changeChoice(session, ticked, previous);
+          change: (ticked, previous, onStored) => {
+            const change = changeChoice(session, ticked, previous, onStored);
             alsoChanging(change);
             return change;
           },
@@ -678,6 +678,7 @@ const AppScreens = ({
     session: Session,
     ticked: ReadonlySet<string>,
     previous: ReadonlySet<string> | null,
+    onStored: () => void,
   ): Promise<ChangeResult> => {
     const held = () => mounted.current && holder.current() === session;
     const keep = (ids: ReadonlySet<string>) =>
@@ -693,6 +694,7 @@ const AppScreens = ({
     if (!held()) return "Failed";
     // A device with no store keeps nothing: the choice then applies to this run only.
     if (!(await keep(ticked)) && hasDeviceStore()) return "Failed";
+    onStored();
     // An Update library still out was built from the libraries before this change: its result is dropped.
     newestBuild.current++;
     const source = serverSourceFor(session, ticked);
