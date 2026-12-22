@@ -3412,6 +3412,8 @@ describe("LiveScreen", () => {
     const allowed = new Set<string>([
       ...(Object.values(dark).filter((v) => typeof v === "string") as string[]),
       withAlpha(dark.card, 0.85),
+      // The banner's ground (Fire's `chromeSurface`).
+      withAlpha(dark.page, 0.92),
       "#000000",
       "transparent",
       // The station card's ground (Fire's, not the guide's): its edge colour, behind the lift.
@@ -3464,7 +3466,9 @@ describe("LiveScreen", () => {
             (n.type as unknown) === "View" &&
             n.props.accessibilityLiveRegion === "polite",
         );
-        expect(flatStyle(banner.props.style).backgroundColor).toBe(dark.card);
+        expect(flatStyle(banner.props.style).backgroundColor).toBe(
+          withAlpha(dark.page, 0.92),
+        );
         expect(flatStyle(banner.props.style).borderColor).toBe(dark.line);
         const colours = drawn(tree);
         expect(colours).toContain(dark.focusFill);
@@ -3477,7 +3481,7 @@ describe("LiveScreen", () => {
       for (const stored of [null, "light"]) {
         const tree = await open(stored, { kind: "none", reason: "noStream" });
         const colours = drawn(tree);
-        expect(colours).toContain(dark.card);
+        expect(colours).toContain(withAlpha(dark.page, 0.92));
         expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
         act(() => tree.unmount());
       }
