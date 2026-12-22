@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+declare const Buffer: {
+  from(bytes: Uint8Array): { toString(encoding: "base64"): string };
+};
 import {
   failure,
   itemId,
@@ -11,8 +14,40 @@ import { createGuideLogos, LOGO_CACHE_CAP, LOGO_HEIGHT_PX } from "./guideLogos";
 
 // The guide's logos: fetched with the signed-in session, kept per account, and never handed to another. Synthetic ids and bytes.
 
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-const PNG_URI = "data:image/png;base64,iVBORwECAw==";
+// A PNG header: signature, IHDR, 300 by 100.
+const png = (width: number) =>
+  Uint8Array.from([
+    0x89,
+    0x50,
+    0x4e,
+    0x47,
+    13,
+    10,
+    26,
+    10,
+    0,
+    0,
+    0,
+    13,
+    0x49,
+    0x48,
+    0x44,
+    0x52,
+    0,
+    0,
+    width >> 8,
+    width & 255,
+    0,
+    0,
+    0,
+    100,
+  ]);
+const PNG = png(300);
+const PICTURE = {
+  uri: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`,
+  width: 300,
+  height: 100,
+};
 const logo = (n: number): ItemLogo => ({
   owner: itemId(`0123456789abcdef0123456789abc${String(n).padStart(3, "0")}`),
   tag: `tag${n}`,
@@ -27,7 +62,7 @@ function setup() {
   const held = { now: session("u1") as Session | null };
   const asked: ItemLogo[] = [];
   let release: Array<() => void> = [];
-  let answer: "bytes" | "text" | "failure" | "throws" = "bytes";
+  let answer: "bytes" | "text" | "huge" | "failure" | "throws" = "bytes";
   const server: Pick<MediaServer, "logo"> = {
     logo: (_s, l, height) => {
       asked.push(l);
@@ -38,7 +73,13 @@ function setup() {
           resolve(
             answer === "failure"
               ? failure({ kind: "NotFound", causes: [] })
-              : ok(answer === "text" ? Uint8Array.from([60, 104]) : PNG),
+              : ok(
+                  answer === "text"
+                    ? Uint8Array.from([60, 104])
+                    : answer === "huge"
+                      ? png(4000)
+                      : PNG,
+                ),
           ),
         );
       });
@@ -67,9 +108,9 @@ describe("createGuideLogos", () => {
     expect(t.logos.cached(logo(1))).toBeNull();
     const pending = t.logos.load(logo(1));
     t.flush();
-    expect(await pending).toBe(PNG_URI);
-    expect(t.logos.cached(logo(1))).toBe(PNG_URI);
-    expect(await t.logos.load(logo(1))).toBe(PNG_URI);
+    expect(await pending).toEqual(PICTURE);
+    expect(t.logos.cached(logo(1))).toEqual(PICTURE);
+    expect(await t.logos.load(logo(1))).toEqual(PICTURE);
     expect(t.asked).toHaveLength(1);
   });
 
@@ -78,18 +119,18 @@ describe("createGuideLogos", () => {
     const a = t.logos.load(logo(1));
     const b = t.logos.load(logo(1));
     t.flush();
-    expect(await a).toBe(PNG_URI);
-    expect(await b).toBe(PNG_URI);
+    expect(await a).toEqual(PICTURE);
+    expect(await b).toEqual(PICTURE);
     expect(t.asked).toHaveLength(1);
   });
 
-  test("no session, a refusal, a throw or bytes that are no image are no logo, and are not kept", async () => {
+  test("no session, a refusal, a throw or bytes that are no usable image are no logo, and are not kept", async () => {
     const t = setup();
     t.held.now = null;
     expect(await t.logos.load(logo(1))).toBeNull();
     expect(t.asked).toHaveLength(0);
     t.held.now = session("u1");
-    for (const kind of ["failure", "text", "throws"] as const) {
+    for (const kind of ["failure", "text", "huge", "throws"] as const) {
       t.set(kind);
       const pending = t.logos.load(logo(1));
       t.flush();
@@ -99,8 +140,8 @@ describe("createGuideLogos", () => {
     t.set("bytes");
     const again = t.logos.load(logo(1));
     t.flush();
-    expect(await again).toBe(PNG_URI);
-    expect(t.asked).toHaveLength(4);
+    expect(await again).toEqual(PICTURE);
+    expect(t.asked).toHaveLength(5);
   });
 
   test("another account never sees a logo the first fetched", async () => {
@@ -134,12 +175,12 @@ describe("createGuideLogos", () => {
       await p;
     }
     // Using the first makes the second the oldest.
-    expect(t.logos.cached(logo(0))).toBe(PNG_URI);
+    expect(t.logos.cached(logo(0))).toEqual(PICTURE);
     const extra = t.logos.load(logo(LOGO_CACHE_CAP));
     t.flush();
     await extra;
-    expect(t.logos.cached(logo(0))).toBe(PNG_URI);
+    expect(t.logos.cached(logo(0))).toEqual(PICTURE);
     expect(t.logos.cached(logo(1))).toBeNull();
-    expect(t.logos.cached(logo(LOGO_CACHE_CAP))).toBe(PNG_URI);
+    expect(t.logos.cached(logo(LOGO_CACHE_CAP))).toEqual(PICTURE);
   });
 });

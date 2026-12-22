@@ -6,24 +6,36 @@ import {
   type MediaServer,
   type Session,
 } from "@stationbreak/core";
+import { trace } from "../debugTrace";
 import { base64FromBytes } from "../keystore/blobCodec";
+import { imageSize, type ImageSize } from "./imageSize";
 
 // The logos of the guide's details panel (Fire `CachedGuideLogos` over `LogoCache`): fetched on demand with the session's own token through
 // `MediaServer.logo`, one request per logo at a time, and the last `LOGO_CACHE_CAP` kept as ready-to-draw picture sources, so a programme seen
 // again shows its logo at once. The cache belongs to one account (server and user): another's is emptied before anything is read or kept, so a
 // logo is never handed to an account that did not fetch it. A failure is not kept: the next ask tries again, and the answer is "no logo".
-// Nothing is logged. Not on disk (the Fire keeps them there): a logo is one small request, and nothing durable holds an account's pictures.
+// Only a fixed debug word is traced, for a logo whose size is unreadable or refused. Not on disk (the Fire keeps them there): a logo is one small request, and nothing durable holds an account's pictures.
 
 /** How tall a logo is asked for, in pixels (Fire `LOGO_HEIGHT_PX`). */
 export const LOGO_HEIGHT_PX = 192;
 /** How many logos are kept (Fire `DecodedLogos.CAPACITY`). */
 export const LOGO_CACHE_CAP = 24;
 
+/** The largest picture drawn (Fire `AndroidLogoDecoder`): a few compressed kilobytes must not become a huge bitmap. */
+const MAX_WIDTH = 2048;
+const MAX_HEIGHT = 512;
+const MAX_PIXELS = 1_000_000;
+
+/** A logo ready to draw: its `data:` URI and the pixel size its own header states. */
+export interface GuideLogo extends ImageSize {
+  readonly uri: string;
+}
+
 export interface GuideLogos {
-  /** The picture source of `logo` when it is already held for the signed-in account, else null. */
-  cached(logo: ItemLogo): string | null;
-  /** The picture source of `logo` (a `data:` URI), or null when none are signed in, the server has none or it could not say. Never rejects. */
-  load(logo: ItemLogo): Promise<string | null>;
+  /** The picture of `logo` when it is already held for the signed-in account, else null. */
+  cached(logo: ItemLogo): GuideLogo | null;
+  /** The picture of `logo`, or null when none are signed in, the server has none, it could not say or it is unusable. Never rejects. */
+  load(logo: ItemLogo): Promise<GuideLogo | null>;
 }
 
 const keyOf = (logo: ItemLogo): string => `${logo.owner.value}|${logo.tag}`;
@@ -35,8 +47,8 @@ export function createGuideLogos(
   held: { current(): Session | null },
 ): GuideLogos {
   let account: string | null = null;
-  const kept = new Map<string, string>();
-  const flights = new Map<string, Promise<string | null>>();
+  const kept = new Map<string, GuideLogo>();
+  const flights = new Map<string, Promise<GuideLogo | null>>();
 
   // The cache as it is for `session`: emptied first if it was another account's.
   const forSession = (session: Session | null): string | null => {
@@ -49,7 +61,7 @@ export function createGuideLogos(
     return now;
   };
 
-  const remember = (key: string, source: string): void => {
+  const remember = (key: string, source: GuideLogo): void => {
     kept.delete(key);
     kept.set(key, source);
     while (kept.size > LOGO_CACHE_CAP) {
@@ -64,13 +76,26 @@ export function createGuideLogos(
     logo: ItemLogo,
     key: string,
     owner: string,
-  ): Promise<string | null> => {
+  ): Promise<GuideLogo | null> => {
     try {
       const answer = await server.logo(session, logo, LOGO_HEIGHT_PX);
       if (answer.kind !== "ok") return null;
       const mime = imageMimeOf(answer.value);
       if (mime === null) return null;
-      const source = `data:${mime};base64,${base64FromBytes(answer.value)}`;
+      const size = imageSize(answer.value);
+      if (
+        size === null ||
+        size.width > MAX_WIDTH ||
+        size.height > MAX_HEIGHT ||
+        size.width * size.height > MAX_PIXELS
+      ) {
+        trace("guide:logo", "unsized");
+        return null;
+      }
+      const source = {
+        uri: `data:${mime};base64,${base64FromBytes(answer.value)}`,
+        ...size,
+      };
       // Kept only for the account that asked: one that left meanwhile has its own (emptied) cache.
       if (forSession(held.current()) === owner) remember(key, source);
       return source;

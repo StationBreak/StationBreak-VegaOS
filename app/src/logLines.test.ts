@@ -32,6 +32,11 @@ const REVIEWED: Record<string, string> = {
     "fixed field names; a 0 or 1 for the phase, the row count, the focused row's index and the panel's size in whole layout pixels",
   '"libraries:list", { listw: Math.round(e.nativeEvent.layout.width), listh: Math.round(e.nativeEvent.layout.height)}':
     "fixed field names; the list's measured width and height in whole layout pixels",
+  '"guide:logo", { w: logo.width, h: logo.height, rw: Math.round(said?.width ?? -1), rh: Math.round(said?.height ?? -1), bw: Math.round(box.width), bh: Math.round(box.height)}':
+    "fixed field names; whole pixels: the logo's size from its own header, the size the platform reports on load (-1 when none) and the box drawn",
+  '"guide:logo", "load"': "fixed words",
+  '"guide:logo", "error"': "fixed words",
+  '"guide:logo", "unsized"': "fixed words",
   '"play:create"': "a fixed word",
   '"play:reuse"': "a fixed word",
   '"tune:release"': "a fixed word",

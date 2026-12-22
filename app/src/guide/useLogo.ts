@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ItemLogo } from "@stationbreak/core";
-import type { GuideLogos } from "./guideLogos";
+import type { GuideLogo, GuideLogos } from "./guideLogos";
 
 /**
  * The picture source of `logo`, or null until it is held. One already held is returned on the very render that asks (so a programme seen again
@@ -11,11 +11,11 @@ import type { GuideLogos } from "./guideLogos";
 export function useLogo(
   logo: ItemLogo | null,
   logos: GuideLogos | undefined,
-): string | null {
+): GuideLogo | null {
   const [fetched, setFetched] = useState<{
     readonly owner: string;
     readonly tag: string;
-    readonly source: string;
+    readonly source: GuideLogo;
   } | null>(null);
   useEffect(() => {
     if (logo === null || logos === undefined) return undefined;
