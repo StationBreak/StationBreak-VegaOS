@@ -2,20 +2,20 @@
 
 import { useEffect, useState } from "react";
 import type { ItemLogo } from "@stationbreak/core";
-import type { GuideLogos } from "./guideLogos";
+import type { GuideLogos, LogoPicture } from "./guideLogos";
 
 /**
- * The picture source of `logo`, or null until it is held. One already held is returned on the very render that asks (so a programme seen again
+ * The picture of `logo`, or null until it is held. One already held is returned on the very render that asks (so a programme seen again
  * shows its logo at once, with no fade); one that is not is asked for, and arrives later. No `logo` or no `logos` is always null.
  */
 export function useLogo(
   logo: ItemLogo | null,
   logos: GuideLogos | undefined,
-): string | null {
+): LogoPicture | null {
   const [fetched, setFetched] = useState<{
     readonly owner: string;
     readonly tag: string;
-    readonly source: string;
+    readonly source: LogoPicture;
   } | null>(null);
   useEffect(() => {
     if (logo === null || logos === undefined) return undefined;

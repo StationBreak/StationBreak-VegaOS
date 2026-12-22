@@ -8,7 +8,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
 import { guideText, setupType } from "../layout/typography";
-import { scaleFor } from "../layout/designScale";
+import { dpUnit, scaleFor } from "../layout/designScale";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
 import type { GuideColors } from "../layout/guideTheme";
@@ -51,6 +51,8 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   const insets = useSafeInsets();
+  // Fire's sp, unrounded: tracking is under a pixel.
+  const sp = dpUnit(width);
   const opening = useRef(props.stored);
   const state = useSyncExternalStore(choices.subscribe, choices.getState);
 
@@ -144,13 +146,19 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             </Text>
           )}
           {state.phase === "Loading" && (
-            <Note s={s}>{LIBRARIES_PANEL_TEXT.loading}</Note>
+            <Note s={s} sp={sp}>
+              {LIBRARIES_PANEL_TEXT.loading}
+            </Note>
           )}
           {state.phase === "Unavailable" && (
-            <Note s={s}>{LIBRARIES_PANEL_TEXT.unavailable}</Note>
+            <Note s={s} sp={sp}>
+              {LIBRARIES_PANEL_TEXT.unavailable}
+            </Note>
           )}
           {state.notice !== null && (
-            <Note s={s}>{noticeText(state.notice)}</Note>
+            <Note s={s} sp={sp}>
+              {noticeText(state.notice)}
+            </Note>
           )}
         </View>
         {/* The list the Channels screen draws on: the stick's own, which shows its rows (a plain FlatList drew none here). */}
@@ -165,6 +173,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
               focused={index === state.focus}
               height={s(ROW_HEIGHT)}
               s={s}
+              sp={sp}
             />
           )}
           showsVerticalScrollIndicator={false}
@@ -184,16 +193,21 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
 // A line under the title: polite, so a screen reader says it when it changes (Fire `NoteLine`).
 const Note = ({
   s,
+  sp,
   children,
 }: {
   readonly s: (px: number) => number;
+  readonly sp: number;
   readonly children: string;
 }) => {
   const styles = useThemedStyles(stylesFor);
   return (
     <Text
       aria-live="polite"
-      style={[styles.note, { fontSize: s(32), lineHeight: s(40) }]}
+      style={[
+        styles.note,
+        { fontSize: s(32), lineHeight: s(40), letterSpacing: 0.2 * sp },
+      ]}
     >
       {children}
     </Text>
@@ -205,8 +219,9 @@ const Line = React.memo(function Line(props: {
   readonly focused: boolean;
   readonly height: number;
   readonly s: (px: number) => number;
+  readonly sp: number;
 }) {
-  const { row, focused, height, s } = props;
+  const { row, focused, height, s, sp } = props;
   const styles = useThemedStyles(stylesFor);
   const status = rowStatusText(row);
   return (
@@ -224,12 +239,20 @@ const Line = React.memo(function Line(props: {
       <View style={[styles.texts, { marginLeft: s(24) }]}>
         <Text
           numberOfLines={1}
-          style={[styles.name, { fontSize: s(32), lineHeight: s(48) }]}
+          style={[
+            styles.name,
+            { fontSize: s(32), lineHeight: s(48), letterSpacing: 0.5 * sp },
+          ]}
         >
           {rowName(row)}
         </Text>
         {status !== null && (
-          <Text style={[styles.note, { fontSize: s(32), lineHeight: s(40) }]}>
+          <Text
+            style={[
+              styles.note,
+              { fontSize: s(32), lineHeight: s(40), letterSpacing: 0.2 * sp },
+            ]}
+          >
             {status}
           </Text>
         )}
@@ -242,7 +265,7 @@ const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     panel: { position: "absolute", backgroundColor: c.sheet },
     voice: { position: "absolute", width: 1, height: 1, opacity: 0 },
-    title: { color: c.textPrimary, ...guideText("800") },
+    title: { color: c.textPrimary, ...guideText("400") },
     note: { color: c.textSecondary },
     name: { color: c.textPrimary },
     texts: { flexShrink: 1 },

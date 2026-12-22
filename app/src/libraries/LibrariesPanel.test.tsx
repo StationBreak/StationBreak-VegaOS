@@ -10,7 +10,7 @@ import type { Library, ServerResult } from "@stationbreak/core";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { safeInsets } from "../layout/screenFit";
 import { pictureRect } from "../layout/pictureRect";
-import { scaleFor } from "../layout/designScale";
+import { dpUnit, scaleFor } from "../layout/designScale";
 import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
 import { LibrariesPanel } from "./LibrariesPanel";
 import { LibraryChoices, type ChangeResult } from "./libraryChoices";
@@ -132,14 +132,23 @@ describe("Settings, Libraries", () => {
             [n.props.children].flat().join("") === words,
         ).props.style,
       );
-      return [style.fontSize, style.lineHeight];
+      return [style.fontSize, style.lineHeight, style.letterSpacing];
     };
-    expect(type("Libraries")).toEqual([s(44), s(56)]);
-    expect(type("Signed in to Synthetic")).toEqual([s(28), s(33.6)]);
-    expect(type("Shows")).toEqual([s(32), s(48)]);
-    expect(type("Saving…")).toEqual([s(32), s(40)]);
+    const sp = dpUnit(TEST_WINDOW.width);
+    expect(type("Libraries")).toEqual([s(44), s(56), 0]);
+    expect(
+      flatStyle(
+        tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" && n.props.children === "Libraries",
+        ).props.style,
+      ).fontFamily,
+    ).toBe("Manrope-Regular");
+    expect(type("Signed in to Synthetic")).toEqual([s(28), s(33.6), undefined]);
+    expect(type("Shows")).toEqual([s(32), s(48), 0.5 * sp]);
+    expect(type("Saving…")).toEqual([s(32), s(40), 0.2 * sp]);
     await act(async () => changes[0].settle("Saved"));
-    expect(type("Saved.")).toEqual([s(32), s(40)]);
+    expect(type("Saved.")).toEqual([s(32), s(40), 0.2 * sp]);
     act(() => tree.unmount());
   });
 
@@ -151,6 +160,18 @@ describe("Settings, Libraries", () => {
       "Libraries",
       "Signed in to Synthetic",
       "Asking the server for its libraries…",
+    ]);
+    act(() => tree.unmount());
+  });
+
+  it("draws each row 96 design px tall, to hold a name and its line", async () => {
+    const { element } = setup();
+    const tree = await mount(element);
+    const height = scaleFor(TEST_WINDOW.width)(96);
+    expect(rows(tree).map((n) => flatStyle(n.props.style).height)).toEqual([
+      height,
+      height,
+      height,
     ]);
     act(() => tree.unmount());
   });
