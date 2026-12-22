@@ -771,8 +771,7 @@ function resetKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
       confirmingReset: false,
       choice: 0,
     };
-    // The screen stays up while the lineup is chosen again; the caller closes it.
-    if (reset) return unchanged(closed, [{ kind: "reset" }]);
+    if (reset) return unchanged(closed, [{ kind: "reset" }, { kind: "close" }]);
     return unchanged(closed);
   }
   return unchanged(screen);

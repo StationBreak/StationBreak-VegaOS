@@ -89,7 +89,7 @@ describe("the Use my collections row", () => {
 });
 
 describe("the header's note lines", () => {
-  it("say Fire's words in Fire's order: not editable, the save warning, choosing", async () => {
+  it("say Fire's words in Fire's order: why nothing changes, then the save warning", async () => {
     let tree!: ReactTestRenderer;
     await act(async () => {
       tree = create(
@@ -108,8 +108,7 @@ describe("the header's note lines", () => {
             onWatch={jest.fn()}
             onClose={jest.fn()}
             notice="A synthetic warning"
-            readOnly={true}
-            choosing={true}
+            readOnly="A synthetic reason"
           />,
           null,
         ),
@@ -122,11 +121,7 @@ describe("the header's note lines", () => {
           n.props.accessibilityLiveRegion === "polite",
       )
       .map((n) => n.props.children);
-    expect(notes).toEqual([
-      "Channels can't be changed on this TV until the app is updated.",
-      "A synthetic warning",
-      "Choosing channels\u2026",
-    ]);
+    expect(notes).toEqual(["A synthetic reason", "A synthetic warning"]);
     act(() => tree.unmount());
   });
 });

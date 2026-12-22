@@ -10,12 +10,9 @@ import type { ViewerChoices } from "./viewerChoices";
 let mockScreen: {
   choices: ViewerChoices;
   onSave: (choices: ViewerChoices) => void;
-  onReset: () => void;
-  onClose: () => void;
   onSelectRow: () => void;
   notice?: string | null;
-  readOnly?: boolean;
-  choosing?: boolean;
+  readOnly?: string | null;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
@@ -62,7 +59,7 @@ function open(keeper: ChoicesKeeper): void {
 }
 
 describe("ChannelsRoute opening read", () => {
-  it("a read that takes too long opens on no choices, read-only, and stores nothing", async () => {
+  it("a read that takes too long says still getting ready, not that the app needs an update, and stores nothing", async () => {
     const write = jest.fn(() => Promise.resolve(true));
     open({
       read: () => new Promise<ViewerChoices>(() => undefined),
@@ -73,7 +70,9 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
     });
     expect(mockScreen?.choices).toEqual([]);
-    expect(screen()?.readOnly).toBe(true);
+    expect(screen()?.readOnly).toBe(
+      "Channels are still getting ready. Try again in a moment.",
+    );
     expect(screen()?.notice).toBeNull();
     await act(async () => {
       mockScreen?.onSave(ON);
@@ -98,7 +97,9 @@ describe("ChannelsRoute opening read", () => {
     });
     expect(write).not.toHaveBeenCalled();
     // Still read-only: the refused write adds no save warning under the not-editable line.
-    expect(screen()?.readOnly).toBe(true);
+    expect(screen()?.readOnly).toBe(
+      "Channels can't be changed on this TV until the app is updated.",
+    );
     expect(screen()?.notice).toBeNull();
   });
 
@@ -121,51 +122,13 @@ describe("ChannelsRoute opening read", () => {
     };
     await save();
     expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
-    expect(screen()?.readOnly).toBe(false);
+    expect(screen()?.readOnly).toBeNull();
     act(() => mockScreen?.onSelectRow());
     expect(screen()?.notice).toBeNull();
     await save();
     write.mockResolvedValue(true);
     await save();
     expect(screen()?.notice).toBeNull();
-  });
-
-  it("a reset keeps the screen up, choosing, until the new lineup lands, then closes once", async () => {
-    let land: (planned: unknown) => void = () => undefined;
-    const run = {
-      ...RUN,
-      timings: {},
-      replanAsync: () => new Promise((resolve) => (land = resolve)),
-    } as unknown as LineupResult;
-    const onDone = jest.fn();
-    act(() => {
-      tree = create(
-        <ChannelsRoute
-          run={run}
-          store={{
-            read: () => Promise.resolve(ON),
-            write: () => Promise.resolve(true),
-            forget: () => Promise.resolve(true),
-          }}
-          mustStore={true}
-          onDone={onDone}
-        />,
-      );
-    });
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(0);
-    });
-    expect(screen()?.choosing).toBe(false);
-    act(() => mockScreen?.onReset());
-    expect(screen()?.choosing).toBe(true);
-    expect(onDone).not.toHaveBeenCalled();
-    await act(async () => {
-      land({ lineup: {}, timings: {} });
-      await jest.advanceTimersByTimeAsync(0);
-    });
-    act(() => mockScreen?.onClose());
-    expect(onDone).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledWith(run, null, expect.any(Promise));
   });
 
   it("with no store on the device the screen opens on none, is not refused, and a change lasts until the app ends: a reopened screen has it", async () => {

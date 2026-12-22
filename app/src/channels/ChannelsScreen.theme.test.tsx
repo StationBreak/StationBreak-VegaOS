@@ -248,7 +248,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
             [n.props.children]
               .flat(Infinity)
               .join("")
-              .includes("can't be changed"),
+              .includes("still getting ready"),
         )
         .map((n) => flatStyle(n.props.style));
       expect(note[0]?.color).toBe(c.textSecondary);

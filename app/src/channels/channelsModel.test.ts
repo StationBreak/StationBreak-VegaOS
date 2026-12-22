@@ -1133,7 +1133,7 @@ describe("channelsKey changing a number", () => {
 // --- the reset question -----------------------------------------------------------------------------------------------
 
 describe("channelsKey and the reset question", () => {
-  it("asks with Cancel focused, and Reset leaves closing to the caller", () => {
+  it("asks with Cancel focused, and Reset leaves the screen", () => {
     const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
     const ctx = context(lineup);
     let screen = channelsKey(openChannels(ctx, []), "down", ctx).screen;
@@ -1149,7 +1149,7 @@ describe("channelsKey and the reset question", () => {
     const focused = channelsKey(again, "up", ctx).screen;
     expect(focused.choice).toBe(0);
     const outcome = channelsKey(focused, "OK", ctx);
-    expect(outcome.effects).toEqual([{ kind: "reset" }]);
+    expect(outcome.effects).toEqual([{ kind: "reset" }, { kind: "close" }]);
     expect(outcome.screen.confirmingReset).toBe(false);
   });
 });

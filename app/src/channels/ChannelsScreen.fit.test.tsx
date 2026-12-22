@@ -156,7 +156,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
     });
-    expect(typeOf(tree, "can't be changed")).toEqual(bodyMedium);
+    expect(typeOf(tree, "still getting ready")).toEqual(bodyMedium);
     expect(typeOf(tree, mockMessage)).toEqual(bodyMedium);
     act(() => tree.unmount());
   });
@@ -226,7 +226,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
     act(() => tree.unmount());
   });
 
-  it("with both, the refused edit's line comes after the not-editable line", async () => {
+  it("with both, the refused edit's line comes after the still-getting-ready line", async () => {
     mockMessage = "A synthetic status line";
     const tree = await open(SLOW, null);
     await act(async () => {
@@ -235,13 +235,13 @@ describe("the Channels screen's margins follow the screen fit", () => {
     const texts = tree.root
       .findAll((n) => (n.type as unknown) === "Text")
       .map((n) => [n.props.children].flat(Infinity).join(""));
-    const warning = texts.findIndex((t) => t.includes("can't be changed"));
+    const warning = texts.findIndex((t) => t.includes("still getting ready"));
     expect(warning).toBeGreaterThanOrEqual(0);
     expect(texts.indexOf(mockMessage)).toBeGreaterThan(warning);
     act(() => tree.unmount());
   });
 
-  it("the route's loading line and its not-editable note (under the title) keep to the fit too", async () => {
+  it("the route's loading line and its still-getting-ready note (under the title) keep to the fit too", async () => {
     for (const [stored] of FIT_CASES) {
       const insets = safeInsets(
         TEST_WINDOW.width,
@@ -275,7 +275,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
           [n.props.children]
             .flat(Infinity)
             .join("")
-            .includes("can't be changed"),
+            .includes("still getting ready"),
       );
       expect(note.length).toBeGreaterThan(0);
       expect([

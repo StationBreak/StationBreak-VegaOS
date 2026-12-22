@@ -78,10 +78,17 @@ export function rememberedByScope(
 }
 
 // `p`'s result, or `onTimeout` when it takes longer than a store call may. Never rejects; a failure is the timeout's value.
-function timeLimited<T>(p: Promise<T>, onTimeout: T): Promise<T> {
+function timeLimited<T>(
+  p: Promise<T>,
+  onTimeout: T,
+  timedOut?: () => void,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(onTimeout), STORE_CALL_LIMIT_MS);
+    timer = setTimeout(() => {
+      timedOut?.();
+      resolve(onTimeout);
+    }, STORE_CALL_LIMIT_MS);
   });
   return Promise.race([p.catch(() => onTimeout), late]).finally(() =>
     clearTimeout(timer),
@@ -118,15 +125,18 @@ function limited(
  * The keeper's stored choices, or null when the read takes longer than a store call may, rejects or throws. Only a read
  * that succeeded is a list (an empty one is "nothing stored"). A null read is not "nothing stored": the record may be
  * intact but unreadable or slow, so it must never be the base of a save that overwrites it (see `refuseToStore`).
+ * `onTimeout` tells a read that took too long from one that failed.
  */
 export function readLimited(
   keeper: ChoicesKeeper,
+  onTimeout?: () => void,
 ): Promise<ViewerChoices | null> {
   const kept = rememberedChoices(keeper);
   if (kept !== null) return Promise.resolve(kept);
   return timeLimited(
     Promise.resolve().then(() => keeper.read()),
     null,
+    onTimeout,
   );
 }
 
