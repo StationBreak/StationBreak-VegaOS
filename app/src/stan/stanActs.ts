@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { ARM_FOLLOWS_EAR, type Look } from "./stanArt";
+import { ARM_FOLLOWS_EAR, ORIGINS, type Look } from "./stanArt";
 import type { StanMood } from "./stanCues";
 import {
   keys,
@@ -36,6 +36,8 @@ export interface Move {
   readonly y?: Drive;
   readonly sy?: Drive;
   readonly scale?: Drive;
+  /** Stretched along the line `deg` degrees from the x axis, through the layer's origin (before `rot` turns it). */
+  readonly reachOut?: { readonly deg: number; readonly by: Drive };
   readonly alpha?: Drive;
 }
 
@@ -135,7 +137,8 @@ export function reach(d: Drive): number {
 export function periodsOf(act: Act): number[] {
   const drives = [
     ...[...Object.values(act.moves), ...(act.lift ? [act.lift] : [])].flatMap(
-      (m) => Object.values(m) as Drive[],
+      ({ reachOut, ...rest }) =>
+        [...Object.values(rest), ...(reachOut ? [reachOut.by] : [])] as Drive[],
     ),
     ...(act.snow ? [act.snow] : []),
   ];
@@ -339,6 +342,28 @@ const trouble = (): Act => {
  * on them: the whole figure lifts as they grow, and his feet stay put), the right hand waving and the ears swaying from 1.25 s, happy from 1.3 s. Each
  * face is a layer of its own and the clock swaps them. The title and the fade are the screen's (`StanOpening.tsx`), on this loop too.
  */
+// Fire's waving hand is at x = 170 + 14 sin w, y = -74 + 5 cos 2w (w = 7t), its shoulder fixed. The arm here is drawn once, so it is turned about
+// the shoulder and stretched along itself until the hand is there.
+const SHOULDER = ORIGINS.armR;
+const DRAWN = [170 - SHOULDER[0], -69 - SHOULDER[1]] as const;
+const DRAWN_DEG = (Math.atan2(DRAWN[1], DRAWN[0]) * 180) / Math.PI;
+/** Where Fire's hand is from the shoulder at `v` of the way round its wave. */
+const waveHand = (v: number) =>
+  [
+    170 + 14 * Math.sin(TAU * v) - SHOULDER[0],
+    -74 + 5 * Math.cos(2 * TAU * v) - SHOULDER[1],
+  ] as const;
+const waveLoop = (f: (x: number, y: number) => number): Drive => ({
+  terms: [{ periodMs: periodOf(7), keys: keys((v) => f(...waveHand(v))) }],
+});
+const WAVE: Move = {
+  rot: waveLoop((x, y) => (Math.atan2(y, x) * 180) / Math.PI - DRAWN_DEG),
+  reachOut: {
+    deg: DRAWN_DEG,
+    by: waveLoop((x, y) => Math.hypot(x, y) / Math.hypot(...DRAWN)),
+  },
+};
+
 const opening = (): Act => {
   const at = (
     f: (p: number) => number,
@@ -378,8 +403,7 @@ const opening = (): Act => {
       earL: { rot: { terms: [sine(5, 4)], gate: sway } },
       earR: { rot: { terms: [sine(5, -4)], gate: sway } },
       armL: { alpha: waving },
-      // Fire's hand swings 14 units either way of 170, which from the shoulder is 11.6 degrees.
-      armR: { alpha: waving, rot: drive(sine(7, 11.6)) },
+      armR: { ...WAVE, alpha: waving },
       "eyes.sleep": { alpha: during(0, 0.6) },
       eyes: {
         sy: drive(at((p) => Math.max(1.5 / 16, ramp(p, 0.6, 0.8)), [0.6, 0.8])),
