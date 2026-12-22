@@ -61,8 +61,11 @@ function useBaseline(estimate: number) {
   const [measured, setMeasured] = useState<number | null>(null);
   const onTextLayout = (e: NativeSyntheticEvent<TextLayoutEventData>) => {
     const first = e.nativeEvent.lines[0];
-    if (first !== undefined && first.ascender > 0) {
-      setMeasured(first.y + first.ascender);
+    if (first === undefined) return;
+    const baseline = first.y + first.ascender;
+    // Vega's units here are unverified: a figure far from the face's own (physical px, say) keeps the estimate.
+    if (baseline >= estimate * 0.75 && baseline <= estimate * 1.33) {
+      setMeasured(baseline);
     }
   };
   return [measured ?? estimate, onTextLayout] as const;
