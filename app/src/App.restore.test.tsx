@@ -1879,6 +1879,26 @@ describe("App launch", () => {
         act(() => tree.unmount());
       });
 
+      it("a replan that had already landed when Channels closed (a reset) is swapped in too", async () => {
+        const tree = await live();
+        await act(async () => {
+          mockLive.props?.onChannels?.();
+        });
+        const mounts = mockLive.mounts;
+        const fresh = { ...mockLive.props?.run, nowMs: 99n, channels: [] };
+        await act(async () => {
+          mockChannels.props?.onDone?.(
+            mockChannels.props.run,
+            null,
+            Promise.resolve(fresh),
+          );
+        });
+        expect(mockLive.props?.run).toBe(fresh);
+        expect(mockLive.props?.channelsSlot).toBeFalsy();
+        expect(mockLive.mounts).toBe(mounts);
+        act(() => tree.unmount());
+      });
+
       it("a replan that lands after Channels closed swaps the lineup in without a new live screen", async () => {
         const tree = await live();
         await act(async () => {

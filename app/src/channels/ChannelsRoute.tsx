@@ -190,8 +190,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const onClose = useCallback(() => {
     const id = watchId.current;
     if (!changed.current) {
+      // A reset still planning that then fails is planned once more: there is no close after this one to try it.
       const made =
-        resetting.current ?? (shown === run ? null : Promise.resolve(shown));
+        resetting.current?.catch(() =>
+          replanned(run, [], BigInt(Date.now()), household.current, true),
+        ) ?? (shown === run ? null : Promise.resolve(shown));
       if (made === null) {
         onDone(run, id === null ? null : numberOfChannel(run, id));
       } else if (id === null) {

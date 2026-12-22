@@ -504,3 +504,28 @@ describe("the Channels screen takes each colour from its role in the palette", (
     act(() => tree.unmount());
   });
 });
+
+describe("Reset channels on the real screen", () => {
+  it("stays up saying it is choosing until the plan lands", async () => {
+    const tree = await open(KEEPER, null);
+    const press = (eventType: string) =>
+      act(() => mockKey?.({ eventType, eventKeyAction: 0 }));
+    const choosing = () =>
+      tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.children === "Choosing channels…",
+      ).length;
+    // Down to the last item (Reset channels), then its question, where Cancel has the focus.
+    for (let i = 0; i < 300; i++) press("down");
+    press("select");
+    press("up");
+    press("select");
+    expect(choosing()).toBe(1);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(choosing()).toBe(0);
+    act(() => tree.unmount());
+  });
+});

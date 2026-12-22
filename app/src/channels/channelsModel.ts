@@ -771,7 +771,8 @@ function resetKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
       confirmingReset: false,
       choice: 0,
     };
-    if (reset) return unchanged(closed, [{ kind: "reset" }, { kind: "close" }]);
+    // The screen stays up, as Fire's: it says it is choosing while the reset plans.
+    if (reset) return unchanged(closed, [{ kind: "reset" }]);
     return unchanged(closed);
   }
   return unchanged(screen);
