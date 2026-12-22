@@ -178,7 +178,11 @@ describe("Settings, Libraries", () => {
         ).props.style,
       ).fontFamily,
     ).toBe("Manrope-Regular");
-    expect(type("Signed in to Synthetic")).toEqual([s(28), s(33.6), undefined]);
+    expect(type("Signed in to Synthetic")).toEqual([
+      s(28),
+      s(28) * 1.2,
+      undefined,
+    ]);
     expect(type("Shows")).toEqual([s(32), s(48), 0.5 * sp]);
     expect(type("Saving…")).toEqual([s(32), s(40), 0.2 * sp]);
     await act(async () => changes[0].settle("Saved"));
