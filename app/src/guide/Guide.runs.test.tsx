@@ -113,7 +113,7 @@ it("draws no label in less room than it needs", () => {
   const cells = [0, 1].map((i) => ({
     startMs: DAY_START + i * 10 * MIN,
     endMs: DAY_START + (i + 1) * 10 * MIN,
-  })) as GuideRow["cells"];
+  })) as unknown as GuideRow["cells"];
   const view = {
     originMs: DAY_START,
     viewportStartMs: DAY_START,
