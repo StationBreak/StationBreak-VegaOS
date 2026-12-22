@@ -61,6 +61,9 @@ function firstStep(props: SetupFlowProps): Step {
 export const SetupFlow = (props: SetupFlowProps) => {
   const { probe, initialAddress, preset = null, onFirstRun } = props;
   const [step, setStep] = useState<Step>(() => firstStep(props));
+  // The notice the viewer has moved on from; a later, different one still shows.
+  const [doneNotice, setDoneNotice] = useState<string | null>(null);
+  const noticeDone = () => setDoneNotice(props.notice ?? null);
   const stepNow = useRef(step);
   stepNow.current = step;
 
@@ -154,15 +157,17 @@ export const SetupFlow = (props: SetupFlowProps) => {
           availability={props.availability}
           onDemo={props.onDemo}
           preset={preset}
-          notice={props.notice}
+          notice={props.notice === doneNotice ? null : props.notice}
+          onNoticeDone={noticeDone}
           showStep={step.firstRun}
-          onEditAddress={() =>
+          onEditAddress={() => {
+            noticeDone();
             setStep({
               kind: "server",
               firstRun: step.firstRun,
               address: step.server.address,
-            })
-          }
+            });
+          }}
         />
       );
   }
