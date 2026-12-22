@@ -35,6 +35,14 @@ export function useRowRuns(
     return width ?? null;
   };
   const least = view.s(COMPACT_BELOW) - 2 * view.s(TEXT_INSET);
+  // Every count a row's stretches of one title could need is asked for beside the titles, so one measuring pass is enough.
+  for (const row of rows) {
+    for (const run of shortRuns(row.cells, () => true)) {
+      for (let last = run.first + 1; last <= run.last; last++) {
+        widthOf(runCount({ ...run, last }));
+      }
+    }
+  }
   const out = rows.map((row) =>
     shortRuns(row.cells, (cell) =>
       // `title` is set: only a programme with one is asked about.

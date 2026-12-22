@@ -3,6 +3,9 @@ import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
+import type { GuideRow } from "./guideModel";
+import { RunLabel } from "./RunLabel";
+import { useRowRuns } from "./useRowRuns";
 
 // The grid's one label over a run of short programmes (Fire `RunLabelView`), at 1920 wide.
 
@@ -23,10 +26,13 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 
 const TITLE = "A Short With a Long Name";
 
-function mount() {
+function mount(cells = 6) {
   const base = dayOf(
     1,
-    [0, 1, 2, 3, 4, 5].map((i) => [i * 10, i * 10 + 10, "short"] as const),
+    Array.from(
+      { length: cells },
+      (_, i) => [i * 10, i * 10 + 10, "short"] as const,
+    ),
   );
   const days = [
     { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
@@ -54,19 +60,22 @@ function mount() {
   return tree;
 }
 
-const measure = (tree: ReactTestRenderer) => {
-  for (let pass = 0; pass < 3; pass++) {
-    const pending = tree.root.findAll(
-      (n) => n.type === Text && n.props.testID === "guide-run-measure",
-    );
-    act(() => {
-      for (const n of pending) {
-        const width = String(n.props.children).length * 14;
-        n.props.onLayout({ nativeEvent: { layout: { width } } });
-      }
-    });
-  }
-};
+const pending = (tree: ReactTestRenderer) =>
+  tree.root.findAll(
+    (n) => n.type === Text && n.props.testID === "guide-run-measure",
+  );
+// One layout pass: every text waiting to be measured is laid out, 14 px a character.
+const measure = (tree: ReactTestRenderer) =>
+  act(() => {
+    for (const n of pending(tree)) {
+      const width = String(n.props.children).length * 14;
+      n.props.onLayout({ nativeEvent: { layout: { width } } });
+    }
+  });
+const runCells = (tree: ReactTestRenderer) =>
+  tree.root
+    .findAll((n) => String(n.type) === "View" && n.props.accessible === true)
+    .filter((n) => n.props.accessibilityLabel === TITLE);
 
 // The words in the grid: the panel above it names the focused programme too.
 const gridTexts = (tree: ReactTestRenderer) =>
@@ -75,14 +84,97 @@ const gridTexts = (tree: ReactTestRenderer) =>
     .findAllByType(Text)
     .map((n) => [n.props.children].flat().join(""));
 
-it("writes a run of cut titles once, with its count", () => {
+it("writes a run of cut titles once, with its count, after one layout pass", () => {
   const tree = mount();
   expect(gridTexts(tree).filter((t) => t === TITLE)).toHaveLength(6);
+  expect(runCells(tree)).toHaveLength(0);
   measure(tree);
+  expect(pending(tree)).toHaveLength(0);
   // The focused cell (the first) writes its own title; the label writes it once for the rest.
   expect(gridTexts(tree).filter((t) => t === TITLE)).toHaveLength(2);
   expect(gridTexts(tree)).toContain(" \u00B7 6");
+  // The cells that write no title, or do, still say it.
+  expect(runCells(tree)).toHaveLength(6);
   act(() => mockKeys({ eventType: "right", eventKeyAction: 0 }));
   expect(gridTexts(tree).filter((t) => t === TITLE)).toHaveLength(2);
+  act(() => tree.unmount());
+});
+
+it("counts the whole run, not only the cells in view", () => {
+  const tree = mount(20);
+  measure(tree);
+  // The 90 minutes in view hold 9 of the 20.
+  expect(runCells(tree)).toHaveLength(9);
+  expect(gridTexts(tree)).toContain(" \u00B7 20");
+  act(() => tree.unmount());
+});
+
+it("draws no label in less room than it needs", () => {
+  const cells = [0, 1].map((i) => ({
+    startMs: DAY_START + i * 10 * MIN,
+    endMs: DAY_START + (i + 1) * 10 * MIN,
+  })) as GuideRow["cells"];
+  const view = {
+    originMs: DAY_START,
+    viewportStartMs: DAY_START,
+    spanMs: 120 * MIN,
+    gridWidth: 1560,
+    s: (px: number) => px,
+  };
+  const run = { first: 0, last: 1, title: TITLE, startMs: cells[0].startMs };
+  // Two 130 px cells, less the 6 px gap and 24 px each side.
+  const drawn = (need: number) => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <RunLabel
+          run={{ ...run, endMs: cells[1].endMs }}
+          need={need}
+          cells={cells}
+          focusedIndex={null}
+          view={view}
+          height={80}
+        />,
+      );
+    });
+    return tree.toJSON() !== null;
+  };
+  expect(drawn(206)).toBe(true);
+  expect(drawn(207)).toBe(false);
+});
+
+it.each([
+  // The count whole and the least of a title, 48 px.
+  ["a long title", TITLE, 4 * 14 + 48],
+  // All of a shorter one.
+  ["a short title", "Hi", 4 * 14 + 2 * 14],
+])("needs room for the count and %s", (_name, title, need) => {
+  // Five minute cells are compact, so cut whatever their title.
+  const row = {
+    cells: [0, 1].map((i) => ({
+      startMs: DAY_START + i * 5 * MIN,
+      endMs: DAY_START + (i + 1) * 5 * MIN,
+      kind: "programme",
+      title,
+      info: null,
+    })),
+  } as unknown as GuideRow;
+  const view = {
+    originMs: DAY_START,
+    spanMs: 120 * MIN,
+    gridWidth: 1560,
+    s: (px: number) => px,
+  };
+  let result!: ReturnType<typeof useRowRuns>;
+  function Probe() {
+    result = useRowRuns([row], view, true, 1);
+    return result.measurer;
+  }
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(<Probe />);
+  });
+  measure(tree);
+  expect(result.rows[0].map((r) => r.need)).toEqual([need]);
   act(() => tree.unmount());
 });
