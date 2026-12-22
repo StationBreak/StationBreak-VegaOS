@@ -229,7 +229,12 @@ export function KidsPinPad({
       aria-label={spokenOf(entry, capLine, !justTyped)}
       aria-live="polite"
     >
-      <Text style={styles.title} aria-level={1}>
+      <Text
+        style={styles.title}
+        aria-level={1}
+        numberOfLines={1}
+        ellipsizeMode="clip"
+      >
         {PIN_TITLES[entry.purpose]}
       </Text>
       {capLine !== null && <Text style={styles.cap}>{capLine}</Text>}

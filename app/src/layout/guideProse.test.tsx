@@ -109,6 +109,33 @@ describe("Fire's sheet sizes on the sign-out question and the Family PIN panels"
   });
 });
 
+// Fire: `maxLines = 1` with Compose's default overflow, Clip.
+it("keeps the PIN pad's and the reset sheet's titles on one clipped line", () => {
+  for (const [tree, title] of [
+    [
+      render(
+        <KidsPinPad
+          purpose="cap"
+          cap="kids"
+          submit={async () => ({ kind: "wrong", triesLeft: 2 })}
+          onClose={jest.fn()}
+          keys={{ current: null }}
+        />,
+      ),
+      PIN_TITLES.cap,
+    ],
+    [render(<KidsPinReset state={null} />), RESET_TITLE],
+  ] as const) {
+    const node = tree.root.findAll(
+      (n) => (n.type as unknown) === "Text" && n.children.join("") === title,
+    )[0];
+    expect(node.props).toMatchObject({
+      numberOfLines: 1,
+      ellipsizeMode: "clip",
+    });
+  }
+});
+
 describe("Fire's guideProse", () => {
   it("is guideText at a size with a 1.2x line", () => {
     expect(guideProse(30, "500")).toEqual({

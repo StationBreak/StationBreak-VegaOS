@@ -41,7 +41,12 @@ export function KidsPinReset({ state }: { readonly state: ResetState }) {
       aria-label={`${RESET_TITLE}. ${RESET_STEPS} ${spokenReset(state)}`}
       aria-live="polite"
     >
-      <Text style={styles.title} aria-level={1}>
+      <Text
+        style={styles.title}
+        aria-level={1}
+        numberOfLines={1}
+        ellipsizeMode="clip"
+      >
         {RESET_TITLE}
       </Text>
       <Text style={styles.steps}>{RESET_STEPS}</Text>
