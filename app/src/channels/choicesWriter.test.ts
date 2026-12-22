@@ -256,6 +256,31 @@ describe("ChoicesWriter", () => {
       }
     });
 
+    it("a forget that rejects is a failed reset: a repair does not replay it", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore();
+        const forget = jest.fn(() => Promise.reject(new Error("synthetic")));
+        const writer = new ChoicesWriter(
+          { ...keeper, forget },
+          true,
+          () => undefined,
+        );
+        writer.save(ON);
+        const made = writer.reset(PLANNED);
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        expect(await made).toBe(false);
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(forget).toHaveBeenCalledTimes(1);
+        expect(store.value).toBe("on");
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("a forget that lands after its time limit never keeps: it could overwrite a newer lineup", async () => {
       jest.useFakeTimers();
       try {
