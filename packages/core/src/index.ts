@@ -33,7 +33,7 @@ export {
   CleartextNotConfirmed as CleartextGateError,
 } from "./model/cleartextGate";
 export * from "./model/certificates";
-export { imageMimeOf } from "./model/imageKind";
+export { imageMimeOf, imageSizeOf, type ImageSize } from "./model/imageKind";
 export * from "./ports/mediaServer";
 export * from "./ports/mediaServerError";
 export * from "./ports/serverResult";
@@ -93,19 +93,51 @@ export { refreshMeta } from "./engine/lineup/refreshMeta";
 export type { RefreshMeta } from "./engine/lineup/refreshMeta";
 
 // Lineup engine, kids and scheduling surface the Vega app imports (the app never reaches into src/).
-export { Ceilings, channelDays, channelDaysAsync, channelDaysKey, dayRestorer, displayName, scheduledAt } from "./engine/lineup/channelDays";
+export {
+  Ceilings,
+  channelDays,
+  channelDaysAsync,
+  channelDaysKey,
+  dayRestorer,
+  displayName,
+  scheduledAt,
+} from "./engine/lineup/channelDays";
 export type { ChannelDay } from "./engine/lineup/channelDays";
 export { ChannelFloors } from "./engine/lineup/channelFloors";
 export { lineupDayInputs } from "./engine/lineup/dayInputs";
 export { isKidChannel } from "./engine/lineup/kidStatus";
-export { canHoldAddedMark, channelNumber, createLineup } from "./engine/lineup/lineup";
-export type { Lineup, LineupChannel, ShelfReason } from "./engine/lineup/lineup";
-export { LineupEdits, useMyCollectionsEdit, clearNumberEdit, setNumberEdit, switchOffEdit, switchOnEdit } from "./engine/lineup/lineupEdits";
-export type { ChannelEdit, EditOutcome, EditRefusal } from "./engine/lineup/lineupEdits";
+export {
+  canHoldAddedMark,
+  channelNumber,
+  createLineup,
+} from "./engine/lineup/lineup";
+export type {
+  Lineup,
+  LineupChannel,
+  ShelfReason,
+} from "./engine/lineup/lineup";
+export {
+  LineupEdits,
+  useMyCollectionsEdit,
+  clearNumberEdit,
+  setNumberEdit,
+  switchOffEdit,
+  switchOnEdit,
+} from "./engine/lineup/lineupEdits";
+export type {
+  ChannelEdit,
+  EditOutcome,
+  EditRefusal,
+} from "./engine/lineup/lineupEdits";
 export { LineupPlanner } from "./engine/lineup/lineupPlanner";
 export { rolled } from "./engine/lineup/lineupRoll";
 export { KEEP, PersistedDays, digestOf } from "./engine/lineup/persistedDays";
-export type { DayAccount, DaySnapshotEvent, DayStore, StoredText } from "./engine/lineup/persistedDays";
+export type {
+  DayAccount,
+  DaySnapshotEvent,
+  DayStore,
+  StoredText,
+} from "./engine/lineup/persistedDays";
 export { BAND_NUMBERS, bandOf } from "./engine/lineup/recipe";
 export type { StarterCatalogView } from "./engine/lineup/recipe";
 export { RecipeResolver } from "./engine/lineup/recipeResolver";
@@ -114,15 +146,31 @@ export { pickStandIns } from "./engine/lineup/standIn";
 export { StarterCatalog } from "./engine/lineup/starterCatalog";
 export { pickEngineProviderIds } from "./engine/providerIdKeys";
 export { StepsCancelled, isStepsCancelled, runAsync } from "./engine/stepping";
-export type { StepObserver, StepOptions, Steps, YieldNow } from "./engine/stepping";
-export { FAMILY_CAPS, FAMILY_CAP_CHANNELS, FAMILY_CAP_WORDS } from "./kids/familyMode";
+export type {
+  StepObserver,
+  StepOptions,
+  Steps,
+  YieldNow,
+} from "./engine/stepping";
+export {
+  FAMILY_CAPS,
+  FAMILY_CAP_CHANNELS,
+  FAMILY_CAP_WORDS,
+} from "./kids/familyMode";
 export { kidsAllowsChannel } from "./kids/kidsAccess";
 export { channelId } from "./model/channelId";
 export type { ChannelId } from "./model/channelId";
 export { LineupLimits } from "./model/lineupLimits";
 export type { ScheduleBlock } from "./model/schedule";
 export { scheduleItemProblem } from "./model/types";
-export type { RuleCollection, RuleItem, RuleSeries, RuleSnapshot, ScheduleItem, ScheduleItemKind } from "./model/types";
+export type {
+  RuleCollection,
+  RuleItem,
+  RuleSeries,
+  RuleSnapshot,
+  ScheduleItem,
+  ScheduleItemKind,
+} from "./model/types";
 export { crc32 } from "./primitives/crc32";
 export { Day, RunPlan } from "./scheduler/day";
 export { epochNumber, epochStart } from "./scheduler/epochs";
@@ -130,7 +178,10 @@ export { epochNumber, epochStart } from "./scheduler/epochs";
 export { SyntheticLibrary } from "./synthetic/syntheticLibrary";
 export type { SyntheticItem } from "./synthetic/syntheticLibrary";
 export { syntheticSnapshot } from "./synthetic/syntheticSnapshot";
-export { decodeLineupSteps, encodeLineupSteps } from "./engine/lineup/lineupCodec";
+export {
+  decodeLineupSteps,
+  encodeLineupSteps,
+} from "./engine/lineup/lineupCodec";
 export { kidsLockActive } from "./kids/kidsAccess";
 export { CollectionNames, canonicalId } from "./model/types";
 export { decodeUtf8StrictSteps } from "./primitives/utf8";
