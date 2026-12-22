@@ -2,7 +2,6 @@
 
 import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
-import { SIGN_OUT_NOT_TOLD } from "../live/SignOutQuestion";
 import type { ProbeOutcome } from "../session";
 import { SignInScreen, type SignInScreenProps } from "../signin/SignInScreen";
 import type { DebugPreset } from "../signin/debugPreset";
@@ -64,10 +63,7 @@ export const SetupFlow = (props: SetupFlowProps) => {
   const [step, setStep] = useState<Step>(() => firstStep(props));
   // The notice the viewer has moved on from; a later, different one still shows.
   const [doneNotice, setDoneNotice] = useState<string | null>(null);
-  // Never the not-told line: it is the only warning that the server may still accept this TV's token.
-  const noticeDone = () => {
-    if (props.notice !== SIGN_OUT_NOT_TOLD) setDoneNotice(props.notice ?? null);
-  };
+  const noticeDone = () => setDoneNotice(props.notice ?? null);
   const stepNow = useRef(step);
   stepNow.current = step;
 

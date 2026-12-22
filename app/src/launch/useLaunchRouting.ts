@@ -48,14 +48,7 @@ export function useLaunchRouting(deps: {
   const [rememberedAddress, setRememberedAddress] = useState<string | null>(
     null,
   );
-  const [signInNotice, setNotice] = useState<string | null>(null);
-  // Which event owns the sign-in notice: moved by every change of it (`showNotice`) and by every server sign-out (`leave`), so a late answer of
-  // an older sign-out never lands on a notice, a screen or a server that came after it.
-  const noticeId = useRef(0);
-  const showNotice = useCallback((text: string | null) => {
-    noticeId.current++;
-    setNotice(text);
-  }, []);
+  const [signInNotice, showNotice] = useState<string | null>(null);
   const beginNow = useRef(deps.begin);
   beginNow.current = deps.begin;
 
@@ -202,8 +195,6 @@ export function useLaunchRouting(deps: {
     signOutHeld,
     rememberedAddress,
     signInNotice,
-    setNotice,
-    noticeId,
     showNotice,
     readSelection,
     retryRestore,

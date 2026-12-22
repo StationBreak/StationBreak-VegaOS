@@ -21,7 +21,6 @@ import { PRO_ENTITLED } from "./kids/proGate";
 import { useEffectiveLock, useHoursPeriod } from "./kids/useHoursPeriod";
 import { LOCKED_NOTE } from "./live/settingsSheet";
 import { LiveRecovery } from "./live/liveRecovery";
-import { SIGN_OUT_NOT_TOLD } from "./live/SignOutQuestion";
 import { RESTORE_DEADLINE_MS } from "./session/sessionService";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
@@ -438,8 +437,6 @@ const AppScreens = ({
     signOutHeld,
     rememberedAddress,
     signInNotice,
-    setNotice,
-    noticeId,
     showNotice,
     readSelection,
     retryRestore,
@@ -1069,7 +1066,6 @@ const AppScreens = ({
   const signOutLive = async (): Promise<boolean> => {
     stopWatchdog();
     service.abandonAttempts();
-    noticeId.current++;
     signOutHeld.current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const result = await Promise.race([
@@ -1091,27 +1087,8 @@ const AppScreens = ({
     signOutHeld.current = false;
     // Any sign-in still in flight is no longer wanted.
     service.abandonAttempts();
-    if (leavingSignsOut(kind)) {
-      // The sign-out's answer: when the server could not be told (or a leftover could not be read), the sign-in screen says so, as the Fire's
-      // sign-out question does (`settings_signed_out_not_revoked`). Only while no session is held again and the App is still here.
-      // Its answer counts only if nothing changed the notice or began another sign-out since (`noticeId`) and the sign-in screen is still the
-      // screen: a late answer must not name a server, or show over a screen, that came after it.
-      const mine = ++noticeId.current;
-      service.signOut().then(
-        (result) => {
-          if (
-            result === "incomplete" &&
-            mounted.current &&
-            noticeId.current === mine &&
-            screenNow.current.kind === "signin" &&
-            holder.current() === null
-          ) {
-            setNotice(SIGN_OUT_NOT_TOLD);
-          }
-        },
-        () => undefined,
-      );
-    }
+    // What the server answers is not shown here, as Fire's Switch user shows nothing (#872): only the live sign-out's question says it.
+    if (leavingSignsOut(kind)) service.signOut();
     // After a sign-out the holder's own notice does this; with no session left to clear (an expired token already
     // signed out, demo data) nothing else would.
     loadId.current++;

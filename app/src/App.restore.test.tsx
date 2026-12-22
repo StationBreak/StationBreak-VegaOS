@@ -2589,7 +2589,7 @@ describe("App launch", () => {
       });
     });
 
-    /** Switch user on Signed in as, reached by Back from the picker: the sign-out the "not told" answers below belong to. */
+    /** Switch user on Signed in as, reached by Back from the picker: the sign-out the test below is about. */
     const switchUser = async () => {
       await act(async () => {
         mockLibraries.props.onBack?.();
@@ -2599,97 +2599,14 @@ describe("App launch", () => {
       });
     };
 
-    it("a sign-out the server could not be told of says so on the sign-in screen", async () => {
+    it("Switch user shows nothing about a server that could not be told, as Fire's (#872)", async () => {
       mockSelection.load.mockResolvedValue({ kind: "none" });
       mockSignOutResult.value = "incomplete";
       const tree = await held();
       await startLoads();
       await switchUser();
       expect(texts(tree)).toContain("sign-in screen");
-      expect(mockSignInRenders.props.notice).toBe(
-        "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.",
-      );
-      act(() => tree.unmount());
-    });
-
-    it("a complete sign-out says nothing on the sign-in screen", async () => {
-      mockSelection.load.mockResolvedValue({ kind: "none" });
-      const tree = await held();
-      await startLoads();
-      await switchUser();
-      expect(texts(tree)).toContain("sign-in screen");
       expect(mockSignInRenders.props.notice ?? null).toBeNull();
-      act(() => tree.unmount());
-    });
-
-    /** A sign-out whose answer the test gives later. */
-    const slowSignOut = () => {
-      let answer!: (r: "complete" | "incomplete") => void;
-      mockService.signOut.mockImplementationOnce(() => {
-        mockHolder.current.clear();
-        return new Promise((resolve) => {
-          answer = resolve;
-        });
-      });
-      return (r: "complete" | "incomplete") => answer(r);
-    };
-
-    it("a late 'not told' answer does not show after the viewer went on to demo data and came back to sign-in (a later event owns the notice)", async () => {
-      mockSelection.load.mockResolvedValue({ kind: "none" });
-      const answer = slowSignOut();
-      const tree = await held();
-      await startLoads();
-      await switchUser();
-      expect(texts(tree)).toContain("sign-in screen");
-      await act(async () => {
-        mockSignInRenders.props.onDemo?.();
-      });
-      // The old sign-out answers during the demo, which then runs and the viewer leaves it (demo data: no sign-out, just back to sign-in).
-      await act(async () => answer("incomplete"));
-      for (let i = 0; i < 200 && mockLive.props === null; i++) {
-        await act(async () => {
-          jest.advanceTimersByTime(50);
-          await Promise.resolve();
-        });
-      }
-      expect(mockLive.props).not.toBeNull();
-      await act(async () => {
-        mockLive.props?.onSignOut?.();
-      });
-      expect(texts(tree)).toContain("sign-in screen");
-      expect(mockSignInRenders.props.notice ?? null).toBeNull();
-      act(() => tree.unmount());
-    });
-
-    it("a late 'not told' answer of one sign-out does not show after another session came and went (it would name the wrong server)", async () => {
-      mockSelection.load.mockResolvedValue({ kind: "none" });
-      const answer = slowSignOut();
-      const tree = await held();
-      await startLoads();
-      await switchUser();
-      // Another sign-in arrives (clears the notice), then its session is cleared, the sign-in screen showing again.
-      await act(async () => {
-        mockHolder.current.set(SESSION);
-      });
-      await act(async () => {
-        mockHolder.current.clear();
-      });
-      expect(texts(tree)).toContain("sign-in screen");
-      await act(async () => answer("incomplete"));
-      expect(mockSignInRenders.props.notice ?? null).toBeNull();
-      act(() => tree.unmount());
-    });
-
-    it("the answer of the latest sign-out still shows when nothing came between", async () => {
-      mockSelection.load.mockResolvedValue({ kind: "none" });
-      const answer = slowSignOut();
-      const tree = await held();
-      await startLoads();
-      await switchUser();
-      await act(async () => answer("incomplete"));
-      expect(mockSignInRenders.props.notice).toBe(
-        "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.",
-      );
       act(() => tree.unmount());
     });
 
