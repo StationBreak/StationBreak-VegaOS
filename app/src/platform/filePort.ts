@@ -15,6 +15,8 @@ export interface FilePort {
   /** Replaces the file's whole content; it need not be atomic. Rejects over an existing file on the stick: remove first. */
   write(path: string, text: string): Promise<void>;
   remove(path: string): Promise<void>;
+  /** The names (or paths) of a directory's entries; absent where a stand-in cannot list. */
+  list?(path: string): Promise<string[]>;
 }
 
 /** The part of `KeplerFileSystem` this store calls. */
@@ -27,6 +29,7 @@ export interface FileSystemModule {
     encoding: string,
   ): Promise<number>;
   removeFile(path: string): Promise<void>;
+  getEntries?(path: string): Promise<string[]>;
 }
 
 export function filePortOf(fs: FileSystemModule): FilePort {
@@ -37,6 +40,7 @@ export function filePortOf(fs: FileSystemModule): FilePort {
       await fs.writeStringToFile(path, text, TEXT_ENCODING);
     },
     remove: (path) => fs.removeFile(path),
+    list: async (path) => (await fs.getEntries?.(path)) ?? [],
   };
 }
 
