@@ -52,6 +52,7 @@ import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { pictureRect } from "../layout/pictureRect";
 import { useGuideColors } from "../layout/GuideThemeContext";
+import { sheetEdgeLine } from "../layout/fitLayout";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import {
   GUIDE_COLORS,
@@ -1452,6 +1453,7 @@ export function Guide(props: GuideProps) {
             accessibilityLabel={`${aboutRow.channelName}, channel ${aboutRow.channelNumber}, on the air`}
             style={[
               styles.aboutSheet,
+              sheetEdgeLine(s, colors, "Left"),
               {
                 width: s(760) + insets.right,
                 paddingRight: insets.right + s(32),
@@ -1506,6 +1508,7 @@ export function Guide(props: GuideProps) {
           <View
             style={[
               styles.menuSheet,
+              sheetEdgeLine(s, colors, "Right"),
               {
                 width: insets.left + s(344),
                 paddingLeft: insets.left,
@@ -1587,8 +1590,6 @@ const stylesFor = (c: GuideColors) => {
       top: 0,
       bottom: 0,
       backgroundColor: c.sheet,
-      borderLeftWidth: 1,
-      borderLeftColor: c.line,
     },
     menuScrim: {
       ...StyleSheet.absoluteFillObject,
@@ -1600,8 +1601,6 @@ const stylesFor = (c: GuideColors) => {
       top: 0,
       bottom: 0,
       backgroundColor: c.sheet,
-      borderRightWidth: 1,
-      borderRightColor: c.line,
     },
     menuText: { ...guideText("500") },
     clockBox: { justifyContent: "center" },
