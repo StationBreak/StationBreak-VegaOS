@@ -4,6 +4,7 @@ import {
   type ProgramInfo,
 } from "./guideModel";
 import {
+  cellSpokenLabel,
   dayTimeText,
   detailsOf,
   metaLine,
@@ -433,5 +434,82 @@ describe("the meta line (Fire metaLine) and the overview", () => {
         logo: null,
       }),
     ).toMatchObject({ meta: "2001 · 30 min", overview: null });
+  });
+});
+
+describe("cellSpokenLabel (Fire `cellDescription`, GuideCells.kt)", () => {
+  // Wall-clock times in the device's zone.
+  const at = (h: number, min = 0, day = 11) =>
+    new Date(2026, 10, day, h, min).getTime();
+  const cell = (
+    startMs: number,
+    endMs: number,
+    more: Partial<GuideCell> = {},
+  ): GuideCell => ({
+    startMs,
+    endMs,
+    clippedStart: false,
+    clippedEnd: false,
+    kind: "programme",
+    title: "Title",
+    info: null,
+    itemId: "a",
+    ...more,
+  });
+
+  it("says on now, across noon", () => {
+    const c = cell(at(11, 30), at(12));
+    expect(cellSpokenLabel(c, at(11, 30), false)).toBe(
+      "Title, 11:30 AM \u2013 12:00 PM, on now",
+    );
+    // Over at its end.
+    expect(cellSpokenLabel(c, at(12), false)).toBe(
+      "Title, 11:30 AM \u2013 12:00 PM",
+    );
+  });
+
+  it("says playing only on the playing channel's programme on now, across midnight", () => {
+    const c = cell(at(23, 30), at(0, 30, 12));
+    expect(cellSpokenLabel(c, at(0, 0, 12), true)).toBe(
+      "Title, 11:30 PM \u2013 12:30 AM, on now, playing",
+    );
+    expect(cellSpokenLabel(c, at(23), true)).toBe(
+      "Title, 11:30 PM \u2013 12:30 AM",
+    );
+  });
+
+  it("names the half of the day once for a future cell, with no weekday", () => {
+    expect(
+      cellSpokenLabel(cell(at(0, 0, 12), at(0, 30, 12)), at(20), false),
+    ).toBe("Title, 12:00 \u2013 12:30 AM");
+    expect(cellSpokenLabel(cell(at(12), at(12, 30)), at(8), false)).toBe(
+      "Title, 12:00 \u2013 12:30 PM",
+    );
+  });
+
+  it("says a slate's plate, on now too", () => {
+    const c = cell(at(23, 30), at(0, 0, 12), { kind: "slate", title: null });
+    expect(cellSpokenLabel(c, at(23, 45), true)).toBe(
+      "OFF THE AIR, 11:30 PM \u2013 12:00 AM, on now, playing",
+    );
+  });
+
+  it("says a break's panel title and what is up next, not the plate", () => {
+    const c = cell(at(11, 50), at(12), {
+      kind: "break",
+      title: null,
+      upNextMs: at(12),
+      upNextTitle: "News",
+    });
+    expect(cellSpokenLabel(c, at(8), false)).toBe(
+      "Station break \u00b7 Up next: News at 12:00 PM, 11:50 AM \u2013 12:00 PM",
+    );
+  });
+
+  it("says a programme that left the library is removed", () => {
+    const c = cell(at(8), at(8, 30), { kind: "unavailable", title: null });
+    expect(cellSpokenLabel(c, at(9), false)).toBe(
+      "Removed, 8:00 \u2013 8:30 AM",
+    );
   });
 });

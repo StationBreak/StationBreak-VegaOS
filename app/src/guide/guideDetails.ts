@@ -338,6 +338,29 @@ export function detailsOf(
   };
 }
 
+/**
+ * What a screen reader says of a grid cell (Fire `cellDescription` and `CellLabels.kt`): "Title, 8:30 – 9:00 PM", ", on now", and
+ * ", playing" for the one on now on the channel live TV is on. A slate is its plate; a break is its panel title and what is up next.
+ * Always 12-hour (`slotOf`).
+ */
+export function cellSpokenLabel(
+  cell: GuideCell,
+  nowMs: number,
+  playing: boolean,
+  wording: PanelWording = GUIDE_PANEL_WORDING,
+): string {
+  const words = wordsOf(wording);
+  const title =
+    cell.kind === "slate"
+      ? words.offAir.toUpperCase()
+      : cell.kind === "break"
+        ? `${STATION_BREAK}${META_SEPARATOR}${upNextLine(cell)}`
+        : (cell.title ?? words.removed);
+  const said = `${title}, ${slotOf(cell.startMs, cell.endMs)}`;
+  if (nowMs < cell.startMs || nowMs >= cell.endMs) return said;
+  return `${said}, on now${playing ? ", playing" : ""}`;
+}
+
 /** A remote event (`HWEvent.eventType`) as a guide key; null for keys the guide ignores. */
 export function keyOf(eventType: string): GuideKey | null {
   switch (eventType) {

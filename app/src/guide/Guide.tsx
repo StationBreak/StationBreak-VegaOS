@@ -71,6 +71,7 @@ import {
 } from "./ChannelTile";
 import { assignInitials } from "../marks/markInitials";
 import {
+  cellSpokenLabel,
   dayTimeText,
   detailsOf,
   formatClock,
@@ -397,6 +398,8 @@ function CellView(props: {
   wording: PanelWording;
   /** In a run of short programmes: the run's label writes the title, and the cell only while focused. */
   inRun: boolean;
+  /** On the channel live TV is on. */
+  playing: boolean;
 }) {
   const palette = useGuidePalette();
   const styles = useThemedStyles(stylesFor);
@@ -448,9 +451,9 @@ function CellView(props: {
   const onAir = !plate && cell.startMs <= nowMs && nowMs < cell.endMs;
   return (
     <View
-      // A cell that writes no title of its own still says it to a screen reader.
-      accessible={inRun}
-      accessibilityLabel={inRun ? (cell.title ?? undefined) : undefined}
+      // Every cell, titled or not, says Fire's description in place of its drawn text.
+      accessible
+      accessibilityLabel={cellSpokenLabel(cell, nowMs, props.playing, wording)}
       style={[
         styles.cell,
         {
@@ -1192,6 +1195,7 @@ export function Guide(props: GuideProps) {
                         nowMs={nowMs}
                         layout={layout}
                         wording={wording}
+                        playing={row.channelNumber === props.currentChannel}
                         inRun={runs.rows[i].some(
                           ({ run }) =>
                             cellIndex >= run.first && cellIndex <= run.last,
