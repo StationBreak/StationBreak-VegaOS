@@ -83,7 +83,7 @@ describe("the guide's margins follow the screen fit", () => {
       ]);
       expect([details?.flexShrink, details?.overflow]).toEqual([1, "hidden"]);
       expect(
-        styles.some((st) => st.width === TEST_WINDOW.width - 2 * side - s(300)),
+        styles.some((st) => st.width === TEST_WINDOW.width - 2 * side - s(180)),
       ).toBe(true);
       act(() => tree.unmount());
     }

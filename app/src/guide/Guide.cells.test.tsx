@@ -172,10 +172,10 @@ describe("an episode cell's second line", () => {
   });
 
   it("is dropped under 110 dp of cell and kept at it", () => {
-    // 220 px of the grid (1920 less the safe area and the channel column) is between 13 and 14 of its 90 minutes.
-    expect(cellText(mount([[0, 13, "narrow"]]), "S4 E5")).toBeUndefined();
-    expect(cellText(mount([[0, 14, "narrow"]]), "Series E")).toBeDefined();
-    expect(cellText(mount([[0, 14, "narrow"]]), "S4 E5")).toBeDefined();
+    // 220 px of the grid (1920 less the safe area and the channel column) is between 12 and 13 of its 90 minutes.
+    expect(cellText(mount([[0, 12, "narrow"]]), "S4 E5")).toBeUndefined();
+    expect(cellText(mount([[0, 13, "narrow"]]), "Series E")).toBeDefined();
+    expect(cellText(mount([[0, 13, "narrow"]]), "S4 E5")).toBeDefined();
   });
 
   it("goes by the cell's whole length, not what the page shows of it", () => {

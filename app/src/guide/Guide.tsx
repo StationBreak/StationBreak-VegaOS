@@ -58,6 +58,7 @@ import { paletteFor, useGuidePalette } from "./guidePalette";
 import { guideVertical } from "./guideInsets";
 import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
+import { CHANNEL_COLUMN_WIDTH, ChannelTile } from "./ChannelTile";
 import { assignInitials } from "../marks/markInitials";
 import {
   dayTimeText,
@@ -77,7 +78,11 @@ import { Overview } from "./Overview";
 import { panelTagsOf } from "./panelTags";
 import { TagRow } from "./TagRow";
 import { BandFlag } from "../layout/BandFlag";
-import { bandFlagText, numberBandOf } from "../channels/channelsModel";
+import {
+  bandFlagText,
+  numberBandOf,
+  stripeBandOf,
+} from "../channels/channelsModel";
 import { PanelTitle } from "./PanelTitle";
 import { PanelBody } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
@@ -188,13 +193,7 @@ export interface GuideProps {
 // Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
 const ON_NOW_ROOM = 72;
 
-// The channel tile (the reference's GuideGrid ChannelTile): the number, then the mark in its 50 by 28 dp box. Sizes are
-// the reference's dp at the density of 2 the guide is laid out for (scaleFor's 1920 design width, and MARK_DENSITY in
-// marks/markSource.ts, must agree), in design pixels. The reference draws the number at 11 sp in a 22 dp box; 22 px is
-// that size, and the box is widened from 44 to 56 px so a three or four digit number (504, 900, 1000) fits.
-const NUMBER_WIDTH = 56;
-const NUMBER_FONT = 22;
-const NUMBER_GAP = 8;
+// The channel box's and the picture label's marks are sized from the grid tile's (`ChannelTile.tsx`): 50 by 28 dp at the guide's density of 2.
 const MARK_WIDTH = 100;
 const MARK_HEIGHT = 56;
 const MARK_FONT = 24;
@@ -219,7 +218,7 @@ interface Layout {
 
 function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
   const s = scaleFor(width);
-  const channelWidth = s(300);
+  const channelWidth = s(CHANNEL_COLUMN_WIDTH);
   return {
     s,
     channelWidth,
@@ -519,10 +518,6 @@ export function Guide(props: GuideProps) {
   const label = useMemo(
     () => pictureLabelOf(model, props.currentChannel ?? null, nowMs),
     [model, props.currentChannel, nowMs],
-  );
-  const markBox = useMemo(
-    () => ({ width: layout.s(MARK_WIDTH), height: layout.s(MARK_HEIGHT) }),
-    [layout],
   );
   const menuItems = useMemo(
     () =>
@@ -1040,47 +1035,27 @@ export function Guide(props: GuideProps) {
                 key={row.channelId}
                 style={[styles.row, { height: layout.rowHeight }]}
               >
-                <View
-                  accessible
-                  accessibilityLabel={`${row.channelNumber} ${row.channelName}`}
-                  style={[
-                    styles.channel,
-                    {
-                      flexDirection: "row",
-                      alignItems: "center",
-                      width: layout.channelWidth - s(12),
-                      height: layout.rowHeight - s(8),
-                      borderRadius: s(8),
-                      borderWidth: channelFocused ? s(6) : 0,
-                      borderColor: palette.ring,
-                      backgroundColor: channelFocused
-                        ? palette.focus
-                        : "transparent",
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      width: s(NUMBER_WIDTH),
-                      textAlign: "right",
-                      marginRight: s(NUMBER_GAP),
-                      fontSize: s(NUMBER_FONT),
-                      ...guideFigures(rowFocused ? "800" : "500"),
-                      color: channelFocused ? palette.focusText : palette.text,
-                    }}
-                  >
-                    {row.channelNumber}
-                  </Text>
-                  <ChannelMark
-                    markKey={row.markKey}
-                    initials={initials.get(row.channelId) ?? ""}
-                    box={markBox}
-                    fontSize={s(MARK_FONT)}
-                    color={channelFocused ? palette.focusText : palette.text}
-                    tint={colors.markTint}
-                  />
-                </View>
+                <ChannelTile
+                  number={row.channelNumber}
+                  name={row.channelName}
+                  markKey={row.markKey}
+                  initials={initials.get(row.channelId) ?? ""}
+                  stripe={stripeBandOf(row.channelNumber)}
+                  // Fire's `dividerBandAt`: between two visible rows of different bands.
+                  divider={
+                    i > 0 &&
+                    numberBandOf(rows[i - 1].channelNumber) !==
+                      numberBandOf(row.channelNumber)
+                      ? numberBandOf(row.channelNumber)
+                      : null
+                  }
+                  playing={row.channelNumber === props.currentChannel}
+                  rowFocused={rowFocused}
+                  focused={channelFocused}
+                  height={layout.rowHeight - s(8)}
+                  colors={colors}
+                  s={s}
+                />
                 <View
                   style={{ width: layout.gridWidth, height: layout.rowHeight }}
                 >
@@ -1433,11 +1408,6 @@ const stylesFor = (c: GuideColors) => {
     tickMark: { position: "absolute", backgroundColor: palette.line },
     rule: { position: "absolute", bottom: 0, backgroundColor: palette.line },
     row: { flexDirection: "row", alignItems: "center" },
-    channel: {
-      justifyContent: "center",
-      paddingHorizontal: 12,
-      marginRight: 12,
-    },
     cell: {
       position: "absolute",
       top: 4,
