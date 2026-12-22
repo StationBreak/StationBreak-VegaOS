@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { Text } from "./Text";
 
 // A number band's flag (Fire `BandFlag`, core/ui/BandFlag.kt): a dot in the band's accent, then "TOTS · 1-33" in the teletype. The Channels screen
-// and the guide's channel line draw the same one; the words come from `bandFlagText`.
+// and the guide's channel line draw the same one (Fire: 6 dp dot and gap, 10 sp); the words come from `bandFlagText`.
 
 export function BandFlag({
   text,
@@ -22,19 +22,19 @@ export function BandFlag({
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       <View
         style={{
-          width: s(14),
-          height: s(14),
-          borderRadius: s(7),
+          width: s(12),
+          height: s(12),
+          borderRadius: s(6),
           backgroundColor: accent,
-          marginRight: s(14),
+          marginRight: s(12),
         }}
       />
       <Text
         numberOfLines={1}
         style={{
-          fontSize: s(24),
+          fontSize: s(20),
           fontFamily: "SpaceMono-Bold",
-          letterSpacing: s(24) * 0.13,
+          letterSpacing: s(20) * 0.13,
           color,
         }}
       >

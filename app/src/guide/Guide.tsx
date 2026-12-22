@@ -57,6 +57,8 @@ import {
 import { Overview } from "./Overview";
 import { panelTagsOf } from "./panelTags";
 import { TagRow } from "./TagRow";
+import { BandFlag } from "../layout/BandFlag";
+import { bandFlagText, numberBandOf } from "../channels/channelsModel";
 import { PanelTitle } from "./PanelTitle";
 import { PanelBody } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
@@ -206,17 +208,20 @@ function layoutFor(width: number, insets: Insets): Layout {
   };
 }
 
-// The channel box (reference GuideChannelPanel, #777): the number and name, the tag line, the tags, and what is on now
-// and next on the row. The hours and "Home to:" / "Mostly:" lines are not ported (the port has no channel holdings).
+// The channel box (reference GuideChannelPanel, #777): the mark beside the number, band flag, name and tag line; then the tags, and what is
+// on now and next on the row. Sizes are Fire's dp and sp at two design pixels each. The hours and "Home to:" / "Mostly:" lines are not ported (the port has no channel holdings).
 function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;
   nowMs: number;
   words: GuideWords;
+  initials: string;
   s: (px: number) => number;
 }) {
   const palette = useGuidePalette();
-  const { row, identity, nowMs, words, s } = props;
+  const colors = useGuideColors();
+  const { row, identity, nowMs, words, initials, s } = props;
+  const band = numberBandOf(row.channelNumber);
   const tagLine = identity === null ? null : tagLineOf(identity);
   const tags = identity === null ? [] : channelTagsOf(identity);
   const line = onNowNextLine(row.cells, nowMs, formatClock, words);
@@ -227,59 +232,85 @@ function ChannelBox(props: {
       ON_NOW_ROOM;
   return (
     <>
-      <Text
-        style={{ fontSize: s(30), color: palette.dim, ...guideText("700") }}
+      <View
+        testID="channel-identity"
+        style={{ flexDirection: "row", alignItems: "center" }}
       >
-        CHANNEL {row.channelNumber}
-      </Text>
-      <Text
-        numberOfLines={1}
-        style={{ fontSize: s(56), ...guideText("800"), color: palette.text }}
-      >
-        {row.channelName}
-      </Text>
-      {tagLine !== null && (
-        <Text
-          numberOfLines={tagLine.personality ? 2 : 1}
-          style={{
-            fontSize: s(36),
-            color: tagLine.personality ? palette.text : palette.dim,
-          }}
-        >
-          {tagLine.text}
-        </Text>
-      )}
-      {tags.length > 0 && (
-        <View style={{ flexDirection: "row", marginTop: s(12) }}>
-          {tags.map((tag) => (
+        <ChannelMark
+          markKey={row.markKey}
+          initials={initials}
+          box={{ width: s(MARK_WIDTH * 2), height: s(MARK_HEIGHT * 2) }}
+          fontSize={s(MARK_FONT)}
+          color={palette.text}
+          tint={colors.markTint}
+        />
+        <View style={{ flexShrink: 1, marginLeft: s(24) }}>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
             <Text
-              key={tag}
               style={{
-                fontSize: s(26),
-                ...guideText("700"),
-                color: palette.text,
-                borderWidth: s(2),
-                borderColor: palette.dim,
-                borderRadius: s(6),
-                paddingHorizontal: s(10),
-                paddingVertical: s(2),
-                marginRight: s(12),
+                fontSize: s(22),
+                ...guideFigures("400"),
+                color: palette.dim,
               }}
             >
-              {tag}
+              CHANNEL {row.channelNumber}
             </Text>
-          ))}
+            {band !== null && (
+              <View style={{ marginLeft: s(20) }}>
+                <BandFlag
+                  text={bandFlagText(band)}
+                  accent={colors.band[band]}
+                  color={colors.textSecondary}
+                  s={s}
+                />
+              </View>
+            )}
+          </View>
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: s(40),
+              ...guideText("600"),
+              color: palette.text,
+            }}
+          >
+            {row.channelName}
+          </Text>
+          {tagLine !== null && (
+            <Text
+              numberOfLines={tagLine.personality ? 2 : 1}
+              style={{
+                fontSize: s(26),
+                lineHeight: tagLine.personality ? s(30) : undefined,
+                color: tagLine.personality ? palette.text : palette.dim,
+              }}
+            >
+              {tagLine.text}
+            </Text>
+          )}
+        </View>
+      </View>
+      {tags.length > 0 && (
+        // TagRow brings 8 of the 12 (Fire's 6 dp between lines) itself.
+        <View style={{ marginTop: s(4) }}>
+          <TagRow
+            tags={tags.map((text) => ({ kind: "plain", text }))}
+            s={s}
+            color={palette.text}
+            quiet={palette.dim}
+            stroke={palette.dim}
+          />
         </View>
       )}
       {line !== null && (
         <View style={{ flexDirection: "row", marginTop: s(12) }}>
           <Text
             numberOfLines={1}
-            style={{ flexShrink: 1, fontSize: s(30), color: palette.dim }}
+            style={{ flexShrink: 1, fontSize: s(22), color: palette.dim }}
           >
             {line.onNow}
           </Text>
-          <Text style={{ fontSize: s(30), color: palette.dim }}>
+          <Text style={{ fontSize: s(22), color: palette.dim }}>
             {" \u00B7 "}
             {line.minutesLeft}
             {showNext ? ` \u00B7 ${line.next}` : ""}
@@ -708,6 +739,7 @@ export function Guide(props: GuideProps) {
               identity={identities.get(focusedRow.channelId) ?? null}
               nowMs={nowMs}
               words={words}
+              initials={initials.get(focusedRow.channelId) ?? ""}
               s={s}
             />
           ) : details === null ? (
