@@ -29,12 +29,13 @@ export interface ChoicesDeps {
   /** Asks the server for the libraries the signed-in user can pick from. */
   readonly list: () => Promise<ServerResult<readonly Library[]>>;
   /**
-   * Stores `ticked` (never empty) and builds the lineup from it. Unless it answers "Saved", `previous` (the choice stored until now)
-   * is back in the store.
+   * Stores `ticked` (never empty), says so with `onStored`, and builds the lineup from it. Unless it answers "Saved", `previous` (the
+   * choice stored until now) is back in the store.
    */
   readonly change: (
     ticked: ReadonlySet<string>,
     previous: ReadonlySet<string> | null,
+    onStored: () => void,
   ) => Promise<ChangeResult>;
   /** The listing says the session is no good any more. */
   readonly onSessionLost: (error: MediaServerError) => void;
@@ -74,6 +75,8 @@ export class LibraryChoices {
   private stored: ReadonlySet<string> | null = null;
   private wanted: ReadonlyMap<string, boolean> = new Map();
   private sending: ReadonlyMap<string, boolean> | null = null;
+  // The change out whose choice is stored: its libraries are being read (Fire "Adding…").
+  private reading: ReadonlyMap<string, boolean> | null = null;
   private lastListed: readonly Library[] | null = null;
   private readonly names = new Map<string, string>();
   private closedOn: string | null = null;
@@ -184,7 +187,12 @@ export class LibraryChoices {
       return;
     }
     this.sending = presses;
-    this.deps.change(wantedAs(stored, presses), this.stored).then(
+    const onStored = () => {
+      if (this.sending !== presses) return;
+      this.reading = presses;
+      this.apply();
+    };
+    this.deps.change(wantedAs(stored, presses), this.stored, onStored).then(
       (result) => this.settle(presses, result),
       () => this.settle(presses, "Failed"),
     );
@@ -228,7 +236,14 @@ export class LibraryChoices {
       names: this.names,
       wanted: this.wanted,
       sending: new Set(this.sending?.keys()),
+      adding: this.addingIds(),
     });
+  }
+
+  // The ticks the change out has stored.
+  private addingIds(): ReadonlySet<string> {
+    const read = this.reading === this.sending ? this.reading : null;
+    return new Set([...(read ?? [])].flatMap(([id, on]) => (on ? [id] : [])));
   }
 
   // The focus is kept on a row. A visit starts on the row the last one closed on, when it is still shown: placed as soon as the rows

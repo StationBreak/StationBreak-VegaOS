@@ -4,6 +4,7 @@ import {
   type ChangeResult,
   type ChoicesDeps,
 } from "./libraryChoices";
+import { rowStatusText } from "./libraryRows";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -30,6 +31,7 @@ function make() {
   const changes: {
     ticked: ReadonlySet<string>;
     settle: (r: ChangeResult) => void;
+    stored: () => void;
   }[] = [];
   const onSessionLost = jest.fn();
   const deps: ChoicesDeps = {
@@ -38,9 +40,9 @@ function make() {
       listings.push(d);
       return d.promise;
     },
-    change: (ticked) => {
+    change: (ticked, _previous, stored) => {
       const d = later<ChangeResult>();
-      changes.push({ ticked, settle: d.resolve });
+      changes.push({ ticked, settle: d.resolve, stored });
       return d.promise;
     },
     onSessionLost,
@@ -194,6 +196,27 @@ describe("Settings, Libraries: changing the choice at once", () => {
     const done = choices.getState();
     expect(done.rows[1]).toMatchObject({ ticked: true, pending: false });
     expect(done.notice).toBe("Saved");
+  });
+
+  it("a stored tick says Adding while it is read, an untick stays Removing, and unticking it again says Removing", async () => {
+    const { choices, open, changes } = make();
+    await open(new Set([A, C]));
+    const lines = () => choices.getState().rows.map(rowStatusText);
+    choices.move(false);
+    choices.select(); // B on
+    choices.move(false);
+    choices.select(); // C off, waits for the next change
+    expect(lines()).toEqual([null, "Saving…", "Removing…"]);
+    changes[0].stored();
+    expect(lines()).toEqual([null, "Adding…", "Removing…"]);
+    choices.move(true);
+    choices.select(); // B off again
+    expect(lines()).toEqual([null, "Removing…", "Removing…"]);
+    changes[0].settle("Saved");
+    await flush();
+    // The next change carries only unticks: the old one's "stored" says nothing about it.
+    changes[0].stored();
+    expect(lines()).toEqual([null, "Removing…", "Removing…"]);
   });
 
   it("presses made while a change is out are coalesced into one next change, the last press of a row wins", async () => {

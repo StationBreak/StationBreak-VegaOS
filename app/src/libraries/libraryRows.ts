@@ -3,8 +3,7 @@
 import type { Library } from "@stationbreak/core";
 
 // The rows and words of Settings, Libraries (Fire `LibrariesRows.kt`, `LibrariesSettingsState.kt`, `LibrariesSpeech.kt`, strings
-// `settings_libraries_*`), apart from React. Names and ticks only; nothing here is logged. Fire's "Adding…" line (a stored add whose
-// library is still being read) has no counterpart: a change here is stored and built before it is answered.
+// `settings_libraries_*`), apart from React. Names and ticks only; nothing here is logged.
 
 export const LIBRARIES_PANEL_TEXT = {
   title: "Libraries",
@@ -14,6 +13,7 @@ export const LIBRARIES_PANEL_TEXT = {
     "Can’t reach the server. These are the libraries this TV uses. You can change them when it’s back.",
   saving: "Saving…",
   removing: "Removing…",
+  adding: "Adding…",
   saved: "Saved.",
   lastLibrary: "Keep at least one library.",
   failed: "Couldn’t change your libraries. Try again.",
@@ -38,22 +38,25 @@ export type PanelPhase = "Loading" | "Listed" | "Unavailable";
 
 /**
  * One library on the screen. `name` is null when no listing named it. `ticked` is what the viewer last asked for, else the stored
- * choice; `pending` is a press not stored yet.
+ * choice; `pending` is a press whose change is not finished; `adding` is a stored tick whose library is still being read.
  */
 export interface LibraryRow {
   readonly id: string;
   readonly name: string | null;
   readonly ticked: boolean;
   readonly pending: boolean;
+  readonly adding: boolean;
 }
 
-/** The line under a row: a tick not stored yet (Saving), an untick not stored yet (Removing), else none. */
+/** The line under a row: a tick not stored yet (Saving) or being read (Adding), an untick not finished (Removing), else none. */
 export const rowStatusText = (row: LibraryRow): string | null =>
   !row.pending
     ? null
-    : row.ticked
-      ? LIBRARIES_PANEL_TEXT.saving
-      : LIBRARIES_PANEL_TEXT.removing;
+    : row.adding
+      ? LIBRARIES_PANEL_TEXT.adding
+      : row.ticked
+        ? LIBRARIES_PANEL_TEXT.saving
+        : LIBRARIES_PANEL_TEXT.removing;
 
 export const rowName = (row: LibraryRow): string =>
   row.name ?? LIBRARIES_PANEL_TEXT.unnamed;
@@ -91,6 +94,8 @@ export interface RowsInput {
   readonly wanted: ReadonlyMap<string, boolean>;
   /** The libraries the change out carries. */
   readonly sending: ReadonlySet<string>;
+  /** Those of them that are stored ticks, now being read. */
+  readonly adding: ReadonlySet<string>;
 }
 
 /**
@@ -98,14 +103,16 @@ export interface RowsInput {
  * until their untick is stored); read-only, the stored ones alone, when the server could not be asked.
  */
 export function libraryRows(input: RowsInput): readonly LibraryRow[] {
-  const { phase, listed, stored, names, wanted, sending } = input;
+  const { phase, listed, stored, names, wanted, sending, adding } = input;
   if (phase === "Loading") return [];
   const have = stored ?? new Set<string>();
   const row = (id: string, name: string | null): LibraryRow => {
     const want = wanted.get(id);
     const pending =
       want !== undefined && (want !== have.has(id) || sending.has(id));
-    return { id, name, ticked: want ?? have.has(id), pending };
+    const ticked = want ?? have.has(id);
+    // Unticked again while being read: it is Removing, not Adding.
+    return { id, name, ticked, pending, adding: ticked && adding.has(id) };
   };
   const nameOf = (id: string) => names.get(id) ?? null;
   const byName = (a: string, b: string) => {
