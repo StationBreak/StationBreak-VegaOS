@@ -565,7 +565,7 @@ export class ServerLineupSource implements LineupSource {
       const stored =
         start?.lineup != null && built.snapshot.items.length > 0 ? start : null;
       const moveMarkerMs = start?.moveMarkerMs ?? null;
-      // The days name the marker they were built under (the same for every start of an account).
+      // The days name the marker they were built under (the keeper records it once per account).
       if (dayContext !== null) dayContext.moveMarkerMs = moveMarkerMs;
       const canSave =
         start !== null &&

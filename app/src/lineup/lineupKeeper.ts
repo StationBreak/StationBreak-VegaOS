@@ -30,7 +30,7 @@ import { rulesFormats } from "./rulesFormats";
 // JS on a Fire TV stick, and a thread monitor kills an app that does not answer for five (#462). A file that reads the same as the
 // last one this keeper decoded (or saved) is not decoded again: the refresh behind the screen starts the account a second time.
 // A start also gives the account's move marker (rules format 7), and before the first save that holds rules at 7 the file is
-// copied once (`v5-rules7`), as Fire's `keepRules7Copy`.
+// copied once (`v<N>-rules7`, N the file version on disk), as Fire's `keepRules7Copy`.
 // What Fire does and this does not: the repair record (`TodayRepairs`) and the rules-upgrade rewrite (not ported), the
 // "refresh whose save failed is not published" rule (here the lineup in use is the one planned), reports (`LineupEvent`)
 // beyond a debug trace line of fixed words.

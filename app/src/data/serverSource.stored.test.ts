@@ -7,10 +7,22 @@ import {
   userId,
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
-import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  channelNumber,
+  copyLineupChannel,
+  starterSource,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  genre,
+  rules,
+} from "@stationbreak/core/src/testing/lineupCodecFixtures";
 import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
-import { LineupFileStore } from "../lineup/lineupFileStore";
+import {
+  LineupFileStore,
+  lineupFileKey,
+  MOVE_MARKER_FLOOR_MS,
+} from "../lineup/lineupFileStore";
 import { LineupKeeper } from "../lineup/lineupKeeper";
 import type { FilePort } from "../platform/filePort";
 import {
@@ -29,6 +41,7 @@ import {
   SYNTHETIC_TOKEN,
   USER_ID,
 } from "./testing/fakeJellyfin";
+import { saveDays, type StoredDays } from "./storedDays";
 
 // The server path with a stored lineup (Fire's LineupService over this app's two-slot files): the load refreshes what was stored,
 // stores what it plans, and reads the v1 choices only when no stored lineup governs. Synthetic data only.
@@ -385,5 +398,71 @@ describe("ServerLineupSource with a stored lineup", () => {
   it("a device with nowhere to keep it plans from nothing, as before", async () => {
     const run = await load(undefined as unknown as LineupKeeper);
     expect(run.lineup.channels.length).toBeGreaterThan(0);
+  });
+});
+
+describe("the move marker reaches the plan and the kept days", () => {
+  const nowMs = BigInt(MOVE_MARKER_FLOOR_MS) + 3n * 86_400_000n;
+
+  it("moves a stored edited starter at the load", async () => {
+    const { files, keeper } = world();
+    const first = await load(keeper, { nowMs });
+    const target = firstOn(first);
+    const edited = {
+      ...first.lineup,
+      channels: first.lineup.channels.map((c) =>
+        c.id.value === target.id.value
+          ? copyLineupChannel(c, {
+              source: starterSource({
+                recipeKey: (c.source as { recipeKey: string }).recipeKey,
+                edited: true,
+                rules: rules("Mine", [genre("Drama")]),
+              }),
+            })
+          : c,
+      ),
+    };
+    const { meta } = await keeper.start(server, user);
+    expect(await keeper.save(server, user, edited, meta)).toBe(true);
+    const kv = slottedFileKeyValueStore(files);
+    await kv.setItem(
+      `${lineupFileKey(server, user)}.move`,
+      String(MOVE_MARKER_FLOOR_MS),
+    );
+
+    const next = await load(keeper, { nowMs });
+
+    const moved = next.lineup.channels.find(
+      (c) => c.id.value === target.id.value,
+    )!;
+    expect(
+      (moved.source as { rules: { formatVersion: number } }).rules
+        .formatVersion,
+    ).toBe(7);
+  });
+
+  it("is part of what the kept days are filed under", async () => {
+    const { keeper } = world();
+    const { lineup } = await load(keeper, { nowMs });
+    const inputs: string[] = [];
+    const days = {
+      keyOf: (of: { inputs: string }) => {
+        inputs.push(of.inputs);
+        return "key";
+      },
+      load: () => Promise.resolve(null),
+      save: () => Promise.resolve(true),
+    };
+    for (const moveMarkerMs of [null, BigInt(MOVE_MARKER_FLOOR_MS)]) {
+      await saveDays(
+        days as unknown as StoredDays,
+        { server, user, libraries: [], stamp: "1", moveMarkerMs },
+        lineup,
+        nowMs,
+        [],
+        {},
+      );
+    }
+    expect(inputs[0]).not.toBe(inputs[1]);
   });
 });
