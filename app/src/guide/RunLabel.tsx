@@ -9,7 +9,7 @@ import { runLabelBox, type CellRun, type GridView } from "./shortRuns";
 import { runCount } from "./useRowRuns";
 
 // A run's one label (Fire `RunLabelView`): its title, cut if it must, then the count, never cut, in the secondary colour. Drawing only: a
-// screen reader hears each cell's own title.
+// screen reader hears each cell's own label.
 export function RunLabel(props: {
   run: CellRun;
   need: number;

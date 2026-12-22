@@ -3,6 +3,7 @@ import { Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
+import { slotOf } from "./guideDetails";
 import type { GuideRow } from "./guideModel";
 import { RunLabel } from "./RunLabel";
 import { useRowRuns } from "./useRowRuns";
@@ -26,7 +27,7 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 
 const TITLE = "A Short With a Long Name";
 
-function mount(cells = 6) {
+function mount(cells = 6, currentChannel?: number) {
   const base = dayOf(
     1,
     Array.from(
@@ -54,6 +55,7 @@ function mount(cells = 6) {
         })}
         onTune={jest.fn()}
         onClose={jest.fn()}
+        currentChannel={currentChannel}
       />,
     );
   });
@@ -75,7 +77,8 @@ const measure = (tree: ReactTestRenderer) =>
 const runCells = (tree: ReactTestRenderer) =>
   tree.root
     .findAll((n) => String(n.type) === "View" && n.props.accessible === true)
-    .filter((n) => n.props.accessibilityLabel === TITLE);
+    .map((n) => String(n.props.accessibilityLabel))
+    .filter((label) => label.startsWith(`${TITLE}, `));
 
 // The words in the grid: the panel above it names the focused programme too.
 const gridTexts = (tree: ReactTestRenderer) =>
@@ -87,7 +90,6 @@ const gridTexts = (tree: ReactTestRenderer) =>
 it("writes a run of cut titles once, with its count, after one layout pass", () => {
   const tree = mount();
   expect(gridTexts(tree).filter((t) => t === TITLE)).toHaveLength(6);
-  expect(runCells(tree)).toHaveLength(0);
   measure(tree);
   expect(pending(tree)).toHaveLength(0);
   // The focused cell (the first) writes its own title; the label writes it once for the rest.
@@ -97,6 +99,18 @@ it("writes a run of cut titles once, with its count, after one layout pass", () 
   expect(runCells(tree)).toHaveLength(6);
   act(() => mockKeys({ eventType: "right", eventKeyAction: 0 }));
   expect(gridTexts(tree).filter((t) => t === TITLE)).toHaveLength(2);
+  act(() => tree.unmount());
+});
+
+it("gives each cell of a run the full spoken label, titled or not", () => {
+  const tree = mount(6, 1);
+  measure(tree);
+  const at = (min: number) => DAY_START + min * MIN;
+  const slot = (i: number) => slotOf(at(i * 10), at(i * 10 + 10));
+  expect(runCells(tree)).toEqual([
+    `${TITLE}, ${slot(0)}, on now, playing`,
+    ...[1, 2, 3, 4, 5].map((i) => `${TITLE}, ${slot(i)}`),
+  ]);
   act(() => tree.unmount());
 });
 
