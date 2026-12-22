@@ -13,6 +13,7 @@ import {
   serverAddress,
   serverAddressesEqual,
   serverAddressBaseUrl,
+  serverAddressDisplayText,
   serverAddressToString,
   type ServerAddress,
 } from "../serverAddress";
@@ -124,6 +125,16 @@ test("base url brackets an ipv6 literal", () => {
   expect(serverAddressBaseUrl(address("Http", "fd00::1", 8096))).toBe(
     "http://[fd00::1]:8096",
   );
+});
+
+test("display text drops http:// only for a fallback address", () => {
+  expect(serverAddressDisplayText(address("Http", "nas", 8096, "", true))).toBe(
+    "nas:8096",
+  );
+  expect(serverAddressDisplayText(address("Http", "nas", 8096))).toBe(
+    "http://nas:8096",
+  );
+  expect(serverAddressDisplayText(address())).toBe("https://media.example.com");
 });
 
 test("cleartext needs confirmation only for http to a non private host", () => {

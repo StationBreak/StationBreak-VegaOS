@@ -675,7 +675,7 @@ A launch asks `SessionService.restore()`, which answers (the Fire app's `LaunchR
 
 The token goes only where the stored session's own address and server ID say (the client's binding): a probe that lands on
 another origin is `unavailable` and no token is sent. The server's address is a separate plain setting
-(`stationbreak.server.v1`, `session/serverSetting.ts`): scheme, host, port and subpath, no secret, never logged, written only
+(`stationbreak.server.v1`, `storage/serverSetting.ts`): scheme, host, port and subpath, no secret, never logged, written only
 after a sign-in succeeded (the address the probe landed on), kept through a sign-out and a refusal, replaced by the next
 sign-in. It only fills a text field: what is typed goes through the same probe, cleartext gate and origin check as any typed
 address, so an http address is remembered but the yes is asked again, and a setting that does not read back as a valid address

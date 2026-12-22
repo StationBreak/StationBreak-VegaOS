@@ -226,6 +226,15 @@ export function serverAddressBaseUrl(address: ServerAddress): string {
   return `${schemeText(address.scheme)}://${hostText}${portText}${address.subpath}`;
 }
 
+/**
+ * The address as text for the address field: the base URL, but WITHOUT `http://` when `viaFallback`, so probing the
+ * text derives the fallback (and its cleartext confirmation, even on a private host) again; `http://host` would drop it.
+ */
+export function serverAddressDisplayText(address: ServerAddress): string {
+  const text = serverAddressBaseUrl(address);
+  return address.viaFallback ? text.replace(/^http:\/\//, "") : text;
+}
+
 /** `ServerAddress` as text, with the host and the subpath redacted. */
 export function serverAddressToString(address: ServerAddress): string {
   const shown =

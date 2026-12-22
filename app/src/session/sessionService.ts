@@ -4,6 +4,7 @@ import {
   checkCleartext,
   cleartextAcknowledgement,
   serverAddressBaseUrl,
+  serverAddressDisplayText,
   serverAddressesEqual,
   signInRequest,
   type MediaServer,
@@ -21,7 +22,7 @@ import {
 } from "@stationbreak/jellyfin";
 import type { CookieJar } from "./cookieJar";
 import { errorText } from "./errorText";
-import type { ServerSetting } from "./serverSetting";
+import type { ServerSetting } from "../storage/serverSetting";
 import { revokeStoredSession } from "./revokeStored";
 import type { SessionHolder } from "./sessionHolder";
 
@@ -720,8 +721,7 @@ export class SessionService {
   async storedAddress(): Promise<string | null> {
     const address = (await this.serverSetting?.load()) ?? null;
     if (address === null) return null;
-    const text = serverAddressBaseUrl(address);
-    return address.viaFallback ? text.replace(/^http:\/\//, "") : text;
+    return serverAddressDisplayText(address);
   }
 
   /**

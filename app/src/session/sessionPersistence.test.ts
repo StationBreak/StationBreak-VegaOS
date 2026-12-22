@@ -29,7 +29,7 @@ import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { CLIENT_IDENTITY } from "./client";
 import { SessionHolder } from "./sessionHolder";
 import { SessionService } from "./sessionService";
-import { SERVER_SETTING_KEY, ServerSetting } from "./serverSetting";
+import { SERVER_SETTING_KEY, ServerSetting } from "../storage/serverSetting";
 import type { RawRequest, RawResponse } from "@stationbreak/jellyfin";
 import type { KeyValueStore } from "../storage/deviceStore";
 import {
