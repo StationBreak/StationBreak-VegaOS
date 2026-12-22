@@ -36,6 +36,8 @@ import {
 } from "@amazon-devices/react-native-svg";
 import { Text } from "../layout/Text";
 import { KeyHintRow } from "../layout/KeyHintRow";
+import { monotonicMs } from "../input/quietGate";
+import { DIGIT_REPEAT_WINDOW_MS } from "../live/digitEntry";
 import { backHint, type KeyHintPair } from "../layout/keyHints";
 import { guideFigures, guideProse, guideText } from "../layout/typography";
 import type { ChannelDay } from "@stationbreak/core";
@@ -801,8 +803,9 @@ export function Guide(props: GuideProps) {
   }, []);
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
-  // The key last pressed and not yet released. Vega's event has no repeat count, so a press of it again is its repeat (`LiveScreen`'s rule).
-  const keyDown = useRef<string | null>(null);
+  // When OK last went down, until its release or another key. Vega's event has no repeat flag, and its OK release is not known to arrive, so
+  // a repeat is an OK soon after the last one, as `LiveScreen` tells a held digit's: a lost release leaves no key dead.
+  const okDownAt = useRef<number | null>(null);
   useTVEventHandler(
     unlessOpening((event) => {
       // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
@@ -832,13 +835,16 @@ export function Guide(props: GuideProps) {
       }
       const key = keyOf(event.eventType);
       if (event.eventKeyAction === 1) {
-        if (keyDown.current === event.eventType) keyDown.current = null;
+        if (key === "select") okDownAt.current = null;
         return;
       }
-      const repeat = keyDown.current === event.eventType;
-      keyDown.current = event.eventType;
+      const last = okDownAt.current;
+      const at = key === "select" ? monotonicMs() : null;
+      okDownAt.current = at;
       // OK acts once per press, never on its repeats (Fire `remoteKeyToAct`): a held one would open About and Watch at once.
-      if (key !== null && key !== "back" && !(key === "select" && repeat)) {
+      const repeat =
+        at !== null && last !== null && at - last <= DIGIT_REPEAT_WINDOW_MS;
+      if (key !== null && key !== "back" && !repeat) {
         setNote(false);
         press(key);
       }
