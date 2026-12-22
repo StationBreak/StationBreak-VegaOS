@@ -65,6 +65,7 @@ function youngBandCap(channel: LineupChannel): string | null {
 
 // A kid channel, or a Family channel that was kid-safe before catalog 8 (an ever-kid-safe key): held to PG always, also once
 // its recipe is retired and the stored copy is custom (the key is then read from its ID, #1052).
+// Fire v1.0.0 ChannelCeilings.kt `isPgCapped`, word for word.
 function isPgCapped(channel: LineupChannel): boolean {
   if (isKidChannel(channel)) return true;
   const key = recipeKeyOf(channel);
