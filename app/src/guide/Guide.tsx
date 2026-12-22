@@ -1455,8 +1455,9 @@ export function Guide(props: GuideProps) {
               styles.aboutSheet,
               sheetEdgeLine(s, colors, "Left"),
               {
-                width: s(760) + insets.right,
-                paddingRight: insets.right + s(32),
+                // Fire `sheetGround`: the safe inset, never under the 16 dp gutter, outside 364 dp (380 less that gutter).
+                width: s(728) + Math.max(insets.right, s(32)),
+                paddingRight: Math.max(insets.right, s(32)),
                 paddingLeft: s(32),
                 paddingTop: insets.top,
                 paddingBottom: insets.bottom,
