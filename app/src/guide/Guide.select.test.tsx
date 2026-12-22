@@ -368,7 +368,7 @@ describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide
     ).toBe(true);
   });
 
-  it("draws the focused entry on the focus fill with its own text colour, and Down moves it one entry, Up back", () => {
+  it("rings the focused entry with no fill, as Fire's panelFocus, and Down moves it one entry, Up back", () => {
     const { tree } = mount();
     key("menu");
     const c = GUIDE_COLORS.dark;
@@ -382,20 +382,21 @@ describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide
     const entry = (name: string) => texts().find((t) => t.text === name);
     key("down");
     expect(entry("Channels")?.style).toMatchObject({
-      backgroundColor: c.focusFill,
-      color: c.focusText,
+      borderColor: c.focusFill,
+      color: c.textPrimary,
     });
+    expect(entry("Channels")?.style.backgroundColor).toBeUndefined();
     expect(entry("Settings")?.style).toMatchObject({
-      backgroundColor: "transparent",
+      borderColor: "transparent",
       color: c.textPrimary,
     });
     key("down");
     expect(entry("Settings")?.style).toMatchObject({
-      backgroundColor: c.focusFill,
+      borderColor: c.focusFill,
     });
     key("up");
     expect(entry("Channels")?.style).toMatchObject({
-      backgroundColor: c.focusFill,
+      borderColor: c.focusFill,
     });
   });
 });

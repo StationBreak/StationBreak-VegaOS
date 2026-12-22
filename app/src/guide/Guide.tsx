@@ -1483,45 +1483,50 @@ export function Guide(props: GuideProps) {
             {menuItems.map((item, index) => {
               const focused = state.menu === index;
               return (
-                <View key={item}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.menuText,
-                      {
-                        height: s(72),
-                        marginBottom: s(8),
-                        paddingHorizontal: s(20),
-                        textAlignVertical: "center",
-                        lineHeight: s(72),
-                        fontSize: s(26),
-                        borderRadius: s(8),
-                        overflow: "hidden",
-                        backgroundColor: focused
-                          ? palette.focus
-                          : "transparent",
-                        color: focused ? palette.focusText : palette.text,
-                      },
-                    ]}
-                  >
-                    {item === "about" && focusedRow !== undefined
-                      ? `About ${focusedRow.channelName}`
-                      : MENU_LABELS[item]}
-                  </Text>
-                  {focused && lockedMenu?.includes(item) === true && (
-                    <Text
-                      style={{
-                        paddingHorizontal: s(20),
-                        ...guideProse(s(24)),
-                        color: palette.dim,
-                      }}
-                    >
-                      {LOCKED_NOTE}
-                    </Text>
-                  )}
-                </View>
+                <Text
+                  key={item}
+                  numberOfLines={1}
+                  style={[
+                    styles.menuText,
+                    {
+                      height: s(72),
+                      marginBottom: s(8),
+                      // Fire `panelFocus`: a 3 dp ring and no fill. The padding and the line are less the ring,
+                      // which React Native lays out and Compose draws over.
+                      borderWidth: s(6),
+                      borderColor: focused ? colors.focusFill : "transparent",
+                      borderRadius: s(8),
+                      paddingHorizontal: s(14),
+                      textAlignVertical: "center",
+                      lineHeight: s(60),
+                      fontSize: s(26),
+                      color: palette.text,
+                      // Fire `INERT_ALPHA`: a row Family Mode switched off is dimmer, focused or not.
+                      opacity: lockedMenu?.includes(item) === true ? 0.55 : 1,
+                    },
+                  ]}
+                >
+                  {item === "about" && focusedRow !== undefined
+                    ? `About ${focusedRow.channelName}`
+                    : MENU_LABELS[item]}
+                </Text>
               );
             })}
+            {/* Under the rows, while the focus is on a locked one (Fire `GuideMenuSheet`): 14 sp. */}
+            {state.menu !== null &&
+              lockedMenu?.includes(menuItems[state.menu]) === true && (
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    paddingLeft: s(20),
+                    paddingTop: s(16),
+                    ...guideProse(s(28)),
+                    color: palette.dim,
+                  }}
+                >
+                  {LOCKED_NOTE}
+                </Text>
+              )}
             <View style={{ flex: 1 }} />
             <View style={{ paddingHorizontal: s(20) }}>
               <KeyHintRow pairs={[backHint(backLabel)]} />

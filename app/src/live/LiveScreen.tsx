@@ -176,6 +176,7 @@ import {
   type BannerLabel,
   type NextProgram,
 } from "./bannerLabel";
+import { TransportStrip } from "./TransportStrip";
 import { TuneBanner } from "./TuneBanner";
 import { markKeyOfChannel } from "../marks/markKey";
 import { episodeLine } from "../guide/guideDetails";
@@ -535,6 +536,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when the new picture
   // plays (#87).
   const pendingSeek = useRef<number | null>(null);
+  // The tune of a track switch's describe: it seeks to the place the viewer is at, which is not the viewer's seek (Fire retunes there).
+  const switchToken = useRef(0);
   // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
   // equals `tuneToken`.
   const playerToken = useRef(-1);
@@ -779,6 +782,10 @@ export function LiveScreen(props: LiveScreenProps) {
         const seek = pendingSeek.current;
         if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
+          // A switch's picture is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
+          if (switchToken.current === tuneToken.current) {
+            transport.current?.show(vnow());
+          }
           if (transport.current?.paused === true) reporting.current?.unpaused();
           reporting.current?.seeked(seek);
         }
@@ -1258,6 +1265,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (retreatRef.current(token)) return;
         airing.current = null;
         transport.current = null;
+        setTransportLine("");
         pendingSeek.current = null;
         reporting.current?.failed();
         controller.current?.stop();
@@ -1300,6 +1308,7 @@ export function LiveScreen(props: LiveScreenProps) {
               trace("play:none", target.reason.toLowerCase());
               airing.current = null;
               transport.current = null;
+              setTransportLine("");
               pendingSeek.current = null;
               reporting.current?.failed();
               controller.current?.stop();
@@ -1559,7 +1568,7 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   playAirRef.current = playAir;
 
-  // Carries out what the transport asked for, then shows what it is: an empty line while live.
+  // Carries out what the transport asked for, then shows what it is (`LiveTransport.line`).
   const applyTransport = useCallback(
     (actions: TransportAction[]) => {
       for (const action of actions) {
@@ -1660,6 +1669,7 @@ export function LiveScreen(props: LiveScreenProps) {
       const { chip, label } = switchOf(choice.kind);
       const air = onAirNow.current;
       applyTransport([{ kind: "seek", toMs: at }]);
+      switchToken.current = tuneToken.current;
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
       if (air !== null) {
         showBanner(air, true, false, false, at);
@@ -1953,6 +1963,7 @@ export function LiveScreen(props: LiveScreenProps) {
     controller.current?.stop();
     applyTransport([{ kind: "seek", toMs: sw.atMs }]);
     sw.token = tuneToken.current;
+    switchToken.current = tuneToken.current;
     return true;
   };
 
@@ -2302,24 +2313,24 @@ export function LiveScreen(props: LiveScreenProps) {
       const positionMs = controller.current?.positionMs() ?? null;
       switch (command) {
         case "toggle":
-          applyTransport(t.toggle(now, positionMs));
+          applyTransport(t.toggle(vnow(), positionMs));
           break;
         case "play":
-          applyTransport(t.play(now, positionMs));
+          applyTransport(t.play(vnow(), positionMs));
           break;
         case "pause":
-          applyTransport(t.pause(now, positionMs));
+          applyTransport(t.pause(vnow(), positionMs));
           break;
         case "ahead":
         case "back":
           applyTransport([
-            ...t.stepKey(command, now, positionMs, false),
-            ...t.stepReleased(now),
+            ...t.stepKey(command, vnow(), positionMs, false),
+            ...t.stepReleased(vnow()),
           ]);
           break;
       }
     },
-    [applyTransport],
+    [applyTransport, vnow],
   );
   const onMediaCommandRef = useRef(onMediaCommand);
   onMediaCommandRef.current = onMediaCommand;
@@ -2723,7 +2734,7 @@ export function LiveScreen(props: LiveScreenProps) {
         (key === "stepBack" || key === "stepAhead") &&
         transport.current !== null
       ) {
-        applyTransport(transport.current.stepReleased(now));
+        applyTransport(transport.current.stepReleased(vnow()));
       }
       return;
     }
@@ -2738,7 +2749,7 @@ export function LiveScreen(props: LiveScreenProps) {
       applyTransport(
         transport.current.stepKey(
           key === "stepBack" ? "back" : "ahead",
-          now,
+          vnow(),
           positionMs,
           repeat,
         ),
@@ -2748,10 +2759,10 @@ export function LiveScreen(props: LiveScreenProps) {
         const t = transport.current;
         applyTransport(
           key === "play"
-            ? t.play(now, positionMs)
+            ? t.play(vnow(), positionMs)
             : key === "pause"
-              ? t.pause(now, positionMs)
-              : t.toggle(now, positionMs),
+              ? t.pause(vnow(), positionMs)
+              : t.toggle(vnow(), positionMs),
         );
       }
     } else {
@@ -3160,13 +3171,14 @@ export function LiveScreen(props: LiveScreenProps) {
           row={rowViewOf(transport.current?.behind === true, banner.row)}
         />
       )}
-      {transportLine !== "" && !guideOpen && (
-        // Fire's transport strip: top-left inside the safe area, on a dark chip, clear of the Select overlay and the captions at the bottom.
-        <Text
-          style={[styles.transportLine, { left: insets.left, top: insets.top }]}
-        >
-          {transportLine}
-        </Text>
+      {!guideOpen && (
+        <TransportStrip
+          line={transportLine}
+          seeking={
+            pendingSeek.current !== null &&
+            switchToken.current !== tuneToken.current
+          }
+        />
       )}
       {testStream === true && !guideOpen && (
         <Text style={styles.testLabel}>Test stream (debug build)</Text>
@@ -3327,14 +3339,5 @@ const styles = StyleSheet.create({
     top: 16,
     color: LIVE.textSecondary,
     fontSize: 20,
-  },
-  transportLine: {
-    position: "absolute",
-    backgroundColor: withAlpha(LIVE.card, BANNER_ALPHA),
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    color: LIVE.textPrimary,
-    fontSize: 24,
   },
 });
