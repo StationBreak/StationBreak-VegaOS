@@ -118,7 +118,7 @@ describe("createGuideLogos", () => {
     expect(t.asked).toHaveLength(4);
   });
 
-  test("a picture that claims more than a logo is, or states no size, is not drawn", async () => {
+  test("a picture that claims more than a logo is, or states no size, is not drawn or downloaded again", async () => {
     for (const bytes of [
       png(4096, 100),
       png(100, 600),
@@ -126,13 +126,20 @@ describe("createGuideLogos", () => {
       png(0, 10),
       png(400, 150).slice(0, 20),
     ]) {
+      let asked = 0;
       const server: Pick<MediaServer, "logo"> = {
-        logo: () => Promise.resolve(ok(bytes)),
+        logo: () => {
+          asked++;
+          return Promise.resolve(ok(bytes));
+        },
       };
       const logos = createGuideLogos(server, {
         current: () => session("u1"),
       });
       expect(await logos.load(logo(1))).toBeNull();
+      expect(logos.cached(logo(1))).toBeNull();
+      expect(await logos.load(logo(1))).toBeNull();
+      expect(asked).toBe(1);
     }
   });
 

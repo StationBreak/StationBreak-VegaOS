@@ -49,6 +49,10 @@ function mount(logo: Logo, plated = false) {
         nativeEvent: { source: { width: 1, height: 1 } },
       });
     });
+  const failed = () =>
+    act(() => {
+      image().props.onError({});
+    });
   // Whether the text title is hidden from a screen reader, which is when it has given way to the logo.
   const textGone = () =>
     host(
@@ -60,6 +64,7 @@ function mount(logo: Logo, plated = false) {
     image,
     open,
     loaded,
+    failed,
     textGone,
     host,
     update: (l: Logo) => act(() => tree.update(element(l))),
@@ -122,6 +127,23 @@ describe("PanelTitle", () => {
     t.loaded();
     t.update(null);
     expect(t.host((n) => n.props.testID === "panel-logo")).toHaveLength(0);
+    expect(t.textGone()).toBe(false);
+  });
+
+  test("a logo that fails, even after loading, gives the text back", () => {
+    const t = mount(picture(300, 90));
+    t.open(1000);
+    t.loaded();
+    t.failed();
+    expect(t.textGone()).toBe(false);
+  });
+
+  test("a logo that comes back after none must load again before it replaces the text", () => {
+    const t = mount(picture(300, 90));
+    t.open(1000);
+    t.loaded();
+    t.update(null);
+    t.update(picture(300, 90));
     expect(t.textGone()).toBe(false);
   });
 });
