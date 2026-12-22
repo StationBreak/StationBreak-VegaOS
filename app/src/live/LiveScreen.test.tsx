@@ -8225,6 +8225,7 @@ describe("LiveScreen", () => {
         expect(pending.map((p) => p.id)).toEqual(["a", "a", "a"]);
         expect(pending[2].offsetMs).toBe(place);
         expect(labelNow()).toBe("SWITCHING AUDIO");
+        expect(shown()).not.toContain("Seeking");
         await picture(pending, 2);
         expect(labelNow()).toBe("NOW");
         expect(chips()[0]).toEqual({
