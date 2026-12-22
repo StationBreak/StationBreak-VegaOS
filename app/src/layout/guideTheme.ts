@@ -37,6 +37,8 @@ export interface GuideColors {
   readonly focusFill: string;
   /** A sheet drawn over a screen. */
   readonly sheet: string;
+  /** The 1 dp line on a sheet's edge (Fire `sheet.line`: the line colour on Dark, ink at 20% on Light). */
+  readonly sheetEdge: string;
   /** Text on the focus fill (Fire `focusText`: ink on Dark's orange, cream on Light's deep orange). */
   readonly focusText: string;
   /** How much of `focusText` a second line on the focus fill shows (Fire `focusTextSecondary`: 90%, 95% on Light). */
@@ -74,6 +76,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sectionFlag: "#CFCBC2",
     focusFill: "#E8642C",
     sheet: "#262320",
+    sheetEdge: "#3D3832",
     focusText: "#1C1B19",
     focusSecondaryAlpha: 0.9,
     line: "#3D3832",
@@ -99,6 +102,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     sectionFlag: "#5E5850",
     focusFill: "#AE400C",
     sheet: "#FBF8F1",
+    sheetEdge: "rgba(28, 27, 25, 0.2)",
     focusText: "#F3EEE3",
     focusSecondaryAlpha: 0.95,
     line: "#D2CFC6",

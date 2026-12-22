@@ -460,8 +460,16 @@ describe("SettingsSheet", () => {
 
     it("the row's width does not depend on the fit (the panel's inner width is the same), so the same wrap holds at Safe and at Edge", () => {
       const s = (px: number) => px;
-      const safe = leftPanelStyle(s, safeInsets(1920, 1080, "safe"));
-      const edge = leftPanelStyle(s, safeInsets(1920, 1080, "edge"));
+      const safe = leftPanelStyle(
+        s,
+        safeInsets(1920, 1080, "safe"),
+        GUIDE_COLORS.dark,
+      );
+      const edge = leftPanelStyle(
+        s,
+        safeInsets(1920, 1080, "edge"),
+        GUIDE_COLORS.dark,
+      );
       expect(safe.width - safe.paddingLeft - safe.paddingRight).toBe(
         edge.width - edge.paddingLeft - edge.paddingRight,
       );
