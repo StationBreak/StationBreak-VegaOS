@@ -1,0 +1,75 @@
+name: Version bump
+
+# After every merge to main, raise the version (version.txt and the app's copies of it) from the Conventional Commits since the last bump
+# (scripts/version-bump.sh) and push that commit. A repository ruleset requires a pull request on main, so the push uses
+# a GitHub App that is a bypass actor of that ruleset; the workflow's own token cannot push. Until the App's id (variable
+# VERSION_BOT_APP_ID) and private key (secret VERSION_BOT_PRIVATE_KEY) are set, it does nothing.
+#
+# No tag is made: `v*` tags are the owner's alone, and each one starts a release build.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One bump at a time, in order; a later push waits and then covers every commit since the last bump.
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_ID: ${{ vars.VERSION_BOT_APP_ID }}
+      # The bump commit's own push must not bump again: it is pushed by a bot and its subject starts with `chore(release): `, so a person's squash title can't spoof it. Checked per step, so
+      # that run still passes through the concurrency group. No `[skip ci]`: it would also stop a release tag on that
+      # commit from starting release.yml. ci.yml skips this commit the same way.
+      IS_BUMP: "${{ endsWith(github.actor, '[bot]') && startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    steps:
+      - name: Make a token for the App
+        if: ${{ env.APP_ID != '' && env.IS_BUMP != 'true' }}
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.VERSION_BOT_APP_ID }}
+          private-key: ${{ secrets.VERSION_BOT_PRIVATE_KEY }}
+          # Only what the push needs. The App's installation should hold Contents: write and nothing else.
+          permission-contents: write
+
+      - name: Check out main
+        if: ${{ env.APP_ID != '' && env.IS_BUMP != 'true' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Raise the version and push it
+        if: ${{ env.APP_ID != '' && env.IS_BUMP != 'true' }}
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          # If main moved while this ran, the push is refused: start over from the new main, so the bump counts the
+          # merge that landed (a rebase would put that merge before the bump commit, where the next run would not see it).
+          for attempt in 1 2 3; do
+            new="$(bash scripts/version-bump.sh)"
+            if [ -z "$new" ]; then echo "No commits since the last bump."; exit 0; fi
+            git add version.txt app/manifest.toml app/package.json app/package-lock.json app/src/session/client.ts
+            git commit -s -m "chore(release): $new"
+            if git push origin HEAD:main; then echo "Version is now $new"; exit 0; fi
+            [ "$attempt" -lt 3 ] || { echo "::error::could not push the bump"; exit 1; }
+            git fetch origin main
+            git reset --hard origin/main
+            sleep 5
+          done
+
+      - name: Say the bump is off
+        if: ${{ env.APP_ID == '' }}
+        run: echo "::notice::VERSION_BOT_APP_ID is not set, so no version bump runs."

@@ -7,8 +7,10 @@ release, you publish it and upload to Amazon by hand.
 
 1. Merge what goes in the build into `main` and wait for green CI. Update `docs/beta-known-issues.md` if testers should
    know something new.
-2. The tag's `MAJOR.MINOR.PATCH` must be the app version on `main` (`app/manifest.toml`, `app/package.json`, its
-   lockfile and `APP_VERSION`, kept equal by `app/src/versions.test.ts`). Bump them in a PR first if needed.
+2. The tag's `MAJOR.MINOR.PATCH` must be the app version on `main` (`version.txt`, `app/manifest.toml`, `app/package.json`,
+   its lockfile and `APP_VERSION`, kept equal by `app/src/versions.test.ts`). A bot raises all of them after every merge
+   to `main` (`.github/workflows/version-bump.yml`, `scripts/version-bump.sh`: breaking is MAJOR, or MINOR while MAJOR is 0;
+   `feat` is MINOR; anything else PATCH), so tag the commit that carries the version you want.
 3. Tag `main` and push the tag:
 
    ```sh
